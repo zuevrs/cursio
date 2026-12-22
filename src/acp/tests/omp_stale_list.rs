@@ -165,3 +165,53 @@ fn a_window_that_comes_late_draws_the_same_rows_as_the_one_that_watched_and_omp_
     assert_eq!(drawn(&mut talk, &mut log), ["B", "A"]);
     assert_eq!(prompts_sent(&talk), ["go", "A"], "{:?}", talk.sent_methods());
 }
+
+/// The same words said twice behind a turn are two messages in omp's queue, and its list is counted: both listed hold both, one listed means the first was taken up, none means both were, and no twin is made of either.
+#[test]
+fn the_same_words_queued_twice_are_taken_up_one_by_one_as_omp_lists_fewer_copies() {
+    let (mut talk, mut log) = omp_at_work();
+    say(&mut talk, "again");
+    say(&mut talk, "again");
+    assert_eq!(drawn(&mut talk, &mut log), ["again (waits)", "again (waits)"]);
+    omp_holds(&mut talk, &["again", "again"]);
+    assert_eq!(talk.engine.queued_words(), ["again", "again"], "both copies are listed: both are held, and nothing is added");
+    assert_eq!(drawn(&mut talk, &mut log), ["again (waits)", "again (waits)"]);
+    omp_holds(&mut talk, &["again"]);
+    assert_eq!(talk.engine.queued_words(), ["again"], "one copy is listed: the first was taken up");
+    assert_eq!(drawn(&mut talk, &mut log), ["again", "again (waits)"]);
+    omp_holds(&mut talk, &[]);
+    assert!(talk.engine.queued_words().is_empty(), "none is listed: the second was taken up too");
+    assert_eq!(drawn(&mut talk, &mut log), ["again", "again"]);
+    assert_eq!(prompts_sent(&talk), ["go"], "nothing is sent for what omp took up: {:?}", talk.sent_methods());
+}
+
+/// Words that omp holds twice and that this Thread never gave it came from elsewhere twice: both are shown waiting, and a list that says them again adds none.
+#[test]
+fn the_same_words_held_twice_by_omp_that_the_thread_never_gave_it_show_as_two_messages_once() {
+    let (mut talk, mut log) = omp_at_work();
+    omp_holds(&mut talk, &["elsewhere", "elsewhere"]);
+    assert_eq!(talk.engine.queued_words(), ["elsewhere", "elsewhere"]);
+    assert_eq!(drawn(&mut talk, &mut log), ["elsewhere (waits)", "elsewhere (waits)"]);
+    omp_holds(&mut talk, &["elsewhere", "elsewhere"]);
+    assert_eq!(talk.engine.queued_words(), ["elsewhere", "elsewhere"], "the same list again adds no copy");
+    assert_eq!(drawn(&mut talk, &mut log), ["elsewhere (waits)", "elsewhere (waits)"]);
+}
+
+/// Twins that omp never named (its list is none: older than the hand-over, or a command that it cannot queue) are no more taken up than one message is: each goes when a turn ends, once, in order.
+#[test]
+fn twins_that_omp_never_named_each_go_once_at_the_end_of_successive_turns() {
+    let (mut talk, mut log) = omp_at_work();
+    say(&mut talk, "again");
+    say(&mut talk, "again");
+    omp_holds(&mut talk, &[]);
+    assert_eq!(talk.engine.queued_words(), ["again", "again"], "a list that names neither takes neither");
+    assert_eq!(drawn(&mut talk, &mut log), ["again (waits)", "again (waits)"]);
+    ends_turn(&mut talk, "end_turn");
+    assert_eq!(prompts_sent(&talk), ["go", "again"], "the first goes when the turn ends: {:?}", talk.sent_methods());
+    assert_eq!(talk.engine.queued_words(), ["again"]);
+    ends_turn(&mut talk, "end_turn");
+    assert_eq!(prompts_sent(&talk), ["go", "again", "again"], "and the second when that ends: {:?}", talk.sent_methods());
+    ends_turn(&mut talk, "end_turn");
+    assert_eq!(prompts_sent(&talk), ["go", "again", "again"], "and nothing goes a third time");
+    assert_eq!(drawn(&mut talk, &mut log), ["again", "again"]);
+}

@@ -772,13 +772,15 @@ impl Engine {
                 // the ones it steered in, and the prompt of the turn it began while omp was at work on a turn that the Thread had not begun (the bridge sends
                 // that one as a follow-up, `streamingBehavior`, and omp lists it all the same). Those are shown already; only the rest came from elsewhere,
                 // and a message shown twice was the twin that a person saw in a Thread on 2026-11-01 (`fix170`, b620).
-                for msg in remote {
+                // The same words said twice are two messages: omp's list is counted against what the Thread holds under those words, so a second copy that nothing here accounts for is news as well.
+                for (at, msg) in remote.iter().enumerate() {
                     if self.queue.len() >= MOST_AGENT_QUEUED {
                         break;
                     }
-                    if self.is_news_from_omp(&msg) {
+                    let nth = remote[..=at].iter().filter(|words| *words == msg).count();
+                    if nth > self.held_in_words(msg) {
                         self.queue.push_back(Saying { owned: true, listed: true, ..Saying::words(msg.clone()) });
-                        self.window(out, chat::Event::User { text: msg, queued: true, files: Vec::new() });
+                        self.window(out, chat::Event::User { text: msg.clone(), queued: true, files: Vec::new() });
                     }
                 }
                 return;
@@ -1010,15 +1012,24 @@ impl Engine {
     /// list is none, and goes when the turn ends. What omp took up from behind such a message is moved up to the front first, in the queue and in the rows of the Thread, so that the row told as begun is the one that
     /// began (a report of a helper that waits has no row, and is passed with no word to the window).
     fn omp_took_up(&mut self, held: &[String], out: &mut Vec<Out>) {
-        let named = |text: &str| held.iter().any(|words| words.as_str() == text.trim());
-        let other_words = held.iter().any(|words| self.is_news_from_omp(words));
-        for waiting in self.queue.iter_mut().filter(|waiting| waiting.owned) {
-            waiting.listed |= named(&waiting.text);
+        // The same words given twice are two messages in omp's queue: the list is counted, and a message is named when omp still lists as many copies of its words as stand from it to the end of what was given.
+        let copies = |words: &str| held.iter().filter(|listed| listed.as_str() == words).count();
+        let other_words = held.iter().any(|words| copies(words) > self.held_in_words(words));
+        let named: Vec<bool> = (0..self.queue.len())
+            .map(|place| {
+                let waiting = &self.queue[place];
+                let words = waiting.text.trim();
+                let behind = self.queue.iter().skip(place + 1).filter(|later| later.owned && later.text.trim() == words).count();
+                waiting.owned && copies(words) > behind
+            })
+            .collect();
+        for (waiting, is_named) in self.queue.iter_mut().zip(&named) {
+            waiting.listed |= *is_named;
         }
         // The place of each message that omp took up, as it stands once the ones before it have gone.
         let mut taken: Vec<usize> = Vec::new();
         for (place, waiting) in self.queue.iter().enumerate().filter(|(_, waiting)| waiting.owned) {
-            if named(&waiting.text) {
+            if named[place] {
                 break;
             }
             if waiting.listed || other_words {
@@ -1045,10 +1056,12 @@ impl Engine {
         self.save_queue();
     }
 
-    /// Whether `words`, as omp lists them behind its turn, are of no message that this Thread has: none that waits, none that it steered into the turn, and not the prompt that the turn began with. What omp lists
-    /// of those is shown already, and the rest came from elsewhere or is a message that omp holds under other words than the ones that were said.
-    fn is_news_from_omp(&self, words: &str) -> bool {
-        !self.queue.iter().any(|waiting| waiting.text.trim() == words) && !self.steered.iter().any(|steer| steer.trim() == words) && !self.again.is_words(words)
+    /// How many messages of this Thread omp may list behind its turn under `words`: those that wait, those that it steered into the turn, and the prompt that the turn began with. What omp lists of those is shown
+    /// already; a copy beyond that count came from elsewhere, or is a message that omp holds under other words than the ones that were said.
+    fn held_in_words(&self, words: &str) -> usize {
+        self.queue.iter().filter(|waiting| waiting.text.trim() == words).count()
+            + self.steered.iter().filter(|steer| steer.trim() == words).count()
+            + usize::from(self.again.is_words(words))
     }
 
     /// The mode that an agent said in words (`VendorAcpQuirks::mode_said_in_words`) is its mode now, as what `current_mode_update` says is: the mode chip and the setting take it, and the hold of a mode that the
