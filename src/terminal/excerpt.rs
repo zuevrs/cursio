@@ -121,7 +121,22 @@ fn run_of<T: EventListener>(term: &Term<T>, blocks: &Blocks) -> Option<Run> {
         // A run that has no name now is one that its pane saw begin without one, and it is said so: the picture of a server that names its runs later holds that run unnamed, and any run it names is another.
         serial: Some(block.serial.unwrap_or(excerpt::UNNAMED)),
         cwd: block.cwd.clone(),
+        output: output_of(term, block),
     })
+}
+
+/// What all the lines that `block` printed come to (`Run::output`), as whole lines, without the blanks that end them and the empty lines that end the output. None where the shell has not said how the command
+/// ended (a run that is going prints more, and what a quote or a picture holds of it is not all of it) and where it printed nothing.
+fn output_of<T: EventListener>(term: &Term<T>, block: &Block) -> Option<u64> {
+    block.exit?;
+    let text = block.output_text(term)?;
+    let lines: Vec<&str> = text.split('\n').map(str::trim_end).collect();
+    Some(excerpt::digest(&lines.join("\n")))
+}
+
+/// Whether `block` printed other lines than the run of a quote did, where both are known (`Run::output`).
+fn printed_other_lines<T: EventListener>(term: &Term<T>, run: &Run, block: &Block) -> bool {
+    run.output.zip(output_of(term, block)).is_some_and(|(mine, theirs)| mine != theirs)
 }
 
 /// The selection of `term` as a quote: its words, and the place of them where the shell marks tell one. `blocks` are the blocks of `term`'s rows as they are now.
@@ -162,8 +177,9 @@ fn apart_for(taken: u64, picture: Option<u64>) -> u64 {
 /// name (a server of an earlier build), the moments decide as they did.
 ///
 /// A server of an earlier build gives no names, and there a run that began after a clear that erased the quoted one, and says the same command within the reach of two clocks, is the only candidate. What else the quote
-/// knows of its run refuses it the same way (`another_run`): where that run was typed in another folder or ended another way, it is not the quoted one. Where the folder and the status are the same too, nothing in such
-/// a picture tells a repeat of the command a moment after the erased run from the quoted run as another clock heard it, and the repeat is taken for it, as it was.
+/// knows of its run refuses it the same way (`another_run`): where that run was typed in another folder or ended another way, it is not the quoted one, and where it printed other lines (`Run::output`) it is not shown
+/// for it (`standing_by`). Where all of these are the same too, nothing in such a picture tells a repeat of the command a moment after the erased run from the quoted run as another clock heard it, and the repeat
+/// is taken for it, as it was: two runs of a command that began within the reach of two clocks, one of them erased after the quote was taken, that say the same of everything.
 fn block_of<'b, T: EventListener>(term: &Term<T>, blocks: &'b Blocks, run: &Run, apart: u64) -> Option<&'b Block> {
     if let Some(block) = blocks.started_at(run.started) {
         return (!another_run(run, block)).then_some(block);
@@ -231,7 +247,15 @@ pub(super) fn standing_by<T: EventListener>(term: &Term<T>, blocks: &Blocks, rec
     let found = span.zip(run.first.checked_sub(1)).and_then(|(span, skip)| rows_of(term.grid(), span, skip, run.lines));
     let Some((top, bottom)) = found else { return Standing::Changed };
     let rows = term.bounds_to_string(Point::new(top, Column(0)), Point::new(bottom, term.last_column()));
-    if excerpt::fits(&rows, text) { Standing::Here { top: top.0, bottom: bottom.0 } } else { Standing::Changed }
+    if !excerpt::fits(&rows, text) {
+        return Standing::Changed;
+    }
+    // A block that was found by a moment near the quote's and not by the quote's own (`block_of`) says the quoted words, and so would the repeat of a command whose run was erased: where it printed other
+    // lines than the quoted run did, it is that repeat. The quote's own moment is the run, whatever its lines are now.
+    if block.started != Some(run.started) && printed_other_lines(term, run, block) {
+        return Standing::Gone;
+    }
+    Standing::Here { top: top.0, bottom: bottom.0 }
 }
 
 /// Milliseconds since the epoch, as the shell's marks keep the time of a command.

@@ -5,7 +5,7 @@ use super::*;
 
 /// The run of a command that printed lines `first` to `first + lines - 1` of its output (or of what was typed, for `Part::Command`).
 fn run(part: Part, first: usize, lines: usize, command: Option<&str>, exit: Option<i32>) -> Run {
-    Run { started: 1_000, digest: excerpt::digest(command.unwrap_or_default()), part, first, lines, command: command.map(str::to_string), exit, twin: false, serial: None, cwd: None }
+    Run { started: 1_000, digest: excerpt::digest(command.unwrap_or_default()), part, first, lines, command: command.map(str::to_string), exit, twin: false, serial: None, cwd: None, output: None }
 }
 
 fn record(run: Option<Run>) -> Record {

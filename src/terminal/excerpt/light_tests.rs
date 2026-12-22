@@ -59,8 +59,13 @@ impl Marks {
 
     /// `first_run` for a hearer whose clock says that the output began at `at`: a pane and a server hear one shell by two clocks.
     fn first_run_at(&mut self, terminal: &Entity<Terminal>, at: u64, cx: &mut TestAppContext) {
+        self.run_printing(terminal, at, "1\r\n2\r\n3\r\n", cx);
+    }
+
+    /// The same command, run at `at`, that printed `lines` (each ended by a line break) and ended well.
+    fn run_printing(&mut self, terminal: &Entity<Terminal>, at: u64, lines: &str, cx: &mut TestAppContext) {
         self.say(terminal, None, &format!("{PROMPT}seq 1 3\r\n"), cx);
-        self.say(terminal, Some(at), "\x1b]133;C\x071\r\n2\r\n3\r\n", cx);
+        self.say(terminal, Some(at), &format!("\x1b]133;C\x07{lines}"), cx);
         self.say(terminal, Some(at + 50), &format!("\x1b]133;D;0\x07{PROMPT}"), cx);
     }
 
@@ -699,6 +704,36 @@ fn lines_that_a_late_picture_holds_only_as_a_run_typed_in_another_folder_are_not
     said.say(&whole, None, "\x1b[H\x1b[2J\x1b[3J", cx);
     said.in_folder(&whole, "/work/b", cx);
     said.first_run_at(&whole, STARTED + 100, cx);
+    assert!(
+        cx.update(|cx| Blocks::of(&whole.read(cx).term.lock()).started_at(STARTED + 100).is_some_and(|block| block.serial.is_none())),
+        "the control: the server's pane holds the run that was typed again, and no name was given to it"
+    );
+    let picture = picture_of(&whole, cx);
+    cx.update(|cx| terminal.read(cx).first_screen_for_test(&picture));
+    look(&terminal, cx);
+    assert_eq!(selected(&terminal, cx), None, "the picture took the selection with its reset, and the lines of another run are not selected in their place");
+    assert_eq!(standing(&terminal, &capture, cx), Standing::Gone);
+    look(&terminal, cx);
+    assert_eq!(selected(&terminal, cx), None);
+}
+
+/// The lines of a quote were shown, and the server of the pane is one of an earlier build, which names no run: its pane was cleared of its history where the pane did not hear it, and the command was typed again a
+/// moment after the moment that the pane has for the run, in the same folder, and ended the same way. It says the quoted line and printed another one besides, and the picture that comes late holds the command only as
+/// that run: the lines are not shown again at it.
+#[gpui_kit::test]
+fn lines_that_a_late_picture_holds_only_as_a_run_that_printed_other_lines_are_not_shown_again(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(141, 100, cx);
+    let (_server, whole) = pane(142, 100, cx);
+    let (mut heard, mut said) = (Marks::new(), Marks::new());
+    heard.in_folder(&terminal, "/work/a", cx);
+    heard.first_run(&terminal, cx);
+    said.in_folder(&whole, "/work/a", cx);
+    said.first_run(&whole, cx);
+    let capture = quote_of_the_second_line(&terminal, cx);
+    assert!(capture.record.run.as_ref().is_some_and(|run| run.output.is_some()), "the quote knows the lines that its run printed");
+    shown_by_the_first_frame(&terminal, &capture, cx);
+    said.say(&whole, None, "\x1b[H\x1b[2J\x1b[3J", cx);
+    said.run_printing(&whole, STARTED + 100, "1\r\n2\r\n9\r\n", cx);
     assert!(
         cx.update(|cx| Blocks::of(&whole.read(cx).term.lock()).started_at(STARTED + 100).is_some_and(|block| block.serial.is_none())),
         "the control: the server's pane holds the run that was typed again, and no name was given to it"

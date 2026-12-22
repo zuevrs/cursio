@@ -3,7 +3,7 @@
 use super::*;
 
 fn run(started: u64, command: &str, first: usize, lines: usize) -> Run {
-    Run { started, digest: digest(command), part: Part::Output, first, lines, command: kept_command(command), exit: Some(0), twin: false, serial: None, cwd: None }
+    Run { started, digest: digest(command), part: Part::Output, first, lines, command: kept_command(command), exit: Some(0), twin: false, serial: None, cwd: None, output: None }
 }
 
 fn record(pane: u32, run: Option<Run>) -> Record {
@@ -92,7 +92,7 @@ fn rows_say_a_quote_where_every_line_is_the_same_line_and_the_ends_may_be_parts_
 
 #[test]
 fn the_record_is_kept_as_it_was_and_is_never_taken_for_what_it_is_not() {
-    let marked = record(7, Some(Run { started: 1_700_000_000_123, digest: 0xfeed_beef_0000_0001, part: Part::Command, first: 2, lines: 3, command: Some("make \"all\"".to_string()), exit: Some(-1), twin: false, serial: None, cwd: Some("/work/my app, \"v2\"".to_string()) }));
+    let marked = record(7, Some(Run { started: 1_700_000_000_123, digest: 0xfeed_beef_0000_0001, part: Part::Command, first: 2, lines: 3, command: Some("make \"all\"".to_string()), exit: Some(-1), twin: false, serial: None, cwd: Some("/work/my app, \"v2\"".to_string()), output: Some(0xface_feed_0000_0002) }));
     assert_eq!(Record::from_json(&marked.to_json()), Some(marked.clone()));
     let unmarked = Record { pane: 7, run: None, project: None, at: 5 };
     assert_eq!(Record::from_json(&unmarked.to_json()), Some(unmarked));
@@ -161,6 +161,26 @@ fn the_folder_that_a_run_was_typed_in_is_kept_with_the_record_and_is_no_part_of_
     // The same run quoted from a pane that was in another folder is the same chip: where a quote is does not depend on where the shell was.
     let elsewhere = record(7, Some(Run { cwd: Some("/work/other".to_string()), ..run(1_000, "make", 1, 1) }));
     assert_eq!(Capture::new("done", kept).unwrap().stem(), Capture::new("done", elsewhere).unwrap().stem());
+}
+
+/// What the lines of a run came to is kept with the record whole (a number of 64 bits, as the command's is), and only a number is taken back: a record that an earlier build kept says none.
+#[test]
+fn what_the_lines_of_a_run_came_to_is_kept_with_the_record_and_is_no_part_of_where_a_quote_is() {
+    for output in [0, 1, 0xface_feed_0000_0002, u64::MAX] {
+        let kept = record(7, Some(Run { output: Some(output), ..run(1_000, "make", 1, 1) }));
+        let again = Record::from_json(&kept.to_json()).unwrap();
+        assert_eq!(again, kept, "{output:x}");
+        assert_eq!(again.run.unwrap().output, Some(output), "{output:x}");
+    }
+    let old = r#"{"v":1,"pane":1,"at":1,"run":{"started":1,"digest":"1","part":"output","first":1,"lines":1}}"#;
+    assert_eq!(Record::from_json(old).unwrap().run.unwrap().output, None);
+    for odd in [r#""output":7"#, r#""output":null"#, r#""output":"""#, r#""output":"not a number""#] {
+        let words = format!(r#"{{"v":1,"pane":1,"at":1,"run":{{"started":1,"digest":"1","part":"output","first":1,"lines":1,{odd}}}}}"#);
+        assert_eq!(Record::from_json(&words).unwrap().run.unwrap().output, None, "{odd}");
+    }
+    // The same run quoted with other lines in the pane is the same chip: where a quote is does not depend on what the run printed after it.
+    let (one, other) = (record(7, Some(Run { output: Some(1), ..run(1_000, "make", 1, 1) })), record(7, Some(Run { output: Some(2), ..run(1_000, "make", 1, 1) })));
+    assert_eq!(Capture::new("done", one).unwrap().stem(), Capture::new("done", other).unwrap().stem());
 }
 
 #[test]

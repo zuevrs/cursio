@@ -954,3 +954,131 @@ fn two_ways_of_saying_a_folder_are_one_folder_where_two_kinds_of_computer_read_t
         assert!(!same_folder(theirs, mine), "{theirs:?} and {mine:?}");
     }
 }
+
+/// What all the lines of a run come to (`Run::output`) as the window and the server each read it: the same number at every width of the pane, none for a run that is still going and for one that printed nothing, another
+/// for other lines, and the same where only the blanks that end a line and the empty lines that end the output are other.
+#[test]
+fn what_the_lines_of_a_run_come_to_is_the_same_in_the_window_and_the_server_at_any_width_and_is_none_for_a_run_that_has_not_ended() {
+    let mut world = World::new(40, 30, 400, false, 0);
+    let both = |world: &World, stamps: Stamps| -> (Option<u64>, Option<u64>) {
+        let term = world.window.term.lock();
+        let window = Blocks::of(&*term).started_at(stamps.window).and_then(|block| output_of(&*term, block));
+        let server = Blocks::of(&world.server.term).started_at(stamps.server).and_then(|block| output_of(&world.server.term, block));
+        (window, server)
+    };
+    let going = world.begin("make");
+    world.print(&LINES);
+    assert_eq!(both(&world, going), (None, None), "a run that is going prints more than the rows have");
+    world.end(0);
+    world.prompt();
+    let (window, server) = both(&world, going);
+    assert!(window.is_some() && window == server, "the window and the server read the same lines: {window:?} {server:?}");
+    for width in [20, 100, 40] {
+        world.resize(width, 30);
+        assert_eq!(both(&world, going), (window, server), "the lines are the same where the pane is {width} wide");
+    }
+    let silent = world.run("true", &[], 0);
+    assert_eq!(both(&world, silent), (None, None), "a run that printed nothing has no lines");
+    let blanks: Vec<String> = LINES.iter().map(|line| format!("{line}  ")).chain(["".to_string(), "".to_string()]).collect();
+    let blanks: Vec<&str> = blanks.iter().map(String::as_str).collect();
+    let padded = world.run("make", &blanks, 0);
+    assert_eq!(both(&world, padded), (window, server), "the blanks that end a line and the empty lines that end the output are no lines");
+    let other = world.run("make", &["compiling a crate with a name that is longer than twenty cells", "ok", "done"], 0);
+    let (other_window, other_server) = both(&world, other);
+    assert!(other_window.is_some() && other_window == other_server && other_window != window, "other lines come to another number");
+}
+
+/// The lines that a quote's run printed only refuse and never find: the same run, which the server heard a little apart either way (as far as the reach of two clocks) and whose lines are wider than the pane, is found at
+/// its own rows after a reconnect, whatever width the window and the server have been given, with the lines of the quote's run known.
+#[test]
+fn a_quote_comes_back_after_a_reconnect_where_the_lines_that_its_run_printed_are_those_of_the_picture_at_any_width_of_the_pane_and_the_server() {
+    for skew in [-249, -1, 1, 249] {
+        for (window, server) in [(40, 100), (100, 40), (40, 20), (20, 40), (30, 30)] {
+            let mut world = World::new(window, 12, 400, false, skew);
+            world.run("make", &LINES, 0);
+            let second = world.run("make", &LINES, 0);
+            world.run("make", &LINES, 0);
+            let two = world.window.quote(&[second.window], 1, 2, now_ms());
+            let what = format!("skew {skew}, pane {window}, server {server}");
+            assert!(two.record.run.as_ref().is_some_and(|run| run.output.is_some() && !run.twin), "{what}: the quote knows the lines that its run printed, and no other run of the command was near it");
+            world.cut();
+            world.server.resize(server, 12);
+            world.mend();
+            world.window.resize(window, 12);
+            world.window.assert_here(&two, &second.both(), 1, &what);
+            // A quote that says nothing of the lines (a record that an earlier build kept) is found as it was.
+            let mut said = two.clone();
+            said.record.run.as_mut().expect("the quote lies in a run").output = None;
+            world.window.assert_here(&said, &second.both(), 1, &format!("{what}, a quote that says nothing of the lines"));
+        }
+    }
+}
+
+/// A quote taken where nothing names the runs of the pane (a server of an earlier build), a clear that erased the history, and ONE run of the same command that began near the moment of the quote (within the reach of two
+/// clocks), typed in the same folder and ended the same way, that says the quoted words and printed other lines besides: it is not the quoted run, whichever way the clocks are apart and whether or not the window heard the
+/// clear. A record that says nothing of the lines (one that an earlier build kept) is found at it by its moment, as it was; the run that is there has a quote of its own, which is found.
+#[test]
+fn a_quote_of_a_run_that_a_clear_erased_is_gone_where_the_one_run_left_of_its_command_printed_other_lines_and_no_run_is_named() {
+    for skew in [-40, 0, 40, 120, 249] {
+        for missed in [true, false] {
+            let mut world = World::new(40, 30, 400, false, skew);
+            world.pause = 100;
+            world.prompt = in_folder("/work/a");
+            let first = world.run("make", &["Compiling app", "warning: unused", "Finished in 2.1s"], 0);
+            let old = world.window.quote(&[first.window], 0, 0, now_ms());
+            let what = format!("skew {skew}, the clear missed by the window: {missed}");
+            let kept = old.record.run.clone().expect("the quote lies in a run");
+            assert!(!kept.twin && kept.serial == Some(excerpt::UNNAMED) && kept.output.is_some(), "{what}: no other run of the command was near it, no name was given to it, and its lines are known");
+            if missed {
+                world.cut();
+            }
+            world.clear(CLEAR_ERASING_HISTORY);
+            let near = world.run("make", &["Compiling app", "error: mismatched types", "Finished in 3.4s"], 0);
+            assert!(near.server.abs_diff(first.window) <= HEARD_APART_MS, "{what}: the one run that is left is within the reach of the quote's moment");
+            if !missed {
+                world.cut();
+            }
+            world.mend();
+            assert!(Blocks::of(&world.server.term).started_at(near.server).is_some_and(|block| block.serial.is_none()), "{what}, the control: the server named no run, so no name refuses it");
+            assert_eq!(world.window.standing(&old), Standing::Gone, "{what}");
+            let mut earlier = old.clone();
+            earlier.record.run.as_mut().expect("the quote lies in a run").output = None;
+            assert!(matches!(world.window.standing(&earlier), Standing::Here { .. }), "{what}, the control: a record that says nothing of the lines is found by its moment, as it was");
+            let new = world.window.quote(&near.both(), 0, 0, now_ms());
+            world.window.assert_here(&new, &near.both(), 0, &what);
+        }
+    }
+}
+
+/// The same where no clear erased the quoted run but the history let go of its rows (a pane that keeps few of them), before the command ran again within the reach of two clocks of the quote's moment: the run that is
+/// left says the quoted words, and is not shown for the quoted run where it printed other lines, whether or not the window heard what filled the history.
+#[test]
+fn a_quote_of_a_run_that_the_history_let_go_of_is_gone_where_the_one_run_left_of_its_command_printed_other_lines_and_no_run_is_named() {
+    let filler = ["filler"; 30];
+    for skew in [-40, 0, 40, 120, 249] {
+        for missed in [true, false] {
+            let mut world = World::new(30, 6, 8, false, skew);
+            world.pause = 100;
+            let first = world.run("make", &["Compiling app", "warning: unused", "Finished in 2.1s"], 0);
+            let old = world.window.quote(&[first.window], 0, 0, now_ms());
+            let what = format!("skew {skew}, what filled the history missed by the window: {missed}");
+            if missed {
+                world.cut();
+            }
+            world.run("ls", &filler, 0);
+            let near = world.run("make", &["Compiling app", "error: mismatched types", "Finished in 3.4s"], 0);
+            assert!(near.server.abs_diff(first.window) <= HEARD_APART_MS, "{what}: the one run that is left is within the reach of the quote's moment");
+            if !missed {
+                world.cut();
+            }
+            world.mend();
+            assert!(Blocks::of(&world.server.term).started_at(first.server).is_none(), "{what}, the control: the history of the server let go of the quoted run");
+            assert_eq!(world.window.standing(&old), Standing::Gone, "{what}");
+            let mut earlier = old.clone();
+            earlier.record.run.as_mut().expect("the quote lies in a run").output = None;
+            assert!(matches!(world.window.standing(&earlier), Standing::Here { .. }), "{what}, the control: a record that says nothing of the lines is found by its moment, as it was");
+            let new = world.window.quote(&near.both(), 0, 0, now_ms());
+            world.window.assert_here(&new, &near.both(), 0, &what);
+        }
+    }
+}

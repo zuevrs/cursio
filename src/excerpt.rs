@@ -68,6 +68,10 @@ pub struct Run {
     /// The folder that the shell said it was in when the command was typed (`cmdblocks::Block::cwd`), where it said. It tells a run from another the way a name does, and finds none: a run that the picture of
     /// a server holds with another folder is another run, however near its moment is. None where the shell said nothing, and for a record that an earlier build kept: the moments decide then.
     pub cwd: Option<String>,
+    /// What all the lines that the run printed come to (`digest`), where it had ended when it was quoted and printed any. It tells a run from another and finds none: a run that the picture of a server
+    /// of an earlier build holds near the moment of the quote, with its command, its folder and its status, and that says the quoted words, is another run if it printed other lines
+    /// (`terminal::excerpt::standing_by`). None where the run was still going, and for a record that an earlier build kept: the moments decide then.
+    pub output: Option<u64>,
 }
 
 impl Run {
@@ -253,6 +257,7 @@ impl Record {
                 "twin": run.twin,
                 "serial": run.serial,
                 "cwd": run.cwd,
+                "output": run.output.map(|output| format!("{output:016x}")),
             })
         });
         serde_json::json!({ "v": 1, "pane": self.pane, "project": self.project, "at": self.at, "run": run }).to_string()
@@ -285,6 +290,8 @@ impl Record {
                 serial: run.get("serial").and_then(serde_json::Value::as_u64),
                 // Nor a folder, and a folder that is no words is none: it would tell every run that has one from this.
                 cwd: text(run, "cwd").filter(|cwd| !cwd.is_empty()),
+                // Nor the lines it printed, and words that are no number are none: it would tell every run that has them from this.
+                output: text(run, "output").and_then(|output| u64::from_str_radix(&output, 16).ok()),
             }),
             _ => None,
         };
