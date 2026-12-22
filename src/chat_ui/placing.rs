@@ -517,6 +517,7 @@ impl ChatView {
         if gone {
             self.draft_edited = true;
             self.draft_save_now(cx);
+            self.settle_refusals(cx);
             cx.notify();
         }
     }

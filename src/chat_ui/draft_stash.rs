@@ -139,6 +139,8 @@ impl ChatView {
             None => aside,
         });
         self.clear_field(window, cx);
+        // The cards of files that are not there went aside with the draft: what a press on Send said of them is no word of this field (`draft_missing`).
+        self.settle_refusals(cx);
         cx.notify();
     }
 

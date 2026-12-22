@@ -1128,6 +1128,7 @@ impl ChatView {
         }
         self.draft_edited = true;
         self.draft_save_now(cx);
+        self.settle_refusals(cx);
         true
     }
 
@@ -1677,6 +1678,8 @@ impl ChatView {
             self.make_pictures(to_make, held, cx);
         }
         self.draft_save_now(cx);
+        // A file that came back over its card is no file that is not there: what a press on Send said of it goes (`draft_missing`).
+        self.settle_refusals(cx);
         cx.notify();
         taken
     }
@@ -1766,6 +1769,8 @@ impl ChatView {
             self.detached.push((at, file, left));
             self.draft_edited = true;
             self.draft_save_now(cx);
+            // What a press on Send said of that file is no longer said of anything in the field.
+            self.settle_refusals(cx);
             cx.notify();
         }
     }

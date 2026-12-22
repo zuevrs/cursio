@@ -2245,6 +2245,16 @@ impl Terminal {
         done
     }
 
+    /// The red note that `note` put in the Thread with these words is taken out of it again, where only notes stand after it (`ChatLog::take_back_red_note`): a refusal of the window that is none now. A red note is
+    /// kept nowhere (`note` does not keep it), so nothing is kept of this either. It says whether one went.
+    pub fn take_back_note(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        let done = self.chat.as_mut().is_some_and(|chat| chat.take_back_red_note(text));
+        if done {
+            cx.notify();
+        }
+        done
+    }
+
     /// Output inside a synchronized update waits for its end; this makes sure
     /// that an end that never comes does not freeze the screen.
     fn hold_until(&mut self, until: Instant, cx: &mut Context<Self>) {

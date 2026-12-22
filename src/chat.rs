@@ -2752,6 +2752,22 @@ impl ChatLog {
         true
     }
 
+    /// Takes the last red note that says `text` out of the Thread, where only notes stand after it (the messages that wait are not rows of what happened: they stay at the very end, and a note is written
+    /// before them, `tail`). It is for the refusal of a press of the window that is no refusal any more because what it refused has been put right (`draft_missing`): the other notes, quiet or red, say what happened
+    /// and stay, and so does a note that anything but a note came after (the agent's words, a turn, a tool), whose words the Thread has gone on from. It says whether it took one.
+    pub fn take_back_red_note(&mut self, text: &str) -> bool {
+        let mut at = self.tail();
+        while at > 0 && matches!(self.items[at - 1], Item::Note { .. }) {
+            at -= 1;
+            if matches!(&self.items[at], Item::Note { text: said, bad: true } if said == text) {
+                self.cut_note(at);
+                self.told += 1;
+                return true;
+            }
+        }
+        false
+    }
+
     /// Takes in what happened.
     pub fn apply(&mut self, event: Event) {
         if event == Event::Beat {
@@ -5072,6 +5088,9 @@ mod refusal_drawn_tests;
 // The refusal of a press on the first screen: the page stays where it was and says it once.
 #[cfg(test)]
 mod first_screen_refusal_tests;
+// A red note of the window's own that is taken back once what it refused is put right: only that note, and only where nothing but notes came after it.
+#[cfg(test)]
+mod taken_back_note_tests;
 // The words of the context's share at the edges of the number.
 #[cfg(test)]
 mod usage_words_tests;

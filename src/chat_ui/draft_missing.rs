@@ -7,32 +7,65 @@
 //! again, and the words of a quote or a mention that are kept again under the same name (`keep_context_as`). A message does not go while
 //! one is in the field (`refuses_missing`): it says which file is not there and the field stays as it was. The card takes no room of the message (`plain_files`): the files that are there never
 //! wait for one that is not.
+//!
+//! What a press on Send said of a file stands in the Thread for as long as its card is in the field, and no longer: once the card is taken off, or the file is back, the Thread does not go on saying
+//! that it is not there (`settle_refusals`). Only the words that this field said of a file that is settled are taken out, and where nothing but notes stand after them: the Thread's other notes, and what
+//! the agent and the person said after a refusal, are what happened in it and stay.
 
 use super::*;
 
-/// The paths of the files of the field that were not there when the draft came back, and have not come back or been taken off since.
+/// The paths of the files of the field that were not there when the draft came back, and have not come back or been taken off since, and what the field has said of them in the Thread.
 #[derive(Default)]
-pub(super) struct Missing(Vec<String>);
+pub(super) struct Missing {
+    paths: Vec<String>,
+    /// The refusals that a press on Send put in the Thread and that stand there, each with the path of the file it is about and the words it was said in: one for a file, the last that was said.
+    refused: Vec<(String, String)>,
+}
 
 impl Missing {
     /// Whether the chip of `path` stands for a file that is not there.
     pub(super) fn has(&self, path: &str) -> bool {
-        self.0.iter().any(|kept| kept == path)
+        self.paths.iter().any(|kept| kept == path)
     }
 
     fn add(&mut self, path: &str) {
         if !self.has(path) {
-            self.0.push(path.to_string());
+            self.paths.push(path.to_string());
         }
     }
 
     /// The chip of `path` is no chip of a file that is not there any more: it was taken off, or the file is back.
     pub(super) fn forget(&mut self, path: &str) {
-        self.0.retain(|kept| kept != path);
+        self.paths.retain(|kept| kept != path);
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.paths.is_empty()
+    }
+
+    /// The Thread says `words` of the file `path` now: the refusal that stood for it before is no longer the one that stands.
+    fn refused(&mut self, path: &str, words: String) {
+        self.refused.retain(|(kept, _)| kept != path);
+        self.refused.push((path.to_string(), words));
+    }
+
+    /// The words of the refusal that stands for `path`, which are said again at the end of the Thread, so that it is not told twice. None where it said nothing.
+    fn unsaid(&mut self, path: &str) -> Option<String> {
+        let at = self.refused.iter().position(|(kept, _)| kept == path)?;
+        Some(self.refused.remove(at).1)
+    }
+
+    /// The words of the refusals whose files are none of `cards`, the paths of the cards of files that are not there that the field holds. They are no refusal that stands any more.
+    fn settled(&mut self, cards: &[&str]) -> Vec<String> {
+        let mut over = Vec::new();
+        self.refused.retain(|(path, words)| {
+            let stands = cards.iter().any(|card| *card == path.as_str());
+            if !stands {
+                over.push(words.clone());
+            }
+            stands
+        });
+        over
     }
 }
 
@@ -99,13 +132,16 @@ impl ChatView {
 
     /// Whether the message of the field does not go, because a file that it names is not there. The disk is asked again, for all of them in one question (`draft_weights`): a folder that did not
     /// answer when the draft came back may have by now, and a file that is back is the file again, with the size it has. What is still not there is told by name (the first few, as every refusal of
-    /// the field is), and the words, the files and the chips stay where they are.
+    /// the field is), and the words, the files and the chips stay where they are. What an earlier press said of a file that is settled by now is taken out of the Thread first (`settle_refusals`), and what
+    /// it said of one that is still not there is said again at the end, so that the Thread tells it once for each file.
     pub(super) fn refuses_missing(&mut self, cx: &mut Context<Self>) -> bool {
         if self.missing.is_empty() {
+            self.settle_refusals(cx);
             return false;
         }
         let held: Vec<String> = self.files.iter().filter(|file| self.missing.has(&file.path)).map(|file| file.path.clone()).collect();
         if held.is_empty() {
+            self.settle_refusals(cx);
             return false;
         }
         let weights = view_draft::draft_weights(&held);
@@ -115,11 +151,62 @@ impl ChatView {
             }
         }
         cx.notify();
-        let still: Vec<&String> = held.iter().filter(|path| self.missing.has(path)).collect();
-        for path in still.iter().take(view_offers::REFUSALS_SAID) {
-            let words = refusal_words(path);
-            self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+        let still: Vec<String> = held.into_iter().filter(|path| self.missing.has(path)).collect();
+        let said: Vec<&String> = still.iter().take(view_offers::REFUSALS_SAID).collect();
+        let mut over = self.refusals_over();
+        over.extend(said.iter().filter_map(|path| self.missing.unsaid(path)));
+        self.take_back_refusals(&over, cx);
+        for path in said {
+            self.say_refusal(path, cx);
         }
         !still.is_empty()
+    }
+
+    /// Takes out of the Thread what a press on Send said of the files whose cards are no longer in the field as cards of files that are not there: the card was taken off, or put aside with the draft, or the file is back. It is
+    /// called where the field changes that way, and says nothing and touches nothing where no refusal stands. What is said of a file that is still not there stays.
+    pub(super) fn settle_refusals(&mut self, cx: &mut Context<Self>) {
+        let over = self.refusals_over();
+        self.take_back_refusals(&over, cx);
+    }
+
+    /// The words of the refusals in the Thread whose files are no card of a file that is not there in the field now, which are no refusal that stands any more.
+    fn refusals_over(&mut self) -> Vec<String> {
+        if self.missing.refused.is_empty() {
+            return Vec::new();
+        }
+        let cards: Vec<&str> = self.files.iter().map(|file| file.path.as_str()).filter(|path| self.missing.has(path)).collect();
+        self.missing.settled(&cards)
+    }
+
+    /// Takes these words out of the Thread, each as a red note that only notes stand after (`ChatLog::take_back_red_note`), and lets the rows that are drawn follow, as they do when the note of a hunk is put right
+    /// (`retracted`): what is open stays open, and the Thread does not read as if it began again. A refusal that something else came after is history, stays, and is not asked for again.
+    fn take_back_refusals(&mut self, words: &[String], cx: &mut Context<Self>) {
+        let mut gone = 0;
+        for said in words {
+            if self.terminal.update(cx, |terminal, cx| terminal.take_back_note(said, cx)) {
+                gone += 1;
+            }
+        }
+        if gone > 0 {
+            self.retracted += gone;
+            self.sync(cx);
+            self.retracted = 0;
+        }
+    }
+
+    /// Says in the Thread that the file `path` is not there, and keeps what it said for as long as its card is in the field (`Missing::refused`). A note is kept only where the Thread took a new row: the same
+    /// words said straight after themselves are one note (`say_here`), and what the field did not put there is none of its to take back.
+    fn say_refusal(&mut self, path: &str, cx: &mut Context<Self>) {
+        let words = refusal_words(path);
+        let before = self.rows_of_the_thread(cx);
+        self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+        if self.rows_of_the_thread(cx) > before {
+            self.missing.refused(path, words);
+        }
+    }
+
+    /// How many items the Thread holds, or none where there is no conversation.
+    fn rows_of_the_thread(&self, cx: &App) -> usize {
+        self.terminal.read(cx).chat().map_or(0, |chat| chat.items.len())
     }
 }

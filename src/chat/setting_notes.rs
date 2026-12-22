@@ -241,7 +241,9 @@ impl ChatLog {
         self.setting_run = None;
     }
 
-    fn cut_note(&mut self, at: usize) {
+    /// Takes the item at `at` out of the Thread, and keeps what counts the items by their place true: the caches that read from that place on (`touch`), how many of the first items were told again (`history`)
+    /// and the runs of voices (`clip_voices`). The caller counts it as told (`told`).
+    pub(super) fn cut_note(&mut self, at: usize) {
         self.touch(at);
         self.items.remove(at);
         if at < self.history {

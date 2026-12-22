@@ -255,3 +255,81 @@ fn the_card_of_a_file_that_is_not_there_says_so_under_its_name_and_weighs_nothin
     })
     .unwrap();
 }
+
+/// What the Thread says of the files named in `names`: the notes, red or quiet, that have one of the names.
+fn said_of(terminal: &Entity<Terminal>, names: &[&str], cx: &App) -> Vec<String> {
+    all_notes(terminal, cx).into_iter().filter(|line| names.iter().any(|name| line.contains(*name))).collect()
+}
+
+#[gpui_kit::test]
+fn the_refusal_of_a_file_that_is_not_there_goes_when_its_card_is_taken_off_and_no_other_note_goes_with_it(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("draft-refusal-off");
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let (dir, elsewhere) = (crate::testkit::scratch::fresh("draft-refusal-off"), crate::testkit::scratch::fresh("draft-refusal-elsewhere"));
+    let (kept, gone, copy) = (dir.join("kept.txt"), dir.join("ada.png"), elsewhere.join("ada-copy.txt"));
+    std::fs::write(&kept, "one\n").unwrap();
+    std::fs::write(&copy, "two\n").unwrap();
+    let keys = cx.update(|cx| view.read(cx).current_draft_keys(cx));
+    scrollsave::write_chat_draft_in(drafts.path(), &keys, &ChatDraft { text: "look at both".into(), files: vec![text(&gone), text(&kept)], ..Default::default() }).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        terminal.update(cx, |terminal, cx| terminal.note("an older note of another thing", cx));
+        view.update(cx, |view, cx| {
+            view.draft_keys.clear();
+            view.draft_restore(window, cx);
+        });
+        forget_told();
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(said_count(), 0, "the message does not go while the card is in the field");
+        assert_eq!(said_of(&terminal, &["ada.png"], cx).len(), 1, "the Thread says that the file is not there, once");
+        // Another note comes after the refusal: it is no part of what is taken back.
+        terminal.update(cx, |terminal, cx| terminal.note("a later note of another thing", cx));
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(said_of(&terminal, &["ada.png"], cx).len(), 1, "a second press says it again in place of the first: the Thread tells it once");
+        // The person takes the card off and attaches a new copy from elsewhere: the Thread stops saying that the file is not there, and says nothing else less.
+        view.update(cx, |view, cx| view.detach(0, cx));
+        assert!(said_of(&terminal, &["ada.png"], cx).is_empty(), "the refusal is gone with its card: {:?}", all_notes(&terminal, cx));
+        view.update(cx, |view, cx| view.attach(std::slice::from_ref(&copy), cx));
+        let notes = all_notes(&terminal, cx);
+        assert!(notes.iter().any(|line| line == "an older note of another thing") && notes.iter().any(|line| line == "a later note of another thing"), "the other notes stay: {notes:?}");
+        assert_eq!(view.read(cx).draft(cx), "look at both", "the words stay in the field");
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(said_count(), 1, "the message goes once, now that nothing in the field is missing");
+        assert!(said_of(&terminal, &["ada.png"], cx).is_empty(), "and the Thread does not say that a file is not there");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn each_missing_file_keeps_its_own_refusal_until_its_own_card_is_settled(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("draft-refusal-many");
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let dir = crate::testkit::scratch::fresh("draft-refusal-many");
+    let (one, two, three) = (dir.join("one.txt"), dir.join("two.txt"), dir.join("three.txt"));
+    let keys = cx.update(|cx| view.read(cx).current_draft_keys(cx));
+    scrollsave::write_chat_draft_in(drafts.path(), &keys, &ChatDraft { text: "all three".into(), files: vec![text(&one), text(&two), text(&three)], ..Default::default() }).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.draft_keys.clear();
+            view.draft_restore(window, cx);
+        });
+        forget_told();
+        let names = ["one.txt", "two.txt", "three.txt"];
+        view.update(cx, |view, cx| view.send(window, cx));
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(said_of(&terminal, &names, cx).len(), 3, "each of the files is said once, though the press was made twice");
+        // The first card is taken off: only its refusal goes.
+        view.update(cx, |view, cx| view.detach(0, cx));
+        let left = said_of(&terminal, &names, cx);
+        assert!(left.len() == 2 && left.iter().all(|line| !line.contains("one.txt")), "the other two are still said: {left:?}");
+        // The second file is back, and attached: its refusal goes, and the third card keeps its own.
+        std::fs::write(&two, "back\n").unwrap();
+        view.update(cx, |view, cx| view.attach(std::slice::from_ref(&two), cx));
+        let left = said_of(&terminal, &names, cx);
+        assert!(left.len() == 1 && left[0].contains("three.txt"), "only the file that is still not there is said: {left:?}");
+        assert!(view.read(cx).is_missing(&text(&three)), "and its card is still the card of a file that is not there");
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(said_count(), 0, "nothing goes while that card is in the field");
+        assert_eq!(said_of(&terminal, &names, cx).len(), 1, "and it is said once");
+    })
+    .unwrap();
+}
