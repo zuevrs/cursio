@@ -266,6 +266,11 @@ fn what_omp_took_up_begins_in_its_own_row_when_a_report_of_a_helper_waits_ahead_
     assert_eq!(prompts_sent(&talk), ["one"], "{:?}", talk.sent_methods());
     assert_eq!(rows(&log), ["one", "two (waits)", "fresh (waits)", "later (waits)"], "the report has no row: {:?}", log.items);
     assert_eq!(talk.engine.queued_words().len(), 4, "the report, and the three that were said");
+    // omp names both of the two that it was given (mended: a message is said to have begun only when omp had named it, and this one is named first, as omp names what it is given).
+    omp_says(&mut talk, &mut bridge, &queue(&[], &["fresh", "later"]));
+    thread_of(&mut talk, &mut log);
+    assert_eq!(talk.engine.queued_words().len(), 4, "naming what it holds takes nothing up");
+    assert_eq!(rows(&log), ["one", "two (waits)", "fresh (waits)", "later (waits)"], "{:?}", log.items);
     // omp lists the last of the two that it was given: the first of them was taken up, from behind the report and the second.
     omp_says(&mut talk, &mut bridge, &queue(&[], &["later"]));
     thread_of(&mut talk, &mut log);

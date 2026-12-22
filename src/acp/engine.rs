@@ -621,6 +621,9 @@ struct Saying {
     parts: Vec<joined::Part>,
     /// The agent keeps a copy of the words in a queue of its own (omp's follow-up): it is not this queue's alone, and cannot be combined with others.
     owned: bool,
+    /// omp has named these words in a list of what it holds (`queue_update`), so the copy is there, and a list that comes later without them says it was taken up. Before that no list says anything of
+    /// the message: one can be older than the hand-over, and a message that omp cannot queue (a command of its own) is named by none.
+    listed: bool,
 }
 
 impl Saying {

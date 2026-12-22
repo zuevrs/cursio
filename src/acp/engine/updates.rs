@@ -776,8 +776,8 @@ impl Engine {
                     if self.queue.len() >= MOST_AGENT_QUEUED {
                         break;
                     }
-                    if !self.queue.iter().any(|q| q.text == msg) && !self.steered.iter().any(|s| s == &msg) && !self.again.is_words(&msg) {
-                        self.queue.push_back(Saying { owned: true, ..Saying::words(msg.clone()) });
+                    if self.is_news_from_omp(&msg) {
+                        self.queue.push_back(Saying { owned: true, listed: true, ..Saying::words(msg.clone()) });
                         self.window(out, chat::Event::User { text: msg, queued: true, files: Vec::new() });
                     }
                 }
@@ -1002,18 +1002,28 @@ impl Engine {
     }
 
     /// omp listed what it holds behind its turn (`held`). It holds what it was given (`Saying::owned`) in the order it was given it, so the messages of that kind that stand before the first that it still lists were
-    /// taken up by it: each is told as begun and leaves the queue and the file of it. A message that waits here for a turn of its own was never in omp's queue, wherever it stands among the ones that were (one that
-    /// the access or a compaction holds back, or that came back from the file, with another said behind it while a turn goes on): it stays, even when the list is none, and goes when the turn ends. What omp took
-    /// up from behind such a message is moved up to the front first, in the queue and in the rows of the Thread, so that the row told as begun is the one that began (a report of a helper that waits has no row,
-    /// and is passed with no word to the window).
+    /// taken up by it: each is told as begun and leaves the queue and the file of it. That is said only of a message whose words omp has named in a list before (`Saying::listed`): a list that is older than the
+    /// hand-over, or that comes before omp has queued the words, names none of them, and a message that omp cannot queue (a command of its own, which `omp/follow_up` is answered for all the same) is named by none,
+    /// so a list that lacks the words is no word that the message began, and it goes when the turn ends. A list that holds words that no message of the Thread has is the one that says more: omp may hold a message
+    /// under other words (the body of a template for the line that was said), and then what omp was given and has not named was taken up with it. A message that waits here for a turn of its own was never in omp's
+    /// queue, wherever it stands among the ones that were (one that the access or a compaction holds back, or that came back from the file, with another said behind it while a turn goes on): it stays, even when the
+    /// list is none, and goes when the turn ends. What omp took up from behind such a message is moved up to the front first, in the queue and in the rows of the Thread, so that the row told as begun is the one that
+    /// began (a report of a helper that waits has no row, and is passed with no word to the window).
     fn omp_took_up(&mut self, held: &[String], out: &mut Vec<Out>) {
+        let named = |text: &str| held.iter().any(|words| words.as_str() == text.trim());
+        let other_words = held.iter().any(|words| self.is_news_from_omp(words));
+        for waiting in self.queue.iter_mut().filter(|waiting| waiting.owned) {
+            waiting.listed |= named(&waiting.text);
+        }
         // The place of each message that omp took up, as it stands once the ones before it have gone.
         let mut taken: Vec<usize> = Vec::new();
         for (place, waiting) in self.queue.iter().enumerate().filter(|(_, waiting)| waiting.owned) {
-            if held.iter().any(|words| *words == waiting.text) {
+            if named(&waiting.text) {
                 break;
             }
-            taken.push(place - taken.len());
+            if waiting.listed || other_words {
+                taken.push(place - taken.len());
+            }
         }
         if taken.is_empty() {
             return;
@@ -1033,6 +1043,12 @@ impl Engine {
             self.window_works(out, self.doing.clone());
         }
         self.save_queue();
+    }
+
+    /// Whether `words`, as omp lists them behind its turn, are of no message that this Thread has: none that waits, none that it steered into the turn, and not the prompt that the turn began with. What omp lists
+    /// of those is shown already, and the rest came from elsewhere or is a message that omp holds under other words than the ones that were said.
+    fn is_news_from_omp(&self, words: &str) -> bool {
+        !self.queue.iter().any(|waiting| waiting.text.trim() == words) && !self.steered.iter().any(|steer| steer.trim() == words) && !self.again.is_words(words)
     }
 
     /// The mode that an agent said in words (`VendorAcpQuirks::mode_said_in_words`) is its mode now, as what `current_mode_update` says is: the mode chip and the setting take it, and the hold of a mode that the

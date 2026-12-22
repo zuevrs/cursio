@@ -38,14 +38,20 @@ fn kept(state: &Scratch, folder: &Path) -> Option<String> {
     crate::acp::engine::kept_access_in(state.path(), folder, "s1", VendorId::Omp.spec().display_name)
 }
 
-/// The Thread of omp over its own protocol that came up in `folder`, was told by its window that omp holds `access`, and is closed with `behind` waiting after its turn, the folder `state` keeping what a Thread
-/// keeps for a session.
-fn closed_rpc(state: &Scratch, folder: &Path, access: &str, behind: &[&str]) {
+/// The Thread of omp over its own protocol that came up in `folder` and was told by its window that omp holds `access`, the folder `state` keeping what a Thread keeps for a session.
+fn open_rpc(state: &Scratch, folder: &Path, access: &str) -> Talk {
     let mut talk = Talk::new(rpc_in(folder));
     talk.engine.queue_folder = Some(state.path().to_path_buf());
     up_with(&mut talk, comes_back());
     talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": rpc_said()}));
     talk.says(said_approval(access, false));
+    talk
+}
+
+/// The Thread of omp over its own protocol that came up in `folder`, was told by its window that omp holds `access`, and is closed with `behind` waiting after its turn, the folder `state` keeping what a Thread
+/// keeps for a session.
+fn closed_rpc(state: &Scratch, folder: &Path, access: &str, behind: &[&str]) {
+    let mut talk = open_rpc(state, folder, access);
     if !behind.is_empty() {
         say(&mut talk, "the turn");
         for words in behind {
@@ -378,4 +384,59 @@ fn what_waits_here_after_omp_took_up_a_message_comes_back_from_the_file_alone_an
     drop(talk);
     let talk = reopened(&state, rpc_in(&folder), rpc_said());
     assert!(talk.engine.queued_words().is_empty(), "what went is not kept to go again");
+}
+
+/// A list of omp that was made before the message was given to it names none of it, and omp lists the message only after that. Nothing of the first is a word that the message began: it stays in the queue and in the
+/// file that a Thread that is closed in the middle of the turn is brought back from, and it comes back once and goes once on the person's word, as a message that waits does.
+#[test]
+fn a_list_of_omp_older_than_the_hand_over_leaves_the_message_in_the_file_and_it_comes_back_and_goes_once() {
+    let state = Scratch::new("omp-rpc-older-list-closed");
+    let folder = std::env::temp_dir();
+    let mut talk = open_rpc(&state, &folder, "always-ask");
+    say(&mut talk, "the turn");
+    say(&mut talk, "then this");
+    omp_holds(&mut talk, &[]);
+    assert_eq!(talk.engine.queued_words(), ["then this"], "a list of none that omp made before it was given the message takes nothing away");
+    omp_holds(&mut talk, &["then this"]);
+    assert_eq!(talk.engine.queued_words(), ["then this"], "and the list that names it shows it once: no second message waits");
+    drop(talk);
+    // The Thread is opened again in the same session while the turn that omp is at work on has not ended.
+    let mut talk = reopened(&state, rpc_in(&folder), rpc_said());
+    assert_eq!(talk.engine.queued_words(), ["then this"], "the message comes back from the file, once");
+    talk.says(said_approval("always-ask", false));
+    assert!(access_notes(&talk.heard()).is_empty(), "the approval that the Thread had is what omp holds");
+    assert!(prompts_sent(&talk).is_empty(), "nothing is sent by itself: {:?}", talk.sent_methods());
+    talk.says(chat::Input::SendNow { at: 0, text: "then this".into() });
+    assert_eq!(prompts_sent(&talk), ["then this"], "the person's word sends it, once: {:?}", talk.sent_methods());
+    ends_turn(&mut talk, "end_turn");
+    assert_eq!(prompts_sent(&talk), ["then this"], "and nothing goes after it: {:?}", talk.sent_methods());
+    assert!(talk.engine.queued_words().is_empty());
+}
+
+/// Two messages come back from the file, and the person says a third: that word lets the first go, and the other two wait behind its turn. omp has no copy of any of them, and a list of it that is older than the word,
+/// whatever it names, is no word on what waits: nothing is taken away, nothing is shown twice, and each goes once, in the order it was said.
+#[test]
+fn a_list_of_omp_older_than_a_fresh_message_takes_none_of_the_restored_ones_and_each_goes_once() {
+    let state = Scratch::new("omp-rpc-restored-older-list");
+    let folder = std::env::temp_dir();
+    closed_rpc(&state, &folder, "always-ask", &["first", "second"]);
+    let mut talk = reopened(&state, rpc_in(&folder), rpc_said());
+    let mut log = chat::ChatLog::default();
+    talk.says(said_approval("always-ask", false));
+    assert_eq!(drawn(&mut talk, &mut log), ["first (waits)", "second (waits)"], "what came back waits for the person");
+    assert!(prompts_sent(&talk).is_empty(), "nothing is sent by itself: {:?}", talk.sent_methods());
+    say(&mut talk, "fresh");
+    assert_eq!(prompts_sent(&talk), ["first"], "the word lets the first go, once: {:?}", talk.sent_methods());
+    assert_eq!(talk.engine.queued_words(), ["second", "fresh"]);
+    assert_eq!(drawn(&mut talk, &mut log), ["first", "second (waits)", "fresh (waits)"]);
+    // The lists that omp made before the word: what it held of them, and then none.
+    omp_holds(&mut talk, &["first", "second"]);
+    omp_holds(&mut talk, &[]);
+    assert_eq!(talk.engine.queued_words(), ["second", "fresh"], "no list of the agent's takes away what waits here");
+    assert_eq!(drawn(&mut talk, &mut log), ["first", "second (waits)", "fresh (waits)"], "and no row is shown twice");
+    ends_turn(&mut talk, "end_turn");
+    ends_turn(&mut talk, "end_turn");
+    ends_turn(&mut talk, "end_turn");
+    assert_eq!(prompts_sent(&talk), ["first", "second", "fresh"], "each went once, in order: {:?}", talk.sent_methods());
+    assert!(talk.engine.queued_words().is_empty());
 }
