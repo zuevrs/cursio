@@ -120,7 +120,12 @@ impl Workspace {
             };
             // A pane keeps its number when the program in front of its shell ends and another takes its place, and so does the Thread of a program that ended and was begun again in the same shell: what runs there
             // is told by when it came in front of the shell as well, and stays the same for as long as it runs.
-            out.push(Item::new(kind, format!("{machine}/{id}")).begun(terminal.program_started()));
+            // The same running agent may open a different conversation without leaving its pane. Bind the confirmation to the session we saw, including a first identification after the card opened.
+            let key = match terminal.session().filter(|name| !name.is_empty()) {
+                Some(session) => format!("{machine}/{id}/session/{session}"),
+                None => format!("{machine}/{id}"),
+            };
+            out.push(Item::new(kind, key).begun(terminal.program_started()));
         }
         out
     }

@@ -32,6 +32,8 @@ mod wait_tests;
 mod idle_card_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod replaced_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod comments_yes_tests;
 mod impact;
 #[cfg(test)]
 mod impact_tests;

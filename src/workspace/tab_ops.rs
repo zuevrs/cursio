@@ -248,11 +248,15 @@ impl Workspace {
             .sum()
     }
 
-    /// Time goes by for the questions that the same press answers, and for the yes that was said to words that nothing else keeps (`words_yes`), which lapses with them.
+    /// Time goes by for the questions that the same press answers, and for the yes that was said to words that nothing else keeps (`words_yes`) and to the review comments that a restart asked about
+    /// (`Inside::comments_yes`), which lapse with them.
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn age_quit_confirm_for_test(&mut self, by: Duration) {
         self.closing_pinned.age_for_test(by);
         for (_, at) in &mut self.words_yes {
+            *at = at.checked_sub(by).unwrap_or(*at);
+        }
+        if let Some((_, at)) = self.update.inside.as_mut().and_then(|inside| inside.comments_yes.as_mut()) {
             *at = at.checked_sub(by).unwrap_or(*at);
         }
     }

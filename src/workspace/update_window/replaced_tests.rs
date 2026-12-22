@@ -173,3 +173,52 @@ fn a_wait_for_a_quiet_moment_asks_and_begins_nothing_over_a_thread_that_took_the
     assert!(view.update(cx, |ws, _| ws.update.inside.as_ref().is_some_and(|inside| inside.asked.is_some())), "the card asks about it");
     assert!(view.update(cx, |ws, _| ws.update.when_idle.is_none()), "the wait is over: the person's press is what goes on from here");
 }
+
+/// The server says that the program `program` is in front of the shell of the pane `pane`, and says nothing of when it came there: what a program that follows another in the same line is told by.
+fn in_front(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId, program: &str) {
+    view.update(cx, |ws, cx| ws.panes[&pane].terminal.clone().update(cx, |terminal, cx| terminal.process_is(program, cx)));
+}
+
+/// A program that comes in front of another with no prompt between them (`sleep 100; vim`, `make && cargo run`) never gives the pane back to its shell, so the pane's number, the count and the moment that
+/// the shell began the first program are all as the person was shown them, and the server says only that the name in front is another. That is a program that the yes was not for: the last look stops
+/// the restart for it, and not for the same program that says its name again.
+#[gpui_kit::test]
+fn a_program_that_followed_the_confirmed_one_in_the_same_line_stops_the_last_look_and_the_same_one_going_on_does_not(cx: &mut TestAppContext) {
+    let _own = OwnRun::begins();
+    let (_guard, handle, first) = a_first_window(cx);
+    handle.update(cx, |_, window, cx| first.update(cx, |ws, cx| tab_of(ws, &[4], "build", window, cx))).expect("the window is open");
+    runs(cx, &first, 4, "sleep", 5);
+    assert_eq!(counts(cx, &first, false), (1, 0, 0), "a window that holds its panes itself ends a program with a restart that keeps them");
+    said_yes(cx, &first, false);
+    assert!(goes_on(cx, &first, false), "it runs as it did");
+    // The server says the name again, as it does at each look: the same program.
+    in_front(cx, &first, 4, "sleep");
+    assert!(goes_on(cx, &first, false), "the same program, said again, is the one that was confirmed");
+    // The first program ended and another began in the same line: the shell was never in front, and the pane is told by its number and the count only.
+    in_front(cx, &first, 4, "vim");
+    assert_eq!(counts(cx, &first, false), (1, 0, 0), "the count is as it was");
+    assert!(!goes_on(cx, &first, false), "the program that follows in the line is not the one that was confirmed");
+    assert!(goes_on(cx, &first, false), "what is shown is what ends now, so a look at what has not changed since goes on");
+    // And a third in the same line is a start again.
+    in_front(cx, &first, 4, "less");
+    assert!(!goes_on(cx, &first, false), "each program that follows is one that nobody was shown");
+    assert!(goes_on(cx, &first, false));
+}
+
+#[gpui_kit::test]
+fn the_same_agent_opening_another_conversation_in_place_needs_a_new_restart_confirmation(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    give_a_thread(cx, handle, &first, 7, a_conversation());
+    began_ago(cx, &first, 7, 5);
+    let tells = |cx: &mut TestAppContext, session: &str| {
+        first.update(cx, |ws, cx| ws.panes[&7].terminal.clone().update(cx, |terminal, _| terminal.agent_says_session(session)));
+    };
+    tells(cx, "first");
+    said_yes(cx, &first, true);
+    tells(cx, "first");
+    assert!(goes_on(cx, &first, true));
+    tells(cx, "second");
+    assert_eq!(counts(cx, &first, true), (0, 0, 1));
+    assert!(!goes_on(cx, &first, true), "the previous conversation was the one at risk when the person agreed");
+    assert!(goes_on(cx, &first, true));
+}

@@ -595,6 +595,10 @@ pub struct Terminal {
     /// When the program that is in the foreground started, if it is not the
     /// shell.
     running_since: Option<Instant>,
+    /// When the program in the foreground came in front, if it is not the shell: the moment it came in front of the shell, and for a program that came in front of another with no prompt between
+    /// (`a; b`, `a && b`) the moment that the server first said its name, since no shell was in front to begin it and `running_since` stays as the first program began it. What a start is told by
+    /// (`program_started`).
+    in_front_since: Option<Instant>,
     /// Whether a person in this window typed the line that began the program in front: a Return went from here into the shell within `TYPED_BEFORE` before the program came in front of it
     /// (`apply_process`). A program that the window started with its own line (`Spawn::input`), that another agent started, or that was in front before this window took the pane was
     /// typed by nobody here. Gone with the program. The Terminal pane offers the agent's Thread only for a start that a person typed (`Workspace::thread_offered`).
@@ -756,6 +760,7 @@ impl Terminal {
         this.status_found = info.status.is_some();
         this.status_heard = this.status_since;
         this.running_since = (!is_shell(&info.process)).then(Instant::now);
+        this.in_front_since = this.running_since;
         this.screen_at_program = this.running_since.map(|_| this.screen_ink());
         this.cwd = info.cwd.clone().map(PathBuf::from);
         session.request(&Request::Attach {
@@ -957,6 +962,7 @@ impl Terminal {
             anew_why: None,
             title_tried: None,
             running_since: None,
+            in_front_since: None,
             typed_start: false,
             began_known: None,
             screen_at_program: None,
@@ -2421,9 +2427,10 @@ impl Terminal {
         self.running_since.map(|since| since.elapsed())
     }
 
-    /// When the program in front came in front of the shell, when it is not the shell: what a start is told by (`Pane::offer_closed` is the start that its cross was pressed for).
+    /// When the program in front came in front, when it is not the shell: of the shell, or of the program that was in front before it with no prompt between (`in_front_since`). What a start is told by
+    /// (`Pane::offer_closed` is the start that its cross was pressed for, and the last look of a restart tells the program that runs now from the one that the person was shown by it).
     pub fn program_started(&self) -> Option<Instant> {
-        self.running_since
+        self.in_front_since
     }
 
     /// Whether a person in this window typed the line that began the program in front (`typed_start`).
@@ -2477,6 +2484,7 @@ impl Terminal {
     #[cfg(test)]
     pub(crate) fn began_running_ago(&mut self, ago: Duration) {
         self.running_since = Instant::now().checked_sub(ago);
+        self.in_front_since = self.running_since;
     }
 
     /// A test makes an agent that has been as its status says it is for `ago`, as one is that asked a while back (the time is a real one, and no window test waits for it).
@@ -2505,8 +2513,15 @@ impl Terminal {
                 .map(str::to_string);
             if !is_shell(&process) && self.process.as_deref().is_none_or(is_shell) {
                 self.running_since = Some(Instant::now());
+                self.in_front_since = self.running_since;
                 self.screen_at_program = Some(self.screen_ink());
                 self.typed_start = self.sent_at.get().is_some_and(|at| at.elapsed() <= TYPED_BEFORE);
+            } else if is_shell(&process) {
+                self.in_front_since = None;
+            } else if self.process.as_deref() != Some(process.as_str()) {
+                // Another program is in front of the one that was, and the shell never was between them (`a; b`, `a && b`): nothing says that it began but its name, which is another. It is a start of its own
+                // for whatever is told by one (a restart that was confirmed for the first program asks again), while the clock of the first program, its screen and the line that was typed for it stay as they were.
+                self.in_front_since = Some(Instant::now());
             }
             // A title belongs to the program that set it; once the shell is
             // back in front, whatever it said is out of date. So is a
@@ -4065,6 +4080,11 @@ mod ran_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_drew_tests.rs"]
 mod drew_tests;
+
+/// When the program in front came in front (`program_started`), for a program that came after the shell's prompt and for one that came in front of another with no prompt between.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_front_tests.rs"]
+mod front_tests;
 
 /// The pictures that a pane drew are given back to the window when the pane is closed (`Terminal::build`).
 #[cfg(all(test, feature = "offscreen"))]
