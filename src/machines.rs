@@ -136,6 +136,9 @@ pub enum MachinesEvent {
     SetUp(usize),
     /// The card of what ssh asks while the computer at this position is reached is to be shown again: it was put away, and the menu of the heading says that it waits.
     Answer(usize),
+    /// The computer at `ix` is to be logged in to by hand for ONE forward of it that was refused a login (the one that listens on `local` here and goes to `remote` there): the line is typed into a new Terminal
+    /// tab as `SetUp` has it typed, and the end of its command asks that forward to try now and nothing else.
+    SetUpForward { ix: usize, local: u16, remote: u16 },
 }
 
 impl EventEmitter<MachinesEvent> for Machines {}
@@ -364,6 +367,14 @@ impl Machines {
     pub fn set_up(&mut self, ix: usize, cx: &mut Context<Self>) {
         if ix < self.chips.len() && self.chips[ix].is_remote() {
             cx.emit(MachinesEvent::SetUp(ix));
+        }
+    }
+
+    /// The computer at `ix` is to be logged in to by hand, in a Terminal tab, for the one forward of it that listens on `local` here and goes to `remote` there: the shell types the line there and
+    /// asks that forward, and no other, to try when the command ends.
+    pub fn set_up_forward(&mut self, ix: usize, local: u16, remote: u16, cx: &mut Context<Self>) {
+        if ix < self.chips.len() && self.chips[ix].is_remote() {
+            cx.emit(MachinesEvent::SetUpForward { ix, local, remote });
         }
     }
 

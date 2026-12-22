@@ -184,6 +184,14 @@ impl State {
             _ => None,
         }
     }
+
+    /// It gave up for a login that only a person at a terminal can make (a password, the passphrase of a key that no agent holds, a host's key that was never trusted: `Needs::asks_by_hand`)
+    /// and waits for that. A forward that is being made, one that waits out a pause (it asks again by itself) and one that gave up for another reason (a port here that is taken, a key that
+    /// changed) is not one: a sign-in does not mend those, so they are not offered one.
+    #[cfg(any(feature = "gui", test))]
+    pub fn asks_a_login(&self) -> bool {
+        matches!(self, State::Failed(said) if remote::needs_of(said).is_some_and(remote::Needs::asks_by_hand))
+    }
 }
 
 // A computer name may be reused for another ssh destination while its tabs are open.
@@ -976,6 +984,22 @@ pub fn retry(machine: &str, local: u16) {
     }
 }
 
+/// The command of a sign-in that was begun for ONE forward of `machine` (the one that listens on `local` here and goes to `remote` there) has ended: asks that forward to try now, and no other.
+/// It is asked only if what the sign-in was for is still so: the forward is still there with those two ports, still goes to the host that the sign-in went to (a forward made for another host or
+/// ssh port under the same name is not where the person signed in), and still waits for a login (`State::asks_a_login`). The person can have changed any of that while they were in the
+/// terminal (closed the forward, made it for another port, let it be retired for another host), and then nothing is rung: a bell rung at a forward that is not waiting for a login would stay
+/// set and cut the next pause that forward waits short. True when the forward was asked.
+#[cfg(any(feature = "gui", test))]
+pub fn retry_after_sign_in(machine: &MachineConfig, local: u16, remote: u16) -> bool {
+    let list = runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(run) = list.iter().find(|run| same(&run.machine, &machine.name) && run.local == local && run.remote == remote && !run.stopped()) else { return false };
+    if run.destination.as_ref().is_some_and(|went| *went != Destination::of(machine)) || !run.state().asks_a_login() {
+        return false;
+    }
+    run.ring();
+    true
+}
+
 /// One line for each forward that is being made, for a test that reads what runs.
 #[cfg(test)]
 pub fn describe(machine: &str) -> String {
@@ -1019,6 +1043,8 @@ mod wake_tests;
 mod start_tests;
 #[cfg(test)]
 mod destination_tests;
+#[cfg(test)]
+mod sign_in_tests;
 #[cfg(all(test, windows))]
 mod job_tests;
 #[cfg(all(test, unix))]

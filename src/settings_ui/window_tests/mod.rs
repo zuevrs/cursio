@@ -1126,6 +1126,8 @@ mod press_truth;
 mod shortcut_change;
 // The end of the command in the tab that `Set up in a Terminal tab` opened asks that Computer again, as `Check` does, and its row says what comes back.
 mod computers_set_up_ends;
+// A forward that was refused a login has `Set up in a Terminal tab` in its row, which types the line for that forward alone and asks no other.
+mod computers_forward_set_up;
 mod computers_asked;
 // One card for each agent: the accounts and the plan of an agent are parts of its card, and the two pages that held them are out of the list and open the page of the agents.
 mod one_card;

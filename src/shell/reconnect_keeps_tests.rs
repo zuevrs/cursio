@@ -518,3 +518,114 @@ fn a_key_put_right_while_the_person_signs_in_is_the_same_computer_and_its_files_
     assert!(far.ask(Question::Home).is_err());
     assert_eq!(dials.load(Ordering::SeqCst), 2, "the same computer: its files are tried once");
 }
+
+/// What ssh says when it is refused the login: a forward that heard it gave up, and waits for a person.
+const LOGIN_REFUSED: &str = "me@one.example.org: Permission denied (publickey).";
+
+/// How many tabs the first window has.
+fn tabs_of_this_mac(cx: &mut TestAppContext, o: &Opened) -> usize {
+    o.shell.read_with(cx, |shell, cx| shell.local().read(cx).tab_count_for_test())
+}
+
+/// The press of the Browser's sign-in beside the forward that listens on `local` here and goes to `remote` there: the model of the heading's menu is asked for the line of the computer, for that forward.
+fn press_the_forward_sign_in(cx: &mut TestAppContext, o: &Opened, name: &str, local: u16, remote: u16) {
+    let ix = index_of(cx, o, name);
+    let machines = o.shell.read_with(cx, |shell, _| shell.machines.clone());
+    machines.update(cx, |machines, cx| machines.set_up_forward(ix, local, remote, cx));
+    settle(cx, o);
+}
+
+/// The command in the tab that the press opened ends, as the terminal of the tab says it, and the shell goes on from there.
+fn end_the_front_command(cx: &mut TestAppContext, o: &Opened) {
+    let local = o.shell.read_with(cx, |shell, _| shell.local());
+    let terminal = local.read_with(cx, |workspace, _| workspace.active_terminal()).expect("the tab in front has its terminal");
+    terminal.update(cx, |_, cx| cx.emit(crate::terminal::TerminalEvent::CommandEnded));
+    settle(cx, o);
+}
+
+#[gpui_kit::test]
+fn a_forward_refused_a_login_alone_is_signed_in_by_hand_and_the_end_of_the_command_asks_that_forward_and_nothing_else(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    let name = "forward-sign-in-box";
+    open_at(cx, &o, name, "me@one.example.org");
+    let held = a_computer(name, "me@one.example.org");
+    edit(cx, &o, held.clone());
+    // Two forwards of the open computer gave up for a login, one is up, one waits out a pause; its files are refused a login too, and its layout is kept.
+    let _target = StandIn::made_for(&held, 4951, 3000, true, ForwardState::Failed(LOGIN_REFUSED.to_string()));
+    let _sibling = StandIn::made_for(&held, 4952, 8080, true, ForwardState::Failed(LOGIN_REFUSED.to_string()));
+    let _up = StandIn::made_for(&held, 4953, 5173, true, ForwardState::Listening);
+    let _cut = StandIn::made_for(&held, 4954, 9000, true, ForwardState::Lost("connection reset".into()));
+    let (far, dials) = refuse_files(cx, &o, name, "me@one.example.org");
+    keep_a_layout(name, 7_033);
+    let (at_open, window, tabs) = (reached(), window_of(cx, &o, name), tabs_of_this_mac(cx, &o));
+
+    // The Thread is well: the computer is open, and its heading offers nothing to sign in to. The press is on one forward.
+    assert!(is_ready(cx, &o, name) && !offers_sign_in(cx, &o, name));
+    press_the_forward_sign_in(cx, &o, name, 4951, 3000);
+    assert_eq!(tabs_of_this_mac(cx, &o), tabs + 1, "the line is typed in a new tab of this Mac");
+    for local in [4951, 4952, 4953, 4954] {
+        assert!(!was_asked_to_try_again(name, local), "the press only types the line: the Return is the person's, and nothing is asked until the command ends ({local})");
+    }
+
+    // The person runs it, and its command ends: that forward is asked to try now, and no other forward, no file, no Thread and no session.
+    end_the_front_command(cx, &o);
+    assert!(was_asked_to_try_again(name, 4951), "the forward that the sign-in was for tries now");
+    assert!(!was_asked_to_try_again(name, 4952), "another forward that also waits for a login has a sign-in of its own");
+    assert!(!was_asked_to_try_again(name, 4953), "one that is up is not touched");
+    assert!(!was_asked_to_try_again(name, 4954), "and one that waits out a pause is left to its own pause: the sign-in was not for it");
+    assert!(far.ask(Question::Home).is_err());
+    assert_eq!(dials.load(Ordering::SeqCst), 1, "the files were not tried: the sign-in was for a forward, and they have their own");
+    assert_eq!(reached(), at_open, "no reconnect");
+    assert_eq!(window_of(cx, &o, name), window, "the window was not made again");
+    assert!(is_ready(cx, &o, name));
+    assert_eq!(layout_server(name), Some(7_033), "the layout of its tabs was not touched");
+    assert_eq!((list_len(cx, &o), chips(cx, &o)), (2, 2), "the computer is held once");
+    assert_eq!(tabs_of_this_mac(cx, &o), tabs + 1, "and the end opened no other tab");
+}
+
+#[gpui_kit::test]
+fn the_end_of_a_forwards_sign_in_typed_for_a_host_that_the_name_has_left_asks_no_forward_at_any_host(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    let name = "forward-sign-in-moved-box";
+    open_at(cx, &o, name, "me@one.example.org");
+    let (one, two) = (a_computer(name, "me@one.example.org"), a_computer(name, "me@two.example.org"));
+    edit(cx, &o, one.clone());
+    let _old = StandIn::made_for(&one, 4961, 3000, true, ForwardState::Failed(LOGIN_REFUSED.to_string()));
+    press_the_forward_sign_in(cx, &o, name, 4961, 3000);
+
+    // While the person signs in at the host that the line was typed for, the file gives the name another host, and the same port is refused a login there too: the login that is made is at the old one.
+    edit(cx, &o, two.clone());
+    let _new = StandIn::made_for(&two, 4961, 3000, true, ForwardState::Failed(LOGIN_REFUSED.to_string()));
+    end_the_front_command(cx, &o);
+    assert!(!was_asked_to_try_again(name, 4961), "the forward of the host that has the name now is not asked for a login that was made at the old one");
+}
+
+#[gpui_kit::test]
+fn the_sign_in_on_the_row_of_a_forward_in_the_settings_types_the_line_in_the_first_window_and_its_end_asks_that_forward_alone(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    let name = "forward-row-sign-in-box";
+    open_at(cx, &o, name, "me@one.example.org");
+    let held = a_computer(name, "me@one.example.org");
+    edit(cx, &o, held.clone());
+    let _target = StandIn::made_for(&held, 4971, 3000, true, ForwardState::Failed(LOGIN_REFUSED.to_string()));
+    let _sibling = StandIn::made_for(&held, 4972, 8080, true, ForwardState::Failed(LOGIN_REFUSED.to_string()));
+    let ix = index_of(cx, &o, name);
+    ask(cx, &o, |shell, window, cx| shell.select(ix, window, cx));
+    assert_ne!(o.shell.read_with(cx, |shell, _| shell.active), 0);
+    super::settings_window_tests::open_the_settings(cx, &o);
+    let (tabs, at_open) = (tabs_of_this_mac(cx, &o), reached());
+
+    super::settings_window_tests::tell(
+        cx,
+        &o,
+        crate::settings_ui::SettingsEvent::SetUpForward { name: name.to_string(), line: "echo typed-for-the-forward".to_string(), local: 4971, remote: 3000 },
+    );
+    assert_eq!(o.shell.read_with(cx, |shell, _| shell.active), 0, "Return must go to the local sign-in tab, not the remote shell");
+    assert_eq!(tabs_of_this_mac(cx, &o), tabs + 1, "the line is typed in a new tab of the first window, which comes forward to show it");
+    assert!(!was_asked_to_try_again(name, 4971) && !was_asked_to_try_again(name, 4972), "typing asks nothing");
+    end_the_front_command(cx, &o);
+    assert!(was_asked_to_try_again(name, 4971), "the forward of the row tries now");
+    assert!(!was_asked_to_try_again(name, 4972), "and the other row's forward is not asked");
+    assert_eq!(reached(), at_open, "no reconnect");
+    assert!(is_ready(cx, &o, name));
+}

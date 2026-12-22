@@ -509,3 +509,116 @@ fn the_file_connection_that_a_name_has_left_is_let_go_of_and_the_old_host_is_not
     assert_eq!(dials.load(Ordering::SeqCst), 1, "and nothing was dialled at the old host after the file said another");
     assert_eq!(far_host(cx, &ws).as_deref(), Some("me@two.example.org"), "the window asks the host that has the name now");
 }
+
+#[gpui_kit::test]
+fn a_forward_offers_the_login_by_hand_only_while_it_waits_for_a_person_and_the_file_has_a_line_to_type(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("channels-forward-ask-login");
+    let home = TestHome::new("channels-forward-ask-login");
+    let (_guard, _handle, ws) = window_of(cx, &home, &[(61, "zsh")], true);
+    let this = "channels-forward-ask-login-box";
+    let held = a_computer(this, "me@one.example.org");
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            ws.machine = Some(this.to_string());
+            ws.config.machines = vec![held.clone()];
+        })
+    });
+    // Five forwards of the Computer, each in a state of its own: one that gave up for a login, one that gave up for a port here that is taken, one that gave up for a key that changed,
+    // one that was cut and waits out a pause to ask again by itself (with the same words) and one that is up.
+    let _refused = StandIn::made_for(&held, 4361, 3000, true, ForwardState::Failed("me@one.example.org: Permission denied (publickey).".into()));
+    let _taken = StandIn::made_for(&held, 4362, 3001, true, ForwardState::Failed("Port 4362 could not be listened on.".into()));
+    let _changed = StandIn::made_for(&held, 4363, 3002, true, ForwardState::Failed("WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!".into()));
+    let _cut = StandIn::made_for(&held, 4364, 3003, true, ForwardState::Lost("me@one.example.org: Permission denied (publickey).".into()));
+    let _up = StandIn::made_for(&held, 4365, 3004, true, ForwardState::Listening);
+    let offer = |cx: &mut TestAppContext, local: u16| ws.read_with(cx, |ws, _| ws.forward_asking_a_login(local).map(|(remote, _)| remote));
+    assert_eq!(offer(cx, 4361), Some(3000), "the forward that was refused the login offers it, and says which port there it is");
+    for local in [4362, 4363, 4364, 4365, 4366] {
+        assert_eq!(offer(cx, local), None, "{local}: a sign-in mends neither a port that is taken nor a key that changed, and what tries by itself or is up is not waiting for a person, and a port with no forward has none");
+    }
+    let said = ws.read_with(cx, |ws, _| ws.forward_asking_a_login(4361).map(|(_, said)| said)).expect("offered");
+    assert!(said.contains("Permission denied"), "what ssh said is what the offer shows as its reason: {said}");
+
+    // The page that did not load is a forward's when its address is the port here of a forward that waits for a login, whichever way the address is written, and no other page is.
+    let page = |cx: &mut TestAppContext, url: &str| ws.read_with(cx, |ws, _| ws.forward_refused_for(url).map(|(local, remote, _)| (local, remote)));
+    for url in ["http://127.0.0.1:4361", "http://127.0.0.1:4361/app?x=1", "http://localhost:4361/", "localhost:4361"] {
+        assert_eq!(page(cx, url), Some((4361, 3000)), "{url}");
+    }
+    for url in ["http://127.0.0.1:4362/", "http://127.0.0.1:4364/", "http://127.0.0.1:4365/", "http://127.0.0.1:4366/", "https://example.com/", "https://127.0.0.1:4361/", ""] {
+        assert_eq!(page(cx, url), None, "{url}: not a page that a sign-in is for");
+    }
+
+    // Nothing to type: a place that ssh would read as an option has no line, and a window that is no Computer's has nobody to sign in to.
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.machines = vec![a_computer(this, "-oProxyCommand=x")]));
+    assert_eq!(offer(cx, 4361), None, "no line to type, so nothing to offer");
+    assert_eq!(page(cx, "http://127.0.0.1:4361/"), None);
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            ws.config.machines = vec![held.clone()];
+            ws.machine = None;
+        })
+    });
+    assert_eq!(offer(cx, 4361), None, "the forwards of a Computer are none of the first window's: it has no Computer to sign in to");
+}
+
+#[gpui_kit::test]
+fn the_press_on_the_sign_in_of_a_forward_asks_for_the_line_of_its_own_computer_for_that_forward_and_nothing_more(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("channels-forward-sign-in");
+    let home = TestHome::new("channels-forward-sign-in");
+    let (_guard, _handle, ws) = window_of(cx, &home, &[(61, "zsh")], true);
+    let this = "channels-forward-sign-in-box";
+    let held = a_computer(this, "me@one.example.org");
+    let (far, dials) = refused();
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            ws.machine = Some(this.to_string());
+            ws.config.machines = vec![held.clone()];
+            ws.far = Some(far.clone());
+        })
+    });
+    let _refused = StandIn::made_for(&held, 4371, 3000, true, ForwardState::Failed("me@one.example.org: Permission denied (publickey).".into()));
+    let _other = StandIn::made_for(&held, 4372, 8080, true, ForwardState::Failed("me@one.example.org: Permission denied (publickey).".into()));
+    // Two Computers are open beside This Mac and both are well: the Thread of this one is up, and it is one forward that is refused.
+    add(cx, &ws, "channels-forward-sign-in-other", Status::Ready, Vec::new());
+    add(cx, &ws, this, Status::Ready, Vec::new());
+    let machines = cx.update(|cx| ws.read(cx).machines.clone());
+    let ix = machines.read_with(cx, |machines, _| machines.position(this)).expect("the chip of the Computer");
+    let asked: Rc<RefCell<Vec<String>>> = Rc::default();
+    let seen = asked.clone();
+    let _listening = cx.update(|cx| {
+        cx.subscribe(&machines, move |_, event: &MachinesEvent, _| {
+            seen.borrow_mut().push(match event {
+                MachinesEvent::SetUpForward { ix, local, remote } => format!("set up {ix} for {local}:{remote}"),
+                MachinesEvent::SetUp(ix) => format!("set up {ix}"),
+                _ => "something else".to_string(),
+            });
+        })
+    });
+
+    // The files of this Computer were dialled while the window was set up, or are dialled by the question below, whichever comes first, and a refused login is dialled once and then waits for a person:
+    // that dial belongs to the fixture. What was asked of the window is let run, and the dial is made certain and counted here, before the press, so that what the press itself does to the files is
+    // the difference.
+    cx.run_until_parked();
+    assert!(refusal_of(&far).contains("Permission denied"));
+    let before_the_press = dials.load(Ordering::SeqCst);
+    assert!(before_the_press >= 1, "the files were dialled before the press, by the fixture, and the refusal waits for a person");
+
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.forward_sign_in(4371, 3000, cx)));
+    cx.run_until_parked();
+    assert_eq!(
+        *asked.borrow(),
+        [format!("set up {ix} for 4371:3000")],
+        "what the row of the heading's menu asks, for the chip of this Computer, with the one forward: no reconnect, no try of the files, and not the sign-in of the whole Computer"
+    );
+    assert!(!was_asked_to_try_again(this, 4371), "the press only types the line: the forward is asked when the command that the person runs ends");
+    assert!(!was_asked_to_try_again(this, 4372), "and no other forward is");
+    assert_eq!(dials.load(Ordering::SeqCst), before_the_press, "the press dialled nothing of the files");
+    // Nothing rang the files either: the next question of them is refused as before, from the refusal that waits, and is no new dial.
+    assert!(refusal_of(&far).contains("Permission denied"));
+    assert_eq!(dials.load(Ordering::SeqCst), before_the_press, "the refused files still wait for a person: the sign-in of a forward is none of theirs");
+
+    // The Computer is not on the list of the shell any more (its chip is gone): there is nobody to ask, and nothing is told.
+    asked.borrow_mut().clear();
+    cx.update(|cx| ws.update(cx, |ws, _| ws.machine = Some("channels-forward-sign-in-gone".to_string())));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.forward_sign_in(4371, 3000, cx)));
+    assert!(asked.borrow().is_empty(), "a Computer with no chip is not signed in to");
+}

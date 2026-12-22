@@ -28,6 +28,38 @@ impl Workspace {
         }
     }
 
+    /// The forward of this Computer that listens on `local` here, when it gave up for a login that a person has to make (`State::asks_a_login`) and the file has the line to type for it
+    /// (`has_setup_line`): its port there, and what ssh said. The Browser and the Computers page offer a sign-in beside such a forward and beside no other: one that is being made or waits out a
+    /// pause is trying by itself, and one that gave up for another reason (a port here that is taken, a key that changed) is not mended by a sign-in.
+    pub(super) fn forward_asking_a_login(&self, local: u16) -> Option<(u16, String)> {
+        let name = self.machine.as_deref().filter(|name| self.has_setup_line(name))?;
+        crate::forward::active_for_machine(name)
+            .into_iter()
+            .find(|(port, _, state)| *port == local && state.asks_a_login())
+            .map(|(_, remote, state)| (remote, state.why().unwrap_or_default().to_string()))
+    }
+
+    /// The forward whose refused login is why the page at `url` did not load, as its port here, its port there and what ssh said: the address is a port here that a forward of this Computer holds
+    /// (`forward::browser_url`) and that forward waits for a person to sign in. An address that did not load for any other reason, and a forward that is up or trying by itself, is not this.
+    pub(super) fn forward_refused_for(&self, url: &str) -> Option<(u16, u16, String)> {
+        let (local, _) = crate::forward::remote_port_in_url(url)?;
+        let (remote, said) = self.forward_asking_a_login(local)?;
+        Some((local, remote, said))
+    }
+
+    /// `Set up in a Terminal tab` beside the forward that listens on `local` here and goes to `remote` there, which was refused a login: what the row of the heading's menu asks for the Computer
+    /// (`MachinesEvent`), for this one forward. The shell types the line into a Terminal tab of This Mac and leaves the Return to the person, and the end of that command asks this forward to try now
+    /// and nothing else (`Workspace::open_set_up_tab_for`, `forward::retry_after_sign_in`): nothing is asked of the Computer's session, its files or its other forwards, and nothing that was sent is
+    /// sent again.
+    pub(super) fn forward_sign_in(&mut self, local: u16, remote: u16, cx: &mut Context<Self>) {
+        let Some(name) = self.machine.clone() else { return };
+        self.machines.update(cx, |machines, cx| {
+            if let Some(ix) = machines.position(&name) {
+                machines.set_up_forward(ix, local, remote, cx);
+            }
+        });
+    }
+
     /// The Computer was let go of: its file connection is not dialled again, not even for a question that a thread of the window asks a moment later.
     pub(super) fn channels_let_go(&mut self) {
         if let Some(far) = &self.far {

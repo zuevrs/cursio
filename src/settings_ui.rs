@@ -433,6 +433,10 @@ pub enum SettingsEvent {
     /// A theme file of VS Code was chosen on `Import theme`: its colours are made into a look and put in the sheet that edits a colour scheme, over the first window, with what the file said that
     /// a look has no place for. The window wears the colours while the sheet is open; nothing is written until the person saves it (`Shell::open_theme_review`).
     ReviewLook(Box<crate::import::vscode::Reading>),
+    /// `Set up in a Terminal tab` on the row of ONE forward of the Computer called `name` that was refused a login (the one that listens on `local` here and goes to `remote` there): the same tab as
+    /// `SetUpComputer` types, with the same line, and the end of its command asks that forward to try now and nothing else (`forward::retry_after_sign_in`): the Computer is not asked again
+    /// and nothing of its other forwards, its files or its Thread is told.
+    SetUpForward { name: String, line: String, local: u16, remote: u16 },
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).

@@ -1438,21 +1438,23 @@ impl Shell {
                 _ => {}
             },
             MachinesEvent::OpenTab { machine, tab } => self.open_tab_of(*machine, *tab, window, cx),
-            MachinesEvent::SetUp(ix) => self.set_up_machine(*ix, window, cx),
+            MachinesEvent::SetUp(ix) => self.set_up_machine(*ix, None, window, cx),
             MachinesEvent::Answer(ix) => self.show_question_of(*ix, window, cx),
+            MachinesEvent::SetUpForward { ix, local, remote } => self.set_up_machine(*ix, Some((*local, *remote)), window, cx),
         }
     }
 
     /// The line that logs in to the computer at `ix` by hand is typed into a new Terminal tab of this Mac, which is brought to the front so that it is seen: ssh asks
     /// there what it needs, and the Return is the person's (the same line as the `Set up in a Terminal tab` of the Computers page, `remote::setup_line`). The tab is followed as that
-    /// page's is: the end of its command asks the Computer again where the Computers page of Settings is open (`WorkspaceEvent::SetUpEnded`).
-    fn set_up_machine(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// page's is: the end of its command asks the Computer again where the Computers page of Settings is open (`WorkspaceEvent::SetUpEnded`). Begun beside one forward of the Computer that was refused a login
+    /// (`forward`: its port here and its port there), the end of the command asks that forward to try now and tells nothing else (`Workspace::open_set_up_tab_for`).
+    fn set_up_machine(&mut self, ix: usize, forward: Option<(u16, u16)>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(machine) = self.list.get(ix) else { return };
         // The line goes to the host that the file has for the computer now, which is the one that a person who mended it wants to sign in to.
         let Some(line) = self.spec_now(ix).as_ref().and_then(crate::remote::setup_line) else { return };
         let name = machine.name.clone();
         self.select(0, window, cx);
-        self.local().update(cx, |workspace, cx| workspace.open_set_up_tab(name, line, window, cx));
+        self.local().update(cx, |workspace, cx| workspace.open_set_up_tab_for(name, line, forward, window, cx));
     }
 
     fn on_workspace(
@@ -1952,8 +1954,16 @@ impl Shell {
             SettingsEvent::SetUpComputer { name, line } => {
                 // The tab is in the first window, which comes forward to show it; the end of its command asks the Computer again (`WorkspaceEvent::SetUpEnded`).
                 self.show_in_main(from_sheet, window, cx);
+                self.select(0, window, cx);
                 let (name, line) = (name.clone(), line.clone());
                 self.local().update(cx, |workspace, cx| workspace.open_set_up_tab(name, line, window, cx));
+            }
+            SettingsEvent::SetUpForward { name, line, local, remote } => {
+                // The same tab, begun beside one forward of the Computer that was refused a login: the end of its command asks that forward to try now, and nothing else is told.
+                self.show_in_main(from_sheet, window, cx);
+                self.select(0, window, cx);
+                let (name, line, forward) = (name.clone(), line.clone(), (*local, *remote));
+                self.local().update(cx, |workspace, cx| workspace.open_set_up_tab_for(name, line, Some(forward), window, cx));
             }
             SettingsEvent::ForgetAllowed(key) => {
                 // The Thread in front asks about that kind of call again. The settings stay where they are: nothing comes forward.

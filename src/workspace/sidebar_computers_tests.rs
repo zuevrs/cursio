@@ -98,6 +98,7 @@ fn listen(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (Asked, gpui_kit
                 MachinesEvent::Reconnect(ix) => format!("reconnect {ix}"),
                 MachinesEvent::SetUp(ix) => format!("set up {ix}"),
                 MachinesEvent::Answer(ix) => format!("answer {ix}"),
+                MachinesEvent::SetUpForward { ix, local, remote } => format!("set up {ix} for {local}:{remote}"),
             });
         })
     });

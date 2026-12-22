@@ -119,6 +119,7 @@ const TABLE: &[Press] = &[
     press("connect-machine-", Nothing, Works::Row("self.asking(name)"), Fails::Row("there_said")),
     press("install-machine-", Nothing, Works::Row("there_busy"), Fails::Row("there_said")),
     press("setup-machine-", Nothing, Over("the first window comes forward with the tab that types the line"), Opened("the tab runs the line, and the page asks the Computer again when it ends")),
+    press("forward-set-up-", Nothing, Over("the first window comes forward with the tab that types the line"), Opened("the tab runs the line, and only that forward is asked to try again when it ends")),
     press("reconnect-machine-", Nothing, Works::Row("Updating::Reconnecting"), Fails::Row("Reconnect::Failed")),
     press("forget-machine", Nothing, Over(WRITE), Fails::Row("self.fail(")),
     // ---- Schedules, Keyboard, Terminal, Projects, Browser
@@ -129,6 +130,7 @@ const TABLE: &[Press] = &[
     press("import-terminal", InFirstWindow("Import from another terminal"), Over("the first window comes forward with the sheet"), Opened("the sheet says why in its own lines")),
     press("terminal-padding-reset", Nothing, Over(WRITE), Fails::Row("self.fail(")),
     press("your-project-remove", InRow("yours.asking"), Over(WRITE), Fails::Row("self.fail(")),
+    press("project-folder-remove-yes-", InRow("more.removing"), Over("the folder is taken out of the project in the frame of the second press"), Fails::Row("more.said")),
     press("catalogue-remove-", InRow("self.catalogue.sure"), Over(WRITE), Fails::Row("self.fail(")),
     press("settings-browser-reset", InRow("self.browser.sure"), Over("the profile is taken away in the frame of the second press"), Why("the profile could not be removed: {}")),
     // ---- The Library of the Customize page
@@ -205,11 +207,14 @@ const DOORS: &[(&str, Door)] = &[
     ("ForgetSavedAnswers", Door::Acts(&["diagnostics-forget-answers"])),
     ("LookAgain", Door::Tells),
     ("SetUpComputer", Door::Acts(&["setup-machine-"])),
+    ("SetUpForward", Door::Acts(&["forward-set-up-"])),
     ("ReadVersionsAgain", Door::Tells),
     ("EndAndOpenAgain", Door::Acts(&["about-server-end"])),
     // An Undo of the strip or of the tray of changes (`changed.rs`) writes the values that a choice had before back by the save that every choice goes through, as `Reset to general` does:
     // it is over in the frame of the press, the strip says `Undone`, and where the writer refuses it says `{name} was not undone: {why}` there and the page says it under its head.
     ("Restore", Door::Acts(SETTING)),
+    // The row `Import theme` hands the colours of the file that was chosen to the first window, which opens them to be looked at before anything is kept (`theme_import.rs`): nothing is written or picked by the event.
+    ("ReviewLook", Door::Opens),
     // The row `Add another agent` of General opens the first steps over the first window and changes nothing itself: what the steps do is done by their own review, and told there.
     ("OpenSetup", Door::Opens),
 ];
@@ -224,6 +229,7 @@ const ASKERS: &[(&str, &[&str])] = &[
     ("settings_ui/keyboard_page.rs", &["key-restore-all"]),
     ("settings_ui/leave.rs", &["leave-go"]),
     ("settings_ui/library_page.rs", &["library-remove-"]),
+    ("settings_ui/more_folders.rs", &["project-folder-remove-yes-"]),
     ("settings_ui/schedule_form/view.rs", &["schedule-form-discard"]),
     ("settings_ui/schedules.rs", &["schedule-delete"]),
     ("settings_ui/updates_page.rs", &["about-server-end"]),

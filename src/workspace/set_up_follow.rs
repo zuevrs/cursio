@@ -9,6 +9,10 @@
 //!
 //! The line is typed for the host and port that the file gives the Computer's name at that moment, and the end is told only while the file still gives the name to that host and port: a host that
 //! was written over while the person signed in is not the one that they signed in to, so nothing is asked of it (the Computers page does not check it, and the files of its window are not tried).
+//!
+//! A tab that was opened beside ONE forward that was refused a login (the sign-in of the Browser's page that did not load, and of the forward's row on the Computers page) keeps that forward with its pane,
+//! and the end of its command asks that forward to try now and nothing else (`forward::retry_after_sign_in`): it is told to no page, nobody's files and no other forward, and a forward that is not what
+//! the sign-in was for when the command ends (closed, made again for another port, up already, or gone to another host) is not asked.
 
 use super::*;
 
@@ -16,32 +20,51 @@ impl Workspace {
     /// A tab in the folder of the one that is open with the ssh `line` that sets the Computer called `computer` up, typed and not run (the Return is the person's, as an install's
     /// is), and followed to the end of its command.
     pub fn open_set_up_tab(&mut self, computer: String, line: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_set_up_tab_for(computer, line, None, window, cx);
+    }
+
+    /// `open_set_up_tab`, begun beside one forward of the Computer that was refused a login (`forward` is its port here and its port there): the end of the command asks that forward to try now, and the
+    /// Computer, its files and its other forwards are told nothing. With none it is the Computer's own sign-in, which tells the end to the window as it always did.
+    pub fn open_set_up_tab_for(&mut self, computer: String, line: String, forward: Option<(u16, u16)>, window: &mut Window, cx: &mut Context<Self>) {
         self.open_tab_with(line, false, window, cx);
         if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
-            self.follow_set_up(pane, computer);
+            self.follow_set_up_for(pane, computer, forward);
         }
     }
 
     /// The pane `pane` is where `computer` is set up: the end of the next command in it is told (`set_up_ended`). The entry that the file has for the name now is kept with it, as the one that
     /// the line in the pane was typed for.
     pub(super) fn follow_set_up(&mut self, pane: PaneId, computer: String) {
+        self.follow_set_up_for(pane, computer, None);
+    }
+
+    /// `follow_set_up` for a pane that was opened beside one forward: the forward is kept with the pane, by its port here and its port there.
+    pub(super) fn follow_set_up_for(&mut self, pane: PaneId, computer: String, forward: Option<(u16, u16)>) {
         let typed = self.config.machines.iter().find(|spec| spec.name == computer).cloned();
-        self.set_up_panes.insert(pane, (computer, typed));
+        self.set_up_panes.insert(pane, (computer, typed, forward));
     }
 
     /// A command ended in `pane`. Where the pane is one that sets a Computer up, the window says so, once: the pane is let go of, and a second command in it asks nothing more. It says so only while the
     /// file still has the name at the host and port that the line was typed for; with another host there, or with no such Computer, the end is not told to anyone. A pane that was followed with no entry
-    /// to go by (the file had none for the name) is told as it always was.
+    /// to go by (the file had none for the name) is told as it always was. A pane that was opened beside one forward asks that forward to try now (`forward::retry_after_sign_in`, which asks it only if
+    /// it is still what the sign-in was for) and tells the end to nobody.
     pub(super) fn set_up_ended(&mut self, pane: PaneId, cx: &mut Context<Self>) {
-        let Some((computer, typed)) = self.set_up_panes.remove(&pane) else { return };
+        let Some((computer, typed, forward)) = self.set_up_panes.remove(&pane) else { return };
         let now = self.config.machines.iter().find(|spec| spec.name == computer);
         let same = match (&typed, now) {
             (Some(typed), Some(now)) => crate::forward::same_destination(typed, now),
             (Some(_), None) => false,
             (None, _) => true,
         };
-        if same {
-            cx.emit(WorkspaceEvent::SetUpEnded(computer));
+        if !same {
+            return;
+        }
+        match (forward, now) {
+            (Some((local, remote)), Some(now)) => {
+                crate::forward::retry_after_sign_in(now, local, remote);
+            }
+            (Some(_), None) => {}
+            (None, _) => cx.emit(WorkspaceEvent::SetUpEnded(computer)),
         }
     }
 
@@ -54,6 +77,12 @@ impl Workspace {
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn follow_sign_in_for_test(&mut self, pane: PaneId, computer: &str) {
         self.follow_set_up(pane, computer.to_string());
+    }
+
+    /// The same, begun beside the forward of `computer` that listens on `local` here and goes to `remote` there.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn follow_forward_sign_in_for_test(&mut self, pane: PaneId, computer: &str, local: u16, remote: u16) {
+        self.follow_set_up_for(pane, computer.to_string(), Some((local, remote)));
     }
 
     /// The command in the pane `pane` ends, as the pane's terminal says it.

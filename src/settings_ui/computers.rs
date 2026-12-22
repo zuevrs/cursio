@@ -1977,6 +1977,8 @@ impl SettingsView {
     fn ports_block(&self, name: &str, ix: usize, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
+        // The line that signs in to the Computer by hand, as the strip of its row types it: a forward that gave up for a login that a person has to make has a sign-in beside its row.
+        let sign_in_line = self.config.machines.iter().find(|machine| machine.name.trim() == name.trim()).and_then(remote::setup_line);
         let rows: Vec<Div> = self
             .config
             .forwards_of(name)
@@ -1997,6 +1999,8 @@ impl SettingsView {
                 let label = one.label.clone().filter(|label| !label.is_empty());
                 let (forget_name, on_name, retry_name, open_name) = (one.name.clone(), one.name.clone(), name.to_string(), forward::link(local));
                 let failed = matches!(state, Some(forward::State::Failed(_)));
+                let sign_in = sign_in_line.clone().filter(|_| state.as_ref().is_some_and(forward::State::asks_a_login));
+                let sign_in_name = name.to_string();
                 div()
                     .flex()
                     .flex_col()
@@ -2049,6 +2053,18 @@ impl SettingsView {
                                 move || format!("forward-forget-{local}"),
                             )),
                     )
+                    // The line is TYPED into a new tab and not run, as the strip of the Computer's row types it: the Return is the person's, and the end of its command asks THIS forward to try again and
+                    // nothing else (`SettingsEvent::SetUpForward`).
+                    .when_some(sign_in, |column, line| {
+                        column.child(div().flex().pl(px(15.0)).child(named(
+                            widgets::chip(("forward-set-up", local as usize), tr!("Set up in a Terminal tab"), false, theme)
+                                .tooltip(tr!("Types the ssh line into a new Terminal tab; press Return there."))
+                                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                                    cx.emit(SettingsEvent::SetUpForward { name: sign_in_name.clone(), line: line.clone(), local, remote: remote_port })
+                                })),
+                            move || format!("forward-set-up-{local}"),
+                        )))
+                    })
                     .when_some(why, |column, why| {
                         column.child(div().pl(px(15.0)).text_size(px(11.5)).line_height(px(16.0)).text_color(theme.text_dim).child(SharedString::from(why)))
                     })

@@ -97,6 +97,9 @@ mod loading_bar_tests;
 // `Ask agent` on the page that did not load.
 #[cfg(all(test, feature = "offscreen"))]
 mod failure_ask_tests;
+// A page of a Computer's port that did not open because its forward was refused a login offers the sign-in for that forward alone, in the page's place and in the strip of ports.
+#[cfg(all(test, feature = "offscreen"))]
+mod refused_forward_tests;
 // The address of the page in each text that the Browser makes for an agent: told without what only the person should hold.
 #[cfg(all(test, feature = "offscreen"))]
 mod handoff_address_tests;
@@ -2579,6 +2582,8 @@ impl Workspace {
         }
         let theme = self.theme;
         let first_remote = ports[0].remote;
+        // A forward that gave up for a login that a person has to make has a sign-in beside its chip, where the file has the line to type: the same `Set up in a Terminal tab` as the Computers page's.
+        let can_sign_in = self.machine.as_deref().is_some_and(|name| self.has_setup_line(name));
         Some(
             div()
                 .flex_none()
@@ -2602,9 +2607,10 @@ impl Workspace {
                         })),
                     || "browser-open-in-panel".to_string(),
                 ))
-                .children(ports.into_iter().map(|entry| {
+                .children(ports.into_iter().flat_map(|entry| {
                     let remote = entry.remote;
                     let listening = matches!(entry.state, Some(crate::forward::State::Listening));
+                    let sign_in = entry.local.filter(|_| can_sign_in && entry.state.as_ref().is_some_and(crate::forward::State::asks_a_login));
                     let text = match (&entry.label, entry.local) {
                         (Some(label), Some(local)) if local != remote => format!(":{remote} \u{2192} :{local} ({label})"),
                         (Some(label), _) => format!(":{remote} ({label})"),
@@ -2617,7 +2623,7 @@ impl Workspace {
                     };
                     // What listens is lit with the accent, and what does not is dim: the chip says no more than the port.
                     let chip = controls::chip(("browser-open-port", remote as usize), text, theme);
-                    probe::named(
+                    let open = probe::named(
                         // accent: transient — the port chip while it listens
                         (if listening { chip.tint(theme.accent) } else { chip })
                             .tooltip(widgets::tip_with(tr!("Open in Browser").to_string(), tip_detail, theme))
@@ -2625,7 +2631,18 @@ impl Workspace {
                                 this.browser_open_remote_port(remote, window, cx);
                             })),
                         move || format!("browser-open-port-{remote}"),
-                    )
+                    );
+                    // The sign-in is for this forward alone: the line is typed into a Terminal tab and the Return is the person's.
+                    let set_up = sign_in.map(|local| {
+                        probe::named(
+                            controls::chip(("browser-set-up-port", remote as usize), tr!("Set up in a Terminal tab"), theme)
+                                .tooltip(widgets::tip(tr!("Set up in a Terminal tab"), Some(tr!("Types the ssh line into a new Terminal tab; press Return there.")), None, theme))
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.forward_sign_in(local, remote, cx))),
+                            move || format!("browser-set-up-port-{remote}"),
+                        )
+                        .into_any_element()
+                    });
+                    std::iter::once(open.into_any_element()).chain(set_up)
                 })),
         )
     }

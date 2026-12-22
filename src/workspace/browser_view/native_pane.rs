@@ -1941,10 +1941,24 @@ impl Workspace {
     /// question of what is wrong on the prompt of an agent.
     fn native_failure(&self, url: &str, why: &str, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let again = Way::retry("native-try-again", cx.listener(|this, _: &ClickEvent, _, cx| {
+        let reload = |this: &mut Self, cx: &mut Context<Self>| {
             this.browser_send(Cmd::Reload);
             cx.notify();
-        }));
+        };
+        // The address is a port here that a forward of this Computer holds, and that forward gave up for a login that only a person at a terminal can make: that is why nothing answers, and a second try
+        // cannot help before the sign-in is done. The sign-in is what the block offers, with what ssh said as the reason, and `Try again` (which asks for the same address) is the second way, for after it.
+        // `Ask agent` is not offered: no agent can sign a person in to their Computer.
+        if let Some((local, remote, said)) = self.forward_refused_for(url) {
+            let mono = SharedString::from(self.config.font.family.clone());
+            let sign_in = Way::new("native-set-up", tr!("Set up in a Terminal tab"), cx.listener(move |this, _: &ClickEvent, _, cx| this.forward_sign_in(local, remote, cx)));
+            let block = StateBlock::failed(Room::Page, unreachable_title(url), Why::said(&said, mono), sign_in, &theme).also(
+                "native-try-again",
+                tr!(controls::RETRY),
+                cx.listener(move |this, _: &ClickEvent, _, cx| reload(this, cx)),
+            );
+            return div().size_full().flex().flex_col().child(block.named("state-native-failed")).into_any_element();
+        }
+        let again = Way::retry("native-try-again", cx.listener(move |this, _: &ClickEvent, _, cx| reload(this, cx)));
         // The second way out: the question is made now, from what the page says, and goes to the prompt of an agent as the other things the browser adds to it do (nothing is sent).
         let question = failure_for_agent(url, why);
         let ask = cx.listener(move |this, _: &ClickEvent, window, cx| {
