@@ -102,6 +102,17 @@ fn not_open() -> Refusal {
     Refusal::new(Code::WrongThread, "that Thread is not open")
 }
 
+/// What an agent is told when it works the window after a press was refused. It says what happened and what to do, and not what else could be pressed: the other buttons of a window are not the
+/// agent's to offer in place of the one that the person named.
+const PRESS_REFUSED: &str = "a press was refused and nothing was pressed: do not try it again, in another way or on another element; tell the person in the Thread what was refused, and wait for them to ask again";
+
+/// Whether the platform's answer to a press says that it declined, and would again: the element is covered by another window, is off the screen or cannot be pressed, which the platform's link
+/// tells as `failed` (`link::mac::code_of`), or the window holds something that is protected. What says only to look again (`Stale`), to wait (`Paused`, `NeedsApproval`) or that the window is gone is
+/// not: the agent mends those and goes on.
+fn declines_a_press(code: Option<Code>) -> bool {
+    matches!(code.unwrap_or(Code::Failed), Code::Failed | Code::Protected)
+}
+
 impl Controller {
     fn build(adapter: Option<Arc<dyn Adapter>>) -> Controller {
         Controller {
@@ -347,6 +358,7 @@ impl Controller {
             went_on_ms: None,
             used: Used::default(),
             seen: None,
+            press_refused: None,
         };
         let grant = Grant {
             lease: lease.id.clone(),
@@ -719,6 +731,10 @@ impl Controller {
         if let Some(pause) = lease.pause {
             return Err(Lease::paused_refusal(pause));
         }
+        // Before the frame, the window and the policy are looked at, and so before the person is asked about a step: nothing is worked after a press was refused, whichever way it is asked for.
+        if request.op == Op::Act && lease.press_refused.is_some() {
+            return Err(Refusal::new(Code::Denied, PRESS_REFUSED));
+        }
         if request.window.as_ref().is_some_and(|window| *window != lease.window) {
             return Err(Refusal::new(Code::WrongWindow, "the lease is for another window"));
         }
@@ -888,6 +904,11 @@ impl Controller {
             return refusal.into();
         }
         let done = self.ask(&adapter, &sent);
+        if !done.ok && matches!(intent, Intent::Work(Action::Click)) && declines_a_press(done.code) {
+            // The platform declined the press and nothing was pressed. It is not tried again, by any way of asking, until the person asks the agent again. This request still holds the turn, so the
+            // next one is looked at only after this is written. Nothing is retried here, and the lease is not held back: the agent that is told says so in the Thread.
+            self.desk.locked().refuse_presses(&lease.id);
+        }
         // The policy let the step through before the platform made it, and only the platform's answer says that it was made: a step that it refused, or dropped because the
         // person took over, is never said to the policy, which then leaves what it noted of the step as it was. The word is given before the lease is looked at again, for a
         // step that went out has gone out whatever became of the lease.

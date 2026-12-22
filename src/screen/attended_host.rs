@@ -96,4 +96,6 @@ mod probe_tests;
 #[cfg(all(test, target_os = "macos"))]
 mod pending_tests;
 #[cfg(test)]
+mod refused_press_tests;
+#[cfg(test)]
 mod result_tests;

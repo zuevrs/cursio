@@ -64,6 +64,8 @@ struct Inner {
     marked: Option<Value>,
     seen: Vec<Value>,
     clicks: Vec<String>,
+    /// The elements that another window is in front of: a press on one is refused and nothing is pressed.
+    covered: Vec<String>,
     shown: Vec<String>,
     typed: Vec<(String, String)>,
     /// Whether it puts keys into the window. A window that cannot take a key refuses it, and the fixture is one until it is told to take them.
@@ -116,6 +118,7 @@ impl Fake {
                 marked: None,
                 seen: Vec::new(),
                 clicks: Vec::new(),
+                covered: Vec::new(),
                 shown: Vec::new(),
                 typed: Vec::new(),
                 keys: false,
@@ -224,6 +227,16 @@ impl Fake {
 
     pub fn close(&self) {
         locked(&self.inner).gone = true;
+    }
+
+    /// Another window is in front of the element called `name`: a press on it is refused and nothing is pressed, as the Mac's adapter says it (`occluded`, which the link tells as `failed`).
+    pub fn cover(&self, name: &str) {
+        locked(&self.inner).covered.push(name.to_string());
+    }
+
+    /// The window that was in front of the element called `name` moved away.
+    pub fn uncover(&self, name: &str) {
+        locked(&self.inner).covered.retain(|covered| covered != name);
     }
 
     /// The person lends another window of the app, and it is that one that is there now (the same fixture, under another number): a lease for the window that was
@@ -405,6 +418,9 @@ impl Inner {
         };
         let action = request.get("action").cloned().unwrap_or(Value::Null);
         match action["kind"].as_str() {
+            Some("click") if self.covered.contains(&name) => {
+                return no(Code::Failed, "the element is covered by another window, or has no place that could be seen: nothing is pressed under it");
+            }
             Some("click") => self.clicks.push(name),
             Some("type") if secure => return no(Code::Protected, "a password is typed by hand"),
             Some("type") => self.typed.push((name, action["text"].as_str().unwrap_or_default().to_string())),

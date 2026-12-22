@@ -126,6 +126,10 @@ pub(super) struct Lease {
     pub used: Used,
     /// The last tree that was handed out, and the frame it was of.
     pub seen: Option<Seen>,
+    /// The number (`Desk::blocks`) of the press that the platform refused (the element is covered, off the screen or cannot be pressed) when the person has not asked the agent anything new since.
+    /// While it stands the agent works nothing, however it asks: the press that was refused is not tried again in another way, and nothing else is pressed in its place. Looking is not held by it,
+    /// and the person is not asked about a step that is not made. It ends with the lease, and with the person's next request to the agent that came after it (`Desk::asked_again`).
+    pub press_refused: Option<u64>,
 }
 
 impl Lease {
@@ -186,6 +190,9 @@ pub(super) struct Talk {
     /// The count of yes (`Desk::yes`) when the words of the current utterance began, or when the microphone was opened for words that have no earlier partial: the yes that they were said to.
     /// Words are old only where `crossed` and the count is another now, or a yes is being made; a yes that was begun and made no lease changes nothing for them.
     pub yes: u64,
+    /// The count of refused presses (`Desk::blocks`) when the words of the current utterance began, or when the microphone was opened, or the last words ended, for words that have no earlier
+    /// partial: the words are a new request of the agent only where the press that stands refused is not newer than this count. A talk that was under way when a press was refused is old to it.
+    pub blocks: u64,
     /// When a person's sound began in the talk, on the controller's clock, as the levels of its microphone said it before any word came (`Controller::talk_spoke`): none where a word began the
     /// utterance. It stands for the start of the utterance only for the words that come soon after it; a sound that no word follows was something else.
     pub onset_ms: Option<u64>,
@@ -216,6 +223,9 @@ pub(super) struct Desk {
     /// Counts the yes that were given, one for each lease that is made. What a talk's words were said to is told by it (`Talk::yes`), and not by the clock: the first words, the stop and the yes of
     /// another window may all come in one tick.
     pub yes: u64,
+    /// Counts the presses that the platform refused, one for each, whichever lease they were made under. A refusal is told from the one before it, and from the words that were said before it
+    /// (`Talk::blocks`), by its number and not by the clock, which the press and the words may share.
+    pub blocks: u64,
     /// The Threads the host says are open: a Thread that is not in it is lent nothing and heard in nothing.
     pub threads: BTreeSet<String>,
     /// What happened, in order, and has not been told yet: every change of the lease writes its own event here, under the same lock.
@@ -298,6 +308,29 @@ impl Desk {
                 true
             }
             None => false,
+        }
+    }
+
+    /// The platform refused a press made under lease `lease`: the agent works nothing in it until the person asks the agent something new (`Lease::press_refused`). The refusal is numbered, so that
+    /// what is said later is told from what was said before it. Nothing happens where the lease is not the live one any more.
+    pub fn refuse_presses(&mut self, lease: &str) {
+        if let Some(live) = self.lease.as_mut().filter(|live| live.id == lease) {
+            self.blocks += 1;
+            live.press_refused = Some(self.blocks);
+        }
+    }
+
+    /// The press that stands refused under the lease that `thread` holds: the lease's id and the press's number. What is said to the Thread is a new request of the agent only for this one.
+    pub fn refusal_of(&self, thread: &str) -> Option<(String, u64)> {
+        let live = self.lease.as_ref().filter(|live| live.thread == thread)?;
+        live.press_refused.map(|number| (live.id.clone(), number))
+    }
+
+    /// The person asked the agent of `thread` something new, in words or in a message, after press `number` of lease `lease` was refused: it is not held against what they ask now. Nothing happens
+    /// unless that very press still stands under that very lease, so that words that were heard while the lease was changing, or while another press was refused, put down nothing of the new ones.
+    pub fn asked_again(&mut self, thread: &str, lease: &str, number: u64) {
+        if let Some(live) = self.lease.as_mut().filter(|live| live.thread == thread && live.id == lease && live.press_refused == Some(number)) {
+            live.press_refused = None;
         }
     }
 

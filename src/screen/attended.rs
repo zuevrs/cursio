@@ -226,6 +226,8 @@ mod picture_receipt_tests;
 #[cfg(test)]
 mod picture_tests;
 #[cfg(test)]
+mod refused_press_tests;
+#[cfg(test)]
 mod replay_tests;
 #[cfg(test)]
 mod route_tests;

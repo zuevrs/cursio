@@ -27,6 +27,10 @@ const WORDS_MAY: [&str; 5] = ["preview", "show", "pause", "resume", "stop"];
 /// as it is. Holding it back for them would stop the agent at the very word that sent it on. Any other word that is the agent's, and any `why` that is not known, is talk.
 const NOT_TALK: [&str; 8] = ["repeat", "repeat_fresh", "nothing_to_repeat", "not_held", "nothing_pending", "no_error_seen", "not_shared", "nothing_to_stop"];
 
+/// What the front says (`why`) of words that are plain talk to the agent, which are the only words that are a new request of it: a press that was refused is put down by them and by nothing else
+/// (`Controller::hear`). Words that tell it to go on or to work (`NOT_TALK`), words that the front refuses or does not answer, and any `why` that is not known, are not a request that is known to be new.
+const TALK: [&str; 2] = ["not_for_the_screen", "talking_over"];
+
 /// The front is asked once for the words and once more when something had to be done first (a look at the window).
 const ROUNDS: usize = 2;
 
@@ -65,8 +69,41 @@ impl Controller {
     /// What the person said to `thread`, put to `front` and carried out as far as a word may go. `utterance` is the words as the recognizer or the keyboard gave them (the
     /// front reads nothing of them but their letters); `mic` is the microphone's own facts, when it is a voice. A front that does not answer as it should, or panics, is no word
     /// for the screen: the words are the agent's, and talk. Words of a talk whose first word came before the person's newest yes to the Thread are not put to the front at all
-    /// (`began_before_the_yes`).
+    /// (`began_before_the_yes`). The last words of a talk that the front calls plain talk to the agent (`TALK`) are a new request of it, and a press that was refused is not held against them
+    /// (`Desk::asked_again`), where they are not empty, are of the Thread that holds the lease and came after the press was refused (`refusal_before`); only the press, and the lease, that stood when
+    /// they began are let go. Nothing else puts it down: not words that may still change, that are old or empty, that the front refuses or does not answer, that tell the agent to go on or to repeat, that
+    /// only ask something of the screen, or that are of another Thread, another lease or an older microphone.
     pub fn hear(&self, front: &dyn Adapter, thread: &str, utterance: &Value, mic: Option<&Mic>) -> Heard {
+        let refused = self.refusal_before(thread, utterance, mic);
+        let mut asks = false;
+        let heard = self.heard(front, thread, utterance, mic, &mut asks);
+        if let (true, Some((lease, number))) = (asks, refused) {
+            self.desk.locked().asked_again(thread, &lease, number);
+        }
+        heard
+    }
+
+    /// The press that stands refused under the lease of `thread` that these words, if they are plain talk to the agent, are a new request after: where they are the person's last words (never partial)
+    /// and say something, and are typed, which is made when it comes, or said in the opening that the Thread's ears listen to, by an utterance that began after the press was refused (`Talk::blocks`),
+    /// and not before it or in another opening, which a microphone that is open for long and words that come late both are. A press is known by its lease and its number: what changes either while
+    /// the words are heard is not what they were said to. Nothing where no press stands refused.
+    fn refusal_before(&self, thread: &str, utterance: &Value, mic: Option<&Mic>) -> Option<(String, u64)> {
+        let says_something = utterance["text"].as_str().is_some_and(|text| !text.trim().is_empty());
+        if utterance["kind"].as_str() != Some("final") || !says_something {
+            return None;
+        }
+        let desk = self.desk.locked();
+        let (lease, number) = desk.refusal_of(thread)?;
+        let newer = match (utterance["source"].as_str(), mic) {
+            (Some("typed"), None) => true,
+            (Some("voice") | None, Some(mic)) => desk.talks.get(thread).is_some_and(|talk| talk.capture == mic.capture && talk.blocks >= number),
+            _ => false,
+        };
+        newer.then_some((lease, number))
+    }
+
+    /// What the words came to, as far as a word goes, before it is told whether they are a new request of the agent: `asks` is set where they are plain talk to it, and only there.
+    fn heard(&self, front: &dyn Adapter, thread: &str, utterance: &Value, mic: Option<&Mic>, asks: &mut bool) -> Heard {
         let person = Asker::new(thread, Caller::Person);
         let mut looked: Option<Value> = None;
         if let Some(mic) = mic && self.began_before_the_yes(thread, mic, utterance["kind"].as_str()) {
@@ -84,6 +121,10 @@ impl Controller {
                         self.desk.locked().stop_the_making(Some(thread));
                     }
                     return Heard::Pass;
+                }
+                ("pass", true) if TALK.contains(&said["why"].as_str().unwrap_or_default()) => {
+                    *asks = true;
+                    return self.talk(thread, mic);
                 }
                 ("ask", true) => {}
                 _ => return self.talk(thread, mic),
@@ -165,13 +206,14 @@ impl Controller {
 
     /// The host opened the microphone for `capture` to listen for `thread`, and the sound that it takes began `ago_ms` before now (a talk that began by speaking over the voice has some
     /// from before it was opened). It is the opening that the Thread's ears listen to from now on, and what the controller knows of when its words began: words are never newer than it.
-    /// It also keeps the count of yes that stands, for a final that no word comes before; the first word, when it comes, says more (`began_before_the_yes`). Nothing is kept for a Thread that is not open.
+    /// It also keeps the count of yes that stands, and of presses that were refused (`Talk::blocks`), for a final that no word comes before; the first word, when it comes, says more
+    /// (`began_before_the_yes`). Nothing is kept for a Thread that is not open.
     pub fn talk_began(&self, thread: &str, capture: &str, ago_ms: u64) {
         let opened_ms = self.now().saturating_sub(ago_ms);
         let mut desk = self.desk.locked();
         if desk.threads.contains(thread) {
-            let yes = desk.yes;
-            desk.talks.insert(thread.to_string(), Talk { capture: capture.to_string(), opened_ms, partial: false, crossed: false, yes, onset_ms: None });
+            let (yes, blocks) = (desk.yes, desk.blocks);
+            desk.talks.insert(thread.to_string(), Talk { capture: capture.to_string(), opened_ms, partial: false, crossed: false, yes, blocks, onset_ms: None });
         }
     }
 
@@ -181,11 +223,12 @@ impl Controller {
     pub fn talk_spoke(&self, thread: &str, capture: &str) {
         let now = self.now();
         let mut desk = self.desk.locked();
-        let yes = desk.yes;
+        let (yes, blocks) = (desk.yes, desk.blocks);
         if let Some(talk) = desk.talks.get_mut(thread).filter(|talk| talk.capture == capture && !talk.partial) {
             talk.partial = true;
             talk.crossed = false;
             talk.yes = yes;
+            talk.blocks = blocks;
             talk.onset_ms = Some(now);
         }
     }
@@ -195,11 +238,12 @@ impl Controller {
     /// microphone for a final that no partial came before), and not to the clock, since the first words, the stop and the yes may all come in one tick. They are old where a yes began or was given
     /// since (`Talk::crossed`) and the count is another now, or a yes is being made; a yes that was begun and made no lease changes nothing for the lease that stands, so that what was said to it,
     /// a stop above all, is still its own. The microphone can be open before a window is picked: a first partial after the pick belongs to the new window, and a continued partial, or a final
-    /// that no partial came before, from before the pick does not. The last words of a talk end it: the next utterance of the same opening begins afresh.
+    /// that no partial came before, from before the pick does not. The last words of a talk end it: the next utterance of the same opening begins afresh. The count of refused presses is kept the
+    /// same way (`Talk::blocks`), for the words that are to put a refused press down (`refusal_before`): it is told before the last words are heard, which end the utterance and set it anew.
     fn began_before_the_yes(&self, thread: &str, mic: &Mic, kind: Option<&str>) -> bool {
         let now = self.now();
         let mut desk = self.desk.locked();
-        let yes = desk.yes;
+        let (yes, blocks) = (desk.yes, desk.blocks);
         let picking = desk.making.as_ref().is_some_and(|making| making.thread == thread);
         let Some(talk) = desk.talks.get_mut(thread).filter(|talk| talk.capture == mic.capture) else { return false };
         // The first words after a sound say whether it was their start: one that came long before them was something else, and the words begin themselves.
@@ -212,12 +256,14 @@ impl Controller {
             talk.partial = true;
             talk.crossed = false;
             talk.yes = yes;
+            talk.blocks = blocks;
         }
         let old = talk.crossed && (picking || talk.yes != yes);
         if kind == Some("final") {
             talk.partial = false;
             talk.crossed = false;
             talk.yes = yes;
+            talk.blocks = blocks;
         }
         old
     }
@@ -254,8 +300,15 @@ impl Controller {
     }
 
     /// A message that is no words for the screen to read, one with files in it, is the person talking to the agent as words are: the lease that the Thread holds is held back by it, unless
-    /// nothing is in motion (`talk`). It says whether the lease was held.
+    /// nothing is in motion (`talk`). It says whether the lease was held. It is a new request of the agent, as the last words of a talk are: a press that was refused before under the lease that the
+    /// Thread holds is not held against it. It is made when it is said, so that the press that stands now is the one that it came after.
     pub fn talked(&self, thread: &str) -> bool {
+        {
+            let mut desk = self.desk.locked();
+            if let Some((lease, number)) = desk.refusal_of(thread) {
+                desk.asked_again(thread, &lease, number);
+            }
+        }
         if self.is_no_interruption(thread, None) {
             return false;
         }
