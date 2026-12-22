@@ -2674,6 +2674,39 @@ fn seeable(window: &Window, seen: &Look, entry: &TreeRef, now: &Scene) -> Result
     Ok(())
 }
 
+/// What stands at each place of an element that a person would look at to see it, told by kind and by nothing that anyone wrote, for the trace when a press is refused as covered or off the
+/// screen (`seeable`), so that the refusal can be told from what caused it: the window itself (`target`: nothing is over it there), a window of Cursio's own (`own`: a pill, a ring or a
+/// window of the host), another window of the same app (`sibling`: a sheet or a panel that the app opened), a window of another app (`foreign`), no window at all (`none`) or no screen (`off`).
+/// A window over it is told by its layer, and an own one by its size and place as well, which are the host's own. The places are those of `places`, in their order. It judges and decides nothing: no title, app name or text of anyone is in
+/// it, only kinds, layers and points.
+fn cover_of(window: &Window, entry: &TreeRef, now: &Scene, own_pid: i32) -> String {
+    const NAMES: [&str; 5] = ["middle", "top_left", "top_right", "bottom_left", "bottom_right"];
+    let rounded = |(x, y, width, height): (f64, f64, f64, f64)| format!("{} {} {}x{}", x.round() as i64, y.round() as i64, width.round() as i64, height.round() as i64);
+    let Some(frame) = entry.frame else { return "attended: covered: the element has no place on the screen".to_string() };
+    let Some(spots) = places(frame) else { return format!("attended: covered: the element is smaller than a point, at {}", rounded(frame)) };
+    let found: Vec<String> = spots
+        .iter()
+        .zip(NAMES)
+        .map(|(&(x, y), name)| {
+            let kind = if !now.displays.iter().any(|display| display.holds(x, y)) {
+                "off".to_string()
+            } else {
+                match super::at(&now.windows, x, y) {
+                    None => "none".to_string(),
+                    Some(top) if top.id == window.id => "target".to_string(),
+                    Some(top) if is_cursio_window(top, own_pid) => {
+                        format!("own({},{}x{}@{},{})", top.layer, top.width.round() as i64, top.height.round() as i64, top.x.round() as i64, top.y.round() as i64)
+                    }
+                    Some(top) if top.pid == window.pid => format!("sibling({})", top.layer),
+                    Some(top) => format!("foreign({})", top.layer),
+                }
+            };
+            format!("{name}={kind}")
+        })
+        .collect();
+    format!("attended: covered: {}; element {}, window {}", found.join(" "), rounded(frame), rounded((window.x, window.y, window.width, window.height)))
+}
+
 // ---- doing --------------------------------------------------------------------------------------------------
 
 /// A highlight of one element: where it is on the screen, for the person to see what an agent means before anything is done to it. The
@@ -2751,7 +2784,14 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
     }
     // Everything slow is done: what the screen is like is read now, and judged now.
     let now = scene(mac)?;
-    ready(mac, &interlock, &window, &seen, entry, &now)?;
+    if let Err(why) = ready(mac, &interlock, &window, &seen, entry, &now) {
+        // A press that is refused as covered says what covered it, by kind and never by name, so that the next failure can be told from its cause: the refusal itself is the same.
+        if matches!(why, Refusal::Occluded | Refusal::OffScreen) {
+            let own = mac.own_pid();
+            mac.note(&cover_of(&window, entry, &now, own));
+        }
+        return Err(why);
+    }
     if !interlock.unchanged_since(epoch) {
         return Err(Refusal::Interrupted);
     }
@@ -3365,6 +3405,7 @@ pub(crate) mod tests {
     use super::*;
 
     mod chosen;
+    mod covered;
     mod display;
     mod given_up;
     mod handoff;
