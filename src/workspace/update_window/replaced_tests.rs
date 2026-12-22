@@ -205,6 +205,57 @@ fn a_program_that_followed_the_confirmed_one_in_the_same_line_stops_the_last_loo
     assert!(goes_on(cx, &first, false));
 }
 
+/// The shell of the pane `pane` says that the line it ran is over (the mark that closes a line that began): what that line ran is gone, whatever a look of the server has found since.
+fn line_over(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) {
+    view.update(cx, |ws, cx| ws.panes[&pane].terminal.clone().update(cx, |terminal, cx| terminal.command_over(Some(0), cx)));
+}
+
+/// A program or a login that the next command line began under the same name, in the same pane, before any look of the server found the shell in front: the pane's number, the count, the name and the moment
+/// are all as the person was shown them, and no session was ever said, so only the shell's own word that the first line was over tells the two runs apart (`Item::lines_over`). The last look stops the restart
+/// for the second run, and not for what only goes on: the same names said again at each look, and a shell that runs lines at its prompt in another pane.
+#[gpui_kit::test]
+fn a_program_or_a_login_of_the_same_name_that_the_next_line_began_stops_the_last_look_and_what_only_goes_on_does_not(cx: &mut TestAppContext) {
+    let _own = OwnRun::begins();
+    let (_guard, handle, first) = a_first_window(cx);
+    handle
+        .update(cx, |_, window, cx| {
+            first.update(cx, |ws, cx| {
+                tab_of(ws, &[4], "build", window, cx);
+                tab_of(ws, &[5], "login", window, cx);
+                tab_of(ws, &[6], "shell", window, cx);
+            })
+        })
+        .expect("the window is open");
+    runs(cx, &first, 4, "sleep", 5);
+    runs(cx, &first, 5, "ssh", 5);
+    assert_eq!(counts(cx, &first, false), (1, 1, 0), "a window that holds its panes itself ends a program and a login with a restart that keeps them");
+    said_yes(cx, &first, false);
+    assert!(goes_on(cx, &first, false), "both run as they did");
+    // What goes on is the same run: the server says the names again at each look, and the shell of pane 6 runs lines at its prompt, which holds nothing.
+    in_front(cx, &first, 4, "sleep");
+    in_front(cx, &first, 5, "ssh");
+    line_over(cx, &first, 6);
+    line_over(cx, &first, 6);
+    assert!(goes_on(cx, &first, false), "the same programs said again and lines that ended at another prompt are no new risk");
+    // The line of pane 4 was over and the next one ran the same program, and no look found the shell in front between the two.
+    line_over(cx, &first, 4);
+    in_front(cx, &first, 4, "sleep");
+    assert_eq!(counts(cx, &first, false), (1, 1, 0), "the count is as it was");
+    assert!(!goes_on(cx, &first, false), "the program that the next line began is not the one that was confirmed, whatever it is called");
+    assert!(goes_on(cx, &first, false), "what is shown is what ends now, so a look at what has not changed since goes on");
+    // The login was hung up and the next line made one again, to whatever computer.
+    line_over(cx, &first, 5);
+    in_front(cx, &first, 5, "ssh");
+    assert_eq!(counts(cx, &first, false), (1, 1, 0), "the count is as it was");
+    assert!(!goes_on(cx, &first, false), "the login that the next line made is not the one that was confirmed");
+    assert!(goes_on(cx, &first, false));
+    // Less to end than was shown is no reason to stop, and a program that ended is no new one.
+    line_over(cx, &first, 4);
+    over(cx, &first, 4);
+    assert_eq!(counts(cx, &first, false), (0, 1, 0));
+    assert!(goes_on(cx, &first, false), "a program that ended since the yes is no new risk");
+}
+
 #[gpui_kit::test]
 fn the_same_agent_opening_another_conversation_in_place_needs_a_new_restart_confirmation(cx: &mut TestAppContext) {
     let (_guard, handle, first) = a_first_window(cx);

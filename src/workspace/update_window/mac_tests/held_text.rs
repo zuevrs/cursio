@@ -1,6 +1,7 @@
 //! Text that was changed in a file and not saved, and the restart of an update (`update_window.rs`): the window holds such text and nothing else does, the quit that comes of the restart asks nothing, so
 //! the press that begins it asks, once, and the press after the time to read the question lets the text go. A start that nobody pressed for never takes a look for that second press: it waits for the
-//! text to be saved or let go. The kit, the windows and the stand-ins are those of the tests above (`mac_tests.rs`); every place is the test's own, and nothing here starts a program of the system.
+//! text to be saved or let go, and where the last look stopped it for text that came since, it looks again by itself. The kit, the windows and the stand-ins are those of the tests above (`mac_tests.rs`);
+//! every place is the test's own, and nothing here starts a program of the system.
 
 use super::*;
 
@@ -137,6 +138,41 @@ fn a_wait_that_the_last_look_stops_goes_on_and_says_why_and_cancel_and_a_press_a
     press(cx, handle, &view);
     assert_eq!(phase(cx, &view), Some(Phase::Leaving), "the press after the time to read it begins the restart");
     assert_eq!(texts(cx, &view), 0, "and the text is let go, as the question said");
+    assert_eq!(kit.version_of(&kit.app), NEWEST);
+    assert_eq!(quits.get(), 1);
+}
+
+/// A start that the switch began while the window could not be seen is stopped at its last look for text that was changed since: the old app is put back, and nobody is there to press anything. Nothing else looks
+/// again for such a start, so it looks by itself, as it does while an agent is at work: it waits for as long as the text stands, and goes on at the look that finds the text saved or let go, with no press.
+#[gpui_kit::test]
+fn a_start_that_went_by_itself_and_was_stopped_at_its_last_look_for_text_looks_again_and_goes_when_the_text_is_gone(cx: &mut TestAppContext) {
+    let kit = kit("mac-window-held-text-by-itself-again", Image::Good(crate::wire::VERSION));
+    let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
+    let quits = count_quits(cx, &view);
+    assert_eq!(to_ready(cx, handle, &view), Some(Phase::Ready(Language::Same)));
+    // The window cannot be seen and nothing is in the way, so the copy begins to be put in place in the background.
+    seen(cx, &view, false);
+    assert_eq!(phase(cx, &view), Some(Phase::Leaving), "the start that goes by itself began");
+    // Before that step is heard the person changes a file and does not save it.
+    unsaved_text(cx, handle, &view, "notes.txt");
+    settle(cx, handle);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the last look stopped the restart, and the card is at its button again");
+    assert_eq!(texts(cx, &view), 1, "the text is where it was");
+    assert!(nothing_moved(&kit) && quits.get() == 0, "nothing was ended or started");
+    assert_eq!(kit.version_of(&kit.app), INSTALLED, "the person has the app that ran");
+    // The window looks again by itself, and while the text stands the start waits and moves nothing.
+    for _ in 0..3 {
+        cx.executor().advance_clock(Duration::from_secs(3));
+        settle(cx, handle);
+    }
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the start waits for the text");
+    assert_eq!(texts(cx, &view), 1, "the text is kept");
+    assert!(nothing_moved(&kit) && quits.get() == 0);
+    // The text is let go: the look that comes next finds nothing to wait for, and the start goes on with no press.
+    cx.update(|cx| view.update(cx, |ws, cx| ws.texts_given_up(cx)));
+    cx.executor().advance_clock(Duration::from_secs(3));
+    settle(cx, handle);
+    assert_eq!(phase(cx, &view), Some(Phase::Leaving), "nothing is left that only a person can answer, and the start goes");
     assert_eq!(kit.version_of(&kit.app), NEWEST);
     assert_eq!(quits.get(), 1);
 }

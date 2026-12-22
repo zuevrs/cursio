@@ -424,6 +424,10 @@ pub struct Terminal {
     /// The shell has said a command was over: what it said is then the word on how long a command took, and the foreground
     /// program's change that says the same is not told again.
     commands_heard: bool,
+    /// How many command lines of its own the shell has said are over (`command_done`), each once: a mark that closes a line that began. A program that the next line begins again has the name of the first and
+    /// need never be seen leaving the shell at a look of the server, so `in_front_since` cannot tell the two runs apart; this can. It counts only what the shell said, and never what a program prints, titles
+    /// or says of its state, so it stands still for as long as one program runs.
+    commands_ended: u32,
     /// The blocks that are folded to their first and last rows (`cmdblocks::OutputLens::Long`), each as `Block::started`, which
     /// outlasts a scroll, a reflow and the history being let go of. Only what the person asked to fold is in it, and the oldest goes
     /// when there are more than `MOST_FOLDS`. The grid keeps every row of a folded block: a fold changes which rows the pane shows.
@@ -900,6 +904,7 @@ impl Terminal {
             notify_commands: false,
             told_after: Some(COMMAND_TOLD_AFTER),
             commands_heard: false,
+            commands_ended: 0,
             folds: Vec::new(),
             fold_return: None,
             tsp: false,
@@ -2433,6 +2438,12 @@ impl Terminal {
         self.in_front_since
     }
 
+    /// How many command lines of the pane's shell have been said to be over (`commands_ended`). With `program_started` it tells one run of a program from the next run of a program of the same name that the
+    /// next line began before any look of the server found the shell in front: only the shell's own word that the first line was over can say so, and nothing that the program prints or says of its state does.
+    pub fn commands_ended(&self) -> u32 {
+        self.commands_ended
+    }
+
     /// Whether a person in this window typed the line that began the program in front (`typed_start`).
     pub fn typed_start(&self) -> bool {
         self.typed_start
@@ -2681,6 +2692,8 @@ impl Terminal {
             return;
         };
         self.commands_heard = true;
+        // A mark that closes no line that began (the first prompt of a shell says one) has returned above. This one closes a line that ran, so what the next line runs is another run, however it is named.
+        self.commands_ended = self.commands_ended.saturating_add(1);
         cx.emit(TerminalEvent::CommandEnded);
         let took = Duration::from_millis(done.ended.saturating_sub(began));
         if !is_news(took, self.told_after, self.notify_commands) {

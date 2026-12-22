@@ -3,8 +3,9 @@
 //! The press of a restart that keeps the panes asks first where something would still end (the quick terminal's program, or, in a window that holds its panes itself, every Thread and program that
 //! runs); the press of a restart that ends the panes is the answer to the card's own sentence, which says what it ends. Either way the impact is read again at the press and again at the last look
 //! before anything is moved (`update_boundary_holds`), and each is compared with what the person was shown item by item: a Thread that began since, a program or a login that took the place of the one that
-//! was shown in the same pane or in the quick terminal's shell, an impact that can no longer be read, or one that can be read after the card said it could not, is asked about anew, with the count the
-//! same or not. The first list that can be read is shown once, and a press after it is the answer.
+//! was shown in the same pane or in the quick terminal's shell (told by the moment it came in front, by the lines that the shell said were over since, and for a Thread by its session where it says one),
+//! an impact that can no longer be read, or one that can be read after the card said it could not, is asked about anew, with the count the same or not. The first list that can be read is shown once,
+//! and a press after it is the answer.
 
 use super::*;
 use crate::restart_impact::{self, Impact, Item, Kind, QUICK_TERMINAL, Told};
@@ -57,7 +58,7 @@ impl Workspace {
     pub(super) fn restart_impact(&self, end_panes: bool, cx: &gpui_kit::App) -> Impact {
         let mut items = BTreeSet::new();
         if self.update_ends_a_program(cx) {
-            items.insert(Item::new(Kind::Terminal, QUICK_TERMINAL).begun(self.quick_program_began(cx)));
+            items.insert(Item::new(Kind::Terminal, QUICK_TERMINAL).begun(self.quick_program_began(cx)).with_lines_over(self.quick_lines_over(cx)));
         }
         // A window that holds its panes itself ends them with every restart (`update_holds_its_panes`).
         let ends_panes = end_panes || self.update_holds_its_panes();
@@ -77,6 +78,11 @@ impl Workspace {
     /// program that the person was shown from the one that runs now (`Item::began`).
     fn quick_program_began(&self, cx: &gpui_kit::App) -> Option<Instant> {
         self.update.panel.as_ref().and_then(|panel| panel.upgrade()).and_then(|terminal| terminal.read(cx).program_started())
+    }
+
+    /// How many command lines the shell of the quick terminal has said were over. The same program that the next line began has the moment of the first (`quick_program_began`), and only this tells the two runs apart.
+    fn quick_lines_over(&self, cx: &gpui_kit::App) -> u32 {
+        self.update.panel.as_ref().and_then(|panel| panel.upgrade()).map_or(0, |terminal| terminal.read(cx).commands_ended())
     }
 
     /// Whether this window holds its panes itself: it is a person's own window, and no server outlives it, so every restart ends them. A test's window and a script's is no one's own (`own_run`), and its
@@ -125,7 +131,9 @@ impl Workspace {
                 Some(session) => format!("{machine}/{id}/session/{session}"),
                 None => format!("{machine}/{id}"),
             };
-            out.push(Item::new(kind, key).begun(terminal.program_started()));
+            // A program of the same name that the next command line began tells nothing by its pane, its moment or a session that was never said: the lines that the shell said were over do, and nothing that the
+            // program prints, titles or says of its state changes them.
+            out.push(Item::new(kind, key).begun(terminal.program_started()).with_lines_over(terminal.commands_ended()));
         }
         out
     }
@@ -161,6 +169,7 @@ impl Workspace {
     /// its button again, with what ends now in its words where something does, and the next press is the answer to them (or asks about those words afresh). Nothing was ended and no program was started.
     /// A start that began by itself for a wait that the person asked for (`Update when idle`) does not end that wait where the stop was for words that only the windows hold, which such a start never asks about
     /// but waits for (`update_auto`): it goes on, and the card says what it waits for now. Where the card asks about what ends, the wait is over, as it is where the card asks at the press (`Leave::Ask`).
+    /// A start that the switch began, with the window out of sight, is looked at again soon whatever stopped it, so that a stop that nobody saw is not where the update ends.
     pub(super) fn update_asks_again(&mut self, end_panes: bool, cx: &mut Context<Self>) {
         let now = crate::widgets::clock_elapsed();
         let waited = self.update.inside.as_mut().and_then(|inside| inside.waited.take());
@@ -177,6 +186,11 @@ impl Workspace {
         if let Some(quiet) = waited.filter(|_| !end_panes && !asks) {
             self.update.idle_for = quiet;
             self.update_idle_watch(cx);
+        } else if waited.is_none() && !end_panes && !self.update.in_sight && self.update_goes_by_itself() {
+            // A start that the switch began, with the window out of sight, was stopped at its last look. Nothing else looks again for it (the look that begins it is called by what changes, and the window
+            // stays out of sight), so it looks soon: it waits for what stopped it as it waits for an agent at work, and goes on when that is gone, with no press. A question that stands on the card is
+            // never taken for a yes by that look (`update_start_unasked`), and where something would still end it asks again and begins nothing.
+            self.update_auto_look_again(cx);
         }
         self.update_inside_show();
         cx.notify();

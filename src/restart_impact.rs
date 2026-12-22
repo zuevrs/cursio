@@ -5,6 +5,7 @@
 //! pane, so that what the person was shown is compared item by item and never by how many there were: one Thread that ended and another that began leave the count as it was and the risk new.
 //! A pane keeps its number when the program in front of its shell ends and another takes its place, so what runs there is told by the moment it came in front as well (`Item::began`): a command, an
 //! editor, a login or an agent that was shown is not the one that runs in the same pane after it, and one that ended and another that took its pane leave the count as it was and the risk new too.
+//! One that the next command line began under the same name, before any look found the shell in front, is told by how many lines the shell had said were over (`Item::lines_over`).
 //! An impact that cannot be read (the link to the server is down, and the server may hold more than this window knows of) is `Impact::Unknown`, which is its own warning, and only of that: it names
 //! nothing. A person who was told that more may end has been told that it may, not what, so the first list that can be read and has something on it is asked about once, and is held as any list is.
 
@@ -34,16 +35,26 @@ pub struct Item {
     /// place, so the pane alone would take the new program or the new Thread for the one that was shown; the moment tells them apart, and stays the same for as long as the program runs. None where the pane
     /// has no program in front (an agent that works there is told by its pane alone).
     pub began: Option<Instant>,
+    /// How many command lines of its shell had been said to be over when the item was read (`Terminal::commands_ended`). A program that the next line began, with the same name, in the same pane and with no
+    /// look of the server between that found the shell in front, has the moment of the first (`began`); the shell's own word that the line before was over is what tells the two runs apart, and it stands
+    /// still for as long as one program runs, so nothing that the program prints or says of itself makes the same run another.
+    pub lines_over: u32,
 }
 
 impl Item {
     pub fn new(kind: Kind, key: impl Into<String>) -> Item {
-        Item { kind, key: key.into(), began: None }
+        Item { kind, key: key.into(), began: None, lines_over: 0 }
     }
 
     /// The same item for the program that came in front of its shell at `at`.
     pub fn begun(mut self, at: Option<Instant>) -> Item {
         self.began = at;
+        self
+    }
+
+    /// The same item read after the shell of its pane had said that `over` command lines were over.
+    pub fn with_lines_over(mut self, over: u32) -> Item {
+        self.lines_over = over;
         self
     }
 }
@@ -216,6 +227,22 @@ mod tests {
         }
         // What ended since is no new risk.
         assert!(shown.covers(&Impact::known([run(Kind::Remote, "/3", first)])));
+    }
+
+    #[test]
+    fn a_program_of_the_same_name_that_the_next_line_began_is_new_risk_at_the_same_moment_and_count() {
+        let at = Instant::now();
+        let run = |kind, over| Impact::known([Item::new(kind, "/2").begun(Some(at)).with_lines_over(over)]);
+        for kind in [Kind::Terminal, Kind::Remote, Kind::Thread] {
+            let shown = run(kind, 3);
+            assert!(shown.covers(&run(kind, 3)), "{kind:?}: the same run, going on");
+            assert_eq!(told(Some(&shown), &run(kind, 3)), Told::All, "{kind:?}");
+            assert_eq!(shown.count(kind), run(kind, 4).count(kind), "{kind:?}: the count is the same");
+            assert!(!shown.covers(&run(kind, 4)), "{kind:?}: a line that was over since is a run that nobody was shown");
+            assert_eq!(told(Some(&shown), &run(kind, 4)), Told::More, "{kind:?}");
+        }
+        // What ended since is no new risk.
+        assert!(run(Kind::Terminal, 3).covers(&Impact::nothing()));
     }
 
     #[test]

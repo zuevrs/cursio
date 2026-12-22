@@ -1,5 +1,6 @@
 //! When the program in front came in front (`Terminal::program_started`): a program that came after the prompt of the shell, and one that came in front of another program with no prompt between them
-//! (`a; b`, `a && b`), which the server tells only by its name. The pane alone: nothing is started, and the test says what is in front.
+//! (`a; b`, `a && b`), which the server tells only by its name. And how many command lines the shell said were over (`Terminal::commands_ended`), which is what tells a program from the same program that the
+//! next line began when no look found the shell in front between the two. The pane alone: nothing is started, and the test says what is in front.
 
 use super::*;
 use crate::testkit::wire::pane_info_for_test;
@@ -29,6 +30,21 @@ fn began_ago(cx: &mut TestAppContext, terminal: &Entity<Terminal>, ago: u64) {
 
 fn started(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Option<Instant> {
     cx.update(|cx| terminal.read(cx).program_started())
+}
+
+/// How many command lines of the pane's shell have been said to be over.
+fn lines_over(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> u32 {
+    cx.update(|cx| terminal.read(cx).commands_ended())
+}
+
+/// The shell says that the line it ran is over: the mark that closes a line that began.
+fn line_over(cx: &mut TestAppContext, terminal: &Entity<Terminal>) {
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.command_over(Some(0), cx)));
+}
+
+/// The window hears `incoming`, as the pane's pump hands it over.
+fn hears(cx: &mut TestAppContext, terminal: &Entity<Terminal>, incoming: Vec<Incoming>) {
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.handle_events(incoming, cx)));
 }
 
 #[gpui_kit::test]
@@ -68,4 +84,55 @@ fn the_clock_of_the_first_program_goes_on_when_another_follows_it_in_the_line(cx
     is_in_front(cx, &terminal, "vim", None);
     let ran = cx.update(|cx| terminal.read(cx).running_for()).expect("a program runs");
     assert!(ran >= Duration::from_secs(5), "how long the line has run is not begun again by the program that follows in it: {ran:?}");
+}
+
+#[gpui_kit::test]
+fn only_a_command_line_that_the_shell_said_was_over_is_counted_and_nothing_that_a_program_does_is(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(7958, cx);
+    assert_eq!(lines_over(cx, &terminal), 0, "no line has run in a shell that was just begun");
+    // The first prompt of a shell, and a prompt that nothing was typed at, close no line that began: no program ended there.
+    hears(cx, &terminal, vec![Incoming::CommandDone(crate::osc::Finished { exit: Some(0), started: None, ended: 9 })]);
+    assert_eq!(lines_over(cx, &terminal), 0, "a mark that closes no line that began is no end of a program");
+    is_in_front(cx, &terminal, "sleep", None);
+    began_ago(cx, &terminal, 5);
+    // What a program in front of the shell does: it prints, titles its window, rings, asks to be noticed, and the server looks at it again, in another folder as well.
+    hears(
+        cx,
+        &terminal,
+        vec![
+            Incoming::Pty(PtyEvent::Wakeup),
+            Incoming::Pty(PtyEvent::Title("sleep 100".to_string())),
+            Incoming::Pty(PtyEvent::Bell),
+            Incoming::Notice(crate::osc::Notice { title: None, body: "still going".to_string() }),
+            Incoming::Pty(PtyEvent::ResetTitle),
+        ],
+    );
+    is_in_front(cx, &terminal, "sleep", None);
+    is_in_front(cx, &terminal, "sleep", Some("/tmp/elsewhere"));
+    assert_eq!(lines_over(cx, &terminal), 0, "nothing that a program does is the shell saying that its line is over");
+    // The shell says each line over once, and that is what is counted.
+    line_over(cx, &terminal);
+    assert_eq!(lines_over(cx, &terminal), 1);
+    line_over(cx, &terminal);
+    assert_eq!(lines_over(cx, &terminal), 2);
+}
+
+#[gpui_kit::test]
+fn the_same_program_that_the_next_line_began_is_told_from_the_first_by_the_lines_that_were_over_between(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(7959, cx);
+    is_in_front(cx, &terminal, "sleep", None);
+    began_ago(cx, &terminal, 5);
+    let first = (started(cx, &terminal), lines_over(cx, &terminal));
+    // The same program, going on, is the same run however often the server says its name.
+    is_in_front(cx, &terminal, "sleep", None);
+    assert_eq!((started(cx, &terminal), lines_over(cx, &terminal)), first, "the same run is the same");
+    // The shell says that its line is over, and the next line runs the same program before any look of the server found the shell in front: the name is said again, and nothing else says that it is another run.
+    line_over(cx, &terminal);
+    is_in_front(cx, &terminal, "sleep", None);
+    let again = (started(cx, &terminal), lines_over(cx, &terminal));
+    assert_ne!(again, first, "the program that the next line began is not the one that ran before it");
+    assert_eq!(again.1, first.1 + 1, "the shell said one line over, and the count says so");
+    // Going on, that program is one run again.
+    is_in_front(cx, &terminal, "sleep", Some("/tmp/elsewhere"));
+    assert_eq!((started(cx, &terminal), lines_over(cx, &terminal)), again, "and it stays the same run");
 }

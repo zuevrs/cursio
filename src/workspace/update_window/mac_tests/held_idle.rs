@@ -1,6 +1,7 @@
 //! The restart that nobody pressed for after the card asked about a program of the quick terminal (`update_window.rs`, `update_auto`): the question was asked of the person, so a wait for a quiet moment
-//! that they began with another button (`Update when idle`) is not their yes, and a look that comes later must not take the clock of the question for one. The kit, the windows and the stand-ins are those of
-//! the tests above (`mac_tests.rs`); every place is the test's own, and nothing here starts a program of the system.
+//! that they began with another button (`Update when idle`) is not their yes, and a look that comes later must not take the clock of the question for one. A start that the switch began and the last look
+//! stopped for such a program looks again by itself, and goes on when the program has ended. The kit, the windows and the stand-ins are those of the tests above (`mac_tests.rs`); every place is the test's
+//! own, and nothing here starts a program of the system.
 
 use super::*;
 
@@ -73,4 +74,37 @@ fn a_wait_that_the_last_look_stops_for_a_program_that_began_since_is_over_and_th
     assert_eq!(detail(cx, &view), tr!(HELD_WORDS), "and the card asks about the program");
     assert!(nothing_moved(&kit) && quits.get() == 0, "nothing was replaced, started or ended");
     assert!(cx.update(|cx| view.read(cx).update.when_idle.is_none()), "the wait is over: the person's press is what goes on from here");
+}
+
+/// The same stop for a start that the switch began while the window could not be seen: nobody is there to press anything, so the start looks again by itself. The card asks about the program, and no look is
+/// a yes to it: the start waits for as long as the program runs, moves nothing, and begins the restart at the look that finds that it has ended.
+#[gpui_kit::test]
+fn a_start_that_went_by_itself_and_was_stopped_for_a_program_that_began_since_goes_on_when_the_program_has_ended(cx: &mut TestAppContext) {
+    let kit = kit("mac-window-held-idle-by-itself-late", Image::Good(crate::wire::VERSION));
+    let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
+    let quits = count_quits(cx, &view);
+    assert_eq!(to_ready(cx, handle, &view), Some(Phase::Ready(Language::Same)));
+    // The window cannot be seen and nothing is in the way, so the copy begins to be put in place in the background.
+    seen(cx, &view, false);
+    assert_eq!(phase(cx, &view), Some(Phase::Leaving), "the start that goes by itself began");
+    // Before that step is heard a program starts in the quick terminal, which the restart would end.
+    let shell = a_shell_of_the_panel(cx, &view, "sleep");
+    settle(cx, handle);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the last look put the old app back");
+    assert_eq!(detail(cx, &view), tr!(HELD_WORDS), "and the card asks about the program");
+    assert!(nothing_moved(&kit) && quits.get() == 0, "nothing was replaced, started or ended");
+    // Nobody is there to answer: the start looks again by itself, and while the program runs it waits and moves nothing.
+    for _ in 0..3 {
+        cx.executor().advance_clock(Duration::from_secs(3));
+        settle(cx, handle);
+    }
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the program still runs, and no look was a yes to it");
+    assert!(nothing_moved(&kit) && quits.get() == 0, "nothing was replaced, started or ended");
+    // The program ends: the look that comes next finds nothing to end, and the start goes on with no press.
+    runs(cx, &shell, "zsh");
+    cx.executor().advance_clock(Duration::from_secs(3));
+    settle(cx, handle);
+    assert_eq!(phase(cx, &view), Some(Phase::Leaving), "nothing is left that the restart would end, and the start goes");
+    assert_eq!(kit.version_of(&kit.app), NEWEST);
+    assert_eq!(quits.get(), 1);
 }
