@@ -239,6 +239,52 @@ impl Isolated {
         list.has_the_tool
     }
 
+    /// One call of the agent's tool as the command hands it over from the program of the agent's pane, through the relay: what the boundary answered, and whether the call was an error.
+    pub(crate) fn calls(&self, arguments: Value) -> (Value, bool) {
+        let line = self.relay.answer(Some(IN_THREAD), &arguments.to_string());
+        let result: Value = serde_json::from_str(&line).expect("an answer is one JSON line");
+        let text = result["content"][0]["text"].as_str().expect("the answer is text");
+        (serde_json::from_str(text).expect("the text is JSON"), result["isError"] == true)
+    }
+
+    /// The agent looks at the window that is lent to its Thread.
+    pub(crate) fn looks(&self) -> (Value, bool) {
+        self.calls(json!({ "op": "preview" }))
+    }
+
+    /// The agent presses the Save button that its look showed.
+    pub(crate) fn presses_save(&self, looked: &Value) -> (Value, bool) {
+        let save = looked["tree"]["root"]["children"].as_array().and_then(|nodes| nodes.iter().find(|node| node["name"] == "Save")).expect("the Save button is in the tree").clone();
+        self.calls(json!({ "op": "act", "frame": looked["tree"]["frame"], "selector": { "id": save["id"] }, "action": { "kind": "press" } }))
+    }
+
+    /// The presses that the platform was asked to make in the window, in order.
+    pub(crate) fn acts_made(&self) -> Vec<Value> {
+        self.machine.asked.locked().iter().filter(|request| request["op"] == "act").cloned().collect()
+    }
+
+    /// The leases that the platform was armed to work the window under, each once, in order: every one is a yes that the person gave by hand to a window that may be worked.
+    pub(crate) fn leases_armed_to_work(&self) -> Vec<String> {
+        let mut leases: Vec<String> = Vec::new();
+        for line in self.machine.said() {
+            let mut words = line.split(' ');
+            if words.next() == Some("arm")
+                && line.contains("acts=true")
+                && let Some(lease) = words.nth(1)
+                && !leases.iter().any(|known| known == lease)
+            {
+                leases.push(lease.to_string());
+            }
+        }
+        leases
+    }
+
+    /// The window's own beat: the station finds out what ended a share by the controller's word (a stop that was said, a lease that ran out) and not only by what the window tells it.
+    pub(crate) fn polls(&self) {
+        self.station.poll();
+        self.settle();
+    }
+
     /// A program that no pane's shell started says that it listed the tool under the yes that the Thread is lent under now: the relay finds no Thread that it is the agent of, and refuses.
     pub(crate) fn a_stranger_says_it_listed(&self, thread: &str) {
         if let Some(mark) = self.mark(thread) {
