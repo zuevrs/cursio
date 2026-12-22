@@ -89,13 +89,12 @@ fn done_glyph(done: &share::Done) -> &'static str {
     }
 }
 
-/// What the middle says where the agent has not been handed a picture under this lease yet: it has not looked, or the share stands still, and why, in the words that the strip says it in: a person
-/// who is told only that it stands still cannot tell their own hands or voice from a window that is not in front, and does not know what to do.
+/// A preview can give the agent the window tree without a picture. The absence of pixels says nothing about whether it looked.
 pub(super) fn waiting_words(voice: &share::Voice) -> String {
     let what = voice.scope.as_ref().map_or_else(|| tr!("the window").to_string(), scope_words);
     match voice.paused {
         Some(why) => tr_f!("Paused: {why}", why = super::screen_strip::pause_words(why, &voice.agent)),
-        None => tr_f!("{agent} has not looked at {what} yet", agent = voice.agent, what = what),
+        None => tr_f!("Sharing {what} with {agent}", agent = voice.agent, what = what),
     }
 }
 

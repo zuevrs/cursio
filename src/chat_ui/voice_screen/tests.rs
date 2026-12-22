@@ -74,11 +74,11 @@ fn a_step_says_what_the_window_came_to_after_it_and_only_a_window_that_changed_i
 }
 
 #[test]
-fn where_the_agent_has_seen_nothing_the_middle_says_whether_it_has_not_looked_or_the_share_stands_still() {
+fn a_share_without_a_picture_identifies_the_recipient_and_distinguishes_a_pause() {
     let waits = waiting_words(&voice(share::Reach::Look, None, None));
     let stands = waiting_words(&voice(share::Reach::Look, Some(share::PauseWhy::Person), None));
-    assert!(waits.contains("Codex"), "it says who has not looked: {waits}");
-    assert_ne!(waits, stands, "a pause is not a look that has not come yet");
+    assert!(waits.contains("Codex"), "the recipient must be identifiable: {waits}");
+    assert_ne!(waits, stands, "a paused share has its own state");
 }
 
 #[test]
@@ -88,7 +88,7 @@ fn a_share_that_stands_still_says_why_in_the_middle_and_each_reason_is_its_own()
     assert!(said.iter().all(|words| !words.trim().is_empty() && !words.contains('{')), "every reason says something whole: {said:?}");
     assert_eq!(said.iter().collect::<std::collections::HashSet<_>>().len(), said.len(), "and no two reasons say the same: {said:?}");
     let waits = waiting_words(&voice(share::Reach::Work, None, None));
-    assert!(said.iter().all(|words| *words != waits), "a pause is not a look that has not come yet: {said:?}");
+    assert!(said.iter().all(|words| *words != waits), "a paused share has its own state: {said:?}");
 }
 
 #[test]

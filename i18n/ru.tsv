@@ -7983,7 +7983,7 @@ Did {action} on {what}	Выполнено «{action}»: {what}
 the window did not change	окно не изменилось
 the window is gone	окна больше нет
 not checked afterwards	после этого не проверено
-{agent} has not looked at {what} yet	{agent} ещё не смотрел на {what}
+Sharing {what} with {agent}	Показываем {what} агенту {agent}
 Show another window to {agent}	Показать агенту {agent} другое окно
 What {agent} may do	Что может делать {agent}
 Switch to {app}	Переключиться на {app}
