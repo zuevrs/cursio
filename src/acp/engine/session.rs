@@ -915,6 +915,18 @@ impl Engine {
         out.push(Out::Agent(request(id, "session/new", self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})))));
     }
 
+    // A replacement session would be an ordinary Thread with the assistant's draft but without its binding.
+    // Consult the local store only on the fallback path. A deliberate new conversation still goes through the window.
+    fn returning_to_assistant(&self) -> bool {
+        let Some(id) = self.opts.resume.as_deref() else { return false };
+        if self.opts.cwd.to_str().and_then(crate::assistants::store::owner_of_home).is_some() {
+            return true;
+        }
+        let project = crate::assistants::id::ProjectId::of("", &self.opts.cwd);
+        let saved = crate::assistants::store::Store::here().read();
+        saved.active().any(|one| one.bindings.iter().any(|b| b.is_active() && b.project == project && b.conversation.as_deref() == Some(id)))
+    }
+
     pub(super) fn new_session(&mut self, out: &mut Vec<Out>) {
         // The agent that signed itself in did: the Thread is told that it is not signing in any more.
         if matches!(self.phase, Phase::Auth(_)) {
@@ -961,6 +973,9 @@ impl Engine {
         } else if self.can_resume {
             "session/resume"
         } else if self.chat.on && !self.waking && self.opts.resume.is_some() {
+            if self.returning_to_assistant() {
+                return self.fatal(crate::acp::ASSISTANT_RESUME_UNAVAILABLE.to_string(), out);
+            }
             // An agent that can neither load a session nor go on from one cannot be gone back to after the app was closed. A Thread that a window shows begins a new session and says so,
             // quietly, in the place of the rows it could not be told of: the rows that the window already holds stay (`Event::PreviewKept`, as for an agent that could not tell the
             // session). It never begins a new one without saying; a program with no window to say it to ends, as it did. A return that the window holds the rows of says nothing here: the window
@@ -1375,7 +1390,9 @@ impl Engine {
         // first message, and a server that was restarted has lost the one that an agent of the person's own kept in its memory), and a new session loses nothing. What the Thread may do is not lost with it:
         // the new session is judged by what was kept for the one that was asked for (`scope.rs`), as it is for a Thread that is opened again, and the messages that waited in it come back, except for a
         // return that the window holds the rows of (`refused.rs`).
-        if (self.rows_held || self.opts.unspoken) && self.opts.resume.is_some() && self.opts.fork.is_none() && !self.waking && !failure.wants_signing_in() {
+        if (self.rows_held || self.opts.unspoken) && self.opts.resume.is_some() && self.opts.fork.is_none() && !self.waking && !failure.wants_signing_in()
+            && !self.returning_to_assistant()
+        {
             let rows_held = std::mem::take(&mut self.rows_held);
             self.replaying = false;
             self.opts.unspoken = false;

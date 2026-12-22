@@ -539,16 +539,29 @@ impl Workspace {
             crate::thread_states::ended::new_thread_brief(log, &folder.to_string_lossy()).map(|pointer| crate::handoff::quiet_prelude(&pointer))
         });
         // What the person had begun in the field of the old Thread, and what waited in it for an agent that did not come up, goes on with the brief (as `carry_on_in_place` carries it).
-        let carry = prelude.as_ref().and_then(|_| self.panes.get(&id)).and_then(|pane| pane.chat.as_ref().map(|chat| chat.read(cx).carry_over(cx)));
+        // A new conversation with the same assistant keeps its draft even where the agent had no history to load.
+        let assistant = self.assistant_waits_for_tie(id);
+        let seed = self.panes.get(&id).filter(|_| assistant).and_then(|pane| {
+            let terminal = pane.terminal.read(cx);
+            let log = terminal.chat()?;
+            Some((log.who.clone(), log.cwd.clone()))
+        });
+        let carry = self.panes.get(&id).filter(|_| assistant || prelude.is_some()).and_then(|pane| pane.chat.as_ref().map(|chat| chat.read(cx).carry_over(cx)));
         let Some(new) = self.new_chat_in_place(id, window, cx) else { return };
-        let Some(prelude) = prelude else { return };
-        if let Some(pane) = self.panes.get(&new) {
-            pane.terminal.update(cx, |terminal, cx| terminal.waits_with_pointer(&prelude, cx));
+        if prelude.is_none() && !assistant {
+            return;
+        }
+        // A fresh pane has no ChatView until its agent speaks. Make the field now, after the assistant binding moved, so the draft has a destination.
+        if let (Some(pane), Some((who, folder))) = (self.panes.get(&new), seed) {
+            pane.terminal.update(cx, |terminal, cx| terminal.seed_chat_meta(who, folder, cx));
+        }
+        if let (Some(pane), Some(prelude)) = (self.panes.get(&new), prelude.as_deref()) {
+            pane.terminal.update(cx, |terminal, cx| terminal.waits_with_pointer(prelude, cx));
         }
         self.chat_changed(new, window, cx);
         if let Some(chat) = self.panes.get(&new).and_then(|pane| pane.chat.clone()) {
             let carry = carry.unwrap_or_default();
-            chat.update(cx, |chat, cx| chat.restore_after_restart(carry, Some(prelude), window, cx));
+            chat.update(cx, |chat, cx| chat.restore_after_restart(carry, prelude, window, cx));
         }
     }
 }

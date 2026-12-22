@@ -902,6 +902,9 @@ pub fn state_buttons_of(kind: DeadEnd, who: &str, has_install: bool, program_mis
 /// speaks another version of the protocol than Cursio does, and a program that is not there and has no line or words to install it, are sent to the page of Agents, which says the
 /// floor and the install (b2232); that page is the one of THIS computer, so a Thread of another one is not sent there.
 pub fn start_buttons(kind: DeadEnd, who: &str, words: &str, has_install: bool, program_missing: bool, held: bool, local: bool) -> Vec<DeadEndButton> {
+    if kind == DeadEnd::DidNotOpen && !held && words == crate::acp::ASSISTANT_RESUME_UNAVAILABLE {
+        return vec![DeadEndButton::NewThread, DeadEndButton::TryAgain];
+    }
     let mut buttons = state_buttons_of(kind, who, has_install, program_missing, held, local);
     let added = match kind {
         DeadEnd::DidNotOpen if !held && super::says_session_gone(words) => Some(DeadEndButton::NewThread),

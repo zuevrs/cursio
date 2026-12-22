@@ -117,6 +117,30 @@ fn what_an_agent_lists_at_its_start_is_drawn_whatever_its_row_says_of_it() {
 }
 
 #[test]
+fn returning_to_an_assistant_never_substitutes_a_plain_thread_for_its_conversation() {
+    for can_load in [false, true] {
+        let mut talk = Talk::new(Options {
+            cwd: std::path::PathBuf::from("assistant-homes/asst-0123456789abcdef0123456789abcdef/Ada"),
+            resume: Some("ada-1".into()),
+            unspoken: true,
+            ..chatty()
+        });
+        up_with(&mut talk, json!({"loadSession": can_load}));
+        if can_load {
+            assert_eq!(talk.sent_methods(), ["initialize", "session/load"]);
+            talk.hears(json!({"jsonrpc":"2.0","id":2,"error":{"code":-32603,"message":"no such session"}}));
+        }
+        assert!(!talk.sent_methods().iter().any(|method| *method == "session/new"));
+        // A failed return keeps the program in the pane for the person's recovery choice. The Thread ends.
+        assert_eq!(talk.exit, None);
+        let events = talk.heard();
+        assert!(events.contains(&chat::Event::Over), "{events:?}");
+        assert!(events.iter().any(|e| matches!(e, chat::Event::Note { bad: true, .. })), "{events:?}");
+        assert!(!events.iter().any(|e| matches!(e, chat::Event::Hello { ready: true, .. })), "{events:?}");
+    }
+}
+
+#[test]
 fn an_agent_that_can_neither_load_nor_resume_gets_a_new_session_and_the_thread_says_so_quietly() {
     let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
     up_with(&mut talk, json!({}));

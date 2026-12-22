@@ -1065,7 +1065,9 @@ impl Workspace {
         let recorded = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat_command().map(str::to_string));
         let command = self.chat_command_for(switch.product, recorded.as_deref(), None)?;
         let cwd = self.begun_again_in(id, cx).or(switch.cwd);
-        self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx)
+        let new = self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx)?;
+        self.assistant_restart_in(id, new);
+        Some(new)
     }
 
     /// `new_chat_in_place` for `Resume Thread` on a Thread whose session was never written: a new Thread in the place, begun by the line that began the Thread that ended (`exact_chat_command`), and by none

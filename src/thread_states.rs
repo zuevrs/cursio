@@ -495,6 +495,9 @@ pub fn anew_line(who: &str) -> String {
 /// (`SESSION_GONE`, `NOT_LOADED`) or of its start (`DID_NOT_START`) the agent's name in the place of "The agent", as every line of a switch names the agent
 /// it is about.
 pub(crate) fn reason_line(who: &str, words: &str) -> String {
+    if words == crate::acp::ASSISTANT_RESUME_UNAVAILABLE {
+        return tr!("This agent cannot resume the assistant’s Thread").to_string();
+    }
     // The adapter of the agent could not be put on the computer, and the start ended at once with the reason (`adapters::reason_in_note`): the reason in plain words, and what to do.
     if let Some(reason) = crate::adapters::reason_in_note(words) {
         return adapter_words::line(who, reason);

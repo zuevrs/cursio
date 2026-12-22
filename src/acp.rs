@@ -160,6 +160,9 @@ pub(crate) use self::engine::carry_access;
 // What a failed load says when another program has the session open, which the words of a Thread's failure read too (`thread_states::is_in_use`); the session server, which has no window, does not.
 #[allow(unused_imports)]
 pub(crate) use self::engine::HELD_SESSION_PHRASES;
+
+/// An adapter without a way back has not said the conversation is gone.
+pub(crate) const ASSISTANT_RESUME_UNAVAILABLE: &str = "This agent cannot resume the assistant’s Thread";
 // What a parser says of a word that it does not know, read by the window's account of a start that ended (`thread_states::ended`); the session server, which has no window, does not.
 #[allow(unused_imports)]
 pub(crate) use self::usage_words::names_an_unknown_word;

@@ -791,6 +791,14 @@ impl Workspace {
         }
     }
 
+    /// Only the explicit new conversation with the same agent inherits a pending attachment.
+    pub(super) fn assistant_restart_in(&mut self, old: PaneId, new: PaneId) {
+        if let Some(waiting) = self.assistants.pending.iter_mut().find(|waiting| waiting.pane == old) {
+            waiting.pane = new;
+            waiting.retry = None;
+        }
+    }
+
     /// A Thread of an assistant was asked to begin a new conversation (`ChatEvent::NewChat`: the agent could not go back to the one it had): the tie to the old one ends, so that the next
     /// opening begins a new conversation and ties to it. The old conversation is not touched, and nothing of it is carried over.
     pub(super) fn assistant_thread_left(&mut self, pane: PaneId, cx: &mut Context<Self>) {

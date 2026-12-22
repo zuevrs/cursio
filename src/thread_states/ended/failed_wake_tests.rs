@@ -45,6 +45,16 @@ fn a_wake_that_found_no_session_is_a_thread_that_did_not_open_and_offers_the_thr
 }
 
 #[test]
+fn an_assistant_without_resume_can_start_over_without_claiming_the_session_was_deleted() {
+    let words = crate::acp::ASSISTANT_RESUME_UNAVAILABLE;
+    assert!(!super::super::says_session_gone(words));
+    let buttons = dead_end_buttons(DeadEnd::DidNotOpen, "Claude Code", words, false, false, false, true);
+    assert_eq!(buttons.first(), Some(&DeadEndButton::NewThread));
+    assert!(buttons.contains(&DeadEndButton::TryAgain));
+    assert!(!dead_end_buttons(DeadEnd::DidNotOpen, "Claude Code", words, false, false, true, true).contains(&DeadEndButton::NewThread));
+}
+
+#[test]
 fn another_cause_offers_no_new_thread_and_no_brief() {
     for said in ["connection refused", "the agent did not answer in time"] {
         let log = woke_to_nothing("Claude Code", said);
