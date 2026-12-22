@@ -3639,8 +3639,9 @@ pub struct Workspace {
     finish_told: HashSet<PaneId>,
     /// What was told of the ends of each Manager's helpers since the person last looked: the notice of the ends that came together is made from it (`helper_notice.rs`).
     helper_ends: helper_notice::Ends,
-    /// The panes of the Terminal tabs that set a Computer up, each with the Computer's name: the end of the first command in one is told once (`set_up_follow.rs`).
-    set_up_panes: HashMap<PaneId, String>,
+    /// The panes of the Terminal tabs that set a Computer up, each with the Computer's name and the entry of the file that its line was typed for: the end of the first command in one is told once,
+    /// while the file still has that host for the name (`set_up_follow.rs`).
+    set_up_panes: HashMap<PaneId, (String, Option<crate::config::MachineConfig>)>,
     /// Where the current tab's panes were last put.
     layout: Layout,
     /// What the cards were laid out in at the last frame: the margins, the panels and whether the Glass makes them one surface (`one_surface.rs`). Written by `render`

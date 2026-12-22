@@ -650,6 +650,10 @@ impl Workspace {
 
     /// `Try again` under the sentence that says the files did not load: what was told of the failure is forgotten, and the search is made again, which reads them.
     pub(super) fn files_try_again(&mut self, cx: &mut Context<Self>) {
+        // A file connection that was given up on, for a login that a person has to see to, is made again by this press, as by the one of the Files panel (`files_again`): the read that follows would be told the same refusal otherwise.
+        if let Some(far) = &self.far {
+            far.try_again();
+        }
         let Some(root) = self.tab_root_at(self.active) else { return };
         self.forget_files_failure(&root);
         self.refresh_palette(cx);

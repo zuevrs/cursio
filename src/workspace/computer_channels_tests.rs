@@ -6,11 +6,15 @@
 use super::*;
 use crate::far::{Dial, Far, Question};
 use crate::forward::{was_asked_to_try_again, StandIn, State as ForwardState};
+use crate::machines::{MachinesEvent, Status};
 use crate::returns;
 use crate::session::{stand_in_condition, stand_in_session, Condition};
 use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::workspace::agent_door_tests::window_of;
+use crate::workspace::sidebar::computers_tests::add;
 use gpui_kit::TestAppContext;
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -329,4 +333,179 @@ fn the_try_again_of_the_files_dials_the_refused_connection_once_and_rings_none_o
     assert!(!was_asked_to_try_again(this, 4332), "nor is one that gave up");
     assert!(far.ask(Question::Home).is_err());
     assert_eq!(dials.load(Ordering::SeqCst), 2, "and the refusal waits for a person again");
+}
+
+/// What the file connection of a window is told, as the answer to a question, when its login is refused: the words that the block of the files is made from.
+fn refusal_of(far: &Far) -> String {
+    far.ask(Question::Home).expect_err("the login is refused")
+}
+
+#[gpui_kit::test]
+fn the_files_offer_the_login_by_hand_for_what_a_login_mends_and_only_with_a_line_to_type(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("channels-files-ask-login");
+    let home = TestHome::new("channels-files-ask-login");
+    let (_guard, _handle, ws) = window_of(cx, &home, &[(61, "zsh")], true);
+    let this = "channels-files-ask-login-box";
+    let (far, _dials) = refused();
+    // What the refused connection tells of itself is what the block of the files is made from.
+    let refusal = refusal_of(&far);
+    let set = |cx: &mut TestAppContext, machine: Option<&str>, host: &str| {
+        cx.update(|cx| {
+            ws.update(cx, |ws, _| {
+                ws.machine = machine.map(str::to_string);
+                ws.config.machines = vec![a_computer(this, host)];
+            })
+        })
+    };
+    let asks = |cx: &mut TestAppContext, said: &str| ws.read_with(cx, |ws, _| ws.files_ask_a_login(said));
+
+    set(cx, Some(this), "me@one.example.org");
+    assert!(asks(cx, &refusal), "a login that is refused to the files: {refusal}");
+    assert!(asks(cx, "Host key verification failed."), "a host key that was never trusted is said yes to in a terminal");
+    // What no login mends: a key that changed is looked into first and not answered with a yes, a Cursio that is older or not there is put there, and a computer that did not answer is asked again.
+    for said in [
+        "WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!",
+        "Cursio on build-box is older than this one, and cannot show its files yet. Put this one there (Settings, Computers).",
+        "bash: cursio: command not found",
+        "no route to the computer",
+    ] {
+        assert!(!asks(cx, said), "{said}");
+    }
+    // A place that ssh would read as an option has no line to type, and a window that is no Computer's has nobody to sign in to.
+    set(cx, Some(this), "-oProxyCommand=x");
+    assert!(!asks(cx, &refusal), "no line to type, so nothing to offer");
+    set(cx, None, "me@one.example.org");
+    assert!(!asks(cx, &refusal), "the files of this Mac are not refused a login");
+}
+
+#[gpui_kit::test]
+fn the_press_on_the_sign_in_of_the_files_asks_for_the_line_of_its_own_computer_and_nothing_more(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("channels-files-sign-in");
+    let home = TestHome::new("channels-files-sign-in");
+    let (_guard, _handle, ws) = window_of(cx, &home, &[(61, "zsh")], true);
+    let this = "channels-files-sign-in-box";
+    let (far, dials) = refused();
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            ws.machine = Some(this.to_string());
+            ws.config.machines = vec![a_computer(this, "me@one.example.org")];
+            ws.far = Some(far.clone());
+        })
+    });
+    // Two Computers are open beside This Mac and both are well: the Thread of this one is up, and it is its files alone that are refused.
+    add(cx, &ws, "channels-files-sign-in-other", Status::Ready, Vec::new());
+    add(cx, &ws, this, Status::Ready, Vec::new());
+    let machines = cx.update(|cx| ws.read(cx).machines.clone());
+    let ix = machines.read_with(cx, |machines, _| machines.position(this)).expect("the chip of the Computer");
+    let asked: Rc<RefCell<Vec<String>>> = Rc::default();
+    let seen = asked.clone();
+    let _listening = cx.update(|cx| {
+        cx.subscribe(&machines, move |_, event: &MachinesEvent, _| {
+            seen.borrow_mut().push(match event {
+                MachinesEvent::SetUp(ix) => format!("set up {ix}"),
+                _ => "something else".to_string(),
+            });
+        })
+    });
+    assert!(refusal_of(&far).contains("Permission denied"));
+    assert_eq!(dials.load(Ordering::SeqCst), 1);
+
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.files_sign_in(cx)));
+    assert_eq!(*asked.borrow(), [format!("set up {ix}")], "what the row of the heading's menu asks, for the chip of this Computer: no reconnect and no try of the files");
+    assert_eq!(dials.load(Ordering::SeqCst), 1, "nothing is dialled by the press: the line is typed, and the Return is the person's");
+    assert!(far.ask(Question::Home).is_err());
+    assert_eq!(dials.load(Ordering::SeqCst), 1, "the refused connection waits for the end of the command");
+}
+
+#[gpui_kit::test]
+fn the_end_of_the_sign_in_lets_what_waited_for_the_login_try_once_and_leaves_what_is_up_alone(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("channels-files-signed-in");
+    let home = TestHome::new("channels-files-signed-in");
+    let (_guard, _handle, ws) = window_of(cx, &home, &[(61, "zsh")], true);
+    let (far, dials) = refused();
+    let (this, other) = ("channels-files-signed-in-box", "channels-files-signed-in-other");
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            ws.machine = Some(this.to_string());
+            ws.far = Some(far.clone());
+        })
+    });
+    // The forwards of the Computer: one cut and waiting out a pause, one that gave up, one that listens; a forward of another Computer is cut too. Its files are refused as a login is, and the panel shows why.
+    let _lost = StandIn::standing(this, 4351, 4351, false, ForwardState::Lost("connection reset".into()));
+    let _failed = StandIn::standing(this, 4352, 4352, false, ForwardState::Failed("Permission denied (publickey).".into()));
+    let _listening = StandIn::open(this, 4353, 4353, false);
+    let _elsewhere = StandIn::standing(other, 4354, 4354, false, ForwardState::Lost("connection reset".into()));
+    let refusal = refusal_of(&far);
+    assert!(far.ask(Question::Home).is_err());
+    assert_eq!(dials.load(Ordering::SeqCst), 1, "told why, and not dialled again");
+    cx.update(|cx| ws.update(cx, |ws, _| ws.files.trouble = Some(refusal.clone())));
+
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.computer_signed_in(cx)));
+    assert!(far.ask(Question::Home).is_err());
+    assert_eq!(dials.load(Ordering::SeqCst), 2, "the files that were refused try once");
+    assert!(was_asked_to_try_again(this, 4351), "a forward that waits out a pause tries now");
+    assert!(was_asked_to_try_again(this, 4352), "one that gave up tries once more");
+    assert!(!was_asked_to_try_again(this, 4353), "one that is listening is not touched: what is up is not made twice");
+    assert!(!was_asked_to_try_again(other, 4354), "and the forwards of another Computer are none of its business");
+    assert!(far.ask(Question::Home).is_err());
+    assert_eq!(dials.load(Ordering::SeqCst), 2, "a login that is refused again waits for a person again");
+
+    // The panel was not showing the files (nothing was asked of them, so there is no trouble to show): a connection that was refused is let to try all the same.
+    cx.update(|cx| ws.update(cx, |ws, _| ws.files.trouble = None));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.computer_signed_in(cx)));
+    assert!(far.ask(Question::Home).is_err());
+    assert_eq!(dials.load(Ordering::SeqCst), 3);
+}
+
+#[gpui_kit::test]
+fn the_try_again_of_the_search_lets_a_refused_file_connection_try_as_that_of_the_files_does(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("channels-search-again");
+    let home = TestHome::new("channels-search-again");
+    let (_guard, _handle, ws) = window_of(cx, &home, &[(61, "zsh")], true);
+    let (far, dials) = refused();
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            ws.machine = Some("channels-search-again-box".to_string());
+            ws.far = Some(far.clone());
+        })
+    });
+    assert!(refusal_of(&far).contains("Permission denied"));
+    assert!(far.ask(Question::Home).is_err());
+    assert_eq!(dials.load(Ordering::SeqCst), 1, "told why, and not dialled again: the search would be told the same refusal for ever");
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.files_try_again(cx)));
+    assert!(far.ask(Question::Home).is_err());
+    assert_eq!(dials.load(Ordering::SeqCst), 2, "the press of the search is a person asking for a try, once");
+    assert!(far.ask(Question::Home).is_err());
+    assert_eq!(dials.load(Ordering::SeqCst), 2);
+}
+
+#[gpui_kit::test]
+fn the_file_connection_that_a_name_has_left_is_let_go_of_and_the_old_host_is_not_dialled_again(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("channels-left-host");
+    let home = TestHome::new("channels-left-host");
+    let (_guard, _handle, ws) = window_of(cx, &home, &[(61, "zsh")], true);
+    let (far, dials) = refused();
+    let this = "channels-left-host-box";
+    let one = a_computer(this, "me@one.example.org");
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            ws.machine = Some(this.to_string());
+            ws.config.machines = vec![one.clone()];
+            ws.far = Some(far.clone());
+        })
+    });
+    assert!(refusal_of(&far).contains("Permission denied"));
+    assert_eq!(dials.load(Ordering::SeqCst), 1);
+
+    // A watch is no other way in: the connection that waits for a person is the window's own still, and is not let go of.
+    take_up(cx, &ws, crate::config::MachineConfig { watch: true, ..one.clone() });
+    assert!(far.ask(Question::Home).unwrap_err().contains("Permission denied"), "still the connection that was refused, told why");
+    assert_eq!(dials.load(Ordering::SeqCst), 1);
+
+    // The person pressed `Try again` and the file gave the name another host before the next question was asked: what holds the old connection is not let to dial the host that the name left.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.files_again(cx)));
+    take_up(cx, &ws, a_computer(this, "me@two.example.org"));
+    assert!(far.ask(Question::Home).unwrap_err().contains("let go of"), "the old connection is closed");
+    assert_eq!(dials.load(Ordering::SeqCst), 1, "and nothing was dialled at the old host after the file said another");
+    assert_eq!(far_host(cx, &ws).as_deref(), Some("me@two.example.org"), "the window asks the host that has the name now");
 }

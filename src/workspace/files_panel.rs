@@ -944,6 +944,24 @@ impl Workspace {
         }
     }
 
+    /// Whether the files of this Computer could not be read for what a login by hand mends (a login that is refused, a host key never trusted: `Needs::asks_by_hand`) and the file has the line to type for it:
+    /// the two things that the menu of the Computer's heading asks before it offers `Set up in a Terminal tab`. The files have a connection of their own, so the Thread can be well while they are refused,
+    /// and the heading, which speaks for the Thread, then offers nothing: the block of the files offers it (`files_view.rs`).
+    pub(super) fn files_ask_a_login(&self, trouble: &str) -> bool {
+        self.machine.as_deref().is_some_and(|name| self.has_setup_line(name)) && crate::remote::needs_of(trouble).is_some_and(crate::remote::Needs::asks_by_hand)
+    }
+
+    /// `Set up in a Terminal tab` of the block of the files that a refused login keeps from showing: what the row of the heading's menu asks (`ComputerRow::SetUp`), which the shell answers by typing the line into
+    /// a Terminal tab of this Mac and leaving the Return to the person. Nothing is asked of the Computer's session.
+    pub(super) fn files_sign_in(&mut self, cx: &mut Context<Self>) {
+        let Some(name) = self.machine.clone() else { return };
+        self.machines.update(cx, |machines, cx| {
+            if let Some(ix) = machines.position(&name) {
+                machines.set_up(ix, cx);
+            }
+        });
+    }
+
     /// Whether something that was asked of another computer has not come yet.
     fn files_waiting(&self) -> bool {
         self.machine.is_some()

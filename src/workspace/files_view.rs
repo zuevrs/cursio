@@ -524,7 +524,7 @@ impl Workspace {
             )
         });
         // What went wrong in reaching the other computer: what it is, what the computer said in a line under it, and the button that
-        // mends it (to ask again now, or to update the Cursio over there).
+        // mends it (to ask again now, to sign in by hand where a login was refused, or to update the Cursio over there).
         let mono = SharedString::from(self.config.font.family.clone());
         let trouble = self.files.trouble.as_ref().map(|trouble| {
             let why = Why::said(trouble, mono.clone());
@@ -543,8 +543,19 @@ impl Workspace {
                     Some(machine) => tr_f!("The files on {machine} did not load", machine = machine),
                     None => tr!("The files did not load").to_string(),
                 };
-                let again = Way::retry("files-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.files_again(cx)));
-                StateBlock::failed(Room::Panel, title, why, again, &theme)
+                if self.files_ask_a_login(trouble) {
+                    // A login that is refused to the files alone: they have a connection of their own, so the Thread can be well and the heading of the Computer, which speaks for the Thread, offers nothing.
+                    // The line that signs in by hand is offered here as the heading offers it, and `Try again` stays for the person who signed in some other way.
+                    let sign_in = Way::new("files-set-up", tr!("Set up in a Terminal tab"), cx.listener(|this, _: &ClickEvent, _, cx| this.files_sign_in(cx)));
+                    StateBlock::failed(Room::Panel, title, why, sign_in, &theme).also(
+                        "files-try-again",
+                        tr!(controls::RETRY),
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.files_again(cx)),
+                    )
+                } else {
+                    let again = Way::retry("files-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.files_again(cx)));
+                    StateBlock::failed(Room::Panel, title, why, again, &theme)
+                }
             };
             failed.named("state-files-failed")
         });

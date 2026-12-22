@@ -5,10 +5,11 @@
 use super::settings_window_tests::{Opened, ask, opened, settle};
 use super::*;
 use crate::config::ForwardConfig;
+use crate::far::{Dial, Far, Question};
 use crate::forward::{StandIn, State as ForwardState, was_asked_to_try_again};
 use crate::session::{Held, Session};
 use gpui_kit::TestAppContext;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Whether the stand-in computers answer. A test that sets it holds the window (`Opened` keeps `probe::lock_window`), so that no other test of a window reads it.
@@ -396,4 +397,124 @@ fn an_edit_of_an_open_computer_in_the_file_ends_what_went_to_the_old_host_and_le
     assert_eq!(open_forwards(other, &[]), ports(&[(4872, 3000, true)]), "another computer keeps its forward");
     assert_eq!(window_of(cx, &o, name), window, "its window was not made again by an edit");
     assert_eq!((list_len(cx, &o), chips(cx, &o)), (2, 2));
+}
+
+/// A number that no other pane of a window of a test has: the pane of the tab of this Mac that the line to sign in is typed in.
+const SIGN_IN_PANE: crate::layout::PaneId = 9_931;
+
+/// A far end of the test's own for the files of a computer: its login is refused as ssh refuses one, each time it is dialled, and the dials are counted.
+fn refused_files(host: &str) -> (Arc<Far>, Arc<AtomicUsize>) {
+    let dials = Arc::new(AtomicUsize::new(0));
+    let counted = dials.clone();
+    let dial: Dial = Arc::new(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Err(std::io::Error::other("me@box: Permission denied (publickey,password)."))
+    });
+    (Far::over(host.to_string(), std::time::Duration::from_secs(60), dial), dials)
+}
+
+/// The window of the computer, which is open.
+fn workspace_of(cx: &mut TestAppContext, o: &Opened, name: &str) -> Entity<Workspace> {
+    o.shell.read_with(cx, |shell, _| match shell.list.iter().find(|machine| machine.name == name).map(|machine| &machine.slot) {
+        Some(Slot::Ready { workspace, .. }) => workspace.clone(),
+        _ => panic!("{name} is not open"),
+    })
+}
+
+/// The files of the open computer are refused as a login is: the far end of the test takes the place of the window's own, was asked once and said why, and the panel of the files shows that.
+/// The session of the computer is not touched.
+fn refuse_files(cx: &mut TestAppContext, o: &Opened, name: &str, host: &str) -> (Arc<Far>, Arc<AtomicUsize>) {
+    let (far, dials) = refused_files(host);
+    let trouble = far.ask(Question::Home).expect_err("the login is refused");
+    workspace_of(cx, o, name).update(cx, |workspace, _| workspace.use_files_for_test(far.clone(), Some(trouble)));
+    (far, dials)
+}
+
+/// The line that signs in to the computer is typed in a tab of this Mac's window, and the end of the command that the person runs in it is waited for. The line is for the entry that the file has for the name now.
+fn type_sign_in(cx: &mut TestAppContext, o: &Opened, name: &str) {
+    let local = o.shell.read_with(cx, |shell, _| shell.local());
+    local.update(cx, |workspace, _| workspace.follow_sign_in_for_test(SIGN_IN_PANE, name));
+}
+
+/// The command in that tab ends, as the terminal of the tab says it, and the shell goes on from there.
+fn end_sign_in(cx: &mut TestAppContext, o: &Opened) {
+    let local = o.shell.read_with(cx, |shell, _| shell.local());
+    local.update(cx, |workspace, cx| workspace.end_sign_in_for_test(SIGN_IN_PANE, cx));
+    settle(cx, o);
+}
+
+#[gpui_kit::test]
+fn a_login_refused_to_the_files_alone_is_signed_in_by_hand_and_what_waited_for_it_tries_once_when_the_command_ends(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    let name = "files-sign-in-box";
+    open_at(cx, &o, name, "me@one.example.org");
+    // The first window takes up the file as the shell has it, so that the line typed in its tab is for the entry that the file has.
+    edit(cx, &o, a_computer(name, "me@one.example.org"));
+    let _up = StandIn::made_for(&a_computer(name, "me@one.example.org"), 4931, 3000, true, ForwardState::Listening);
+    let _cut = StandIn::standing(name, 4932, 8080, true, ForwardState::Lost("connection reset".into()));
+    keep_a_layout(name, 7_031);
+    let (at_open, window) = (reached(), window_of(cx, &o, name));
+
+    // Only its files are refused: the computer is open and well, the heading speaks for the Thread and offers nothing to sign in to, and the block of the files offers the line.
+    let (far, dials) = refuse_files(cx, &o, name, "me@one.example.org");
+    assert!(is_ready(cx, &o, name));
+    assert!(!offers_sign_in(cx, &o, name), "the Thread is well, and what the heading says is of the Thread");
+    assert!(workspace_of(cx, &o, name).read_with(cx, |workspace, _| workspace.files_offer_sign_in_for_test()), "the files offer the line to sign in with");
+    assert_eq!(dials.load(Ordering::SeqCst), 1);
+
+    // The line is typed in a tab of this Mac and the person runs it: the end of its command lets the files try, once, and the forward that was cut.
+    type_sign_in(cx, &o, name);
+    end_sign_in(cx, &o);
+    assert!(far.ask(Question::Home).is_err());
+    assert_eq!(dials.load(Ordering::SeqCst), 2, "the files are tried once, after the login that was made");
+    assert!(far.ask(Question::Home).is_err());
+    assert_eq!(dials.load(Ordering::SeqCst), 2, "and a login that is refused again waits for a person again");
+
+    // Nothing else of the computer was asked: its session was not reached again, its window is the one that was open and none was made, its forwards are the same ones (the one that was cut is let to try, the one
+    // that is up is not touched) and the layout of its tabs is as it was.
+    assert_eq!(reached(), at_open, "no reconnect");
+    assert_eq!(window_of(cx, &o, name), window, "the window was not made again");
+    assert!(is_ready(cx, &o, name));
+    assert_eq!(open_forwards(name, &[]), ports(&[(4931, 3000, true), (4932, 8080, false)]), "the same forwards, each of them once");
+    assert!(was_asked_to_try_again(name, 4932), "the forward that was cut tries once now, as it does when the computer's link comes back");
+    assert!(!was_asked_to_try_again(name, 4931), "and the one that is up is not touched");
+    assert_eq!(layout_server(name), Some(7_031), "the layout of its tabs was not touched");
+    assert_eq!((list_len(cx, &o), chips(cx, &o)), (2, 2), "the computer is held once");
+}
+
+#[gpui_kit::test]
+fn the_end_of_a_sign_in_typed_for_a_host_that_the_name_has_left_lets_no_files_try_at_any_host(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    let name = "files-sign-in-moved-box";
+    open_at(cx, &o, name, "me@one.example.org");
+    edit(cx, &o, a_computer(name, "me@one.example.org"));
+    let (old, old_dials) = refuse_files(cx, &o, name, "me@one.example.org");
+    type_sign_in(cx, &o, name);
+
+    // While the person signs in at the host that the line was typed for, the file gives the name another host: the window asks that one from then on, and the connection that went to the old one is let go of.
+    edit(cx, &o, a_computer(name, "me@two.example.org"));
+    assert_eq!(files_host(cx, &o, name).as_deref(), Some("me@two.example.org"), "the files are asked of the host that has the name now");
+    let (new, new_dials) = refuse_files(cx, &o, name, "me@two.example.org");
+    end_sign_in(cx, &o);
+    assert!(new.ask(Question::Home).is_err());
+    assert_eq!(new_dials.load(Ordering::SeqCst), 1, "the login that was made was at the old host: the refusal of the new one is not tried for it");
+    assert!(old.ask(Question::Home).unwrap_err().contains("let go of"), "the connection of the old host is closed");
+    assert_eq!(old_dials.load(Ordering::SeqCst), 1, "and the old host is not dialled again");
+}
+
+#[gpui_kit::test]
+fn a_key_put_right_while_the_person_signs_in_is_the_same_computer_and_its_files_are_tried(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    let name = "files-sign-in-keyed-box";
+    open_at(cx, &o, name, "me@one.example.org");
+    edit(cx, &o, a_computer(name, "me@one.example.org"));
+    refuse_files(cx, &o, name, "me@one.example.org");
+    type_sign_in(cx, &o, name);
+
+    // A key is added to the entry in the meantime: it is the host that it was at the port that it was, so the window makes its file connection again, with the key, and that is the one that is tried.
+    edit(cx, &o, MachineConfig { ssh_args: vec!["-i".to_string(), "key".to_string()], ..a_computer(name, "me@one.example.org") });
+    let (far, dials) = refuse_files(cx, &o, name, "me@one.example.org");
+    end_sign_in(cx, &o);
+    assert!(far.ask(Question::Home).is_err());
+    assert_eq!(dials.load(Ordering::SeqCst), 2, "the same computer: its files are tried once");
 }

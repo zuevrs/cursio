@@ -17,6 +17,17 @@ impl Workspace {
         }
     }
 
+    /// The person has signed in to this Computer by hand: the command typed in the Terminal tab for it ended (`WorkspaceEvent::SetUpEnded`, which the window of This Mac tells only while the file still has the
+    /// host and port that the line was typed for). What waited for them is tried once now, each by itself, as when its session comes up (`channels_after_link`): the file connection that was refused, with
+    /// the Files panel asking at once if it shows the trouble, and the forwards that gave up or wait out a pause. What is up is left as it is. The Thread's session is not asked to reconnect and nothing that
+    /// was sent is sent again, so a Computer whose files alone were refused has only those tried.
+    pub(crate) fn computer_signed_in(&mut self, cx: &mut Context<Self>) {
+        self.channels_after_link();
+        if self.files.trouble.is_some() {
+            self.files_again(cx);
+        }
+    }
+
     /// The Computer was let go of: its file connection is not dialled again, not even for a question that a thread of the window asks a moment later.
     pub(super) fn channels_let_go(&mut self) {
         if let Some(far) = &self.far {
@@ -40,6 +51,20 @@ impl Workspace {
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn far_host(&self) -> Option<String> {
         self.far.as_ref().map(|far| far.host().to_string())
+    }
+
+    /// A file connection that the test made (a far end in the test's process that counts its dials) in place of the window's own, and the trouble that the Files panel shows of it: what the tests of
+    /// the shell use to have the files of an open Computer refused while its session is up. Nothing is asked of the connection.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn use_files_for_test(&mut self, far: Arc<Far>, trouble: Option<String>) {
+        self.far = Some(far);
+        self.files.trouble = trouble;
+    }
+
+    /// Whether the block that the Files panel shows for the trouble that it has offers to sign in by hand: the question that `files_view` asks of the same trouble.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn files_offer_sign_in_for_test(&self) -> bool {
+        self.files.trouble.as_deref().is_some_and(|trouble| self.files_ask_a_login(trouble))
     }
 }
 

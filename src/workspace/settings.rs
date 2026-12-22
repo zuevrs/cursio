@@ -964,6 +964,8 @@ impl Workspace {
             let was = old.machines.iter().find(|known| known.name == name);
             let is = new.machines.iter().find(|known| known.name == name);
             if Self::far_is_stale(was, is) {
+                // The connection that was made for the old way in is let go of, so that what still holds it (a question that was on its way) is not dialled at the host that the name left.
+                self.channels_let_go();
                 self.far = far_of(new, Some(&name));
                 self.files.following = None;
                 self.files.finding = None;

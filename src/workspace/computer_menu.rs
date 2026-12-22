@@ -173,12 +173,17 @@ pub(super) fn with_answer(mut rows: Vec<ComputerRow>, asking: bool) -> Vec<Compu
 }
 
 impl Workspace {
+    /// Whether the file has an entry for the computer called `name` that a line can be typed for (`remote::setup_line`): the place that ssh would read as an option, or one that has a space in it, has none.
+    pub(super) fn has_setup_line(&self, name: &str) -> bool {
+        self.config.machines.iter().find(|spec| spec.name == name).and_then(crate::remote::setup_line).is_some()
+    }
+
     /// The rows that the menu of the computer at `ix` has now, or none for This Mac and a place that is no computer.
     pub(super) fn computer_menu_rows(&self, ix: usize, cx: &gpui_kit::App) -> Vec<ComputerRow> {
         let machines = self.machines.read(cx);
         let Some(chip) = machines.chips.get(ix).filter(|chip| chip.is_remote()) else { return Vec::new() };
         let name = chip.name.as_ref();
-        let has_line = self.config.machines.iter().find(|spec| spec.name == name).and_then(crate::remote::setup_line).is_some();
+        let has_line = self.has_setup_line(name);
         let asks = has_line && asks_by_hand(chip.status, machines.is_by_hand(name));
         with_answer(computer_rows(chip.status, machines.is_quiet(name), asks), machines.is_asking(name))
     }

@@ -1653,9 +1653,14 @@ impl Shell {
             WorkspaceEvent::CommandEnded => {
                 self.in_settings_window(cx, |settings, _, cx| settings.catalogue_command_ended(cx));
             }
-            // The command typed into the tab that sets a Computer up ended: the Computers page, when the settings are open, asks that Computer again, as its `Check` does, and shows the answer.
+            // The command typed into the tab that sets a Computer up ended (the window tells it only while the file still has the host that the line was typed for): the Computers page, when the settings are
+            // open, asks that Computer again, as its `Check` does, and shows the answer. A Computer that is open has what waited for the login tried once (its file connection that was refused, its forwards that gave
+            // up): its session is up and is not reconnected, nothing that was sent is sent again, and it is the window of that Computer that is told, at the host that it has.
             WorkspaceEvent::SetUpEnded(name) => {
                 let name = name.clone();
+                if let Some(Slot::Ready { workspace, .. }) = self.list.iter().find(|machine| machine.name == name).map(|machine| &machine.slot) {
+                    workspace.update(cx, |workspace, cx| workspace.computer_signed_in(cx));
+                }
                 self.in_settings_window(cx, |settings, _, cx| settings.computer_set_up_ended(&name, cx));
             }
             WorkspaceEvent::StartOnComputer { computer, id, folder, words } => {
