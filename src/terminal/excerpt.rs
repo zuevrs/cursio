@@ -118,7 +118,8 @@ fn run_of<T: EventListener>(term: &Term<T>, blocks: &Blocks) -> Option<Run> {
         command: excerpt::kept_command(&command),
         exit: block.exit,
         twin,
-        serial: block.serial,
+        // A run that has no name now is one that its pane saw begin without one, and it is said so: the picture of a server that names its runs later holds that run unnamed, and any run it names is another.
+        serial: Some(block.serial.unwrap_or(excerpt::UNNAMED)),
     })
 }
 
@@ -155,7 +156,9 @@ fn apart_for(taken: u64, picture: Option<u64>) -> u64 {
 /// A name (`Run::serial`) refuses and never finds: where the quote and a block both have one and they are not the same, the block is another run, however near its moment is, and it is not the run at its exact moment
 /// either. So a run of the same command that began just after a clear that erased the quoted one is not taken for it where two clocks put them together. The same name is no proof of anything: it is a count that the
 /// window and the server keep apart and that can be out of step (`osc::Names`), and a quote is never shown at a run because of it, so it finds no run that its moment and its command would not and no run beyond the
-/// reach of two clocks. Where either has no name (a record or a server of an earlier build) the moments decide as they did.
+/// reach of two clocks. A run that its pane saw without a name (`excerpt::UNNAMED`) is not a run that a server named: a name is given when a run begins and never after, so a server that began to name its runs
+/// between a quote and a clear (a pane handed over to a build that names) holds no run that it named as the quoted one. Where the quote has no word for it (a record of an earlier build) or the block has no
+/// name (a server of an earlier build), the moments decide as they did.
 fn block_of<'b, T: EventListener>(term: &Term<T>, blocks: &'b Blocks, run: &Run, apart: u64) -> Option<&'b Block> {
     let named_otherwise = |block: &Block| run.serial.zip(block.serial).is_some_and(|(mine, theirs)| mine != theirs);
     if let Some(block) = blocks.started_at(run.started) {

@@ -480,7 +480,7 @@ fn a_quote_of_a_run_that_a_clear_erased_is_gone_where_the_picture_has_one_run_of
             let first = world.run("date", &lines, 0);
             let old = world.window.quote(&[first.window], 1, 1, now_ms());
             let what = format!("skew {skew}, the clear missed by the window: {missed}");
-            assert!(old.record.run.as_ref().is_some_and(|run| !run.twin && run.serial.is_some()), "{what}: no other run of the command was near it, and the run has the server's name");
+            assert!(old.record.run.as_ref().is_some_and(|run| !run.twin && run.serial.is_some_and(|name| name != excerpt::UNNAMED)), "{what}: no other run of the command was near it, and the run has the server's name");
             if missed {
                 world.cut();
             }
@@ -491,6 +491,46 @@ fn a_quote_of_a_run_that_a_clear_erased_is_gone_where_the_picture_has_one_run_of
                 world.cut();
             }
             world.mend();
+            assert_eq!(world.window.standing(&old), Standing::Gone, "{what}");
+            let new = world.window.quote(&near.both(), 1, 1, now_ms());
+            world.window.assert_here(&new, &near.both(), 1, &what);
+        }
+    }
+}
+
+/// A quote that was taken where the server named none of its runs, a server that is then replaced by a build that names them (the pane keeps its rows and their marks), a clear that erased the history and ONE run of the
+/// same command that began near the moment of the quote: a window that is sent the picture does not show the quote at that run, which the server named and which began after the quote was taken. Whichever way the clocks
+/// are apart, and whether or not the window heard the clear. The run that is there has a quote of its own, which is found.
+#[test]
+fn a_quote_of_a_run_that_no_name_was_given_is_gone_where_the_server_began_to_name_its_runs_before_a_clear_and_a_reconnect() {
+    let lines = ["Sun Dec 20", "10:00:01"];
+    for skew in [-40, 0, 40, 120, 249] {
+        for missed in [true, false] {
+            let mut world = World::new(40, 30, 400, false, skew);
+            world.pause = 100;
+            let first = world.run("date", &lines, 0);
+            let old = world.window.quote(&[first.window], 1, 1, now_ms());
+            let what = format!("skew {skew}, the clear missed by the window: {missed}");
+            assert!(
+                old.record.run.as_ref().is_some_and(|run| !run.twin && run.serial == Some(excerpt::UNNAMED)),
+                "{what}: no other run of the command was near it, and no name was given to the run"
+            );
+            // The server is replaced by a build that names its runs, and it keeps the rows of the pane.
+            world.server.taps = Taps::naming();
+            if missed {
+                world.cut();
+            }
+            world.clear(CLEAR_ERASING_HISTORY);
+            let near = world.run("date", &lines, 0);
+            assert!(near.server.abs_diff(first.window) <= HEARD_APART_MS, "{what}: the one run that is left is within the reach of the quote's moment, and is no other than the one that a clear erased");
+            if !missed {
+                world.cut();
+            }
+            world.mend();
+            assert!(
+                Blocks::of(&world.server.term).started_at(near.server).is_some_and(|block| block.serial.is_some()),
+                "{what}, the control: the server named the run that is left"
+            );
             assert_eq!(world.window.standing(&old), Standing::Gone, "{what}");
             let new = world.window.quote(&near.both(), 1, 1, now_ms());
             world.window.assert_here(&new, &near.both(), 1, &what);
@@ -512,7 +552,7 @@ fn a_quote_comes_back_after_a_reconnect_by_its_moment_as_far_as_the_reach_of_two
         let first = world.run("date", &lines, 0);
         world.run("date", &lines, 0);
         let quote = world.window.quote(&[first.window], 1, 1, now_ms());
-        assert!(quote.record.run.as_ref().is_some_and(|run| run.serial.is_some()), "skew {skew}: the window counted a name for the run");
+        assert!(quote.record.run.as_ref().is_some_and(|run| run.serial.is_some_and(|name| name != excerpt::UNNAMED)), "skew {skew}: the window counted a name for the run");
         world.cut();
         world.run("date", &lines, 0);
         world.mend();

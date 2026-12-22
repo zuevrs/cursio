@@ -37,6 +37,10 @@ const LABEL_MOST: usize = 48;
 /// How much of a kept file is read back (a letter is up to four bytes, and the line that ends it).
 const READ_MOST: u64 = MOST as u64 * 4 + 1_024;
 
+/// What `Run::serial` says of a run that its pane saw with no name: a server of an earlier build does not give one, and a run that began before the server did has none for good. A name that a pane
+/// counts to comes to this number once in 2^64, and the quote then loses the refusal that a differing name gives, and nothing else.
+pub const UNNAMED: u64 = 0;
+
 /// The command that printed (or was typed as) the lines of a quote, as the shell marked it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
@@ -57,9 +61,9 @@ pub struct Run {
     /// Whether another run of the same command had begun so near it, when it was quoted, that two clocks may put them together (twice the reach of one clock from the other). Nothing in a picture
     /// of the pane that a server sends later can then say which of the two a moment is of, even where one of them is left: such a quote is found by its own moment and by no other.
     pub twin: bool,
-    /// The name that the pane counted for the run (`Mark::serial`), where it had one when it was quoted. A quote is never found at a run that has a different one, however near its moment is, and never at a run because the
-    /// name is the same (`terminal::excerpt::block_of`): the name is a count that the window and the server keep apart and can be out of step. None for a record that an earlier build kept, and for a pane that a server of
-    /// an earlier build holds; such a quote is found by its moments as it was.
+    /// The name that the pane counted for the run (`Mark::serial`) when it was quoted, or `UNNAMED` where the pane saw it with none. A quote is never found at a run that has a different one, however near its
+    /// moment is, and never at a run because the name is the same (`terminal::excerpt::block_of`): the name is a count that the window and the server keep apart and can be out of step. A run is named when it
+    /// begins and never after, so a run that had none is not one that a server named later. None for a record that an earlier build kept: it says nothing, and the quote is found by its moments as it was.
     pub serial: Option<u64>,
 }
 

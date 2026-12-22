@@ -134,6 +134,9 @@ fn the_name_that_the_server_gave_a_run_is_kept_with_the_record_and_a_record_that
     let again = Record::from_json(&named.to_json()).unwrap();
     assert_eq!(again, named);
     assert_eq!(again.run.unwrap().serial, Some(u64::MAX), "a name is a number of 64 bits, and none of it is lost");
+    // That the pane saw the run with no name is a word of its own, kept as well, and it is not the silence of a record that an earlier build kept.
+    let unnamed = record(7, Some(Run { serial: Some(UNNAMED), ..run(1_000, "make", 1, 1) }));
+    assert_eq!(Record::from_json(&unnamed.to_json()).unwrap().run.unwrap().serial, Some(UNNAMED), "a run that no name was given is not one that a record says nothing of");
     // A record that an earlier build kept has no word for it, and a word that is no number is no name: such a quote is found by its moments, as it was.
     let old = r#"{"v":1,"pane":1,"at":1,"run":{"started":1,"digest":"1","part":"output","first":1,"lines":1}}"#;
     assert_eq!(Record::from_json(old).unwrap().run.unwrap().serial, None);

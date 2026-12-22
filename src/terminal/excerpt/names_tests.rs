@@ -122,7 +122,7 @@ fn a_run_of_the_same_command_that_began_near_the_moment_of_a_quoted_one_after_a_
     let capture = pane.quote(heard);
     assert_eq!(capture.text, "built");
     let run = capture.record.run.as_ref().expect("the quote lies in a run");
-    assert!(run.serial.is_some() && !run.twin, "the quote carries the name that the server gave the run, and the run had no twin");
+    assert!(run.serial.is_some_and(|name| name != excerpt::UNNAMED) && !run.twin, "the quote carries the name that the server gave the run, and the run had no twin");
     // The screen is cleared with its history and the window is cut off; the server goes on, and the same command begins once more 150 ms after the first began by its clock (70 ms from the moment of the quote).
     server.clear();
     server.clock = 1_150;
@@ -148,7 +148,7 @@ fn a_quote_is_found_by_its_moment_as_far_as_the_reach_of_two_clocks_and_the_name
         let held = server.run("make", &["built", "ok"]);
         let capture = pane.quote(heard);
         let named = server.blocks().started_at(held).and_then(|block| block.serial);
-        assert!(named.is_some());
+        assert!(named.is_some_and(|name| name != excerpt::UNNAMED));
         assert_eq!(capture.record.run.as_ref().and_then(|run| run.serial), named, "skew {skew}: the window counted the name that the server did");
         let window = Screen::restored(&mut server);
         let standing = window.standing(&capture, HEARD_APART_MS);
@@ -185,7 +185,8 @@ fn a_quote_of_a_run_that_nobody_named_is_found_by_its_moments_as_it_was() {
     let heard = pane.run("make", &["built", "ok"]);
     server.run("make", &["built", "ok"]);
     let capture = pane.quote(heard);
-    assert_eq!(capture.record.run.as_ref().map(|run| run.serial), Some(None), "no name was given");
+    // A pin of an earlier fix said that no name was kept for such a run (`None`); it is mended to the fact that the quote says the pane saw the run with none (`UNNAMED`), which is what a later picture is held to.
+    assert_eq!(capture.record.run.as_ref().map(|run| run.serial), Some(Some(excerpt::UNNAMED)), "no name was given, and the quote says so");
     let window = Screen::restored(&mut server);
     assert!(matches!(window.standing(&capture, HEARD_APART_MS), Standing::Here { .. }), "within the reach of two clocks, as it was");
     assert_eq!(window.standing(&capture, 0), Standing::Gone, "and not by a moment that is not the quote's own, where no picture came after it");
@@ -207,7 +208,7 @@ fn a_quote_of_a_run_that_had_a_twin_is_not_found_by_a_name_that_is_the_same() {
     server.run("make", &["built", "ok"]);
     let capture = pane.quote(heard);
     let run = capture.record.run.as_ref().expect("the quote lies in a run");
-    assert!(run.twin && run.serial.is_some(), "the run had a twin when it was quoted, and the name that the window counted");
+    assert!(run.twin && run.serial.is_some_and(|name| name != excerpt::UNNAMED), "the run had a twin when it was quoted, and the name that the window counted");
     let window = Screen::restored(&mut server);
     let left: Vec<Option<u64>> = window.blocks().started_near(heard, HEARD_APART_MS).map(|block| block.serial).collect();
     assert_eq!(left, vec![run.serial], "the control: one run is left, within the reach of two clocks, and it has the name of the quote");
@@ -239,23 +240,131 @@ fn a_window_that_counted_a_start_that_the_server_did_not_loses_its_quote_and_nev
     }
 }
 
-/// Where the quote has a name and the run in the picture has none, or the reverse (a picture of a server of an earlier build, a quote of a window that was not told the name), the moments decide as they did.
+/// Where the quote has a name and the run in the picture has none (a picture of a server of an earlier build), or a record of an earlier build says nothing of a name and the run in the picture has one, the moments
+/// decide as they did. A pin of an earlier fix took a pane that names nothing and a server that names its runs for a pair that finds its own run; it is mended to the new fact below (a run that the pane saw
+/// without a name is not one that a server named), and this half is kept by the record that has no word for a name, which is what an earlier build wrote.
 #[test]
-fn a_run_that_has_a_name_and_one_that_has_none_are_found_by_their_moments_as_they_were() {
+fn a_run_that_has_a_name_and_a_record_that_has_none_are_found_by_their_moments_as_they_were() {
     // A quote that has a name, of a pane that counts its own, and a picture that has none.
     let mut pane = Screen::with(Taps::naming(), 1_040);
     let mut server = Screen::with(Taps::default(), 1_000);
     let heard = pane.run("make", &["built", "ok"]);
     server.run("make", &["built", "ok"]);
     let named = pane.quote(heard);
-    assert!(named.record.run.as_ref().is_some_and(|run| run.serial.is_some()));
+    assert!(named.record.run.as_ref().is_some_and(|run| run.serial.is_some_and(|name| name != excerpt::UNNAMED)));
     assert!(matches!(Screen::restored(&mut server).standing(&named, HEARD_APART_MS), Standing::Here { .. }));
-    // A quote that has none, and a picture that has one.
+    // A record that an earlier build kept says nothing of a name, and the picture has one.
     let mut pane = Screen::with(Taps::default(), 1_040);
     let mut server = Screen::server(1_000);
     let heard = pane.run("make", &["built", "ok"]);
     server.run("make", &["built", "ok"]);
-    let unnamed = pane.quote(heard);
-    assert_eq!(unnamed.record.run.as_ref().map(|run| run.serial), Some(None));
-    assert!(matches!(Screen::restored(&mut server).standing(&unnamed, HEARD_APART_MS), Standing::Here { .. }));
+    let mut older = pane.quote(heard);
+    older.record.run.as_mut().expect("the quote lies in a run").serial = None;
+    assert!(matches!(Screen::restored(&mut server).standing(&older, HEARD_APART_MS), Standing::Here { .. }));
+}
+
+/// What the rows say that a quote stands at, none where it stands nowhere.
+fn rows_at(window: &Screen, standing: Standing) -> Option<String> {
+    let Standing::Here { top, bottom } = standing else { return None };
+    let rows = window.term.bounds_to_string(Point::new(Line(top), Column(0)), Point::new(Line(bottom), window.term.last_column()));
+    Some(rows.trim_end().to_string())
+}
+
+/// A quote is found at its own run, within the reach of two clocks and at the very moment where the clocks agree, whether or not the pane and its server name their runs: the server names and the window goes on from its
+/// names, neither names, and a window that counts names against a server of an earlier build that gives none. Nothing here may refuse a run that is the quoted one.
+#[test]
+fn a_quote_is_found_at_its_own_run_whether_or_not_the_pane_and_its_server_name_their_runs() {
+    let taps = |names: bool| if names { Taps::naming() } else { Taps::default() };
+    for (server_names, pane_names) in [(true, true), (false, false), (false, true)] {
+        for skew in [0i64, -40, 40, 249] {
+            let moment = 1_000u64.checked_add_signed(skew).expect("a time");
+            let mut server = Screen::with(taps(server_names), 1_000);
+            let mut pane = if server_names { Screen::window_of(&server, moment) } else { Screen::with(taps(pane_names), moment) };
+            let heard = pane.run("make", &["built", "ok"]);
+            server.run("make", &["built", "ok"]);
+            let capture = pane.quote(heard);
+            let window = Screen::restored(&mut server);
+            let what = format!("the server names: {server_names}, the pane names: {pane_names}, skew {skew}");
+            assert_eq!(rows_at(&window, window.standing(&capture, HEARD_APART_MS)).as_deref(), Some("built"), "{what}: within the reach of two clocks");
+            if skew == 0 {
+                assert_eq!(rows_at(&window, window.standing(&capture, 0)).as_deref(), Some("built"), "{what}: and at the very moment");
+            }
+        }
+    }
+}
+
+/// A run that has another name is a second run of the command, though it is not taken for the quoted one: where two runs of it began within the reach of the quote's moment, one that the server named and one that it did
+/// not (the pane was handed to a server of another build between them), nothing says which of the two the quote is of, and it is shown at neither. A name refuses a run and never takes one out of the count of runs that
+/// a moment may be of.
+#[test]
+fn a_run_that_has_another_name_is_still_a_second_run_that_the_moment_of_a_quote_may_be_of() {
+    let mut server = Screen::server(1_000);
+    let mut pane = Screen::window_of(&server, 1_040);
+    let heard = pane.run("make", &["built", "ok"]);
+    server.run("make", &["built", "ok"]);
+    let capture = pane.quote(heard);
+    // The screen is cleared with its history, and the command begins again 100 ms after the first began by the clock of the server, and once more 140 ms after that with no name.
+    server.clear();
+    server.clock = 1_100;
+    server.run("make", &["built", "ok"]);
+    server.taps = Taps::default();
+    server.clock = 1_240;
+    server.run("make", &["built", "ok"]);
+    let window = Screen::restored(&mut server);
+    let near: Vec<Option<u64>> = window.blocks().started_near(heard, HEARD_APART_MS).map(|block| block.serial).collect();
+    assert_eq!(near.len(), 2, "the control: two runs of the command began within the reach of the quote's moment");
+    assert_eq!(near.iter().filter(|name| name.is_some()).count(), 1, "the control: one of them has a name, and the other has none");
+    for apart in [0, HEARD_APART_MS] {
+        assert_eq!(window.standing(&capture, apart), Standing::Gone, "apart {apart}: neither of the two is the one that was quoted, for nothing says which it is");
+    }
+}
+
+/// A pane that is handed to a server that names its runs (the server is replaced by a build that does, and the pane keeps its rows and the marks in them) holds the runs that were there before unnamed, and the server
+/// names the ones that begin after. A quote of a run that the pane saw without a name is not shown at a run that the server named: that run began after, and is another, however near its moment is, whichever way the
+/// two clocks are apart and whether the moment is looked for exactly or within their reach. The run that is there has a quote of its own, which is found.
+#[test]
+fn a_quote_of_a_run_that_no_name_was_given_is_gone_at_a_run_that_the_server_named_after_it_began_to_name_its_runs() {
+    for skew in [-40i64, 0, 40, 249] {
+        let mut server = Screen::with(Taps::default(), 1_000);
+        let mut pane = Screen::with(Taps::default(), 1_000u64.checked_add_signed(skew).expect("a time"));
+        let heard = pane.run("make", &["built", "ok"]);
+        server.run("make", &["built", "ok"]);
+        let capture = pane.quote(heard);
+        assert_eq!(capture.record.run.as_ref().map(|run| run.serial), Some(Some(excerpt::UNNAMED)), "skew {skew}: the pane saw the run with no name");
+        // The server is replaced by a build that names its runs. The screen is cleared with its history, and the command begins again 100 ms after the first began by the clock of the server.
+        server.taps = Taps::naming();
+        server.clear();
+        server.clock = 1_100;
+        let second = server.run("make", &["built", "ok"]);
+        let mut window = Screen::restored(&mut server);
+        assert_eq!(window.blocks().started_near(heard, HEARD_APART_MS).count(), 1, "skew {skew}, the control: one run that the moment of the quote may be of, and it is not the one that was quoted");
+        assert!(window.blocks().started_at(second).is_some_and(|block| block.serial.is_some()), "skew {skew}, the control: the server named the run that is there");
+        for apart in [0, HEARD_APART_MS] {
+            assert_eq!(window.standing(&capture, apart), Standing::Gone, "skew {skew}, apart {apart}: a run that was named after the quote is another run");
+        }
+        let own = window.quote(second);
+        assert!(matches!(window.standing(&own, HEARD_APART_MS), Standing::Here { .. }), "skew {skew}: the run that is there is found by its own quote");
+    }
+}
+
+/// The same pane with no clear: the quote of a run that no name was given comes back at that run within the reach of two clocks, though the server names the runs that begin after it, and a later run of the same
+/// command that it named is not taken for it.
+#[test]
+fn a_quote_of_a_run_that_no_name_was_given_comes_back_where_the_server_names_the_runs_that_came_after_it() {
+    for skew in [-40i64, 0, 40, 249] {
+        let mut server = Screen::with(Taps::default(), 1_000);
+        let mut pane = Screen::with(Taps::default(), 1_000u64.checked_add_signed(skew).expect("a time"));
+        let heard = pane.run("make", &["built", "ok"]);
+        server.run("make", &["built", "ok"]);
+        let capture = pane.quote(heard);
+        server.taps = Taps::naming();
+        let later = server.run("make", &["built", "ok"]);
+        let window = Screen::restored(&mut server);
+        let what = format!("skew {skew}");
+        assert!(window.blocks().started_at(later).is_some_and(|block| block.serial.is_some()), "{what}, the control: the server named the later run");
+        assert_eq!(rows_at(&window, window.standing(&capture, HEARD_APART_MS)).as_deref(), Some("built"), "{what}: the run that it was taken in, and the line that it was taken at");
+        if skew == 0 {
+            assert_eq!(rows_at(&window, window.standing(&capture, 0)).as_deref(), Some("built"), "{what}: and at the very moment");
+        }
+    }
 }
