@@ -64,7 +64,8 @@ fn the_creature_is_the_handle_at_every_stop_whole_pixels_in_its_body_and_its_two
             for &(_, _, width, height) in &eyes {
                 assert_eq!((width, height), (cell, 2.0 * cell), "{level}: an eye is one cell wide and two high");
             }
-            let body = quads_of(window, palette.accent, figure);
+            // The painter now colours the body with the handle plate.
+            let body = quads_of(window, palette.plate, figure);
             assert!(body.len() >= 5, "{level}: the body is a few rectangles of cells, there are {}: {body:?}", body.len());
             for &(left, top_edge, width, height) in body.iter().chain(eyes.iter()) {
                 for edge in [left, top_edge, left + width, top_edge + height] {
