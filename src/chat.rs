@@ -719,8 +719,8 @@ pub enum Event {
         kept_secs: Option<u64>,
     },
     /// The first message that a Thread was started with (`--prompt`, `--prompt-file`: what a Manager's `agent start --prompt` gives a helper), told with the start, before the agent is up: it
-    /// stands in the conversation at once as the row of a message that waits (`ChatLog::put_early`, `early_mark`), and what the agent tells of it when its turn begins (`User`) is this row and
-    /// makes no second. Told once, to the window that is there, and kept for no window that comes later: a later window is told the turn itself (b1798).
+    /// stands in the conversation at once as the row of a message that waits (`ChatLog::put_early`, `early_mark`), and what the agent tells of it when its turn begins (`User`), or as a message that
+    /// waits when the program holds it back (`User` with `queued`), is this row and makes no second. Told once, to the window that is there, and kept for no window that comes later: a later window is told the turn itself (b1798).
     Early { text: String },
     /// The Thread's message waits for room under the limit on how many Threads work at once (`wait`), or it does not any more (none): the note over the first
     /// line of the Queue says what it waits for. It is told again when the numbers move, and to a window that comes later; it is no row of the Thread.
@@ -3090,6 +3090,14 @@ impl ChatLog {
                 // It waits at the end, behind what the agent is still saying; if a mid-turn steer failed, the message
                 // that had been moved into the turn goes back to the front of the queue instead of duplicating.
                 let text = crate::chat_restart::displayed_user_text(&text).to_string();
+                // A first message that the program holds back (no room under the limit, the access, another account) is told as one that waits: it is the row that stood for it since before
+                // the agent was up, and it makes no second.
+                if self.queues_early(&text, &files) {
+                    return;
+                }
+                // The program tells a message that came back and a new one in the same words and names neither, so the words and the files are all that tell them apart: a message that says
+                // what a message of this turn said, in the same files, is taken for the one that came back, and any other is new. Two messages of one turn that say the same words cannot be
+                // told apart by this; only the program can say which it is.
                 // The turn that goes on begins after the last footer, and after what was told again from the session's history: a replay
                 // has no footers, and a message that says what one of its messages said must not be taken for the steered one.
                 let after_footer = self.run_start();
@@ -3097,11 +3105,14 @@ impl ChatLog {
                     .iter()
                     .position(|item| matches!(item, Item::User { queued: false, .. }))
                     .map(|pos| after_footer + pos);
+                // The message that began the turn is never the one that came back: whoever says it again has said it twice. A turn that began with no message of the person's (a report of a
+                // helper woke the agent) has the steered message first, and it is known by its mark.
                 let steered_pos = first_user.and_then(|first| {
-                    self.items[first + 1..]
+                    let from = if self.was_steered(first) { first } else { first + 1 };
+                    self.items[from..]
                         .iter()
                         .rposition(|item| matches!(item, Item::User { text: held, queued: false, files: held_files } if held == &text && held_files == &files))
-                        .map(|pos| first + 1 + pos)
+                        .map(|pos| from + pos)
                 });
                 if let Some(at) = steered_pos {
                     // The message that goes back is the same one, said as it was: its row is made again, and keeps what it was said by.
@@ -3989,6 +4000,29 @@ impl ChatLog {
             *held = files.to_vec();
         }
         self.touch(at);
+        true
+    }
+
+    /// Whether the message that the program tells as one that waits is the one whose row the window put before the agent was up (`early_row`): a first message that is held back (no
+    /// room under the limit, the access waits for the person, another account) is told as waiting, and it is that row and no second. The row goes to the front of what waits, where the
+    /// program puts a message that it holds back, with the files that the program took, and the wait for the agent is over, as it is for a message that the agent tells as begun
+    /// (`takes_early`). A message that says other words, or that comes when no row waits so, is a message of its own.
+    fn queues_early(&mut self, words: &str, files: &[String]) -> bool {
+        let Some(at) = self.early_row() else { return false };
+        if !matches!(self.items.get(at), Some(Item::User { text, .. }) if text.trim() == words.trim()) {
+            return false;
+        }
+        // The row is made again as a message that waits, and keeps what it was said by.
+        let spoken = self.is_spoken_row(at);
+        self.early_words = None;
+        self.touch(at);
+        self.items.remove(at);
+        let first_queued = self.items.iter().position(|item| matches!(item, Item::User { queued: true, .. })).unwrap_or(self.items.len());
+        self.items.insert(first_queued, Item::User { text: words.to_string(), queued: true, files: files.to_vec() });
+        if spoken {
+            self.mark_spoken_row(first_queued);
+        }
+        self.clip_voices();
         true
     }
 
@@ -5057,6 +5091,8 @@ mod instruction_note_tests;
 mod new_tab_note_tests;
 #[cfg(test)]
 mod queue_move_tests;
+#[cfg(test)]
+mod queue_twins_tests;
 
 /// Waiting messages combined into one and split again: what the program tells of its queue, why it would not, and what a window does with it (`queue_join`).
 pub mod queue_join;
