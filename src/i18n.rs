@@ -271,8 +271,12 @@ impl Table {
 
 /// The table of the language this window speaks, or none for English (which is the code's own text).
 fn table() -> Option<&'static Table> {
+    table_for(lang())
+}
+
+fn table_for(language: Lang) -> Option<&'static Table> {
     static RU_TABLE: OnceLock<Table> = OnceLock::new();
-    match lang() {
+    match language {
         Lang::En => None,
         Lang::Ru => Some(RU_TABLE.get_or_init(|| Table::of(RU))),
     }
@@ -351,6 +355,11 @@ fn back_of(table: &Table) -> HashMap<&'static str, Option<&'static str>> {
 /// filled in their place, and where that cannot be either the English text is given as it stands: a line is never lost.
 pub fn told(key: &'static str, places: &[&dyn Display], names: &[(&str, &dyn Display)]) -> String {
     told_in(table(), key, places, names)
+}
+
+/// A spoken reply follows the call language without changing the language of any window.
+pub(crate) fn spoken_reply(tag: &str, key: &'static str, names: &[(&str, &dyn Display)]) -> String {
+    told_in(table_for(lang_of(tag).unwrap_or_else(lang)), key, &[], names)
 }
 
 fn told_in(table: Option<&Table>, key: &'static str, places: &[&dyn Display], names: &[(&str, &dyn Display)]) -> String {

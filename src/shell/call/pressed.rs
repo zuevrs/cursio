@@ -54,48 +54,59 @@ pub(super) struct Presses {
 
 /// What the conversation says of a press, by what the host said of it: that it was pressed, as the strip says of a step that was done, that it could not be, or that it could not be told. Only the first is a claim
 /// that the button was pressed, and only the host's proof makes it.
-fn words(title: &str, outcome: Option<bool>) -> String {
-    let what = title.trim().to_string();
-    match outcome {
-        Some(true) => tr_f!("Clicked {what}", what = what),
-        Some(false) => tr_f!("Not clicked: {what}", what = what),
-        None => tr_f!("Not confirmed: {what}", what = what),
+pub(super) fn words(language: &str, title: &str, outcome: Option<bool>) -> String {
+    let key = match outcome {
+        Some(true) => tr_const!("Clicked {what}"),
+        Some(false) => tr_const!("Not clicked: {what}"),
+        None => tr_const!("Not confirmed: {what}"),
+    };
+    crate::i18n::spoken_reply(language, key, &[("what", &title.trim())])
+}
+
+/// One press on its way to the host.
+struct Ask {
+    sink: Sink,
+    thread: String,
+    turn: TurnId,
+    press: Press,
+}
+
+impl Ask {
+    /// The host is asked, once, and what it came to is left for the beat. It runs on a thread of its own, so that nothing waits for the host.
+    fn run(self) {
+        let outcome = by_the_host(&self.thread, &self.press);
+        self.sink.finish(Done { turn: self.turn, title: self.press.title, cancelled: self.press.cancelled, outcome });
     }
 }
 
-/// Runs `job` on a thread of its own, and whether it was started. A test runs it where it stands, so that the next beat finds what it came to.
+/// Runs the ask on a thread of its own, and whether it was started. A test has its host stand in for it (`stand_in`), which runs it where it stands unless the test made the host slow.
 #[cfg(not(test))]
-fn apart(job: impl FnOnce() + Send + 'static) -> bool {
-    std::thread::Builder::new().name("voice-press".into()).spawn(job).is_ok()
+fn apart(ask: Ask) -> bool {
+    std::thread::Builder::new().name("voice-press".into()).spawn(move || ask.run()).is_ok()
 }
 
 #[cfg(test)]
-fn apart(job: impl FnOnce() + Send + 'static) -> bool {
-    job();
+fn apart(ask: Ask) -> bool {
+    stand_in::carry_out(ask);
     true
 }
 
-/// The host is asked, once, to press `press.title` in the window of `thread` that the lease of `press.mark` lent. It answers when it has proved the press, refused it, or could not tell, and stops where the
-/// flag says that the press was given up.
+/// The host is asked to press `press.title` in the window of `thread` that the lease of `press.mark` lent. It answers when it has proved the press, refused it, or could not tell, and stops where the flag says
+/// that the press was given up.
 #[cfg(not(test))]
 fn by_the_host(thread: &str, press: &Press) -> Option<bool> {
     crate::screen::attended_host::station::voice_press(thread, &press.mark, &press.title, &press.cancelled)
 }
 
 #[cfg(test)]
-fn by_the_host(thread: &str, press: &Press) -> Option<bool> {
-    stand_in::ask(thread, &press.mark, &press.title)
+fn by_the_host(_thread: &str, _press: &Press) -> Option<bool> {
+    stand_in::answer()
 }
 
 /// The press goes to the host on a thread of its own. A thread that cannot be started comes to a press that was not made: it was not handed to the host, and it is not handed to anyone else.
 fn dispatch(sink: &Sink, thread: String, turn: TurnId, press: Press) {
     let refused = Done { turn, title: press.title.clone(), cancelled: press.cancelled.clone(), outcome: Some(false) };
-    let kept = sink.clone();
-    let started = apart(move || {
-        let outcome = by_the_host(&thread, &press);
-        kept.finish(Done { turn, title: press.title, cancelled: press.cancelled, outcome });
-    });
-    if !started {
+    if !apart(Ask { sink: sink.clone(), thread, turn, press }) {
         sink.finish(refused);
     }
 }
@@ -120,11 +131,12 @@ impl Shell {
     /// in `ASKED_FOR` is told as not confirmed, and the host is told to stop. What comes for a press that the conversation gave up is let go of.
     pub(super) fn call_presses_over(&mut self, now: Instant) -> Vec<Submission> {
         let presses = &mut self.talk.presses;
+        let language = self.talk.turns.as_ref().map(|turns| turns.reply_language()).unwrap_or_default();
         let mut told: Vec<(TurnId, String)> = Vec::new();
         for done in presses.done.take() {
             presses.out.retain(|out| out.turn != done.turn);
             if !done.cancelled.load(Ordering::SeqCst) {
-                told.push((done.turn, words(&done.title, done.outcome)));
+                told.push((done.turn, words(language, &done.title, done.outcome)));
             }
         }
         presses.out.retain(|out| {
@@ -133,7 +145,7 @@ impl Shell {
             }
             // The flag was set by nobody if it was not set before: the host stops, and the person is told that it is not confirmed.
             if !out.cancelled.swap(true, Ordering::SeqCst) {
-                told.push((out.turn, words(&out.title, None)));
+                told.push((out.turn, words(language, &out.title, None)));
             }
             false
         });
@@ -150,7 +162,9 @@ impl Shell {
 /// What the host is in a test: it answers what a test says to each press, and keeps what it was asked. The one host of the process stands for one test at a time.
 #[cfg(test)]
 pub(super) mod stand_in {
-    use std::sync::{Mutex, MutexGuard};
+    use super::Ask;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, MutexGuard};
 
     /// What was asked of the host: the Thread, the yes that the window was lent under, and the title of the button.
     pub(crate) type Asked = (String, String, String);
@@ -158,10 +172,25 @@ pub(super) mod stand_in {
     struct Host {
         answer: Option<bool>,
         asked: Vec<Asked>,
+        /// The flag that each press was asked with, in order: it is set where the window gives the press up.
+        flags: Vec<Arc<AtomicBool>>,
+        /// Where the host is slow: what it is asked is kept, and it comes to it when the test lets it (`Standing::answers`).
+        slow: bool,
+        kept: Vec<Ask>,
     }
 
-    static HOST: Mutex<Host> = Mutex::new(Host { answer: None, asked: Vec::new() });
+    impl Host {
+        const fn new(answer: Option<bool>) -> Host {
+            Host { answer, asked: Vec::new(), flags: Vec::new(), slow: false, kept: Vec::new() }
+        }
+    }
+
+    static HOST: Mutex<Host> = Mutex::new(Host::new(None));
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    fn host() -> MutexGuard<'static, Host> {
+        HOST.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 
     /// The host as a test has it, for as long as it is kept.
     pub(crate) struct Standing {
@@ -171,20 +200,50 @@ pub(super) mod stand_in {
     /// The host says `answer` to each press, from now until the guard goes.
     pub(crate) fn says(answer: Option<bool>) -> Standing {
         let alone = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        *HOST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Host { answer, asked: Vec::new() };
+        *host() = Host::new(answer);
         Standing { _alone: alone }
     }
 
     impl Standing {
         /// What the host was asked since it was set up, in order.
         pub(crate) fn asked(&self) -> Vec<Asked> {
-            HOST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).asked.clone()
+            host().asked.clone()
+        }
+
+        /// Whether the window gave up each press that the host was asked, in order.
+        pub(crate) fn given_up(&self) -> Vec<bool> {
+            host().flags.iter().map(|flag| flag.load(Ordering::SeqCst)).collect()
+        }
+
+        /// The host is slow from now on: it is asked, and says nothing until the test lets it (`answers`).
+        pub(crate) fn slow(&self) {
+            host().slow = true;
+        }
+
+        /// The slow host comes to what it was asked, late.
+        pub(crate) fn answers(&self) {
+            let kept = std::mem::take(&mut host().kept);
+            for ask in kept {
+                ask.run();
+            }
         }
     }
 
-    pub(super) fn ask(thread: &str, mark: &str, title: &str) -> Option<bool> {
-        let mut host = HOST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        host.asked.push((thread.to_string(), mark.to_string(), title.to_string()));
-        host.answer
+    /// A press reaches the host: it is asked, and it answers where it stands unless it is slow.
+    pub(super) fn carry_out(ask: Ask) {
+        let mut at_host = host();
+        at_host.asked.push((ask.thread.clone(), ask.press.mark.clone(), ask.press.title.clone()));
+        at_host.flags.push(ask.press.cancelled.clone());
+        if at_host.slow {
+            at_host.kept.push(ask);
+            return;
+        }
+        drop(at_host);
+        ask.run();
+    }
+
+    /// What the host says to the press that it is asked now.
+    pub(super) fn answer() -> Option<bool> {
+        host().answer
     }
 }

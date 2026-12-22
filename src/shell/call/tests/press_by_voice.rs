@@ -1,6 +1,7 @@
 //! A hands-free call in a Thread that the person lent a window to by their Go, and the one order to press a button of that window said to it (`pressed.rs`), over the real station of window control that the test
 //! makes in the place of the app's (`Isolated`) and a host that stands in the test for the press itself (`pressed::stand_in`): the order goes to the host once, for this Thread and under this yes, and never to the
-//! agent; what the host comes to is said by the call and the call listens again; and words that are not exactly that one order go to the agent as before.
+//! agent; what the host comes to is said by the call and the call listens again; a press that the host does not answer in time, or that a stop gives up, is never claimed afterwards; and words that are not
+//! exactly that one order go to the agent as before.
 //!
 //! Not real: the press of a button, the host's own proof of it, the microphone, the voice, the agent's program and the platform. No device, account, agent or platform other than these stand-ins is covered.
 
@@ -103,6 +104,48 @@ fn a_press_that_the_host_could_not_prove_is_said_as_not_confirmed_and_is_never_s
 }
 
 #[gpui_kit::test]
+fn a_press_that_the_host_does_not_answer_is_told_as_not_confirmed_and_given_up_and_a_late_answer_says_nothing(cx: &mut TestAppContext) {
+    let host = stand_in::says(Some(true));
+    host.slow();
+    let h = lent_call(cx);
+    let s = &h.s;
+    // The window waits twenty seconds for the host, and the call says it at once after them.
+    let at = speaks_until_the_voice_answers(s, cx, 500, &[(200, "press button"), (700, "press button save")], "Press button Save.", 30_000);
+    assert!(at > 20_000, "the call said nothing of the press before the window had waited for the host: {at}");
+    assert_eq!(host.asked().len(), 1, "the host was asked once");
+    assert_eq!(host.given_up(), vec![true], "and was told to stop by the flag of the press");
+    assert_eq!(s.heard_aloud(), vec!["Not confirmed: Save".to_string()], "what is said is that it is not confirmed, once, and not that it was clicked");
+    // The host comes to its answer after all: the press was given up, so nothing more is said or sent.
+    host.answers();
+    s.at(cx, at + 200);
+    s.at(cx, at + 300);
+    assert_eq!(s.heard_aloud(), vec!["Not confirmed: Save".to_string()], "a late answer says nothing: nothing is claimed after what was said");
+    assert_eq!(host.asked().len(), 1, "the host is never asked again");
+    assert!(spoken().is_empty() && messages_told().is_empty(), "nothing went to the agent: {:?}", spoken());
+}
+
+#[gpui_kit::test]
+fn a_stop_gives_up_the_press_that_the_host_has_not_answered_and_a_late_answer_says_nothing(cx: &mut TestAppContext) {
+    let host = stand_in::says(Some(true));
+    host.slow();
+    let h = lent_call(cx);
+    let s = &h.s;
+    let at = speaks_until_the_voice_answers(s, cx, 500, &[(200, "press button"), (700, "press button save")], "Press button Save.", 4_000);
+    assert_eq!(host.asked().len(), 1, "the host was asked once");
+    assert_eq!(host.given_up(), vec![false], "the press stands while nothing stops it");
+    assert_eq!(s.phase(cx), Phase::Waiting, "the call waits for what the host comes to");
+    s.press(cx, at + 100, CallPanelEvent::StopSpeaking);
+    assert_eq!(host.given_up(), vec![true], "the stop gave the press up: the host is told by the flag");
+    // The host comes to its answer after all, and the call says nothing of it and sends nothing.
+    host.answers();
+    s.beats_until(cx, at + 200, at + 1_500);
+    assert!(s.heard_aloud().is_empty(), "nothing is said of a press that was given up: {:?}", s.heard_aloud());
+    assert!(spoken().is_empty() && messages_told().is_empty(), "nothing went to the agent: {:?}", spoken());
+    assert_eq!((s.stops_told(), s.answers_told()), (0, 0), "the agent was never stopped or answered by the call");
+    assert_eq!(s.phase(cx), Phase::Listening, "the call listens again for the person's next words");
+}
+
+#[gpui_kit::test]
 fn words_that_are_not_exactly_the_one_order_go_to_the_agent_and_the_host_is_not_asked(cx: &mut TestAppContext) {
     let host = stand_in::says(Some(true));
     let h = lent_call(cx);
@@ -110,4 +153,15 @@ fn words_that_are_not_exactly_the_one_order_go_to_the_agent_and_the_host_is_not_
     h.s.speaks_free(cx, 500, &[(200, "press button save"), (700, "press button save and close the window")], said, SAID_BY);
     assert_eq!(spoken(), vec![said.to_string()], "they went to the agent, as any words do: {:?}", spoken());
     assert!(host.asked().is_empty(), "the host was asked for nothing: {:?}", host.asked());
+}
+
+#[test]
+fn the_confirmation_uses_the_call_language_even_with_an_english_window() {
+    for outcome in [Some(true), Some(false), None] {
+        let en = super::super::pressed::words("en-US", "Save", outcome);
+        let ru = super::super::pressed::words("ru-RU", "Save", outcome);
+        assert!(ru.contains("Save") && en.contains("Save"));
+        assert_ne!(en, ru);
+        assert_eq!(en, super::super::pressed::words("en", "Save", outcome));
+    }
 }

@@ -273,6 +273,11 @@ impl Turns {
         self.language = language;
     }
 
+    /// The language used by the speaker for the next answer.
+    pub(crate) fn reply_language(&self) -> &str {
+        &self.language
+    }
+
     /// Whether the voice may be heard now without taking anything from the person (`Machine::can_sample`).
     pub fn can_sample(&self) -> bool {
         self.machine.as_ref().is_some_and(Machine::can_sample)
