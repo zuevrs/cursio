@@ -8,9 +8,10 @@ use super::handoffs::{Handoff, Handoffs, Offer};
 use super::packet::{Carried, Content, Left, MOST_DECISION, MOST_DECISIONS, Preview, Unfit};
 use super::record::State;
 use super::refusal::Refused;
-use super::rig::{ACCOUNT, Rig, Wants, offered, say_yes, thread_of, work};
+use super::rig::{ACCOUNT, Reply, Rig, Wants, offered, say_yes, thread_of, work};
 use super::scope::Material;
 use crate::assistant_tasks::phase::Phase;
+use crate::assistant_tasks::refusal::Refused as Tasks;
 use crate::assistant_tasks::ports::{Failed, StartRequest, Starter};
 use crate::assistant_tasks::record::Access;
 use crate::assistants::id::ProjectId;
@@ -248,6 +249,41 @@ fn no_standing_rule_covers_a_task_that_carries_decisions_and_none_is_made_from_i
     let plain_again = offered(&rig, &door, "press-2");
     assert_eq!(plain_again.by_rule, Some(kept.clone()), "a rule that was made from a plain task keeps covering plain tasks");
     assert_eq!(door.inspect(&kept).unwrap().used, 1, "only the plain task used the rule");
+}
+
+#[test]
+fn a_retry_after_a_start_that_made_nothing_tells_the_decisions_to_one_thread_and_keeps_them_until_then() {
+    let rig = Rig::new("decisions-retry");
+    rig.agents.script([Reply::Nothing("the agent is busy")]);
+    let door = rig.door("run-a");
+    let offer = offered_with(&rig, &door, "press-1", &[rule("r-1", "Never push to main."), note("n-1", "Use tabs.")]).unwrap();
+    say_yes(&rig, &door, &offer).unwrap();
+    let refused = door.start(&offer.operation, &rig.here()).unwrap_err();
+    assert!(matches!(refused, Refused::Task(Tasks::NotStarted(_))), "{refused}");
+    let grant = door.grant_of(&offer.operation).unwrap();
+    let kept = grant.shown.is_some();
+    assert_eq!((grant.state, grant.tries, kept), (State::Given, 1, true), "the yes and the words that were shown wait for the next try");
+
+    thread_of(door.start(&offer.operation, &rig.here()));
+    let seen = rig.agents.seen();
+    assert_eq!((seen.len(), rig.agents.threads()), (2, 1), "the agent was asked twice and made one Thread");
+    assert_eq!(seen[0].first_message, seen[1].first_message, "the same words went each time");
+    let told = seen[1].first_message.matches("Never push to main.").count() + seen[1].first_message.matches("Use tabs.").count();
+    assert_eq!(told, 2, "each decision is told once to the Thread that has it");
+    assert!(door.grant_of(&offer.operation).unwrap().shown.is_none(), "the words are let go of once a Thread has them");
+}
+
+#[test]
+fn a_start_whose_answer_was_lost_is_not_tried_again_with_the_decisions() {
+    let rig = Rig::new("decisions-lost");
+    rig.agents.script([Reply::LostAfter("the connection broke")]);
+    let door = rig.door("run-a");
+    let offer = offered_with(&rig, &door, "press-1", &[note("n-1", "Use tabs.")]).unwrap();
+    say_yes(&rig, &door, &offer).unwrap();
+    for _ in 0..3 {
+        assert!(door.start(&offer.operation, &rig.here()).is_err());
+    }
+    assert_eq!((rig.agents.seen().len(), rig.agents.threads()), (1, 1), "the decisions were sent once, and nothing was sent again");
 }
 
 #[test]

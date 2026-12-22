@@ -216,6 +216,25 @@ mod tests {
     }
 
     #[test]
+    fn a_decision_with_the_same_words_under_another_name_is_not_the_one_that_was_shown() {
+        let list = carried(&offered(), &Choice { notes: ["note-a".to_string()].into(), rules: false });
+        let mut again = offered();
+        again[2].id = "note-z".to_string();
+        assert!(hold(&list, &Ok(again)).is_err(), "a note that was deleted and written again, or one that is another assistant's with the same words, was not approved for this task");
+    }
+
+    #[test]
+    fn a_decision_that_is_a_rule_no_more_or_a_note_that_became_a_rule_is_not_what_was_shown() {
+        let list = carried(&offered(), &Choice { notes: ["note-a".to_string()].into(), rules: false });
+        let mut eased = offered();
+        eased[0].kind = Kind::Memory;
+        assert!(hold(&list, &Ok(eased)).is_err(), "a rule that was made optional must not ride as a rule, and is no longer among the rules that apply");
+        let mut hardened = offered();
+        hardened[2].kind = Kind::Constraint;
+        assert!(hold(&list, &Ok(hardened)).is_err(), "a note that became a rule is a rule that was not among those shown");
+    }
+
+    #[test]
     fn a_keeper_that_cannot_be_read_holds_nothing_that_was_carried() {
         let list = carried(&offered(), &Choice { notes: ["note-a".to_string()].into(), rules: false });
         assert_eq!(hold(&list, &Err(Unread { why: "the file is held".to_string() })), Err(BTreeSet::new()));
