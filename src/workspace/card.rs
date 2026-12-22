@@ -60,6 +60,8 @@ mod session_stop;
 mod session_markdown;
 mod session_stands;
 mod session_tail;
+// The ring of the keys on the Sessions list stays on its session while a list that was read late lands above it.
+mod ring_keeps;
 // The lines at the foot of the list of All folders that bring the rest of an agent's sessions, a page at a time (`sessions::scope`).
 mod session_rest;
 // The past sessions as plain rows of the list of tabs, and the body of the card of the strip (his A1089a).
@@ -376,6 +378,9 @@ pub(super) struct Card {
     arrived: std::cell::Cell<Option<(usize, Instant)>>,
     /// The row that has the keyboard in the Sessions panel (running rows first, then earlier rows).
     pub(super) session_pick: usize,
+    /// The keys have walked the rows, or the keyboard was brought to them: the ring is on a session that the person went to, and a list that lands under it keeps it on that session
+    /// (`ring_keeps`). Until then the ring is on the first stop, and stays there.
+    ring_engaged: bool,
     /// The rows of the list that were chosen with a click that held the secondary key or Shift (`session_select`): of the window, not saved.
     chosen_rows: session_select::ChosenRows,
     /// The place in the walk that a key moved the ring to and that no frame has brought into view yet: the frame that draws that row turns the list to it
@@ -1733,6 +1738,11 @@ impl Workspace {
 
     /// What was read of the earlier sessions of `root` is the list that the card shows from now on: it is drawn again when it says something other than the one it replaces.
     fn earlier_arrived(&mut self, root: PathBuf, all: bool, read: Result<(Vec<sessions::Past>, bool, Vec<sessions::scope::Behind>), String>, cx: &mut Context<Self>) {
+        // A read for a project that is not in front now (a hand went on to another while it ran) is let go: its list is no one's here, and it would take the place of the list that is shown, with its rows,
+        // its ring and its previews. The project that is in front asks for its own at the next frame.
+        if self.sessions_root().as_ref() != Some(&root) && self.earlier_root().as_ref() != Some(&root) {
+            return;
+        }
         let (list, cut, behind, trouble) = match read {
             Ok((list, cut, behind)) => (list, cut, behind, None),
             Err(why) => (Vec::new(), false, Vec::new(), Some(why)),
@@ -1765,7 +1775,10 @@ impl Workspace {
             .map(|earlier| earlier.digests.clone())
             .unwrap_or_default();
         let id = NEXT_EARLIER_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // The ring of the keys stays on the session it is on while the rows above it change (`ring_keeps`).
+        let ring = if same { None } else { self.ring_was(cx) };
         self.files.card.earlier = Some(Earlier { id, root, all, list, cut, behind, trouble, at: Instant::now(), digests });
+        self.ring_stays(ring, cx);
         if !same {
             cx.notify();
         }
@@ -1912,7 +1925,10 @@ impl Workspace {
                 // an agent with a fresh answer would be asked. The next frame reads again (`of` differs), and asks after that.
                 let read_all = ask == Ask::Door || this.card_askers().iter().map(|asker| asker.name.as_str()).eq(of.iter().map(String::as_str));
                 let id = NEXT_HEARD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                // What the agents told lands among the rows by its time, wherever that is: the ring stays on the session it is on (`ring_keeps`).
+                let ring = if same { None } else { this.ring_was(cx) };
                 this.files.card.heard = Some(Heard { id, root: root.clone(), roots, of, caches, at: Instant::now() });
+                this.ring_stays(ring, cx);
                 if !same {
                     cx.notify();
                 }

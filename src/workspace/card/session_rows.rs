@@ -148,6 +148,16 @@ pub(super) fn agent_key(agent: &str) -> String {
     }
 }
 
+/// The place a session's row and its buttons have among the elements of a frame, told by the session and not by the number of the row. What GPUI keeps for an element from one frame to the next (a
+/// press that waits for its release, the pointer being on it) goes with the session when a list that was read again moves the rows, and does not fall to the row that comes to stand where the
+/// pressed one stood. A title tells nothing of it, for two sessions may have the same one: the key is an agent and an id (`Item::key`).
+pub(super) fn element_of(key: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    key.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// What the head of the list asks to be shown.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Filter {
@@ -1907,6 +1917,8 @@ impl Workspace {
         let theme = self.theme;
         let card = &self.files.card;
         let name = item.agent.as_str();
+        // The row and its buttons are elements of the session they show: a press that began on one of them is not taken by the row that comes to stand there when the list is read again.
+        let element = element_of(&item.key);
         let face = match crate::mark::auto_logo(name) {
             Some(path) => widgets::Face::Logo(path),
             None => widgets::Face::Initials(rail::monogram(name)),
@@ -2067,7 +2079,7 @@ impl Workspace {
         for button in &buttons {
             actions.push(match button {
                 Button::Archive => probe::named(
-                    controls::icon_button(("session-archive", ix), archive_icon(archived), theme)
+                    controls::icon_button(("session-archive", element), archive_icon(archived), theme)
                         .lifted()
                         .selected(archived)
                         .when(!menu_open, |btn| {
@@ -2088,7 +2100,7 @@ impl Workspace {
                 )
                 .into_any_element(),
                 Button::Pin => probe::named(
-                    controls::icon_button(("session-pin", ix), if pinned { assets::PINNED } else { assets::PIN }, theme)
+                    controls::icon_button(("session-pin", element), if pinned { assets::PINNED } else { assets::PIN }, theme)
                         .lifted()
                         .when(!menu_open, |btn| btn.tip(pin_word(pinned), None))
                         .on_click({
@@ -2105,7 +2117,7 @@ impl Workspace {
                 )
                 .into_any_element(),
                 Button::More => probe::named(
-                    controls::icon_button(("session-menu", ix), assets::MORE, theme)
+                    controls::icon_button(("session-menu", element), assets::MORE, theme)
                         .lifted()
                         .opens_list(menu_open)
                         .when(!menu_open, |btn| btn.tip(tr!("More"), None))
@@ -2125,7 +2137,7 @@ impl Workspace {
         }
         // The fill of a row that is picked or has the ring is said before the wash, which the pointer then lays nothing over (`Lit::has_pick`): the row is the one fill, the pick's, and the
         // buttons come over its end with nothing of their own under them.
-        let row = calm::row_frame(("session-earlier", ix), calm::session_row_height() + self.session_quiet_room())
+        let row = calm::row_frame(("session-earlier", element), calm::session_row_height() + self.session_quiet_room())
             .when(chosen, |row| super::picked_row(row, theme))
             .when(row_focused, |row| ringed_stop(row, theme))
             .lit_shaped(&theme, Lit::Row)
@@ -2286,6 +2298,8 @@ impl Workspace {
                 self.files.card.session_pick = 0;
             }
         }
+        // The ring is on a stop that the keyboard was brought to: a list that lands after this keeps it on that session (`ring_keeps`).
+        self.files.card.ring_engaged = true;
         let handle = self.card_stop_handle("sessions-list", cx);
         window.focus(&handle, cx);
         cx.notify();
@@ -2297,6 +2311,7 @@ impl Workspace {
     /// stop (`Show N more`) is no end of it, so the frame that draws them brings every stop into view, and the same frame turns that area.
     fn walked_to(&mut self, next: usize, sessions: usize) {
         self.files.card.session_pick = next;
+        self.files.card.ring_engaged = true;
         if self.sessions_are_rows() {
             self.files.card.bring_pick.set(Some(next));
             return;
@@ -3180,6 +3195,16 @@ mod session_scroll_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_press_tests.rs"]
 mod session_press_tests;
+
+// A press that began on a session is not taken by the row that comes to stand under it when the list is read again.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_press_identity_tests.rs"]
+mod session_press_identity_tests;
+
+// The ring of the keys stays on its session while a read lands above it, and a read for a project that is not in front is let go.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_arrival_tests.rs"]
+mod session_arrival_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_goto_tests.rs"]
