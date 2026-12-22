@@ -35,6 +35,11 @@ const MADE_UP: [u8; 84] = [
 struct Desk;
 
 impl share::Controller for Desk {
+    // Offer the same single screen that the script draws on. Its preview always comes from MADE_UP.
+    fn displays(&self) -> Vec<share::Scope> {
+        vec![share::Scope::Display { id: 1, name: "Sample display".into() }]
+    }
+
     fn request(&self, request: share::Request) {
         if let Ok(mut asked) = ASKED.lock() {
             asked.push(describe(&request));
@@ -376,6 +381,8 @@ mod tests {
         ASKED.lock().unwrap().clear();
         share::connect(Arc::new(Desk));
         assert!(share::connected());
+        assert!(matches!(share::displays().as_slice(), [share::Scope::Display { id: 1, .. }]));
+        assert!(log().is_empty(), "listing the sample screen never asks for a picture");
         share::send(share::Request::Pause);
         share::send(share::Request::Stop(share::EndWhy::Person));
         share::send(share::Request::Answer { ask: 2, allow: false });
