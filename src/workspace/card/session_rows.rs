@@ -858,24 +858,28 @@ impl Workspace {
             return;
         }
         let (marks, safe) = session_marks::import(&session_marks::path(), &self.files.card.names, session_marks::now_ms());
-        let card = &mut self.files.card;
         // The notes are kept in a file beside the marks and are read on the same turn: another window may have written one.
         let notes = crate::session_notes::load(&crate::session_notes::path());
         // So are the snoozes (`session_sleep`): another window may have made, ended or woken one.
         let snoozes = crate::session_snooze::load(&crate::session_snooze::path());
-        let changed = card.marks != marks || card.notes != notes || card.snoozes != snoozes;
+        let changed = self.files.card.marks != marks || self.files.card.notes != notes || self.files.card.snoozes != snoozes;
+        // What another window pinned, archived or snoozed moves the rows: the ring of the keys stays on the session it is on (`ring_keeps`).
+        let ring = if changed { self.ring_was(cx) } else { None };
+        let card = &mut self.files.card;
         card.marks = marks;
         card.notes = notes;
         card.snoozes = snoozes;
         card.marks_at = Some(Instant::now());
         if changed {
             card.marks_version = card.marks_version.wrapping_add(1);
+            card.arrivals = card.arrivals.wrapping_add(1);
         }
         if safe && !card.names.is_empty() {
             card.names.clear();
             card.marks_version = card.marks_version.wrapping_add(1);
             self.touch(cx);
         }
+        self.ring_stays(ring, cx);
         if changed {
             cx.notify();
         }
@@ -896,6 +900,8 @@ impl Workspace {
     /// `mark_sessions` that changes the groups of the person's own as well, in the same write: a group is made and a session put in it, or a group goes, as one change.
     pub(super) fn mark_all(&mut self, groups: Vec<GroupEdit>, edits: Vec<(String, Edit)>, cx: &mut Context<Self>) {
         let (marks, saved) = session_marks::edit_all(&session_marks::path(), &groups, &edits, session_marks::now_ms());
+        // A press that moves rows (a pin, an archive, a group) leaves the ring of the keys on the session it was on; one whose session leaves the list leaves it at its number (`ring_keeps`).
+        let ring = if marks.is_some() { self.ring_was(cx) } else { None };
         let card = &mut self.files.card;
         if let Some(marks) = marks {
             card.marks = marks;
@@ -908,6 +914,7 @@ impl Workspace {
                 }
             }
         }
+        self.ring_stays(ring, cx);
         if let Err(why) = saved {
             cx.emit(WorkspaceEvent::Tell(tr_f!("What was done to the sessions could not be saved: {why}", why = crate::io_words::why(&why))));
         }
@@ -1642,6 +1649,7 @@ impl Workspace {
         let card = &self.files.card;
         let Some(cached) = self.cached_sessions(root, cx) else {
             card.sessions_rows_drawn.set(0);
+            card.rows_seen.set(None);
             // A read that stands still (a disk that does not answer) says so after a while and has `Try again`, which lets it go and asks once more.
             let again = || Way::retry("sessions-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.card_again(cx)));
             let watch = card.reading_watch.as_ref().filter(|_| card.reading.is_some());
@@ -1736,6 +1744,26 @@ impl Workspace {
             Some(heights) => session_note_rows::run_height(heights, from, to),
             None => (to - from) as f32 * row_h,
         };
+        // Rows that land above a list that is scrolled down (a read that found newer sessions, what the agents told, the marks of another window) would carry the rows in view away from under the
+        // pointer: the list is turned by what the rows that were drawn first have moved (`session_anchor`), unless a key has walked to a row this frame, which turns it its own way.
+        if above.is_some() && scroll_top >= session_anchor::AWAY && card.bring_pick.get().is_none() {
+            let place = |key: &str| {
+                entries.iter().enumerate().find_map(|(entry_ix, entry)| match *entry {
+                    Entry::Row(at) if items[at].key == key => Some(room_of(0, entry_ix)),
+                    _ => None,
+                })
+            };
+            if let Some(turn) = card.view_held.borrow().turn(card.arrivals, place) {
+                let to = (scroll_top + turn).max(0.0);
+                let offset = gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-to * crate::scale::factor()));
+                if sight.is_some() {
+                    self.sidebar.scroll.set_offset(offset);
+                } else {
+                    card.scroll_sessions.set_offset(offset);
+                }
+                scroll_top = to;
+            }
+        }
         // The row that a key walked to is turned into view, by the least that shows it whole. The rows out of sight are a space and not rows, so the list cannot be asked
         // for the child as it is for a row at work (`card_sessions`): the place of the row is worked out here, from the heights that are laid out below, and the rows that are
         // built are the ones of the place the list is turned to. The scroll area is the panel's own, or the list of tabs' (`Sight`) where the sessions are its open group: the list of tabs fades
@@ -1767,6 +1795,7 @@ impl Workspace {
         }
         let mut built_rows = 0usize;
         let mut row_ix = rows_before(entries, first);
+        let first_row = row_ix;
         for (local, entry) in entries[first..last].iter().enumerate() {
             match *entry {
                 Entry::Head(place) => list = list.child(self.group_head(place, &layout.sections[place], cx)),
@@ -1790,6 +1819,27 @@ impl Workspace {
         }
         let ix = row_total;
         card.sessions_rows_drawn.set(built_rows);
+        // The rows that were drawn first are what the list is held by when rows land above it next (`session_anchor`).
+        let held_rows: Vec<(&str, f32)> = entries[first..last]
+            .iter()
+            .enumerate()
+            .filter_map(|(local, entry)| match *entry {
+                Entry::Row(at) => Some((items[at].key.as_str(), room_of(0, first + local))),
+                Entry::Head(_) => None,
+            })
+            .take(session_anchor::HELD)
+            .collect();
+        card.view_held.borrow_mut().keep(card.arrivals, &held_rows);
+        // The rows that are in view are the ones whose files are read for their previews first. When the last asking was for another list or for other rows, it is asked for again after this frame:
+        // a frame has the list to draw and no business with a read (`card_read_digests`). The files of another computer are asked for with its list.
+        let in_view = Some((first_row, row_ix));
+        card.rows_seen.set(in_view);
+        if self.far.is_none() && card.digesting.is_none() && card.earlier.as_ref().is_some_and(|earlier| card.digests_for != Some((earlier.id, in_view))) {
+            let this = cx.entity().downgrade();
+            window.defer(cx, move |_, cx| {
+                this.update(cx, |this, cx| this.card_read_digests(cx)).ok();
+            });
+        }
         // The rows under the last session that a key stops at, and the one that has the ring: they come after the sessions in the walk
         // (`sessions_list_key`), in the order that they are drawn here.
         let folds = folds_back(card.more, filter, arranged.rest.len());
@@ -3205,6 +3255,16 @@ mod session_press_identity_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_arrival_tests.rs"]
 mod session_arrival_tests;
+
+// The files that are read for the previews are the ones of the rows in view, wherever the list is scrolled to, then the row that has the ring.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_previews_tests.rs"]
+mod session_previews_tests;
+
+// A list that is scrolled down keeps its rows where they are when newer sessions land above them.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_anchor_tests.rs"]
+mod session_anchor_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_goto_tests.rs"]

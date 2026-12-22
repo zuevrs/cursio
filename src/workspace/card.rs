@@ -62,6 +62,10 @@ mod session_stands;
 mod session_tail;
 // The ring of the keys on the Sessions list stays on its session while a list that was read late lands above it.
 mod ring_keeps;
+// The previews of the rows of the Sessions list (what each session used and how it ended): the rows in view are read first.
+mod session_previews;
+// A list that is scrolled down stays where it was when rows land above the view.
+mod session_anchor;
 // The lines at the foot of the list of All folders that bring the rest of an agent's sessions, a page at a time (`sessions::scope`).
 mod session_rest;
 // The past sessions as plain rows of the list of tabs, and the body of the card of the strip (his A1089a).
@@ -370,6 +374,15 @@ pub(super) struct Card {
     pub(super) sessions_rebuilds: std::cell::Cell<usize>,
     /// How many session rows `#card-sessions-list` built in its most recent frame.
     pub(super) sessions_rows_drawn: std::cell::Cell<usize>,
+    /// The run of rows of the list that the last frame drew, by their numbers in the walk of the keys (the rows in view and the two that are drawn past each edge): the files of
+    /// these rows are read for their previews first (`session_previews`).
+    rows_seen: std::cell::Cell<Option<(usize, usize)>>,
+    /// What the files of the sessions were last asked for: the list that was shown (`Earlier::id`) and the rows that were in view then.
+    digests_for: Option<(u64, Option<(usize, usize)>)>,
+    /// How many times a list that differs, what the agents told or the marks of another window landed in the list: a change that the person did not make.
+    arrivals: u64,
+    /// The rows that the last frame drew first and where they stood, for the list to be turned by what they moved when something lands (`session_anchor`).
+    view_held: std::cell::RefCell<session_anchor::Held>,
     /// When a press of Archive or Pin last moved the rows of the list, and where the pointer was: the buttons of the rows are held back
     /// (`session_buttons::held`) until the pointer has left that spot or has rested on it.
     rows_moved: std::cell::Cell<Option<(Instant, (f32, f32))>>,
@@ -1780,6 +1793,7 @@ impl Workspace {
         self.files.card.earlier = Some(Earlier { id, root, all, list, cut, behind, trouble, at: Instant::now(), digests });
         self.ring_stays(ring, cx);
         if !same {
+            self.files.card.arrivals = self.files.card.arrivals.wrapping_add(1);
             cx.notify();
         }
         self.card_read_digests(cx);
@@ -1930,6 +1944,7 @@ impl Workspace {
                 this.files.card.heard = Some(Heard { id, root: root.clone(), roots, of, caches, at: Instant::now() });
                 this.ring_stays(ring, cx);
                 if !same {
+                    this.files.card.arrivals = this.files.card.arrivals.wrapping_add(1);
                     cx.notify();
                 }
                 if read_all {
@@ -2085,62 +2100,6 @@ impl Workspace {
             return;
         };
         self.card_ask(asker, &root, asked::WITHIN_CLICK, cx);
-    }
-
-    /// Reads the files of the sessions that are listed, out of the way of the window, for what each used
-    /// and how it ended. A file that was read and has not changed is not read again.
-    fn card_read_digests(&mut self, cx: &mut Context<Self>) {
-        if self.files.card.digesting.is_some() {
-            return;
-        }
-        let Some(earlier) = self.files.card.earlier.as_ref() else { return };
-        let root = earlier.root.clone();
-        let asked: Vec<sessions::Past> =
-            earlier.list.iter().filter(|past| past.file.is_some()).take(session_rows::DIGESTS).cloned().collect();
-        // The files of another computer are read there: it is asked what each session used and how it ended.
-        let far = self.far.clone().filter(|_| !earlier.list.is_empty());
-        if asked.is_empty() && far.is_none() {
-            return;
-        }
-        self.files.card.digesting = Some(cx.spawn(async move |this, cx| {
-            let asked_of = root.clone();
-            let read = cx
-                .background_executor()
-                .spawn(async move {
-                    match far {
-                        Some(far) => far
-                            .ask(Question::Used { roots: vec![far::text_of(&asked_of)], most: session_rows::DIGESTS, days: 0 })
-                            .map(|told| told.used.into_iter().map(|row| (row.id.clone(), row.digest())).collect::<Vec<_>>())
-                            // An older Cursio there says what it cannot tell in the foot of the sessions.
-                            .unwrap_or_default(),
-                        None => {
-                            let read = asked
-                                .into_iter()
-                                .filter_map(|past| sessions::digest(&past).map(|digest| (past.id, digest)))
-                                .collect::<Vec<_>>();
-                            sessions::keep_digests();
-                            read
-                        }
-                    }
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.files.card.digesting = None;
-                let Some(earlier) = this.files.card.earlier.as_mut().filter(|earlier| earlier.root == root) else {
-                    return;
-                };
-                let mut changed = false;
-                for (id, digest) in read {
-                    if earlier.digests.get(&id) != Some(&digest) {
-                        earlier.digests.insert(id, digest);
-                        changed = true;
-                    }
-                }
-                if changed {
-                    cx.notify();
-                }
-            });
-        }));
     }
 
     /// Brings the pane of this window that is in `session` to the front, as the one search does, and says whether there was one: two programs in
