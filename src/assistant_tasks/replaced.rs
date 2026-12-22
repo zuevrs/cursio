@@ -5,9 +5,10 @@
 //! told of the old one is what the file says: it was taken back, and what replaced it. A list that shows or counts WORK shows the preview that stands, so that one request is one line and a count
 //! of tasks is a count of work.
 //!
-//! This only reads. It leaves a task out of a list and never out of the file, and only where the file itself proves that it was replaced: it was taken back, what replaced it is kept, and that is the
-//! same assistant's in the same Project. A task that a person took back without making another, one whose replacement is not in the file any more, and one that stopped some other way, are rows like
-//! any other and say what they are.
+//! This only reads. It leaves a task out of a list and never out of the file, and only where the file itself proves that it was replaced: it was taken back, what replaced it is among the tasks that
+//! the list is about, and that was made for the same assistant, conversation, Project, Computer and account (what `Book::link_preview` asks before it writes the link). A task that a person took
+//! back without making another, one whose replacement is not among them, and one that stopped some other way, are rows like any other and say what they are. A list that may not show every task of
+//! the file (`assistant_find`) gives only the ones it may show: what it may not show takes nothing out of it, and nothing in what it shows tells that such a task is there.
 
 use super::id::OperationId;
 use super::phase::{Outcome, Phase};
@@ -20,17 +21,21 @@ fn successor<'a>(task: &Operation, kept: &HashMap<&OperationId, &'a Operation>) 
         return None;
     }
     let next = *kept.get(task.replaced_by.as_ref()?)?;
-    (next.id != task.id && next.owner == task.owner && next.project == task.project).then_some(next)
+    // What a link is written for (`Book::link_preview`), none of which changes after a task is made: a task of another assistant, conversation, Project, Computer or account is no replacement.
+    let of_the_same_work = next.owner == task.owner && next.caller == task.caller && next.project == task.project && next.host == task.host && next.account == task.account;
+    (next.id != task.id && of_the_same_work).then_some(next)
 }
 
-/// The tasks among `tasks` that a later preview of the same work replaced, and that are no work of their own: a list of tasks leaves them out and a count of tasks does not count them. One that was
-/// replaced by a preview that was itself replaced is among them, and the last preview of the chain is not, whatever became of it: where a person said no to it, it is a task that was taken back, and
-/// says so. A chain that comes back to where it began, or is longer than the file is, cannot be believed, and none of it is left out.
-pub fn superseded(tasks: &[Operation]) -> HashSet<OperationId> {
-    let kept: HashMap<&OperationId, &Operation> = tasks.iter().map(|task| (&task.id, task)).collect();
+/// The tasks among `tasks` that a later preview of the same work replaced, and that are no work of their own: a list of tasks leaves them out and a count of tasks does not count them. `tasks` is
+/// the set that the list is about, so that a replacement that is not in it (it is gone from the file, or the list may not show it) takes nothing out of the list. One that was replaced by a
+/// preview that was itself replaced is among them, and the last preview of the chain is not, whatever became of it: where a person said no to it, it is a task that was taken back, and says so. A
+/// chain that comes back to where it began, or is longer than `tasks` is, cannot be believed, and none of it is left out.
+pub fn superseded<'a>(tasks: impl IntoIterator<Item = &'a Operation>) -> HashSet<OperationId> {
+    let tasks: Vec<&Operation> = tasks.into_iter().collect();
+    let kept: HashMap<&OperationId, &Operation> = tasks.iter().map(|task| (&task.id, *task)).collect();
     let mut replaced = HashSet::new();
-    for task in tasks {
-        let (mut at, mut hops) = (task, 0);
+    for task in &tasks {
+        let (mut at, mut hops) = (*task, 0);
         let ends_in_one_that_stands = loop {
             match successor(at, &kept) {
                 Some(next) if next.id == task.id || hops >= tasks.len() => break false,
@@ -138,15 +143,27 @@ mod tests {
     }
 
     #[test]
-    fn what_stands_in_the_place_of_a_task_is_of_the_same_assistant_and_the_same_project() {
+    fn what_stands_in_the_place_of_a_task_was_made_for_the_same_assistant_conversation_project_computer_and_account() {
         let (book, _first, _second) = edited_once();
-        let mut tasks: Vec<Operation> = book.all().to_vec();
-        let own = tasks[1].owner.clone();
-        tasks[1].owner = AssistantId::parse(&format!("asst-{:032x}", 2)).unwrap();
-        assert!(superseded(&tasks).is_empty(), "the task of another assistant does not stand in its place");
-        tasks[1].owner = own;
-        tasks[1].project = ProjectId::of("", Path::new("/elsewhere"));
-        assert!(superseded(&tasks).is_empty(), "nor does a task of another Project");
+        let believed = |change: &dyn Fn(&mut Operation)| {
+            let mut tasks: Vec<Operation> = book.all().to_vec();
+            change(&mut tasks[1]);
+            !superseded(&tasks).is_empty()
+        };
+        assert!(believed(&|_| {}), "as the book wrote it, it is believed");
+        assert!(!believed(&|task| task.owner = AssistantId::parse(&format!("asst-{:032x}", 2)).unwrap()), "the task of another assistant does not stand in its place");
+        assert!(!believed(&|task| task.caller.thread = "another-conversation".into()), "nor does one that another conversation handed out");
+        assert!(!believed(&|task| task.project = ProjectId::of("", Path::new("/elsewhere"))), "nor a task of another Project");
+        assert!(!believed(&|task| task.host = "laptop".into()), "nor one of another Computer");
+        assert!(!believed(&|task| task.account = "private".into()), "nor one of another account");
+    }
+
+    #[test]
+    fn a_replacement_that_a_list_may_not_show_takes_nothing_out_of_it() {
+        let (book, first, second) = edited_once();
+        assert_eq!(superseded(book.all().iter()), only(&first), "among every task of the file the earlier preview is left out");
+        let shown = book.all().iter().filter(|task| task.id != second);
+        assert!(superseded(shown).is_empty(), "among the tasks that a list may show the one that stands in its place is not, so the earlier preview is the task that there is");
     }
 
     #[test]

@@ -39,6 +39,8 @@ mod jump_tests;
 #[cfg(test)]
 mod query_tests;
 #[cfg(test)]
+mod replaced_tests;
+#[cfg(test)]
 mod restart_tests;
 #[cfg(test)]
 mod same_hit_tests;

@@ -605,6 +605,46 @@ fn over_the_real_way_in_an_assistant_that_is_put_away_leaves_the_list_and_a_row_
     assert_eq!(lit_in(cx, &workspace, 1), None);
 }
 
+/// Mira's preview of "Fix the token bug" that was changed before it was said yes to: the first was taken back, and the one that stands in its place is the task that the Thread of pane 1 did. The window
+/// is given the way in over the files of this world, with that Thread in the index of the words.
+fn preview_made_again(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, tag: &str) -> World {
+    let mut world = World::new(tag);
+    let app = world.folder("app");
+    let mira = world.personal("Mira", &[&app]);
+    world.add(Spec::new(&mira, &app).title("Fix the token bug").made(1_000));
+    let second = world.add(Spec::new(&mira, &app).title("Fix the token bug").child(SESSION).made(1_100));
+    world.edit(|rows| {
+        rows[0]["phase"] = serde_json::json!("ended");
+        rows[0]["outcome"] = serde_json::json!("withdrawn");
+        rows[0]["replaced_by"] = serde_json::json!(second.as_str());
+    });
+    let messages: Vec<(Who, &str)> = SAID.iter().map(|(by_person, text)| (if *by_person { Who::You } else { Who::Agent }, *text)).collect();
+    let words = Arc::new(index(vec![thread(Product::Claude, SESSION, &messages)]));
+    let door: Arc<dyn Tasks> = Arc::new(world.library());
+    run(cx, handle, workspace, move |ws, _, _| {
+        ws.goto.set_test_tasks(Some(door));
+        ws.goto.set_test_words(words);
+    });
+    world
+}
+
+#[gpui_kit::test]
+fn over_the_real_way_in_a_preview_that_was_made_again_is_one_row_and_a_pick_goes_to_the_thread_that_did_the_task(cx: &mut TestAppContext) {
+    let home = TestHome::new("tasks-real-replaced");
+    let (_guard, handle, workspace, _stand_in) = two_threads(cx, &home);
+    let _world = preview_made_again(cx, handle, &workspace, "window-replaced");
+
+    run(cx, handle, &workspace, |ws, window, cx| ws.open_one("=token", window, cx));
+    rested(cx);
+    let said = said_by_the_search(cx, &workspace);
+    assert!(said.contains("query \"=token\", 1 result\n") && said.contains("The token is old."), "one row for the work, and it is the one that the Thread did:\n{said}");
+    handle.update(cx, |_, window, cx| window.dispatch_keystroke(gpui_kit::Keystroke::parse("enter").expect("a key"), cx)).expect("the window is open");
+    cx.run_until_parked();
+    assert_eq!(focused(cx, &workspace), 1, "the Thread of the task that stands is in front");
+    assert_eq!(lit_in(cx, &workspace, 1).as_deref(), Some("The token is old."), "at the message that said the words");
+    assert_eq!(cx.update(|cx| workspace.read(cx).tabs.len()), 1, "no second Thread was opened");
+}
+
 #[gpui_kit::test]
 fn over_the_real_way_in_an_account_that_is_another_now_takes_the_rows_away_and_a_row_that_was_kept_opens_nothing(cx: &mut TestAppContext) {
     let home = TestHome::new("tasks-real-account");

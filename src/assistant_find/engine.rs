@@ -4,7 +4,9 @@
 //!
 //! 1. The tasks come in already judged, so nothing of a task that may not be looked at is ever matched, counted or cut into a sentence. The index is the one thing that is asked here too: a task whose
 //!    Thread it has, in a folder where another account keeps its Threads, is left out by the same rule (`access::Kept`).
-//! 2. The filters (assistant id, Project id) are applied to the tasks, before one word of one is read.
+//! 2. The filters (assistant id, Project id) are applied to the tasks, before one word of one is read. A preview that was taken back and made again is left out the same way, for the one that stands in
+//!    its place is the task (`assistant_tasks::replaced`): it is judged among the tasks that may be looked at and no others, so that a task that may not be looked at (whatever it was made under)
+//!    never takes another out of a look, and nothing in what a look gives tells that one is there.
 //! 3. A task is looked at by its record first (its title, the brief that was kept, its questions and its report), which is a few lines. Its Thread is looked at through the index of the words
 //!    that the one search already keeps (`session_index`): the words are turned into numbers once, a Thread that does not hold all of them is passed over by one binary search for each, and
 //!    only a Thread that does is read message by message. No Thread is read from its file, no text of the index is copied (a hit cuts one sentence), and no request goes anywhere.
@@ -12,12 +14,14 @@
 //!    that was asked to stop gives nothing, so that nothing of a query that has moved on is ever shown.
 //!
 //! A task is ONE row, whatever number of places say the words (its title, the brief, the answer, the same answer that its Thread said as a message): the place that says them best, where a
-//! place that is in a Thread wins a tie because it can be gone to. Two tasks that say the same words are two rows, as they are two assignments.
+//! place that is in a Thread wins a tie because it can be gone to. Two tasks that say the same words are two rows, as they are two assignments; a preview that was taken back and made again is not
+//! a second one, and a task that was taken back with nothing made in its place, or that stopped some other way, is a row like any other.
 
 use super::access::{Gated, Standing, View, product_of};
 use crate::task_find::hit::{Executor, Found, Hit, Owner, Part, Place, Said, Skipped, Source, Stopped};
 use super::query::Query;
 use crate::assistant_tasks::record::Operation;
+use crate::assistant_tasks::replaced::superseded;
 use crate::assistants::record::Scope;
 use crate::session_index::within::{Looking, sentence, tally};
 use crate::session_index::{Index, Who, Words};
@@ -325,25 +329,30 @@ pub fn search(gated: &Gated, index: Option<&Index>, query: &Query, limits: &Limi
     // A task whose Thread lies where another account keeps its Threads is that account's, whatever its record says of the account: it is left out like a task that the gate left out, in a list as
     // in a look for words, and nothing is said of it.
     let ours: Vec<bool> = views.iter().zip(&places).map(|(view, place)| is_ours(index, view, *place)).collect();
+    // A preview that was taken back and made again is no task of its own: the one that stands in its place is the row, in a list as in a look for words. It is judged among the tasks that are let
+    // through (by the gate, and by where the Thread lies, above) and no others, so that a task that this look would not show never takes another out of it: the earlier preview is then the row
+    // that there is, and the rows are what they would be if the task that was left out were not in the file at all.
+    let replaced = superseded(views.iter().zip(&ours).filter(|(_, ours)| **ours).map(|(view, _)| view.op));
+    let shown: Vec<bool> = views.iter().zip(&ours).map(|(view, ours)| *ours && !replaced.contains(&view.op.id)).collect();
     let mut rows: Vec<(usize, Hit)> = Vec::new();
     let Some(words) = query.words.as_ref() else {
         // No words: the tasks that the filters let through, the newest first.
-        for (view, ours) in views.iter().zip(&ours) {
+        for (view, shown) in views.iter().zip(&shown) {
             if stop.load(Ordering::Relaxed) {
                 return stopped();
             }
-            if *ours {
+            if *shown {
                 rows.push((0, listed(view)));
             }
         }
         return finish(found, rows, Skipped::default(), query, limits);
     };
     let mut ctx = Ctx { index, words, looking: index.and_then(|index| index.looking(words)), looked: 0, skipped: Skipped::default() };
-    for (((view, at), place), ours) in views.iter().zip(&wheres).zip(places).zip(ours) {
+    for (((view, at), place), shown) in views.iter().zip(&wheres).zip(places).zip(shown) {
         if stop.load(Ordering::Relaxed) {
             return stopped();
         }
-        if !ours {
+        if !shown {
             continue;
         }
         if ctx.looked >= limits.looked {
