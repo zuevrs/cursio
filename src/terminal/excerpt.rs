@@ -120,6 +120,7 @@ fn run_of<T: EventListener>(term: &Term<T>, blocks: &Blocks) -> Option<Run> {
         twin,
         // A run that has no name now is one that its pane saw begin without one, and it is said so: the picture of a server that names its runs later holds that run unnamed, and any run it names is another.
         serial: Some(block.serial.unwrap_or(excerpt::UNNAMED)),
+        cwd: block.cwd.clone(),
     })
 }
 
@@ -159,18 +160,50 @@ fn apart_for(taken: u64, picture: Option<u64>) -> u64 {
 /// reach of two clocks. A run that its pane saw without a name (`excerpt::UNNAMED`) is not a run that a server named: a name is given when a run begins and never after, so a server that began to name its runs
 /// between a quote and a clear (a pane handed over to a build that names) holds no run that it named as the quoted one. Where the quote has no word for it (a record of an earlier build) or the block has no
 /// name (a server of an earlier build), the moments decide as they did.
+///
+/// A server of an earlier build gives no names, and there a run that began after a clear that erased the quoted one, and says the same command within the reach of two clocks, is the only candidate. What else the quote
+/// knows of its run refuses it the same way (`another_run`): where that run was typed in another folder or ended another way, it is not the quoted one. Where the folder and the status are the same too, nothing in such
+/// a picture tells a repeat of the command a moment after the erased run from the quoted run as another clock heard it, and the repeat is taken for it, as it was.
 fn block_of<'b, T: EventListener>(term: &Term<T>, blocks: &'b Blocks, run: &Run, apart: u64) -> Option<&'b Block> {
-    let named_otherwise = |block: &Block| run.serial.zip(block.serial).is_some_and(|(mine, theirs)| mine != theirs);
     if let Some(block) = blocks.started_at(run.started) {
-        return (!named_otherwise(block)).then_some(block);
+        return (!another_run(run, block)).then_some(block);
     }
     if apart == 0 || run.twin {
         return None;
     }
-    // First require an unambiguous match without names. A differing name can only veto it.
+    // First require an unambiguous match without what refuses a block: that can only veto it, never make a second candidate of the one.
     let mut near = blocks.started_near(run.started, apart).filter(|block| excerpt::digest(&block.command_text(term)) == run.digest);
     let only = near.next()?;
-    (near.next().is_none() && !named_otherwise(only) && !has_twin(term, blocks, only, run.digest)).then_some(only)
+    (near.next().is_none() && !another_run(run, only) && !has_twin(term, blocks, only, run.digest)).then_some(only)
+}
+
+/// Whether what a quote knows of its run says that `block` is another run, though the moment and the command are the quote's: it has another name than the quote's (`Run::serial`), was typed in another folder
+/// (`Run::cwd`) or ended another way (`Run::exit`). Each counts only where both say, and none of them ever says that a block is the run: a block is shown for a quote because its moment and its command are the quote's
+/// and nothing here refuses it.
+fn another_run(run: &Run, block: &Block) -> bool {
+    let named = run.serial.zip(block.serial).is_some_and(|(mine, theirs)| mine != theirs);
+    let ended = run.exit.zip(block.exit).is_some_and(|(mine, theirs)| mine != theirs);
+    let moved = run.cwd.as_deref().zip(block.cwd.as_deref()).is_some_and(|(mine, theirs)| !same_folder(mine, theirs));
+    named || ended || moved
+}
+
+/// Whether two ways of saying a folder are one folder. The window and the server that sends its picture may be on two kinds of computer, which read the same words of a shell into a drive of Windows their own
+/// ways (`marks::drive_folder`, `marks::unix_drive_folder`), and a folder is said as often with its last separator as without it. A folder that is not known to be another is not one.
+fn same_folder(mine: &str, theirs: &str) -> bool {
+    // A remote Unix shell can distinguish case and use a backslash in a folder name.
+    // Only fold those differences when at least one path explicitly names a Windows drive.
+    let drive = |path: &str| {
+        let bytes = path.strip_prefix('/').unwrap_or(path).as_bytes();
+        matches!(bytes, [letter, b':', ..] if letter.is_ascii_alphabetic())
+    };
+    if !drive(mine) && !drive(theirs) {
+        return mine.trim_end_matches('/') == theirs.trim_end_matches('/');
+    }
+    let plain = |folder: &str| {
+        let folder = crate::marks::drive_folder(folder).or_else(|| crate::marks::unix_drive_folder(folder)).unwrap_or_else(|| folder.to_string());
+        folder.replace('\\', "/").trim_end_matches('/').to_ascii_lowercase()
+    };
+    plain(mine) == plain(theirs)
 }
 
 /// `standing_by` for a quote whose moment is the one that the rows of the pane have, to the millisecond.

@@ -56,7 +56,7 @@ pub struct Run {
     pub lines: usize,
     /// The command as it was typed, cut, for the name of the chip. None where the shell did not say it or where it looks like it holds a secret: the chip is then called by its words.
     pub command: Option<String>,
-    /// How it ended, where the shell said.
+    /// How it ended, where the shell said. A run that ended another way is another run, whatever its moment and its command say (`terminal::excerpt::block_of`).
     pub exit: Option<i32>,
     /// Whether another run of the same command had begun so near it, when it was quoted, that two clocks may put them together (twice the reach of one clock from the other). Nothing in a picture
     /// of the pane that a server sends later can then say which of the two a moment is of, even where one of them is left: such a quote is found by its own moment and by no other.
@@ -65,6 +65,9 @@ pub struct Run {
     /// moment is, and never at a run because the name is the same (`terminal::excerpt::block_of`): the name is a count that the window and the server keep apart and can be out of step. A run is named when it
     /// begins and never after, so a run that had none is not one that a server named later. None for a record that an earlier build kept: it says nothing, and the quote is found by its moments as it was.
     pub serial: Option<u64>,
+    /// The folder that the shell said it was in when the command was typed (`cmdblocks::Block::cwd`), where it said. It tells a run from another the way a name does, and finds none: a run that the picture of
+    /// a server holds with another folder is another run, however near its moment is. None where the shell said nothing, and for a record that an earlier build kept: the moments decide then.
+    pub cwd: Option<String>,
 }
 
 impl Run {
@@ -249,6 +252,7 @@ impl Record {
                 "exit": run.exit,
                 "twin": run.twin,
                 "serial": run.serial,
+                "cwd": run.cwd,
             })
         });
         serde_json::json!({ "v": 1, "pane": self.pane, "project": self.project, "at": self.at, "run": run }).to_string()
@@ -279,6 +283,8 @@ impl Record {
                 twin: run.get("twin").and_then(serde_json::Value::as_bool).unwrap_or(false),
                 // Nor does it say a name, and a run that had none is found by its moments.
                 serial: run.get("serial").and_then(serde_json::Value::as_u64),
+                // Nor a folder, and a folder that is no words is none: it would tell every run that has one from this.
+                cwd: text(run, "cwd").filter(|cwd| !cwd.is_empty()),
             }),
             _ => None,
         };

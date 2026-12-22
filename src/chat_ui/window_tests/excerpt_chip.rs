@@ -17,7 +17,7 @@ use gpui_kit::MouseButton;
 
 /// A quote of `words` taken from the output of `command`, which began at `started`, in the pane of a Project that no Thread of these tests works in.
 fn quote(words: &str, command: &str, started: u64) -> Capture {
-    let run = Run { started, digest: excerpt::digest(command), part: Part::Output, first: 1, lines: 1, command: Some(command.to_string()), exit: Some(0), twin: false, serial: None };
+    let run = Run { started, digest: excerpt::digest(command), part: Part::Output, first: 1, lines: 1, command: Some(command.to_string()), exit: Some(0), twin: false, serial: None, cwd: None };
     Capture::new(words, Record { pane: 7, run: Some(run), project: Some("/projects/secret-app".to_string()), at: started }).expect("words to quote")
 }
 

@@ -839,3 +839,118 @@ fn quotes_of_lines_that_a_clear_erased_are_gone_after_a_reconnect_and_not_found_
         }
     }
 }
+
+/// A prompt that says the folder that the shell is in (`OSC 7`) before it ends, as the shells that say so do.
+fn in_folder(folder: &str) -> String {
+    format!("\x1b]7;file://{folder}\x07{SHORT}")
+}
+
+/// A quote taken where nothing names the runs of the pane (a server of an earlier build), a clear that erased the history, and ONE run of the same command that began near the moment of the quote (within the reach of
+/// two clocks) with nothing else of that command in the picture: the run that is left is not the quoted one where it was typed in another folder or ended another way, whichever way the clocks are apart and whether or not
+/// the window heard the clear. The run that is there has a quote of its own, which is found.
+#[test]
+fn a_quote_of_a_run_that_a_clear_erased_is_gone_where_the_one_run_left_of_its_command_was_typed_in_another_folder_or_ended_another_way_and_no_run_is_named() {
+    let lines = ["Sun Dec 20", "10:00:01"];
+    for skew in [-40, 0, 40, 120, 249] {
+        for missed in [true, false] {
+            for (change, folder, exit) in [("the folder", "/work/b", 0), ("the status", "/work/a", 1), ("both", "/work/b", 1)] {
+                let mut world = World::new(40, 30, 400, false, skew);
+                world.pause = 100;
+                world.prompt = in_folder("/work/a");
+                let first = world.run("date", &lines, 0);
+                let old = world.window.quote(&[first.window], 1, 1, now_ms());
+                let what = format!("skew {skew}, the clear missed by the window: {missed}, {change} of the run that is left is another");
+                let kept = old.record.run.clone().expect("the quote lies in a run");
+                assert!(!kept.twin && kept.serial == Some(excerpt::UNNAMED), "{what}: no other run of the command was near it, and no name was given to it");
+                assert_eq!((kept.cwd.as_deref(), kept.exit), (Some("/work/a"), Some(0)), "{what}: the quote knows where its run was typed and how it ended");
+                if missed {
+                    world.cut();
+                }
+                world.prompt = in_folder(folder);
+                world.clear(CLEAR_ERASING_HISTORY);
+                let near = world.run("date", &lines, exit);
+                assert!(near.server.abs_diff(first.window) <= HEARD_APART_MS, "{what}: the one run that is left is within the reach of the quote's moment");
+                if !missed {
+                    world.cut();
+                }
+                world.mend();
+                assert!(Blocks::of(&world.server.term).started_at(near.server).is_some_and(|block| block.serial.is_none()), "{what}, the control: the server named no run, so no name refuses it");
+                assert_eq!(world.window.standing(&old), Standing::Gone, "{what}");
+                let new = world.window.quote(&near.both(), 1, 1, now_ms());
+                world.window.assert_here(&new, &near.both(), 1, &what);
+            }
+        }
+    }
+}
+
+/// What a quote knows of its run only refuses and never finds: the same run, heard by the server a little apart either way (to the reach of two clocks), which the pane and the server both say was typed in a folder and ended
+/// with a status, is still found at its own rows after a reconnect where the picture has no other run of its command, and so is one that nothing is said of.
+#[test]
+fn a_quote_comes_back_after_a_reconnect_where_the_folder_and_the_status_of_its_run_are_what_the_picture_says_too() {
+    let lines = ["Sun Dec 20", "10:00:01"];
+    for skew in [-249, -120, -1, 0, 1, 120, 249] {
+        for (folder, exit) in [(Some("/work/a"), 0), (Some("/work/a"), 2), (None, 0), (None, 3)] {
+            let mut world = World::new(40, 30, 400, false, skew);
+            if let Some(folder) = folder {
+                world.prompt = in_folder(folder);
+            }
+            let first = world.run("date", &lines, exit);
+            let quote = world.window.quote(&[first.window], 1, 1, now_ms());
+            let what = format!("skew {skew}, folder {folder:?}, status {exit}");
+            let kept = quote.record.run.clone().expect("the quote lies in a run");
+            assert_eq!((kept.cwd.as_deref(), kept.exit, kept.twin), (folder, Some(exit), false), "{what}");
+            world.cut();
+            world.run("ls", &["a.txt"], 0);
+            world.mend();
+            world.window.assert_here(&quote, &first.both(), 1, &what);
+        }
+    }
+}
+
+/// A record that says another folder than the one that the rows of the run were typed in refuses them, at the moment that the quote has and at one that another clock put near it; the same folder said another way,
+/// which is how a window and a server of two kinds of computer may say it, is the same folder and refuses nothing.
+#[test]
+fn a_quote_is_refused_the_rows_of_a_run_that_was_typed_in_another_folder_and_not_those_where_the_folder_is_said_another_way() {
+    let lines = ["Sun Dec 20", "10:00:01"];
+    for skew in [-40, 0, 40] {
+        let mut world = World::new(40, 30, 400, false, skew);
+        world.prompt = in_folder("/work/a");
+        let first = world.run("date", &lines, 0);
+        let quote = world.window.quote(&[first.window], 1, 1, now_ms());
+        world.cut();
+        world.mend();
+        world.window.assert_here(&quote, &first.both(), 1, &format!("skew {skew}"));
+        // The folder says the same in the other spellings that a window and a server of two kinds of computer give it.
+        for same in ["/work/a/", "/work/a//"] {
+            let mut again = quote.clone();
+            again.record.run.as_mut().expect("the quote lies in a run").cwd = Some(same.to_string());
+            world.window.assert_here(&again, &first.both(), 1, &format!("skew {skew}, the folder is said {same:?}"));
+        }
+        let mut elsewhere = quote.clone();
+        elsewhere.record.run.as_mut().expect("the quote lies in a run").cwd = Some("/work/b".to_string());
+        assert_eq!(world.window.standing(&elsewhere), Standing::Gone, "skew {skew}: the same moment and the same command, in another folder, is another run");
+    }
+}
+
+/// A folder is said by a computer in its own way: the window and the server of two kinds of computer read the same words of a shell into a drive in different ways, and with the last separator or without it.
+#[test]
+fn two_ways_of_saying_a_folder_are_one_folder_where_two_kinds_of_computer_read_the_same_words_of_a_shell() {
+    for (mine, theirs) in [
+        ("/work/app", "/work/app"),
+        ("/work/app", "/work/app/"),
+        ("/mnt/c/Users/me/app", "C:\\Users\\me\\app"),
+        ("/c/Users/me/app", "C:\\Users\\me\\app"),
+        ("/C:/Users/me/app", "C:\\Users\\me\\app"),
+        ("C:\\Users\\me\\app", "c:\\users\\me\\app\\"),
+    ] {
+        assert!(same_folder(mine, theirs), "{mine:?} and {theirs:?}");
+        assert!(same_folder(theirs, mine), "{theirs:?} and {mine:?}");
+    }
+    // A quote from a Unix shell must not land on the output of another folder that differs only in case.
+    assert!(!same_folder("/work/a", "/WORK/A"));
+    assert!(!same_folder(r"/work/a\b", "/work/a/b"));
+    for (mine, theirs) in [("/work/app", "/work/other"), ("/work/app", "/work/app/src"), ("/mnt/c/Users/me", "/mnt/d/Users/me"), ("C:\\Users\\me", "D:\\Users\\me"), ("/home/me", "/")] {
+        assert!(!same_folder(mine, theirs), "{mine:?} and {theirs:?}");
+        assert!(!same_folder(theirs, mine), "{theirs:?} and {mine:?}");
+    }
+}

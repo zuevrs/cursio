@@ -54,9 +54,19 @@ impl Marks {
 
     /// A command that printed three lines, which ended well, and the prompt after it.
     fn first_run(&mut self, terminal: &Entity<Terminal>, cx: &mut TestAppContext) {
+        self.first_run_at(terminal, STARTED, cx);
+    }
+
+    /// `first_run` for a hearer whose clock says that the output began at `at`: a pane and a server hear one shell by two clocks.
+    fn first_run_at(&mut self, terminal: &Entity<Terminal>, at: u64, cx: &mut TestAppContext) {
         self.say(terminal, None, &format!("{PROMPT}seq 1 3\r\n"), cx);
-        self.say(terminal, Some(STARTED), "\x1b]133;C\x071\r\n2\r\n3\r\n", cx);
-        self.say(terminal, Some(STARTED + 50), &format!("\x1b]133;D;0\x07{PROMPT}"), cx);
+        self.say(terminal, Some(at), "\x1b]133;C\x071\r\n2\r\n3\r\n", cx);
+        self.say(terminal, Some(at + 50), &format!("\x1b]133;D;0\x07{PROMPT}"), cx);
+    }
+
+    /// The shell says that it is in the folder `path` (`OSC 7`): the prompt that is drawn next is marked with it.
+    fn in_folder(&mut self, terminal: &Entity<Terminal>, path: &str, cx: &mut TestAppContext) {
+        self.say(terminal, None, &format!("\x1b]7;file://{path}\x07"), cx);
     }
 
     /// A command that printed a thousand lines, as a long build does, typed at the prompt that `first_run` left waiting.
@@ -669,5 +679,59 @@ fn a_pane_out_of_sight_keeps_what_was_asked_changed_and_ended_and_its_quotes_sta
             assert!(matches!(standing(terminal, &fresh, cx), Standing::Here { top, .. } if top == want), "{name}, {place}: the run after the clear");
             assert!(quotes.iter().all(|quote| quote.stem() != fresh.stem()), "{name}, {place}: it is a quote of its own");
         }
+    }
+}
+
+/// The lines of a quote were shown, and the server of the pane is one of an earlier build, which names no run: its pane was cleared of its history where the pane did not hear it, and the command was typed again a
+/// moment after the moment that the pane has for the run, in another folder. The picture that comes late holds the command only as that other run, and the lines are not shown again at it.
+#[gpui_kit::test]
+fn lines_that_a_late_picture_holds_only_as_a_run_typed_in_another_folder_are_not_shown_again(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(111, 100, cx);
+    let (_server, whole) = pane(112, 100, cx);
+    let (mut heard, mut said) = (Marks::new(), Marks::new());
+    heard.in_folder(&terminal, "/work/a", cx);
+    heard.first_run(&terminal, cx);
+    said.in_folder(&whole, "/work/a", cx);
+    said.first_run(&whole, cx);
+    let capture = quote_of_the_second_line(&terminal, cx);
+    assert_eq!(capture.record.run.as_ref().and_then(|run| run.cwd.as_deref()), Some("/work/a"), "the quote knows the folder that its run was typed in");
+    shown_by_the_first_frame(&terminal, &capture, cx);
+    said.say(&whole, None, "\x1b[H\x1b[2J\x1b[3J", cx);
+    said.in_folder(&whole, "/work/b", cx);
+    said.first_run_at(&whole, STARTED + 100, cx);
+    assert!(
+        cx.update(|cx| Blocks::of(&whole.read(cx).term.lock()).started_at(STARTED + 100).is_some_and(|block| block.serial.is_none())),
+        "the control: the server's pane holds the run that was typed again, and no name was given to it"
+    );
+    let picture = picture_of(&whole, cx);
+    cx.update(|cx| terminal.read(cx).first_screen_for_test(&picture));
+    look(&terminal, cx);
+    assert_eq!(selected(&terminal, cx), None, "the picture took the selection with its reset, and the lines of another run are not selected in their place");
+    assert_eq!(standing(&terminal, &capture, cx), Standing::Gone);
+    look(&terminal, cx);
+    assert_eq!(selected(&terminal, cx), None);
+}
+
+/// The lines of a quote were shown and a picture that is late holds the same run, typed in the same folder, that the server heard by a clock that is a little off (the most that two clocks may be apart, either way):
+/// the lines are shown again at it.
+#[gpui_kit::test]
+fn lines_that_a_late_picture_holds_as_the_same_run_heard_by_another_clock_are_shown_again(cx: &mut TestAppContext) {
+    for (index, skew) in [-249i64, -100, 100, 249].into_iter().enumerate() {
+        let base = 113 + 2 * index as u32;
+        let (_session, terminal) = pane(base, 100, cx);
+        let (_server, whole) = pane(base + 1, 100, cx);
+        let (mut heard, mut said) = (Marks::new(), Marks::new());
+        heard.in_folder(&terminal, "/work/a", cx);
+        heard.first_run(&terminal, cx);
+        said.in_folder(&whole, "/work/a", cx);
+        said.first_run_at(&whole, STARTED.saturating_add_signed(skew), cx);
+        let capture = quote_of_the_second_line(&terminal, cx);
+        shown_by_the_first_frame(&terminal, &capture, cx);
+        let picture = picture_of(&whole, cx);
+        cx.update(|cx| terminal.read(cx).first_screen_for_test(&picture));
+        assert_eq!(selected(&terminal, cx), None, "skew {skew}: the picture takes the selection with its reset");
+        look(&terminal, cx);
+        assert_eq!(selected(&terminal, cx).as_deref(), Some("2"), "skew {skew}: the lines are shown again at the same run");
+        assert!(matches!(standing(&terminal, &capture, cx), Standing::Here { .. }), "skew {skew}");
     }
 }
