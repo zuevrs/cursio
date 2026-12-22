@@ -26,6 +26,8 @@ fn pane_at(place: usize) -> PaneId {
 /// A window of the Computer `far`, with a tab for each folder that is named, each in front of a stand-in pane whose shell is in that folder. A folder that has a branch in the list
 /// was a project of the window before (its pane knows it and the list of recent projects has it), and a folder that has none is looked at for the first time.
 fn open(cx: &mut TestAppContext, far: Arc<Far>, folders: &[(&str, Option<&str>)]) -> Scene {
+    // The real reader of Far wakes this window from its own thread, outside the test executor.
+    cx.executor().allow_parking();
     let guard = crate::probe::lock_window();
     let options = gpui_kit::WindowOptions {
         window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
@@ -203,18 +205,20 @@ fn a_stalled_folder_is_asked_again_when_its_question_ended_and_shows_its_answer_
 #[gpui_kit::test]
 fn answers_of_the_computer_that_was_left_change_no_project_of_the_new_one(cx: &mut TestAppContext) {
     let old = two_folders(Say::project(FAST, "old-main"), Say::project(SLOW, "old-dev"), When::Held);
-    let new = two_folders(Say::project(FAST, "new-main"), Say::project(SLOW, "new-dev"), When::AtOnce);
+    let new = two_folders(Say::project(FAST, "new-main"), Say::project(SLOW, "new-dev"), When::Held);
     let old_far = old.far();
     let scene = open(cx, old_far.clone(), &[(FAST, None), (SLOW, Some("kept"))]);
     frame(cx, &scene);
     until(cx, "the old Computer's ready folder came", |cx| branch_of(cx, &scene, 0).as_deref() == Some("old-main"));
-    // The window is given another Computer while a question of the first is out. What the first says after that comes before the window looked at the second.
+    // The window is given another Computer while a question of the first is out. A redraw can ask the second immediately. Hold its reply until the first has answered.
     with(cx, scene.1, &scene.2, |ws, _, _| ws.far = Some(new.far()));
     old.release(SLOW);
     old.wait_answered(SLOW);
     quiet_for(cx, Duration::from_millis(60));
     assert_eq!(branch_of(cx, &scene, 1).as_deref(), Some("kept"), "a late answer of the Computer that was left is nobody's");
     clock_look(cx, &scene);
+    until(cx, "the new Computer was asked", |_| new.times_asked(SLOW) > 0);
+    new.release(SLOW);
     until(cx, "the new Computer's answers came", |cx| branch_of(cx, &scene, 0).as_deref() == Some("new-main") && branch_of(cx, &scene, 1).as_deref() == Some("new-dev"));
     until(cx, "the window stopped waiting", |cx| !waiting(cx, &scene));
     drop(old_far);
