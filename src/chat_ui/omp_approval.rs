@@ -241,8 +241,9 @@ impl ChatView {
         }
         let state = &mut self.memory.approval;
         if state.value.as_deref() == Some(value) {
-            // The value that is on was pressed: omp's config holds it already and nothing is written, but what waits for the person's word on the access (`Input::Approval`) has it.
-            if state.held.as_deref() == Some(value) {
+            // The value that is on was pressed: omp's config holds it already and nothing is written, but what waits for the person's word on the access (`Input::Approval`) has it. Not while a call is under
+            // way: the chip says what it said before the Thread went away, a read that was asked for the return has not answered, and the press is no word on what omp holds now. That read tells what it finds.
+            if state.held.as_deref() == Some(value) && state.task.is_none() {
                 self.approval_tell(Some(value), true, cx);
             }
             return true;

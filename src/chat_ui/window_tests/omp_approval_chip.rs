@@ -564,3 +564,27 @@ fn the_program_is_told_what_omps_config_holds_when_it_is_read_and_the_pick_that_
     assert_eq!(omp.held(), "write", "the config kept the mode that it had");
     assert_eq!(approvals(), Vec::<chat::Input>::new(), "a pick that was refused is told to nobody");
 }
+
+/// The chip of a Thread that came back says what it said before the Thread went away until the read that was asked for the return answers: a press on the value that it still says is no word of the person's on what omp
+/// holds now (the config may have a wider one), and it is not told as one. The read tells what it finds, and a press after it is the person's.
+#[gpui_kit::test]
+fn a_press_on_the_value_that_the_chip_still_says_while_the_config_is_read_for_the_return_is_not_told_as_the_persons_word(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("always-ask");
+    let (_in_place, _guard, handle, terminal, view) = omp_window(cx, &omp, false);
+    // The program goes away, omp's config is made wider while it is gone, and the Thread is up again: the read is asked and has not answered.
+    step(cx, handle, |_, cx| terminal.update(cx, |terminal, cx| { terminal.hears(&[begins_again()], cx); cx.notify(); }));
+    cx.run_until_parked();
+    omp.changed_outside("yolo");
+    step(cx, handle, |_, cx| terminal.update(cx, |terminal, cx| { terminal.hears(&omp_says(), cx); cx.notify(); }));
+    forget_told();
+    cx.update(|cx| view.update(cx, |view, cx| assert!(view.approval_pick("always-ask", cx), "the press is taken")));
+    assert_eq!(approvals(), Vec::<chat::Input>::new(), "the value that the chip still says is no word on what omp holds now");
+    cx.run_until_parked();
+    assert_eq!(approvals(), [told_approval("yolo", false)], "the read tells what the config holds, and nothing else is told");
+    assert_eq!(words_of(cx, &view), "Full access", "and the chip says it");
+    // The press that comes after the read is the person's word, on the value that is on.
+    forget_told();
+    cx.update(|cx| view.update(cx, |view, cx| assert!(view.approval_pick("yolo", cx), "the press is taken")));
+    cx.run_until_parked();
+    assert_eq!(approvals(), [told_approval("yolo", true)], "told once, as the person's pick");
+}

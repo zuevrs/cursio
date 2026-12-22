@@ -820,7 +820,14 @@ impl Engine {
         if steer && matches!(self.phase, Phase::Turn(_)) && self.again.waiting.is_none() && self.steer_in_agent(place, out) {
             return;
         }
-        let Pressed::Moved { to, stop } = self.hurry.press(place, self.queue.len(), self.now) else { return };
+        let Pressed::Moved { to, stop } = self.hurry.press(place, self.queue.len(), self.now) else {
+            // The same press twice is one press at work. At rest it may be the second of a message whose first went nowhere (it came before the window said what omp holds, or while a change of the access
+            // waited for the agent) and whose hold has just been let go of by this one: nothing else would begin it, so it is begun, if nothing holds it still.
+            if self.phase == Phase::Idle {
+                self.next(out);
+            }
+            return;
+        };
         for i in (to + 1..=place).rev() {
             self.queue.swap(i, i - 1);
             self.window(out, chat::Event::QueueMoved { from: i, to: i - 1 });

@@ -237,3 +237,42 @@ fn omp_over_acp_takes_no_word_of_the_approval_and_is_held_as_it_was() {
     assert!(prompts_sent(&talk).is_empty(), "and lets nothing go: {:?}", talk.sent_methods());
     assert_eq!(kept(&state, &folder).as_deref(), Some("plan"), "what the Thread had is what it had");
 }
+
+/// A press on Send now that comes before the window has said what omp holds is a press on a message that nothing lets go of yet: it is no word on an access that the person was not told of, and it must not use up
+/// the press that follows the line that holds the message, or nothing would ever begin it. That second press lets it go, once, whatever the window said in the end: a wider approval, or none.
+#[test]
+fn a_send_now_pressed_before_the_window_tells_what_omp_holds_does_not_use_up_the_press_that_follows_the_hold() {
+    let folder = std::env::temp_dir();
+    // What the window says in the end, how the line that holds says it, and what the Thread has once the person let the message go: the wider approval, or the one that it had where none was read.
+    let cases: [(&str, chat::Input, &str, &str); 2] = [
+        ("wider", said_approval("yolo", false), "now works in Full access", "yolo"),
+        ("unread", unread(), "does not say what access it has now", "always-ask"),
+    ];
+    for (what, window_says, line, kept_after) in cases {
+        let state = Scratch::new(&format!("omp-rpc-reconnect-early-press-{what}"));
+        closed_rpc(&state, &folder, "always-ask", &["then this"]);
+        let mut talk = reopened(&state, rpc_in(&folder), rpc_said());
+        talk.heard();
+        // The press comes while the window reads: nothing goes, nothing is said, and the message waits where it was.
+        talk.says(chat::Input::SendNow { at: 0, text: "then this".into() });
+        assert!(prompts_sent(&talk).is_empty(), "{what}: nothing goes before the window has said what omp holds: {:?}", talk.sent_methods());
+        assert!(access_notes(&talk.heard()).is_empty(), "{what}: and nothing is said of it");
+        assert_eq!(talk.engine.queued_words(), ["then this"], "{what}: the message waits");
+        // The window tells: the line that holds comes, and the message waits still.
+        talk.says(window_says);
+        let told = talk.heard();
+        let said = access_notes(&told);
+        assert_eq!(said.len(), 1, "{what}: {told:?}");
+        assert!(said[0].1 && said[0].0.contains(line) && said[0].0.contains("Supervised"), "{what}: it holds, and says what the Thread had: {said:?}");
+        assert!(prompts_sent(&talk).is_empty(), "{what}: nothing is sent on the person's behalf: {:?}", talk.sent_methods());
+        // The press that follows the line is their word on it: the message goes, once.
+        talk.says(chat::Input::SendNow { at: 0, text: "then this".into() });
+        assert_eq!(prompts_sent(&talk), ["then this"], "{what}: the press that follows the line lets the message go: {:?}", talk.sent_methods());
+        assert!(talk.engine.queued_words().is_empty(), "{what}: and it waits no more");
+        assert_eq!(kept(&state, &folder).as_deref(), Some(kept_after), "{what}");
+        // A press that comes again, as a second click does, sends nothing more and says nothing.
+        talk.says(chat::Input::SendNow { at: 0, text: "then this".into() });
+        assert_eq!(prompts_sent(&talk), ["then this"], "{what}: it went once");
+        assert!(access_notes(&talk.heard()).is_empty(), "{what}: what the person accepted is not said again");
+    }
+}
