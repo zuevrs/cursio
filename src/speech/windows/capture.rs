@@ -13,7 +13,8 @@
 //!
 //! The end of a talk is not the moment that it is asked for. The microphone stays open for a moment after (`Limits::tail`), and a little longer for as long as the levels say that a person is
 //! still speaking (`Limits::most_tail`), so that the end of a word, or of a second phrase that begins as the first is let go of, is not cut off; the recognizer is asked for its last words when
-//! that is over (`last_words_due`). It is the tail that the Mac's adapter keeps (`voice::turns::SenseMic`), read from the same levels by the same reader (`Talking`).
+//! that is over (`last_words_due`). It is the tail that the Mac's adapter keeps (`voice::turns::SenseMic`), read from the same levels by the same reader (`Talking`). A talk that has stood still
+//! (`Limits::settled`: no voice in its levels and no change in its words for that long) has no end of a word to wait for, and is asked for its last words the moment that it is asked to end.
 
 use super::provider::{Event, Stamped};
 use super::trouble::{Slow, Trouble};
@@ -38,6 +39,9 @@ pub struct Limits {
     pub tail: Duration,
     /// The most that it is kept open, when a person's sound is still coming in it. A small part of `finish`, because that is counted from the ask and the recognizer needs most of it.
     pub most_tail: Duration,
+    /// How long a talk has to have stood still, in its levels and in its words, for it to have no tail: no voice in the levels, which come, and no change in the words, which were shown. The Mac's
+    /// adapter has the same number (`voice::turns::SenseMic`).
+    pub settled: Duration,
 }
 
 impl Default for Limits {
@@ -49,6 +53,7 @@ impl Default for Limits {
             level_every: Duration::from_millis(60),
             tail: Duration::from_millis(250),
             most_tail: Duration::from_millis(700),
+            settled: Duration::from_millis(1500),
         }
     }
 }
@@ -80,6 +85,8 @@ pub struct Capture {
     live: String,
     /// The words that were told last.
     told: String,
+    /// When the words that were told last were told: a talk whose words stand still has no word on its way.
+    words_at: Option<Instant>,
     last_level: Option<Instant>,
     /// A person's own sound in the levels that were told: the end of a talk waits for it, for a moment.
     talking: Talking,
@@ -108,6 +115,7 @@ impl Capture {
             taken: Vec::new(),
             live: String::new(),
             told: String::new(),
+            words_at: None,
             last_level: None,
             talking: Talking::default(),
             lost: None,
@@ -139,17 +147,26 @@ impl Capture {
     }
 
     /// Whether the recognizer is to be asked for its last words now: the talk was asked to end and its tail is over. The tail is a moment at the least (`Limits::tail`), a little longer for as long
-    /// as a person's sound is still coming in the levels, and never longer than the most (`Limits::most_tail`); a microphone that gives no levels is not waited for. True once, and never for a
-    /// capture that is over. It is asked after `step`, so that the end of the talk is told from the sound that is heard now and not from the sound of a beat ago.
+    /// as a person's sound is still coming in the levels, and never longer than the most (`Limits::most_tail`); a microphone that gives no levels is not waited for. A talk that has stood still has no
+    /// tail (`settled`). True once, and never for a capture that is over. It is asked after `step`, so that the end of the talk is told from the sound that is heard now and not from the sound of a
+    /// beat ago.
     pub fn last_words_due(&mut self, now: Instant) -> bool {
         if self.phase != Phase::Finishing || self.recognizer_asked {
             return false;
         }
         let Some(asked) = self.asked_to_finish else { return false };
         let waited = now.saturating_duration_since(asked);
-        let over = waited >= self.limits.most_tail || (waited >= self.limits.tail && !self.talking.speaking(now));
+        let over = self.settled(now) || waited >= self.limits.most_tail || (waited >= self.limits.tail && !self.talking.speaking(now));
         self.recognizer_asked = over;
         over
+    }
+
+    /// Whether the talk has stood still: levels are coming in and say that nobody has spoken for `Limits::settled`, and the words have not changed for as long. A talk with no words is not one that has
+    /// (the end of a first word may be on its way), and neither is one whose microphone gives no levels (nothing is known of what it hears).
+    fn settled(&self, now: Instant) -> bool {
+        self.talking.has_levels(now)
+            && !self.talking.heard_within(now, self.limits.settled)
+            && self.words_at.is_some_and(|at| now.saturating_duration_since(at) >= self.limits.settled)
     }
 
     /// Why the capture is over as a microphone that went from under a talk that was still listened to: told once, and nothing is told by the capture after it.
@@ -182,7 +199,7 @@ impl Capture {
                 Event::Hypothesis(text) => {
                     self.listens();
                     self.live = squeezed(&text);
-                    self.tell_words(&mut out);
+                    self.tell_words(now, &mut out);
                 }
                 Event::Phrase { text, at } => {
                     if let Some(at) = at {
@@ -198,7 +215,7 @@ impl Capture {
                         self.finals.push(text);
                     }
                     self.live.clear();
-                    self.tell_words(&mut out);
+                    self.tell_words(now, &mut out);
                 }
                 Event::Level(level) => self.tell_level(now, level, &mut out),
                 Event::Ended => self.ended(&mut out),
@@ -238,10 +255,11 @@ impl Capture {
         text
     }
 
-    fn tell_words(&mut self, out: &mut Vec<Heard>) {
+    fn tell_words(&mut self, now: Instant, out: &mut Vec<Heard>) {
         let text = self.heard_so_far();
         if !text.is_empty() && text != self.told {
             self.told.clone_from(&text);
+            self.words_at = Some(now);
             out.push(Heard::Words(text));
         }
     }

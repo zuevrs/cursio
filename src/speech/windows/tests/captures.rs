@@ -297,11 +297,60 @@ fn a_hole_in_the_levels_does_not_make_the_last_voice_last() {
     assert!((3660..=3720).contains(&due), "after the voice that was there at the ask, and not after the one before the hole: {due}");
 }
 
+/// A phrase that was said between 300 and 900 milliseconds, shown at 1000, and a room that is quiet after it, until the talk is asked to end at 3000 with the levels that `levels` has.
+fn asked_to_end_at_three_seconds(levels: &dyn Fn(u64) -> Option<f32>, shown_again_at: Option<u64>) -> Rig {
+    let mut rig = listening_rig();
+    assert_eq!(beats(&mut rig, 0, 1000, levels), None);
+    rig.tell(1000, vec![hypothesis("run the tests")]);
+    match shown_again_at {
+        Some(at) => {
+            assert_eq!(beats(&mut rig, 1000, at, levels), None);
+            rig.tell(at, vec![hypothesis("run the tests now")]);
+            assert_eq!(beats(&mut rig, at, 3000, levels), None);
+        }
+        None => assert_eq!(beats(&mut rig, 1000, 3000, levels), None),
+    }
+    assert!(rig.capture.finishing(rig.at(3000)));
+    rig
+}
+
+#[test]
+fn a_talk_that_has_stood_still_in_its_words_and_its_levels_is_asked_for_its_last_words_the_moment_it_is_asked_to_end() {
+    let mut rig = asked_to_end_at_three_seconds(&speech_between(300, 900), None);
+    assert!(rig.capture.last_words_due(rig.at(3000)), "nothing is on its way, and there is no end of a word to wait for");
+    assert!(!rig.capture.last_words_due(rig.at(3100)), "once");
+}
+
+#[test]
+fn a_talk_whose_words_changed_a_moment_ago_has_its_tail_still() {
+    let mut rig = asked_to_end_at_three_seconds(&speech_between(300, 900), Some(2900));
+    assert!(!rig.capture.last_words_due(rig.at(3000)), "a word was shown a moment ago, and the end of another may be on its way");
+    assert_eq!(beats(&mut rig, 3000, 4000, &speech_between(300, 900)), Some(3260), "the tail is the plain one, from the ask");
+}
+
+#[test]
+fn a_talk_in_which_a_voice_was_heard_a_moment_ago_has_its_tail_still_though_its_words_stand_still() {
+    // The recognizer has no words of the voice that comes again between 2400 and 2800 yet.
+    let levels = |ms: u64| Some(if (300..=900).contains(&ms) || (2400..=2800).contains(&ms) { 0.4 } else { 0.03 });
+    let mut rig = asked_to_end_at_three_seconds(&levels, None);
+    assert!(!rig.capture.last_words_due(rig.at(3000)), "a voice was in the levels a moment ago");
+    assert_eq!(beats(&mut rig, 3000, 4000, &levels), Some(3260), "the tail is the plain one, from the ask");
+}
+
+#[test]
+fn a_talk_whose_microphone_gives_no_levels_has_its_tail_whatever_its_words_say() {
+    let levels = |ms: u64| if ms > 1500 { None } else { Some(if (300..=900).contains(&ms) { 0.4 } else { 0.03 }) };
+    let mut rig = asked_to_end_at_three_seconds(&levels, None);
+    assert!(!rig.capture.last_words_due(rig.at(3000)), "nothing is known of what the microphone hears");
+    assert_eq!(beats(&mut rig, 3000, 4000, &levels), Some(3260), "the tail is the plain one, from the ask");
+}
+
 #[test]
 fn the_wait_for_the_last_words_is_the_macs_and_leaves_room_for_the_recognizer_inside_what_the_conversation_gives() {
     let limits = Limits::default();
     let gives = crate::voice::turns::Timing::default().finalize;
     assert!(limits.tail < limits.most_tail, "the least is less than the most");
+    assert!(limits.most_tail < limits.settled && limits.settled < crate::voice::turns::Timing::default().grace, "a talk that stood still did so for longer than a tail waits, and for less than a call waits to end a phrase");
     assert!(limits.most_tail * 3 < gives, "the most that a voice is waited for is a part of what the conversation waits for the last words, whatever else is in it");
     assert!(limits.finish < gives, "a recognizer that is slow says so before the conversation gives up on it");
     assert!(limits.most_tail < limits.finish, "the wait is a part of the time to finish, which is counted from the ask");

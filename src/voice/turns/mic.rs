@@ -6,8 +6,8 @@
 //! under it (`MicEvent::Lost`, told once). Nothing here opens one again by itself: after a loss it is the person's next press, or resume, that does.
 //!
 //! What `poll` gives out for a capture is what its recognizer gave, in the order that it gave it and once each: its levels (`Heard::Level`, about fifteen a second) are the microphone's own and
-//! are never made up where none came, and nothing comes after its last words, after its loss or after it was cancelled. What is read of those levels here, to keep the end of a talk from cutting
-//! off a person who is still speaking, belongs to that capture alone: it begins with it and goes with it, and nothing of it is carried to the next microphone that is opened, or to the talk
+//! are never made up where none came, and nothing comes after its last words, after its loss or after it was cancelled. What is read of those levels here (and of when its words last changed), to
+//! keep the end of a talk from cutting off a person who is still speaking, belongs to that capture alone: it begins with it and goes with it, and nothing of it is carried to the next microphone that is opened, or to the talk
 //! that a watch is handed on to (a watch reads none of it). A reader of the same levels that wants the same reading (`Talking`) keeps one for each capture and gives it the levels as they come.
 //!
 //! On Windows the microphone of a conversation is the port of `speech::windows` (`WindowsMic`), with the few things that a conversation asks of it that the port leaves to its caller
@@ -21,6 +21,7 @@ use super::ports::{MicEvent, Microphone};
 use crate::speech::{Access, Ear, Eye, Heard, Settings, Watch};
 use crate::voice::Senses;
 use futures::channel::mpsc::{TryRecvError, UnboundedReceiver, unbounded};
+use log::info;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -41,13 +42,19 @@ pub fn system() -> Box<dyn Microphone> {
 }
 
 /// How long the microphone of a talk stays open after it was asked to stop, at the least, so that the end of the last word is not cut off with it: a person lets go of the key a moment before they have done.
-/// The recognizer is asked for its last words when this is over, and the sound of the time between is part of what it recognizes.
+/// The recognizer is asked for its last words when this is over, and the sound of the time between is part of what it recognizes. A talk that is settled (`SETTLED`) has no end of a word to wait for,
+/// and is not kept open for it.
 const RELEASE_TAIL: Duration = Duration::from_millis(250);
 
 /// The most that a talk is kept open after it was asked to stop, when a person's sound is still coming in it: the end of a word that the key was let go of too early, or of a phrase whose end was
 /// decided a moment before the person went on, is not cut off. It is a small part of the time that the conversation waits for the last words (`Timing::finalize`), because that time is counted from
 /// the ask, and the recognizer needs most of it.
 const MOST_TAIL: Duration = Duration::from_millis(700);
+
+/// How long a talk has to have stood still, in its words and in its sound, for its last words to be asked for the moment that it is asked to stop. The tail is there for the end of a word, and a talk
+/// whose words have not changed and in which no voice has been heard for this long has none: a phrase that a hands-free call ends after its quiet is such a talk, and it is not made to wait a quarter
+/// of a second more with a microphone that is open on nothing. It is longer than the most that a tail waits and than a pause between two words, and shorter than that quiet (`Timing::grace`).
+const SETTLED: Duration = Duration::from_millis(1500);
 
 pub struct SenseMic {
     senses: Senses,
@@ -79,7 +86,9 @@ struct Open {
     over: bool,
     /// A person's own sound in the levels that came: the end of a talk waits for it, for a moment.
     talking: Talking,
-    /// When the talk was asked to stop: its recognizer is asked for its last words when the tail is over, unless it was let go of before.
+    /// The words that the recognizer showed last, and when they last changed: a talk whose words have stood still for a while has no word on its way.
+    shown: Option<(String, Instant)>,
+    /// When the talk was asked to stop and was not settled: its recognizer is asked for its last words when the tail is over, unless it was let go of before.
     asked: Option<Instant>,
     /// The recognizer was asked for its last words, once: it is not asked again.
     stopped: bool,
@@ -87,10 +96,10 @@ struct Open {
 
 impl Open {
     fn new(id: CaptureId, ear: Box<dyn Ear>, heard: UnboundedReceiver<Heard>) -> Open {
-        Open { id, ear, heard, queue: VecDeque::new(), over: false, talking: Talking::default(), asked: None, stopped: false }
+        Open { id, ear, heard, queue: VecDeque::new(), over: false, talking: Talking::default(), shown: None, asked: None, stopped: false }
     }
 
-    /// Takes in what has come, and reads the levels in it at the moment that they were taken in.
+    /// Takes in what has come, and reads the levels in it at the moment that they were taken in, and the words when they changed.
     fn take_in(&mut self, now: Instant) {
         if self.over {
             return;
@@ -101,6 +110,12 @@ impl Open {
                 Ok(heard) => {
                     if let Heard::Level(level) = &heard {
                         levels.push(*level);
+                    }
+                    if let Heard::Words(text) = &heard
+                        && !text.trim().is_empty()
+                        && self.shown.as_ref().is_none_or(|(shown, _)| shown != text)
+                    {
+                        self.shown = Some((text.clone(), now));
                     }
                     let last = matches!(heard, Heard::Said(_) | Heard::Failed(_));
                     self.queue.push_back(heard);
@@ -124,6 +139,26 @@ impl Open {
     fn tail_over(&self, asked: Instant, now: Instant) -> bool {
         let waited = now.saturating_duration_since(asked);
         waited >= MOST_TAIL || (waited >= RELEASE_TAIL && !self.talking.speaking(now))
+    }
+
+    /// How long the words of the talk have stood still, when the talk is settled: its levels are coming in and say that nobody has spoken for `SETTLED`, and the words that the recognizer shows have not
+    /// changed for as long. None where it is not: a voice that was heard lately, words that moved lately, a microphone that gives no levels (nothing is known of what it hears) and a talk with no words
+    /// are all talks that an end of a word may still be on its way in, and they wait out the tail.
+    fn settled(&self, now: Instant) -> Option<Duration> {
+        if !self.talking.has_levels(now) || self.talking.heard_within(now, SETTLED) {
+            return None;
+        }
+        let (_, since) = self.shown.as_ref()?;
+        let still = now.saturating_duration_since(*since);
+        (still >= SETTLED).then_some(still)
+    }
+
+    /// The recognizer is asked for its last words, once. What it says at once goes on in this beat.
+    fn release(&mut self, now: Instant) {
+        self.asked = None;
+        self.stopped = true;
+        self.ear.stop();
+        self.take_in(now);
     }
 }
 
@@ -212,8 +247,22 @@ impl Microphone for SenseMic {
 
     fn stop(&mut self, id: CaptureId) {
         let now = (self.clock)();
-        if let Some(open) = self.open.iter_mut().find(|open| open.id == id && !open.stopped) {
-            open.asked.get_or_insert(now);
+        let Some(open) = self.open.iter_mut().find(|open| open.id == id && !open.stopped) else { return };
+        // A second ask does not move the moment of the first.
+        if open.asked.is_some() {
+            return;
+        }
+        // What has come is read first, so that whether a word is on its way is told from the levels and the words as they are now.
+        open.take_in(now);
+        if open.over {
+            return;
+        }
+        match open.settled(now) {
+            Some(still) => {
+                info!("voice mic: last words asked for at once, the words have stood still for {} ms", still.as_millis());
+                open.release(now);
+            }
+            None => open.asked = Some(now),
         }
     }
 
@@ -239,11 +288,8 @@ impl Microphone for SenseMic {
             if open.over || !open.tail_over(asked, now) {
                 continue;
             }
-            open.asked = None;
-            open.stopped = true;
-            open.ear.stop();
-            // What it said at once goes on in this beat.
-            open.take_in(now);
+            info!("voice mic: last words asked for after a tail of {} ms", now.saturating_duration_since(asked).as_millis());
+            open.release(now);
         }
         if let Some(asking) = &mut self.asking {
             let mut answered = false;
@@ -343,5 +389,12 @@ mod tests {
         // That time is counted from the ask: a recognizer that is asked late is given up on with what was said before, and a part of a phrase is no phrase.
         let finalize = Timing::default().finalize;
         assert!(RELEASE_TAIL < MOST_TAIL && MOST_TAIL * 3 < finalize, "{RELEASE_TAIL:?} {MOST_TAIL:?} {finalize:?}");
+    }
+
+    #[test]
+    fn a_phrase_that_a_hands_free_call_ends_after_its_quiet_has_stood_still_for_longer_than_it_takes_to_be_settled() {
+        // The call ends a phrase when its grace is out, counted from the last words and the last sound: the talk is settled by then, and a pause between two words is not.
+        let grace = Timing::default().grace;
+        assert!(MOST_TAIL < SETTLED && SETTLED < grace, "{MOST_TAIL:?} {SETTLED:?} {grace:?}");
     }
 }

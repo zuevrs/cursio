@@ -344,7 +344,17 @@ impl Talking {
 
     /// Whether a person's sound was seen within a moment before `now`. A microphone that gave no levels lately is not waited for.
     pub fn speaking(&self, now: Instant) -> bool {
-        self.heard.is_some_and(|heard| now.saturating_duration_since(heard) < LINGER)
+        self.heard_within(now, LINGER)
+    }
+
+    /// Whether a person's sound was seen within `span` before `now`: how long a talk has been quiet, which `speaking` does not say.
+    pub fn heard_within(&self, now: Instant, span: Duration) -> bool {
+        self.heard.is_some_and(|heard| now.saturating_duration_since(heard) < span)
+    }
+
+    /// Whether levels are coming in: one came a moment ago. A quiet that is told by levels is known; a microphone that gives none is only silent, and nothing is known of what is in it.
+    pub fn has_levels(&self, now: Instant) -> bool {
+        self.last.is_some_and(|last| now.saturating_duration_since(last) < VOICE_GAP)
     }
 }
 
@@ -721,6 +731,24 @@ mod tests {
         hear.quiet(16);
         hear.levels(&[f32::NAN, f32::INFINITY, -3.0, f32::NEG_INFINITY]);
         assert!(!hear.speaking_after(0));
+    }
+
+    #[test]
+    fn a_talk_says_how_long_it_has_been_quiet_and_whether_the_levels_that_say_so_are_still_coming() {
+        let mut hear = Hearer::new();
+        let span = Duration::from_millis(1500);
+        assert!(!hear.talking.has_levels(hear.at), "a microphone that gave no level has no quiet that is known");
+        assert!(!hear.talking.heard_within(hear.at, span), "and nobody was heard in it");
+        hear.quiet(16);
+        hear.levels(&WORD);
+        let after = |ms: u64| hear.at + Duration::from_millis(ms);
+        assert!(hear.talking.has_levels(after(0)));
+        assert!(hear.talking.has_levels(after(100)), "a beat of the window is not a hole");
+        assert!(!hear.talking.has_levels(after(300)), "levels that did not come for a quarter of a second are a hole");
+        assert!(hear.talking.heard_within(after(0), span));
+        assert!(hear.talking.heard_within(after(1400), span), "the person was heard a second and a half ago, no more");
+        assert!(!hear.talking.heard_within(after(1600), span), "and after that the talk has been quiet for the span");
+        assert!(hear.talking.speaking(after(100)) && !hear.talking.speaking(after(250)), "what `speaking` says is the same, over a moment");
     }
 
     /// The levels of a talk as a conversation takes them: a beat of a tenth of a second at a time, and the one or two levels that came in a beat are given one by one with the moment of the beat.

@@ -1108,14 +1108,35 @@ fn one_phrase_in(noise: &[(u64, u64, f32)]) -> (u64, Vec<String>) {
 }
 
 #[test]
-fn a_door_that_slams_as_a_phrase_ends_delays_its_end_by_a_moment_and_is_no_word() {
+fn a_door_that_slams_just_after_a_phrase_that_stood_still_was_ended_is_no_word_and_holds_nothing_back() {
     let (plain, sent) = one_phrase_in(&[]);
     assert_eq!(sent, vec![PRIVET.to_string()]);
-    // MENDED TO THE NEW FACT: the phrase is asked for its last words 2000 ms after its last words (shown at 1500 ms) and not 3200 ms, so the door slams 1200 ms earlier than it did, as the phrase ends.
+    // MENDED TO THE NEW FACT: a phrase that has stood still in its words and its sound for the whole of the call's grace has no end of a word to wait for, so its recognizer is asked for its last
+    // words the moment that the call ends it, and a door that slams just after is not heard in it and delays nothing. The tail used to be waited out first, and the door was waited out with it.
     let (slammed, sent) = one_phrase_in(&[(3650, 3800, 0.9)]);
     assert_eq!(sent, vec![PRIVET.to_string()], "a noise is no word: what was said goes once, as it was");
-    assert!(slammed > plain, "the last of the noise was waited for: {slammed} after {plain}");
-    assert!(slammed - plain <= 600, "and for no longer than the most: {slammed} after {plain}");
+    assert_eq!(slammed, plain, "the door came after the phrase was ended, and the ask did not wait for it");
+}
+
+#[test]
+fn a_hands_free_phrase_is_asked_for_its_last_words_the_moment_the_call_ends_it_and_goes_as_soon_as_they_are_said() {
+    let mut stage = Stage::hands_free(Ears::default());
+    stage.says(&[(PRIVET, 700, 1200)]);
+    let (mut ended, mut handed) = (None, None);
+    for ms in (100..=8000).step_by(100) {
+        stage.run_to(ms);
+        if ended.is_none() && stage.snapshot().phase == Phase::Finalizing {
+            ended = Some(ms);
+        }
+        if handed.is_none() && !stage.texts().is_empty() {
+            handed = Some(ms);
+        }
+    }
+    let (ended, handed) = (ended.expect("the call ended the phrase"), handed.expect("the phrase went"));
+    let asked = stage.room.borrow().opens[0].stopped.expect("the recognizer was asked for its last words");
+    assert_eq!(asked, ended, "the phrase had stood still, so no time went by between the end that the call decided on and the ask");
+    assert!(handed - asked <= Ears::default().last + 100, "it went within a beat of the recognizer's own time for its last words: asked at {asked}, handed over at {handed}");
+    assert_eq!(stage.texts(), vec![PRIVET.to_string()], "once, and whole");
 }
 
 #[test]
@@ -1240,6 +1261,85 @@ fn a_person_who_is_heard_again_after_levels_that_never_came_is_waited_for_as_any
     run(&mut mic, &room, 3300, 4200, &levels);
     let at = asked_for_last_words_at(&room).expect("it was asked in the end");
     assert!((3650..=3900).contains(&at), "the speech that came after the hole is waited for, and the plain tail would have ended at 3600: {at}");
+}
+
+/// Words that the recognizer of the microphone shows, which the adapter takes in at its next look.
+fn shows(room: &Rc<RefCell<Room>>, words: &str) {
+    room.borrow().opens[0].sink.unbounded_send(Heard::Words(words.into())).ok();
+}
+
+#[test]
+fn a_talk_that_has_stood_still_in_its_words_and_its_sound_is_asked_for_its_last_words_the_moment_it_is_asked_to_stop() {
+    let (mut mic, id, room) = adapter();
+    let levels = speaking_in(300, 1000);
+    run(&mut mic, &room, 0, 1100, &levels);
+    shows(&room, PRIVET);
+    run(&mut mic, &room, 1100, 3000, &levels);
+    assert_eq!(asked_for_last_words_at(&room), None, "nobody has asked it to stop");
+    mic.stop(id);
+    assert_eq!(asked_for_last_words_at(&room), Some(3000), "no tail is waited out: no word is on its way");
+    mic.stop(id);
+    run(&mut mic, &room, 3000, 3600, &levels);
+    assert_eq!(room.borrow().opens[0].stops, 1, "and it is asked once");
+}
+
+#[test]
+fn a_talk_whose_words_moved_a_moment_ago_keeps_its_tail() {
+    let (mut mic, id, room) = adapter();
+    let levels = speaking_in(300, 1000);
+    run(&mut mic, &room, 0, 1100, &levels);
+    shows(&room, PRIVET);
+    run(&mut mic, &room, 1100, 2900, &levels);
+    shows(&room, &format!("{PRIVET} {KAK}"));
+    run(&mut mic, &room, 2900, 3000, &levels);
+    mic.stop(id);
+    assert_eq!(asked_for_last_words_at(&room), None, "a word was shown a moment ago, and the end of another may be on its way");
+    run(&mut mic, &room, 3000, 3600, &levels);
+    assert_eq!(asked_for_last_words_at(&room), Some(3300), "the tail is the plain one, from the ask");
+}
+
+#[test]
+fn a_talk_in_which_a_voice_was_heard_a_moment_ago_keeps_its_tail_though_its_words_stand_still() {
+    let (mut mic, id, room) = adapter();
+    // The recognizer shows its words at 1100 and has none of the voice that comes again between 2300 and 2600.
+    let levels = |t: u64| Some(if (300..=1000).contains(&t) || (2300..=2600).contains(&t) { 0.4 } else { 0.03 });
+    run(&mut mic, &room, 0, 1100, &levels);
+    shows(&room, PRIVET);
+    run(&mut mic, &room, 1100, 3000, &levels);
+    mic.stop(id);
+    assert_eq!(asked_for_last_words_at(&room), None, "a voice was heard less than a second ago");
+    run(&mut mic, &room, 3000, 3600, &levels);
+    assert_eq!(asked_for_last_words_at(&room), Some(3300), "the tail is the plain one, from the ask");
+}
+
+#[test]
+fn a_microphone_that_gave_no_levels_lately_keeps_its_tail_whatever_its_words_say() {
+    let (mut mic, id, room) = adapter();
+    let levels = |t: u64| if t > 1500 { None } else { Some(if (300..=1000).contains(&t) { 0.4 } else { 0.03 }) };
+    run(&mut mic, &room, 0, 1100, &levels);
+    shows(&room, PRIVET);
+    run(&mut mic, &room, 1100, 3000, &levels);
+    mic.stop(id);
+    assert_eq!(asked_for_last_words_at(&room), None, "nothing is known of what the microphone hears");
+    run(&mut mic, &room, 3000, 3600, &levels);
+    assert_eq!(asked_for_last_words_at(&room), Some(3300), "the plain tail is waited out");
+}
+
+#[test]
+fn what_one_capture_showed_does_not_settle_the_next_one_that_is_opened() {
+    let (mut mic, first, room) = adapter();
+    let levels = speaking_in(300, 1000);
+    run(&mut mic, &room, 0, 1100, &levels);
+    shows(&room, PRIVET);
+    run(&mut mic, &room, 1100, 2000, &levels);
+    mic.cancel(first);
+    let second = CaptureId::new(Call::next(), 2);
+    mic.open(second, "ru-RU", false).expect("the next microphone opens");
+    run_with(&mut mic, &room, 2000, 3000, &|index, t| levels(t).filter(|_| index == 1));
+    mic.stop(second);
+    assert_eq!(asked_at(&room, 1), None, "it has shown no word of its own, and nothing that the first showed is in it");
+    run_with(&mut mic, &room, 3000, 3600, &|index, t| levels(t).filter(|_| index == 1));
+    assert_eq!(asked_at(&room, 1), Some(3300), "the plain tail");
 }
 
 #[test]
