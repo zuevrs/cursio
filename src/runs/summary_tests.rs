@@ -22,6 +22,7 @@ fn run(id: u64, name: &str, status: Status, ago: i64, took: Option<i64>) -> Run 
         seats: Vec::new(),
         note: None,
         read: true,
+        finding: None,
         spent: None,
     }
 }
@@ -220,7 +221,7 @@ fn a_run_that_began_after_now_adds_nothing_to_a_period_and_nothing_is_made_up_fo
     for period in [Period::Day, Period::Week, Period::Month] {
         let counted = Summary::of(&history, "night", period, NOW);
         assert_eq!((counted.runs, counted.said, counted.going, counted.skipped.all()), (1, 1, 0, 0), "{period:?}");
-        assert_eq!(counted.findings, Findings { none: 0, unknown: 1 }, "{period:?}");
+        assert_eq!(counted.findings, Findings { found: 0, none: 0, unknown: 1 }, "{period:?}");
         // The time of the one run that is in it, told of that run alone, and no tokens and no cost, as for every run.
         assert_eq!(counted.usage.time, Measure { total: Some(60), covered: 1, of: 1 }, "{period:?}");
         for measure in [counted.usage.tokens, counted.usage.cost] {
@@ -399,7 +400,7 @@ fn a_run_that_ended_after_now_is_still_counted_for_how_it_ended_and_nothing_is_m
     let history = [failed, timed_out, quiet, between(4, NOW - HOUR, Some(NOW - HOUR + 60))];
     let counted = Summary::of(&history, "night", Period::Week, NOW);
     assert_eq!((counted.runs, counted.said, counted.quiet, counted.failed.all()), (4, 1, 1, 2));
-    assert_eq!(counted.findings, Findings { none: 1, unknown: 3 });
+    assert_eq!(counted.findings, Findings { found: 0, none: 1, unknown: 3 });
     assert_eq!(counted.usage.time, Measure { total: Some(60), covered: 1, of: 3 });
     for measure in [counted.usage.tokens, counted.usage.cost] {
         assert_eq!(measure, Measure { total: None, covered: 0, of: 3 });
@@ -560,7 +561,7 @@ fn only_a_check_that_printed_nothing_is_none_and_what_is_not_told_is_unknown() {
         told(run(6, "night", Status::Skipped, 60, Some(0)), "schedule", "run 5 was still going"),
     ];
     let counted = week(&history, "night");
-    assert_eq!(counted.findings, Findings { none: 1, unknown: 4 });
+    assert_eq!(counted.findings, Findings { found: 0, none: 1, unknown: 4 });
     // A run that was not made looked at nothing: it is neither.
     assert_eq!(counted.findings.none + counted.findings.unknown, counted.runs);
 }
@@ -582,7 +583,7 @@ fn a_run_that_the_server_stopped_on_with_no_seat_is_counted_by_itself_and_one_wi
     let counted = week(&history, "night");
     // Two runs were made and one of them failed by its own fault; the third is not one of them and is not a failure.
     assert_eq!((counted.runs, counted.said, counted.failed.itself, counted.failed.all(), counted.start_unknown), (2, 1, 1, 1, 1));
-    assert_eq!(counted.findings, Findings { none: 0, unknown: 2 }, "no finding is counted of a run that is not known to have started");
+    assert_eq!(counted.findings, Findings { found: 0, none: 0, unknown: 2 }, "no finding is counted of a run that is not known to have started");
     // It may have started an agent, so it is one of the runs that what they used is not known for: the twelve hours are no time of either failed run, and no use is a zero.
     assert_eq!(counted.usage.time, Measure { total: Some(600), covered: 1, of: 3 });
     for measure in [counted.usage.tokens, counted.usage.cost] {

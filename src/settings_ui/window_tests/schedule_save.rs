@@ -42,7 +42,7 @@ fn written(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Setti
 
 /// A run of `schedule` that began `ago` seconds ago and was done a minute later.
 fn run_of(id: u64, schedule: &str, ago: i64) -> Run {
-    Run { id, schedule: schedule.into(), started: unix_now() - ago, finished: Some(unix_now() - ago + 60), status: Status::Done, why: "schedule".into(), seats: Vec::new(), note: None, read: true, spent: None }
+    Run { id, schedule: schedule.into(), started: unix_now() - ago, finished: Some(unix_now() - ago + 60), status: Status::Done, why: "schedule".into(), seats: Vec::new(), note: None, read: true, finding: None, spent: None }
 }
 
 fn history(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, runs: Vec<Run>) {

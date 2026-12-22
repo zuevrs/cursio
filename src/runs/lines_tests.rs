@@ -19,6 +19,7 @@ fn run(id: u64, schedule: &str, note: Option<&str>) -> Run {
         seats: vec![Seat { pane: 1 << 20, name: format!("{schedule}-{id}/run"), machine: None, watch: true }],
         note: note.map(str::to_string),
         read: false,
+        finding: None,
         spent: None,
     }
 }

@@ -4,7 +4,7 @@ use super::*;
 use crate::runs::{Run, Status};
 
 fn failed(note: Option<&str>) -> Run {
-    Run { id: 1, schedule: "ask".into(), started: 1, finished: Some(2), status: Status::Failed, why: "manual".into(), seats: Vec::new(), note: note.map(str::to_string), read: false, spent: None }
+    Run { id: 1, schedule: "ask".into(), started: 1, finished: Some(2), status: Status::Failed, why: "manual".into(), seats: Vec::new(), note: note.map(str::to_string), read: false, finding: None, spent: None }
 }
 
 #[test]

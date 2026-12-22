@@ -63,7 +63,7 @@ fn told(engine: &Engine, now: Unix) -> Preview {
 
 /// A run of `schedule` that began at `started`, for the reason `why`.
 fn run(schedule: &str, why: &str, started: Unix) -> Run {
-    Run { id: 1, schedule: schedule.to_string(), started, finished: Some(started + 60), status: Status::Done, why: why.to_string(), seats: Vec::new(), note: None, read: true, spent: None }
+    Run { id: 1, schedule: schedule.to_string(), started, finished: Some(started + 60), status: Status::Done, why: why.to_string(), seats: Vec::new(), note: None, read: true, finding: None, spent: None }
 }
 
 #[test]

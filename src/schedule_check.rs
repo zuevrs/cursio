@@ -23,6 +23,8 @@ const MOST_SAID: usize = 160;
 pub enum Checked {
     /// It printed something: there is something to do, and the run starts.
     Said,
+    /// Same launch behaviour as Said, with an explicit finding outcome for history.
+    Reported(bool),
     /// It printed nothing and ended without an error message: there is nothing to do, and nothing starts.
     Quiet,
     /// It could not be run, did not end in time, or ended with an error message and nothing printed: the run has failed, and this is why.
@@ -41,6 +43,16 @@ fn first_line(text: &str) -> Option<String> {
 /// are failures, for a check that is only a typo would otherwise be quiet for ever. A program that ends with a code and neither prints nor says anything (`test -n "$x"`, `grep -q`) is a no.
 pub fn verdict(out: &str, err: &str, code: Option<i32>) -> Checked {
     if !out.trim().is_empty() {
+        // A regular line, partial output or a failed command cannot certify an outcome.
+        if code == Some(0) && err.trim().is_empty() && out.len() < MOST_PRINTED as usize {
+            if let Some(number) = out.trim().strip_prefix("CURSIO_FINDINGS=") {
+                if number.bytes().all(|b| b.is_ascii_digit()) {
+                    if let Ok(count) = number.parse::<u64>() {
+                        return Checked::Reported(count > 0);
+                    }
+                }
+            }
+        }
         return Checked::Said;
     }
     match (code, first_line(err)) {

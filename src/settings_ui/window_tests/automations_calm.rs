@@ -19,6 +19,7 @@ fn ran(id: u64, schedule: &str, status: Status, note: Option<&str>) -> Run {
         seats: Vec::new(),
         note: note.map(str::to_string),
         read: false,
+        finding: None,
         spent: None,
     }
 }

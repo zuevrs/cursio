@@ -54,6 +54,7 @@ fn a_run(id: u64, pane: PaneId, name: &str) -> Run {
         seats: vec![Seat { pane, name: name.to_string(), machine: None, watch: true }],
         note: None,
         read: false,
+        finding: None,
         spent: None,
     }
 }

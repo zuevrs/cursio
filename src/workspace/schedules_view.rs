@@ -572,7 +572,7 @@ mod tests {
     use super::*;
 
     fn run(id: u64, schedule: &str, status: Status, started: i64, finished: Option<i64>, note: Option<&str>) -> Run {
-        Run { id, schedule: schedule.to_string(), started, finished, status, why: "schedule".to_string(), seats: Vec::new(), note: note.map(str::to_string), read: false, spent: None }
+        Run { id, schedule: schedule.to_string(), started, finished, status, why: "schedule".to_string(), seats: Vec::new(), note: note.map(str::to_string), read: false, finding: None, spent: None }
     }
 
     /// The schedules of a config that has these, as `(name, when, enabled)`: each runs `true`, which nothing here ever starts.

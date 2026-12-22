@@ -68,6 +68,7 @@ fn history(runs: usize) -> String {
             seats: vec![Seat { pane: id as u32 % 40, name: "agent".to_string(), machine: None, watch: true }],
             note: None,
             read: false,
+            finding: None,
             spent: None,
         };
         for step in 0..3 {
@@ -114,6 +115,7 @@ fn a_run_that_is_written_again_is_what_its_last_line_says_and_the_runs_stand_in_
         seats: Vec::new(),
         note: None,
         read: false,
+        finding: None,
         spent: None,
     };
     let mut text = String::new();

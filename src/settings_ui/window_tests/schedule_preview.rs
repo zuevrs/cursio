@@ -20,7 +20,7 @@ fn show_config(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<S
 }
 
 fn a_run(id: u64, schedule: &str, status: Status, started: i64) -> Run {
-    Run { id, schedule: schedule.into(), started, finished: (status != Status::Running).then_some(started + 10), status, why: "schedule".into(), seats: Vec::new(), note: None, read: true, spent: None }
+    Run { id, schedule: schedule.into(), started, finished: (status != Status::Running).then_some(started + 10), status, why: "schedule".into(), seats: Vec::new(), note: None, read: true, finding: None, spent: None }
 }
 
 fn history(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, runs: Vec<Run>) {

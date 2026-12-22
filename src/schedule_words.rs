@@ -354,6 +354,7 @@ mod tests {
             seats: Vec::new(),
             note: note.map(str::to_string),
             read: false,
+            finding: None,
             spent: None,
         }
     }

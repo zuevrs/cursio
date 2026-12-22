@@ -8,7 +8,7 @@ const ENDINGS: [Ending; 7] = [Ending::Running, Ending::NeedsYou, Ending::Said, E
 
 /// A run of `nightly` that began at 9000 and, when it is over, ended a minute later.
 fn run(status: Status, why: &str) -> Run {
-    Run { id: 1, schedule: "nightly".into(), started: 9_000, finished: status.over().then_some(9_060), status, why: why.into(), seats: Vec::new(), note: None, read: true, spent: None }
+    Run { id: 1, schedule: "nightly".into(), started: 9_000, finished: status.over().then_some(9_060), status, why: why.into(), seats: Vec::new(), note: None, read: true, finding: None, spent: None }
 }
 
 /// A word with its capital, as the windows say it where the command line says it in lower case.

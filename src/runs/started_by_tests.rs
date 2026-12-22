@@ -3,7 +3,7 @@
 use super::*;
 
 fn run(id: u64, why: &str, seats: Vec<Seat>) -> Run {
-    Run { id, schedule: "nightly".to_string(), started: 1_760_000_000, finished: None, status: Status::Running, why: why.to_string(), seats, note: None, read: false, spent: None }
+    Run { id, schedule: "nightly".to_string(), started: 1_760_000_000, finished: None, status: Status::Running, why: why.to_string(), seats, note: None, read: false, finding: None, spent: None }
 }
 
 fn seat(pane: u32, name: &str, machine: Option<&str>) -> Seat {

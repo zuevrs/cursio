@@ -4875,6 +4875,7 @@ Too many pull requests at once	Слишком много пулл-реквест
 GitHub could not be asked	GitHub не удалось спросить
 Another reason	Другая причина
 {n} run not known to have started: Cursio's background server stopped first	{n} запуск, о начале которого ничего не известно: фоновый сервер Cursio остановился раньше	{n} запуска, о начале которых ничего не известно: фоновый сервер Cursio остановился раньше	{n} запусков, о начале которых ничего не известно: фоновый сервер Cursio остановился раньше
+found in {n} run	есть в {n} запуске	есть в {n} запусках	есть в {n} запусках
 none in {n} run	ничего в {n} запуске	ничего в {n} запусках	ничего в {n} запусках
 not known for {n} run	неизвестно для {n} запуска	неизвестно для {n} запусков	неизвестно для {n} запусков
 Findings: {parts}	Замечания: {parts}

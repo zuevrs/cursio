@@ -1154,7 +1154,7 @@ mod tests {
     use crate::schedule_words::history_words;
 
     fn run(id: u64, schedule: &str, status: Status) -> Run {
-        Run { id, schedule: schedule.to_string(), started: 1, finished: Some(2), status, why: "manual".into(), seats: Vec::new(), note: None, read: false, spent: None }
+        Run { id, schedule: schedule.to_string(), started: 1, finished: Some(2), status, why: "manual".into(), seats: Vec::new(), note: None, read: false, finding: None, spent: None }
     }
 
     #[test]

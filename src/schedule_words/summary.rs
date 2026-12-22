@@ -56,10 +56,13 @@ pub fn summary_lines(summary: &Summary) -> Vec<String> {
     if summary.start_unknown > 0 {
         lines.push(tr_n!(summary.start_unknown, "{n} run not known to have started: Cursio's background server stopped first", "{n} runs not known to have started: Cursio's background server stopped first"));
     }
-    // Only a check that printed nothing is none; the rest is not known, which is said as that.
+    // Keep positive, negative and unreported outcomes separate.
     let findings = summary.findings;
-    if findings.none + findings.unknown > 0 {
+    if findings.found + findings.none + findings.unknown > 0 {
         let mut parts = Vec::new();
+        if findings.found > 0 {
+            parts.push(tr_n!(findings.found, "found in {n} run", "found in {n} runs"));
+        }
         if findings.none > 0 {
             parts.push(tr_n!(findings.none, "none in {n} run", "none in {n} runs"));
         }

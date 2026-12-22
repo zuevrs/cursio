@@ -16,9 +16,7 @@
 //!   stopped, so its time is not told (`Run::end_unknown`).
 //! - The file keeps the newest `MOST_RUNS` runs of ALL Automations and lets the quiet ones go first (`forget_oldest`). When it is full what it holds may
 //!   be less than what happened, and the summary says so (`may_be_less`) and not that nothing else happened.
-//! - A finding is counted only where a run records one in a structured way, and no line of the history does. The one explicit outcome is a run
-//!   whose free check printed nothing (`Findings::none`); a run that went on and left what its agent said is `unknown`: it is not none, and it is
-//!   not some. What a note says in words is never read for a finding.
+//! - A check may explicitly report its result. Quiet checks found nothing. Never infer a finding from a note.
 //! - Usage is told per measure, each in its own unit, with how many of the runs it was told of (`Measure`). A run's time is its end less its start,
 //!   where it has both, and, in a period back from `now`, where the end is not after `now`: an end that a clock which was ahead wrote is no time that
 //!   has gone by, so that run is counted by its start and its time is told when `now` reaches the end. Tokens and cost are told of the runs whose line
@@ -164,6 +162,8 @@ impl Skips {
 /// What is known of what the runs found. Only an explicit outcome is counted; the rest is not known, which is not the same as none.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Findings {
+    /// Number of runs reporting at least one finding, not the number of individual findings.
+    pub found: usize,
     /// Runs whose free check printed nothing: it is told that there was nothing to do, and nothing was started.
     pub none: usize,
     /// Runs that started something and left no outcome in a structured way: what they found, if anything, is not known.
@@ -289,7 +289,11 @@ impl Summary {
                 Status::Running | Status::NeedsYou => summary.going += 1,
             }
             summary.runs += 1;
-            summary.findings.unknown += 1;
+            match run.finding {
+                Some(true) => summary.findings.found += 1,
+                Some(false) => summary.findings.none += 1,
+                None => summary.findings.unknown += 1,
+            }
             started += 1;
             // A time is a run's end less its start. A run that has no end (it goes on, or its line was cut), or whose end is before its start (a clock that
             // was put back), has none: nothing is made up for it. Nor has a run in a period back from now whose end is after now (a clock that was ahead

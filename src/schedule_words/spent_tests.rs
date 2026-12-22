@@ -19,6 +19,7 @@ fn run(id: u64, status: Status, spent: Option<Spent>) -> Run {
         seats: Vec::new(),
         note: None,
         read: true,
+        finding: None,
         spent,
     }
 }

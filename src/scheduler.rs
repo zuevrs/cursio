@@ -802,6 +802,7 @@ impl Engine {
             seats: Vec::new(),
             note: None,
             read: false,
+            finding: None,
             spent: None,
         };
         let job = job_for(&schedule, id).map(|job| github::with_event(job, &schedule, why));
@@ -809,6 +810,9 @@ impl Engine {
             (Ok(job), Some(check)) if why != "manual" => Some(host.check(check, job.cwd.as_deref())),
             _ => None,
         };
+        if let Some(Checked::Reported(found)) = &asked {
+            run.finding = Some(*found);
+        }
         match (asked, job) {
             (Some(Checked::Quiet), _) => {
                 run.status = Status::Quiet;
@@ -863,6 +867,7 @@ impl Engine {
             seats: Vec::new(),
             note: Some(note),
             read: true,
+            finding: None,
             spent: None,
         });
         self.trim();
@@ -2283,6 +2288,7 @@ mod tests {
             seats: Vec::new(),
             note: None,
             read: true,
+            finding: None,
             spent: None,
         }
     }

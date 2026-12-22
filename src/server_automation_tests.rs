@@ -208,6 +208,7 @@ fn the_run(id: u64, schedule: &str, panes: &[u32], finished: Option<i64>) -> Run
         seats: panes.iter().map(|pane| Seat { pane: *pane, name: format!("{schedule}-{id}/run"), machine: None, watch: true }).collect(),
         note: None,
         read: false,
+        finding: None,
         spent: None,
     }
 }

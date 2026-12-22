@@ -93,7 +93,7 @@ pub(super) fn entry(name: &str, when: &str, more: &str) -> String {
 
 /// A run of an earlier life of the server, over, as its history has it.
 pub(super) fn old_run(id: u64, name: &str, started: Unix) -> Run {
-    Run { id, schedule: name.into(), started, finished: Some(started + 60), status: Status::Done, why: "schedule".into(), seats: Vec::new(), note: None, read: true, spent: None }
+    Run { id, schedule: name.into(), started, finished: Some(started + 60), status: Status::Done, why: "schedule".into(), seats: Vec::new(), note: None, read: true, finding: None, spent: None }
 }
 
 /// The files of one test: the config in `conf/` and the history in `state/`, each in a folder of its own, so that a test can shut away the one without the other.
@@ -731,6 +731,7 @@ fn only_a_run_with_a_pane_of_this_computer_is_noted_and_the_newest_are_held_as_t
         seats: vec![Seat { pane: 100 + id as u32, name: format!("nightly-{id}/run"), machine: machine.map(str::to_string), watch: true }],
         note: None,
         read: false,
+        finding: None,
         spent: None,
     };
     note_known(&history, &run(1, Some("devbox")));

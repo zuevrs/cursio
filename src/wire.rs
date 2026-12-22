@@ -2814,6 +2814,7 @@ mod tests {
                 seats: vec![crate::runs::Seat { pane: 1 << 20, name: "nightly-4/run".into(), machine: None, watch: true }],
                 note: Some("exit 3".into()),
                 read: false,
+                finding: None,
                 spent: None,
             }]),
             Reply::Runs(Vec::new()),

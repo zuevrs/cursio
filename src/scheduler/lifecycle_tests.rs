@@ -80,7 +80,7 @@ fn engine_of(text: &str) -> Engine {
 
 /// A run of an earlier life of the server, as its history has it.
 fn old_run(id: u64, name: &str, started: Unix, status: Status, why: &str, note: Option<&str>) -> Run {
-    Run { id, schedule: name.into(), started, finished: status.over().then_some(started + 60), status, why: why.into(), seats: Vec::new(), note: note.map(str::to_string), read: true, spent: None }
+    Run { id, schedule: name.into(), started, finished: status.over().then_some(started + 60), status, why: why.into(), seats: Vec::new(), note: note.map(str::to_string), read: true, finding: None, spent: None }
 }
 
 /// Two runs of `name` that failed of their own, one after the other: one more is what the guard waits for.

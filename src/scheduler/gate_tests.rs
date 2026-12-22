@@ -76,6 +76,33 @@ fn kinds(engine: &Engine) -> Vec<(Status, &str)> {
 }
 
 #[test]
+fn a_check_can_report_findings_without_changing_the_launch_or_guessing_from_words() {
+    use crate::runs::summary::{Period, Summary};
+    use crate::schedule_check::verdict;
+    let mut host = Gated::saying(vec![
+        verdict("CURSIO_FINDINGS=3\r\n", "", Some(0)),
+        verdict("CURSIO_FINDINGS=0", "", Some(0)),
+        verdict("found 5 problems", "", Some(0)),
+    ]);
+    let mut engine = engine("only_if = 'check'");
+    for tick in 1..=3 {
+        engine.step(T0 + tick * 600, &mut host);
+        host.look = Some(Look::Done);
+        engine.step(T0 + tick * 600 + 2, &mut host);
+    }
+    assert_eq!(host.started, 3);
+    let bytes = serde_json::to_vec(engine.runs()).unwrap();
+    let history: Vec<Run> = serde_json::from_slice(&bytes).unwrap();
+    let findings = Summary::of(&history, "tests", Period::All, T0 + 1803).findings;
+    assert_eq!((findings.found, findings.none, findings.unknown), (1, 1, 1));
+    for text in ["CURSIO_FINDINGS=", "CURSIO_FINDINGS=-1", "CURSIO_FINDINGS=3\nextra", "CURSIO_FINDINGS=18446744073709551616"] {
+        assert_eq!(verdict(text, "", Some(0)), Checked::Said);
+    }
+    assert_eq!(verdict("CURSIO_FINDINGS=1", "", Some(1)), Checked::Said);
+    assert_eq!(verdict("CURSIO_FINDINGS=1", "error", Some(0)), Checked::Said);
+}
+
+#[test]
 fn a_check_that_prints_nothing_is_a_quiet_run_that_starts_nothing() {
     let mut host = Gated::saying(vec![Checked::Quiet]);
     let mut engine = engine("only_if = \"git status --short\"");
@@ -187,6 +214,7 @@ fn a_full_history_forgets_the_oldest_quiet_run_first_and_keeps_the_one_just_made
         seats: Vec::new(),
         note: None,
         read: true,
+        finding: None,
         spent: None,
     };
     let text = "[[schedule]]\nname = \"tests\"\nwhen = \"every 10m\"\ntz = \"UTC\"\ncommand = \"cargo test\"\nproject = \"/tmp\"\nonly_if = \"true\"\n";

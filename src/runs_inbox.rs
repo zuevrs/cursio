@@ -172,6 +172,7 @@ mod tests {
             seats: vec![Seat { pane: 1 << 20, name: format!("job{id}-{id}/run"), machine: None, watch: true }],
             note: note.map(str::to_string),
             read: false,
+            finding: None,
             spent: None,
         }
     }
