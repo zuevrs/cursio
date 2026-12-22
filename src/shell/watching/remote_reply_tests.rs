@@ -685,3 +685,164 @@ fn the_offers_of_a_card_are_read_again_when_the_agent_asks_the_same_words_again_
     assert_eq!(room.peer.asked(), ["answer 7", "answer --label Yes --said 42 7 1"]);
     assert_eq!(room.peer.presses(), ["7|Yes|1|Run ls?"]);
 }
+
+// ---- words typed on the card of an agent that asks in words (`Shell::reply_far`) --------------------------------------------------------------------------------------------------------------------
+
+const NAME: &str = "Question: Which name should I use?";
+
+/// As `begin`, for agents that ask in words: the computer said that each of them had spoken `spoke` times, and what their cards read there is a question with no choices (where `read` says that
+/// they were read at all), so that words typed on the card are the answer to it (`Typed::Answer`).
+fn begin_words(cx: &mut TestAppContext, room: &Room, asks: &[(u32, &str)], spoke: u64, read: bool) {
+    room.shell.update(cx, |shell, _| {
+        let now = Instant::now();
+        let mut watch = Watch::new("box", now);
+        let _ = watch.answered(Ok(rows_said(asks, Some(spoke))), now);
+        watch.due = Some(now + Duration::from_secs(3600));
+        shell.far.watches.push(watch);
+        if read {
+            for (pane, said) in asks {
+                shell.far.menus.insert(far(*pane), FarMenu { said: said.to_string(), count: Some(spoke), menu: None });
+            }
+        }
+    });
+    room.handle.update(cx, |_, window, cx| room.shell.update(cx, |shell, cx| shell.sync_asks(window, cx))).expect("the window is open");
+}
+
+/// The words are typed on the card of the agent in `pane` and sent, as the card's field says them to the shell.
+fn reply(cx: &mut TestAppContext, room: &Room, pane: u32, words: &str) {
+    let key = far(pane);
+    room.handle.update(cx, |_, window, cx| room.shell.update(cx, |shell, cx| shell.rail_reply_for_test(key, words, window, cx))).expect("the window is open");
+}
+
+/// What the computer was asked to type, one line for each `send` that reached it (what it was asked to read of the cards is not in it).
+fn sends(room: &Room) -> Vec<String> {
+    room.peer.asked().into_iter().filter(|line| line.starts_with("send")).collect()
+}
+
+/// The words that the person has back as the reply of the agent in `pane`, after they were not sent (`words_back`): none where no card is open and the agent is not on the rail.
+fn words_kept_for(cx: &mut TestAppContext, room: &Room, pane: u32) -> Option<String> {
+    let key = far(pane);
+    let agent = room.shell.read_with(cx, |shell, cx| shell.rail.state.read(cx).agents.iter().find(|agent| agent.key == key).cloned())?;
+    crate::rail_ui::replies::kept_for(&agent).map(|reply| reply.text().to_string())
+}
+
+#[gpui_kit::test]
+fn words_that_answer_a_question_are_not_typed_when_the_agent_has_gone_on_while_they_were_on_the_way(cx: &mut TestAppContext) {
+    let room = room(cx, "far-words-held-up");
+    room.peer.said(7, 41);
+    begin_words(cx, &room, &[(7, NAME)], 41, true);
+
+    // The connection holds the command on the way. Meanwhile the question is answered at the keyboard there and the agent asks it again in the very same words: it has said more since.
+    room.peer.mode("moves_on");
+    room.peer.later(7, NAME, &[], 42);
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!(
+        sends(&room),
+        ["send --force --said 41 -- 7 use the second"],
+        "the words went as the answer to the question that was read, held to how often the agent had spoken then, and forced only with that"
+    );
+    assert_eq!(room.peer.typed(), Vec::<String>::new(), "and they were not typed on the question that is asked when they arrived");
+    assert!(words_kept_for(cx, &room, 7).is_some_and(|words| words.contains("use the second")), "the person has them back, to send when they have seen what is asked now");
+    assert_eq!(kept_for(cx, &room, 7), None, "and no answer is kept to be sent when the computer is back");
+    let says = room.shell.read_with(cx, |shell, _| {
+        shell.rail_pending.as_ref().is_some_and(|held| matches!(&held.stage, rail::Stage::Failed(why) if why == "it asks something else now"))
+    });
+    assert!(says, "the card says that it asks something else now");
+}
+
+#[gpui_kit::test]
+fn words_that_were_sent_and_of_which_no_word_came_back_are_not_typed_again_once_the_agent_has_gone_on(cx: &mut TestAppContext) {
+    let room = room(cx, "far-words-lost-word");
+    room.peer.said(7, 41);
+    begin_words(cx, &room, &[(7, NAME)], 41, true);
+
+    // The command is run there, and the connection falls before the word of it comes back.
+    room.peer.mode("lose_reply");
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!((sends(&room).len(), room.peer.typed()), (1, vec!["7|use the second".to_string()]), "typed once, over the connection that fell");
+    assert!(words_kept_for(cx, &room, 7).is_some_and(|words| words.contains("use the second")), "the person has the words back, for no word came back to say that they got there");
+    assert_eq!(kept_for(cx, &room, 7), None, "and nothing is kept to be sent when the computer is back");
+
+    // The words were taken: the agent goes on, asks again in the very same words, and the computer is heard from again.
+    room.peer.mode("ok");
+    room.peer.said(7, 42);
+    hears_said(cx, &room, &[(7, NAME)], 42);
+    cx.run_until_parked();
+    assert_eq!(sends(&room).len(), 1, "nothing is sent of itself when the computer is back");
+
+    // The person sends the words again, as the card offered them: they are for the question that they were sent to, and are not typed in answer to this one, nor sent a second time.
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!((sends(&room).len(), room.peer.typed().len()), (1, 1), "no second command was made, and nothing was typed a second time");
+
+    // They are sent again once the person has seen what is asked now (the card is read at what the agent has said by then): that is an answer to this question, held to it.
+    said_so_far(cx, &room, 7, 42);
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!(sends(&room).last().map(String::as_str), Some("send --force --said 42 -- 7 use the second"));
+    assert_eq!(room.peer.typed().len(), 2, "typed for the question that is asked now");
+}
+
+#[gpui_kit::test]
+fn words_that_never_got_there_are_typed_once_when_they_are_sent_again_while_the_agent_still_asks(cx: &mut TestAppContext) {
+    let room = room(cx, "far-words-dropped");
+    room.peer.said(7, 41);
+    begin_words(cx, &room, &[(7, NAME)], 41, true);
+
+    // The connection falls before the command is there: nothing was typed, and the words are the person's again.
+    room.peer.mode("drop");
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!((room.peer.calls(), sends(&room).len(), room.peer.typed()), (1, 0, Vec::<String>::new()), "the door fell before the command was there");
+
+    // The computer is back, and the agent has said nothing since: the same words, sent again, are typed, once, held to the count that the first were sent at.
+    room.peer.mode("ok");
+    hears_said(cx, &room, &[(7, NAME)], 41);
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!(room.peer.typed(), ["7|use the second"], "typed once, for the question that is still asked");
+    assert_eq!(sends(&room).last().map(String::as_str), Some("send --force --said 41 -- 7 use the second"));
+
+    // Heard again: nothing goes of itself.
+    hears_said(cx, &room, &[(7, NAME)], 41);
+    cx.run_until_parked();
+    assert_eq!(room.peer.typed().len(), 1);
+}
+
+#[gpui_kit::test]
+fn words_for_a_card_that_was_read_before_the_poll_moved_are_not_sent_at_all(cx: &mut TestAppContext) {
+    let room = room(cx, "far-words-moved");
+    room.peer.said(7, 42);
+    begin_words(cx, &room, &[(7, NAME)], 41, true);
+
+    // The card was read when the agent had spoken 41 times; a poll says 42, in the very same words: what was written for the question before is not sent to this one, and the computer is not asked.
+    moves_on_said(cx, &room, &[(7, NAME)], 42);
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!((sends(&room), room.peer.typed()), (Vec::<String>::new(), Vec::<String>::new()), "no command to type was made, and nothing was typed");
+    assert!(words_kept_for(cx, &room, 7).is_some_and(|words| words.contains("use the second")), "the person has the words back");
+}
+
+#[gpui_kit::test]
+fn words_for_a_computer_that_does_not_say_how_often_the_agent_spoke_go_plain_and_are_never_forced(cx: &mut TestAppContext) {
+    let room = room(cx, "far-words-unbound");
+    room.peer.screen(7, NAME, &[]);
+    // A Cursio there from before the count was told: its poll has none, and what the card read has none.
+    room.shell.update(cx, |shell, _| {
+        let now = Instant::now();
+        let mut watch = Watch::new("box", now);
+        let _ = watch.answered(Ok(rows(&[(7, NAME)])), now);
+        watch.due = Some(now + Duration::from_secs(3600));
+        shell.far.watches.push(watch);
+    });
+    room.handle.update(cx, |_, window, cx| room.shell.update(cx, |shell, cx| shell.sync_asks(window, cx))).expect("the window is open");
+
+    // The words answer what is asked, and nothing says which question that is: they are not forced past the refusal that comes where the agent waits for its person, so nothing is typed.
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!(sends(&room), ["send -- 7 use the second"], "no count, no force");
+    assert_eq!(room.peer.typed(), Vec::<String>::new(), "and the far side refused it, where the agent waits");
+    assert!(words_kept_for(cx, &room, 7).is_some_and(|words| words.contains("use the second")), "the person has the words back");
+}

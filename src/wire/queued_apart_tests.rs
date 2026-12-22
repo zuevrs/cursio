@@ -70,8 +70,8 @@ fn the_word_queued_apart_stands_before_the_one_that_came_after_it_and_is_spelled
     // A server that is out says the word as it is spelled here, so it is not taken from the constant; a new word goes at the end of the list.
     assert_eq!(READS_QUEUED_APART, "queued_apart");
     let words = reads();
-    // Mended to the NEW fact: `upgrade` came after it for a server of unix (`READS_UPGRADE`), so `queued_apart` is last, or next to last.
-    let after = usize::from(cfg!(unix));
+    // Mended to the NEW fact: `upgrade` came after it for a server of unix (`READS_UPGRADE`) and `input_if` after that, so `queued_apart` is last but one, or last but two.
+    let after = usize::from(cfg!(unix)) + 1;
     assert_eq!(words[words.len() - 1 - after], "queued_apart");
     assert_eq!(words.iter().filter(|word| word.as_str() == "queued_apart").count(), 1, "each word is said once");
     // What stood last before it stays where it was: a word is put at the end and never moves.

@@ -29,6 +29,18 @@ impl Shell {
         shown.is_none_or(|shown| shown == self.asks.of_pane(key).map(|waiting| waiting.id.clone()))
     }
 
+    /// Whether the words written on the card of `key` are for another ask than the queue holds for the pane now (`card_shows_the_ask`): then nothing is sent, and the person has them back with
+    /// the reason (the ask changed, or is gone). It is the same for the agents of this computer and of the others, for words that answered a question are not to be typed as a message once the
+    /// question was answered, nor in answer to the next.
+    pub(super) fn words_are_for_another_ask(&mut self, key: &rail::Key, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.card_shows_the_ask(key, cx) {
+            return false;
+        }
+        let why = if self.asks.of_pane(key).is_some() { Declined::Changed } else { Declined::Gone };
+        self.give_words_back(key, text, why.words().to_string(), window, cx);
+        true
+    }
+
     /// The words typed on the card of the agent at `key` on this computer are sent. They go once, as what they are for the agent (a message, or the answer it asks in words); where they are
     /// words at a choice, where the Thread or the program does not take them, or where the ask was answered or replaced a moment ago, nothing is sent and the person has them back with the reason.
     pub(super) fn rail_reply(&mut self, key: &rail::Key, text: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -37,9 +49,7 @@ impl Shell {
             return;
         };
         // The card is drawn again with what is asked now when the words come back, and the next press is for that.
-        if !self.card_shows_the_ask(key, cx) {
-            let why = if self.asks.of_pane(key).is_some() { Declined::Changed } else { Declined::Gone };
-            self.give_words_back(key, text, why.words().to_string(), window, cx);
+        if self.words_are_for_another_ask(key, text, window, cx) {
             return;
         }
         let typed = self.typed_on_card(key, cx);

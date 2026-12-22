@@ -37,11 +37,14 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
        cursio read PANE [-n|--lines LINES | --at AGO]
                               what a pane shows (with -n: its last lines; with --at 10m, 90s, 2h or 1h30m: the screen as it stood
                               that long ago, from the tape that the session server keeps of a pane an agent is in, up to an hour back)
-       cursio send PANE [--no-enter] [--when idle|now] [--force] [--] TEXT...
+       cursio send PANE [--no-enter] [--when idle|now] [--force] [--said N] [--] TEXT...
                               type text into a pane and press Return
                               (TEXT of - is read from standard input). --when idle waits to type it until the agent in
                               the pane is idle; --force is a person's way past the refusal that comes where the agent
-                              waits for you or someone is typing in the pane (from an agent it changes nothing)
+                              waits for you or someone is typing in the pane (from an agent it changes nothing);
+                              --said N holds it to the status the agent had when it was read: the server types it only
+                              while that is so, where it types (else exit 1, nothing typed); a server of an older build
+                              cannot, and nothing is typed (exit 2)
        cursio keys PANE [--when idle|now] [--force] KEY...
                               press keys: enter esc tab up down left right
                               backspace space ctrl-c alt-x f1 ... or a character
@@ -2288,10 +2291,20 @@ pub(crate) fn piped_text(mut from: impl std::io::Read) -> Result<String, String>
     Ok(piped.trim_end_matches(['\n', '\r']).to_string())
 }
 
+/// `cursio send PANE [--said N] TEXT...`: with `--said` the words are typed only while the agent has said as many times as the window had heard when they were written (`said_by`), as
+/// `answer` presses only on that condition. A reply to a question is for that question: a command that was held up on the way, or one that is sent again because no word of it came back,
+/// finds the agent gone on to another, or the question answered, and what was meant for the one is then a line that nobody asked for. The count goes in the one request that types (`Request::SayIf`)
+/// and the server looks at it where it decides whether the words may be typed, in the same turn of the pane's lock as its typing guard, so an agent that speaks between this command's start and the
+/// typing is not typed to: where the count differs it is refused with exit 1 (nothing was typed) in the same words as `answer`'s. What is left is the moment inside the server between that decision and the
+/// write into the pane, which is the same for every typed line. A server of an older build cannot hold the words and is sent none (exit 2).
 fn send(rest: &[String]) -> Done {
-    let args = Args::read(rest, &["--no-enter", "--force"], &["--when"])?;
+    let args = Args::read(rest, &["--no-enter", "--force"], &["--when", "--said"])?;
     let when_idle = parse_when_idle(&args)?;
     let force = args.flag(&["--force"]);
+    let said = match args.option(&["--said"]) {
+        None => None,
+        Some(text) => Some(text.trim().parse::<u64>().map_err(|_| format!("--said wants a number, not {text}"))?),
+    };
     let mut words = args.words.iter();
     let pane = words.next();
     let text: Vec<&String> = words.collect();
@@ -2305,8 +2318,50 @@ fn send(rest: &[String]) -> Done {
     }
     let mut line = connect(false)?;
     let pane = target(&mut line, pane)?;
-    say_with(&mut line, pane, &text, !args.flag(&["--no-enter"]), mine(), when_idle, force)?;
-    Ok(0)
+    send_on(&mut line, pane, &text, !args.flag(&["--no-enter"]), said, mine(), when_idle, force)
+}
+
+/// What `send` does at `pane` over `line`, as the caller `from`. Apart from `send` so that a test can run it against a server. `said` is `--said`: the words go in the one request that the server holds to
+/// that status (`Request::SayIf`), and are typed only where the agent has it still, at the moment that the server decides (nothing is typed otherwise, and that is exit 1). A server that cannot hold them
+/// (one of an older build, which would hang up on the request) is not sent them, and nothing is typed (exit 2): there is no way round it that would type them to a question that may be another. Words that are
+/// held for later (`--when idle`) are no words to hold to a status, and are refused with it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn send_on(line: &mut Line, pane: u32, text: &str, enter: bool, said: Option<u64>, from: Option<u32>, when_idle: bool, force: bool) -> Done {
+    let Some(said) = said else {
+        say_with(line, pane, text, enter, from, when_idle, force)?;
+        return Ok(0);
+    };
+    if when_idle {
+        return Err("--said and --when idle do not go together: words that wait are typed when the agent has said more".into());
+    }
+    if !line.serves(crate::wire::READS_INPUT_IF) {
+        return Err(OLDER_SERVER_FOR_SAID.into());
+    }
+    // On another computer the text is read here, for the Manager that this pane's agent has: that server is sent no sender (`remote_safe_parent`).
+    check_machine_typing(machine(), env_pane(), || crate::server::typed_text_read(text, enter))?;
+    let sent = line
+        .call(&Request::SayIf { pane, text: text.to_string(), enter, said, from: told_sender(from), force })
+        .map_err(io)?;
+    if held_input_typed(sent)? {
+        Ok(0)
+    } else {
+        eprintln!("cursio: {}: pane {pane} has said something since the words were written", crate::wire::SAID_MOVED);
+        Ok(1)
+    }
+}
+
+/// What a server of a build before `--said` is told in words: it cannot hold typed words, or the keys of an answer, to the status that they were written for, and it hangs up on the request that does. The
+/// server is not broken: it is old, and nothing was typed.
+const OLDER_SERVER_FOR_SAID: &str = "the session server here was started by an older Cursio that cannot hold input to what the agent said (--said), so nothing was typed. \
+     Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again";
+
+/// What the server said to input that is held to what the agent has said (`Request::SayIf`, `Request::KeysIf`): whether it was typed. A refusal because the agent has said something since is no error:
+/// nothing was typed, and what was written was for the question before.
+fn held_input_typed(reply: Reply) -> Result<bool, String> {
+    match reply {
+        Reply::Error { message, .. } if message.starts_with(crate::wire::SAID_MOVED) => Ok(false),
+        other => expect_ok(other).map(|()| true),
+    }
 }
 
 /// Says something to the program in a pane.
@@ -2511,7 +2566,9 @@ fn answer(rest: &[String]) -> Done {
 }
 
 /// How many times the agent in `pane` has said anything to the server (`PaneStatus::serial`): none for an agent that has said nothing. The number is
-/// what a window that read the question keeps of it, and tells that question from the next one that is asked in the same words.
+/// what a window that read the question keeps of it, and tells that question from the next one that is asked in the same words. Only a test reads it here: the commands hold their input to it where the server
+/// types (`Request::SayIf`, `Request::KeysIf`), and do not look at it first.
+#[cfg(test)]
 fn said_by(line: &mut Line, pane: u32) -> Result<u64, String> {
     let panes = panes_of(line)?;
     let info = panes.iter().find(|info| info.id == pane).ok_or_else(|| format!("there is no pane {pane} (`cursio ps` lists them)"))?;
@@ -2548,17 +2605,25 @@ pub(crate) fn answer_on(line: &mut Line, pane: u32, option: Option<&str>, label:
             Err(format!("cannot tell which of the options is the picked one in pane {pane}, so how far to go to {at}"))
         }
         Answering::Press { at, option, keys } => {
-            if let Some(said) = said
-                && said_by(line, pane)? != said
-            {
-                eprintln!("cursio: it asks something else now: pane {pane} has said something since option {at} was picked");
-                return Ok(1);
+            match said {
+                // Held to the status that the option was picked on where the server types it, in the one request (`Request::KeysIf`): an agent that has said something since, between this command's
+                // reading and the press, is not pressed for. A server that cannot hold the keys is sent none, and nothing is pressed.
+                Some(said) => {
+                    if !line.serves(crate::wire::READS_INPUT_IF) {
+                        return Err(OLDER_SERVER_FOR_SAID.into());
+                    }
+                    let sent = line.call(&Request::KeysIf { pane, keys, said, from, force: true }).map_err(io)?;
+                    if !held_input_typed(sent)? {
+                        eprintln!("cursio: it asks something else now: pane {pane} has said something since option {at} was picked");
+                        return Ok(1);
+                    }
+                }
+                None => expect_ok(
+                    // Who answers is told to the server: a claim of no pane at all was a person's, and an agent's answer to a helper's
+                    // permission ask went through as one (the server reads it now, `server::guard_answer`).
+                    line.call(&Request::Keys { pane, keys, from, when_idle: false, force: true }).map_err(io)?,
+                )?,
             }
-            expect_ok(
-                // Who answers is told to the server: a claim of no pane at all was a person's, and an agent's answer to a helper's
-                // permission ask went through as one (the server reads it now, `server::guard_answer`).
-                line.call(&Request::Keys { pane, keys, from, when_idle: false, force: true }).map_err(io)?,
-            )?;
             println!("chose {at}. {option}");
             Ok(0)
         }
@@ -5729,6 +5794,10 @@ mod place_queue_tests;
 /// The starts that wait for a place go in the order they asked, and a start keeps its turn from one wait to the next.
 #[cfg(test)]
 mod place_line_tests;
+
+/// Typed words and the keys of an answer that are held to what the agent has said are sent in the one request that a server holds to it, and only to a server that says it can: nothing is typed otherwise.
+#[cfg(test)]
+mod input_held_tests;
 
 /// A start that waits in the server (`Reply::Queued`) says where it stands in the words of a start that the command line holds, and a server that does not say `queued` is waited for by the tickets as before.
 #[cfg(test)]

@@ -3858,6 +3858,24 @@ impl Server {
         held: HeldInput,
         now: Instant,
     ) -> InputDecision {
+        self.gate_input_checked(target_id, from, when_idle, force, held, now, None)
+    }
+
+    /// `gate_input` for input that is held to what the agent has said (`Request::SayIf`, `Request::KeysIf`): `said` is the status number (`PaneStatus::serial`, none is 0) that the words or keys were
+    /// written for. Where the pane has another now it is refused, with `wire::SAID_MOVED` at the front of the words, before anything else is asked of the pane, and not typed. The status is read in the
+    /// same turn of the pane's lock as the state that the guard decides by, so that what is let through is let through on the very status that it was written for. What the server does between
+    /// this decision and the write into the pane (a moment, in this process) is looked at no more than it is for any typed line.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn gate_input_checked(
+        &self,
+        target_id: u32,
+        from: Option<u32>,
+        when_idle: bool,
+        force: bool,
+        held: HeldInput,
+        now: Instant,
+        said: Option<u64>,
+    ) -> InputDecision {
         let caller = match from {
             Some(caller_id) => {
                 let config = config::Config::load().0;
@@ -3880,8 +3898,9 @@ impl Server {
         };
         // The status this same agent refused a little ago, while the line of why may follow (`wait_kind::Refusals`). Taken before the pane's lock.
         let refused_at = from.and_then(|by| lock(&self.refusals).open_for(target_id, by, now));
-        let (state, human_typed_recently, seen, serial) = {
+        let (state, human_typed_recently, seen, serial, moved) = {
             let inner = lock(&target.inner);
+            let moved = said.is_some_and(|said| inner.status.as_ref().map_or(0, |status| status.serial) != said);
             let recent = inner
                 .last_human_key_at
                 .is_some_and(|at| now.saturating_duration_since(at) < HUMAN_TYPING_COOLDOWN);
@@ -3890,8 +3909,11 @@ impl Server {
             // for what the ask is, under the one lock that read the state, so the keys are judged on the ask they would press.
             let seen = (caller == InputCaller::Agent && state == TargetInputState::WaitingForPerson)
                 .then(|| Pane::ask_seen(&inner, &held, refused_at));
-            (state, recent, seen, inner.status.as_ref().map(|status| status.serial))
+            (state, recent, seen, inner.status.as_ref().map(|status| status.serial), moved)
         };
+        if moved {
+            return InputDecision::Refuse(format!("{}: pane {target_id} has said something since it was written", wire::SAID_MOVED));
+        }
         if let Some(decision) = seen.and_then(|seen| guard_answer(&seen, force, target_id, human_typed_recently)) {
             // What came of it for the line of why: an answer that refuses opens it for this agent, the line itself closes it.
             if decision == InputDecision::Send
@@ -5585,6 +5607,17 @@ impl Server {
     }
 
     fn handle(self: &Arc<Self>, client: &Arc<Client>, request: Request) -> bool {
+        // Input that is held to what the agent has said (`SayIf`, `KeysIf`) is the `Say` or `Keys` that it is to everything below (the power cap, the line that a plain shell is typed, the typing guard):
+        // only the guard that decides whether it may be typed is told the status that it was written for, and it looks at it in the turn of the pane's lock in which it decides (`gate_input_checked`).
+        let (request, said_at) = match request {
+            Request::SayIf { pane, text, enter, said, from, force } => {
+                (Request::Say { pane, text, enter, from, when_idle: false, force }, Some(said))
+            }
+            Request::KeysIf { pane, keys, said, from, force } => {
+                (Request::Keys { pane, keys, from, when_idle: false, force }, Some(said))
+            }
+            other => (other, None),
+        };
         // What an agent types into a plain shell in pieces is read as the line that the pieces make with the ones before them, and kept for the next only once it is let through
         // (`typed_line`).
         let mut typing = match self.typing_of(&request) {
@@ -5686,13 +5719,14 @@ impl Server {
                 }
             },
             Request::Say { pane, text, enter, from, when_idle, force } => {
-                match self.gate_input(
+                match self.gate_input_checked(
                     pane,
                     from,
                     when_idle,
                     force,
                     HeldInput::Say { text: text.clone(), enter },
                     Instant::now(),
+                    said_at,
                 ) {
                     InputDecision::Refuse(message) => {
                         client.reply(&Reply::Error { pane: Some(pane), message });
@@ -5738,13 +5772,14 @@ impl Server {
                     });
                     return true;
                 }
-                match self.gate_input(
+                match self.gate_input_checked(
                     pane,
                     from,
                     when_idle,
                     force,
                     HeldInput::Keys { keys: keys.clone() },
                     Instant::now(),
+                    said_at,
                 ) {
                     InputDecision::Refuse(message) => {
                         client.reply(&Reply::Error { pane: Some(pane), message });
@@ -6103,6 +6138,8 @@ impl Server {
             // A window that can be told that the server turns into another build, and the ask for it (`server_swap`).
             Request::UpgradeNews => self.swap.listen(client),
             Request::Upgrade { binary } => self.upgrade(client, &binary),
+            // Made into `Say` and `Keys` above, with the status they are held to.
+            Request::SayIf { .. } | Request::KeysIf { .. } => {}
         }
         true
     }
@@ -8925,7 +8962,9 @@ fn answers(request: &Request, reply: &Reply) -> bool {
             | (
                 Request::Rename { .. }
                     | Request::Say { .. }
+                    | Request::SayIf { .. }
                     | Request::Keys { .. }
+                    | Request::KeysIf { .. }
                     | Request::Close { .. }
                     | Request::CloseSubtree { .. }
                     | Request::Status { .. }

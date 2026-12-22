@@ -29,7 +29,7 @@ fn the_exit_of_a_command_that_ended_badly_is_on_the_card_behind_a_first_line_of_
         hostile::each_cluster_at_the_cut(room, "tail", |what, line, kept| {
             assert_eq!(why_of(&said(code, line)), format!("{kept}{exit}"), "{what} at the cut, exit {code}");
             // The same on its way to the card.
-            let failed = send_by(&mut |_| Ok(said(code, line)), 7, &FarJob::Text("hi".into())).unwrap_err();
+            let failed = send_by(&mut |_| Ok(said(code, line)), 7, &FarJob::Text { text: "hi".into(), said: None }).unwrap_err();
             assert_eq!(failed.why, format!("{kept}{exit}"), "{what} at the cut, exit {code}, as the card is given it");
         });
         for letters in [room - 1, room, room + 1, 140, 141, 600] {
@@ -96,7 +96,7 @@ fn what_ssh_said_of_a_computer_that_was_not_reached_is_one_line_cut_between_whol
     hostile::each_cluster_at_the_cut(140, "tail", |what, line, kept| {
         let failed = send_by(&mut |_| Err(line.to_string()), 7, &FarJob::Stop).unwrap_err();
         assert_eq!((failed.why.as_str(), failed.away), (kept, true), "{what} at the cut");
-        let failed = send_by(&mut |_| Err(format!("ssh: connect to host box port 22: {line}\nmore")), 7, &FarJob::Text("hi".into())).unwrap_err();
+        let failed = send_by(&mut |_| Err(format!("ssh: connect to host box port 22: {line}\nmore")), 7, &FarJob::Text { text: "hi".into(), said: None }).unwrap_err();
         assert_eq!((failed.why.as_str(), failed.away), (kept, true), "{what} at the cut, after ssh's own words");
     });
     let failed = send_by(&mut |_| Err("no answer in 50 s\nsecond line".to_string()), 7, &FarJob::Stop).unwrap_err();

@@ -80,6 +80,12 @@ impl Seat {
     fn press(&mut self, said: Option<u64>) -> Done {
         answer_on(&mut self.line, ASKING, Some("1"), Some("Yes"), said, None)
     }
+
+    /// `cursio send --force ASKING TEXT`, held to `said`: the words that a person gives in answer to what the agent asks, which is how a window on another computer says them (`--force`
+    /// is the person's way past the refusal that comes where the agent waits for them).
+    fn reply(&mut self, said: Option<u64>) -> Done {
+        send_on(&mut self.line, ASKING, "use the second", true, said, None, false, true)
+    }
 }
 
 #[test]
@@ -157,4 +163,108 @@ fn the_count_is_a_number_of_an_option_that_is_picked_and_is_read_where_the_other
     assert_eq!(answer(&words(&["7", "1", "--said", "-1"])), Err("--said wants a number, not -1".to_string()));
     assert_eq!(answer(&words(&["7", "--said", "3"])), Err("--said goes with an option: cursio answer PANE OPTION --said N".to_string()));
     assert_eq!(answer(&words(&["7", "1", "--said"])), Err("--said wants a value".to_string()));
+}
+
+#[test]
+fn words_held_to_the_count_are_typed_while_the_agent_has_said_no_more_and_are_not_after_it_has() {
+    let mut seat = seat();
+    seat.says(AgentState::Waiting);
+    let written_at = seat.said();
+    assert!(written_at > 0, "an agent that said something has a count");
+
+    // As they were written: the agent waits for its person, the words are the person's reply, and they are typed.
+    assert_eq!(seat.reply(Some(written_at)), Ok(0));
+    assert!(!Seat::typed(&seat.asking).is_empty(), "the words were typed into the pane");
+
+    // The agent was answered, went on, and asks again in the very same words: what was written for the question before is not typed in answer to this one, which is also what a reply
+    // that was sent again, because no word of the first came back, finds when the first got there.
+    seat.says(AgentState::Working);
+    seat.says(AgentState::Waiting);
+    let now = seat.said();
+    assert!(now > written_at, "every word that it says moves the count on, though the words are the same");
+    assert_eq!(seat.reply(Some(written_at)), Ok(1), "words that were written for the question before are refused");
+    assert!(Seat::typed(&seat.asking).is_empty(), "and nothing was typed");
+
+    // Written for the question that is asked now, they are typed; and with no count they are typed as they always were.
+    assert_eq!(seat.reply(Some(now)), Ok(0));
+    assert!(!Seat::typed(&seat.asking).is_empty());
+    assert_eq!(seat.reply(None), Ok(0));
+    assert!(!Seat::typed(&seat.asking).is_empty());
+}
+
+#[test]
+fn a_pane_that_the_server_has_not_is_no_pane_that_words_are_typed_in_whatever_count_they_were_written_at() {
+    let mut seat = seat();
+    assert!(send_on(&mut seat.line, 99_999, "hello", true, Some(0), None, false, true).is_err());
+    // A pane that has said nothing has said it no times: words written for that are typed, and words written for another count are not. (Its screen shows a question, so the words are
+    // forced as a person's own are.)
+    assert_eq!(send_on(&mut seat.line, SILENT, "hello", true, Some(0), None, false, true), Ok(0));
+    assert!(!Seat::typed(&seat.silent).is_empty());
+    assert_eq!(send_on(&mut seat.line, SILENT, "hello", true, Some(7), None, false, true), Ok(1));
+    assert!(Seat::typed(&seat.silent).is_empty());
+}
+
+#[test]
+fn the_count_of_a_reply_is_read_where_the_other_words_are_and_what_is_wrong_with_it_is_said_before_a_server_is_asked() {
+    let words = |items: &[&str]| items.iter().map(|item| item.to_string()).collect::<Vec<String>>();
+    let parsed = Args::read(&words(&["--force", "--said", "12", "--", "7", "--said", "yes"]), &["--no-enter", "--force"], &["--when", "--said"]).unwrap();
+    assert_eq!(
+        (parsed.option(&["--said"]), parsed.flag(&["--force"]), parsed.words.as_slice()),
+        (Some("12"), true, ["7".to_string(), "--said".to_string(), "yes".to_string()].as_slice()),
+        "after the `--` everything is text, `--said` too"
+    );
+    // A Cursio from before the word refuses it, and types nothing: what a window that holds a reply to its question relies on.
+    assert_eq!(Args::read(&words(&["--said", "12", "7", "hi"]), &["--no-enter", "--force"], &["--when"]).err().as_deref(), Some("--said is not an option of this command"));
+    // What is wrong with it is said before any server is asked, and nothing is typed anywhere.
+    assert_eq!(send(&words(&["--said", "x", "7", "hi"])), Err("--said wants a number, not x".to_string()));
+    assert_eq!(send(&words(&["--said", "-1", "7", "hi"])), Err("--said wants a number, not -1".to_string()));
+    assert_eq!(send(&words(&["7", "hi", "--said"])), Err("--said wants a value".to_string()));
+}
+
+#[test]
+fn input_held_to_a_count_is_refused_by_the_server_that_types_it_whatever_the_command_read_before() {
+    let mut seat = seat();
+    seat.says(AgentState::Waiting);
+    let written_at = seat.said();
+    // The agent goes on, and asks again in the very same words, after the count that the request carries was read and before the server decides: the request is held to the count where it is
+    // decided, so no look of the command's own first can be stale. Both the words and the keys of an answer are held so.
+    seat.says(AgentState::Working);
+    seat.says(AgentState::Waiting);
+    for request in [
+        Request::SayIf { pane: ASKING, text: "use the second".into(), enter: true, said: written_at, from: None, force: true },
+        Request::KeysIf { pane: ASKING, keys: vec!["1".into(), "enter".into()], said: written_at, from: None, force: true },
+    ] {
+        match seat.line.call(&request).expect("the server answers") {
+            Reply::Error { message, .. } => assert!(message.starts_with(crate::wire::SAID_MOVED), "{message}"),
+            other => panic!("input that was written for the question before is refused, not {other:?}"),
+        }
+        assert!(Seat::typed(&seat.asking).is_empty(), "and nothing was typed: {request:?}");
+    }
+    // Written for what is asked now, the words are typed, forced as a person's answer is.
+    let now = seat.said();
+    let typed = seat
+        .line
+        .call(&Request::SayIf { pane: ASKING, text: "use the second".into(), enter: true, said: now, from: None, force: true })
+        .expect("the server answers");
+    assert!(matches!(typed, Reply::Ok), "{typed:?}");
+    assert!(!Seat::typed(&seat.asking).is_empty(), "the words were typed into the pane");
+    // Forced words with no count at all are not made by a window (a reply with no identity goes plain, and the guard refuses it where the agent waits): the plain request is as it was.
+    let plain = seat
+        .line
+        .call(&Request::Say { pane: ASKING, text: "use the second".into(), enter: true, from: None, when_idle: false, force: false })
+        .expect("the server answers");
+    assert!(matches!(plain, Reply::Error { ref message, .. } if message.starts_with("refused")), "{plain:?}");
+    assert!(Seat::typed(&seat.asking).is_empty());
+}
+
+#[test]
+fn what_the_server_says_to_held_input_is_typed_or_refused_for_the_count_or_wrong_and_an_older_server_is_told_in_words_that_name_the_flag() {
+    assert_eq!(held_input_typed(Reply::Ok), Ok(true));
+    let moved = format!("{}: pane 3 has said something since it was written", crate::wire::SAID_MOVED);
+    assert_eq!(held_input_typed(Reply::Error { pane: Some(3), message: moved }), Ok(false), "a refusal for the count is no failure: nothing was typed");
+    let other = "refused: the user is typing in that pane".to_string();
+    assert_eq!(held_input_typed(Reply::Error { pane: Some(3), message: other.clone() }), Err(other), "any other word of the server is what went wrong");
+    assert!(held_input_typed(Reply::Text { pane: 3, text: String::new() }).is_err(), "and an answer that is no answer to it is wrong");
+    // A window on another computer tells a server that cannot hold input from the other failures of its command by the flag that the words name: nothing was typed, and it is not tried again without.
+    assert!(OLDER_SERVER_FOR_SAID.contains("--said"), "{OLDER_SERVER_FOR_SAID}");
 }

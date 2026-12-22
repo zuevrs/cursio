@@ -41,17 +41,51 @@ case "$mode" in
 esac
 "#;
 
-/// Cursio there, which knows two things: `answer PANE` alone reads what the pane asks (its file as it is: the question, then its offers), which is what the card of the rail reads its offers by;
+/// Cursio there, which knows three things: `answer PANE` alone reads what the pane asks (its file as it is: the question, then its offers), which is what the card of the rail reads its offers by;
 /// and `answer --label LABEL [--said N] PANE N` presses offer N of what the pane asks when that offer says LABEL (the pane's file is the question and its
 /// offers), and, with `--said`, only while the agent in the pane has said N times (the file `said.PANE`: none is 0), as `cursio answer` reads it after the screen; and then the question is
-/// answered (the file is emptied). It is as `cursio answer` is for a pane that asks, and for one that does not or that asks something else. Where the file `old` is, it is a Cursio from before
-/// `--said`, which refuses the word and presses nothing.
+/// answered (the file is emptied). It is as `cursio answer` is for a pane that asks, and for one that does not or that asks something else. And `send [--force] [--said N] -- PANE WORDS` types
+/// the words (a line of `typed.log`): with `--said` only while the agent in the pane has said N times, as `cursio send` reads it before it types, and a pane that asks (its file is not empty)
+/// refuses words that are not forced, as the server's typing guard does where the agent waits for its person. Typed words are what the agent was waiting for: the file is emptied. Where the file
+/// `old` is, it is a Cursio from before `--said`, which refuses the word and presses and types nothing.
 const CURSIO: &str = r#"#!/bin/sh
 STATE='@STATE@'
 [ $# -gt 0 ] || exit 0
 echo "$*" >> "$STATE/cursio.log"
 if [ "$1" = answer ] && [ "$2" != --label ]; then
   cat "$STATE/screen.$2" 2>/dev/null
+  exit 0
+fi
+if [ "$1" = send ]; then
+  shift
+  force=
+  said=
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --force) force=1; shift ;;
+      --said)
+        if [ -f "$STATE/old" ]; then
+          echo "cursio: --said is not an option of this command" >&2
+          exit 2
+        fi
+        said=$2
+        shift 2 ;;
+      --) shift; break ;;
+      *) break ;;
+    esac
+  done
+  pane=$1
+  shift
+  if [ -n "$said" ] && [ "$said" != "$(cat "$STATE/said.$pane" 2>/dev/null || echo 0)" ]; then
+    echo "cursio: it asks something else now: pane $pane has said something since the words were written" >&2
+    exit 1
+  fi
+  if [ -s "$STATE/screen.$pane" ] && [ -z "$force" ]; then
+    echo "cursio: refused: the agent is waiting for you; answer it first" >&2
+    exit 2
+  fi
+  echo "$pane|$*" >> "$STATE/typed.log"
+  : > "$STATE/screen.$pane"
   exit 0
 fi
 if [ "$1" != answer ] || [ "$2" != --label ]; then
@@ -184,6 +218,11 @@ impl Peer {
     /// What was pressed there: `pane|label|number|the question it was pressed on`.
     pub(super) fn presses(&self) -> Vec<String> {
         lines(&self.state().join("presses.log"))
+    }
+
+    /// What was typed there as words: `pane|the words`.
+    pub(super) fn typed(&self) -> Vec<String> {
+        lines(&self.state().join("typed.log"))
     }
 }
 

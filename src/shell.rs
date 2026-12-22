@@ -4712,13 +4712,18 @@ impl Shell {
             // What would be set up is on the other computer, and is not something to do from here.
             RailEvent::SetUp(key) if self.is_far(key, cx) => {}
             RailEvent::Reply(key, text) if self.is_far(key, cx) => {
+                // Words that were written beside a question that is not the one asked now are not sent, here as on this computer: the card is drawn again a moment after the poll has changed the queue.
+                if self.words_are_for_another_ask(key, text, window, cx) {
+                    return;
+                }
                 // Words at a choice are no answer to it, here as on this computer: the person has them back and is told so.
-                if !self.typed_on_card(key, cx).go() {
+                let typed = self.typed_on_card(key, cx);
+                if !typed.go() {
                     self.give_words_back(key, text, tr!("It asks you to choose: pick one of its answers, or open its Thread").to_string(), window, cx);
                     return;
                 }
                 // Over ssh, with the card saying so while it is on its way: the card stays until it is there.
-                self.reply_far(key, text, window, cx);
+                self.reply_far(key, text, typed, window, cx);
             }
             RailEvent::Reply(key, text) => self.rail_reply(key, text, window, cx),
             RailEvent::Choose(key, option) if self.is_far(key, cx) => {

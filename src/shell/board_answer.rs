@@ -185,4 +185,10 @@ impl Shell {
         let state = self.rail.state.clone();
         self.on_rail(&state, &crate::rail_ui::RailEvent::Answer(key, at), window, cx);
     }
+
+    /// The words `text` are sent from the card of the agent at `key`, as its field says them to the shell.
+    pub(crate) fn rail_reply_for_test(&mut self, key: rail::Key, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.rail.state.clone();
+        self.on_rail(&state, &crate::rail_ui::RailEvent::Reply(key, text.to_string()), window, cx);
+    }
 }

@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::farwatch::{self, Watch};
+use crate::rail::words::Typed;
 use crate::remote;
 use crate::waiting;
 use std::collections::HashMap;
@@ -34,8 +35,11 @@ pub(super) enum FarJob {
     /// so a command that was held up on the way is never the answer to a later question that offers the same things. The rail's press says it too where its computer said the count
     /// when the offers were read (`farwatch::Row::said`), and none where it did not (a Cursio there from before the count was told does not know the word): that press is checked by the label alone.
     Choose { option: usize, label: String, said: Option<u64> },
-    /// Words typed to it, and Enter.
-    Text(String),
+    /// Words typed to it, and Enter. `said` is set where the words answer what the agent asks: how many times the agent had spoken when the question was read (`farwatch::Row::said`). Cursio
+    /// there then types them as the person's own words (`--force`: the agent waits for them) and only while that is still how many it has (`cursio send --said`), so that words written
+    /// for one question are not typed in answer to the next, nor a second time once the first got there. Words that answer nothing (a message to an agent that asks nothing, or to a
+    /// computer that does not say the count) go as they always did, and Cursio there refuses them where the agent waits.
+    Text { text: String, said: Option<u64> },
     /// Esc: stop.
     Stop,
 }
@@ -49,7 +53,7 @@ pub(super) struct Origin {
     /// The ask of the queue that it answers, where it answers one: how the send ends is told to that ask and to no other (`waiting::Queue::delivered`, `waiting::Queue::unsent`).
     pub(super) ask: Option<waiting::Id>,
     /// How many times the agent had spoken when the press was picked, where its computer said it (`FarJob::Choose`): a press that did not get there and is kept is held to it
-    /// when it goes again (`waiting::Kept::said`).
+    /// when it goes again (`waiting::Kept::said`). For words (`FarJob::Text`), the count that they were sent at: words of which no word came back are held to it when they are sent again.
     pub(super) said: Option<u64>,
 }
 
@@ -65,6 +69,9 @@ pub(super) struct Watching {
     /// The last time the window or the rail was on show: nothing is asked for long after that.
     shown: Instant,
     menus: HashMap<rail::Key, FarMenu>,
+    /// The words of a reply that went to a computer and of which no word came back, for each agent they were sent to, with how many times it had spoken when they went. The command may have
+    /// got there, and then the agent has gone on: the same words sent again are held to that count, and not to what the card was read at since (`Shell::reply_far`).
+    unsent_words: HashMap<rail::Key, (String, u64)>,
     /// A pane to bring to the front when its computer is open.
     reveal: Option<(String, u32)>,
     /// A start that waits for the Computer it names to be open (`Shell::start_on`).
@@ -89,6 +96,7 @@ impl Watching {
             asked_of: Vec::new(),
             shown: Instant::now(),
             menus: HashMap::new(),
+            unsent_words: HashMap::new(),
             reveal: None,
             start: None,
             asks: 0,
@@ -285,7 +293,25 @@ fn send_by(there: &mut dyn FnMut(&[&str]) -> Result<remote::Executed, String>, p
                 _ => Err(NotSent::refused(why_of(&done))),
             }
         }
-        FarJob::Text(text) => ended(&["send", "--", &pane, text]),
+        FarJob::Text { text, said } => {
+            // Words that answer what the agent asks are typed as the person's own (an agent that waits refuses any others) and only while the agent has said as many times as it had when the
+            // question was read: Cursio there checks it as it types, so a command that was held up on the way, or sent again after one whose word back was lost, never lands on the next
+            // question or after the first was typed. Words that answer nothing go as plain words, which Cursio there refuses where the agent has come to wait.
+            let said_words = said.map(|said| said.to_string());
+            let mut args = vec!["send"];
+            if let Some(said_words) = &said_words {
+                args.extend(["--force", "--said", said_words.as_str()]);
+            }
+            args.extend(["--", pane.as_str(), text.as_str()]);
+            let done = there(&args).map_err(NotSent::away)?;
+            match done.code {
+                0 => Ok(()),
+                1 if said.is_some() => Err(NotSent::refused(tr!("it asks something else now"))),
+                // A Cursio there from before `--said` does not know the word, and types nothing.
+                _ if said.is_some() && done.stderr.contains("--said") => Err(NotSent::refused(tr!("update Cursio there"))),
+                _ => Err(NotSent::refused(why_of(&done))),
+            }
+        }
         FarJob::Stop => ended(&["keys", "--", &pane, "esc"]),
     }
 }
@@ -585,7 +611,7 @@ impl Shell {
         let (key, serial) = (held.key.clone(), held.serial);
         // Words are the person's own and the note on the card does not keep them: where they do not get there they are the agent's reply again (`words_back`).
         let words = match &job {
-            FarJob::Text(text) => Some(text.clone()),
+            FarJob::Text { text, .. } => Some(text.clone()),
             _ => None,
         };
         self.rail_pending_task = None;
@@ -641,6 +667,8 @@ impl Shell {
                     self.rail_pending = None;
                 }
                 self.far.menus.remove(key);
+                // Words of which no word came back before are typed now, once: nothing is left to hold to the count that they were sent at.
+                self.far.unsent_words.remove(key);
                 if from_board {
                     self.told_the_board(key, &board_answer::Typed::Over, cx);
                 }
@@ -665,6 +693,10 @@ impl Shell {
                 }
                 let away = failed.away;
                 let why = failed.why;
+                // Words of which no word came back may have got there, and then the agent goes on: the same words sent again are held to the count that these were sent at (`reply_far`).
+                if away && let (Some(words), Some(said)) = (&words, origin.said) {
+                    self.far.unsent_words.insert(key.clone(), (words.clone(), said));
+                }
                 let keep = away && !from_board;
                 let given_back = origin.ask.as_ref().is_some_and(|ask| self.asks.unsent(key, ask, &why, keep));
                 if given_back && keep {
@@ -696,8 +728,31 @@ impl Shell {
         }
     }
 
-    /// Words from the card to an agent of a computer that is not open.
-    pub(super) fn reply_far(&mut self, key: &rail::Key, text: &str, window: &Window, cx: &mut Context<Self>) {
+    /// Words from the card to an agent of a computer that is not open. `typed` is what they are for the agent (`typed_on_card`): where they answer what it asks they are for the question that
+    /// the card was read at, and go with how many times the agent had spoken then (`FarJob::Text`). The poll may have brought another count since, and the agent has gone on: what was written
+    /// for the question before is not typed in answer to the one that is asked now, though it be asked in the same words, and the person has the words back to send when they have seen it.
+    pub(super) fn reply_far(&mut self, key: &rail::Key, text: &str, typed: Typed, window: &mut Window, cx: &mut Context<Self>) {
+        // The same words that were sent a moment ago and of which no word came back are for the question that they were sent to, whatever the card is read at now: the first may have got
+        // there, and then the agent has gone on, and sent again they would be a line that nobody asked for, and the same line twice.
+        let sent_before = match self.far.unsent_words.get(key) {
+            Some((words, said)) if words == text => Some(*said),
+            _ => None,
+        };
+        // It is held to once: a person who is told that the question is another sends the words again, knowing that, and that send is for the question that is asked now.
+        if sent_before.is_some() {
+            self.far.unsent_words.remove(key);
+        }
+        let said = match sent_before {
+            Some(said) => Some(said),
+            None if typed == Typed::Answer => self.far_menu_count(key).or_else(|| self.status_serial_of(key, cx)),
+            None => None,
+        };
+        if let Some(said) = said
+            && self.status_serial_of(key, cx).is_some_and(|now| now != said)
+        {
+            self.give_words_back(key, text, tr!("it asks something else now").to_string(), window, cx);
+            return;
+        }
         self.rail_answers += 1;
         let title = self.rail.state.read(cx).agents.iter().find(|agent| &agent.key == key).map(|agent| agent.title().to_string());
         let held = rail::Pending {
@@ -709,7 +764,7 @@ impl Shell {
             serial: self.rail_answers,
             stage: rail::Stage::Sending,
         };
-        self.send_far(held, FarJob::Text(text.to_string()), true, Origin::default(), window, cx);
+        self.send_far(held, FarJob::Text { text: text.to_string(), said }, true, Origin { board: false, ask: None, said }, window, cx);
     }
 
     /// Esc to an agent of a computer that is not open.
@@ -892,7 +947,7 @@ mod tests {
             assert_eq!((sent, asked), (Err(NotSent { why: "no answer in 50 s".to_string(), away: true }), 1));
         }
         // Words and Esc that no word came back for are the same: `away`, and the computer is not asked a second time.
-        let words = send_by(&mut |_| Err("Connection refused".to_string()), 7, &FarJob::Text("hi".into()));
+        let words = send_by(&mut |_| Err("Connection refused".to_string()), 7, &FarJob::Text { text: "hi".into(), said: None });
         assert_eq!(words, Err(NotSent { why: "Connection refused".to_string(), away: true }));
         let refused = send_by(&mut |_| Ok(said(2, "cursio: there is no pane 7\n")), 7, &FarJob::Stop);
         assert_eq!(refused, Err(NotSent { why: "there is no pane 7 (exit 2)".to_string(), away: false }));
@@ -915,9 +970,43 @@ mod tests {
             calls.push(args.iter().map(|arg| arg.to_string()).collect());
             Ok(said(0, ""))
         };
-        assert_eq!(send_by(&mut record, 3, &FarJob::Text("yes, please".into())), Ok(()));
+        assert_eq!(send_by(&mut record, 3, &FarJob::Text { text: "yes, please".into(), said: None }), Ok(()));
         assert_eq!(send_by(&mut record, 3, &FarJob::Stop), Ok(()));
         assert_eq!(calls, [vec!["send", "--", "3", "yes, please"], vec!["keys", "--", "3", "esc"]]);
+    }
+
+    #[test]
+    fn words_that_answer_a_question_are_sent_in_one_command_held_to_how_often_the_agent_had_spoken() {
+        let held = FarJob::Text { text: "-1 is what I mean".into(), said: Some(12) };
+        let moved = "cursio: it asks something else now: pane 7 has said something since the words were written\n";
+        for (code, stderr, wanted) in [
+            (0, "", Ok(())),
+            // The agent has said more since: nothing was typed, and what was written is for the question before.
+            (1, moved, Err("it asks something else now")),
+            // A Cursio from before `--said` refuses the word and types nothing: it is told to be updated, and not asked again without the count.
+            (2, "cursio: --said is not an option of this command\n", Err("update Cursio there")),
+            (2, "cursio: there is no pane 7\n", Err("there is no pane 7 (exit 2)")),
+            // What the typing there says of a pane that waits for someone else is its own word, as it always was.
+            (2, "cursio: refused: the user is typing in that pane\n", Err("refused: the user is typing in that pane (exit 2)")),
+        ] {
+            let calls = std::cell::RefCell::new(Vec::<Vec<String>>::new());
+            let sent = send_by(
+                &mut |args| {
+                    calls.borrow_mut().push(args.iter().map(|arg| arg.to_string()).collect());
+                    Ok(said(code, stderr))
+                },
+                7,
+                &held,
+            );
+            assert_eq!(sent.map_err(|failed| (failed.why, failed.away)), wanted.map_err(|why| (why.to_string(), false)), "exit {code}: {stderr}");
+            // The words go as one word of the command after `--`, whatever they begin with, and the count and the force come before it.
+            let want: Vec<String> = ["send", "--force", "--said", "12", "--", "7", "-1 is what I mean"].map(str::to_string).to_vec();
+            assert_eq!(*calls.borrow(), vec![want], "one call, held to the count, for exit {code}");
+        }
+        // Words that were sent and of which no word came back are not sent a second time by this: the person has them back, and the same words go again held to the count that these went at.
+        let mut asked = 0;
+        let sent = send_by(&mut |_| { asked += 1; Err("no answer in 50 s".to_string()) }, 7, &held);
+        assert_eq!((sent, asked), (Err(NotSent { why: "no answer in 50 s".to_string(), away: true }), 1));
     }
 
     #[test]

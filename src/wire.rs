@@ -892,6 +892,30 @@ pub enum Request {
     /// the windows find it again within a moment. Answered, to the asker only, with `Reply::Swap(SwapNews::Off(why))` where it will not (nothing has changed then); where it will, every window that said `UpgradeNews` is told
     /// `SwapNews::Begins` and the connection ends. Only a server that said `upgrade` in `Welcome::reads` can read it, and only a server on a Unix: where a program cannot be put over a running one it is not said.
     Upgrade { binary: String },
+    /// `Say`, held to what the agent in the pane has said: the server types the words only while the status that the pane has is the one numbered `said` (`PaneStatus::serial`), and says
+    /// so with `Reply::Error` whose words begin with `SAID_MOVED` (nothing was typed) where it is another or the pane has none. The count is looked at where the server decides whether the
+    /// words may be typed, in the same turn of the pane's lock, so an agent that speaks between a command's check and its typing cannot be typed to. A request of the same sender, power and
+    /// typing rules as `Say` (a server reads it as the `Say` that it is), never held for idle. Only a server that said `input_if` in `Welcome::reads` can read it, and a command asks first.
+    SayIf {
+        pane: u32,
+        text: String,
+        enter: bool,
+        said: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        force: bool,
+    },
+    /// `Keys`, held to what the agent in the pane has said, as `SayIf` holds a `Say`: the keys of an answer are pressed only while the status of the pane is the one that it was picked on.
+    KeysIf {
+        pane: u32,
+        keys: Vec<String>,
+        said: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        force: bool,
+    },
 }
 
 /// What a `Request::Workflow` asks.
@@ -1083,6 +1107,7 @@ impl Request {
             Request::Queues { .. } => Some(READS_QUEUED),
             Request::QueuesApart { .. } => Some(READS_QUEUED_APART),
             Request::UpgradeNews | Request::Upgrade { .. } => Some(READS_UPGRADE),
+            Request::SayIf { .. } | Request::KeysIf { .. } => Some(READS_INPUT_IF),
             _ => None,
         }
     }
@@ -1129,6 +1154,11 @@ pub const READS_QUEUED_APART: &str = "queued_apart";
 /// A server that says this reads `Request::Upgrade` and `Request::UpgradeNews`: it turns into the build of the window that asks, in place, with its panes and their programs where they were, and tells the windows that said
 /// `UpgradeNews` when it does (`Reply::Swap`). A server of a Windows never says it, and one from before it hangs up on the words, so a window sends them to no other.
 pub const READS_UPGRADE: &str = "upgrade";
+/// A server that says this reads `Request::SayIf` and `Request::KeysIf`: typed words and the keys of an answer that are held to the status the agent had when they were written, looked at where the
+/// server types them. One from before it hangs up on the words, so a command that holds input to a status sends them to no other, and types nothing where the server does not say it.
+pub const READS_INPUT_IF: &str = "input_if";
+/// How the words of a refusal of `SayIf` and `KeysIf` begin where the agent has said something since: nothing was typed, and what was written was for the question before.
+pub const SAID_MOVED: &str = "it asks something else now";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
@@ -1153,6 +1183,7 @@ pub fn reads() -> Vec<String> {
         READS_QUEUED_APART.to_string(),
         #[cfg(unix)]
         READS_UPGRADE.to_string(),
+        READS_INPUT_IF.to_string(),
     ]
 }
 
@@ -3429,6 +3460,10 @@ mod pane_replaced_tests;
 /// What a script that listens is sent and told (`Request::Events`, `Reply::Event`): read back as said, the word `events` of the welcome, the words of the kinds, and what a peer leaves out.
 #[cfg(test)]
 mod events_tests;
+
+/// Input held to what the agent has said (`Request::SayIf`, `Request::KeysIf`): read back as said, waits at the word `input_if` and at no flag.
+#[cfg(test)]
+mod input_if_tests;
 
 /// The words that arrange panes (`Request::Arrange`, `Reply::Arrange`): every verb read back as said, the gate at the word `arrange`, the words for a side, and what a peer leaves out.
 #[cfg(test)]
