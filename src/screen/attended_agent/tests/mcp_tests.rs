@@ -94,6 +94,16 @@ fn a_call_is_the_agents_words_with_the_hosts_keys_put_in_last() {
 }
 
 #[test]
+fn the_advertised_example_is_a_single_valid_press() {
+    let example = super::super::mcp::NAMED_PRESS;
+    assert!(tool()["description"].as_str().unwrap().contains(example));
+    let rig = Rig::new();
+    let answer = rig.call(serde_json::from_str(example).unwrap());
+    assert_eq!(answer["ok"], true, "{answer}");
+    assert_eq!(rig.desk.presses(), 1);
+}
+
+#[test]
 fn a_named_press_looks_first_and_asks_once_in_the_same_window() {
     let rig = Rig::new();
     let answer = rig.call(json!({"op":"act","button":"save"}));
