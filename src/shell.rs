@@ -4682,6 +4682,21 @@ impl Shell {
                 self.rail_card = if self.rail_card.as_ref() == Some(key) { None } else { Some(key.clone()) };
             }
             RailEvent::Close => self.rail_card = None,
+            RailEvent::OpenAnswer(key, id, words, saved) => {
+                if let Some(waiting) = self.asks.of_pane(key)
+                    && &waiting.id == id && self.typed_on_card(key, cx) == crate::rail::words::Typed::Answer
+                    && let crate::waiting::Route::Acp { pane, ask } = &waiting.route
+                    && pane == key
+                    && let Some(workspace) = self.workspace_of(&key.0)
+                    && workspace.update(cx, |ws, cx| ws.keep_card_answer(key.1, *ask, words, window, cx))
+                {
+                    if let Some((target, revision)) = saved {
+                        crate::rail_ui::replies::with(|drafts| drafts.clear_if(target, *revision));
+                    }
+                    self.rail_card = None;
+                    self.reveal_pane(&key.0, key.1, window, cx);
+                }
+            }
             RailEvent::Reveal(key) => {
                 if self.is_far(key, cx)
                     && let Some(watch) =

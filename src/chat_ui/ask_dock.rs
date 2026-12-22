@@ -563,6 +563,27 @@ pub(super) fn permit_key(keys: &Keystroke, at: Option<usize>, count: usize) -> O
 }
 
 impl ChatView {
+    /// Opening a question from the rail may fill its own answer field. Never confirm a choice or replace work already there.
+    pub(crate) fn keep_card_answer(&mut self, number: u64, words: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((ask, ix)) = self.ask_now(cx) else { return false };
+        if ask.id != number || ask.what != AskKind::Question || words.trim().is_empty() {
+            return false;
+        }
+        let spec = self.ask_spec(&ask, ix, cx);
+        if spec.sign_in || spec.secret || spec.other.is_none() || spec.pager().is_some() {
+            return false;
+        }
+        self.ask_sync(window, cx);
+        if self.ask.of != Some(place_of(&ask)) || self.ask.draft.sent || !self.ask.field.read(cx).text().is_empty() {
+            return false;
+        }
+        self.ask.draft.shut = false;
+        self.ask.field.update(cx, |field, cx| field.fill(words, window, cx));
+        self.ask_typed(false, cx);
+        cx.notify();
+        true
+    }
+
     /// The ask that waits, and its place in the conversation.
     pub(super) fn ask_now(&self, cx: &App) -> Option<(Ask, usize)> {
         let log = self.terminal.read(cx).chat()?;

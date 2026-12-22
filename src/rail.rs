@@ -1672,6 +1672,8 @@ pub struct Stack {
     pub place: Option<(usize, usize)>,
     /// The queue's name for the card's own ask (`waiting::Id`): what tells it from the next question of the same agent, which may be asked in the same words and with the same choices
     /// (or none, where it takes words only). Words that are written on the card are for the ask that stood then. None when it does not ask.
+    /// The answer goes to a Thread question even if its agent has no model label.
+    pub thread_question: bool,
     pub ask: Option<crate::waiting::Id>,
 }
 
@@ -1693,7 +1695,10 @@ pub fn stack_of(queue: &crate::waiting::Queue, own: &Key) -> Stack {
             Queued { key: waiting.key.clone(), kind: waiting.kind, who: who.join(" \u{b7} "), title: waiting.title.clone() }
         })
         .collect();
-    Stack { others, place, ask }
+    let thread_question = queue.of_pane(own).is_some_and(|waiting| {
+        waiting.kind == crate::waiting::Kind::Question && matches!(waiting.route, crate::waiting::Route::Acp { .. })
+    });
+    Stack { others, place, ask, thread_question }
 }
 
 /// How tall what the card says of the queue is: a title, and a line for each ask it lists and for the ones it does not.

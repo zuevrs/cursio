@@ -647,6 +647,35 @@ fn words_written_to_an_agent_of_another_computer_that_could_not_be_sent_are_kept
 }
 
 #[gpui_kit::test]
+fn opening_a_question_carries_its_answer_without_sending_or_replacing_it(cx: &mut TestAppContext) {
+    fresh();
+    let _link = crate::terminal::pretend_link_up();
+    let o = opened(cx, 0.0);
+    // The adapter can ask before it reports a model. Its question still belongs to this Thread.
+    let mut first = told(FIRST);
+    first.retain(|event| !matches!(event, Event::Settings { .. }));
+    begin(cx, &o, FIRST, "alpha", first);
+    begin(cx, &o, SECOND, "beta", told(SECOND));
+    let mut events = asks_name(11);
+    if let Event::Ask { shape, .. } = &mut events[0] {
+        shape.free = Some("Your name".into());
+    }
+    hear(cx, &o, FIRST, events);
+    says(cx, &o, FIRST, AgentState::Waiting, "Which name?");
+    sync(cx, &o);
+    show(cx, &o, FIRST);
+    type_on_card(cx, &o, "Ada");
+    click(cx, &o, "rail-open");
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.local().update(cx, |ws, cx| {
+        assert_eq!(ws.front_pane_for_test(), Some(FIRST));
+        assert_eq!(ws.thread_draft_for_test(FIRST, cx).as_deref(), Some(""));
+        assert!(!ws.keep_card_answer(FIRST, 11, "Bo", window, cx), "the question already holds Ada");
+    }))).expect("the window is open");
+    assert!(said_to(cx, &o, FIRST).is_empty());
+    assert!(said_to(cx, &o, SECOND).is_empty());
+}
+
+#[gpui_kit::test]
 fn words_written_for_a_question_are_held_when_its_thread_asks_again_in_the_same_words_and_go_once_to_that_thread_when_sent_again(cx: &mut TestAppContext) {
     fresh();
     let _link = crate::terminal::pretend_link_up();

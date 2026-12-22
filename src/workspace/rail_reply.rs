@@ -7,6 +7,12 @@ use crate::chat_ui::card_reply::Taken;
 use crate::rail::hand_over::transfer::Handoff;
 
 impl Workspace {
+    /// Keep a typed answer on its question. A pane that cannot take it leaves the card open.
+    pub(crate) fn keep_card_answer(&mut self, id: PaneId, ask: u64, words: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(chat) = self.panes.get(&id).filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()) else { return false };
+        chat.update(cx, |chat, cx| chat.keep_card_answer(ask, words, window, cx))
+    }
+
     /// The words of the reply (`said`) of `handoff` go to the Thread of pane `id`, which is in front. What came of it is `Taken`; where it is `No` the handoff is over and the reply is in the
     /// card as it was.
     pub fn carry_card_reply(&mut self, id: PaneId, handoff: Handoff, said: &str, window: &mut Window, cx: &mut Context<Self>) -> Taken {

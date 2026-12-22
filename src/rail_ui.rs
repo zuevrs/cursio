@@ -114,6 +114,8 @@ pub enum RailEvent {
     Dropping(Option<usize>),
     /// Files were let go on the tile of this agent: its card opens with their paths in the reply, as words that nobody has sent.
     Drop(Key, Vec<std::path::PathBuf>),
+    /// An unsent answer travels only to the same question, never to the message field.
+    OpenAnswer(Key, crate::waiting::Id, String, Option<(Target, u64)>),
 }
 
 /// What the rail's windows show.
@@ -1301,6 +1303,24 @@ impl CardView {
     /// not sent and not emptied from here: it is the store's now, and the Thread says when it has it. The card lets go of it, so that the words are not kept a second time as the card shuts after
     /// the Thread has taken them. A card of an agent that has no Thread (a Terminal) hands nothing over, and keeps what was written.
     fn open_thread(&mut self, agent: &Agent, cx: &mut Context<Self>) {
+        if let Some(card) = self.state.read(cx).card.as_ref()
+            && card.stack.thread_question
+            && card.agent.key == agent.key && (self.field_of.is_some() || replies::is_own_answer(card))
+            && !self.field.read(cx).text().trim().is_empty()
+            && let Some(asked) = self.written_against.as_ref()
+            && let Some(id) = asked.ask.as_ref()
+        {
+            if asked.is_still(&self.question_now(cx)) {
+                // A question without a menu uses the ordinary reply field. Keep that draft until the Thread takes it.
+                let saved = self.field_of.take().and_then(|target| {
+                    let revision = replies::with(|drafts| drafts.revision(&target))?;
+                    Some((target, revision))
+                });
+                let event = RailEvent::OpenAnswer(agent.key.clone(), id.clone(), self.field.read(cx).text().to_string(), saved);
+                emit(&self.state, event, cx);
+            }
+            return;
+        }
         if agent.how.is_some() && self.field_of.is_some() {
             let held = self.field.read(cx);
             if offered::offer(agent, Reply::new(held.text(), held.caret(cx))) {
