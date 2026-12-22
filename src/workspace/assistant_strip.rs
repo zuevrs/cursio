@@ -57,6 +57,8 @@ impl Workspace {
     /// The section above the tabs: the heading and a row for each of `lines`, named `side-assistants` and, for each, `side-assistant-NAME`. With no line it is the heading alone where an assistant can be made
     /// (`assistants_can_be_made`), and None in the window of another Computer, where no name is left behind.
     pub(super) fn assistant_strip(&self, lines: &[Line], cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        // The look that these lines were made from is what finds out that another window, or the command line, wrote the file of the assistants: the lines under the results of helpers follow it, after this frame.
+        self.delegate_follow_people(cx);
         if !shown(lines.len(), self.assistants_can_be_made()) {
             return None;
         }

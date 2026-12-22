@@ -10,6 +10,7 @@ use crate::chat_ui::{EvidenceAct, Evidenced};
 use std::process::Command;
 use std::rc::Rc;
 
+mod other_window;
 mod reopen;
 
 /// Runs git in `dir` with none of the person's own configuration: what it printed, or none where it failed (or is not here).
@@ -275,6 +276,15 @@ fn mira_now(world: &World) -> (crate::assistants::id::AssistantId, u64) {
     let people = world.stores.people.read();
     let one = people.all().iter().find(|one| one.name == "Mira").expect("Mira is kept");
     (one.id.clone(), one.revision)
+}
+
+/// The window has looked at the file of the assistants and keeps that look: a change that the test then writes into the file from outside is not found by a frame while the test runs, as in a window that has
+/// not looked at it again yet (the look is kept for a second, and a slow build can take longer). What a window that does find it out does is the test of `other_window`.
+fn hold_the_look(cx: &mut TestAppContext, world: &World) {
+    with(cx, world.handle, &world.ws, |ws, _, _| {
+        let _ = ws.assistants_seen();
+        ws.assistants.hold_the_look();
+    });
 }
 
 /// `Go to recent pane`: the keyboard goes to the pane that had it before the one that has it now.
@@ -663,7 +673,9 @@ fn an_assistant_that_is_put_away_between_the_details_and_the_press_reads_no_file
         }
     };
 
-    // Mira is put away while the details stand open: the look was made under the answer of its own moment, and the press asks again before it reads the disk.
+    // Mira is put away while the details stand open, by a window that this one has not heard of yet (MENDED TO THE NEW FACT: a window that finds the file written holds the line back before any press, and
+    // this one is held at the look that it has, `hold_the_look`; the other case is the test of `other_window`): the look was made under the answer of its own moment, and the press asks again before it reads the disk.
+    hold_the_look(cx, &world);
     let (mira, seen) = mira_now(&world);
     world.stores.people.archive(&mira, seen).expect("Mira is put away");
     press(cx);
@@ -691,7 +703,9 @@ fn an_assistant_that_is_put_away_between_the_details_and_the_press_brings_no_thr
     write_to_mira(cx, &world, "a question that is half written");
     let press = |cx: &mut TestAppContext| asks(cx, &world, MINE, EvidenceAct::Go { pane: CHILD, spot: spot.clone() });
 
-    // Mira is put away while the line stands: the press asks again before it brings the Thread that ran the command forward, as it asks before it reads a file.
+    // Mira is put away while the line stands, by a window that this one has not heard of yet (MENDED TO THE NEW FACT, as the test of the file above: the look is held, `hold_the_look`): the press asks again
+    // before it brings the Thread that ran the command forward, as it asks before it reads a file.
+    hold_the_look(cx, &world);
     let (mira, seen) = mira_now(&world);
     world.stores.people.archive(&mira, seen).expect("Mira is put away");
     press(cx);

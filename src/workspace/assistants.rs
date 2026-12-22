@@ -2,7 +2,9 @@
 //!
 //! WHAT IT HOLDS is a reading of the file and the lines made from it, kept for a second: a draw asks at every frame and a frame is no reason to read the disk, to look at an agent or to start
 //! one. The file is looked at from the outside (`Store::stamp`) and read again only when another window wrote it or this one did. How each Thread is doing is read from the panes, which are
-//! already there, at every frame: nothing is polled and nothing is started for a person who is only looking at the list.
+//! already there, at every frame: nothing is polled and nothing is started for a person who is only looking at the list. Each time the file is read again the window counts it (`Here::rereads`), and what
+//! stands on the allowances (the lines under the results of helpers) follows that count after the frame (`delegate_follow_people`): the file gives no event of its own, so a write of another window or of the
+//! command line is found out by the next frame that asks for the look, and by none where no frame does (the list is not drawn).
 //!
 //! WHAT A PRESS DOES (`talk_to_assistant`) is what `crate::assistants::opening` plans: the Thread that the assistant has in a Project comes to the front where one holds it, goes back to its
 //! conversation where it was closed (the agent's own way of resuming one, also after the window was closed and opened again), or begins a new one the first time, with the agent that it talks with and
@@ -28,7 +30,7 @@ use crate::assistants::store::Store;
 use crate::catalogue::{self, Kind as EntryKind, State as AgentStanding};
 use crate::open_door::Said;
 use crate::vendors;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::time::SystemTime;
 
 /// How long a look at the file and at the agents is kept. The strip asks at every frame.
@@ -107,6 +109,9 @@ pub(super) struct Here {
     /// Where they are kept: a test says another place.
     pub(super) store: Store,
     seen: RefCell<Seen>,
+    /// How many times the file was read again after a look that was out of date: another window, the command line or this window wrote it. What stands on the allowances compares it with the count that it last
+    /// acted on (`Workspace::delegate_follow_people`), so that it needs no read of its own, no timer and no event that the file does not give.
+    rereads: Cell<u64>,
     /// The sheet that makes or changes one, while it is open (`assistant_sheet.rs`).
     pub(super) sheet: Option<super::assistant_sheet::Sheet>,
     /// The card that asks which Project an assistant that has none may work in, while it is open (`assistant_allow.rs`).
@@ -143,6 +148,7 @@ impl Here {
         Here {
             store: Store::here(),
             seen: RefCell::default(),
+            rereads: Cell::new(0),
             sheet: None,
             allow: None,
             asked_at: None,
@@ -175,6 +181,24 @@ impl Here {
     pub(super) fn forget_decisions(&self) {
         *self.told.borrow_mut() = super::assistant_told::Seen::default();
         self.pages.borrow_mut().clear();
+    }
+
+    /// How many times the file was read again so far (`rereads`).
+    pub(super) fn rereads(&self) -> u64 {
+        self.rereads.get()
+    }
+
+    /// A second has gone by since the last look, for a test that does not wait for one: the next look asks the file whether it was written (`LOOK`).
+    #[cfg(test)]
+    pub(super) fn a_second_passes(&self) {
+        self.seen.borrow_mut().at = Instant::now().checked_sub(LOOK);
+    }
+
+    /// The look that stands is good for an hour, for a test that writes the file from outside and wants the window not to have found it out yet: a slow build can take more than the second that a look is kept
+    /// for, and a frame that is drawn then would find it.
+    #[cfg(test)]
+    pub(super) fn hold_the_look(&self) {
+        self.seen.borrow_mut().at = Some(Instant::now() + Duration::from_secs(3600));
     }
 }
 
@@ -277,7 +301,11 @@ impl Workspace {
                 _ => None,
             }
         };
-        let snapshot = kept.unwrap_or_else(|| Rc::new(here.store.read()));
+        let snapshot = kept.unwrap_or_else(|| {
+            // The file is read again because it was written (by another window, by the command line or by this window), or because this is the first look: what stands on the allowances follows the count (`rereads`).
+            here.rereads.set(here.rereads.get() + 1);
+            Rc::new(here.store.read())
+        });
         let healths = self.assistant_healths(&snapshot);
         let lines = lines::lines(&snapshot, |one| one.standing(Part::Talks, &Self::assistant_facts(&healths, one)), |_| Pulse::Quiet);
         let look = Look { away: Rc::new(lines::away(&snapshot)), lines: Rc::new(lines), snapshot };

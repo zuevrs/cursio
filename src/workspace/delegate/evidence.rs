@@ -15,7 +15,10 @@
 //!
 //! WHEN THE ALLOWANCE CHANGES. An assistant that is put away, or a Project that is taken back from it, has the lines under its results held back there and then (`delegate_hold_lines`): the line is
 //! made again from the record of the task with the answer of the allowances, and no disk is read for it. When the assistant may be used again each line that was held back is looked at anew. Neither
-//! touches what the first look kept of the result (`base`, `folders`, `reported`, `roots`): the result is its own, and an allowance only says whether it may be shown.
+//! touches what the first look kept of the result (`base`, `folders`, `reported`, `roots`): the result is its own, and an allowance only says whether it may be shown. What another window, or the command
+//! line, does to the allowances is found out by the look that the window takes of the file of the assistants at every frame, and the lines follow it after that frame (`delegate_follow_people`): a line is
+//! never given back from before, whatever order the file was written in, for it is held to the file as it stands. Where no frame asks for that look the file is not found written, and the line stands
+//! until one does; a press asks the allowances again.
 //!
 //! WHAT A RESTART KEEPS. The disk holds the record of the task (its Worktree, its Thread, what the helper reported with the moment it did, and which folder the Worktree was then, `Operation::tree`) and
 //! the helper's own Thread. Nothing that was looked at is kept: not the line, not the result, not where the task stood when its result first came. A Cursio that starts again draws no line under a result
@@ -66,6 +69,8 @@ pub(super) struct Looked {
     asked: BTreeMap<(PaneId, PaneId), u64>,
     /// What each Thread is told.
     told: BTreeMap<PaneId, Rc<Evidences>>,
+    /// How many times the window had read the file of the assistants again (`Here::rereads`) when the lines were last held to the allowances because of it (`delegate_follow_people`).
+    heard: std::cell::Cell<u64>,
     count: u64,
 }
 
@@ -318,6 +323,21 @@ impl Workspace {
                 _ => {}
             }
         }
+    }
+
+    /// The window read the file of the assistants again since the lines were last held to it (`Here::rereads` moved): another window or the command line wrote it, or this window did. The lines are held to the
+    /// allowances as they stand then (`delegate_hold_lines`), after the frame that found it out and not in it, for that reads the allowances from the disk. Nothing is read or waited for here, no timer runs and
+    /// nothing is asked where no result has a line: it follows the look that the list of the assistants takes at every frame, which is the only way that the file is found out to have been written. Where no frame
+    /// draws the list the file is not looked at and nothing follows until one does; a press asks the allowances again either way.
+    pub(in crate::workspace) fn delegate_follow_people(&self, cx: &mut Context<Self>) {
+        let rereads = self.assistants.rereads();
+        if self.delegate.evidence.heard.replace(rereads) == rereads || self.delegate.evidence.rows.is_empty() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let _ = this.update(cx, |this, cx| this.delegate_hold_lines(cx));
+        })
+        .detach();
     }
 
     /// A press on the line under a result in the Thread `parent`: its details were opened (the task is looked at again, so that they say what is true now), or a file or a command of them was
