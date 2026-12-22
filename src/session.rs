@@ -397,6 +397,9 @@ pub struct Sink {
     /// Whether the server's picture of the pane has come (`restore`): a pane that a window attached to is empty until it does, and a pane of a far
     /// computer says that it is loading while it has not (`Terminal::loading_from`, `t5` of `build97_p3_threads_browser_computers`).
     first_screen: AtomicBool,
+    /// Whether the pane has been told anything yet, a word of its program or a picture of it (`feed`, `restore`): the name that a server begins the runs of a pane from is said first, before the
+    /// program can print a word, and is read as nothing that comes after (`osc::seed_alone`).
+    begun: AtomicBool,
     /// How many of the server's pictures of the pane were put in (`restore`): a window that said its size again counts them to know whether
     /// the answer came (`cede`).
     restores: AtomicU64,
@@ -436,6 +439,7 @@ impl Sink {
             images: Arc::new(Mutex::new(crate::term_images::ImageStore::new())),
             chatter: Mutex::new(Chatter::default()),
             first_screen: AtomicBool::new(false),
+            begun: AtomicBool::new(false),
             restores: AtomicU64::new(0),
             restored_at: AtomicU64::new(0),
             history: AtomicUsize::new(0),
@@ -548,6 +552,15 @@ impl Sink {
     /// Parses what a program printed into the terminal, a piece at a time (`FEED_PIECE`): the screen is let go of between the pieces, so that
     /// the window's own thread, which takes it to draw, waits for a piece and not for a frame of megabytes.
     pub fn feed(&self, bytes: &[u8]) {
+        // A server says the name that the runs of a pane that this window asked for begin from as the first thing that the pane is told, before its program can print a word (`Server::name_for_the_maker`): the
+        // scanner then names each start as the server does, from the first, and a run that was heard before the window was ever sent a picture has the name that the picture will give it. Only the first frame is read
+        // so, and only if it is that name and nothing else: what a program prints, and a picture (`restore`), name nothing here.
+        if !self.begun.swap(true, Ordering::AcqRel)
+            && let Some(seed) = osc::seed_alone(bytes)
+        {
+            *lock(&self.taps) = osc::Taps::named_from(seed);
+            return;
+        }
         let mut parser = lock(&self.parser);
         let mut rest = bytes;
         // Whether any piece is more than the heartbeat of the pane's Thread, which a Thread at rest says once a second and which puts nothing on the screen: the window is woken for
@@ -663,6 +676,7 @@ impl Sink {
         self.found.changed();
         // Said before the wake, so that the frame that the wake asks for finds the pane loaded.
         self.first_screen.store(true, Ordering::Release);
+        self.begun.store(true, Ordering::Release);
         self.restored_at.store(crate::marks::now(), Ordering::Release);
         self.restores.fetch_add(1, Ordering::AcqRel);
         self.proxy.wake();

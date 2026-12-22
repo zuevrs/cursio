@@ -410,7 +410,8 @@ enum Marking {
 /// runs apart and never for finding one: a quote is refused at a run that has another name, and is never shown at a run because the name is the same (`terminal::excerpt::block_of`).
 #[derive(Clone, Copy, Default)]
 struct Names {
-    /// Whether this scanner names the runs that it hears: a server's does from the start, and a window's from the seed that comes with its picture. A server of an earlier build sends none.
+    /// Whether this scanner names the runs that it hears: a server's does from the start, and a window's from the seed that comes with its picture, or from the name that its server said first of a pane that the
+    /// window asked for (`Taps::named_from`), which is sent no picture until the link breaks. A server of an earlier build sends none.
     on: bool,
     /// The name of the last start, which the next one follows; before any start, the name that the first one follows.
     last: u64,
@@ -442,6 +443,17 @@ pub fn seed_of(picture: &[u8]) -> Option<u64> {
     let tail = &body[body.len().saturating_sub(LEAD.len() + 20)..];
     let at = tail.windows(LEAD.len()).rposition(|window| window == LEAD)?;
     std::str::from_utf8(&tail[at + LEAD.len()..]).ok()?.parse().ok()
+}
+
+/// The name that a server said of a new pane's runs as the whole of one frame (`Server::name_for_the_maker`): `OSC 7772 ; number BEL` and nothing before it or after it. A program may print such a command, so the
+/// window believes it only as the first thing that it hears of a pane (`Sink::feed`), which the server says before the program can print a word. None for any other bytes.
+pub fn seed_alone(frame: &[u8]) -> Option<u64> {
+    let digits = frame.strip_prefix(b"\x1b]7772;")?.strip_suffix(&[BEL])?;
+    // A number of a `u64` has twenty digits at most.
+    if digits.is_empty() || digits.len() > 20 || !digits.iter().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    std::str::from_utf8(digits).ok()?.parse().ok()
 }
 
 /// A command that a shell said it had finished, for whoever wants to be told.
@@ -549,6 +561,13 @@ impl Taps {
     /// a name, as from a server of an earlier build, it is `after_picture` and names none.
     pub fn after_picture_seeded(seed: Option<u64>) -> Self {
         Taps { names: seed.map_or_else(Names::default, |last| Names { on: true, last }), ..Taps::after_picture() }
+    }
+
+    /// The scanner of a window for a pane that it asked its server for, once the server has said the name that its runs begin from (`seed_alone`, the first thing the window hears of the pane): the same as the
+    /// server's own, so it names every start from the first as the server does, and a run that it heard before it was ever sent a picture has the name that the picture will give it. A window that was told none
+    /// (a server of an earlier build) keeps `Taps::default` and names none.
+    pub fn named_from(seed: u64) -> Self {
+        Taps { names: Names { on: true, last: seed }, ..Taps::default() }
     }
 
     /// What ends the picture that a server sends of a pane: the name of the last start (`OSC 7772`), as one command of its own that the emulator of a window does not act on, and that no read of what a program

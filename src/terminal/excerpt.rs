@@ -173,8 +173,10 @@ fn apart_for(taken: u64, picture: Option<u64>) -> u64 {
 /// either. So a run of the same command that began just after a clear that erased the quoted one is not taken for it where two clocks put them together. The same name is no proof of anything: it is a count that the
 /// window and the server keep apart and that can be out of step (`osc::Names`), and a quote is never shown at a run because of it, so it finds no run that its moment and its command would not and no run beyond the
 /// reach of two clocks. A run that its pane saw without a name (`excerpt::UNNAMED`) is not a run that a server named: a name is given when a run begins and never after, so a server that began to name its runs
-/// between a quote and a clear (a pane handed over to a build that names) holds no run that it named as the quoted one. Where the quote has no word for it (a record of an earlier build) or the block has no
-/// name (a server of an earlier build), the moments decide as they did.
+/// between a quote and a clear (a pane handed over to a build that names) holds no run that it named as the quoted one. That holds only where the pane's scanner is in step with the server's from the start: a pane that
+/// a window asked for is told the name that its runs begin from before its shell speaks (`Server::name_for_the_maker`), and one that it attached to is sent it with the picture (`Taps::seed`); without that a
+/// run that the server named is seen unnamed, and every quote is refused at the picture that holds it. Where the quote has no word for it (a record of an earlier build) or the block has no name (a server of an
+/// earlier build), the moments decide as they did.
 ///
 /// A server of an earlier build gives no names, and there a run that began after a clear that erased the quoted one, and says the same command within the reach of two clocks, is the only candidate. What else the quote
 /// knows of its run refuses it the same way (`another_run`): where that run was typed in another folder or ended another way, it is not the quoted one, and where it printed other lines (`Run::output`) it is not shown

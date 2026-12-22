@@ -3144,6 +3144,19 @@ impl Server {
         }
     }
 
+    /// The window that asked for a pane is told, as the first thing it hears of it, the name that the pane's scanner begins its runs from (`Taps::seed`, read by `Sink::feed`): a window that made the pane is sent no
+    /// picture until its link breaks, and without the name it would call every run it heard till then by none, which the picture's runs (named by this scanner) are never taken for. Said apart from any picture and
+    /// before the program can print a word, so it is the first frame; nothing for a scanner that names no run, and a pane that nobody asked for tells no one.
+    fn name_for_the_maker(client: Option<&Arc<Client>>, pane: &Pane) {
+        if let Some(client) = client {
+            // The name is read with the pane's lock let go of before it is sent, as `tell_the_maker` does.
+            let seed = lock(&pane.inner).taps.seed();
+            if !seed.is_empty() {
+                client.send(Arc::new(wire::output(pane.id, &seed)));
+            }
+        }
+    }
+
     /// Starts a pane. The window that asked for it hears what it prints; a
     /// pane that nobody asked for is looked at by none, until one does.
     fn start(
@@ -3313,6 +3326,7 @@ impl Server {
         // The window that asked for the pane is told what the server knows of it before the program in it can print a word: the reader
         // thread, which sends what it prints, starts below.
         Self::tell_the_maker(client, &pane);
+        Self::name_for_the_maker(client, &pane);
         // A script that listens is told that the pane is there before the program in it can print a word, as the window is (`server_events`).
         self.pane_appeared(&pane);
         // A pane that takes the place of one that ended starts with the lines that one had, and a word that they are

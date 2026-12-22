@@ -622,6 +622,96 @@ fn a_window_goes_on_from_the_name_that_ends_the_last_picture_it_was_sent_and_fro
     assert_eq!(unnamed, Some(None), "the run is there and has no name");
 }
 
+/// A window that asked the server for the pane is sent no picture of it until its link breaks, and hears every run from the first: what the server says first of the pane is the name that its runs begin from (`Taps::seed`,
+/// `Sink::feed`), so a quote of a run heard before the break has the name that the picture gives the run, and the press on it after the break finds the run (it was said to be no longer in the Terminal, with its rows there,
+/// because the quote said that no name was given to its run and the picture's run had one). Two different commands that began within the reach of two clocks of each other, whichever way the clocks are apart, and
+/// the line broken twice. And the same window, a clear that erased the quoted run and ONE run of its command that began near its moment: that run has another name, the quote is gone as ever, and the run that is
+/// there has a quote of its own, which is found.
+#[test]
+fn a_quote_taken_in_a_pane_that_the_window_asked_for_is_found_after_the_first_reconnect_and_not_at_another_run_of_its_command() {
+    let lines = ["Sun Dec 20", "10:00:01"];
+    for skew in [-40, 0, 40, 120, 249] {
+        let what = format!("skew {skew}");
+        let mut world = World::new(40, 30, 400, false, skew);
+        world.server.taps = Taps::naming();
+        // The server says the name that its runs begin from before the shell says a word, and no picture is sent after it.
+        world.window.hear(None, &world.server.taps.seed());
+        world.pause = 100;
+        let first = world.run("echo HARBOR216", &["HARBOR216"], 0);
+        let second = world.run("echo HARBOR217", &["HARBOR217"], 0);
+        let one = world.window.quote(&[first.window], 0, 0, now_ms());
+        let two = world.window.quote(&[second.window], 0, 0, now_ms());
+        for quote in [&one, &two] {
+            assert!(
+                quote.record.run.as_ref().is_some_and(|run| !run.twin && run.serial.is_some_and(|name| name != excerpt::UNNAMED)),
+                "{what}: the window gave the run the name that the server gave it, with no picture"
+            );
+        }
+        for round in ["the first reconnect", "the second"] {
+            world.cut();
+            world.mend();
+            world.window.assert_here(&one, &first.both(), 0, &format!("{what}, {round}"));
+            world.window.assert_here(&two, &second.both(), 0, &format!("{what}, {round}"));
+        }
+        for missed in [true, false] {
+            let what = format!("{what}, the clear missed by the window: {missed}");
+            let mut world = World::new(40, 30, 400, false, skew);
+            world.server.taps = Taps::naming();
+            world.window.hear(None, &world.server.taps.seed());
+            world.pause = 100;
+            let first = world.run("date", &lines, 0);
+            let old = world.window.quote(&[first.window], 1, 1, now_ms());
+            assert!(
+                old.record.run.as_ref().is_some_and(|run| !run.twin && run.serial.is_some_and(|name| name != excerpt::UNNAMED)),
+                "{what}: no other run of the command was near it, and the run has the server's name"
+            );
+            if missed {
+                world.cut();
+            }
+            world.clear(CLEAR_ERASING_HISTORY);
+            let near = world.run("date", &lines, 0);
+            assert!(near.server.abs_diff(first.window) <= HEARD_APART_MS, "{what}: the one run that is left is within the reach of the quote's moment, and is no other than the one that a clear erased");
+            if !missed {
+                world.cut();
+            }
+            world.mend();
+            assert_eq!(world.window.standing(&old), Standing::Gone, "{what}");
+            let new = world.window.quote(&near.both(), 1, 1, now_ms());
+            world.window.assert_here(&new, &near.both(), 1, &what);
+        }
+    }
+}
+
+/// The name that the server says first of a pane is taken as the first thing that the window hears and as nothing after it: a frame that has more in it than the name, a name that comes after a word of the program (a
+/// program may print the command), and one that comes after a picture (which carries the name of its own, `Sink::restore`), name no run of the window.
+#[test]
+fn the_name_that_a_server_says_first_of_a_pane_is_taken_only_as_the_first_and_whole_frame_that_the_window_hears() {
+    const NAME: &[u8] = b"\x1b]7772;42\x07";
+    let lines = ["Sun Dec 20", "10:00:01"];
+    // The name that the first run of the window has once the window has been told `frames`, one after another, before the shell says its first run: none given, as the quote says it.
+    fn first_run_after(frames: &[&[u8]], lines: &[&str]) -> Option<u64> {
+        let mut world = World::new(40, 30, 400, false, 0);
+        for frame in frames {
+            world.window.hear(None, frame);
+        }
+        let ran = world.run("date", lines, 0);
+        world.window.quote(&[ran.window], 1, 1, now_ms()).record.run.and_then(|run| run.serial)
+    }
+    let none_given = Some(excerpt::UNNAMED);
+    assert_eq!(first_run_after(&[], &lines), none_given, "the control: a window that was told no name names no run");
+    assert!(first_run_after(&[NAME], &lines).is_some_and(|name| name != excerpt::UNNAMED), "the name came first, by itself: the window names its runs");
+    assert!(first_run_after(&[NAME, NAME], &lines).is_some_and(|name| name != excerpt::UNNAMED), "a second one is no other name, and the first stands");
+    assert_eq!(first_run_after(&[&b"hello\r\n"[..], NAME], &lines), none_given, "a word of the program came first: the name after it is the program's");
+    assert_eq!(first_run_after(&[&b"hello\r\n\x1b]7772;42\x07"[..]], &lines), none_given, "a frame that says more than the name is no name that the server said by itself");
+    assert_eq!(first_run_after(&[&b"\x1b]7772;42\x07hello\r\n"[..]], &lines), none_given, "nor is one that more bytes follow");
+    let mut world = World::new(40, 30, 400, false, 0);
+    world.mend();
+    world.window.hear(None, NAME);
+    let ran = world.run("date", &lines, 0);
+    let after_a_picture = world.window.quote(&[ran.window], 1, 1, now_ms()).record.run.and_then(|run| run.serial);
+    assert_eq!(after_a_picture, none_given, "a picture of a server that names none was put in: the name after it is the program's");
+}
+
 /// What a run keeps that had a twin, and what a run keeps that had none: the first is found by its own moment where the clocks agree, at the rows of its own run and not of its twin's; the second is found by the
 /// moment of the server's clock, whichever way that clock is off, among runs of its command that began a second before it and after.
 #[test]

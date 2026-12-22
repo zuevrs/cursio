@@ -127,6 +127,49 @@ fn the_name_that_ends_a_picture_is_read_from_its_end_and_nowhere_else() {
 }
 
 #[test]
+fn the_name_that_a_server_says_first_of_a_pane_is_read_only_where_it_is_the_whole_of_the_frame() {
+    assert_eq!(seed_alone(b"\x1b]7772;42\x07"), Some(42));
+    assert_eq!(seed_alone(format!("\x1b]7772;{}\x07", u64::MAX).as_bytes()), Some(u64::MAX));
+    // A name with other bytes in its frame is no name that the server said by itself: a picture's name is read at its end by `seed_of`, and what a program prints is not read at all.
+    assert_eq!(seed_alone(b"rows\x1b]7772;42\x07"), None);
+    assert_eq!(seed_alone(b"\x1b]7772;42\x07rows"), None);
+    assert_eq!(seed_alone(b"\x1b]7772;42\x07\x1b]7772;43\x07"), None, "two names are no one name");
+    // None, and none that is no number or that did not end.
+    assert_eq!(seed_alone(b""), None);
+    assert_eq!(seed_alone(b"\x1b]7772;\x07"), None);
+    assert_eq!(seed_alone(b"\x1b]7772;-1\x07"), None);
+    assert_eq!(seed_alone(b"\x1b]7772;+1\x07"), None);
+    assert_eq!(seed_alone(b"\x1b]7772;4x\x07"), None);
+    assert_eq!(seed_alone(b"\x1b]7772;42"), None, "a name that did not end");
+    assert_eq!(seed_alone(b"\x1b]7771;42\x07"), None, "another command of the server's");
+    assert_eq!(seed_alone(b"\x1b]7772;123456789012345678901\x07"), None, "more digits than a name has");
+    assert_eq!(seed_alone(b"\x1b]7772;99999999999999999999\x07"), None, "twenty digits that are more than a name can be");
+}
+
+#[test]
+fn a_window_that_began_from_the_name_that_the_server_began_from_names_every_run_as_the_server_does_with_no_picture_sent() {
+    // The server's scanner before the shell has said a word, and the name that it says first to the window that asked for the pane.
+    let mut server = Screen::new(Taps::naming());
+    let first = seed_alone(&server.taps.seed()).expect("a scanner that names its runs says the name that it begins from");
+    let mut window = Screen::new(Taps::named_from(first));
+    for command in ["ls", "pwd", "ls"] {
+        server.run(command);
+        window.run(command);
+    }
+    let (heard, held) = (window.names(), server.names());
+    assert_eq!(heard.len(), 3);
+    assert!(heard.iter().all(Option::is_some), "every run is named: {heard:?}");
+    assert_eq!(heard, held, "the runs that both heard from the first have one name each in both");
+    // A window that was told no name names none, and a window that began from another name names no run as the server does.
+    let mut unsent = Screen::new(Taps::default());
+    unsent.run("ls");
+    assert_eq!(unsent.names(), vec![None]);
+    let mut other = Screen::new(Taps::named_from(first.wrapping_add(1)));
+    other.run("ls");
+    assert_ne!(other.names(), vec![held[0]], "another name to begin from is no run of the server's");
+}
+
+#[test]
 fn what_a_program_prints_is_no_name_for_a_scanner_of_the_window_or_the_server() {
     let word = b"\x1b]7772;42\x07";
     // The scanner reads no name from what is printed: a name comes only with a picture, and only from its end.
