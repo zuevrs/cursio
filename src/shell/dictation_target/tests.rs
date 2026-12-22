@@ -13,6 +13,7 @@ use crate::voice::{Senses, Voice};
 use gpui_kit::TestAppContext;
 
 mod leave;
+mod reshare;
 mod screen;
 mod strip;
 mod terms;

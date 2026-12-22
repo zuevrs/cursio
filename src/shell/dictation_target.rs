@@ -3,10 +3,15 @@
 //! The pane is the Workspace's (`workspace/dictation_target.rs`); what the window adds is the computer. A talk begins on the computer in front, with the keyboard in one of its panes, and its
 //! words come to that pane of that computer: a window that has brought another computer forward meanwhile (even to come back) is a window the words are not typed into. The words come once; the
 //! place is taken when they do and let go of when the talk ends without any (`dictation_over`).
+//!
+//! The screen control of the Thread hears the talk as a conversation is heard (`attended::Ears`): the key opens it, the levels of the microphone say when the person's sound began (`dictation_level`)
+//! and the recognizer gives the words. What was said before the person lent a window anew is no word to the window that was lent after it, whichever of the three comes late, and what was said
+//! after it is the person's to it, a stop above all.
 
 use super::*;
 use crate::chat_ui::Dictated;
 use crate::screen::attended::{Ears, Hearing, thread_name};
+use crate::voice::turns::Talking;
 use crate::workspace::DictationSeat;
 use gpui_kit::WeakEntity;
 
@@ -17,6 +22,27 @@ pub(super) struct Begun {
     computers: u64,
     /// The pane, or none where the computer had no pane to give the keyboard.
     pub(super) seat: Option<DictationSeat>,
+    /// What the levels of its microphone say of when the person's sound began in it.
+    sound: Sound,
+}
+
+/// The levels of the microphone of a talk, read for the moment that a person's sound began in it: the screen control is told of it once, before the recognizer gives a word.
+#[derive(Default)]
+struct Sound {
+    talking: Talking,
+    told: bool,
+}
+
+impl Sound {
+    /// The next level, read at `now`: true once for a talk, at the level where a person's sound is taken to have begun (two frames above the room, which a click or a knock is not).
+    fn begins(&mut self, level: f32, now: Instant) -> bool {
+        self.talking.feed(level, now);
+        if self.told || !self.talking.speaking(now) {
+            return false;
+        }
+        self.told = true;
+        true
+    }
 }
 
 impl Shell {
@@ -26,7 +52,7 @@ impl Shell {
         let talk = self.voice.talks();
         let Some(workspace) = self.workspace() else { return };
         let seat = workspace.update(cx, |workspace, cx| workspace.dictation_begins(talk, window, cx));
-        self.dictating = Some(Begun { workspace: workspace.downgrade(), computers: self.computers_moved, seat });
+        self.dictating = Some(Begun { workspace: workspace.downgrade(), computers: self.computers_moved, seat, sound: Sound::default() });
         // The screen control hears this talk knowing whether the agent of its Thread is at work: the first words of an order to one at rest hold nothing back.
         Self::dictation_works(self.dictating.as_ref(), cx);
         // The words of this talk are no older than its key: what the screen control holds back after this is newer than they are, and they let go of none of it.
@@ -79,6 +105,20 @@ impl Shell {
         Self::dictation_works(self.dictating.as_ref(), cx);
         if let Some(mut ears) = Self::dictation_ears(self.dictating.as_ref()) {
             ears.partial(&format!("dictation-{}", self.voice.talks()), words);
+        }
+    }
+
+    /// A level of the microphone of the talk that is going on, read at `now`. When the levels say that the person's sound began in it, the screen control of the Thread where the talk began is told,
+    /// once, before any word comes: the key opened the talk, and the person may have lent a window anew since, so that its last words, or its first, which the recognizer gives late and sometimes
+    /// only at the end, cannot say whether they were said to that window or to the one before it. What began after the new share is the person's to it, a stop above all, and what began before is
+    /// not (`Ears::spoke`). A talk that did not begin in a Thread, or a host that has no screen control, is told nothing.
+    pub(super) fn dictation_level(&mut self, level: f32, now: Instant) {
+        let Some(began) = self.dictating.as_mut() else { return };
+        if !began.sound.begins(level, now) {
+            return;
+        }
+        if let Some(mut ears) = Self::dictation_ears(self.dictating.as_ref()) {
+            ears.spoke(&format!("dictation-{}", self.voice.talks()));
         }
     }
 

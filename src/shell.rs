@@ -5350,6 +5350,9 @@ impl Shell {
         if let crate::speech::Heard::Words(words) = &heard {
             self.dictation_partial(words, cx);
         }
+        if let crate::speech::Heard::Level(level) = &heard {
+            self.dictation_level(*level, Instant::now());
+        }
         let typed = self.voice.heard(heard, Instant::now());
         self.voice_moved(typed, window, cx);
         if answer {
