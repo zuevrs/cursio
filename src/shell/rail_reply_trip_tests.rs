@@ -2,9 +2,10 @@
 //! one card, goes to the card of another that asks and picks a choice, an error comes late on the first, and what was written is still there when its card is open again and goes with
 //! `Open in Thread` into the field of its own Thread, unsent. A press on the row of a pane in the group of the agent that began it opens that pane's own card, for the question it asks now, and a
 //! choice pressed on a card that was drawn before its Thread asked again in the same words goes nowhere. The choice goes once, to the agent whose card it was picked on and to no other of the same name, and what became of it
-//! (sent, declined, taken back) leaves nothing behind that is taken for the next answer. The shell is GPUI's test platform over a session that is closed (the link is pretended up where a
-//! send is the point); the panes are stand-ins whose program tells what an agent tells, nothing is started and no real agent is asked, and the computer that is far away is a name that
-//! the settings do not have, so that no ssh is run.
+//! (sent, declined, taken back) leaves nothing behind that is taken for the next answer. Words that did not get to their Thread (the link is down) are back in the field of the card of that
+//! Thread through a refresh, the list of what was missed and a question that is asked again or answered elsewhere, and go once to the question that is asked when they are sent again. The shell is
+//! GPUI's test platform over a session that is closed (the link is pretended up where a send is the point, and left down where a send that does not get there is); the panes are stand-ins whose
+//! program tells what an agent tells, nothing is started and no real agent is asked, and the computer that is far away is a name that the settings do not have, so that no ssh is run.
 //!
 //! What a native window draws of the card (its look, the pointer on it) is not in reach of these: it is the script of the minis.
 
@@ -956,4 +957,146 @@ fn a_reply_that_the_pane_cannot_take_stays_in_the_card_and_the_window_says_so_wi
     let said = o.shell.read_with(cx, |shell, cx| shell.local().read(cx).note_in_front_for_test());
     assert!(said.is_some_and(|(words, fault)| !words.is_empty() && !fault), "the window says that they are still there, and it is no fault");
     assert!(said_to(cx, &o, FIRST).is_empty(), "nothing was sent to the Thread");
+}
+
+#[gpui_kit::test]
+fn words_that_did_not_get_to_their_thread_are_back_in_its_field_through_a_refresh_and_the_list_and_go_once_when_sent_again(cx: &mut TestAppContext) {
+    fresh();
+    // The link is not pretended up: no server is there, and what is said to a Thread does not get to it.
+    let o = opened(cx, 0.0);
+    // Two Threads in tabs of one name wait for a name while the window is away, and the two rows of the list read alike.
+    begin(cx, &o, FIRST, "main", told(FIRST));
+    begin(cx, &o, SECOND, "main", told(SECOND));
+    asks_for_a_name(cx, &o, FIRST, 11);
+    asks_for_a_name(cx, &o, SECOND, 21);
+    open_list(cx, &o);
+    let row = row_of(cx, &o, SECOND);
+    press(cx, &o, RailEvent::OpenRun((None, AWAY), row));
+    assert_eq!(open_card_of(cx, &o), Some((None, SECOND)), "the row opened the card of the Thread that it is of");
+    type_on_card(cx, &o, "Ada");
+
+    // The words are sent and do not get there: one try was made, at the question of this card, and nothing is settled. The person is told, and the words are in the field again and kept for the
+    // Thread that they were written for, and for no other.
+    click(cx, &o, "rail-send");
+    assert_eq!(said_to(cx, &o, SECOND), vec![Input::Reply { ask: 21, text: "Ada".into() }], "one try, at the question of this card");
+    assert!(said_to(cx, &o, FIRST).is_empty(), "nothing was said to the other Thread: {:?}", said_to(cx, &o, FIRST));
+    assert!(waits(cx, &o, SECOND) && waits(cx, &o, FIRST), "nothing was settled: both questions are still open");
+    assert!(voice(cx, &o).is_some(), "the person is told that they did not go");
+    assert_eq!(open_card_of(cx, &o), Some((None, SECOND)), "the card stays, for another try");
+    assert!(field_has_words(cx, &o), "the words are in its field again");
+    assert_eq!(kept(cx, &o, SECOND).as_deref(), Some("Ada"));
+    assert_eq!(kept(cx, &o, FIRST), None, "and are no part of the reply of the Thread that reads alike");
+
+    // The rail is put in order again, as every look at it does, and the list is asked for and left again: the words stay where they were, and the row of the Thread has them back in its field.
+    let_the_voice_go(cx, &o);
+    refresh(cx, &o);
+    refresh(cx, &o);
+    assert!(field_has_words(cx, &o), "a refresh takes nothing out of the field");
+    open_list(cx, &o);
+    assert_eq!(open_card_of(cx, &o), Some((None, AWAY)));
+    assert_eq!(kept(cx, &o, SECOND).as_deref(), Some("Ada"), "the list is no place where words are lost");
+    let row = row_of(cx, &o, SECOND);
+    press(cx, &o, RailEvent::OpenRun((None, AWAY), row));
+    assert_eq!(open_card_of(cx, &o), Some((None, SECOND)));
+    assert!(field_has_words(cx, &o), "the row of the Thread brings its words back");
+
+    // The card of the Thread that reads alike has nothing in its field: the words were written for the other.
+    press(cx, &o, RailEvent::Pick((None, FIRST)));
+    assert_eq!(open_card_of(cx, &o), Some((None, FIRST)));
+    assert!(!field_has_words(cx, &o), "the words were written for the other Thread");
+    press(cx, &o, RailEvent::Pick((None, SECOND)));
+    assert!(field_has_words(cx, &o), "and are in the field of their own card when it is open again");
+    assert!(
+        said_to(cx, &o, FIRST).is_empty() && said_to(cx, &o, SECOND).len() == 1,
+        "going from card to card and to the list sends nothing: {:?} {:?}",
+        said_to(cx, &o, FIRST),
+        said_to(cx, &o, SECOND)
+    );
+
+    // The link is back and the person sends them again: they go, once, as the answer to the question of this Thread, and nothing goes to the other.
+    let _link = crate::terminal::pretend_link_up();
+    click(cx, &o, "rail-send");
+    let tries = said_to(cx, &o, SECOND);
+    assert!(tries.len() == 2 && tries.iter().all(|said| *said == Input::Reply { ask: 21, text: "Ada".into() }), "the try that did not get there and the one that did: {tries:?}");
+    assert!(!waits(cx, &o, SECOND), "the question that was answered is answered");
+    assert!(waits(cx, &o, FIRST) && said_to(cx, &o, FIRST).is_empty(), "the other Thread still waits for its own answer and was told nothing: {:?}", said_to(cx, &o, FIRST));
+    assert_eq!(kept(cx, &o, SECOND), None, "what went is not kept to go again");
+    assert_eq!(refused(cx, &o), None, "the queue took the one answer and refused none: {:?}", refused(cx, &o));
+}
+
+#[gpui_kit::test]
+fn words_that_did_not_get_through_are_let_go_of_once_their_thread_asks_again_and_go_once_to_the_new_question_when_sent_again(cx: &mut TestAppContext) {
+    fresh();
+    let o = opened(cx, 0.0);
+    // Two Threads in tabs of one name ask for a name in the same words.
+    begin(cx, &o, FIRST, "main", told(FIRST));
+    begin(cx, &o, SECOND, "main", told(SECOND));
+    asks_for_a_name(cx, &o, FIRST, 11);
+    asks_for_a_name(cx, &o, SECOND, 21);
+    show(cx, &o, FIRST);
+    let before = ask_shown(cx, &o);
+    type_on_card(cx, &o, "Ada");
+
+    // The words are sent and the link is down: they are in the field again, and the question that they were for is still open.
+    click(cx, &o, "rail-send");
+    assert_eq!(said_to(cx, &o, FIRST), vec![Input::Reply { ask: 11, text: "Ada".into() }], "one try, at the question of this card");
+    assert!(field_has_words(cx, &o) && waits(cx, &o, FIRST), "the words are in the field and the question is open");
+
+    // While they wait, the Thread has its question answered in its own field and asks again in the same words.
+    asks_again(cx, &o, FIRST, 11, 12);
+    assert_ne!(ask_shown(cx, &o), before, "the card is drawn for the question that is asked now");
+    assert!(field_has_words(cx, &o) && waits(cx, &o, FIRST), "the words wait, and the question that is asked now is open");
+
+    // The link is back. The first press is for the question before and goes nowhere: the words are still in the field, and nothing is settled.
+    let _link = crate::terminal::pretend_link_up();
+    click(cx, &o, "rail-send");
+    assert_eq!(said_to(cx, &o, FIRST).len(), 1, "the words were for the question before: {:?}", said_to(cx, &o, FIRST));
+    assert!(field_has_words(cx, &o) && waits(cx, &o, FIRST), "they are still in the field, and the question is still open");
+    assert_eq!(kept(cx, &o, FIRST).as_deref(), Some("Ada"));
+
+    // The next press is the person's, who has seen the question that is asked now: the words go once, as the answer to it, and nothing goes to the Thread of the same name.
+    click(cx, &o, "rail-send");
+    assert_eq!(
+        said_to(cx, &o, FIRST),
+        vec![Input::Reply { ask: 11, text: "Ada".into() }, Input::Reply { ask: 12, text: "Ada".into() }],
+        "the try that did not get there, and the one that did, to the question that is asked now"
+    );
+    assert!(!waits(cx, &o, FIRST), "the question that was answered is answered");
+    assert!(waits(cx, &o, SECOND) && said_to(cx, &o, SECOND).is_empty(), "the other Thread still waits for its own answer and was told nothing: {:?}", said_to(cx, &o, SECOND));
+    assert_eq!(refused(cx, &o), None, "{:?}", refused(cx, &o));
+}
+
+#[gpui_kit::test]
+fn words_that_did_not_get_through_are_not_sent_to_a_question_that_was_answered_meanwhile_and_the_next_press_sends_them_as_a_message(cx: &mut TestAppContext) {
+    fresh();
+    let o = opened(cx, 0.0);
+    begin(cx, &o, FIRST, "main", told(FIRST));
+    asks_for_a_name(cx, &o, FIRST, 11);
+    show(cx, &o, FIRST);
+    type_on_card(cx, &o, "Ada");
+    click(cx, &o, "rail-send");
+    assert_eq!(said_to(cx, &o, FIRST), vec![Input::Reply { ask: 11, text: "Ada".into() }], "one try, at the question of this card");
+    assert!(field_has_words(cx, &o) && waits(cx, &o, FIRST), "the words are in the field and the question is open");
+
+    // While they wait, the question is answered in the Thread's own field, and nothing is asked now: it is not offered on the list any more.
+    hear(cx, &o, FIRST, vec![Event::Answered { id: 11, label: None, ok: true }]);
+    sync(cx, &o);
+    refresh(cx, &o);
+    assert!(!waits(cx, &o, FIRST), "the question is settled");
+    assert!(!listed(cx, &o).contains(&FIRST), "and the list does not offer it: {:?}", listed(cx, &o));
+    assert!(field_has_words(cx, &o), "the words are still in the field");
+    assert_eq!(kept(cx, &o, FIRST).as_deref(), Some("Ada"));
+
+    // The link is back. The first press is for the question that was settled: no second answer goes to it, and the words stay.
+    let _link = crate::terminal::pretend_link_up();
+    click(cx, &o, "rail-send");
+    assert_eq!(said_to(cx, &o, FIRST).len(), 1, "no second answer to a question that was answered: {:?}", said_to(cx, &o, FIRST));
+    assert!(field_has_words(cx, &o), "the words are still in the field");
+
+    // The next press is the person's, who has seen that nothing is asked: the words go once, as the message they are, and nothing refuses it.
+    click(cx, &o, "rail-send");
+    let said = said_to(cx, &o, FIRST);
+    assert!(matches!(said.as_slice(), [Input::Reply { ask: 11, .. }, Input::Say { text, .. }] if text == "Ada"), "the try that did not get there and then one message: {said:?}");
+    assert_eq!(refused(cx, &o), None, "the queue was asked for no answer: {:?}", refused(cx, &o));
+    assert_eq!(kept(cx, &o, FIRST), None, "what went is not kept to go again");
 }

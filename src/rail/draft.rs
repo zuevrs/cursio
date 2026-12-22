@@ -85,6 +85,8 @@ impl Target {
 /// letter with its accent, or in the middle of an emoji that is several chars, whatever happened to the text on the way.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reply {
+    /// A retry must not turn an answer into a new message when the card is rebuilt after its question was settled.
+    pub(crate) question: Option<crate::waiting::Id>,
     text: String,
     caret: usize,
 }
@@ -94,7 +96,7 @@ impl Reply {
     pub fn new(text: impl Into<String>, caret: usize) -> Reply {
         let text = text.into();
         let caret = graphemes::head_bytes(&text, caret.min(text.len())).len();
-        Reply { text, caret }
+        Reply { text, caret, question: None }
     }
 
     pub fn text(&self) -> &str {

@@ -1281,16 +1281,15 @@ impl CardView {
             }
         }
         let held = self.field.read(cx);
-        let reply = Reply::new(held.text(), held.caret(cx));
+        let reply = self.bound_reply(held.text(), held.caret(cx));
         let turn = replies::turn(self.field_of.as_ref().map(|target| (target, reply)), to.as_ref());
         // Whose the field is comes before what it holds changes: the change is heard as a change of the reply of `to`.
         self.field_of = to;
         match turn {
             Turn::Stay => {}
             Turn::Set(reply) => {
-                // Words that come back were written for the question that stood on another card, or when this one was left: they are bound to what this card asks as they return, which is
-                // what the person sees them beside, and not to what the card that was in the field a moment ago asked.
-                self.written_against = None;
+                // A failed answer can outlive the card that showed its question. Keep the question through the restore so the first press after it changes only refreshes the field.
+                self.written_against = reply.question.clone().map(|ask| Asked { ask: Some(ask), menu: self.question_now(cx).menu });
                 self.field.update(cx, |field, cx| field.restore(reply.text(), reply.caret(), window, cx));
                 self.keep_reply(cx);
             }
@@ -1314,15 +1313,21 @@ impl CardView {
     /// What the field holds is kept for the agent it is for, at every change: a card that is let go of in a way that asks nothing of the field (its window shut under it) loses no word.
     /// It also notes the question that stood on the card when the words were begun (`written_against`), and lets go of it when the field is empty again.
     fn keep_reply(&mut self, cx: &App) {
-        if let Some(target) = &self.field_of {
-            let held = self.field.read(cx);
-            replies::keep(target, Reply::new(held.text(), held.caret(cx)));
-        }
         if self.field.read(cx).text().trim().is_empty() {
             self.written_against = None;
         } else if self.written_against.is_none() {
             self.written_against = Some(self.question_now(cx));
         }
+        if let Some(target) = &self.field_of {
+            let held = self.field.read(cx);
+            replies::keep(target, self.bound_reply(held.text(), held.caret(cx)));
+        }
+    }
+
+    fn bound_reply(&self, text: &str, caret: usize) -> Reply {
+        let mut reply = Reply::new(text, caret);
+        reply.question = self.written_against.as_ref().and_then(|asked| asked.ask.clone());
+        reply
     }
 
     /// What the card of the agent asks now, as it stands in the state: the choices it draws and the queue's name for its ask.
