@@ -197,7 +197,8 @@ fn the_keyboard_stays_in_the_sheet_when_apply_and_undo_take_their_own_button_awa
     choose(cx, &room, &incoming);
     // The last tick, and then Tab goes to Cancel and to Apply, which are buttons of the kit and no stops of the page's own.
     let last = last_row(&sheet_says(cx, &room));
-    keyboard_to(cx, &room, &format!("transfer-tick-{last}"));
+    // Reach the last switch by the same Tab sequence as the window. Forcing focus skips the traversal into the sheet.
+    assert!(super::rows_keyboard::tab_to(cx, room.handle, &room.view, &format!("transfer-tick-{last}"), 4), "Tab reaches the last offered key");
     tap(cx, room.handle, "tab");
     tap(cx, room.handle, "tab");
     tap(cx, room.handle, "enter");
