@@ -838,6 +838,13 @@ impl Far {
         let _ = up.to.send(line);
     }
 
+    /// The session of the same computer is up again after it was lost: the network that went or changed may have left this connection half open, which ssh's keep-alive takes 45 s to see, and
+    /// every question would wait out its patience on it until then. It is asked after at once as it is after a sleep (`look`, given the same time to answer) and is cut when it says nothing;
+    /// one that answers is left as it is, and one that is not up is not touched (`try_again` is for that one).
+    pub fn look_after_return(&self) {
+        self.look(AFTER_SLEEP);
+    }
+
     /// The computer was let go of: what waits for it is told so, the connection is hung up, and nothing is dialled again, not for a question that
     /// a thread of the window asks a moment later.
     pub fn close(&self) {

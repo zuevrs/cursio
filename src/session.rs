@@ -3714,7 +3714,7 @@ mod end_server;
 
 pub(crate) use standing::links_now;
 #[cfg(all(test, feature = "offscreen"))]
-pub(crate) use standing::{stand_in_condition, stand_in_session};
+pub(crate) use standing::{stand_in_condition, stand_in_session, was_asked_to_reconnect};
 
 /// What the end of a test does to the session that it made (`ends_with_the_test`).
 #[cfg(test)]

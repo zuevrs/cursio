@@ -101,6 +101,12 @@ pub(crate) fn stand_in_condition(session: &Session, condition: Condition) {
     tell(&session.shared, condition);
 }
 
+/// Whether a test's session was asked to try to reach its computer at once (`Session::reconnect_now`) and has not gone to do it yet: the bell that its connection waits on has been rung.
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) fn was_asked_to_reconnect(session: &Session) -> bool {
+    *lock(&session.shared.nudge.rung)
+}
+
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {
     use super::*;

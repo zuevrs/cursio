@@ -362,7 +362,7 @@ impl Handoffs<'_> {
     }
 
     /// Takes back what no longer holds: a yes that nothing was started under and a rule, of an assistant that was changed, a project that was taken away, or a tie that was closed or replaced.
-    /// Says how many it took back.
+    /// What ran out is let go of in the same write, and the tasks that waited for a yes that has ended go with it. Says how many it took back (not how many ran out).
     pub fn refresh(&self) -> usize {
         let people = self.people.read();
         let ended = self.grants.change(|book, now| {
@@ -413,8 +413,9 @@ impl Handoffs<'_> {
         lost
     }
 
-    /// Takes back the tasks that were ready to start under a yes that was taken back since. Nothing would start them (`Covering` refuses), and they are not left looking ready. A task that works,
-    /// or that has been tried, is not reached.
+    /// Takes back the tasks that wait for a yes, or were ready to start under one, when the yes ended since: it was taken back, said no to, or ran out unused. Nothing would start them (`Covering`
+    /// refuses), no card is drawn for a yes that has ended and none can be said to it, so they are not left looking ready or asking, holding one of the assistant's places for waiting handoffs, or
+    /// holding the place of the run of an Automation that made them. A task that works, or that has been tried, is not reached.
     fn withdraw_orphans(&self) {
         let orphans: Vec<OperationId> = {
             let book = self.grants.read();
@@ -422,8 +423,8 @@ impl Handoffs<'_> {
             tasks
                 .all()
                 .iter()
-                .filter(|task| task.phase == Phase::Waiting && task.start.is_none())
-                .filter(|task| book.of_operation(&task.id).is_some_and(|grant| matches!(grant.state, State::Revoked { .. })))
+                .filter(|task| matches!(task.phase, Phase::Proposed | Phase::Waiting) && task.start.is_none())
+                .filter(|task| book.of_operation(&task.id).is_some_and(|grant| !grant.state.is_live()))
                 .map(|task| task.id.clone())
                 .collect()
         };

@@ -88,13 +88,12 @@ fn an_assistant_that_was_changed_after_the_preview_is_given_no_yes() {
     assert_eq!(say_yes(&rig, &door, &offer).unwrap_err(), Refused::Standing);
     assert_eq!(rig.agents.threads(), 0);
 
-    // What was offered is not what stands any more, so it is no longer listed for a yes, and said yes to it is no yes.
+    // Refresh now withdraws the obsolete proposal as well as revoking the grant. A retry needs a new request and a new preview.
     assert!(door.pending().is_empty());
-    assert!(matches!(say_yes(&rig, &door, &offer), Err(Refused::Ended(_))));
-
-    // Offered again, as it is now, it is asked about again, as the same task with a yes of its own.
-    let again = offered(&rig, &door, "press-1");
-    assert_eq!(again.operation, offer.operation);
+    assert_eq!(work(&rig, &offer.operation).outcome, Some(Outcome::Withdrawn));
+    assert_eq!(say_yes(&rig, &door, &offer).unwrap_err(), Refused::NotWaiting(Phase::Ended.words().to_string()));
+    let again = offered(&rig, &door, "press-2");
+    assert_ne!(again.operation, offer.operation);
     assert_ne!(again.grant, offer.grant);
     say_yes(&rig, &door, &again).unwrap();
     thread_of(door.start(&again.operation, &rig.here()));
@@ -111,7 +110,9 @@ fn a_yes_to_the_preview_of_one_recipient_is_no_yes_to_another_that_took_its_plac
     assert_eq!(say_yes(&rig, &door, &offer).unwrap_err(), Refused::Standing);
     assert_eq!(rig.agents.threads(), 0);
     assert!(door.pending().is_empty(), "what was shown to say yes to is not listed for a yes any more");
-    assert!(matches!(say_yes(&rig, &door, &offer), Err(Refused::Ended(_))), "and the same yes said again is no yes");
+    // A changed recipient now ends the proposal too. The old approval cannot reach the replacement.
+    assert_eq!(work(&rig, &offer.operation).outcome, Some(Outcome::Withdrawn));
+    assert_eq!(say_yes(&rig, &door, &offer).unwrap_err(), Refused::NotWaiting(Phase::Ended.words().to_string()));
     assert!(door.start(&offer.operation, &rig.here()).is_err());
     assert_eq!(rig.agents.threads(), 0, "nothing was handed to either");
 }

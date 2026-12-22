@@ -7,10 +7,13 @@ use super::*;
 
 impl Workspace {
     /// The session of this Computer is up again: a file connection that was given up on, or waits out its while, and the forwards that were given up on or wait out a pause, are tried once now,
-    /// each by itself. What is up is left as it is and what is being made is not made twice, so a Computer whose session was the only thing that broke has nothing else done to it.
+    /// each by itself. What is up is left as it is and what is being made is not made twice, so a Computer whose session was the only thing that broke has nothing else done to it. The one thing
+    /// asked of a file connection that is up is whether it still answers (`Far::look_after_return`): the break that took the session may have left it half open, and the Files would show the
+    /// old rows and wait out their patience on it instead of making a new one.
     pub(super) fn channels_after_link(&mut self) {
         if let Some(far) = &self.far {
             far.try_again();
+            far.look_after_return();
         }
         if let Some(name) = &self.machine {
             crate::forward::retry_machine(name);
@@ -20,8 +23,12 @@ impl Workspace {
     /// The person has signed in to this Computer by hand: the command typed in the Terminal tab for it ended (`WorkspaceEvent::SetUpEnded`, which the window of This Mac tells only while the file still has the
     /// host and port that the line was typed for). What waited for them is tried once now, each by itself, as when its session comes up (`channels_after_link`): the file connection that was refused, with
     /// the Files panel asking at once if it shows the trouble, and the forwards that gave up or wait out a pause. What is up is left as it is. The Thread's session is not asked to reconnect and nothing that
-    /// was sent is sent again, so a Computer whose files alone were refused has only those tried.
+    /// was sent is sent again, so a Computer whose files alone were refused has only those tried. The one session that is asked is a session that gave up for a login (`Condition::Stuck`), which waits for a
+    /// person and which this sign-in is: it tries once, as its banner's `Try again` does. One that is up, or is being mended by itself, is not touched, and what was typed while it was veiled is never sent.
     pub(crate) fn computer_signed_in(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.session.condition(), crate::session::Condition::Stuck { .. }) {
+            self.session.reconnect_now();
+        }
         self.channels_after_link();
         if self.files.trouble.is_some() {
             self.files_again(cx);

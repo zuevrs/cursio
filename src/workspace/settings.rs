@@ -972,6 +972,9 @@ impl Workspace {
                 self.files.reading_far = None;
                 self.files.trouble = None;
                 self.files.tree = None;
+                // What the old host said of the changes is not believed of the one that has the name now: they are asked again at once, as when the person asks for the files again (`files_again`).
+                self.files.card.ship.stale = true;
+                self.files.card.ship.failed_at = None;
                 let far = self.far.clone();
                 let tab_menu = new.terminal.tab_menu && far.is_some();
                 for pane in self.panes.values() {

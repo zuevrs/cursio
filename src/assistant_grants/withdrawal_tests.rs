@@ -1,18 +1,21 @@
 //! A handoff that waits for a yes, or was said yes to and not started, when what it was made for changes under it: the Project is taken back and allowed again, there are fewer places to work in, the agent
-//! that does the work is another, or the Project goes in the middle of a start. Nothing that was given before goes on, only a yes to a preview that is made afterwards hands anything over, and it does so
-//! once. Over the same stand-in doors as `handoffs_tests`: no agent is begun, and the clocks are set by the test.
+//! that does the work is another, the Project goes in the middle of a start, or a day goes by with no answer. Nothing that was given before goes on, only a yes to a preview that is made afterwards hands
+//! anything over, and it does so once; and a task whose yes has ended does not stay behind asking for one. Over the same stand-in doors as `handoffs_tests`: no agent is begun, and the clocks are set by
+//! the test.
 
 use super::handoffs::Handoffs;
 use super::ledger::Grants;
-use super::record::{State, Why};
+use super::record::{GRANT_LIFE, State, Why};
 use super::refusal::Refused;
 use super::rig::{Rig, Wants, offered, say_yes, thread_of, work};
 use crate::assistant_tasks::limits::Limits;
 use crate::assistant_tasks::phase::{Outcome, Phase};
 use crate::assistant_tasks::ports::{Spend, Unmetered};
 use crate::assistant_tasks::store::Tasks;
+use crate::assistants::boundary;
+use crate::assistants::id::AssistantId;
 use crate::assistants::lifecycle::Edit;
-use crate::assistants::record::Seat;
+use crate::assistants::record::{Draft, Scope, Seat};
 use crate::assistants::store::Store as People;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -146,6 +149,134 @@ fn fewer_places_to_work_in_ask_again_and_the_yes_to_the_new_preview_hands_over_o
     say_yes(&rig, &door, &again).unwrap();
     thread_of(door.start(&again.operation, &rig.here()));
     assert_eq!(rig.agents.threads(), 1, "one Thread");
+}
+
+/// A day and a second after the clocks of the rig stood still: what asked for a yes then has run out.
+fn a_day_on() -> u64 {
+    1_000 + GRANT_LIFE + 1
+}
+
+/// The assistant `Bo`, made as `Reviewer` is and allowed in the same Project.
+fn make_bo(rig: &Rig) -> AssistantId {
+    let draft = Draft {
+        name: "Bo".into(),
+        role: "reviews diffs too".into(),
+        scope: Scope::Personal,
+        host: String::new(),
+        talks: Seat { agent: "claude".into(), model: None },
+        works: Some(Seat { agent: "codex".into(), model: Some("gpt-test".into()) }),
+        allowed: vec![boundary::grant("", &rig.world.root, 1).unwrap()],
+    };
+    rig.world.people.create(draft).unwrap()
+}
+
+#[test]
+fn a_preview_that_nobody_answered_for_a_day_is_taken_back_with_its_task_and_asked_again_as_a_new_one() {
+    let rig = Rig::new("preview-day");
+    let door = rig.door("run-a");
+    let offer = offered(&rig, &door, "press-1");
+    assert_eq!(work(&rig, &offer.operation).phase, Phase::Proposed);
+
+    // The window was closed over the day and is opened again: what it looks at first writes the file, and what ran out goes in that write.
+    let after = later(&rig, a_day_on);
+    let door = after.door(&rig, "run-b");
+    assert_eq!(door.refresh(), 0, "nobody took anything back: it ran out");
+    assert!(matches!(door.grant_of(&offer.operation).unwrap().state, State::Lapsed { .. }));
+    let task = work(&rig, &offer.operation);
+    assert_eq!((task.phase, task.outcome), (Phase::Ended, Some(Outcome::Withdrawn)), "no task is left asking for a yes that nobody can say: {task:?}");
+    assert!(door.pending().is_empty(), "and nothing waits for a person");
+    assert!(say_yes(&rig, &door, &offer).is_err());
+    assert_eq!(rig.agents.threads(), 0);
+
+    // A second look has nothing more to do, and what is asked again is a task of its own.
+    assert_eq!(door.refresh(), 0);
+    let again = Wants::read(&rig, "press-2").offer(&rig, &door).expect("asked again");
+    assert_ne!(again.operation, offer.operation);
+    assert_eq!(work(&rig, &again.operation).phase, Phase::Proposed);
+    assert_eq!(work(&rig, &offer.operation).phase, Phase::Ended);
+}
+
+#[test]
+fn a_preview_of_an_assistant_that_was_changed_is_taken_back_with_its_task_when_the_doors_look() {
+    let rig = Rig::new("preview-changed");
+    let door = rig.door("run-a");
+    let offer = offered(&rig, &door, "press-1");
+    let seat = Seat { agent: "claude".into(), model: None };
+    rig.world.people.edit(&rig.world.owner, rig.assistant().revision, Edit { role: None, talks: None, works: Some(Some(seat)) }).unwrap();
+
+    assert_eq!(door.refresh(), 1);
+    assert!(matches!(door.grant_of(&offer.operation).unwrap().state, State::Revoked { why: Why::Owner, .. }));
+    let task = work(&rig, &offer.operation);
+    assert_eq!((task.phase, task.outcome), (Phase::Ended, Some(Outcome::Withdrawn)), "the request is not left asking for a preview that is gone: {task:?}");
+    assert!(door.pending().is_empty());
+    assert!(say_yes(&rig, &door, &offer).is_err());
+    assert_eq!(rig.agents.threads(), 0);
+}
+
+#[test]
+fn a_yes_that_was_not_used_for_a_day_takes_the_task_that_was_ready_under_it_with_it() {
+    let rig = Rig::new("yes-day");
+    let door = rig.door("run-a");
+    let offer = offered(&rig, &door, "press-1");
+    say_yes(&rig, &door, &offer).unwrap();
+    assert_eq!(work(&rig, &offer.operation).phase, Phase::Waiting);
+
+    let after = later(&rig, a_day_on);
+    let door = after.door(&rig, "run-b");
+    assert!(door.start(&offer.operation, &rig.here()).is_err(), "a yes that ran out hands nothing over");
+    door.refresh();
+    assert!(matches!(door.grant_of(&offer.operation).unwrap().state, State::Lapsed { .. }));
+    let task = work(&rig, &offer.operation);
+    assert_eq!((task.phase, task.outcome), (Phase::Ended, Some(Outcome::Withdrawn)), "{task:?}");
+    assert_eq!(rig.agents.threads(), 0);
+}
+
+#[test]
+fn work_that_runs_is_not_reached_by_a_day_that_passes() {
+    let rig = Rig::new("running-day");
+    let door = rig.door("run-a");
+    let offer = offered(&rig, &door, "press-1");
+    say_yes(&rig, &door, &offer).unwrap();
+    thread_of(door.start(&offer.operation, &rig.here()));
+
+    let after = later(&rig, a_day_on);
+    let door = after.door(&rig, "run-b");
+    assert_eq!(door.refresh(), 0);
+    assert_eq!(work(&rig, &offer.operation).phase, Phase::Running);
+    assert!(matches!(door.grant_of(&offer.operation).unwrap().state, State::Started { .. }));
+    assert_eq!(rig.agents.threads(), 1, "and nothing is begun again");
+}
+
+#[test]
+fn after_a_restart_each_of_two_assistants_keeps_what_still_holds_and_only_what_ran_out_goes() {
+    let rig = Rig::new("ada-and-bo");
+    let bo = make_bo(&rig);
+    let door = rig.door("run-a");
+    let ada_asks = offered(&rig, &door, "press-ada");
+
+    // Bo asks an hour later, from a Thread of its own: one request is said yes to and begun, and one waits for its yes.
+    let hour = later(&rig, || 4_600);
+    let door_bo = hour.door(&rig, "run-a");
+    let bo_wants = |press: &str| Wants { caller: rig.parent("parent-bo"), ..Wants::read(&rig, press) };
+    let running = bo_wants("press-bo-1").offer_in(&door_bo, &bo, &rig.here()).expect("Bo asks");
+    say_yes(&rig, &door_bo, &running).unwrap();
+    thread_of(door_bo.start(&running.operation, &rig.here()));
+    let waiting = bo_wants("press-bo-2").offer_in(&door_bo, &bo, &rig.here()).expect("Bo asks again");
+
+    // The window is closed for a day and opened again as another run: it settles what a run that was cut short left, and looks at what holds.
+    let restarted = later(&rig, a_day_on);
+    let door = restarted.door(&rig, "run-b");
+    assert_eq!(door.restore(), 0, "nothing was cut short");
+    assert_eq!(door.refresh(), 0, "nobody took anything back");
+
+    assert!(matches!(door.grant_of(&ada_asks.operation).unwrap().state, State::Lapsed { .. }), "what asked for a day ran out");
+    let ada = work(&rig, &ada_asks.operation);
+    assert_eq!((ada.phase, ada.outcome), (Phase::Ended, Some(Outcome::Withdrawn)), "and its task goes with it: {ada:?}");
+    assert!(matches!(door.grant_of(&waiting.operation).unwrap().state, State::Offered), "Bo's request is an hour younger and still asks");
+    assert_eq!(work(&rig, &waiting.operation).phase, Phase::Proposed);
+    assert_eq!(work(&rig, &running.operation).phase, Phase::Running, "Bo's work goes on");
+    assert_eq!(rig.agents.threads(), 1, "and nothing was begun again");
+    assert_eq!(door.pending().len(), 1, "one request is left for a person to answer");
 }
 
 #[test]

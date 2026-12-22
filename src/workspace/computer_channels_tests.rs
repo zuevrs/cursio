@@ -8,7 +8,7 @@ use crate::far::{Dial, Far, Question};
 use crate::forward::{was_asked_to_try_again, StandIn, State as ForwardState};
 use crate::machines::{MachinesEvent, Status};
 use crate::returns;
-use crate::session::{stand_in_condition, stand_in_session, Condition};
+use crate::session::{stand_in_condition, stand_in_session, was_asked_to_reconnect, Condition};
 use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::workspace::agent_door_tests::window_of;
 use crate::workspace::sidebar::computers_tests::add;
@@ -621,4 +621,51 @@ fn the_press_on_the_sign_in_of_a_forward_asks_for_the_line_of_its_own_computer_f
     cx.update(|cx| ws.update(cx, |ws, _| ws.machine = Some("channels-forward-sign-in-gone".to_string())));
     cx.update(|cx| ws.update(cx, |ws, cx| ws.forward_sign_in(4371, 3000, cx)));
     assert!(asked.borrow().is_empty(), "a Computer with no chip is not signed in to");
+}
+
+#[gpui_kit::test]
+fn what_the_old_host_said_of_the_changes_is_asked_again_when_another_host_has_the_name(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("channels-rebind-changes");
+    let home = TestHome::new("channels-rebind-changes");
+    let (_guard, _handle, ws) = window_of(cx, &home, &[(61, "zsh")], true);
+    let this = "channels-rebind-changes-box";
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            ws.machine = Some(this.to_string());
+            ws.config.machines = vec![a_computer(this, "me@one.example.org")];
+        })
+    });
+    // The Changes were read from the first host and are believed: nothing says that they are old.
+    cx.update(|cx| ws.update(cx, |ws, _| ws.files.card.ship.stale = false));
+    take_up(cx, &ws, a_computer(this, "me@two.example.org"));
+    assert_eq!(far_host(cx, &ws).as_deref(), Some("me@two.example.org"));
+    assert!(
+        ws.read_with(cx, |ws, _| ws.files.card.ship.stale && ws.files.card.ship.failed_at.is_none()),
+        "the project's changes are not those of the host that had the name: they are asked of the new one at the next look"
+    );
+}
+
+#[gpui_kit::test]
+fn the_end_of_a_sign_in_asks_a_session_that_gave_up_for_a_login_to_try_once_and_touches_no_other(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("channels-session-signed-in");
+    let home = TestHome::new("channels-session-signed-in");
+    let (_guard, _handle, ws) = window_of(cx, &home, &[(61, "zsh")], true);
+    // Use a fresh connected session. The initial window fixture closes its temporary link, which also rings the retry bell.
+    let session = stand_in_session("channels-session-signed-in-box");
+    cx.update(|cx| ws.update(cx, |ws, _| {
+        ws.machine = Some("channels-session-signed-in-box".to_string());
+        ws.session = session.clone();
+    }));
+    assert!(!was_asked_to_reconnect(&session));
+    // A session that is up has nothing waiting for a person: the sign-in of its files or forwards does not ask it to reconnect.
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.computer_signed_in(cx)));
+    assert!(!was_asked_to_reconnect(&session), "a session that is up is left as it is");
+    // One that is being mended by itself is not asked either: its own pause runs out.
+    stand_in_condition(&session, Condition::Mending { tries: 2 });
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.computer_signed_in(cx)));
+    assert!(!was_asked_to_reconnect(&session), "a session that is being mended is left to its pause");
+    // One that gave up for a login waits for a person, and the sign-in that was just made is the person's word: it tries once.
+    stand_in_condition(&session, Condition::Stuck { short: "needs a login", said: "No key.".into() });
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.computer_signed_in(cx)));
+    assert!(was_asked_to_reconnect(&session), "a session that gave up for a login tries again when the sign-in ends");
 }

@@ -314,3 +314,23 @@ fn a_connection_that_was_being_made_when_the_computer_was_let_go_of_is_hung_up_a
     until("the connection that was made is hung up", || hung_up.load(Ordering::SeqCst) == 1);
     assert!(matches!(&*far.state(), State::Closed), "and it is not kept up");
 }
+
+#[test]
+fn the_session_coming_back_asks_after_a_file_connection_that_is_up_and_dials_none_that_is_not() {
+    // A connection that was never asked for is not dialled for the look, and one that was let go of stays so.
+    let dials = Arc::new(AtomicUsize::new(0));
+    let idle = Far::over("devbox".into(), Duration::from_secs(2), there("", dials.clone()));
+    idle.look_after_return();
+    assert!(matches!(&*idle.state(), State::Idle), "never asked for: it stays so");
+    idle.close();
+    idle.look_after_return();
+    assert!(matches!(&*idle.state(), State::Closed));
+    assert_eq!(dials.load(Ordering::SeqCst), 0, "nothing was dialled for a look");
+    // One that is up and says nothing, as a break of the network leaves it, is asked after at once: the look waits for its answer, which is what cuts it when none comes.
+    let far = Far::over("devbox".into(), Duration::from_secs(2), silent());
+    assert!(far.ask_within(Question::Home, Duration::from_millis(200)).is_err());
+    until("the connection is up", || is_up(&far));
+    until("the question that was not answered is let go of", || kept_for_answer(&far) == 0);
+    far.look_after_return();
+    assert_eq!(kept_for_answer(&far), 1, "the look is waiting for its answer");
+}

@@ -26,10 +26,33 @@ impl Workspace {
     /// `open_set_up_tab`, begun beside one forward of the Computer that was refused a login (`forward` is its port here and its port there): the end of the command asks that forward to try now, and the
     /// Computer, its files and its other forwards are told nothing. With none it is the Computer's own sign-in, which tells the end to the window as it always did.
     pub fn open_set_up_tab_for(&mut self, computer: String, line: String, forward: Option<(u16, u16)>, window: &mut Window, cx: &mut Context<Self>) {
+        // The tab of this very sign-in is still there, its line typed and its command not over: it comes to the front and nothing is typed again. The Files, the Browser's page and the Computers
+        // page each offer the sign-in, so a second press would otherwise leave a second ssh line waiting beside the first, and each of the two tabs would tell its own end.
+        if let Some(ix) = self.set_up_pane_waiting(&computer, forward).and_then(|pane| self.tab_of_pane(pane)) {
+            self.select_tab_at(ix, window, cx);
+            return;
+        }
         self.open_tab_with(line, false, window, cx);
         if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
             self.follow_set_up_for(pane, computer, forward);
         }
+    }
+
+    /// The pane of a tab that already waits for this sign-in: one that was opened for `computer` (beside the same forward, or beside none), has no command that ended yet (its end is waited for
+    /// still, `set_up_panes`), is in a tab of this window, and holds the line that was typed for the host and port that the file gives the name now. A line typed for another host is not this
+    /// sign-in's, and the file that has no such Computer has nothing to sign in to.
+    pub(super) fn set_up_pane_waiting(&self, computer: &str, forward: Option<(u16, u16)>) -> Option<PaneId> {
+        let now = self.config.machines.iter().find(|spec| spec.name == computer)?;
+        self.set_up_panes
+            .iter()
+            .filter(|(pane, (name, typed, beside))| {
+                name == computer
+                    && *beside == forward
+                    && typed.as_ref().is_some_and(|typed| crate::forward::same_destination(typed, now))
+                    && self.tab_of_pane(**pane).is_some()
+            })
+            .map(|(pane, _)| *pane)
+            .min()
     }
 
     /// The pane `pane` is where `computer` is set up: the end of the next command in it is told (`set_up_ended`). The entry that the file has for the name now is kept with it, as the one that

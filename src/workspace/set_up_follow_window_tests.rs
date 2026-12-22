@@ -274,3 +274,43 @@ fn a_tab_that_signs_in_for_a_forward_and_a_tab_that_signs_in_for_the_computer_ea
     assert!(was_asked_to_try_again(name, 44_031));
     assert_eq!(heard.borrow().len(), 1, "the end of the forward's tab is not the end of the Computer's");
 }
+
+/// The pane of the tab that already waits for the sign-in of `computer` (beside `forward`, or beside none), as a second press of it would find it.
+fn waiting_for(cx: &mut TestAppContext, workspace: &Entity<Workspace>, computer: &str, forward: Option<(u16, u16)>) -> Option<PaneId> {
+    workspace.read_with(cx, |ws, _| ws.set_up_pane_waiting(computer, forward))
+}
+
+#[gpui_kit::test]
+fn a_second_press_of_a_sign_in_that_waits_goes_to_its_tab_and_no_other_sign_in_is_taken_for_it(cx: &mut TestAppContext) {
+    let name = "studio";
+    let (_guard, _handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[1], "computer", window, cx);
+        tab_of(&mut ws, &[2], "forward", window, cx);
+        ws
+    });
+    file_lists(cx, &workspace, vec![entry(name, "me@one.example.org", &[])]);
+    assert_eq!(waiting_for(cx, &workspace, name, None), None, "nothing was typed yet: the first press opens the tab");
+    workspace.update(cx, |ws, _| {
+        ws.follow_sign_in_for_test(1, name);
+        ws.follow_forward_sign_in_for_test(2, name, 44_041, 3000);
+    });
+
+    // The Computer's own sign-in and the sign-in of one forward are two, each found by its own key: the same Computer, the same ports.
+    assert_eq!(waiting_for(cx, &workspace, name, None), Some(1));
+    assert_eq!(waiting_for(cx, &workspace, name, Some((44_041, 3000))), Some(2));
+    assert_eq!(waiting_for(cx, &workspace, name, Some((44_041, 8080))), None, "another forward is another sign-in");
+    assert_eq!(waiting_for(cx, &workspace, "attic", None), None, "and another Computer is none of it");
+
+    // A line that was typed for a host that the name has left is not what a press now would type: a new tab is made for the host that the file has, and the old one is left alone.
+    file_lists(cx, &workspace, vec![entry(name, "me@two.example.org", &[])]);
+    assert_eq!(waiting_for(cx, &workspace, name, None), None);
+    file_lists(cx, &workspace, vec![entry(name, "me@one.example.org", &["-i", "key"])]);
+    assert_eq!(waiting_for(cx, &workspace, name, None), Some(1), "a key put right is the same host at the same port");
+
+    // A tab whose command ended, and one that was closed, wait for nothing: the next press types the line again, in a tab of its own.
+    end_of_command(cx, &workspace, 1);
+    assert_eq!(waiting_for(cx, &workspace, name, None), None);
+    workspace.update(cx, |ws, _| ws.set_up_pane_gone(2));
+    assert_eq!(waiting_for(cx, &workspace, name, Some((44_041, 3000))), None);
+}
