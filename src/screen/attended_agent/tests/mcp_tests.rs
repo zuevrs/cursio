@@ -22,7 +22,8 @@ fn the_tool_lists_only_what_an_agent_may_say() {
     assert_eq!(schema["additionalProperties"], false);
     assert_eq!(schema["required"], json!(["op"]));
     let said: Vec<&String> = schema["properties"].as_object().map(|map| map.keys().collect()).unwrap_or_default();
-    assert_eq!(said, ["op", "scope", "frame", "selector", "action", "image"]);
+    // The title of a single button is also a way to ask for a press.
+    assert_eq!(said, ["op", "button", "scope", "frame", "selector", "action", "image"]);
     for host_key in ["v", "thread", "lease", "window", "generation"] {
         assert!(schema["properties"].get(host_key).is_none(), "{host_key} is the host's to say");
     }
@@ -90,4 +91,35 @@ fn a_call_is_the_agents_words_with_the_hosts_keys_put_in_last() {
         let said = json!({ "op": "preview", (key): "mine" });
         assert_eq!(compose(&host(), &said).map_err(|refused| refused.code), Err("host_key"), "{key}");
     }
+}
+
+#[test]
+fn a_named_press_looks_first_and_asks_once_in_the_same_window() {
+    let rig = Rig::new();
+    let answer = rig.call(json!({"op":"act","button":"save"}));
+    assert_eq!(answer["ok"], true, "{answer}");
+    let asked = rig.desk.asked("act");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["frame"], "frame-1");
+    assert_eq!(rig.desk.presses(), 1);
+    assert!(answer.get("tree").is_none());
+}
+
+#[test]
+fn a_named_press_cannot_guess_or_extend_the_lease() {
+    let mut rig = Rig::new();
+    for bad in [
+        json!({"op":"act","button":"Cancel"}), json!({"op":"act","button":"Delete"}),
+        json!({"op":"act","button":"Sav"}), json!({"op":"act","button":"Name"}),
+        json!({"op":"act","button":"Save","frame":"old"}), json!({"op":"act","button":"Save","lease":"other"}),
+        json!({"op":"preview","button":"Save"}), json!({"op":"act","button":"Save","scope":"display"}),
+    ] {
+        assert!(rig.call_error(bad.clone()).1, "{bad}");
+    }
+    rig.host.window = None;
+    assert!(rig.call_error(json!({"op":"act","button":"Save"})).1);
+    assert!(rig.desk.asked("act").is_empty());
+    let bot = Rig::of(super::super::Origin::Bot, true);
+    assert!(bot.call_error(json!({"op":"act","button":"Save"})).1);
+    assert!(bot.desk.asked("preview").is_empty());
 }

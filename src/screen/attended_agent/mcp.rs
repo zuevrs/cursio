@@ -123,7 +123,7 @@ pub(crate) fn tool() -> Value {
     json!({
         "name": TOOL,
         "title": "Work in the window you were given",
-        "description": "Work in the one window the person has given you, while they watch. Look first: op preview gives the tree of the window, and a frame. \
+        "description": "Work in the one window the person has given you, while they watch. When the person names a button to press, send only op act and button (the exact title). This looks first and requests one press using the same permissions. Never retry a press on your own. Otherwise op preview gives the tree of the window, and a frame. \
             Point with op show: the person sees the element, and nothing is done to it. Act with op act, naming the frame you looked at: the person approves \
             it on their screen, and may say no. A step that was carried out is answered with what it came to in evidence.result: status is changed, unchanged, gone \
             (the window is not there any more) or unverified (nobody looked after it, and why); where the window was seen again, target is the element you worked as it is \
@@ -137,6 +137,7 @@ pub(crate) fn tool() -> Value {
             "type": "object",
             "properties": {
                 "op": { "type": "string", "enum": ["preview", "show", "act", "pause", "stop", "resume", "replay"], "description": "What to do." },
+                "button": { "type": "string", "description": "Only with op act, by itself. The exact button title spoken or written by the person. No frame or selector." },
                 "scope": { "type": "string", "enum": ["window", "display"], "description": "The window (the default), or the display, which is for looking at." },
                 "frame": { "type": "string", "description": "The frame of the tree you looked at, for show and act; with image, the frame to picture." },
                 "selector": {
@@ -218,9 +219,56 @@ fn result(answer: Value) -> Value {
     json!({ "content": content, "isError": !ok })
 }
 
+/// A named press still goes through both calls. The window does the lookup between them,
+/// so a spoken instruction need not travel back to the model just to read a button id.
+fn named_press(attended: &Attended, host: &Host, arguments: &Value) -> Result<Value, Refused> {
+    use super::{Origin, scoped::same};
+    let bad = || Refused::new("malformed", "give only op act and the exact button title in one window");
+    let title = arguments["button"].as_str().ok_or_else(bad)?;
+    if arguments["op"] != "act" || arguments.as_object().map_or(0, Map::len) != 2 || host.window.is_none()
+        || title.trim().is_empty() || title.chars().count() >= crate::screen::tree::MOST_ELEMENT_TEXT || title.chars().any(char::is_control)
+    {
+        return Err(bad());
+    }
+    let ticket = {
+        let threads = attended.threads();
+        let held = threads.get(&host.thread).ok_or_else(super::unbound)?;
+        if held.origin != Origin::Person {
+            return Err(Refused::new("bot", "a bot cannot press a button"));
+        }
+        held.ticket
+    };
+    let preview = attended.handle(&compose(host, &json!({"op":"preview"}))?);
+    if preview["ok"] != true {
+        return Ok(preview);
+    }
+    let tree = &preview["tree"];
+    if tree["truncated"] != false {
+        return Err(Refused::new("incomplete", "the whole window could not be checked"));
+    }
+    let frame = tree["frame"].as_str().ok_or_else(bad)?;
+    let selector = {
+        let threads = attended.threads();
+        let held = threads.get(&host.thread).filter(|held| held.ticket == ticket).ok_or_else(super::unbound)?;
+        let seen = held.frames.of(frame, host.window.as_deref(), Some(&host.generation))?;
+        let mut matches = seen.nodes.iter().filter(|n| (same(&n.role, "AXButton") || same(&n.role, "button")) && same(&n.name, title));
+        let button = matches.next().ok_or_else(|| Refused::new("no_match", "no button has that name"))?;
+        if matches.next().is_some() {
+            return Err(Refused::new("ambiguous", "more than one button has that name"));
+        }
+        if button.protected {
+            return Err(Refused::new("protected", "the person must use this control"));
+        }
+        json!({"id":button.id, "role":button.role, "name":button.name})
+    };
+    let act = json!({"op":"act","frame":frame,"selector":selector,"action":{"kind":"press"}});
+    Ok(attended.handle(&compose(host, &act)?))
+}
+
 /// One call of the tool, as the given adapter answers it.
 pub(crate) fn call_with(attended: &Attended, host: &Host, arguments: &Value) -> Value {
     let answer = match compose(host, arguments) {
+        Ok(_) if arguments.get("button").is_some() => named_press(attended, host, arguments).unwrap_or_else(|why| reply::refusal(&why)),
         Ok(request) => attended.handle(&request),
         Err(refused) => reply::refusal(&refused),
     };
