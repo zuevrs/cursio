@@ -3,6 +3,7 @@
 //! stand-in of these tests, which writes down what it was asked.
 
 use super::*;
+use crate::assistant_space::{Need, Space, Stand};
 use crate::chat_ui::DelegateStand;
 use crate::handoff::recall::{Ask, Keeper, Kind, Reach, Record, Unread};
 use std::sync::Arc;
@@ -112,4 +113,67 @@ fn a_decision_that_changes_between_the_yes_and_the_start_is_not_sent_and_the_car
     let begun = world.wires.begun();
     assert_eq!(begun.len(), 1, "one start, and the first try was no start");
     assert!(!begun[0].first_message.contains("DELC-"), "no decision goes along, old words or new: {}", begun[0].first_message);
+}
+
+/// Time goes by for the looks that the window makes at the Threads of its tasks and at the records that its page is made from.
+fn looks(cx: &mut TestAppContext, world: &World) {
+    for _ in 0..4 {
+        settle(cx, world.handle);
+    }
+}
+
+/// The page of Mira's Thread, as the window gives it from the records now.
+fn page_now(cx: &mut TestAppContext, world: &World) -> Rc<Space> {
+    looks(cx, world);
+    cx.update(|cx| world.ws.read(cx).space_of(MINE, true, cx)).and_then(|given| given.space).expect("the Thread of Mira has a page")
+}
+
+#[gpui_kit::test]
+fn a_preview_made_again_twice_after_a_restart_is_one_task_on_the_page_and_every_record_stays(cx: &mut TestAppContext) {
+    let (world, kept, first) = standing(cx, "delegate-chosen-page", vec![written("note-parser", Kind::Memory, 1, "The parser is written by hand DELC-OLD.")]);
+    let seen = note_of(&first, "note-parser");
+
+    // The window is opened again over the same files and a decision is added. Nothing of the card is held in memory, so the preview is made again from the records, under the key that the card of a
+    // task has then (its own), and the first is taken back.
+    cx.update(|cx| world.ws.update(cx, |ws, _| ws.delegate.extras.clear()));
+    press(cx, &world, DelegateAct::Note { key: first.op.clone(), id: seen.id.clone(), revision: seen.revision, add: true });
+    let second = card(cx, &world).expect("the card stands again, with the decision chosen");
+    assert_ne!(second.op, first.op, "a preview of its own");
+    assert_eq!(note_of(&second, "note-parser").stand, DelegateStand::Chosen, "with the decision that was added");
+    let space = page_now(cx, &world);
+    assert_eq!(space.tasks.iter().map(|task| (task.key.clone(), task.stand)).collect::<Vec<_>>(), vec![(second.op.clone(), Stand::NeedsYou(Need::Yes))], "one line for the work, and it is the preview that stands");
+
+    // The yes is given and the decision is written again in that moment: the card is made again, and the second is taken back too.
+    let chat = chat_of(cx, &world, MINE);
+    cx.update(|cx| chat.update(cx, |_, cx| cx.emit(ChatEvent::Delegate(DelegateAct::Approve { key: second.key.clone(), op: second.op.clone(), digest: second.digest.clone() }))));
+    kept.change(vec![written("note-parser", Kind::Memory, 2, "The parser is made by a generator DELC-NEW.")]);
+    settle(cx, world.handle);
+    settle(cx, world.handle);
+    let third = card(cx, &world).expect("the card stands again, made from what is true now");
+    assert!(third.op != second.op && third.op != first.op, "a preview of its own again");
+
+    // A yes to what stands begins the work once, and it comes to an end.
+    yes(cx, &world);
+    assert_eq!(world.wires.begun().len(), 1, "the work was begun once, for the preview that stood");
+    hears(cx, &world, CHILD, &[Event::User { text: "go".into(), queued: false, files: Vec::new() }, Event::Started]);
+    looks(cx, &world);
+    hears(cx, &world, CHILD, &[Event::Said { text: "Three inputs fail.".into(), fresh: true }, Event::Done { how: How::Fine, words: String::new(), secs: 2 }]);
+    looks(cx, &world);
+    let told = with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_row_for_test(&third.op, cx));
+    assert!(told.is_ok(), "the result is told in the Thread that handed the task out");
+
+    // The page has one task, finished, where the records have three.
+    let space = page_now(cx, &world);
+    assert_eq!(space.tasks.iter().map(|task| (task.key.clone(), task.stand)).collect::<Vec<_>>(), vec![(third.op.clone(), Stand::Done)], "the work is one line, and no stopped line stands beside it");
+    assert_eq!(space.task_count(), 1, "the Tasks tab counts the work once");
+    assert_eq!(space.today.items.iter().map(|item| item.key.clone()).collect::<Vec<_>>(), vec![third.op.clone()], "and so does Today");
+    assert!(space.events.iter().all(|event| !event.key.contains(&first.op) && !event.key.contains(&second.op)), "the history has no line for a preview that was changed before it began");
+    assert_eq!(tasks_kept(&world), 3, "no record was taken out");
+
+    // What a program is told stays what the records say: the first two were taken back, each says what replaced it, and the last is complete.
+    let status = |op: &str| crate::assistant_hand::status_of(&world.stores.tasks, op).expect("a status");
+    let (one, two, last) = (status(&first.op), status(&second.op), status(&third.op));
+    assert_eq!((one.state, one.replaced_by.as_deref()), ("withdrawn", Some(second.op.as_str())));
+    assert_eq!((two.state, two.replaced_by.as_deref()), ("withdrawn", Some(third.op.as_str())));
+    assert_eq!((last.state, last.replaced_by), ("complete", None));
 }

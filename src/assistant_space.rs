@@ -10,6 +10,7 @@
 use crate::assistant_memory::record::{Decision, State as Said};
 use crate::assistant_tasks::phase::{Outcome, Phase};
 use crate::assistant_tasks::record::Operation;
+use crate::assistant_tasks::replaced::superseded;
 use crate::assistants::agent::Part;
 use crate::assistants::id::{AssistantId, ProjectId};
 use crate::assistants::record::Assistant;
@@ -374,13 +375,17 @@ fn events_of_task(task: &Operation, out: &mut Vec<Event>) {
 }
 
 /// The space of `facts.assistant` in `facts.project`. Only what belongs to that assistant in that Project is read: another assistant's task, another Project's decision and a conversation that
-/// is not this assistant's are never in it, whatever the lists that were handed over hold.
+/// is not this assistant's are never in it, whatever the lists that were handed over hold. A preview that a person changed before it began was taken back and made again, and its record says
+/// what replaced it: it is not a second task, so the one that stands is the one line of that work in the list, its count, Today and the history, and the records are as they were.
 pub fn build(facts: &Facts<'_>) -> Space {
     let one = facts.assistant;
     let day = |at: u64| facts.zone.local_of(i64::try_from(at).unwrap_or(i64::MAX)).div_euclid(crate::zone::DAY);
     let today = day(facts.now);
 
-    let mut tasks: Vec<Item> = facts.tasks.iter().filter(|task| task.owner == one.id && task.project == *facts.project).map(item_of).collect();
+    let replaced = superseded(facts.tasks);
+    let own: Vec<&Operation> = facts.tasks.iter().filter(|task| task.owner == one.id && task.project == *facts.project && !replaced.contains(&task.id)).collect();
+
+    let mut tasks: Vec<Item> = own.iter().copied().map(item_of).collect();
     tasks.sort_by(|a, b| a.stand.rank().cmp(&b.stand.rank()).then(b.at.cmp(&a.at)).then_with(|| a.key.cmp(&b.key)));
     tasks.truncate(MOST);
 
@@ -409,7 +414,7 @@ pub fn build(facts: &Facts<'_>) -> Space {
     for ran in &facts.runs {
         events.push(Event { key: format!("run-{}", ran.key), at: u64::try_from(ran.at).unwrap_or(0), what: ran.what.clone(), how: ran.how.clone(), ink: ran.ink, go: Go::Nowhere });
     }
-    for task in facts.tasks.iter().filter(|task| task.owner == one.id && task.project == *facts.project) {
+    for task in own.iter().copied() {
         events_of_task(task, &mut events);
     }
     for note in &notes {

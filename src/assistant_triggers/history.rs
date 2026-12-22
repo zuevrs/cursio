@@ -13,6 +13,7 @@ use crate::assistant_memory::history::{Outcome, Row, Spend, Why};
 use crate::assistant_memory::record::Source;
 use crate::assistant_tasks::phase::{Outcome as Ended, Phase};
 use crate::assistant_tasks::record::{Operation, Origin};
+use crate::assistant_tasks::replaced::superseded;
 use crate::assistants::id::AssistantId;
 use crate::assistants::snapshot::Snapshot;
 
@@ -122,7 +123,8 @@ pub fn newest(mut rows: Vec<Row>, most: usize) -> Vec<Row> {
 }
 
 /// The history of `assistant`: a row for each wake of its triggers that is kept and for each task that its Threads handed out, the newest first and no more than `MOST_ROWS`. `people` is the assistants as
-/// the file has them now: it decides which rows still lead to a Thread, and never which rows there are.
+/// the file has them now: it decides which rows still lead to a Thread, and never which rows there are. A preview that a person changed before it began was taken back and made again: the file says
+/// what replaced it (`replaced`), so the one that stands is the row of that work and the one that was taken back for it is no second row.
 pub fn rows(book: &Book, tasks: &[Operation], people: &Snapshot, assistant: &AssistantId) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     for receipt in book.receipts().iter().filter(|receipt| &receipt.assistant == assistant) {
@@ -130,6 +132,12 @@ pub fn rows(book: &Book, tasks: &[Operation], people: &Snapshot, assistant: &Ass
         let task = tasks.iter().find(|task| receipt.task.as_ref() == Some(&task.id) || task.press == press);
         rows.push(row_of_receipt(receipt, book.get(&receipt.trigger), task, people));
     }
-    rows.extend(tasks.iter().filter(|task| &task.owner == assistant && matches!(task.origin, Origin::OnDemand)).map(|task| row_of_task(task, people)));
+    let replaced = superseded(tasks);
+    rows.extend(
+        tasks
+            .iter()
+            .filter(|task| &task.owner == assistant && matches!(task.origin, Origin::OnDemand) && !replaced.contains(&task.id))
+            .map(|task| row_of_task(task, people)),
+    );
     newest(rows, MOST_ROWS)
 }

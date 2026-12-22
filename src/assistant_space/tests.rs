@@ -9,6 +9,8 @@ use crate::testkit::assistants as made;
 use crate::assistants::snapshot::Snapshot;
 use serde_json::Map;
 
+mod replaced;
+
 /// A day, in seconds. The tests stand at noon of the tenth day, in a zone with no offset.
 const DAY: u64 = 86_400;
 const NOW: u64 = 10 * DAY + 12 * 3_600;

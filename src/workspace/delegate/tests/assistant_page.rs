@@ -98,6 +98,36 @@ fn a_result_that_was_told_in_the_thread_is_what_the_done_line_of_the_page_leads_
 }
 
 #[gpui_kit::test]
+fn a_task_that_a_person_said_no_to_is_a_stopped_line_and_a_preview_changed_before_it_is_not_a_second_one(cx: &mut TestAppContext) {
+    let world = world(cx, "space-no");
+    // Said no to as it was made: nothing replaced it, so it stands on the page as what became of it.
+    propose(cx, &world, proposal("Check the parser", &[])).expect("the proposal is taken");
+    settle(cx, world.handle);
+    let alone = card(cx, &world).expect("a card stands");
+    press(cx, &world, DelegateAct::Decline { key: alone.key.clone(), op: alone.op.clone() });
+    looks(cx, &world);
+    let space = page(cx, &world, MINE).expect("a page");
+    assert_eq!(space.tasks.iter().map(|task| (task.key.clone(), task.stand)).collect::<Vec<_>>(), vec![(alone.op.clone(), Stand::Stopped)], "a task that was taken back with nothing in its place is a stopped line");
+    assert_eq!(space.task_count(), 1);
+
+    // Changed first and then said no to: the preview that was changed is no second line, and the one that was said no to is a stopped line of its own.
+    propose(cx, &world, proposal("Check the lexer", &[])).expect("another proposal is taken");
+    settle(cx, world.handle);
+    let first = card(cx, &world).expect("a card stands");
+    press(cx, &world, DelegateAct::Choose { key: first.key.clone(), piece: "p0".to_string(), out: true });
+    let second = card(cx, &world).expect("the card stands again");
+    assert_ne!(second.op, first.op, "the preview was made again");
+    press(cx, &world, DelegateAct::Decline { key: second.key.clone(), op: second.op.clone() });
+    looks(cx, &world);
+    let space = page(cx, &world, MINE).expect("a page");
+    let lines: Vec<(String, Stand)> = space.tasks.iter().map(|task| (task.key.clone(), task.stand)).collect();
+    assert_eq!(space.task_count(), 2, "two pieces of work that came to nothing: {lines:?}");
+    assert!(lines.contains(&(alone.op.clone(), Stand::Stopped)) && lines.contains(&(second.op.clone(), Stand::Stopped)), "each is a stopped line: {lines:?}");
+    assert!(lines.iter().all(|(key, _)| *key != first.op), "the preview that was changed first is not a line: {lines:?}");
+    assert_eq!(tasks_kept(&world), 3, "and all three records are kept");
+}
+
+#[gpui_kit::test]
 fn a_line_whose_task_is_gone_leads_nowhere_and_the_page_stays(cx: &mut TestAppContext) {
     let world = world(cx, "space-gone");
     begin_by_press(cx, &world, "Check the parser");

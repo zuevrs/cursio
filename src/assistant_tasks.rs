@@ -64,6 +64,7 @@ pub mod propose;
 pub mod recover;
 pub mod record;
 pub mod refusal;
+pub mod replaced;
 pub mod report;
 pub mod restore;
 pub mod steer;

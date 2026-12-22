@@ -8,8 +8,9 @@ use super::history::{MOST_ROWS, newest, outcome_of, outcome_of_task, rows};
 use super::notice::NoticeKind;
 use super::record::{Quota, Skip, Spent, Stage, TriggerId};
 use crate::assistant_memory::history::{Kind, Outcome, Row, Spend, Why};
+use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::phase::{Outcome as Ended, Phase};
-use crate::assistant_tasks::record::Access;
+use crate::assistant_tasks::record::{Access, Operation};
 
 const HOUR: i64 = 3_600;
 
@@ -265,6 +266,36 @@ fn two_helpers_that_finish_at_once_are_two_rows_in_a_fixed_order_and_a_run_is_no
         assert_eq!((source.agent.as_str(), source.task), ("codex", Some(helper.to_string())));
     }
     assert_eq!(history(&rig), rows, "and the same order whenever it is asked");
+}
+
+#[test]
+fn a_preview_that_was_taken_back_and_made_again_is_one_row_and_what_has_no_replacement_keeps_its_own() {
+    let rig = Rig::new("history-replaced");
+    let helpers: Vec<_> = rig.run(|process| (1..=3).map(|k| rig.helper(process, &format!("helper-{k}"))).collect());
+    let (first, second, alone) = (helpers[0].clone(), helpers[1].clone(), helpers[2].clone());
+    // The records of a preview that was changed before it began: the first was taken back, and says that the second replaced it. The third was taken back and nothing replaced it.
+    let taken_back = |task: &mut Operation| {
+        task.phase = Phase::Ended;
+        task.outcome = Some(Ended::Withdrawn);
+    };
+    rig.edit_task(&first, |task| {
+        taken_back(task);
+        task.replaced_by = Some(second.clone());
+    });
+    rig.edit_task(&alone, taken_back);
+    rig.end(&second, How::Done("fine"));
+    let rows = history(&rig);
+    let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+    assert!(!ids.contains(&format!("task:{first}").as_str()), "the preview that was taken back for another is no row of its own: {ids:?}");
+    assert!(ids.contains(&format!("task:{second}").as_str()), "the one that stands is the row of that work");
+    let kept = rows.iter().find(|row| row.id == format!("task:{alone}")).expect("a task that was taken back with nothing in its place is a row");
+    assert_eq!(kept.outcome, outcome_of_task(Phase::Ended, Some(Ended::Withdrawn)), "and says that it was taken back");
+    assert_eq!(rows.len(), 2);
+    // A replacement that the file does not have is no proof: that task is a row as well.
+    let missing = OperationId::parse(&format!("task-{:032x}", 99)).unwrap();
+    rig.edit_task(&alone, |task| task.replaced_by = Some(missing));
+    assert_eq!(history(&rig).len(), 2, "naming a task that is not there hides nothing");
+    assert_eq!(rig.task(&first).replaced_by, Some(second), "the record of the first still says what replaced it");
 }
 
 #[test]

@@ -214,6 +214,24 @@ mod tests {
     }
 
     #[test]
+    fn a_preview_that_was_taken_back_is_told_as_taken_back_with_what_replaced_it_and_never_as_complete() {
+        let taken_back = Status {
+            task: "task-1".to_string(),
+            title: "Check ordering".to_string(),
+            state: standing(Phase::Ended, Some(Outcome::Withdrawn)),
+            replaced_by: Some("task-2".to_string()),
+            note: None,
+            asks: Vec::new(),
+            result: None,
+        };
+        assert_eq!(taken_back.lines(), ["task: task-1", "title: Check ordering", "state: withdrawn", "replaced_by: task-2"], "what a program is told of it is what the file says, whatever a list shows");
+        let stands = Status { task: "task-2".to_string(), state: standing(Phase::Ended, Some(Outcome::Done)), replaced_by: None, ..taken_back.clone() };
+        assert_eq!(stands.lines(), ["task: task-2", "title: Check ordering", "state: complete"], "the one that stands says how it is, and names nothing that replaced it");
+        let nothing_replaced_it = Status { replaced_by: None, ..taken_back };
+        assert_eq!(nothing_replaced_it.lines().len(), 3, "a task that was taken back and has no replacement says only that it was");
+    }
+
+    #[test]
     fn what_is_asked_of_a_task_that_is_not_there_is_an_answer_and_not_a_guess() {
         let tasks = Tasks::at(crate::testkit::scratch::fresh("assistant-hand-status").join("tasks.json"));
         assert!(status_of(&tasks, "not a task id").is_err());
