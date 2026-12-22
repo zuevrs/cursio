@@ -55,6 +55,24 @@ fn access_beyond_the_one_word_that_scenes_need_is_named_and_that_word_is_not() {
 }
 
 #[test]
+fn every_surface_that_luau_code_can_fill_through_the_manifest_is_named() {
+    let home = home("theme-lost-surfaces");
+    let dir = plugin(&home.places.plugins_dir, "demo", Kind::Luau("return {}\n".to_string()), "", &[("dawn", png(4, 3, 10))]);
+    let mut manifest = discover_one("demo", &dir).manifest.expect("the plugin reads");
+    assert_eq!(of_plugin(&manifest, &dir), ["code"]);
+    manifest.blocks.push(Default::default());
+    manifest.sidebar_lists.push(Default::default());
+    manifest.board_sections.push(Default::default());
+    manifest.message_actions.push(Default::default());
+    manifest.draft_transforms.push(Default::default());
+    let codes = of_plugin(&manifest, &dir);
+    assert_eq!(codes, ["code", "blocks", "sidebar_lists", "board_sections", "message_actions", "draft_transforms"]);
+    for code in &codes {
+        assert!(!words(code).contains("Something else"), "{code} has words of its own");
+    }
+}
+
+#[test]
 fn a_part_that_this_cursio_does_not_know_is_named_as_such() {
     assert_eq!(left_behind(Kind::Scenes, "\n[mystery]\nfrom = \"elsewhere\"\n", &same), ["other"]);
 }
@@ -96,7 +114,7 @@ fn a_folder_of_very_many_files_of_code_is_cut_short_and_still_answers() {
 fn every_code_that_is_written_has_words_and_one_that_is_not_known_is_said_as_it_is() {
     for code in [
         "code", "program", "build", "chip", "line", "menu", "panels", "commands", "rail", "fences", "settings", "pane_actions", "composer_actions", "openers", "tools", "cli", "file_viewers", "messages",
-        "checks_turns", "access", "other",
+        "blocks", "sidebar_lists", "board_sections", "message_actions", "draft_transforms", "checks_turns", "access", "other",
     ] {
         let said = words(code);
         assert!(!said.is_empty() && !said.contains("Something else"), "{code}: {said}");

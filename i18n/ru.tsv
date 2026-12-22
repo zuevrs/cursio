@@ -9595,6 +9595,11 @@ Tools that agents can call	Инструменты, которые могут в�
 Commands of the cursio command line	Команды командной строки cursio
 Viewers for files	Просмотр файлов
 The way messages are drawn	Способ отрисовки сообщений
+Blocks that the plugin draws in answers	Блоки, которые плагин рисует в ответах
+Lists of Threads for the side of the window	Списки Тредов для боковой панели окна
+Sections of the Board	Разделы Доски
+Actions on selected words and on messages	Действия над выделенными словами и сообщениями
+Rewrites of the draft	Переписывание черновика
 Checks of what an agent did in a turn	Проверки того, что агент сделал за ход
 The access that the plugin asked for	Доступ, который запросил плагин
 Other parts that this Cursio does not know	Другие части, которых эта версия Cursio не знает

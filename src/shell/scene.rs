@@ -8,7 +8,21 @@
 
 use super::*;
 use crate::chat_ui::backdrops::{self, thread_scene};
-use crate::chat_ui::scene_card::{Front, SceneCard, SceneCardEvent, ThreadFront};
+use crate::chat_ui::scene_card::{Choice, Front, SceneCard, SceneCardEvent, ThreadFront};
+use crate::plugin_customize::after_review::{Due, Pending};
+use crate::settings_ui::plugins_page::PluginDo;
+use std::time::Instant;
+
+/// What stood for the background when a scene of a copy that is not on was picked: a pick is never written over a choice that the person made after it (the general setting, the project's own, the Thread's own).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Standing {
+    general: crate::config::ThreadBackground,
+    project: Option<crate::config::ThreadBackground>,
+    thread: Option<crate::config::ThreadBackground>,
+}
+
+/// A pick of a scene of a copy that is not on, with the choice it would have written and what stood then, while the person is asked whether to turn the copy on.
+pub(super) type Waiting = Pending<(Choice, Standing)>;
 
 /// The card while it is open: the view, and what it is listened to by.
 pub(super) struct OpenCard {
@@ -78,13 +92,16 @@ impl Shell {
                 backdrops::set_preview(setting.clone());
                 cx.notify();
             }
+            // A background that the person chooses in the card is theirs: a scene that waited for a review is let go of, and never written over it.
             SceneCardEvent::Save(changes) => {
+                self.trial_pick = None;
                 // A change that could not be written is said where it was picked (`write_changes`); the card is put away either way and the setting stands as the file has it.
                 let _ = self.save_changes(changes, window, cx);
                 self.close_scene_card(window, cx);
             }
             SceneCardEvent::Close => self.close_scene_card(window, cx),
             SceneCardEvent::SaveThread { thread, setting } => {
+                self.trial_pick = None;
                 // The Thread wears it from now on, whether or not the file could be written: there is no line of the card or of Settings to say a failure on, as the file of the settings has.
                 if let Err(error) = thread_scene::choose(thread, setting) {
                     eprintln!("cursio: could not keep the scene of this Thread: {}", crate::io_words::why(&error));
@@ -92,13 +109,16 @@ impl Shell {
                 self.close_scene_card(window, cx);
             }
             SceneCardEvent::FollowProject { thread } => {
+                self.trial_pick = None;
                 if let Err(error) = thread_scene::forget(thread) {
                     eprintln!("cursio: could not take the scene of this Thread away: {}", crate::io_words::why(&error));
                 }
                 self.close_scene_card(window, cx);
             }
-            // A scene of a copy that is not on was chosen: nothing is written, the card is put away and the page of the plugins asks, as it does for any plugin, whether to turn the copy on.
-            SceneCardEvent::Trial(plugin) => {
+            // A scene of a copy that is not on was chosen: nothing is written, the choice waits, the card is put away and the page of the plugins asks, as it does for any plugin, whether to turn the copy on.
+            // The choice is written only after the person's yes to that copy (`settle_trial_pick`); a review that is left leaves the background as it stands.
+            SceneCardEvent::Trial { plugin, key, then } => {
+                self.hold_trial_pick(plugin, key, then.clone(), cx);
                 self.close_scene_card(window, cx);
                 self.review_plugin(plugin, window, cx);
             }
@@ -109,6 +129,56 @@ impl Shell {
             SceneCardEvent::Change(plugin) => {
                 self.close_scene_card(window, cx);
                 self.plugin_do_from_card(crate::settings_ui::plugins_page::PluginDo::Change(plugin.clone()), window, cx);
+            }
+        }
+    }
+
+    /// What stands for the background now, for a pick that waits to be compared with: the general setting, the front project's own and the front Thread's own.
+    fn standing_of_card(&self, cx: &App) -> Standing {
+        Standing {
+            general: self.config.thread_background.clone(),
+            project: self.front_of_card(cx).and_then(|front| front.own),
+            thread: self.thread_of_card(cx).and_then(|thread| thread.own),
+        }
+    }
+
+    /// A scene of the copy `plugin` that is not on was picked in the card: the choice waits for the answer to the review of the copy (`plugin_customize::after_review`). A pick that stood is replaced.
+    fn hold_trial_pick(&mut self, plugin: &str, key: &str, then: Choice, cx: &App) {
+        let standing = self.standing_of_card(cx);
+        self.trial_pick = Some(Pending::new(plugin, key, (then, standing), Instant::now()));
+    }
+
+    /// The person said yes to turning a plugin on, in the review of a card of Settings: a pick that waits for that copy is for it from now on. Nothing is turned on here, which is the person's and the host's.
+    pub(super) fn note_yes_to_plugin(&mut self, what: &PluginDo) {
+        let (PluginDo::Enable(id) | PluginDo::EnableReviewed { id, .. }) = what else { return };
+        if let Some(pick) = &mut self.trial_pick {
+            pick.said_yes(id, Instant::now());
+        }
+    }
+
+    /// The scenes that the plugins give were read again (`served` are their keys): a pick that waits is written, as the card writes a choice, when the person said yes to its copy and the list gives the
+    /// scene now. It is let go of when it is too old, and it is not written over a background that the person chose meanwhile.
+    pub(super) fn settle_trial_pick(&mut self, served: &[String], window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pick) = &mut self.trial_pick else { return };
+        match pick.due(served, Instant::now()) {
+            Due::Wait => {}
+            Due::Drop => self.trial_pick = None,
+            Due::Write => {
+                let Some((then, before)) = self.trial_pick.take().map(Pending::into_held) else { return };
+                if before != self.standing_of_card(cx) {
+                    return;
+                }
+                match then {
+                    Choice::Thread { thread, setting } => {
+                        if let Err(error) = thread_scene::choose(&thread, &setting) {
+                            eprintln!("cursio: could not keep the scene of this Thread: {}", crate::io_words::why(&error));
+                        }
+                    }
+                    Choice::File(changes) => {
+                        let _ = self.save_changes(&changes, window, cx);
+                    }
+                }
+                cx.notify();
             }
         }
     }

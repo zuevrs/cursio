@@ -91,7 +91,7 @@ fn listening(cx: &mut TestAppContext, card: &Entity<SceneCard>) -> (Told, gpui_k
                 SceneCardEvent::Close => Heard::Close,
                 SceneCardEvent::SaveThread { thread, setting } => Heard::SaveThread(thread.clone(), setting.clone()),
                 SceneCardEvent::FollowProject { thread } => Heard::Follow(thread.clone()),
-                SceneCardEvent::Trial(plugin) => Heard::Trial(plugin.clone()),
+                SceneCardEvent::Trial { plugin, .. } => Heard::Trial(plugin.clone()),
                 SceneCardEvent::Make => Heard::Make,
                 SceneCardEvent::Change(plugin) => Heard::Change(plugin.clone()),
             })

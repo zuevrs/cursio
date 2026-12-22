@@ -90,12 +90,11 @@ impl Workspace {
         }
     }
 
-    /// A new Thread of the default agent, with `text` on its line and nothing sent: as the line for a new plugin is put there.
+    /// A new Thread of the default agent, with `text` on its line and nothing sent: as the line for a new plugin is put there. Where no agent can be started the Thread opens all the same, with the list of
+    /// agents to set up in it (`open_thread_tab` with an agentless Thread allowed), and the draft waits there: it is put in the pane that was opened and never in the Thread that happens to be in front.
     fn draft_in_a_new_thread(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.new_chat(window, cx);
-        if let Some(tab) = self.tabs.get(self.active)
-            && let Some(chat) = self.panes.get(&tab.focused).and_then(|pane| pane.chat.clone())
-        {
+        let Some(pane) = self.beginning_a_thread(|this| this.open_thread_tab(true, window, cx)) else { return };
+        if let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) {
             chat.update(cx, |chat, cx| chat.add_text(text, window, cx));
         }
     }

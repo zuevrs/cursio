@@ -230,6 +230,13 @@ fn this_label(name: &str, cut: usize) -> String {
 
 // ---- the card --------------------------------------------------------------------------------------------------
 
+/// What a choice in the card writes: the scene for the Thread alone, or the changes of the file (for a project, or for every Thread).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Choice {
+    Thread { thread: String, setting: ThreadBackground },
+    File(Vec<Change>),
+}
+
 /// What the card asks of the window.
 pub enum SceneCardEvent {
     /// What the pointer or a key is on, to be worn behind the card: nothing is written. None: no preview, the old one stands.
@@ -242,8 +249,9 @@ pub enum SceneCardEvent {
     SaveThread { thread: String, setting: ThreadBackground },
     /// The Thread follows its project again: its own choice is taken away.
     FollowProject { thread: String },
-    /// A scene of a copy that is not on yet was chosen: nothing is written, and the window asks whether to turn the copy on (the copy's id).
-    Trial(String),
+    /// A scene of a copy that is not on yet was chosen: nothing is written, and the window asks whether to turn the copy on (`plugin`, the copy's id; `key`, the scene's). `then` is what the choice would
+    /// have written had the copy been on, which the window keeps for the answer: the person's yes writes it once the scene is there to be drawn, and anything else leaves the background as it stands.
+    Trial { plugin: String, key: String, then: Choice },
     /// `Make one with an agent`: a new look is made from the template, with the draft for it on the line of a new Thread.
     Make,
     /// `Change with an agent` for the plugin that gives the background that stands (its id).
@@ -477,10 +485,14 @@ impl SceneCard {
     /// Thread, so that it keeps it when the general one changes.
     pub fn choose(&mut self, at: usize, cx: &mut Context<Self>) {
         let Some(entry) = self.list.get(at) else { return };
-        // A scene of a copy that is not on is looked at here and never chosen: nothing is written, and the way on is the review that turns the copy on.
+        // A scene of a copy that is not on is looked at here and never chosen: nothing is written, and the way on is the review that turns the copy on. What the choice would write is handed over with it.
         if backdrops::is_trial(&entry.key) {
             if let Draw::Scene(scene) = &entry.draw {
-                cx.emit(SceneCardEvent::Trial(scene.plugin.clone()));
+                let then = match (self.scope, &self.thread) {
+                    (Scope::Thread, Some(thread)) => Choice::Thread { thread: thread.id.clone(), setting: entry.setting() },
+                    _ => Choice::File(changes(entry.setting(), self.scope, self.front.as_ref())),
+                };
+                cx.emit(SceneCardEvent::Trial { plugin: scene.plugin.clone(), key: scene.key(), then });
             }
             return;
         }

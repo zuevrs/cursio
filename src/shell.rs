@@ -684,6 +684,8 @@ pub struct Shell {
     theme_editor: Option<theme_editor::OpenEditor>,
     /// The card that chooses what stands behind the Threads, while it is open over the window; the settings step aside while it is (`scene.rs`).
     scene_card: Option<scene::OpenCard>,
+    /// A scene of a copy that is not on, picked in the card, while the person is asked whether to turn the copy on: written after their yes to that copy, and never otherwise (`scene.rs`).
+    trial_pick: Option<scene::Waiting>,
     /// What ssh asks while a Computer is reached, answered in the window (`ssh_ask.rs`, `shell/ssh_questions.rs`): the questions of every attempt of this window,
     /// the card of the one in front, and the ones whose card was put away (they stay open for ssh and the menu of their Computer brings the card back).
     questions: crate::ssh_ask::Hub,
@@ -950,6 +952,7 @@ impl Shell {
             schemes_listening: schemes_heard::Listening::default(),
             theme_editor: None,
             scene_card: None,
+            trial_pick: None,
             questions: crate::ssh_ask::Hub::new(),
             ask: None,
             _ask_events: None,
@@ -1581,8 +1584,11 @@ impl Shell {
             WorkspaceEvent::PluginsChanged => {
                 if *source == self.local() {
                     self.show_plugins_in_settings(cx);
-                    crate::chat_ui::backdrops::set_scenes(crate::plugin_scenes::here(&self.config));
+                    let scenes = crate::plugin_scenes::here(&self.config);
+                    let served: Vec<String> = scenes.iter().map(|scene| scene.key()).collect();
+                    crate::chat_ui::backdrops::set_scenes(scenes);
                     self.scenes_changed_in_card(cx);
+                    self.settle_trial_pick(&served, window, cx);
                     self.mend_copy_choice(window, cx);
                 }
                 cx.notify();
@@ -2074,6 +2080,8 @@ impl Shell {
                 }
             }
             SettingsEvent::Plugin(what) => {
+                // A yes in the review of a copy whose scene was picked in the card is what lets that pick be written once the copy is on (`settle_trial_pick`).
+                self.note_yes_to_plugin(what);
                 // The chat of a new plugin is in the first window, which comes forward to show it.
                 if matches!(what, crate::settings_ui::plugins_page::PluginDo::New | crate::settings_ui::plugins_page::PluginDo::Change(_) | crate::settings_ui::plugins_page::PluginDo::Look) {
                     self.show_in_main(from_sheet, window, cx);
@@ -2280,7 +2288,14 @@ impl Shell {
         crate::mark::stack::set_count(new.tab_icon_count.cards());
         // The plugins that are on were changed in the file, or a plugin's own table (the step of its `parallax`, b2700): their scenes are read again, before the setting (b2698).
         if crate::plugin_scenes::scenes_may_differ(&old, &new) {
-            crate::chat_ui::backdrops::set_scenes(crate::plugin_scenes::here(&new));
+            let scenes = crate::plugin_scenes::here(&new);
+            let served: Vec<String> = scenes.iter().map(|scene| scene.key()).collect();
+            crate::chat_ui::backdrops::set_scenes(scenes);
+            // A scene that was picked for a copy that was not on can be given by this very reading of the file, which is the way the turn-on may reach the window before the list of plugins does. What it
+            // writes is a reading of the file again, so it waits until this one is through.
+            if self.trial_pick.is_some() {
+                cx.defer_in(window, move |this, window, cx| this.settle_trial_pick(&served, window, cx));
+            }
         }
         crate::chat_ui::set_thread_background(&new.thread_background);
         crate::chat_ui::set_thread_projects(&new);
@@ -2849,6 +2864,8 @@ impl Shell {
             self.hide(window, cx);
             return false;
         }
+        // A view can outlive its window. End the scene preview now, after all close prompts, before another window can start its own.
+        drop(self.scene_card.take());
         true
     }
 

@@ -88,6 +88,28 @@ fn a_change_makes_the_copy_and_leaves_the_draft_for_it_unsent_on_the_line_of_a_n
 }
 
 #[gpui_kit::test]
+fn where_no_agent_can_be_started_the_draft_waits_unsent_in_a_thread_that_opens_for_it(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (_guard, handle, workspace) = window_with(cx, Some(false));
+    // The programs that the window found are taken away: no agent can be started from here.
+    workspace.update(cx, |ws, _| ws.found.clear());
+    let at = folders("window-no-agent");
+    the_plugin_is_listed(cx, &workspace, &at);
+    let (tabs, before) = (tabs_of(cx, &workspace), at.original_files());
+
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.change_plugin_in(at.places.clone(), "demo", window, cx))).expect("the window is open");
+    cx.run_until_parked();
+
+    assert_eq!(at.folders_in_plugins(), ["demo", "demo-copy"], "the copy is made whether or not an agent is here");
+    assert_eq!(at.original_files(), before, "the original is as it was");
+    assert_eq!(tabs_of(cx, &workspace), tabs + 1, "a Thread opened, with no agent in it, and not a word went to another Thread");
+    let draft = draft_in_front(cx, &workspace).expect("that Thread has its field");
+    let copy = at.places.plugins_dir.join("demo-copy").display().to_string();
+    assert!(draft.contains(&copy), "the draft waits there, unsent: {draft}");
+    assert!(draft.ends_with(' '), "it stops where the person's own words begin: {draft:?}");
+}
+
+#[gpui_kit::test]
 fn a_change_of_the_example_that_comes_with_the_app_copies_it_beside_the_persons_own_and_the_draft_names_the_copy_alone(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
     let (_guard, handle, workspace) = window_with(cx, Some(false));

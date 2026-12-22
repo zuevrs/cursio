@@ -8,6 +8,7 @@
 use crate::plugin_host;
 use std::path::{Path, PathBuf};
 
+pub(crate) mod after_review;
 pub(crate) mod choice;
 pub(crate) mod copy;
 pub(crate) mod prompt;
@@ -16,6 +17,8 @@ pub(crate) mod start;
 pub(crate) mod trial;
 pub(crate) mod verdict;
 
+#[cfg(test)]
+mod after_review_tests;
 #[cfg(test)]
 mod choice_tests;
 #[cfg(test)]

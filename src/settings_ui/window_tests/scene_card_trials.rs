@@ -4,7 +4,7 @@
 use super::scene_card_small::{Given, card_in_a_window, settle};
 use super::*;
 use crate::chat_ui::backdrops::{self, Draw};
-use crate::chat_ui::scene_card::{SceneCard, SceneCardEvent};
+use crate::chat_ui::scene_card::{Choice, SceneCard, SceneCardEvent, Scope, ThreadFront, changes};
 use crate::config::ThreadBackground;
 use crate::plugin_scenes::SceneData;
 use std::cell::RefCell;
@@ -45,7 +45,18 @@ fn heard(cx: &mut TestAppContext, card: &Entity<SceneCard>) -> Rc<RefCell<Vec<St
                 SceneCardEvent::Close => "close".to_string(),
                 SceneCardEvent::SaveThread { .. } => "save thread".to_string(),
                 SceneCardEvent::FollowProject { .. } => "follow project".to_string(),
-                SceneCardEvent::Trial(plugin) => format!("trial {plugin}"),
+                // The choice that goes with it is the one the card writes for that scene, for every Thread or for the Thread that the card is on: what the window keeps for the answer to the review.
+                SceneCardEvent::Trial { plugin, key, then } => {
+                    let setting = ThreadBackground::Scene(key.clone());
+                    let kept = if *then == Choice::File(changes(setting.clone(), Scope::All, None)) {
+                        "as chosen"
+                    } else if *then == (Choice::Thread { thread: "thread-seven".to_string(), setting }) {
+                        "for the thread"
+                    } else {
+                        "other"
+                    };
+                    format!("trial {plugin} {key} {kept}")
+                }
                 SceneCardEvent::Make => "make".to_string(),
                 SceneCardEvent::Change(plugin) => format!("change {plugin}"),
             })
@@ -76,11 +87,41 @@ fn the_scene_of_a_copy_that_is_off_is_a_tile_beside_the_originals_and_choosing_i
     backdrops::set_preview(Some(setting.clone()));
     assert!(matches!(backdrops::drawing(&setting), Draw::Scene(_)), "the scene is drawn while the card points at it");
     cx.update(|cx| card.update(cx, |card, cx| card.choose(at, cx)));
-    assert_eq!(*told.borrow(), [format!("try {copy_key}"), "trial demo-copy".to_string()], "choosing it asks for the review and writes nothing");
+    assert_eq!(
+        *told.borrow(),
+        [format!("try {copy_key}"), format!("trial demo-copy {copy_key} as chosen")],
+        "choosing it asks for the review and writes nothing, and hands over the very choice that was made for the window to keep"
+    );
 
     backdrops::set_preview(None);
     assert!(matches!(backdrops::drawing(&setting), Draw::Field), "a setting that names it draws nothing of it: the copy is not on");
     assert!(backdrops::find(&copy_key).is_none(), "and no key finds it");
+}
+
+#[gpui_kit::test]
+fn a_scene_of_a_copy_that_is_off_picked_for_this_thread_hands_over_the_choice_of_that_thread_and_writes_nothing(cx: &mut TestAppContext) {
+    let given = Given::scenes("scene-card-trial-thread");
+    let original = given.plugin.scenes[1].clone();
+    let copy_key = format!("demo-copy/{}", original.id);
+    let _tried = Tried::like(&original, "demo-copy");
+    let (_guard, handle, card) = card_in_a_window(cx);
+    settle(cx, handle);
+    cx.update(|cx| {
+        card.update(cx, |card, cx| {
+            card.set_thread(Some(ThreadFront { id: "thread-seven".to_string(), own: None }), cx);
+            card.choose_scope(Scope::Thread, cx);
+        })
+    });
+    settle(cx, handle);
+
+    let told = heard(cx, &card);
+    let at = backdrops::all_for_card().iter().position(|entry| entry.key == copy_key).expect("the tile is in the card's list");
+    cx.update(|cx| card.update(cx, |card, cx| card.choose(at, cx)));
+    assert_eq!(
+        *told.borrow(),
+        [format!("trial demo-copy {copy_key} for the thread")],
+        "the choice that waits for the review is the Thread's own, so that the answer to it gives the Thread its scene and no other Thread"
+    );
 }
 
 #[gpui_kit::test]

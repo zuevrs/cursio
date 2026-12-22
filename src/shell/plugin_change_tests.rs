@@ -14,6 +14,7 @@ use crate::plugin_customize::Places;
 use crate::plugin_host::ApprovalStore;
 use crate::plugin_proto::{BACKGROUNDS_SINCE, LUAU_SINCE};
 use crate::session::Session;
+use crate::settings_ui::plugins_page::PluginDo;
 use crate::testkit::picture_heads;
 use crate::testkit::scratch::Scratch;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -509,4 +510,159 @@ fn a_copy_of_luau_code_that_loses_its_code_gives_the_background_back_and_the_ori
     assert_eq!(o.place.text(), text);
     assert_eq!(files_under(&original), original_before, "the original is as it was");
     assert_eq!(approved(), approvals, "nobody approved anything");
+}
+
+/// The approval that the yes of a review writes for a copy, taken away again when this goes: the approvals of a computer are one file that every test of the process shares.
+struct Approval(String);
+
+impl Approval {
+    fn of(started: &Started) -> Approval {
+        let data = Places::here().data_dir;
+        std::fs::create_dir_all(data.join("plugins")).expect("the folder of what is kept of plugins");
+        let plugin = crate::plugin_host::discover_one(&started.id, &started.dir);
+        let mut approvals = ApprovalStore::load(&data);
+        approvals.approve(&started.id, plugin.manifest_sha256.as_deref().expect("the manifest has a hash"), "review", 1);
+        approvals.save(&data).expect("the approval is kept");
+        Approval(started.id.clone())
+    }
+}
+
+impl Drop for Approval {
+    fn drop(&mut self) {
+        let data = Places::here().data_dir;
+        let mut approvals = ApprovalStore::load(&data);
+        approvals.put_back(&self.0, None);
+        let _ = approvals.save(&data);
+    }
+}
+
+/// The card opened and the scene `night` of the changed copy picked in it, as a click does: the key of the scene. What the window does with the pick is what the tests below look at.
+fn pick_the_scene_of(cx: &mut TestAppContext, o: &Opened, started: &Started) -> String {
+    let trial = format!("{}/night", started.id);
+    ask(cx, o, |shell, window, cx| shell.open_scene_card(window, cx));
+    cx.run_until_parked();
+    let at = keys(&backdrops::all_for_card()).iter().position(|key| *key == trial).expect("the card lists the scene of the copy that is not on");
+    let card = o.shell.read_with(cx, |shell, _| shell.scene_card_view()).expect("the card is open");
+    cx.update(|cx| card.update(cx, |card, cx| card.choose(at, cx)));
+    cx.run_until_parked();
+    trial
+}
+
+/// The host turns the copy on after the person's yes in the review: the settings name it, it is approved as it stands, and the window is told that the plugins changed. Returns what keeps the approval.
+fn host_turns_on(cx: &mut TestAppContext, o: &Opened, started: &Started, settings: &str) -> Approval {
+    ask(cx, o, |shell, _, _| shell.note_yes_to_plugin(&PluginDo::Enable(started.id.clone())));
+    let approval = Approval::of(started);
+    std::fs::write(o.place.file(), format!("{settings}\n[plugins]\nenabled = [\"{}\"]\n", started.id)).expect("the host writes the turn-on");
+    cx.update(|cx| o.shell.update(cx, |shell, _| shell.config.plugins.enabled.push(started.id.clone())));
+    plugins_changed(cx, o);
+    approval
+}
+
+#[gpui_kit::test]
+fn a_scene_picked_for_a_copy_that_is_not_on_is_chosen_after_the_yes_to_its_review_and_only_then(cx: &mut TestAppContext) {
+    let settings = "thread_background = \"glyphs\"\n";
+    let mut o = opened(cx, "pick-yes", settings);
+    let started = o.place.changed_copy("pick-yes");
+    let approvals = approved();
+    let trial = pick_the_scene_of(cx, &o, &started);
+
+    assert!(o.shell.read_with(cx, |shell, _| shell.scene_card_view()).is_none(), "the card is put away");
+    assert_eq!(o.place.text(), settings, "picking a scene of a copy that is not on writes nothing");
+    assert_eq!(background(cx, &o), ThreadBackground::Glyphs, "and the background stands as it did");
+    assert!(o.shell.read_with(cx, |shell, _| shell.config.plugins.enabled.is_empty()), "the pick turned nothing on");
+    assert_eq!(approved(), approvals, "and approved nothing");
+    plugins_changed(cx, &o);
+    assert_eq!(background(cx, &o), ThreadBackground::Glyphs, "the plugins changing is no answer to the review");
+
+    let _approval = host_turns_on(cx, &o, &started, settings);
+    assert_eq!(background(cx, &o), on_scene(&trial), "the scene that was picked is the one that is chosen once the person said yes and the copy is on");
+    let text = o.place.text();
+    assert!(text.contains(&format!("thread_background = \"{trial}\"")), "and the file says so: {text}");
+    assert!(text.contains("[plugins]"), "{text}");
+    assert!(o.place.note_of(&started.id).is_some(), "the copy is still a copy and keeps its note, which gives the background back if it fails");
+
+    // The next look finds nothing waiting and writes nothing more.
+    plugins_changed(cx, &o);
+    assert_eq!(o.place.text(), text);
+}
+
+#[gpui_kit::test]
+fn a_scene_picked_for_a_copy_is_not_chosen_when_the_review_is_left_and_the_copy_stays_off(cx: &mut TestAppContext) {
+    let settings = "thread_background = \"glyphs\"\n";
+    let mut o = opened(cx, "pick-left", settings);
+    let started = o.place.changed_copy("pick-left");
+    let approvals = approved();
+    let before = files_under(&o.place.plugins());
+    let _trial = pick_the_scene_of(cx, &o, &started);
+
+    // The review is left: no yes comes, and the window is told of plugin changes now and then.
+    for _ in 0..3 {
+        plugins_changed(cx, &o);
+    }
+    assert_eq!(background(cx, &o), ThreadBackground::Glyphs, "nothing was chosen");
+    assert_eq!(o.place.text(), settings, "nothing was written");
+    assert!(o.shell.read_with(cx, |shell, _| shell.config.plugins.enabled.is_empty()), "the changed copy was not turned on");
+    assert_eq!(approved(), approvals, "nor approved");
+    assert_eq!(files_under(&o.place.plugins()), before, "and its folder is as the agent left it");
+}
+
+#[gpui_kit::test]
+fn a_background_that_the_person_chose_while_the_review_stood_open_is_not_written_over_by_the_pick(cx: &mut TestAppContext) {
+    let settings = "thread_background = \"glyphs\"\n";
+    let mut o = opened(cx, "pick-manual", settings);
+    let started = o.place.changed_copy("pick-manual");
+    let trial = pick_the_scene_of(cx, &o, &started);
+
+    // Another choice is made while the review stands open (here by the setting that the window wears), and then the yes comes.
+    cx.update(|cx| o.shell.update(cx, |shell, _| shell.config.thread_background = ThreadBackground::Off));
+    let _approval = host_turns_on(cx, &o, &started, settings);
+    assert_eq!(background(cx, &o), ThreadBackground::Off, "the person's choice stands");
+    assert!(!o.place.text().contains(&trial), "and the pick is not written: {}", o.place.text());
+
+    // The pick was let go of: a later look does not write it either.
+    plugins_changed(cx, &o);
+    assert_eq!(background(cx, &o), ThreadBackground::Off);
+    assert!(!o.place.text().contains(&trial), "{}", o.place.text());
+}
+
+#[gpui_kit::test]
+fn a_scene_chosen_after_its_review_whose_copy_then_breaks_gives_back_the_background_that_stood_before_the_copy(cx: &mut TestAppContext) {
+    let settings = "thread_background = \"glyphs\"\n";
+    let mut o = opened(cx, "pick-back", settings);
+    let started = o.place.changed_copy("pick-back");
+    let trial = pick_the_scene_of(cx, &o, &started);
+    let _approval = host_turns_on(cx, &o, &started, settings);
+    assert_eq!(background(cx, &o), on_scene(&trial), "the pick is chosen after the yes");
+    let said = listen(cx, &o);
+
+    // The agent's next change leaves the copy without a manifest that reads: the choice goes back to what stood before the copy was made, as the note of the copy says, and the person is told once.
+    std::fs::write(started.dir.join("plugin.toml"), "id = \n").expect("a manifest that does not read");
+    plugins_changed(cx, &o);
+    assert_eq!(background(cx, &o), ThreadBackground::Glyphs, "the background from before is back");
+    let text = o.place.text();
+    assert!(text.contains("thread_background = \"glyphs\""), "{text}");
+    assert!(!text.contains(&trial), "{text}");
+    assert!(text.contains("enabled = [\"pick-back-copy\"]"), "what else the file says stays: {text}");
+    assert_eq!(said.borrow().len(), 1, "the person is told once: {:?}", said.borrow());
+    assert!(said.borrow()[0].contains("pick-back-copy"), "{:?}", said.borrow());
+}
+
+#[gpui_kit::test]
+fn a_scene_picked_for_a_copy_is_chosen_too_when_the_file_that_turns_the_copy_on_reaches_the_window_before_the_list_of_plugins(cx: &mut TestAppContext) {
+    let settings = "thread_background = \"glyphs\"\n";
+    let mut o = opened(cx, "pick-file", settings);
+    let started = o.place.changed_copy("pick-file");
+    let trial = pick_the_scene_of(cx, &o, &started);
+    ask(cx, &o, |shell, _, _| shell.note_yes_to_plugin(&PluginDo::Enable(started.id.clone())));
+    let _approval = Approval::of(&started);
+    let on = format!("{settings}\n[plugins]\nenabled = [\"{}\"]\n", started.id);
+    std::fs::write(o.place.file(), &on).expect("the host writes the turn-on");
+    assert_eq!(background(cx, &o), ThreadBackground::Glyphs, "nothing is chosen before the window has read the file");
+
+    // The window reads the file that the host wrote, and the list of plugins has not told it anything yet.
+    let read = Config::parse(&on).expect("the settings read");
+    ask(cx, &o, |shell, window, cx| shell.apply_config(read, window, cx));
+    cx.run_until_parked();
+    assert_eq!(background(cx, &o), on_scene(&trial), "the scene that was picked is chosen once the file gives it");
+    assert!(o.place.text().contains(&format!("thread_background = \"{trial}\"")), "and the file says so: {}", o.place.text());
 }
