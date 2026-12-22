@@ -39,7 +39,7 @@ pub struct Colours {
     /// The part of the track that is the track: one step off the menu's own colour, with a hint of the accent in it.
     pub rail: Hsla,
     /// The accent: the plate of the handle, the cells and the tint under them, and the name of the lit level.
-    pub accent: Hsla,
+    pub plate: Hsla,
     /// What is drawn on the accent: the agent's mark on the plate, a creature's eyes.
     pub on_accent: Hsla,
     /// The dot of a stop on the rail.
@@ -79,7 +79,7 @@ pub fn colours(theme: &Theme) -> Colours {
     let on_accent = ink_on(accent);
     // A stop's dot is the theme's own text, as firm as it takes to read 3 : 1 on the rail.
     let stop = firmed(theme.text, STOP_FIRST, rail);
-    Colours { rail, accent, on_accent, stop, ring: Hsla { a: RING, ..on_accent }, name: accent }
+    Colours { rail, plate: accent, on_accent, stop, ring: Hsla { a: RING, ..on_accent }, name: accent }
 }
 
 #[cfg(test)]
@@ -100,9 +100,9 @@ mod tests {
     fn the_accent_and_the_name_of_the_lit_level_read_seven_to_one_on_the_menu_on_every_scheme() {
         for (scheme, theme) in themes() {
             let palette = colours(&theme);
-            let seen = theme::contrast(palette.accent, theme.overlay);
+            let seen = theme::contrast(palette.plate, theme.overlay);
             assert!(seen >= ACCENT_READS - 0.01, "{scheme}: the accent reads {seen:.2} : 1 on the menu");
-            assert_eq!(palette.name, palette.accent, "{scheme}: the name of the lit level is the accent, whatever the level and the agent");
+            assert_eq!(palette.name, palette.plate, "{scheme}: the name of the lit level is the accent, whatever the level and the agent");
             let words = theme::contrast(palette.name, theme.overlay);
             assert!(words >= WORDS, "{scheme}: the name reads {words:.2} : 1");
             let dim = theme::contrast(theme.text_dim, theme.overlay);
@@ -114,9 +114,9 @@ mod tests {
     fn what_is_drawn_on_the_plate_reads_on_it_and_the_plate_and_the_dots_read_on_the_rail_on_every_scheme() {
         for (scheme, theme) in themes() {
             let palette = colours(&theme);
-            let mark = theme::contrast(palette.on_accent, palette.accent);
+            let mark = theme::contrast(palette.on_accent, palette.plate);
             assert!(mark >= ON_ACCENT_READS, "{scheme}: the agent's mark reads {mark:.2} : 1 on the plate");
-            let plate = theme::contrast(palette.accent, palette.rail);
+            let plate = theme::contrast(palette.plate, palette.rail);
             assert!(plate >= SEEN, "{scheme}: the plate reads {plate:.2} : 1 on the rail");
             let dot = theme::contrast(theme::over(palette.stop, palette.rail), palette.rail);
             assert!(dot >= SEEN, "{scheme}: a stop's dot reads {dot:.2} : 1 on the rail");
@@ -128,13 +128,13 @@ mod tests {
         let mut hues = Vec::new();
         for (scheme, theme) in themes() {
             let palette = colours(&theme);
-            let (accent, menu) = (theme::luminance(palette.accent), theme::luminance(theme.overlay));
+            let (accent, menu) = (theme::luminance(palette.plate), theme::luminance(theme.overlay));
             match theme.appearance {
                 Appearance::Dark => assert!(accent > menu, "{scheme}: the accent is paler than a dark menu"),
                 _ => assert!(accent < menu, "{scheme}: the accent is deeper than a light menu"),
             }
-            assert_eq!(colours(&theme).accent, palette.accent, "{scheme}: the same theme gives the same accent");
-            hues.push((scheme, palette.accent.h));
+            assert_eq!(colours(&theme).plate, palette.plate, "{scheme}: the same theme gives the same accent");
+            hues.push((scheme, palette.plate.h));
         }
         for (scheme, hue) in hues {
             assert!((hue - STEEL_HUE).abs() < 0.002, "{scheme}: the accent keeps the hue of the steel: {hue}");
@@ -146,7 +146,7 @@ mod tests {
         for (scheme, theme) in themes() {
             let palette = colours(&theme);
             assert_ne!(palette.rail, theme.overlay, "{scheme}: the rail can be told from the menu");
-            let (toward_accent, toward_menu) = (theme::contrast(palette.rail, palette.accent), theme::contrast(palette.rail, theme.overlay));
+            let (toward_accent, toward_menu) = (theme::contrast(palette.rail, palette.plate), theme::contrast(palette.rail, theme.overlay));
             assert!(toward_accent > toward_menu, "{scheme}: the rail is nearer to the menu than to the accent");
             assert_eq!((palette.ring.h, palette.ring.s, palette.ring.l), (palette.on_accent.h, palette.on_accent.s, palette.on_accent.l));
             assert!(palette.ring.a < 0.5, "{scheme}: the hairline is a hint");

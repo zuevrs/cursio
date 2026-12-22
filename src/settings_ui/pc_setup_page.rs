@@ -360,7 +360,7 @@ impl SettingsView {
             };
             // The step that the page points to says what to do, in the accent and under its title; the others say what they are about, quietly.
             let told = match (walk::first_incomplete(&steps) == Some(which)).then(|| walk::action_of(step)).flatten() {
-                Some(action) => (SharedString::from(action_words(action)), theme.accent),
+                Some(action) => (SharedString::from(action_words(action)), crate::widgets::action_ink(theme)),
                 None => (SharedString::from(about), theme.text_dim),
             };
             let row = match self.row_told(title, Some(told), words, control) {

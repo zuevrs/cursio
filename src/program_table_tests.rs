@@ -62,7 +62,12 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/agents.rs", 1, "shell", "`login_shell_output` runs the person's login shell, as its callers chose it from `$SHELL`, with a small script of their own: which agents it finds, what `codex --help` says, its `fpath`"),
     ("src/asked.rs", 1, "own", "`command_for` runs this program (`Place::exe` is `current_exe`; a `Place` whose `exe` is not a way from the root runs nothing, `Place::command`) to ask an agent which sessions it has"),
     // `fakes.rs` is built for the tests of an assistant's task only (`#[cfg(test)] mod fakes`), but its name has no `tests` in it, so the table reads it as the program's: its one call is the git of a folder that a test makes.
-    ("src/assistant_tasks/fakes.rs", 1, "git", "`commit_repo` makes the folder of a test a git repository with one commit, by the git that `disk::git()` found, as a way from the root; the file is built for tests only and nothing of the program runs it"),
+    ("src/assistant_tasks/evidence/scene.rs", 1, "git", "the task evidence fixture runs the git from `disk::git()` in its isolated test repository"),
+    ("src/assistant_tasks/fakes.rs", 2, "git", "`commit_repo` makes a repository for a task test and `trees_of` counts its worktrees, both with the git that `disk::git()` found"),
+    ("src/assistant_grants/rig.rs", 2, "git", "`commit_repo` makes a repository for a grants test and `trees_of` counts its worktrees, both with the git that `disk::git()` found"),
+    ("src/dispatch/real.rs", 1, "own", "`send` runs the current Cursio executable to start the assigned work, with the program supplied by the test in a simulated world"),
+    ("src/mac_install/place.rs", 1, "find", "`copy_app` copies the selected app using the ditto that `agents::on_path` found"),
+    ("src/screen/leave.rs", 1, "root", "`ask_the_signature` reads the app signature with /usr/bin/codesign to identify the copy asking for access"),
     ("src/browser.rs", 2, "browser+own", "`launch` starts the Chromium browser that was found, and `ensure` starts this program as the host of the browser"),
     // Mended in r258 (a new row, the table is mended to the new fact): the Windows port of the browser brought its own way to start the program, for a browser that talks over a pipe.
     ("src/browser/win.rs", 1, "browser", "`command_for` runs the Chromium browser that `standing` found or that a person named, with a profile folder of its own, the flags every system gets and the pipe that `start_with_pipes` gives it"),

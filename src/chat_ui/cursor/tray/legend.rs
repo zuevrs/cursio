@@ -187,7 +187,7 @@ fn link(probe: &'static str, words: String, ready: bool, tip: &'static str, them
         .h(px(24.0))
         .px(px(6.0))
         .text_size(px(13.0))
-        .text_color(legible_on(theme.accent, pane(theme), theme))
+        .text_color(legible_on(crate::widgets::action_ink(theme), pane(theme), theme))
         .on_click(move |_, window, cx| {
             if close {
                 menu.update(cx, |_, cx| cx.emit(DismissEvent)).ok();

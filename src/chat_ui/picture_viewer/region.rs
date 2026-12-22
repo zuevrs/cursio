@@ -264,12 +264,14 @@ impl PictureViewer {
 /// Paints the part over the picture as it stands on the screen: what is outside it is dimmed and its edge is drawn. `origin` is the window's point of the picture's top left corner, `scale` how
 /// many points a pixel of the picture is, `clip` the part of the window that the picture is shown in.
 pub(super) fn paint(corners: ((f32, f32), (f32, f32)), pixels: (u32, u32), origin: (f32, f32), scale: f32, clip: gpui_kit::Bounds<Pixels>, theme: Theme, window: &mut Window) {
+    // accent: transient — the same selection ink marks the drag and its final outline
+    let selection = theme.accent;
     let Some(part) = part_between(pixels, corners.0, corners.1) else {
         // A drag that has not gone far enough is shown as the line of a rectangle, so that the pointer is seen to be doing something.
         let (a, b) = corners;
         let (left, top, right, bottom) = (a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1));
         let bounds = gpui_kit::Bounds::new(point(px(origin.0 + left * scale), px(origin.1 + top * scale)), gpui_kit::size(px(((right - left) * scale).max(1.0)), px(((bottom - top) * scale).max(1.0))));
-        window.with_content_mask(Some(ContentMask { bounds: clip }), |window| window.paint_quad(fill(bounds, theme.accent.opacity(0.25))));
+        window.with_content_mask(Some(ContentMask { bounds: clip }), |window| window.paint_quad(fill(bounds, selection.opacity(0.25))));
         return;
     };
     let place = |x: f32, y: f32| point(px(origin.0 + x * scale), px(origin.1 + y * scale));
@@ -289,7 +291,7 @@ pub(super) fn paint(corners: ((f32, f32), (f32, f32)), pixels: (u32, u32), origi
         }
         let edge = px(2.0);
         let outline = gpui_kit::Bounds::new(point(inside.origin.x - edge, inside.origin.y - edge), gpui_kit::size(inside.size.width + edge * 2.0, inside.size.height + edge * 2.0));
-        window.paint_quad(gpui_kit::quad(outline, px(0.0), gpui_kit::transparent_black(), edge, theme.accent, gpui_kit::BorderStyle::Solid));
+        window.paint_quad(gpui_kit::quad(outline, px(0.0), gpui_kit::transparent_black(), edge, selection, gpui_kit::BorderStyle::Solid));
     });
 }
 

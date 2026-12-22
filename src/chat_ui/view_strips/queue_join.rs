@@ -157,7 +157,7 @@ fn file_names(files: &[String]) -> String {
 /// The sign of a line that is picked: a check in the accent, which the grip of the pointer does not take the place of (the line is still taken by hand).
 pub(in crate::chat_ui) fn picked_sign(n: usize, theme: Theme) -> AnyElement {
     named(
-        div().flex().items_center().justify_center().size(px(thread_card::SIGN)).child(glyph(assets::CHECK, crate::controls::ICON_SMALL, theme.accent)),
+        div().flex().items_center().justify_center().size(px(thread_card::SIGN)).child(glyph(assets::CHECK, crate::controls::ICON_SMALL, crate::widgets::action_ink(theme))),
         move || format!("chat-queue-picked-sign-{n}"),
     )
     .into_any_element()

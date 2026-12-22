@@ -293,7 +293,7 @@ fn paint_cells(frame: &CellsFrame, c: &Colours, bounds: Bounds<Pixels>, handle_x
     let reach = past.min(width);
     let round = px(height / 2.0);
     let corners = Corners { top_left: px(radius), bottom_left: px(radius), top_right: round, bottom_right: round };
-    let tint = linear_gradient(90.0, linear_color_stop(faded(c.accent, thin * presence), 0.0), linear_color_stop(faded(c.accent, thick * presence), 1.0));
+    let tint = linear_gradient(90.0, linear_color_stop(faded(c.plate, thin * presence), 0.0), linear_color_stop(faded(c.plate, thick * presence), 1.0));
     window.paint_quad(fill(boxed(origin, 0.0, 0.0, reach, height), tint).corner_radii(corners));
     // The cells: a grid of four rows centred in the height.
     let engine = engine::frame(frame.kind, frame.seed, frame.t, places.cols);
@@ -308,7 +308,7 @@ fn paint_cells(frame: &CellsFrame, c: &Colours, bounds: Bounds<Pixels>, handle_x
             if alpha < 0.012 || !inside_the_rail(left, y, left + CELL, y + CELL, width, height, radius) {
                 continue;
             }
-            window.paint_quad(fill(boxed(origin, left, y, CELL, CELL), faded(c.accent, alpha)).corner_radii(px(CELL_RADIUS)));
+            window.paint_quad(fill(boxed(origin, left, y, CELL, CELL), faded(c.plate, alpha)).corner_radii(px(CELL_RADIUS)));
             (any, laid.quads, laid.brightest, laid.nearest) = (true, laid.quads + 1, laid.brightest.max(alpha), laid.nearest.min((slot.x - handle_x).abs()));
         }
         match (any, slot.ahead) {
@@ -363,24 +363,24 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
     let carried = track.speed * (width - 2.0 * PAD).max(0.0);
     let way = carried.signum();
     if let Handle::Sprite(figure) = track.shape {
-        paint_creature(window, figure, at(origin, handle_x, middle), c.accent, c.on_accent, carried);
+        paint_creature(window, figure, at(origin, handle_x, middle), c.plate, c.on_accent, carried);
     } else {
         // A handle carried fast leaves a trail (fading copies of its plate behind it) and thin lines of speed on the side it comes from.
         if drag::trail_strength(carried) > 0.0 {
             for copy in drag::trail(carried) {
                 let ghost = boxed(origin, handle_x - way * copy.back - HANDLE * grown / 2.0, middle - HANDLE * grown / 2.0, HANDLE * grown, HANDLE * grown);
-                window.paint_quad(fill(ghost, faded(c.accent, copy.alpha)).corner_radii(round(HANDLE * grown)));
+                window.paint_quad(fill(ghost, faded(c.plate, copy.alpha)).corner_radii(round(HANDLE * grown)));
             }
             for line in drag::streaks(carried) {
                 let (near, far) = (handle_x - way * line.from, handle_x - way * (line.from + line.length));
                 let (left, right) = (near.min(far), near.max(far));
                 let (from, to) = if way > 0.0 { (0.0, line.alpha) } else { (line.alpha, 0.0) };
-                let fade = linear_gradient(90.0, linear_color_stop(faded(c.accent, from), 0.0), linear_color_stop(faded(c.accent, to), 1.0));
+                let fade = linear_gradient(90.0, linear_color_stop(faded(c.plate, from), 0.0), linear_color_stop(faded(c.plate, to), 1.0));
                 window.paint_quad(fill(boxed(origin, left, middle + line.dy - 0.5, right - left, 1.0), fade));
             }
         }
         window.paint_drop_shadows(body, Corners::all(round(HANDLE * grown)), &[cast(hsla(0.6, 0.4, 0.15, 0.26), 1.0, 3.0, 0.0)]);
-        window.paint_quad(fill(body, c.accent).corner_radii(round(HANDLE * grown)));
+        window.paint_quad(fill(body, c.plate).corner_radii(round(HANDLE * grown)));
         window.paint_quad(quad(body, round(HANDLE * grown), Hsla { a: 0.0, ..c.ring }, 0.5_f32, c.ring, BorderStyle::Solid));
         let mark_at = |scale: f32| boxed(origin, handle_x - MARK * scale / 2.0, middle - MARK * scale / 2.0, MARK * scale, MARK * scale);
         match track.logo {
@@ -395,8 +395,8 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
         // it comes in with the press and goes with the letting go.
         let across = HANDLE + 10.0;
         let halo = boxed(origin, handle_x - across / 2.0, middle - across / 2.0, across, across);
-        window.paint_drop_shadows(body, Corners::all(px(HANDLE * grown / 2.0)), &[cast(faded(c.accent, 0.30 * track.halo), 0.0, 12.0, 3.0)]);
-        window.paint_quad(quad(halo, px(across / 2.0), Hsla { a: 0.0, ..c.accent }, 1.5_f32, faded(c.accent, 0.35 * track.halo), BorderStyle::Solid));
+        window.paint_drop_shadows(body, Corners::all(px(HANDLE * grown / 2.0)), &[cast(faded(c.plate, 0.30 * track.halo), 0.0, 12.0, 3.0)]);
+        window.paint_quad(quad(halo, px(across / 2.0), Hsla { a: 0.0, ..c.plate }, 1.5_f32, faded(c.plate, 0.35 * track.halo), BorderStyle::Solid));
     }
 }
 

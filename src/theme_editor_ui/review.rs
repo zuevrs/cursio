@@ -56,6 +56,7 @@ impl ThemeEditorView {
     /// The fields say what the file made of its colours, and the draft with them; the lines of the report are kept to be drawn.
     fn take_in(&mut self, reading: &Made, window: &mut Window, cx: &mut Context<Self>) {
         let look = &reading.look;
+        // accent: own-colour — show the imported scheme's actual swatch in the editor
         for (well, colour) in [(Well::Background, look.bg), (Well::Text, look.fg), (Well::Accent, look.accent), (Well::Cursor, look.cursor), (Well::Selection, look.selection)] {
             self.draft.set_text(well, &import::hex(colour));
             self.show_text(Slot::Well(well), window, cx);

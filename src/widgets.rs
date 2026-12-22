@@ -1956,6 +1956,12 @@ fn themed_shell(theme: Theme, colour: bool) -> Painted {
     Painted { plate, shaded: false, on: read_on(look_accent(theme), plate, theme), bands: None, card: None }
 }
 
+/// Shared ink for links, choices and the active step. Panels adjust it for contrast on their own surface.
+pub(crate) fn action_ink(theme: Theme) -> gpui_kit::Hsla {
+    // accent: press — links and controls that act on the current selection
+    theme.accent
+}
+
 /// The accent of the look, for the pictures that a setting asks to be drawn in it (`shell_icons = themed`, `tab_icon_tint = accent`): the one place that names it for them, so that a picture never has a colour of its own making.
 fn look_accent(theme: Theme) -> gpui_kit::Hsla {
     // accent: own-colour — a picture is drawn in the look's own accent where the person asked for it (`shell_icons = themed`, `tab_icon_tint = accent`)

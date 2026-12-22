@@ -59,7 +59,7 @@ fn glyph_of(path: &'static str, theme: Theme) -> impl IntoElement {
 
 /// A quiet word that does something, in the colour of the product's links: the way that the tray's links are.
 fn link(probe: &'static str, words: String, theme: Theme, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Div {
-    let button = widgets::button(probe, words, widgets::Kind::Quiet, theme).h(px(26.0)).px(px(8.0)).text_size(px(13.0)).text_color(legible_on(theme.accent, pane(theme), theme)).on_click(press);
+    let button = widgets::button(probe, words, widgets::Kind::Quiet, theme).h(px(26.0)).px(px(8.0)).text_size(px(13.0)).text_color(legible_on(crate::widgets::action_ink(theme), pane(theme), theme)).on_click(press);
     named(div().flex_none().child(button), move || probe.to_string())
 }
 
@@ -200,7 +200,7 @@ fn header(f: &Frame<'_>) -> Div {
             .h(px(26.0))
             .px(px(8.0))
             .text_size(px(13.0))
-            .text_color(legible_on(theme.accent, pane(theme), theme))
+            .text_color(legible_on(crate::widgets::action_ink(theme), pane(theme), theme))
             .disabled(asking || wait.is_some())
             .when(!asking && wait.is_none(), |this| this.tooltip("/context"))
             .on_click(move |_, _, cx| {
@@ -393,7 +393,7 @@ fn banner_row(banner: Banner, f: &Frame<'_>) -> Div {
             .h(px(24.0))
             .px(px(8.0))
             .text_size(px(12.5))
-            .text_color(legible_on(theme.accent, pane(theme), theme))
+            .text_color(legible_on(crate::widgets::action_ink(theme), pane(theme), theme))
             .disabled(wait.is_some())
             .when(wait.is_none(), |this| this.tooltip("/context"))
             .on_click(move |_, _, cx| {

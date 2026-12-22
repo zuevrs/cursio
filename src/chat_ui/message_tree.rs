@@ -31,6 +31,7 @@ fn room(space: Space) -> f32 {
 fn hue(tone: Hue, theme: &Theme) -> Hsla {
     match tone {
         Hue::Neutral => theme.text_dim,
+        // accent: own-colour — the message specifies its own accent tone for edges and text
         Hue::Accent => theme.accent,
         Hue::Ok => theme.ok,
         Hue::Warn => theme.warn,
@@ -44,7 +45,7 @@ fn ink(ink: Ink, theme: &Theme) -> Hsla {
         Ink::Normal => theme.text,
         Ink::Dim => theme.text_dim,
         Ink::Faint => theme.text_faint,
-        Ink::Accent => theme.accent,
+        Ink::Accent => hue(Hue::Accent, theme),
         Ink::Ok => theme.ok,
         Ink::Warn => theme.warn,
         Ink::Danger => theme.danger,

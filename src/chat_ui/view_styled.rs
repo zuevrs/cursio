@@ -127,7 +127,7 @@ mod kit {
                     style.strikethrough = Some(StrikethroughStyle { thickness: px(1.0), color: None });
                 }
                 if run.ink.has(Ink::LINK) {
-                    style.color = Some(theme.accent);
+                    style.color = Some(crate::widgets::action_ink(theme));
                 }
                 if run.ink.has(Ink::QUIET) {
                     style.color = Some(super::super::code_blocks::dim(theme));
