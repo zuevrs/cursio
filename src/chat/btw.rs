@@ -80,12 +80,23 @@ pub struct Topic {
     pub at: u64,
     /// How many topics the log had begun before this one (`Log::born`): what a window that asked a new question reads to find the topic that came of it.
     pub born: u64,
+    /// Whether the log first heard of it while its question was at work. omp writes the record of a question as it takes it, so a window that has been there since a question went hears
+    /// the topic of that question begin; a topic that is first heard over, in a list, was there before.
+    pub began_live: bool,
+    /// The number (`Told::seq`) of the first list of topics that named it; none while no list has.
+    pub first_listed: Option<u64>,
 }
 
 impl Topic {
     /// What the topic was opened with.
     pub fn opening(&self) -> &str {
         self.turns.first().map_or("", |turn| turn.question.as_str())
+    }
+
+    /// Whether a list told after `told` lists had been told named it, and the log did not hear it begin: the topic was there before a question that went when `told` lists had been told,
+    /// whatever its words are (a topic heard begin is never one of these, and nor is one that no list has named).
+    pub fn came_in_a_list_after(&self, told: u64) -> bool {
+        !self.began_live && self.first_listed.is_some_and(|first| first > told)
     }
 
     /// The newest question.
@@ -168,7 +179,8 @@ impl Log {
             Some(place) => place,
             None => {
                 self.born += 1;
-                self.topics.push(Topic { id: id.to_string(), turns: Vec::new(), at: 0, born: self.born });
+                let began_live = !turn.status.over();
+                self.topics.push(Topic { id: id.to_string(), turns: Vec::new(), at: 0, born: self.born, began_live, first_listed: None });
                 self.topics.len() - 1
             }
         };
@@ -198,9 +210,14 @@ impl Log {
         }
     }
 
-    /// The list that omp gave.
+    /// The list that omp gave. Each topic of it that the log has remembers the first list that named it (`Topic::came_in_a_list_after`); the topics are told before the list that names them.
     pub fn listed(&mut self, order: Vec<String>, why: Option<String>, lasting: bool) {
         let seq = self.history.as_ref().map_or(0, |told| told.seq) + 1;
+        for id in &order {
+            if let Some(topic) = self.topics.iter_mut().find(|topic| topic.id == *id) {
+                topic.first_listed.get_or_insert(seq);
+            }
+        }
         self.history = Some(Told { seq, order, why, lasting });
         self.changes += 1;
     }
@@ -263,6 +280,7 @@ pub fn clean(text: &str, most: usize) -> String {
 /// Whether `kept`, a question as a record of omp has it, is the question that was typed as `typed`: the same words in the same order, however the lines and the spaces between them lie.
 /// What omp keeps of a question is what the engine sent it (`clean`, trimmed), so the typed words are cleaned the same way first. A panel takes a record for the answer to the
 /// question it asked by this, because a list that omp gives again, or a record that was on its way while the link broke, is also a record that began after the question went.
+/// The words never tell two questions in the same words apart: what does is when each began (`Log::began_after`, `Topic::came_in_a_list_after`) and, for a question that goes on from a topic, its number.
 pub fn same_question(typed: &str, kept: &str) -> bool {
     clean(typed.trim(), MOST_QUESTION).split_whitespace().eq(kept.split_whitespace())
 }
@@ -271,3 +289,6 @@ pub fn same_question(typed: &str, kept: &str) -> bool {
 pub fn why_of(text: &str) -> Option<String> {
     crate::wire::tidy(text, MOST_WHY)
 }
+
+#[cfg(test)]
+mod twins_tests;

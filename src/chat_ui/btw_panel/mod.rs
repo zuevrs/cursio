@@ -15,3 +15,5 @@ pub(in crate::chat_ui) use slot::Slot;
 
 #[cfg(test)]
 mod model_tests;
+#[cfg(test)]
+mod model_twins_tests;

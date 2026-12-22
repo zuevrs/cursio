@@ -87,6 +87,8 @@ pub(super) struct Seek {
     born: u64,
     /// For a question that goes on from a topic: how many questions that topic had, so that a record with one more is the one that came.
     turns: usize,
+    /// How many lists of topics the log had been told: a topic that a later list named, and that the log did not hear begin, was there before the question (`Topic::came_in_a_list_after`).
+    listed: u64,
 }
 
 /// A question that went from the panel and has no record in the log yet: the panel shows it at once, so that it answers from the press.
@@ -145,11 +147,15 @@ fn count_of(topic: &Topic) -> usize {
 /// opens with; one that goes on from a topic is the one that topic has with a number that it did not have then. The words of a record are what says it is the question's, for a list
 /// that omp gives again has topics that began after the question went and are none of it, and so has a record that was on its way while the link broke. Where the link has not broken
 /// (`strict` is false) a record that is at work is taken as well, whatever its words are: what omp kept of a question is what the engine sent, but an answer that is being written
-/// right after the question went is the one that is on its way.
+/// right after the question went is the one that is on its way. The words never say which of two questions in the same words a record is: a topic that a list named after the question went,
+/// and that the log did not hear begin, was there before it (`Topic::came_in_a_list_after`: omp serves its commands in the order it reads them, and the card asks for the topics before the question
+/// goes), so an old answer in the same words is not the answer to the question that went after it. Where the link broke the list is omp's own word on what it holds, and the topic that it
+/// names and that was not heard begin is the one to look for (`strict`).
 fn record_of(log: &Log, question: &str, topic: Option<&str>, seek: &Seek, strict: bool) -> Option<String> {
     match topic {
         None => {
-            let began = || log.began_after(seek.born);
+            let (strict_here, listed) = (strict, seek.listed);
+            let began = || log.began_after(seek.born).filter(move |other| strict_here || !other.came_in_a_list_after(listed));
             let found = began().find(|other| btw::same_question(question, other.opening())).or_else(|| if strict { None } else { began().find(|other| other.running()) });
             found.map(|other| other.id.clone())
         }
@@ -175,7 +181,7 @@ impl Ui {
         self.pending = Some(Pending {
             question,
             topic,
-            seek: Seek { born: log.born, turns },
+            seek: Seek { born: log.born, turns, listed: log.history.as_ref().map_or(0, |told| told.seq) },
             refused: log.refused.as_ref().map_or(0, |refused| refused.seq),
             told: log.history.as_ref().map_or(0, |told| told.seq),
             sent: crate::widgets::now(),
@@ -195,7 +201,9 @@ impl Ui {
             }
         }
         let Some(pending) = self.pending.clone() else { return };
-        if let Some(refused) = log.refused.as_ref().filter(|refused| refused.seq > pending.refused) {
+        // A refusal names the topic that the refused question went on from (omp's `recordId`, none for one that began a topic): the refusal of a question that went on from another topic, or began
+        // one, is another question's (a second window's), and so is one that came before this one went. A refusal that lasts is every question's: the program has no side questions at all.
+        if let Some(refused) = log.refused.as_ref().filter(|refused| refused.seq > pending.refused && (refused.lasting || refused.topic == pending.topic)) {
             self.failed = Some(Failed { question: pending.question, topic: pending.topic, why: refused.why.clone(), lasting: refused.lasting });
             self.pending = None;
             return;
