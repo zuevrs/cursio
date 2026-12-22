@@ -112,7 +112,8 @@ fn an_element_picked_on_a_zoomed_page_stays_once_in_its_thread_through_a_reload_
     keyboard_to(cx, handle, &ws, second);
     let tab = a_loaded_page(cx, handle, &ws);
     choose(cx, handle, &ws, PageWidth::Phone);
-    zoom_to(cx, handle, &ws, 0.67);
+    // At 67% a whole-point frame can read back as exactly 390. At 75% the preset needs 292.5 points, so either whole edge gives a different width.
+    zoom_to(cx, handle, &ws, 0.75);
     let read = its_window(&went);
     assert_ne!(read.0, 390, "at this zoom the window that the page reads is not the width that was chosen");
 
