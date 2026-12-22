@@ -1,7 +1,7 @@
 //! Choosing a Computer and holding its place: this Computer first and then each that the person allowed in the order of the file, the first that fits; a place taken by one request is not
 //! taken by another; the person's cap on each Computer and the cap on a Manager's workers are both kept; and asking again with the key finds the assignment and never makes a second.
 
-use super::super::drive::request;
+use super::super::drive::{request, tick};
 use super::super::judge::Why;
 use super::super::ledger::{Fault, Request, State, id_from};
 use crate::testkit::dispatch_sim::{Sim, ask, need, order, store};
@@ -99,6 +99,46 @@ fn the_workers_of_a_manager_that_were_started_the_usual_way_count_against_its_ca
     let placed = request(&store, &sim, ask("a")).unwrap().0;
     assert_eq!(placed.state, State::Waiting);
     assert_eq!(sim.began(), 0);
+}
+
+#[test]
+fn a_cap_that_was_lowered_while_work_waits_holds_it_back_when_a_place_frees_and_a_raised_one_lets_it_go_once() {
+    let sim = Sim::new();
+    sim.add("devbox", 2);
+    // One worker of the Manager is at work that was started the usual way, and every Computer is at its limit of Threads: the work waits.
+    *sim.elsewhere.lock().unwrap() = 1;
+    for name in [None, Some("devbox")] {
+        sim.with(name, |host| {
+            host.working = Some(1);
+            host.limit = Some(1);
+        });
+    }
+    let store = store(&sim, "cap-lowered");
+    let placed = request(&store, &sim, ask("a")).unwrap().0;
+    assert_eq!(placed.state, State::Waiting);
+    // While it waits the person lowers the cap to the one worker that the Manager has, and devbox has room: the cap is read again when the place frees, and holds the work back everywhere.
+    *sim.cap.lock().unwrap() = 1;
+    sim.with(Some("devbox"), |host| {
+        host.working = Some(0);
+        host.limit = Some(0);
+    });
+    sim.tick(60);
+    tick(&store, &sim).unwrap();
+    let held = store.read().unwrap().get(&placed.id).unwrap().clone();
+    assert_eq!(held.state, State::Waiting, "{held:?}");
+    assert_eq!(held.reasons.len(), 2, "{:?}", held.reasons);
+    assert!(held.reasons.iter().all(|(_, why)| *why == Why::ManagerFull { at_work: 1, cap: 1 }), "{:?}", held.reasons);
+    assert_eq!(sim.began(), 0, "nothing is sent past a cap that is lower than what the Manager has at work");
+    assert!(sim.of(Some("devbox"), |host| host.sent.is_empty()));
+    // Raised again, the same work begins on devbox, once, however many passes go by.
+    *sim.cap.lock().unwrap() = 2;
+    for _ in 0..3 {
+        sim.tick(600);
+        tick(&store, &sim).unwrap();
+    }
+    let after = store.read().unwrap().get(&placed.id).unwrap().state.clone();
+    assert_eq!(started_on(&after).map(|(computer, _)| computer), Some(Some("devbox")), "{after:?}");
+    assert_eq!((sim.began(), sim.of(Some("devbox"), |host| host.sent.clone())), (1, vec![placed.id.clone()]));
 }
 
 #[test]

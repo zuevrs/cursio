@@ -454,3 +454,143 @@ fn a_call_is_refused_when_nothing_that_settings_allowed_can_take_it_and_a_new_ca
     assert!(matches!(stands(&ledger, &second), State::Started { computer: Some(ref name), pane: 10, .. } if name == "beta"));
     assert_eq!((sim.began(), sent_to(&sim, "alpha"), sent_to(&sim, "beta")), (1, Vec::<String>::new(), vec![second]));
 }
+
+#[test]
+fn a_call_that_waits_is_begun_by_the_timer_where_the_person_allows_it_then_and_is_never_begun_twice_or_moved() {
+    let (repo, sim, mut file) = allowed_in_settings("admitted");
+    // Nothing has room: this Computer is at its limit of Threads, and so are alpha and beta, the two that the person allowed.
+    for name in ["alpha", "beta"] {
+        sim.with(Some(name), |host| {
+            host.working = Some(1);
+            host.limit = Some(1);
+        });
+    }
+    let ledger = crate::testkit::dispatch_sim::store(&sim, "anywhere-admitted");
+    let server = server(&Options::default(), &cursio(&sim, &ledger));
+    let call = |key: &str| json!({ "command": "claude", "anywhere": true, "idem": key, "cwd": repo.to_str().unwrap(), "prompt": "Build it" });
+    let (first, second) = (id_from(MANAGER, "admit-1"), id_from(MANAGER, "admit-2"));
+
+    // The call waits, says why for each of the two Computers, and begins nothing.
+    let waiting = call_tool(&server, "agent_start", call("admit-1"));
+    assert_eq!(waiting["result"]["isError"], false, "{waiting}");
+    let text = text_of(&waiting);
+    assert!(text.starts_with("waiting:") && text.contains(&first), "{text}");
+    for named in ["alpha", "beta"] {
+        assert!(text.contains(named), "a reason for {named}: {text}");
+    }
+    assert_eq!(sim.began(), 0);
+
+    // While it waits the person takes alpha back, and then alpha and beta both have room. The timer of the window goes through what waits: what was allowed when the call was made is read
+    // again, alpha is not allowed any more, and the call begins on beta, the only Computer that is. Alpha is never asked to start anything.
+    settings(&sim, &mut file, "alpha", Some(0), None);
+    for name in ["alpha", "beta"] {
+        sim.with(Some(name), |host| {
+            host.working = Some(0);
+            host.limit = Some(0);
+        });
+    }
+    sim.tick(60);
+    drive::tick(&ledger, &*sim).unwrap();
+    assert!(matches!(stands(&ledger, &first), State::Started { computer: Some(ref name), pane: 10, .. } if name == "beta"));
+    assert_eq!((sim.began(), sent_to(&sim, "alpha"), sent_to(&sim, "beta")), (1, Vec::<String>::new(), vec![first.clone()]));
+
+    // The Manager asks again and the timer goes on: the same call is the same Thread on beta, and nothing is begun a second time or moved.
+    for _ in 0..2 {
+        let again = call_tool(&server, "agent_start", call("admit-1"));
+        assert_eq!(text_of(&again).lines().next(), Some("10"), "{}", text_of(&again));
+        sim.tick(30);
+        drive::tick(&ledger, &*sim).unwrap();
+    }
+    assert_eq!((ledger.read().unwrap().items.len(), sim.began(), sent_to(&sim, "alpha"), sent_to(&sim, "beta")), (1, 1, Vec::<String>::new(), vec![first.clone()]));
+
+    // A second call finds beta at the one worker it was given, alpha taken back and this Computer full: it waits, and the reason for each is the one that is true now.
+    let waits = call_tool(&server, "agent_start", call("admit-2"));
+    assert_eq!(waits["result"]["isError"], false, "{waits}");
+    let item = ledger.read().unwrap().get(&second).unwrap().clone();
+    assert_eq!(item.state, State::Waiting);
+    assert_eq!(
+        item.reasons,
+        [
+            (None, Why::HostFull { working: 1, limit: 1 }),
+            (Some("alpha".to_string()), Why::NotAllowed),
+            (Some("beta".to_string()), Why::OwnerFull { ours: 1, workers: 1 })
+        ]
+    );
+
+    // The person gives alpha back, to one worker. The timer begins the second call there, once, and the Thread that is at work on beta stays where it is.
+    settings(&sim, &mut file, "alpha", Some(1), None);
+    sim.tick(60);
+    drive::tick(&ledger, &*sim).unwrap();
+    assert!(matches!(stands(&ledger, &second), State::Started { computer: Some(ref name), pane: 10, .. } if name == "alpha"));
+    assert!(matches!(stands(&ledger, &first), State::Started { computer: Some(ref name), pane: 10, .. } if name == "beta"));
+    assert_eq!((sim.began(), sent_to(&sim, "alpha"), sent_to(&sim, "beta")), (2, vec![second.clone()], vec![first.clone()]));
+}
+
+#[test]
+fn a_call_that_waited_and_is_refused_where_it_was_admitted_ends_there_and_is_not_tried_on_the_other_computer() {
+    let (repo, sim, _file) = allowed_in_settings("refused-late");
+    for name in ["alpha", "beta"] {
+        sim.with(Some(name), |host| {
+            host.working = Some(1);
+            host.limit = Some(1);
+        });
+    }
+    let ledger = crate::testkit::dispatch_sim::store(&sim, "anywhere-refused-late");
+    let server = server(&Options::default(), &cursio(&sim, &ledger));
+    let call = json!({ "command": "claude", "anywhere": true, "idem": "late-1", "cwd": repo.to_str().unwrap(), "prompt": "Fix it" });
+    let id = id_from(MANAGER, "late-1");
+
+    let waiting = call_tool(&server, "agent_start", call.clone());
+    assert_eq!(waiting["result"]["isError"], false, "{waiting}");
+    assert!(text_of(&waiting).starts_with("waiting:"), "{}", text_of(&waiting));
+
+    // While it waits what the Manager may do is taken back, and alpha, which has room first, says no to a start for it. The start is rechecked by the Computer it goes to: the call ends there
+    // as every refused start does, nothing began, and beta, which could have taken it, is not tried: a refusal for want of access is final.
+    let said = "refused: pane 7 may not start agents on alpha";
+    sim.with(Some("alpha"), |host| {
+        host.start = Start::Refuses(said.to_string());
+        host.working = Some(0);
+        host.limit = Some(0);
+    });
+    sim.tick(60);
+    drive::tick(&ledger, &*sim).unwrap();
+    assert_eq!(stands(&ledger, &id), State::Refused { why: said.to_string() });
+    assert_eq!((sim.began(), sent_to(&sim, "alpha"), sent_to(&sim, "beta")), (0, vec![id.clone()], Vec::<String>::new()), "alpha was asked once and said no");
+
+    // Beta has room too, the timer goes on and the Manager asks again: it is told that refusal again, and nothing more is asked of either Computer.
+    sim.with(Some("beta"), |host| {
+        host.working = Some(0);
+        host.limit = Some(0);
+    });
+    for _ in 0..2 {
+        sim.tick(60);
+        drive::tick(&ledger, &*sim).unwrap();
+        let again = call_tool(&server, "agent_start", call.clone());
+        assert_eq!(again["result"]["isError"], true, "{again}");
+        assert!(text_of(&again).starts_with(said), "{}", text_of(&again));
+    }
+    assert_eq!((ledger.read().unwrap().items.len(), sim.began(), sent_to(&sim, "alpha"), sent_to(&sim, "beta")), (1, 0, vec![id.clone()], Vec::<String>::new()));
+}
+
+#[test]
+fn a_call_that_asks_to_wait_and_to_go_anywhere_is_refused_whole_before_anything_is_queued() {
+    let (repo, sim, _file) = allowed_in_settings("no-wait");
+    let ledger = crate::testkit::dispatch_sim::store(&sim, "anywhere-no-wait");
+    let server = server(&Options::default(), &cursio(&sim, &ledger));
+    let call = |wait: bool| json!({ "command": "claude", "anywhere": true, "wait": wait, "idem": "wait-1", "cwd": repo.to_str().unwrap(), "prompt": "Build it" });
+    let id = id_from(MANAGER, "wait-1");
+
+    // A call cannot wait for the worker and be placed anywhere: it is refused with the way to see how it stands, and no assignment is made, so nothing waits for a Computer behind its back.
+    let refused = call_tool(&server, "agent_start", call(true));
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    let text = text_of(&refused);
+    assert!(text.contains("does not wait") && text.contains("--idem"), "{text}");
+    assert_eq!((ledger.read().unwrap().items.len(), sim.began()), (0, 0), "nothing was queued and nothing began");
+
+    // The same call without it is placed: this Computer is full, so it goes to alpha, the first that was allowed, once.
+    let made = call_tool(&server, "agent_start", call(false));
+    assert_eq!(made["result"]["isError"], false, "{made}");
+    assert_eq!(text_of(&made).lines().next(), Some("10"), "{}", text_of(&made));
+    assert!(matches!(stands(&ledger, &id), State::Started { computer: Some(ref name), pane: 10, .. } if name == "alpha"));
+    assert_eq!((ledger.read().unwrap().items.len(), sim.began(), sent_to(&sim, "alpha"), sent_to(&sim, "beta")), (1, 1, vec![id], Vec::<String>::new()));
+}

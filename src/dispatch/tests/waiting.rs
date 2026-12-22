@@ -2,7 +2,7 @@
 //! another commit in the meantime); and work that was taken back is never started.
 
 use super::super::drive::{Ask, Computers, Sent, cancel, request, tick};
-use super::super::facts::Facts;
+use super::super::facts::{FRESH, Facts};
 use super::super::judge::{Allowance, Why};
 use super::super::ledger::{Fault, Sending, State, id_from};
 use super::super::words;
@@ -146,6 +146,28 @@ fn a_commit_that_moved_between_the_look_and_the_start_is_not_sent_to() {
     let placed = request(&store, &world, ask("a")).unwrap().0;
     assert_eq!(sim.began(), 0);
     assert!(matches!(placed.reasons.first(), Some((_, Why::Revision { .. }))), "{:?}", placed.reasons);
+}
+
+#[test]
+fn a_look_right_before_the_start_that_took_longer_than_a_decision_trusts_sends_nothing_and_the_next_pass_asks_again() {
+    let sim = devbox_only();
+    let store = store(&sim, "slow-recheck");
+    let world = Racy::new(&sim);
+    // The look that chose devbox is old enough for the start to ask again, and that second look takes longer than what a Computer says is trusted: it is as old as the look took when the
+    // start is decided, and a Computer is not taken for free on what it said that long ago.
+    world.after_look(1, || sim.tick(10));
+    world.after_look(2, || sim.tick(FRESH + 5));
+    let placed = request(&store, &world, ask("a")).unwrap().0;
+    assert_eq!(sim.began(), 0, "nothing was sent on an answer that old");
+    assert_eq!(placed.state, State::Waiting, "{placed:?}");
+    assert_eq!(placed.reasons, vec![(Some("devbox".to_string()), Why::Stale { seconds: FRESH + 5 })]);
+    assert_eq!(sim.of(Some("devbox"), |host| host.sent.clone()), Vec::<String>::new());
+    // The next pass asks again, finds devbox as it is, and the work begins there once.
+    sim.tick(60);
+    tick(&store, &sim).unwrap();
+    let after = store.read().unwrap().get(&placed.id).unwrap().state.clone();
+    assert!(matches!(after, State::Started { computer: Some(ref name), .. } if name == "devbox"), "{after:?}");
+    assert_eq!((sim.began(), sim.of(Some("devbox"), |host| host.sent.clone())), (1, vec![placed.id.clone()]));
 }
 
 #[test]
