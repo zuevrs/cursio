@@ -66,7 +66,12 @@ pub fn speakable(reply: &str, most: usize) -> Speakable {
         if words.is_empty() {
             continue;
         }
-        segments.push(with_stop(words));
+        // Milena can pronounce both guillemets around a button name as backslashes.
+        // Leave the displayed reply alone and remove the marks before counting spoken words.
+        let words = words.replace(['\u{ab}', '\u{bb}'], "");
+        if !words.trim().is_empty() {
+            segments.push(with_stop(words));
+        }
     }
 
     let whole = segments.join(" ");
@@ -458,6 +463,14 @@ mod tests {
         for line in ["1: try app::run again", "2: start here", "At (10,5): error bounds improve.", "app.ts(10,5): useful context"] {
             assert!(!is_log_line(line), "{line}");
         }
+    }
+
+    #[test]
+    fn spoken_button_names_do_not_sound_like_paths() {
+        let label = "\u{410}\u{43b}\u{44c}\u{444}\u{430}";
+        assert_eq!(said(&format!("Pressed \u{ab}{label}\u{bb}.")), format!("Pressed {label}."));
+        assert_eq!(said("Open \u{ab}C:\\work\\notes\u{bb}."), "Open C:\\work\\notes.");
+        assert_eq!(said("\u{ab}\u{bb}"), "");
     }
 
     #[test]
