@@ -419,12 +419,13 @@ fn making_an_assistant_from_picked_messages_keeps_only_the_proposed_role_through
     let mira_row = row_of(&file, "Mira");
     let panes = counts(cx, &ws);
 
-    // The entry: the card of the range tells the window the words. The sheet begins with them, the agent of the Thread and the Project of its folder, as one for a plain new assistant does.
+    // The entry: the card of the range tells the window the words. Only the proposed role and the default agent come along.
     press_from_messages(cx, handle, &ws, SOURCE, "triages bug reports every morning", 2);
     let (fields, began) = held(cx, &ws).expect("the sheet is open");
     assert_eq!(began, Some(Began::Messages { picked: 2 }));
     assert_eq!((fields.role.as_str(), fields.agent.as_str(), fields.model.as_str(), fields.works_agent.as_str()), ("triages bug reports every morning", "claude", "", ""));
-    assert!(fields.name.is_empty() && fields.folders == vec![here.clone()], "no name, and the Project of the folder it was asked in: {fields:?}");
+    // Picking messages no longer grants the source Project by default.
+    assert!(fields.name.is_empty() && fields.folders.is_empty(), "no name or Project: {fields:?}");
 
     // An edit that is cancelled leaves the file as it was, and the Thread as it was.
     type_name(cx, handle, &ws, "Wren");
@@ -443,9 +444,9 @@ fn making_an_assistant_from_picked_messages_keeps_only_the_proposed_role_through
     press_from_messages(cx, handle, &ws, SOURCE, "triages bug reports every morning", 2);
     let (again, _) = held(cx, &ws).expect("the sheet is open again");
     assert_eq!((again.role.as_str(), again.model.as_str()), ("triages bug reports every morning", ""));
-    assert!(again.name.is_empty());
+    assert!(again.name.is_empty() && again.folders.is_empty());
 
-    // A name that is taken refuses it and keeps what was typed; then the person chooses another Project than the one that was shown, and another name.
+    // A name that is taken refuses it and keeps what was typed; then the person chooses a Project, and another name.
     type_name(cx, handle, &ws, "Mira");
     click(cx, handle, "assistant-sheet", "assistant-sheet-save");
     let (fault, typed) = refused(cx, &ws);
@@ -533,6 +534,10 @@ fn the_only_project_the_window_lists_is_chosen_for_a_plain_new_assistant_and_not
 
     with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(None, window, cx));
     assert_eq!(held(cx, &ws).expect("the sheet is open").0.folders, vec![only.clone()], "a plain new assistant: the one Project that the window knows is chosen");
+    with(cx, handle, &ws, |ws, window, cx| ws.leave_assistant_sheet(window, cx));
+
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet_from_messages("review".into(), 1, window, cx));
+    assert!(held(cx, &ws).expect("the sheet is open").0.folders.is_empty(), "a message does not grant the only known Project");
     with(cx, handle, &ws, |ws, window, cx| ws.leave_assistant_sheet(window, cx));
 
     // A copy of the assistant that has that Project does not begin with it: the person chooses it, and it is the same list.
@@ -749,10 +754,14 @@ fn picked_messages_of_an_assistants_thread_make_one_that_is_told_its_own_note_an
         let mira_row = row_of(&file, "Mira");
         let panes = counts(cx, &ws);
 
-        // The card of the picked messages asks for the sheet: the words and the Project of the Thread. The role is typed in as any words are, and what is kept is what the field held.
+        // The card of the picked messages asks for the sheet: the words alone. The role is typed in as any words are, and what is kept is what the field held.
         press_from_messages(cx, handle, &ws, SOURCE, "triages bug reports every morning", 2);
         let (fields, _) = held(cx, &ws).expect("the sheet is open");
-        assert_eq!((fields.role.as_str(), fields.folders.clone()), ("triages bug reports every morning", vec![here.clone()]), "the picked words, and the Project that the Thread works in");
+        // The source assistant's Project now requires an explicit choice, even from its own Thread.
+        assert_eq!(fields.role, "triages bug reports every morning");
+        assert!(fields.folders.is_empty());
+        with(cx, handle, &ws, |ws, window, cx| ws.assistant_sheet_take_folder(here.clone(), window, cx));
+        assert_eq!(held(cx, &ws).expect("still open").0.folders, vec![here.clone()]);
         click(cx, handle, "assistant-sheet", "assistant-sheet-role");
         type_in_sheet(cx, handle, &ws, "[and tests]");
         let (edited, _) = held(cx, &ws).expect("the sheet is open");

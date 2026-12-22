@@ -514,7 +514,7 @@ impl Workspace {
                 Some(one) => (Which::New, derive::like(one, self.assistant_sheet_folder(cx)), Some(Began::Like { name: one.name.clone() })),
                 None => return self.assistant_sheet_source_gone(cx),
             },
-            Start::Messages { role, picked } => (Which::New, derive::of_role(role, self.assistant_sheet_folder(cx)), Some(Began::Messages { picked: *picked })),
+            Start::Messages { role, picked } => (Which::New, derive::of_role(role, None), Some(Began::Messages { picked: *picked })),
         };
         let theme = self.theme;
         let make = |placeholder: &'static str, text: &str, window: &mut Window, cx: &mut Context<Self>| -> Entity<Field> {
@@ -547,7 +547,8 @@ impl Workspace {
             }
             // The one Project is the example's own for a copy of an assistant that is allowed in it: that access was given to the example, so the person chooses (`derive::is_project_of`).
             let example_has = |only: &PathBuf| matches!(&start, Start::Like(id) if base.get(id).is_some_and(|one| derive::is_project_of(one, only)));
-            if fields.folders.is_empty() && folders.len() == 1 && !example_has(&folders[0]) {
+            // Picking messages proposes a role only. Even a single known folder needs a separate choice.
+            if !matches!(start, Start::Messages { .. }) && fields.folders.is_empty() && folders.len() == 1 && !example_has(&folders[0]) {
                 fields.folders = folders.clone();
             }
         }

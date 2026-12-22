@@ -76,7 +76,9 @@ fn focus_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<C
 
 /// What the Thread is told, as a person's Thread tells it, then one more frame of the window so that what follows from it is drawn.
 fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, events: Vec<Event>) {
-    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&events, cx)));
+    // A live update notifies the view at the end of the batch. Seeding the log alone leaves the open card unchanged.
+    let frames = events.iter().map(|event| serde_json::to_string(event).expect("a chat event")).collect();
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears_batch(frames, cx)));
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
@@ -401,7 +403,10 @@ fn make_an_assistant_on_a_range_that_changed_under_the_card_shows_it_again_and_t
     let (heard, _window_hears) = proposals(cx, &view);
     let (one, other) = cx.update(|cx| (row_of(&terminal, cx, |item| matches!(item, Item::User { .. })), row_of(&terminal, cx, |item| matches!(item, Item::Said(_)))));
     cx.update_window(handle, |_, window, cx| pick(window, cx, &view, one, other)).unwrap();
-    hear(cx, handle, &terminal, vec![Event::Said { text: " and B".into(), fresh: false }]);
+    // This press races the batch notification. Change the log only, and prove the preview still shows A when pressed.
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Said { text: " and B".into(), fresh: false }], cx)));
+    let before = cx.update(|cx| document(&view, cx)).expect("the original preview");
+    assert!(before.contains("Answer A") && !before.contains(" and B"));
     press_on_the_card(cx, handle, "chat-range-assistant");
     assert!(heard.borrow().is_empty(), "the card showed what the range was before: the first press shows what it is now and proposes nothing");
     assert!(cx.update(|cx| said_on(&view, cx, "range ends: ")).expect("a line of ends").ends_with("changed=true"), "and says that it changed");
