@@ -3,7 +3,7 @@
 use super::*;
 
 fn run(started: u64, command: &str, first: usize, lines: usize) -> Run {
-    Run { started, digest: digest(command), part: Part::Output, first, lines, command: kept_command(command), exit: Some(0), twin: false }
+    Run { started, digest: digest(command), part: Part::Output, first, lines, command: kept_command(command), exit: Some(0), twin: false, serial: None }
 }
 
 fn record(pane: u32, run: Option<Run>) -> Record {
@@ -92,7 +92,7 @@ fn rows_say_a_quote_where_every_line_is_the_same_line_and_the_ends_may_be_parts_
 
 #[test]
 fn the_record_is_kept_as_it_was_and_is_never_taken_for_what_it_is_not() {
-    let marked = record(7, Some(Run { started: 1_700_000_000_123, digest: 0xfeed_beef_0000_0001, part: Part::Command, first: 2, lines: 3, command: Some("make \"all\"".to_string()), exit: Some(-1), twin: false }));
+    let marked = record(7, Some(Run { started: 1_700_000_000_123, digest: 0xfeed_beef_0000_0001, part: Part::Command, first: 2, lines: 3, command: Some("make \"all\"".to_string()), exit: Some(-1), twin: false, serial: None }));
     assert_eq!(Record::from_json(&marked.to_json()), Some(marked.clone()));
     let unmarked = Record { pane: 7, run: None, project: None, at: 5 };
     assert_eq!(Record::from_json(&unmarked.to_json()), Some(unmarked));
@@ -126,6 +126,19 @@ fn a_run_that_had_a_twin_when_it_was_quoted_is_kept_so_and_a_record_that_does_no
     // A record that an earlier build kept has no word for it, and is the run that had none, as it was.
     let old = r#"{"v":1,"pane":1,"at":1,"run":{"started":1,"digest":"1","part":"output","first":1,"lines":1}}"#;
     assert!(!Record::from_json(old).unwrap().run.unwrap().twin);
+}
+
+#[test]
+fn the_name_that_the_server_gave_a_run_is_kept_with_the_record_and_a_record_that_does_not_say_has_none() {
+    let named = record(7, Some(Run { serial: Some(u64::MAX), ..run(1_000, "make", 1, 1) }));
+    let again = Record::from_json(&named.to_json()).unwrap();
+    assert_eq!(again, named);
+    assert_eq!(again.run.unwrap().serial, Some(u64::MAX), "a name is a number of 64 bits, and none of it is lost");
+    // A record that an earlier build kept has no word for it, and a word that is no number is no name: such a quote is found by its moments, as it was.
+    let old = r#"{"v":1,"pane":1,"at":1,"run":{"started":1,"digest":"1","part":"output","first":1,"lines":1}}"#;
+    assert_eq!(Record::from_json(old).unwrap().run.unwrap().serial, None);
+    let odd = r#"{"v":1,"pane":1,"at":1,"run":{"started":1,"digest":"1","part":"output","first":1,"lines":1,"serial":"7"}}"#;
+    assert_eq!(Record::from_json(odd).unwrap().run.unwrap().serial, None);
 }
 
 #[test]

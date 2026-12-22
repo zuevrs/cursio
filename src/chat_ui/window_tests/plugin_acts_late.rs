@@ -71,7 +71,7 @@ pub(super) fn put_on(cx: &mut TestAppContext, view: &Entity<ChatView>, name: &st
 
 /// Words that were selected in a Terminal go along as one chip.
 pub(super) fn put_on_a_terminal_quote(cx: &mut TestAppContext, view: &Entity<ChatView>, quoted: &str) {
-    let run = Run { started: 11_000, digest: excerpt::digest("seq 1 2"), part: Part::Output, first: 1, lines: 1, command: Some("seq 1 2".to_string()), exit: Some(0), twin: false };
+    let run = Run { started: 11_000, digest: excerpt::digest("seq 1 2"), part: Part::Output, first: 1, lines: 1, command: Some("seq 1 2".to_string()), exit: Some(0), twin: false, serial: None };
     let capture = Capture::new(quoted, Record { pane: 7, run: Some(run), project: Some("/projects/secret-app".to_string()), at: 11_000 }).expect("words to quote");
     assert!(cx.update(|cx| view.update(cx, |view, cx| view.add_excerpt(&capture, cx))), "the quote is a chip");
 }

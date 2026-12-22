@@ -123,6 +123,9 @@ pub struct Block {
     pub running: bool,
     /// The folder the shell was in at the prompt, when it said.
     pub cwd: Option<String>,
+    /// The name that the scanner of the server or of the window counted for the run (`Mark::serial`), where it named it. It can only tell two runs apart (`terminal::excerpt::block_of`): it is a count that the two keep
+    /// apart, and it can be out of step.
+    pub serial: Option<u64>,
 }
 
 impl Block {
@@ -306,6 +309,7 @@ impl Blocks {
                 ended: mark.ended,
                 running: next.is_none() && mark.started.is_some() && !mark.is_finished(),
                 cwd: mark.cwd.clone(),
+                serial: mark.serial,
             });
         }
         Blocks { list, prompts: starts }

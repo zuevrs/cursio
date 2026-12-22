@@ -9,9 +9,10 @@
 //! how and when it ended (`D`), and the folder it was typed in. A cell goes where its text goes, and the server's picture
 //! of the screen, which is what a window is sent, replays it as the hyperlink it is.
 //!
-//! The id is a list: `up1,c2,s1700000000000,e1700000000250,x0,w/Users/me`, where a part is a letter and its value, in
-//! the order those are said, and a folder is in percent-encoding so that no part holds a comma, a colon or a semicolon,
-//! which a hyperlink's id may not.
+//! The id is a list: `up1,c2,s1700000000000,e1700000000250,x0,w/Users/me,n8123456789`, where a part is a letter and its
+//! value, in the order those are said, and a folder is in percent-encoding so that no part holds a comma, a colon or a
+//! semicolon, which a hyperlink's id may not. `n` is the name that the scanner counted for the run (`Mark::serial`), said
+//! last and left out of an id that it would make too long; a reader that does not know a letter leaves its part out.
 //!
 //! What it does not survive: a program drawing over that cell (a prompt that is redrawn says where it is again, but a row
 //! that was erased is no longer a prompt), and the rows of a screen that was cleared.
@@ -51,12 +52,15 @@ pub struct Mark {
     pub exit: Option<i32>,
     /// The folder the shell was in.
     pub cwd: Option<String>,
+    /// The name that the scanner counted for this run when it heard the command begin: the server's (`osc::Taps::naming`), or a window's, which goes on from the name that ends the picture it was sent
+    /// (`osc::Taps::seed`). It is a count that the two keep apart and that can be out of step, so it is for telling two runs apart and never for finding one (`terminal::excerpt::block_of`). None where nobody named it.
+    pub serial: Option<u64>,
 }
 
 impl Mark {
     /// A mark on this row, that says nothing yet.
     pub fn new(line: Line) -> Mark {
-        Mark { line, up: 0, column: 0, started: None, ended: None, exit: None, cwd: None }
+        Mark { line, up: 0, column: 0, started: None, ended: None, exit: None, cwd: None, serial: None }
     }
 
     /// Whether the prompt spanned more than one line (`OSC 133;A` was one or more line feeds above `OSC 133;B`).
@@ -102,6 +106,13 @@ impl Mark {
         if let Some(cwd) = &self.cwd {
             let _ = write!(id, ",w{}", encode(cwd));
         }
+        // The name goes last and is left out where it would make the id too long to be a mark (`ID_LONGEST`): a run is never lost for the name that it was given, and is then found as one that has none.
+        if let Some(serial) = self.serial {
+            let part = format!(",n{serial}");
+            if id.len() + part.len() <= ID_LONGEST {
+                id.push_str(&part);
+            }
+        }
         id
     }
 
@@ -117,6 +128,7 @@ impl Mark {
             match key {
                 "c" => mark.column = value.parse().unwrap_or(0),
                 "s" => mark.started = value.parse().ok(),
+                "n" => mark.serial = value.parse().ok(),
                 "e" => mark.ended = value.parse().ok(),
                 "x" => mark.exit = value.parse().ok(),
                 "w" => mark.cwd = Some(decode(value.as_bytes())),
@@ -265,6 +277,11 @@ fn is_mark(link: &Hyperlink) -> bool {
 /// The shell said the command typed at the last prompt is run, at `now`. Said again, or said with no prompt that it could
 /// be of, it changes nothing; a command that was run is not started again.
 pub fn command_started<T: EventListener>(term: &mut Term<T>, now: u64) -> bool {
+    command_started_as(term, now, None)
+}
+
+/// `command_started` for a run that the scanner named (`Mark::serial`): the name is written into the mark with the moment, and stays in it when the end of the command is written.
+pub fn command_started_as<T: EventListener>(term: &mut Term<T>, now: u64, serial: Option<u64>) -> bool {
     if term.mode().contains(TermMode::ALT_SCREEN) {
         return false;
     }
@@ -274,6 +291,7 @@ pub fn command_started<T: EventListener>(term: &mut Term<T>, now: u64) -> bool {
         return false;
     }
     mark.started = Some(now);
+    mark.serial = serial;
     write(grid, &mark);
     true
 }
@@ -717,6 +735,47 @@ mod tests {
         shell.feed("\x1b[?1049h");
         assert!(!command_started(&mut shell.term, 40));
         assert!(command_ended(&mut shell.term, Some(0), 50).is_none());
+    }
+
+    #[test]
+    fn the_name_of_a_run_stays_in_its_mark_through_the_end_and_a_picture_and_is_none_where_an_id_has_none() {
+        let mut shell = Shell::new(40, 20, 100);
+        shell.prompt("ls");
+        assert!(command_started_as(&mut shell.term, 10, Some(u64::MAX)));
+        assert_eq!(command_ended(&mut shell.term, Some(0), 20).map(|mark| (mark.started, mark.serial, mark.ended)), Some((Some(10), Some(u64::MAX), Some(20))));
+        let found = marks(&shell.term);
+        assert_eq!(found[0].serial, Some(u64::MAX), "the name is in the mark that the end was written into");
+        // A window that is sent the screen again reads it back from the cells.
+        let bytes = snapshot::snapshot(&mut shell.term, None);
+        let mut fresh = Shell::new(40, 20, 100);
+        osc::advance(&mut fresh.parser, &mut fresh.term, &mut fresh.taps, None, &bytes);
+        assert_eq!(marks(&fresh.term), found);
+        // The id of a build that has no name for its runs says none, and a part that is no number is no name.
+        let line = alacritty_terminal::index::Line(0);
+        assert_eq!(Mark::parse(line, "up0,s5,e9,x0").serial, None);
+        assert_eq!(Mark::parse(line, "up0,s5,n77,e9").serial, Some(77));
+        assert_eq!(Mark::parse(line, "up0,nxyz").serial, None);
+    }
+
+    #[test]
+    fn the_name_of_a_run_is_left_out_of_an_id_that_it_would_make_too_long_to_be_a_mark() {
+        let line = alacritty_terminal::index::Line(0);
+        let mut mark = Mark::new(line);
+        mark.started = Some(1_700_000_000_000);
+        mark.serial = Some(u64::MAX);
+        let part = format!(",n{}", u64::MAX).len();
+        let bare = Mark { serial: None, cwd: Some(String::new()), ..mark.clone() }.id().len();
+        // The name fits to the last character of the id, and is said.
+        mark.cwd = Some("a".repeat(ID_LONGEST - part - bare));
+        let id = mark.id();
+        assert_eq!(id.len(), ID_LONGEST);
+        assert_eq!(Mark::parse(line, &id).serial, Some(u64::MAX));
+        // One character more of the folder, and the id is what it was before names: still a mark, and with none.
+        mark.cwd = Some("a".repeat(ID_LONGEST - part - bare + 1));
+        let id = mark.id();
+        assert_eq!(id.len(), ID_LONGEST - part + 1);
+        assert!(!id.contains(",n"), "{id}");
+        assert_eq!(Mark::parse(line, &id).serial, None);
     }
 
     /// The CPU time this thread has spent on a core so far, ignoring time spent preempted on the scheduler run queue when

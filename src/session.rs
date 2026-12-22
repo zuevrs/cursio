@@ -631,7 +631,8 @@ impl Sink {
     fn restore(&self, cols: u16, rows: u16, bytes: &[u8]) {
         let mut parser = lock(&self.parser);
         *parser = Processor::new();
-        *lock(&self.taps) = osc::Taps::after_picture();
+        // The name that the server had got to for its runs ends the picture, so that this scanner names the starts after the picture as the server does and never from a name of an earlier picture (`osc::seed_of`).
+        *lock(&self.taps) = osc::Taps::after_picture_seeded(osc::seed_of(bytes));
         // What the readers of the pane's words and pictures held of a sequence is as old as what the picture replaces, and the output after the picture begins with what the terminal was in the middle
         // of (`Taps::pending_for`): a notice or a picture that was half heard before it is not finished by what follows it.
         *lock(&self.scanner) = Scanner::with_limit(osc::REPORT_LIMIT);

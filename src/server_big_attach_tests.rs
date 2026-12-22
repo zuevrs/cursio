@@ -39,3 +39,31 @@ fn the_first_picture_of_a_pane_with_a_history_of_a_hundred_thousand_rows_is_one_
     assert!(frame >= text, "the frame holds the text");
     assert!(text > 1 << 20, "a history of {ROWS} rows is more than a megabyte in the one frame that a window waits for: {text} bytes");
 }
+
+/// A pane that names its runs (`osc::Taps::naming`, which every started pane has) ends the one frame of its picture with the name that it has got to (`osc::Taps::seed`), and the picture is followed by no frame
+/// that the pane did not queue before: where the terminal is in the middle of nothing, nothing comes after it, and a window of an earlier build leaves the name out as any command that it does not know.
+#[test]
+fn the_picture_of_a_pane_that_names_its_runs_ends_with_the_name_and_is_followed_by_no_frame_of_output() {
+    const NAMED: u32 = 4332;
+    let server = Server::new_test_server();
+    let (pane, _inputs) = pane_of(&server, NAMED, 100, 40, 10);
+    lock(&pane.inner).taps = osc::Taps::naming();
+    feed(&pane, b"\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07out\r\n\x1b]133;D;0\x07");
+    let name = lock(&pane.inner).taps.seed();
+    assert!(!name.is_empty(), "the pane names its runs");
+    let (looking, heard) = window(2);
+    assert!(server.handle(&looking, Request::Attach { pane: NAMED, cols: 0, rows: 0, cell_w: 8, cell_h: 16 }), "the connection goes on");
+    let (mut pictures, mut outputs) = (Vec::new(), 0);
+    for frame in std::iter::from_fn(|| heard.try_recv().ok()) {
+        let mut bytes: &[u8] = &frame;
+        match wire::read_raw(&mut bytes).ok().and_then(|raw| raw.into_outgoing().ok()) {
+            Some(wire::Outgoing::Snapshot { data, .. }) => pictures.push(data),
+            Some(wire::Outgoing::Output { .. }) => outputs += 1,
+            _ => {}
+        }
+    }
+    assert_eq!(pictures.len(), 1, "the screen and the name are one picture");
+    assert!(pictures[0].ends_with(&name), "the picture ends with the name that the pane has got to");
+    assert_eq!(crate::osc::seed_of(&pictures[0]), crate::osc::seed_of(&name));
+    assert_eq!(outputs, 0, "no frame of output follows the picture, as before the name was there");
+}

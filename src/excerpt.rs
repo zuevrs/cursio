@@ -57,6 +57,10 @@ pub struct Run {
     /// Whether another run of the same command had begun so near it, when it was quoted, that two clocks may put them together (twice the reach of one clock from the other). Nothing in a picture
     /// of the pane that a server sends later can then say which of the two a moment is of, even where one of them is left: such a quote is found by its own moment and by no other.
     pub twin: bool,
+    /// The name that the pane counted for the run (`Mark::serial`), where it had one when it was quoted. A quote is never found at a run that has a different one, however near its moment is, and never at a run because the
+    /// name is the same (`terminal::excerpt::block_of`): the name is a count that the window and the server keep apart and can be out of step. None for a record that an earlier build kept, and for a pane that a server of
+    /// an earlier build holds; such a quote is found by its moments as it was.
+    pub serial: Option<u64>,
 }
 
 impl Run {
@@ -240,6 +244,7 @@ impl Record {
                 "command": run.command,
                 "exit": run.exit,
                 "twin": run.twin,
+                "serial": run.serial,
             })
         });
         serde_json::json!({ "v": 1, "pane": self.pane, "project": self.project, "at": self.at, "run": run }).to_string()
@@ -268,6 +273,8 @@ impl Record {
                 exit: run.get("exit").and_then(serde_json::Value::as_i64).and_then(|exit| i32::try_from(exit).ok()),
                 // A record that an earlier build kept does not say: it is taken for a run that had no twin, as it was.
                 twin: run.get("twin").and_then(serde_json::Value::as_bool).unwrap_or(false),
+                // Nor does it say a name, and a run that had none is found by its moments.
+                serial: run.get("serial").and_then(serde_json::Value::as_u64),
             }),
             _ => None,
         };

@@ -118,6 +118,7 @@ fn run_of<T: EventListener>(term: &Term<T>, blocks: &Blocks) -> Option<Run> {
         command: excerpt::kept_command(&command),
         exit: block.exit,
         twin,
+        serial: block.serial,
     })
 }
 
@@ -146,21 +147,27 @@ fn apart_for(taken: u64, picture: Option<u64>) -> u64 {
     if picture.is_some_and(|at| at >= taken) { HEARD_APART_MS } else { 0 }
 }
 
-/// The block that the run of a quote is: the one that began at the moment the quote has. Where the quote may carry the moment of another clock (`apart`), and no block began at it, the only block
-/// that began within that of it and whose command has the words that the quote's has; never one of two, for then nothing says which run it was. Nor for a quote of a run that had a twin when it was quoted
-/// (`Run::twin`), whether or not the twin is still there: after a clear, or a history that let one of the two go, the one that is left may be the twin and not the run, and the moment of it is no proof
-/// either way. Nor a block that has a twin of its own in these rows, though the other is further from the quote's moment: a quote of a run that had none would have been told so. A quote that is
-/// refused this way is found by its own moment, and by none other.
+/// The block that the run of a quote is: the one that began at the moment the quote has. Where the quote may carry the moment of another clock (`apart`), and no block began at it, the only block that began within that of it
+/// and whose command has the words that the quote's has; never one of two, for then nothing says which run it was. Nor for a quote of a run that had a twin when it was quoted (`Run::twin`), whether or not the twin is
+/// still there: after a clear, or a history that let one of the two go, the one that is left may be the twin and not the run, and the moment of it is no proof either way. Nor a block that has a twin of its own in these
+/// rows, though the other is further from the quote's moment: a quote of a run that had none would have been told so. A quote that is refused this way is found by its own moment, and by none other.
+///
+/// A name (`Run::serial`) refuses and never finds: where the quote and a block both have one and they are not the same, the block is another run, however near its moment is, and it is not the run at its exact moment
+/// either. So a run of the same command that began just after a clear that erased the quoted one is not taken for it where two clocks put them together. The same name is no proof of anything: it is a count that the
+/// window and the server keep apart and that can be out of step (`osc::Names`), and a quote is never shown at a run because of it, so it finds no run that its moment and its command would not and no run beyond the
+/// reach of two clocks. Where either has no name (a record or a server of an earlier build) the moments decide as they did.
 fn block_of<'b, T: EventListener>(term: &Term<T>, blocks: &'b Blocks, run: &Run, apart: u64) -> Option<&'b Block> {
+    let named_otherwise = |block: &Block| run.serial.zip(block.serial).is_some_and(|(mine, theirs)| mine != theirs);
     if let Some(block) = blocks.started_at(run.started) {
-        return Some(block);
+        return (!named_otherwise(block)).then_some(block);
     }
     if apart == 0 || run.twin {
         return None;
     }
+    // First require an unambiguous match without names. A differing name can only veto it.
     let mut near = blocks.started_near(run.started, apart).filter(|block| excerpt::digest(&block.command_text(term)) == run.digest);
     let only = near.next()?;
-    (near.next().is_none() && !has_twin(term, blocks, only, run.digest)).then_some(only)
+    (near.next().is_none() && !named_otherwise(only) && !has_twin(term, blocks, only, run.digest)).then_some(only)
 }
 
 /// `standing_by` for a quote whose moment is the one that the rows of the pane have, to the millisecond.
@@ -351,3 +358,6 @@ mod reconnect_tests;
 
 #[cfg(test)]
 mod console_tests;
+
+#[cfg(test)]
+mod names_tests;

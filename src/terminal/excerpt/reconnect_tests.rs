@@ -63,7 +63,9 @@ impl Server {
 
     /// What a window that asks for the pane is sent (`Server::attach`): its size, the picture, and after it what the terminal is in the middle of.
     fn attach(&mut self) -> (u16, u16, Vec<u8>, Vec<u8>) {
-        let picture = crate::snapshot::snapshot(&mut self.term, None);
+        let mut picture = crate::snapshot::snapshot(&mut self.term, None);
+        // The picture ends with the name that the pane has got to for its runs, where it names them (`Taps::seed`; nothing for a server that names none, and then this is what it was).
+        picture.extend(self.taps.seed());
         let after = self.taps.pending_for(&self.parser);
         let after = if self.old { without_the_sign(after) } else { after };
         (self.term.columns() as u16, self.term.screen_lines() as u16, picture, after)
@@ -460,6 +462,124 @@ fn a_quote_of_a_run_that_a_clear_erased_is_gone_where_the_picture_has_two_runs_o
             }
         }
     }
+}
+
+/// A quote of a run that had no twin, a clear that erased the history, and ONE run of the same command that began near the moment of the quote (within the reach of two clocks) with nothing else of that command
+/// in the picture: where the server names its runs and the window was told where the names had got to when it was sent its first picture, the run that is left is not taken for the quoted one, whichever way the clocks
+/// are apart and whether or not the window heard the clear. The run that is there has a quote of its own, which is found.
+#[test]
+fn a_quote_of_a_run_that_a_clear_erased_is_gone_where_the_picture_has_one_run_of_its_command_that_began_near_it_and_the_server_names_its_runs() {
+    let lines = ["Sun Dec 20", "10:00:01"];
+    for skew in [-40, 0, 40, 120, 249] {
+        for missed in [true, false] {
+            let mut world = World::new(40, 30, 400, false, skew);
+            world.server.taps = Taps::naming();
+            world.pause = 100;
+            // The window is sent the picture of the pane, and the name that the server has got to, before it hears a run.
+            world.mend();
+            let first = world.run("date", &lines, 0);
+            let old = world.window.quote(&[first.window], 1, 1, now_ms());
+            let what = format!("skew {skew}, the clear missed by the window: {missed}");
+            assert!(old.record.run.as_ref().is_some_and(|run| !run.twin && run.serial.is_some()), "{what}: no other run of the command was near it, and the run has the server's name");
+            if missed {
+                world.cut();
+            }
+            world.clear(CLEAR_ERASING_HISTORY);
+            let near = world.run("date", &lines, 0);
+            assert!(near.server.abs_diff(first.window) <= HEARD_APART_MS, "{what}: the one run that is left is within the reach of the quote's moment, and is no other than the one that a clear erased");
+            if !missed {
+                world.cut();
+            }
+            world.mend();
+            assert_eq!(world.window.standing(&old), Standing::Gone, "{what}");
+            let new = world.window.quote(&near.both(), 1, 1, now_ms());
+            world.window.assert_here(&new, &near.both(), 1, &what);
+        }
+    }
+}
+
+/// A name finds no run, for it is a count that the window and the server keep apart: after a reconnect the same run is found as far as its moment and its command say, the reach of two clocks, among runs of its command that
+/// began a second before it and after and while the window was cut off, and not further. A pin of an earlier fix said that it was found wherever the clocks put its moment (half a minute off); it is mended to this fact.
+#[test]
+fn a_quote_comes_back_after_a_reconnect_by_its_moment_as_far_as_the_reach_of_two_clocks_and_the_name_of_its_run_does_not_carry_it_further() {
+    let lines = ["Sun Dec 20", "10:00:01"];
+    for skew in [-30_000i64, -1_000, -251, -249, 0, 249, 251, 1_000, 30_000] {
+        let mut world = World::new(40, 30, 400, false, skew);
+        world.server.taps = Taps::naming();
+        world.clock = 1_000_000;
+        world.mend();
+        world.run("date", &lines, 0);
+        let first = world.run("date", &lines, 0);
+        world.run("date", &lines, 0);
+        let quote = world.window.quote(&[first.window], 1, 1, now_ms());
+        assert!(quote.record.run.as_ref().is_some_and(|run| run.serial.is_some()), "skew {skew}: the window counted a name for the run");
+        world.cut();
+        world.run("date", &lines, 0);
+        world.mend();
+        let what = format!("skew {skew}");
+        if skew.unsigned_abs() >= HEARD_APART_MS {
+            assert_eq!(world.window.standing(&quote), Standing::Gone, "{what}: further than two clocks may be apart, and the same name is no proof");
+        } else {
+            world.window.assert_here(&quote, &first.both(), 1, &what);
+        }
+    }
+}
+
+/// A window that counted a start that the server did not is out of step: each name that it gives is the name of the next run to the server. Its quote is lost and is not shown at the run that has the name that it
+/// carries, a run of the same command that the server named so, whichever way the clocks are apart.
+#[test]
+fn a_window_that_is_out_of_step_with_the_server_loses_its_quote_after_a_reconnect_and_never_finds_it_at_the_run_that_has_its_name() {
+    let lines = ["Sun Dec 20", "10:00:01"];
+    for skew in [-40, 0, 40] {
+        let mut world = World::new(40, 30, 400, false, skew);
+        world.server.taps = Taps::naming();
+        world.mend();
+        // A start that only the window heard, before the first command.
+        world.window.hear(None, OUTPUT_BEGINS.as_bytes());
+        let first = world.run("date", &lines, 0);
+        let second = world.run("date", &lines, 0);
+        let quote = world.window.quote(&[first.window], 1, 1, now_ms());
+        let other = Blocks::of(&world.server.term).started_at(second.server).and_then(|block| block.serial);
+        let what = format!("skew {skew}");
+        assert_eq!(quote.record.run.as_ref().and_then(|run| run.serial), other, "{what}, the control: the name that the window counted for the run is the name of the server's next run");
+        world.cut();
+        world.mend();
+        assert_eq!(world.window.standing(&quote), Standing::Gone, "{what}: not at the run of its name, and not at the run that began where its moment is");
+    }
+}
+
+/// The name that ends a picture is what the window goes on from after that picture and no other: a window that is sent a picture again goes on from the name that ends the new one (the server has counted starts that the
+/// window did not hear), and a picture that has no name at its end (a server of an earlier build) leaves it naming nothing, so a name that is older than the rows is never used.
+#[test]
+fn a_window_goes_on_from_the_name_that_ends_the_last_picture_it_was_sent_and_from_none_older() {
+    let lines = ["Sun Dec 20", "10:00:01"];
+    let mut world = World::new(40, 30, 400, false, 40);
+    world.server.taps = Taps::naming();
+    world.mend();
+    world.run("date", &lines, 0);
+    // The window is cut off while the server hears two runs, and is sent the picture again.
+    world.cut();
+    world.run("date", &lines, 0);
+    world.run("date", &lines, 0);
+    world.mend();
+    let third = world.run("date", &lines, 0);
+    let window_named = {
+        let term = world.window.term.lock();
+        Blocks::of(&*term).started_at(third.window).and_then(|block| block.serial)
+    };
+    let server_named = Blocks::of(&world.server.term).started_at(third.server).and_then(|block| block.serial);
+    assert!(server_named.is_some());
+    assert_eq!(window_named, server_named, "the run that both heard after the second picture has the name that the server counted, which is not the one that follows the name of the first picture");
+    // A picture of a server that names no run: the window names none of what it hears after it.
+    world.server.taps = Taps::default();
+    world.cut();
+    world.mend();
+    let fourth = world.run("date", &lines, 0);
+    let unnamed = {
+        let term = world.window.term.lock();
+        Blocks::of(&*term).started_at(fourth.window).map(|block| block.serial)
+    };
+    assert_eq!(unnamed, Some(None), "the run is there and has no name");
 }
 
 /// What a run keeps that had a twin, and what a run keeps that had none: the first is found by its own moment where the clocks agree, at the rows of its own run and not of its twin's; the second is found by the

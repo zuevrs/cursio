@@ -401,6 +401,49 @@ enum Marking {
     Done,
 }
 
+/// The names of the runs of one pane (`Mark::serial`). The server that holds a pane and a window that shows it each stamp the moment that a command began by their own clock, so one run has two moments a little
+/// apart, and nothing in them tells it from another run of the same command that began just after it. A name can tell: both scanners hear the shell say a command is run, and each start that is said takes the name
+/// that follows the name of the start before it (`next_name`), whether or not the scanner takes the start for a run of its own, so the two count the same starts as long as the window began from the name that the
+/// server had got to when it sent the picture (`Taps::seed`). A scanner that was not given one names no run.
+///
+/// A name is a count that two scanners keep apart, and not a word that the server said of each run, so it can be out of step (a window that heard a start that the server did not, or the reverse). It is for telling
+/// runs apart and never for finding one: a quote is refused at a run that has another name, and is never shown at a run because the name is the same (`terminal::excerpt::block_of`).
+#[derive(Clone, Copy, Default)]
+struct Names {
+    /// Whether this scanner names the runs that it hears: a server's does from the start, and a window's from the seed that comes with its picture. A server of an earlier build sends none.
+    on: bool,
+    /// The name of the last start, which the next one follows; before any start, the name that the first one follows.
+    last: u64,
+}
+
+/// The name that follows `name`: a step of a fixed scrambling of the numbers that has no two numbers going to one (the mixing rounds of SplitMix64). Two scanners that began from different names go on through names
+/// that are not the same, so a run of one is not taken for a run of the other by the count of runs.
+fn next_name(name: u64) -> u64 {
+    let mut mixed = name.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    mixed ^ (mixed >> 31)
+}
+
+/// The name that a scanner of a server's pane begins from: no two panes of one server, and no two servers, begin from one, so that a pane that took the number of another, and a server that was started again, name
+/// none of their runs as a run that was named before.
+fn first_name() -> u64 {
+    static PANES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let pane = PANES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    next_name(crate::marks::now() ^ next_name(pane ^ (u64::from(std::process::id()) << 32)))
+}
+
+/// The name that a server ended the picture of a pane with (`Taps::seed`), where the picture ends with one: `OSC 7772 ; number BEL` as its last bytes, and nothing else is looked at. A picture is built from the
+/// emulator, which holds no command that a program printed, so only the server that made it can have put the name there. None for the picture of a server of an earlier build.
+pub fn seed_of(picture: &[u8]) -> Option<u64> {
+    const LEAD: &[u8] = b"\x1b]7772;";
+    // A number of a `u64` has twenty digits at most.
+    let body = picture.strip_suffix(&[BEL])?;
+    let tail = &body[body.len().saturating_sub(LEAD.len() + 20)..];
+    let at = tail.windows(LEAD.len()).rposition(|window| window == LEAD)?;
+    std::str::from_utf8(&tail[at + LEAD.len()..]).ok()?.parse().ok()
+}
+
 /// A command that a shell said it had finished, for whoever wants to be told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Finished {
@@ -435,6 +478,8 @@ pub struct Taps {
     joined: bool,
     /// How far the command at the last marked prompt has been written into its mark (see `Marking`).
     marking: Marking,
+    /// The names that this scanner counts for the starts that it hears (`Names`).
+    names: Names,
     /// Whether the marks that were last heard were said on the screen of its own that a program can go to.
     alt: bool,
     /// Whose marks are heard: those of Cursio's own shell scripts (`true`, they say `cursio` in a parameter) or those of
@@ -492,6 +537,34 @@ impl Taps {
     /// own prompts that this hears with no beginning before it is marked, with the lines that the prompt had had before the picture not known (`up` 0).
     pub fn after_picture() -> Self {
         Taps { joined: true, ..Taps::default() }
+    }
+
+    /// The scanner of a pane that a server holds: it gives each start that the shell says a name (`Names`), writes it into the mark of the run, and ends each picture that it sends of the pane with the last name (`seed`),
+    /// so that the window names the starts after it as the server does.
+    pub fn naming() -> Self {
+        Taps { names: Names { on: true, last: first_name() }, ..Taps::default() }
+    }
+
+    /// The scanner of a window that was just sent the picture of a pane (`after_picture`) that ended with the name that the server had got to (`seed_of`): it names the starts that come after as the server does. Without
+    /// a name, as from a server of an earlier build, it is `after_picture` and names none.
+    pub fn after_picture_seeded(seed: Option<u64>) -> Self {
+        Taps { names: seed.map_or_else(Names::default, |last| Names { on: true, last }), ..Taps::after_picture() }
+    }
+
+    /// What ends the picture that a server sends of a pane: the name of the last start (`OSC 7772`), as one command of its own that the emulator of a window does not act on, and that no read of what a program
+    /// prints can put there (`seed_of` reads it only from the end of a picture). Nothing for a scanner that names no run. A window of an earlier build leaves it out as it does any command it does not know, and a
+    /// server of an earlier build sends none. It is part of the picture and not of the output after it, so it is never sent apart from the rows that it belongs to and the frames after a picture are as they were.
+    pub fn seed(&self) -> Vec<u8> {
+        if self.names.on { format!("\x1b]7772;{}\x07", self.names.last).into_bytes() } else { Vec::new() }
+    }
+
+    /// The name of the start that the shell has just said: the one after the last, or none where this scanner names no run.
+    fn name_run(&mut self) -> Option<u64> {
+        if !self.names.on {
+            return None;
+        }
+        self.names.last = next_name(self.names.last);
+        Some(self.names.last)
     }
 
     /// The bytes that begin what the reads so far left unfinished, from the `ESC` of a sequence or a string that has not ended (and the `ESC` that a read ended in, which the guard holds back) or
@@ -979,11 +1052,18 @@ pub fn advance<L: EventListener>(
                 }
             }
             Tap::CommandStart => {
+                // Every start that is said takes a name, also one that is not taken for a run below (a held update, a start that comes before a prompt): what the two scanners take for a run can differ (a window that
+                // began from a picture is not where the server is in the words of a prompt), and what they hear said is the same.
+                let name = taps.name_run();
                 if parser.sync_bytes_count() == 0 {
                     same_screen(term, taps);
                 }
                 if parser.sync_bytes_count() == 0 && taps.marking == Marking::Prompted {
-                    crate::marks::command_started(term, taps.stamp());
+                    let stamp = taps.stamp();
+                    match name {
+                        Some(name) => crate::marks::command_started_as(term, stamp, Some(name)),
+                        None => crate::marks::command_started(term, stamp),
+                    };
                     taps.marking = Marking::Started;
                     taps.started = taps.started.saturating_add(1);
                 }
@@ -1633,6 +1713,8 @@ mod hostile_fifth_tests;
 mod shares_tests;
 #[cfg(test)]
 mod scheme_tests;
+#[cfg(test)]
+mod names_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

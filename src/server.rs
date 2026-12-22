@@ -3243,7 +3243,7 @@ impl Server {
                 trail: Vec::new(), tracker: Tracker::default(),
                 name,
                 reports: osc::Scanner::with_limit(osc::REPORT_LIMIT),
-                taps: osc::Taps::default(),
+                taps: osc::Taps::naming(),
                 voice: Default::default(),
                 tsp: spec.tsp.then(|| Box::new(Tsp::new(size, true))),
                 ask: None,
@@ -3452,7 +3452,10 @@ impl Server {
             // window that another window's size took the pane from says (`server_sizes.rs`).
             self.ask_size(&pane, inner, client.id, size, true);
         }
-        let bytes = snapshot::snapshot(&mut inner.term, inner.title.as_deref());
+        let mut bytes = snapshot::snapshot(&mut inner.term, inner.title.as_deref());
+        // The name that the pane has got to for its runs ends the picture (`Taps::seed`), made under the same lock as the rows: the window names the starts that come after as the pane does, and never from a name that is older
+        // than the rows it was sent. No frame is added, and what is queued after the picture is as it was.
+        bytes.extend(inner.taps.seed());
         let frame = wire::snapshot(id, inner.size.cols, inner.size.rows, &bytes);
         // The snapshot goes in the queue before anything that is printed
         // after it, and after everything before it: both are queued under
@@ -3501,7 +3504,9 @@ impl Server {
             if inner.subscribers.iter().any(|other| other.id == client.id) {
                 inner.wake();
                 inner.used_now();
-                let bytes = snapshot::snapshot(&mut inner.term, inner.title.as_deref());
+                let mut bytes = snapshot::snapshot(&mut inner.term, inner.title.as_deref());
+                // Ends with the name that the pane has got to, as in `attach`: the picture and the name are one frame, so a name that was dropped for want of room cannot leave a window with rows and no name.
+                bytes.extend(inner.taps.seed());
                 let frame = wire::snapshot(id, inner.size.cols, inner.size.rows, &bytes);
                 if client.out.try_send(Arc::new(frame)).is_err() {
                     // No room (the queue is not empty after all), or the window is gone: what is owed stays owed.

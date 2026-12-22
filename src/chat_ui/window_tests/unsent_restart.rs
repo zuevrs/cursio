@@ -17,7 +17,7 @@ use crate::session::Outcome;
 
 /// A quote of `words` taken from the output of `command`, which began at `started`.
 fn a_quote(words: &str, command: &str, started: u64) -> Capture {
-    let run = Run { started, digest: excerpt::digest(command), part: Part::Output, first: 1, lines: 1, command: Some(command.to_string()), exit: Some(0), twin: false };
+    let run = Run { started, digest: excerpt::digest(command), part: Part::Output, first: 1, lines: 1, command: Some(command.to_string()), exit: Some(0), twin: false, serial: None };
     Capture::new(words, Record { pane: 7, run: Some(run), project: Some("/projects/restart-app".to_string()), at: started }).expect("words to quote")
 }
 

@@ -522,7 +522,7 @@ impl Server {
                 tracker: Tracker::default(),
                 name: state.name.clone(),
                 reports: osc::Scanner::with_limit(osc::REPORT_LIMIT),
-                taps: osc::Taps::default(),
+                taps: osc::Taps::naming(),
                 voice: Default::default(),
                 tsp: state.tsp.then(|| Box::new(Tsp::new(size, true))),
                 ask: None,
