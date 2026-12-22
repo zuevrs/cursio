@@ -6,7 +6,7 @@ use super::accounts_page::{accounts_said, told, the_page};
 use super::agent_list::scrolled_to;
 use super::agents_calm::press_into;
 use super::computers_order::{carry_to, release};
-use super::rows_keyboard::{keyboard_is, tap};
+use super::rows_keyboard::{keyboard_is, tab_to, tap};
 use super::*;
 use crate::accounts;
 use crate::sessions::Product;
@@ -54,6 +54,14 @@ fn keyboard_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<S
         window.focus(&stop, cx);
     })
     .expect("the window is open");
+    drawn(cx, handle);
+}
+
+/// The secondary key and `arrow` on the row that has the keyboard. The order is written at once, but the card lists the accounts of its last read, which comes back a moment after the key (`accounts_read_again`),
+/// so the read is let come and the page drawn again before the card and the row that keeps the keyboard are looked at, as a hand sees the card change just after the key.
+fn moved_by_key(cx: &mut TestAppContext, handle: AnyWindowHandle, arrow: &str) {
+    tap(cx, handle, &crate::testkit::chords::secondary(arrow));
+    cx.run_until_parked();
     drawn(cx, handle);
 }
 
@@ -110,7 +118,12 @@ fn the_secondary_key_and_an_arrow_move_the_account_the_keyboard_is_on_and_the_ke
     let now = crate::limits::now();
     four_ready(&base, now);
     let (_guard, handle, view) = the_page(cx, &base);
-    keyboard_to(cx, handle, &view, "charlie");
+    // The keyboard comes to the accounts as a hand brings it: Tab stops on the first row of the list, where nothing in it has the keyboard, and the arrow walks down to `charlie`. Forcing the focus onto the
+    // row would skip the traversal into the list.
+    assert!(tab_to(cx, handle, &view, "agent-account-stop-claude-alpha", 250), "Tab comes to the accounts, at the first row");
+    tap(cx, handle, "down");
+    tap(cx, handle, "down");
+    assert_eq!(keyboard_is(cx, &view).0, "agent-account-stop-claude-charlie");
 
     // The arrow alone only walks the keyboard from row to row, as it did; nothing is moved.
     tap(cx, handle, "up");
@@ -120,23 +133,23 @@ fn the_secondary_key_and_an_arrow_move_the_account_the_keyboard_is_on_and_the_ke
     assert_eq!(keyboard_is(cx, &view).0, "agent-account-stop-claude-charlie");
 
     // With the secondary key the account goes up one place, and the keyboard is on it still: the stop is named by the account and not by its place.
-    tap(cx, handle, &crate::testkit::chords::secondary("up"));
+    moved_by_key(cx, handle, "up");
     assert_eq!(stored(&base, now), ["alpha", "charlie", "bravo", "delta"]);
     assert_eq!(listed(cx, &view), ["alpha", "charlie", "bravo", "delta"]);
     assert_eq!(keyboard_is(cx, &view).0, "agent-account-stop-claude-charlie");
-    tap(cx, handle, &crate::testkit::chords::secondary("up"));
+    moved_by_key(cx, handle, "up");
     assert_eq!(stored(&base, now), ["charlie", "alpha", "bravo", "delta"]);
     assert_eq!(keyboard_is(cx, &view).0, "agent-account-stop-claude-charlie");
     assert_eq!(next_of(cx, &view).as_deref(), Some("bravo"), "the one in use is still alpha, and the rotation goes on from it");
 
     // At the top there is no place above: nothing is written, and nothing is said.
     let before = std::fs::read(base.join("accounts.json")).expect("the store was written");
-    tap(cx, handle, &crate::testkit::chords::secondary("up"));
+    moved_by_key(cx, handle, "up");
     assert_eq!(std::fs::read(base.join("accounts.json")).unwrap(), before);
     assert_eq!(stored(&base, now), ["charlie", "alpha", "bravo", "delta"]);
 
     // And down again.
-    tap(cx, handle, &crate::testkit::chords::secondary("down"));
+    moved_by_key(cx, handle, "down");
     assert_eq!(stored(&base, now), ["alpha", "charlie", "bravo", "delta"]);
     assert_eq!(keyboard_is(cx, &view).0, "agent-account-stop-claude-charlie");
 }
