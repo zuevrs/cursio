@@ -72,6 +72,11 @@ impl Rig {
         cx.update(|cx| {
             self.view.update(cx, |ws, cx| {
                 ws.browser_choose_width(chosen, cx);
+                if let Some(requested) = chosen.css() {
+                    let (notice, _) = ws.browser.said.as_ref().expect("a choice tells the requested width");
+                    let number = notice.split(|c: char| !c.is_ascii_digit()).find_map(|part| part.parse::<u32>().ok());
+                    assert_eq!(number, Some(requested), "the notice follows the choice while the note still follows the picture");
+                }
                 ws.browser_size(cx);
             })
         });

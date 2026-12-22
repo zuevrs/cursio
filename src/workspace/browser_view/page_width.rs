@@ -104,7 +104,10 @@ impl Workspace {
         } else {
             self.browser.width = chosen;
         }
-        let words = match (chosen.css(), self.browser_width_now()) {
+        // The streamed page resizes on the next frame. Its current picture still belongs to the previous choice.
+        // Only a native tab can clamp the chosen width to the panel.
+        let measured = self.native_person().then(|| self.browser_width_now()).flatten();
+        let words = match (chosen.css(), measured) {
             (None, _) => tr!("Panel width").to_string(),
             (Some(_), Some((css, fits))) => width_words(css, fits),
             (Some(css), None) => width_words(css, true),
