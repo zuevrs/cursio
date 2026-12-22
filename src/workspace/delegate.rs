@@ -21,7 +21,7 @@ use crate::assistant_grants::confine::Cards;
 use crate::assistant_grants::handoffs::{Handoff, Handoffs};
 use crate::assistant_grants::id::{GrantId, RuleId};
 use crate::assistant_grants::ledger::Grants;
-use crate::assistant_grants::packet::{Content, Omitted, Passage};
+use crate::assistant_grants::packet::{Carried, Content, Omitted, Passage, Preview};
 use crate::assistant_grants::record::{Grant, Rule, State as GrantState};
 use crate::assistant_grants::refusal::Refused;
 use crate::assistant_tasks::ask::Question;
@@ -38,11 +38,13 @@ use crate::assistant_tasks::store::Tasks;
 use crate::assistants::agent::{Facts, Part};
 use crate::assistants::id::{AssistantId, ProjectId};
 use crate::assistants::store::Store as People;
-use crate::chat_ui::{DelegateAct, DelegateKeep, DelegateKind, DelegateOffer, DelegatePiece, DelegateRule, Delegation};
+use crate::chat_ui::{DelegateAct, DelegateKeep, DelegateKind, DelegateNote, DelegateOffer, DelegatePiece, DelegateRule, Delegation};
+use crate::handoff::recall::{self, Keeper as _};
 use crate::open_door::Said;
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -343,6 +345,8 @@ struct Extra {
     title: String,
     statement: String,
     items: Vec<Piece>,
+    /// What a person chose to hand over of the assistant's own decisions with this task: none until they add some on the card, and kept while the card is made again after a part was left out (`carry`).
+    choice: carry::Choice,
     /// Said by a person's voice: only a press on the card hands it over.
     spoken: bool,
     notice: Option<String>,
@@ -711,6 +715,7 @@ impl Workspace {
         let folder = self.folder_leaf_named(preview.folder()).unwrap_or_else(|| preview.folder().to_string());
         let mode = Cards::mode_for(&preview.executor().agent, preview.access()).ok().map(|mode| mode.name.to_string());
         let notice = extra.and_then(|extra| extra.notice.clone()).or(note.map(|note| tr_f!("The last try came to nothing: {why}", why = note)));
+        let notes = self.delegate_notes_of(grant, preview);
         Some(DelegateOffer {
             key: extra.map_or_else(|| op.clone(), |extra| extra.key.clone()),
             op,
@@ -725,6 +730,7 @@ impl Workspace {
             mode,
             statement: lines_of(preview.statement()),
             pieces,
+            notes,
             left_out: preview.omitted().iter().map(|one| (one.what.clone(), one.why.words())).collect(),
             notice,
             spoken: extra.is_some_and(|extra| extra.spoken),
@@ -850,6 +856,7 @@ impl Workspace {
             title: proposal.title,
             statement: proposal.statement,
             items,
+            choice: carry::Choice::default(),
             spoken: proposal.spoken,
             notice: None,
         };
@@ -881,8 +888,36 @@ impl Workspace {
         let origin = Origin::OnDemand;
         let ask = Handoff { owner: &extra.owner, caller: &extra.caller, origin: &origin, press: Some(&press), host: &extra.host, folder: &extra.folder, access: extra.access, content };
         let place = self.delegate_where(&extra.owner);
-        let offered = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.offer(&ask, &place.here()))?;
+        // The decisions that go along are asked for once the Project that the assistant is cleared in is known, from what the keeper offers NOW; where none was chosen the keeper is not asked at all.
+        let decisions = |project: &ProjectId| self.delegate_carried(&extra.owner, project, &extra.choice);
+        let offered = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.offer_with(&ask, &place.here(), &decisions))?;
         Ok(Made { operation: offered.operation.to_string(), by_rule: offered.by_rule.is_some(), fresh: offered.fresh })
+    }
+
+    /// The decisions that `owner` may offer to hand over with a task in `project`, as the keeper says now and as a hand-off reads them (`recall::pick`: on one line, a secret taken out of its words). They
+    /// are that assistant's own in that Project and no other's: the keeper is asked for them by name, whoever else the Project has. Why none can be offered is the answer where the keeper cannot be read.
+    fn delegate_offered(&self, owner: &AssistantId, project: &ProjectId) -> Result<Vec<recall::Record>, recall::Unread> {
+        let ask = recall::Ask { project: Some(project.clone()), account: String::new(), thread: None };
+        let picked = recall::pick(self.assistants.keeper.read_of(owner, &ask), &ask, &BTreeSet::new());
+        match picked.unread() {
+            Some(unread) => Err(unread.clone()),
+            None => Ok(picked.rows().iter().map(|row| row.record.clone()).collect()),
+        }
+    }
+
+    /// What goes along with a task of `owner` in `project` as `choice` says, from what the keeper offers now. None where nothing was chosen, without asking the keeper, and none where the keeper cannot be
+    /// read: nothing can be said to be the assistant's then, and the card lists what is carried, which is what is sent.
+    fn delegate_carried(&self, owner: &AssistantId, project: &ProjectId, choice: &carry::Choice) -> Vec<Carried> {
+        if *choice == carry::Choice::default() {
+            return Vec::new();
+        }
+        self.delegate_offered(owner, project).map(|offered| carry::carried(&offered, choice)).unwrap_or_default()
+    }
+
+    /// The decisions as the card lists them: what the preview carries, which is what would be sent, and what could go along and does not, as the keeper offers it now.
+    fn delegate_notes_of(&self, grant: &Grant, preview: &Preview) -> Vec<DelegateNote> {
+        let offered = self.delegate_offered(&grant.owner, &grant.project).unwrap_or_default();
+        carry::notes_of(preview.decisions(), &offered)
     }
 
     /// A press on the card of the Thread in `pane`.
@@ -893,18 +928,24 @@ impl Workspace {
             DelegateAct::Choose { key, piece, out } => self.delegate_choose(&key, &piece, out, cx),
             DelegateAct::Keep { grant } => self.delegate_keep(&grant, cx),
             DelegateAct::Revoke { rule } => self.delegate_revoke(&rule, cx),
+            DelegateAct::Note { key, id, add } => self.delegate_note(&key, &id, add, cx),
         }
     }
 
     fn delegate_approve(&mut self, pane: PaneId, op: &str, digest: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Ok(id) = OperationId::try_from(op.to_string()) else { return };
         let Some(owner) = self.delegate.stores.tasks.read().get(&id).map(|task| task.owner.clone()) else { return };
+        // What goes along from the assistant's decisions is what the person was shown: where one was changed, taken back or made a rule since, no yes is taken and the card is made again.
+        if let Err(kept) = self.delegate_decisions_hold(&id) {
+            self.delegate_decisions_changed(&id, kept, cx);
+            return;
+        }
         let place = self.delegate_where(&owner);
         let said = with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.approve(&id, digest, &place.here()));
         match said {
             Ok(approved) => {
-                // The person's own yes may become a rule, asked of apart and never together with the yes.
-                let by_person = self.delegate.stores.grants.read().grant(&approved.id).is_some_and(|grant| grant.by == Some(crate::assistant_grants::record::By::Person));
+                // The person's own yes may become a rule, asked of apart and never together with the yes. A task that took the assistant's decisions along is asked for each time, so it is not asked of.
+                let by_person = self.delegate.stores.grants.read().grant(&approved.id).is_some_and(|grant| grant.by == Some(crate::assistant_grants::record::By::Person) && grant.material <= crate::assistant_grants::scope::Material::Files);
                 if by_person && approved.fresh && !self.delegate.keeps.iter().any(|(_, kept)| *kept == approved.id) {
                     self.delegate.keeps.push((pane, approved.id));
                 }
@@ -914,6 +955,27 @@ impl Workspace {
             Err(Refused::NotWaiting(_) | Refused::Used | Refused::Starting | Refused::Uncertain) => {}
             Err(refused) => self.delegate_stale(&id, &refused, cx),
         }
+    }
+
+    /// Whether what a task still waiting for its start carries of the assistant's decisions is what the keeper says now: each at the revision and with the words that were shown, and every rule that
+    /// applies among them. Nothing is asked of a task that carries none, or that was begun (what was told to a Thread cannot be taken back, and no check says it can). The answer, where it is not, is the notes
+    /// that are still as they were.
+    fn delegate_decisions_hold(&self, id: &OperationId) -> Result<(), BTreeSet<String>> {
+        let grants = self.delegate.stores.grants.read();
+        let Some(grant) = grants.live_of(id).filter(|grant| matches!(grant.state, GrantState::Offered | GrantState::Given)) else { return Ok(()) };
+        let Some(preview) = grant.shown.as_ref().filter(|preview| !preview.decisions().is_empty()) else { return Ok(()) };
+        carry::hold(preview.decisions(), &self.delegate_offered(&grant.owner, &grant.project))
+    }
+
+    /// What was carried is not what the keeper says now: nothing is handed over, and the card is made again with what is true now. The notes that changed or were taken back are not chosen any more, so
+    /// that a person adds them again having seen their words; a rule that came since is among what goes along this time, since a rule that applies is never left out.
+    fn delegate_decisions_changed(&mut self, id: &OperationId, kept: BTreeSet<String>, cx: &mut Context<Self>) {
+        let key = id.to_string();
+        if let Some(mut extra) = self.delegate.extras.get(&key).cloned().or_else(|| self.delegate_extra_from_records(&key)) {
+            extra.choice.notes.retain(|note| kept.contains(note));
+            self.delegate.extras.insert(key, extra);
+        }
+        self.delegate_stale(id, &Refused::Changed("a decision of the assistant that goes along"), cx);
     }
 
     /// The yes was refused: what the person said yes to is not what stands now. Nothing is started; the preview is made again from what is true now, with the reason said on it, and a person looks again.
@@ -955,6 +1017,7 @@ impl Workspace {
             title: preview.title().to_string(),
             statement: preview.statement().to_string(),
             items,
+            choice: carry::choice_of(preview.decisions()),
             spoken: false,
             notice: None,
         })
@@ -1018,6 +1081,37 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A decision of the assistant was added to what goes along with this task, or taken back from it: the task is made again with it (or without), and the card stands as it did, with the new preview in
+    /// the place of the old one. Only a decision that the keeper offers for this assistant in this Project can be added (a name that is not among them is ignored), none goes along unless one was added,
+    /// and the rules that apply come with any that is. A choice that would make the brief too long is not made, and says so.
+    fn delegate_note(&mut self, key: &str, id: &str, add: bool, cx: &mut Context<Self>) {
+        let held = self.delegate.extras.iter().find(|(_, extra)| extra.key == key).map(|(op, extra)| (op.clone(), extra.clone()));
+        let Some((op, mut extra)) = held.or_else(|| self.delegate_extra_from_records(key).map(|extra| (key.to_string(), extra))) else { return };
+        let Ok(operation) = OperationId::try_from(op.clone()) else { return };
+        let (owner, project) = {
+            let grants = self.delegate.stores.grants.read();
+            let Some(grant) = grants.live_of(&operation).filter(|grant| matches!(grant.state, GrantState::Offered | GrantState::Given)) else { return };
+            (grant.owner.clone(), grant.project.clone())
+        };
+        let offered = match self.delegate_offered(&owner, &project) {
+            Ok(offered) => offered,
+            Err(unread) => {
+                self.say_here(tr_f!("Nothing is handed over: {why}", why = unread.why), true, cx);
+                return;
+            }
+        };
+        let Some(record) = offered.iter().find(|record| record.id == id) else { return };
+        extra.choice.apply(record.kind == recall::Kind::Constraint, &record.id, add);
+        let goes = carry::carried(&offered, &extra.choice);
+        let used = extra.statement.len() + extra.items.iter().filter(|item| !item.out).map(|item| item.text.len() + item.label.len() + 64).sum::<usize>();
+        if add && !carry::fits(used, &goes) {
+            self.say_here(tr!("That does not fit in the brief with the rest of the task: leave something out first").to_string(), true, cx);
+            return;
+        }
+        self.delegate_again(&op, extra, None, cx);
+        cx.notify();
+    }
+
     fn delegate_keep(&mut self, grant: &str, cx: &mut Context<Self>) {
         let Some(id) = GrantId::parse(grant) else { return };
         let bounds = Bounds { uses: KEEP_USES, seconds: u64::from(KEEP_DAYS) * 24 * 60 * 60 };
@@ -1035,6 +1129,11 @@ impl Workspace {
     pub(super) fn delegate_begin(&mut self, op: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Ok(id) = OperationId::try_from(op.to_string()) else { return };
         if self.delegate.beginning.iter().any(|one| one == op) {
+            return;
+        }
+        // What the assistant's decisions put in the brief is looked at once more just before the work is begun: a yes that was given to words that are not what the keeper says now begins nothing.
+        if let Err(kept) = self.delegate_decisions_hold(&id) {
+            self.delegate_decisions_changed(&id, kept, cx);
             return;
         }
         let Some(owner) = self.delegate.stores.tasks.read().get(&id).map(|task| task.owner.clone()) else { return };
@@ -1609,6 +1708,7 @@ fn delegate_piece(item: &Piece) -> DelegatePiece {
 
 // What the card of an assistant's background work asks of the triggers and the tasks (`assistant_notes_background.rs`).
 pub(super) mod wake;
+mod carry;
 mod evidence;
 mod last_turn;
 #[cfg(all(test, feature = "offscreen"))]

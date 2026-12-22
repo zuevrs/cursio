@@ -15,7 +15,7 @@
 //!
 //! Nothing here asks a model, a clock, a disk or a window.
 
-use crate::assistants::id::ProjectId;
+use crate::assistants::id::{AssistantId, ProjectId};
 use std::collections::BTreeSet;
 
 /// The most records that go along with one hand-off, constraints and memories together. A keeper that has more that apply has said too much: nothing is dropped to make it fit, for what is dropped is
@@ -145,6 +145,13 @@ pub trait Keeper: Send + Sync {
     /// that binds nothing to an assistant says none, and that is what every keeper does that has not said otherwise.
     fn read_whose(&self, ask: &Ask) -> (Result<Vec<Record>, Unread>, Option<Helper>) {
         (self.read(ask), None)
+    }
+
+    /// What `owner`, an assistant, may offer to hand over with a task that it gives to another agent, for the Project of `ask`: its own records and no other assistant's, whoever else the Project has. It
+    /// is what a person may CHOOSE from for that one task and is never told without a choice; where nothing was chosen no record goes. A keeper that keeps nothing of an assistant's own, or has not
+    /// said otherwise, offers none, and that is what every keeper does that has not said otherwise.
+    fn read_of(&self, _owner: &AssistantId, _ask: &Ask) -> Result<Vec<Record>, Unread> {
+        Ok(Vec::new())
     }
 }
 

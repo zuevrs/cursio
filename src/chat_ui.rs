@@ -536,7 +536,7 @@ mod standing_latch;
 pub use standing_latch::StandingNote;
 // The work that the assistant of a Thread would hand to another agent, shown over the field before anything is started, and the yes that may become a standing rule (rows 1 to 3 of the assistants' handoffs).
 mod delegate;
-pub use delegate::{Act as DelegateAct, Delegation, Keep as DelegateKeep, Kind as DelegateKind, Offer as DelegateOffer, Piece as DelegatePiece, Rule as DelegateRule};
+pub use delegate::{Act as DelegateAct, Delegation, Keep as DelegateKeep, Kind as DelegateKind, Note as DelegateNote, Offer as DelegateOffer, Piece as DelegatePiece, Rule as DelegateRule, Stand as DelegateStand};
 // What a task that a helper did changed and which checks were seen to end, under the row of its result: the window looks, the Thread draws the line, and what a press on it asks is `ChatEvent::Evidence`.
 mod evidence;
 pub use evidence::{Act as EvidenceAct, Evidenced, Evidences};

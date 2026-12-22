@@ -21,7 +21,7 @@ use super::confine::{Confinement, Held};
 use super::guard::{self, GuardedStarter};
 use super::id::{GrantId, RuleId};
 use super::ledger::Grants;
-use super::packet::{Basics, Content, Preview};
+use super::packet::{Basics, Carried, Content, Preview};
 use super::record::{By, State, Why};
 #[cfg(any(test, not(feature = "gui")))]
 use super::record::Rule;
@@ -29,7 +29,7 @@ use super::record::Rule;
 use super::record::Grant;
 use super::refusal::Refused;
 use super::rule;
-use super::scope::Class;
+use super::scope::{Class, Material};
 use crate::assistant_tasks::dispatch::{Dispatched, Dispatcher, Here};
 use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::limits::Limits;
@@ -41,7 +41,7 @@ use crate::assistant_tasks::steer::{Actor, Stopped};
 use crate::assistant_tasks::store::Tasks;
 use crate::assistants::agent::Part;
 use crate::assistants::binding::Identity;
-use crate::assistants::id::AssistantId;
+use crate::assistants::id::{AssistantId, ProjectId};
 use crate::assistants::permit::Ask;
 use crate::assistants::store::Store as People;
 use crate::helper_worktree;
@@ -154,8 +154,16 @@ impl Handoffs<'_> {
     }
 
     /// Makes the preview of `ask` and writes the task down with exactly its brief, and asks for a yes. Nothing is started and nobody's yes is assumed: where a rule that a person made covers the
-    /// task, the offer says which rule gave it.
+    /// task, the offer says which rule gave it. No decision of the assistant goes along: that is `offer_with`.
     pub fn offer(&self, ask: &Handoff<'_>, here: &Here<'_>) -> Result<Offer, Refused> {
+        self.offer_with(ask, here, &|_| Vec::new())
+    }
+
+    /// `offer` with the decisions that `decisions` names handed over with the task, which a person chose for this one handoff (`Preview::build_with`). It is asked for them once the Project that the
+    /// assistant is cleared in is known, and is given that Project, so that the decisions are those of this assistant in THIS Project and no other place. Such a task is `Material::Decisions`: no rule
+    /// covers it, so it is never given a yes but a person's, for these very decisions, and a Keep question is never asked of it. The words are the caller's to have read just now: the door looks at
+    /// the assistant, the Project, the Computer, the agent and the folder, and takes the decisions as they are given.
+    pub fn offer_with(&self, ask: &Handoff<'_>, here: &Here<'_>, decisions: &dyn Fn(&ProjectId) -> Vec<Carried>) -> Result<Offer, Refused> {
         let people = self.people.read();
         let owner = people.get(ask.owner).ok_or_else(|| Refused::People("there is no such assistant".to_string()))?;
         let who = Identity { host: ask.host.to_string(), agent: owner.seat_for(Part::Works).agent.clone(), account: here.account.to_string() };
@@ -182,7 +190,8 @@ impl Handoffs<'_> {
             held: &held,
             isolation,
         };
-        let preview = Preview::build(&basics, &ask.content)?;
+        let chosen = decisions(&permit.cleared.project);
+        let preview = Preview::build_with(&basics, &ask.content, &chosen)?;
         let standing = rule::standing_of(permit.assistant);
         let proposal = Proposal {
             owner: ask.owner,
@@ -440,6 +449,10 @@ impl Handoffs<'_> {
     /// in uses and time. The same rule again is the one that is there.
     pub fn remember(&self, from: &GrantId, bounds: Bounds) -> Result<RuleId, Refused> {
         let grant = self.grants.read().grant(from).cloned().ok_or(Refused::NoGrant)?;
+        // A task that took the assistant's decisions along is asked for each time: nothing is tied to the assistant for it, so a refusal leaves no trace (`Book::make_rule` says the same).
+        if grant.material > Material::Files {
+            return Err(Refused::Rule("a task that takes the assistant's decisions along is asked for each time, so no rule is made from it"));
+        }
         let people = self.people.read();
         let owner = rule::held(&people, &grant.owner, &grant.project, &grant.standing).map_err(Refused::Ended)?;
         let who = Identity { host: grant.host.clone(), agent: owner.seat_for(Part::Works).agent.clone(), account: grant.account.clone() };

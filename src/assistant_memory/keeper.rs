@@ -22,14 +22,18 @@
 //!
 //! Where the assistant is gone, put away, or no longer allowed in the Project, nothing is told and nothing is removed: the decisions wait for the assistant to be back.
 //!
+//! A task that an assistant hands to another agent is a different asking (`Keeper::read_of`): nothing is told of it without a person's choice, so the keeper only says what the NAMED assistant may offer
+//! for one task, its own decisions for the Project and never another assistant's, and what the person chooses goes along with that one task and no other (`assistant_grants::packet`).
+//!
 //! Where the decisions cannot be read (a newer Cursio saved them, or the file is held) and the Project has an assistant of its own, or the assistants cannot while something is kept for the Project, it
 //! is not known what must be kept: the keeper says why instead of an empty list, and the hand-off is stopped (`Picked::unread`), where an empty list would let a rule that was written down go untold
 //! without a word. A Project that has no assistant of its own has nothing written down for it to lose, and a file that cannot be read stops no hand-off there.
 
+use super::book::Book;
 use super::record::{Decision, Reach as Narrowed};
 use super::scope::{Standing, standing};
 use super::store::Memory;
-use crate::assistants::id::ProjectId;
+use crate::assistants::id::{AssistantId, ProjectId};
 use crate::assistants::record::{Assistant, Scope};
 use crate::assistants::snapshot::Snapshot;
 use crate::assistants::store::Store;
@@ -91,16 +95,28 @@ impl Decided {
         if let Some(fault) = book.found().forbids_writing() {
             return Err(Unread { why: fault.to_string() });
         }
-        let mut mine: Vec<&Decision> = book.of(&owner, project).filter(|one| one.is_accepted() && one.reach == Narrowed::Project).collect();
-        mine.sort_by(|a, b| b.required.cmp(&a.required).then_with(|| b.changed.cmp(&a.changed)).then_with(|| b.made.cmp(&a.made)).then_with(|| a.id.cmp(&b.id)));
-        let nothing_left_out = BTreeSet::new();
-        let records: Vec<Record> = mine
-            .into_iter()
-            .map(|one| record_of(one, ask))
-            .filter(|record| recall::pick(Ok(vec![record.clone()]), ask, &nothing_left_out).unread().is_none())
-            .take(MOST_RECORDS)
-            .collect();
-        Ok((records, helper))
+        Ok((applying(&book, &owner, project, ask, false), helper))
+    }
+
+    /// What `owner` may hand over with one task that it gives to another agent, from the files as they are now: its own decisions for the Project of `ask`, whatever other assistants the Project has, and
+    /// none of theirs. It is `told` for a named assistant, asked for what a person may CHOOSE from and not for what is told without asking: only what a person said yes to, and only what reaches all
+    /// of the assistant's work in the Project, as there; the same ones that a hand-off tells, rules first, at most `MOST_RECORDS`. A decision whose words the redactor would change (a key, a token, a login
+    /// in an address) is not offered at all, for it would not go along as it was written. An assistant that is gone, put away or not allowed in the Project offers none, and what it wrote waits for it to
+    /// be back. Where the assistants or the decisions cannot be read the answer says why, and nothing is guessed. `ask.thread` and `ask.account` say nothing here.
+    fn told_of(&self, owner: &AssistantId, ask: &Ask) -> Result<Vec<Record>, Unread> {
+        let Some(project) = ask.project.as_ref() else { return Ok(Vec::new()) };
+        let assistants = self.assistants.read();
+        if let Some(fault) = assistants.found().forbids_writing() {
+            return Err(Unread { why: fault.to_string() });
+        }
+        if standing(&assistants, owner, project) != Standing::Live {
+            return Ok(Vec::new());
+        }
+        let book = self.memory.read();
+        if let Some(fault) = book.found().forbids_writing() {
+            return Err(Unread { why: fault.to_string() });
+        }
+        Ok(applying(&book, owner, project, ask, true))
     }
 
     /// Work that is not the work of just one of the assistants that the Project has of its own: none of their words is told, for one assistant's are never told in another's place. Where one that is in use
@@ -138,6 +154,25 @@ impl Keeper for Decided {
             Err(unread) => (Err(unread), None),
         }
     }
+
+    fn read_of(&self, owner: &AssistantId, ask: &Ask) -> Result<Vec<Record>, Unread> {
+        self.told_of(owner, ask)
+    }
+}
+
+/// The decisions of `owner` in `project` that a hand-off may carry, as it reads them: only what was said yes to and reaches all of the assistant's work in the Project, rules first and then the ones
+/// changed last, none that `recall` would refuse (empty, or longer than `MOST_LETTERS` on one line), at most `MOST_RECORDS`. With `unredacted` a decision whose words the redactor would change is left
+/// out too, so that what a person is offered to hand over is exactly what would go.
+fn applying(book: &Book, owner: &AssistantId, project: &ProjectId, ask: &Ask, unredacted: bool) -> Vec<Record> {
+    let mut mine: Vec<&Decision> = book.of(owner, project).filter(|one| one.is_accepted() && one.reach == Narrowed::Project).collect();
+    mine.sort_by(|a, b| b.required.cmp(&a.required).then_with(|| b.changed.cmp(&a.changed)).then_with(|| b.made.cmp(&a.made)).then_with(|| a.id.cmp(&b.id)));
+    let nothing_left_out = BTreeSet::new();
+    mine.into_iter()
+        .filter(|one| !unredacted || crate::report::redact(&one.text) == one.text)
+        .map(|one| record_of(one, ask))
+        .filter(|record| recall::pick(Ok(vec![record.clone()]), ask, &nothing_left_out).unread().is_none())
+        .take(MOST_RECORDS)
+        .collect()
 }
 
 /// The one of `several` that has the conversation `thread` of `project` in a binding in use: whose Thread that is. None where none has it (an ordinary Thread, one of another assistant's, or one that has not said

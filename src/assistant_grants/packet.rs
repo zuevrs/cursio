@@ -7,11 +7,13 @@
 //!
 //! ## What is in the packet, and what cannot be
 //!
-//! The brief that the child gets as its first message is made from the statement, the passages and the file names, in `render`, and from nothing else: `intact` makes the brief again from the
-//! fields and holds it equal to the one that is kept, so nothing can ride in it that the preview does not show. No history of a Thread, no memory of the assistant, no log and no content of a file
-//! is added by this module, and the start asks the same (`guard`): the first message must be the handoff frame around exactly this brief. What looks like a secret is left out and listed:
-//! a passage whose text the redactor would change (`report::redact`: a key, a token, a login in an address, a private key), and a file whose name usually holds one (`refs`). A statement or a title
-//! that looks like a secret is not left out, since it is the task: the preview is refused.
+//! The brief that the child gets as its first message is made from the statement, the passages, the decisions that a person chose and the file names, in `render`, and from nothing else: `intact` makes
+//! the brief again from the fields and holds it equal to the one that is kept, so nothing can ride in it that the preview does not show. No history of a Thread, no log and no content of a file is
+//! added by this module, and no memory of the assistant either unless a person chose it for this very task: a preview is made with NO decision unless the caller names some (`build_with`), the ones
+//! it names are in the preview, in its digest and in the brief, and a task that carries any is `Material::Decisions`, which no rule covers. The start asks the same (`guard`): the first message must
+//! be the handoff frame around exactly this brief. What looks like a secret is left out and listed: a passage or a decision whose text the redactor would change (`report::redact`: a key, a
+//! token, a login in an address, a private key), and a file whose name usually holds one (`refs`). A statement or a title that looks like a secret is not left out, since it is the task: the preview
+//! is refused.
 
 use super::refs::{self, FileRef, Kind};
 use super::scope::{Actions, Material};
@@ -27,6 +29,9 @@ pub const MOST_PASSAGE: usize = 4 * 1024;
 pub const MOST_PASSAGES: usize = 8;
 /// The most files that a task is told to read.
 pub const MOST_FILES: usize = 16;
+/// The most decisions of the assistant that go along with one task, and the most bytes of one on its one line. What a person chose is carried whole and never cut: a longer one is refused.
+pub const MOST_DECISIONS: usize = 8;
+pub const MOST_DECISION: usize = 2 * 1024;
 
 /// A passage that the assistant picked out, as it is given.
 #[derive(Clone, Copy, Debug)]
@@ -74,6 +79,17 @@ pub struct Shown {
     pub text: String,
 }
 
+/// A decision of the assistant that a person chose to hand over with this one task, as the preview shows it and the brief carries it: the one line of its words, whether it is a rule that must be
+/// kept, and the name and revision that its keeper knows it by, so that a decision that is changed or taken back afterwards is not the one that was shown.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Carried {
+    pub id: String,
+    pub revision: u64,
+    /// A rule that must be kept, and not a note.
+    pub rule: bool,
+    pub text: String,
+}
+
 /// Why a thing was left out of the preview.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "left", rename_all = "snake_case")]
@@ -117,6 +133,11 @@ impl Omitted {
     /// How a file that was left out is named: the path that was asked for, on one line.
     pub fn file(raw: &str) -> String {
         format!("file {}", crate::assistant_tasks::one_line(raw))
+    }
+
+    /// How a decision that was left out is named: its place in the list that was given (the first is 1), and never its words.
+    pub fn decision(place: usize) -> String {
+        format!("decision {place}")
     }
 }
 
@@ -166,6 +187,9 @@ pub struct Preview {
     statement: String,
     passages: Vec<Shown>,
     files: Vec<FileRef>,
+    /// The decisions of the assistant that a person chose to hand over with this task: none unless one was chosen (`build_with`), and then rules first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    decisions: Vec<Carried>,
     actions: Actions,
     material: Material,
     omitted: Vec<Omitted>,
@@ -198,12 +222,27 @@ fn kind_word(kind: Kind) -> &'static str {
     }
 }
 
-/// The brief from what the preview shows: the statement, then each passage between marks that say where it begins and ends and where it is from, then the names of the files. Nothing else.
-fn render(statement: &str, passages: &[Shown], files: &[FileRef]) -> String {
+/// The brief from what the preview shows: the statement, then each passage between marks that say where it begins and ends and where it is from, then the decisions that a person chose (the rules that
+/// must be kept, then the others, each on a line of its own, between marks, and told to be no permission), then the names of the files. Nothing else, and no decisions where none was chosen.
+fn render(statement: &str, passages: &[Shown], decisions: &[Carried], files: &[FileRef]) -> String {
     let mut out = statement.trim_end().to_string();
     for (at, one) in passages.iter().enumerate() {
         let number = at + 1;
         out.push_str(&format!("\n\n--- Passage {number}, from {} ---\n{}\n--- End of passage {number} ---", one.source, one.text.trim_end()));
+    }
+    if !decisions.is_empty() {
+        out.push_str("\n\n--- Decisions written down for this work ---\nThey record what was decided. They give no permission to run, change, publish or spend anything.");
+        for (heading, rule) in [("Rules that must be kept:", true), ("Decisions that were written down for this work:", false)] {
+            let these: Vec<&Carried> = decisions.iter().filter(|one| one.rule == rule).collect();
+            if these.is_empty() {
+                continue;
+            }
+            out.push_str(&format!("\n{heading}"));
+            for one in these {
+                out.push_str(&format!("\n- {}", one.text));
+            }
+        }
+        out.push_str("\n--- End of decisions ---");
     }
     if !files.is_empty() {
         out.push_str("\n\nFiles to read, in the folder you work in:");
@@ -214,9 +253,11 @@ fn render(statement: &str, passages: &[Shown], files: &[FileRef]) -> String {
     out
 }
 
-/// What is carried: the words alone, the words and passages, or those and files.
-fn material_of(passages: &[Shown], files: &[FileRef]) -> Material {
-    if !files.is_empty() {
+/// What is carried: the words alone, the words and passages, those and files, or any of them and the decisions that a person chose, which is the most.
+fn material_of(passages: &[Shown], decisions: &[Carried], files: &[FileRef]) -> Material {
+    if !decisions.is_empty() {
+        Material::Decisions
+    } else if !files.is_empty() {
         Material::Files
     } else if !passages.is_empty() {
         Material::Excerpts
@@ -249,9 +290,17 @@ fn one_line(what: &'static str, raw: &str) -> Result<String, Unfit> {
 }
 
 impl Preview {
-    /// Makes the preview of `content` for the world `basics` says. A statement or a title that looks like a secret is refused; a passage that does and a file that cannot be used are left out and
-    /// listed, so that what goes is exactly what is shown and what does not is shown too.
+    /// Makes the preview of `content` for the world `basics` says, with no decision of the assistant along with it: what the assistant kept is handed over only where a person chose it for this task
+    /// (`build_with`). A statement or a title that looks like a secret is refused; a passage that does and a file that cannot be used are left out and listed, so that what goes is exactly what is
+    /// shown and what does not is shown too.
     pub fn build(basics: &Basics<'_>, content: &Content<'_>) -> Result<Preview, Unfit> {
+        Preview::build_with(basics, content, &[])
+    }
+
+    /// `build`, with the decisions in `chosen` handed over with the task: each is shown, sealed with the preview and told in the brief, the rules that must be kept first, and any whose words the redactor
+    /// would change is left out and listed by its place in `chosen`, never by its words. A decision with no name, a name given twice, words on more than one line, no words or more than a
+    /// `MOST_DECISION` of them, and more than `MOST_DECISIONS` of them, are refused and never cut. With none chosen this is `build`, to the digest.
+    pub fn build_with(basics: &Basics<'_>, content: &Content<'_>, chosen: &[Carried]) -> Result<Preview, Unfit> {
         let title = one_line("title", content.title)?;
         text_ok("statement", content.statement, MOST_STATEMENT)?;
         if looks_secret(&title) {
@@ -266,6 +315,9 @@ impl Preview {
         if content.files.len() > MOST_FILES {
             return Err(Unfit::Many { what: "files", most: MOST_FILES });
         }
+        if chosen.len() > MOST_DECISIONS {
+            return Err(Unfit::Many { what: "decisions", most: MOST_DECISIONS });
+        }
         let mut omitted = Vec::new();
         let mut passages = Vec::new();
         for (at, one) in content.passages.iter().enumerate() {
@@ -277,6 +329,23 @@ impl Preview {
             }
             passages.push(Shown { source, text: one.text.to_string() });
         }
+        let mut decisions: Vec<Carried> = Vec::new();
+        for (at, one) in chosen.iter().enumerate() {
+            text_ok("decision", &one.text, MOST_DECISION)?;
+            if one.id.trim().is_empty() || chosen[..at].iter().any(|before| before.id == one.id) {
+                return Err(Unfit::Line("a decision is given with no name, or twice".to_string()));
+            }
+            if one.text.contains(['\n', '\r']) {
+                return Err(Unfit::Line("the words of a decision are told on one line".to_string()));
+            }
+            if looks_secret(&one.text) {
+                omitted.push(Omitted { what: Omitted::decision(at + 1), why: Left::Secret });
+                continue;
+            }
+            decisions.push(one.clone());
+        }
+        // The rules that must be kept come first and the others follow, each by its name, so that the brief and the digest are the same whatever order the decisions were given in.
+        decisions.sort_by(|one, other| (!one.rule, &one.id).cmp(&(!other.rule, &other.id)));
         let mut files: Vec<FileRef> = Vec::new();
         for raw in content.files {
             match refs::resolve(basics.folder, raw) {
@@ -286,7 +355,7 @@ impl Preview {
             }
         }
         let statement = content.statement.trim().to_string();
-        let brief = render(&statement, &passages, &files);
+        let brief = render(&statement, &passages, &decisions, &files);
         if brief.len() > crate::assistant_tasks::propose::MOST_PACKET {
             return Err(Unfit::Long { what: "brief", most: crate::assistant_tasks::propose::MOST_PACKET });
         }
@@ -303,9 +372,10 @@ impl Preview {
             title,
             statement,
             actions: Actions::of(basics.access),
-            material: material_of(&passages, &files),
+            material: material_of(&passages, &decisions, &files),
             passages,
             files,
+            decisions,
             omitted,
             held: basics.held.to_string(),
             isolation: basics.isolation.to_string(),
@@ -343,6 +413,17 @@ impl Preview {
             put(&mut text, kind_word(one.kind));
             put(&mut text, &one.real);
         }
+        // A preview with no decision in it is sealed as it always was; one that has some is another preview, whatever else is the same.
+        if !self.decisions.is_empty() {
+            put(&mut text, "decisions");
+            put(&mut text, &self.decisions.len().to_string());
+            for one in &self.decisions {
+                put(&mut text, &one.id);
+                put(&mut text, &one.revision.to_string());
+                put(&mut text, if one.rule { "rule" } else { "note" });
+                put(&mut text, &one.text);
+            }
+        }
         put(&mut text, &self.actions.words());
         put(&mut text, self.material.words());
         put(&mut text, &self.omitted.len().to_string());
@@ -361,9 +442,9 @@ impl Preview {
     pub fn intact(&self) -> bool {
         self.digest == self.seal()
             && self.brief_digest == crate::sha256::hex(self.brief.as_bytes())
-            && self.brief == render(&self.statement, &self.passages, &self.files)
+            && self.brief == render(&self.statement, &self.passages, &self.decisions, &self.files)
             && self.actions == Actions::of(self.access)
-            && self.material == material_of(&self.passages, &self.files)
+            && self.material == material_of(&self.passages, &self.decisions, &self.files)
     }
 
     /// Whether `task` is the task that this was made for: the part that is not is named. A task whose parts are the same has the same digest (`Operation::digest`), so this is the same question asked
@@ -441,6 +522,10 @@ impl Preview {
     }
     pub fn files(&self) -> &[FileRef] {
         &self.files
+    }
+    /// The decisions of the assistant that go along with the task, rules first: none unless a person chose some for it.
+    pub fn decisions(&self) -> &[Carried] {
+        &self.decisions
     }
     pub fn actions(&self) -> Actions {
         self.actions

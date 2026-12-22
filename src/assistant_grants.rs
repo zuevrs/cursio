@@ -21,6 +21,8 @@
 //! - `scope`: the only words of what may be allowed. There is none for merging, publishing, pushing, answering the task's own permission questions, another account or another Project.
 //! - `confine`: whether an agent can be held to what a task was given; no until a starter says so, and never for an agent whose card cannot say how.
 //! - `packet`: the preview, everything a person is shown before they say yes, made once, sealed, and carrying nothing that it does not show. `refs`: the files it names, looked at again at the start.
+//!   What the assistant decided is no part of it unless a person chose it for this one task (`Preview::build_with`, `Handoffs::offer_with`): such a task is `Material::Decisions`, which no standing rule
+//!   covers and none is made from, so it is asked for each time.
 //! - `record`, `id`, `refusal`, `file`, `book`, `ledger`: one yes for one task (and its state), a standing rule, the log of ids and codes, the file they are kept in, the rules of every change, and the
 //!   handle that reads it and changes it under one turn so that a yes is used once.
 //! - `rule`: what a yes and a rule are held to while they stand (the assistant as it was, the project, the tie), and when they end.
@@ -51,6 +53,8 @@ pub mod scope;
 mod book_tests;
 #[cfg(test)]
 mod confine_tests;
+#[cfg(test)]
+mod decisions_tests;
 #[cfg(test)]
 mod file_tests;
 #[cfg(test)]

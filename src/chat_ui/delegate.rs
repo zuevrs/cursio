@@ -70,6 +70,31 @@ pub struct Piece {
     pub out: bool,
 }
 
+/// How a decision of the assistant stands for this one task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stand {
+    /// It does not go along. A person may add it, for this task only.
+    Out,
+    /// It goes along because a person chose it for this task, and may be taken back.
+    Chosen,
+    /// A rule that goes along because a note does: a rule that applies is never left out of a task that takes decisions along, so there is no way to take it back while a note goes.
+    Rule,
+}
+
+/// A decision that the assistant kept, as the card lists it: one that goes along with this task as the preview says, or one that could go along and does not. None goes along unless a person added it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    /// What the assistant's decisions know it by: it does not change while the offer is made again.
+    pub id: String,
+    /// A rule that must be kept, and not a note.
+    pub rule: bool,
+    /// Its words, on one line, as they would go.
+    pub text: String,
+    /// The name of the Thread it was written in, where that is known.
+    pub from: Option<String>,
+    pub stand: Stand,
+}
+
 /// One preview that waits for a yes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
@@ -93,6 +118,9 @@ pub struct Offer {
     /// The words of the task, one line each.
     pub statement: Vec<String>,
     pub pieces: Vec<Piece>,
+    /// The decisions of the assistant that go along (those that a person added for this task, and the rules that come with them) and those that could, none of them listed twice. Empty where the
+    /// assistant has none that it may offer: then no memory is in question and the card says that none goes along.
+    pub notes: Vec<Note>,
     /// What was asked to go along and cannot: what it was, and why.
     pub left_out: Vec<(String, String)>,
     /// Why the card says other things than the one that was pressed: something changed in between.
@@ -137,6 +165,8 @@ pub enum Act {
     Keep { grant: String },
     /// `Take back` on a standing rule that is listed in the card of the agents.
     Revoke { rule: String },
+    /// A decision of the assistant was added to what goes along with this task (`add`) or taken back from it: the window makes the preview again from what is chosen, and a person says yes to that one.
+    Note { key: String, id: String, add: bool },
 }
 
 /// Which card stands over the field now, as the last frame drew it: what Escape puts away.
@@ -278,7 +308,7 @@ impl ChatView {
             Act::Keep { grant } => {
                 self.delegate.kept.insert(grant.clone());
             }
-            Act::Choose { .. } | Act::Revoke { .. } => {}
+            Act::Choose { .. } | Act::Revoke { .. } | Act::Note { .. } => {}
         }
         cx.emit(ChatEvent::Delegate(act));
         cx.notify();
@@ -345,7 +375,8 @@ impl ChatView {
         card.ways(ways).width(self.foot_width()).element()
     }
 
-    /// What goes, one row for each thing: the words of the task, each passage and file with the way to leave it out, where it runs, that no memory goes along, and what could not go along.
+    /// What goes, one row for each thing: the words of the task, each passage and file with the way to leave it out, where it runs, whether any memory goes along and the decisions that could with the
+    /// way to add each, and what could not go along.
     fn offer_rows(&self, offer: &Offer, theme: Theme, cx: &mut Context<Self>) -> Vec<Row> {
         // What a row's figures may take: what the card has over the longest name and its margins, so that in a narrow card the name is not the part that is cut.
         let room = (self.foot_width() - NAME_ROOM).clamp(MIN_FIGURE, EXCERPT_MOST);
@@ -368,6 +399,7 @@ impl ChatView {
                 key: offer.key.clone(),
                 piece: piece.id.clone(),
                 out: piece.out,
+                note: false,
                 theme,
                 view: cx.entity().downgrade(),
             };
@@ -380,8 +412,20 @@ impl ChatView {
             None => tr_f!("{agent} on this Computer, in {project}", agent = offer.agent, project = offer.project),
         };
         rows.push(Row::new(("delegate-part", first)).name(tr!("Does the work")).figures(figure_words(place, theme, room)).quiet().mark("chat-delegate-part-where").name_mark("chat-delegate-name-where"));
-        // Memory is no part of what goes along, and the row says so where the parts are listed, as the words under the head do.
-        rows.push(Row::new(("delegate-part", first + 1)).name(tr!("Memory")).figures(figure_words(memory_figure(), theme, room)).quiet().mark("chat-delegate-part-memory").name_mark("chat-delegate-name-memory"));
+        // Memory goes along only where a person added it for this task: the row says how many do, as the words under the head do, and under it stand the decisions that could, each with the way to add it
+        // or to take it back.
+        let carried = offer.notes.iter().filter(|note| note.stand != Stand::Out).count();
+        let mut memory = Row::new(("delegate-part", first + 1)).name(tr!("Memory")).figures(figure_words(memory_figure(carried), theme, room)).mark("chat-delegate-part-memory").name_mark("chat-delegate-name-memory");
+        if carried == 0 {
+            memory = memory.quiet();
+        }
+        rows.push(memory);
+        for (at, note) in offer.notes.iter().enumerate() {
+            let id = format!("{}-note-{}", offer.key, note.id);
+            let open = self.delegate.read.contains(&id);
+            rows.push(self.note_row(first + 2 + at, &offer.key, note, &id, open, room, theme, cx));
+        }
+        let first = first + offer.notes.len();
         for (at, (what, why)) in offer.left_out.iter().enumerate() {
             let line = Row::new(("delegate-part", first + 2 + at))
                 .name(tr_f!("Not sent \u{b7} {what}", what = what))
@@ -422,6 +466,66 @@ impl ChatView {
                 body = body.child(div().w_full().min_w_0().text_size(px(thread_card::FIGURE)).text_color(theme.text_dim).child(SharedString::from(text.clone())));
             }
             let lines_name = format!("{probe}-lines");
+            row = row.under(named(body, move || lines_name));
+        }
+        row
+    }
+
+    /// One decision of the assistant under the row of memory: whether it is a rule or a note, a piece of what it says and how it stands for this task. A rule has the lock. A note, and a rule that a
+    /// person added by itself, has the button that adds it or takes it back; a rule that goes along because a note does has none, for it cannot be left out. All of its words and where it was written
+    /// are under it where it is open.
+    #[allow(clippy::too_many_arguments)]
+    fn note_row(&self, n: usize, key: &str, note: &Note, id: &str, open: bool, room: f32, theme: Theme, cx: &mut Context<Self>) -> Row {
+        let slug = crate::probe::slug(&note.id, || "note".to_string());
+        let words = match (note.stand, note.rule) {
+            (Stand::Out, _) => tr!("not sent"),
+            (_, true) => tr!("always goes along"),
+            (_, false) => tr!("goes along"),
+        };
+        let figures = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .child(div().min_w_0().max_w(px(room)).truncate().text_size(px(thread_card::FIGURE)).text_color(theme.text_faint).child(SharedString::from(note.text.clone())))
+            .child(div().flex_none().text_size(px(thread_card::FIGURE)).text_color(dim(theme)).child(SharedString::from(words.to_string())));
+        let stop_name = format!("chat-delegate-note-{slug}");
+        let row_stop = self.stop_handle(&stop_name, cx);
+        let sign = if note.rule { glyph(assets::LOCK, controls::ICON_SMALL, theme.text_dim).into_any_element() } else { div().into_any_element() };
+        let part = id.to_string();
+        let mut row = Row::new(("delegate-part", n))
+            .sign(sign)
+            .name(if note.rule { tr!("Rule to keep") } else { tr!("Remembered") })
+            .figures(figures)
+            .lit(open)
+            .press(cx.listener(move |this, _: &ClickEvent, _, cx| this.delegate_toggle_part(&part, cx)))
+            .stop(row_stop.clone(), stop_name.clone())
+            .name_mark(format!("chat-delegate-name-note-{slug}"))
+            .mark(stop_name);
+        if note.stand == Stand::Out {
+            row = row.quiet();
+        }
+        if note.stand != Stand::Rule {
+            let ways = PieceWays {
+                n,
+                group: SharedString::from(format!("delegate-note-{n}-row")),
+                row_stop,
+                key: key.to_string(),
+                piece: note.id.clone(),
+                out: note.stand == Stand::Out,
+                note: true,
+                theme,
+                view: cx.entity().downgrade(),
+            };
+            row = row.over([ways.into_any_element()]);
+        }
+        if open {
+            let mut body = div().w_full().min_w_0().flex().flex_col().gap(px(2.0)).pl(px(thread_card::SIDE + thread_card::SIGN + thread_card::GAP)).pr(px(thread_card::SIDE)).pb(px(S1));
+            body = body.child(div().w_full().min_w_0().text_size(px(thread_card::FIGURE)).text_color(theme.text_dim).child(SharedString::from(note.text.clone())));
+            if let Some(title) = &note.from {
+                body = body.child(div().w_full().min_w_0().text_size(px(thread_card::FIGURE)).text_color(theme.text_faint).child(SharedString::from(tr_f!("From {title}", title = title))));
+            }
+            let lines_name = format!("chat-delegate-note-{slug}-lines");
             row = row.under(named(body, move || lines_name));
         }
         row
@@ -548,9 +652,9 @@ fn tray_row(row: &agent_row::Row, room: f32, mark: Div, actions: Vec<AnyElement>
     named(line, move || name).into_any_element()
 }
 
-/// The words under the head of the card: what changed since it was shown, who asks for what, what the work may do, that no memory goes along, and that a spoken request is handed over by this press only.
-/// The brief that the agent is given is made from the words of the task, its passages and its files and from nothing else (`assistant_grants::packet`), so no note, no rule and no memory of the assistant or
-/// of the Project is in it, and the card says so in words of its own, for a list of what goes along would not say whether memory was looked at.
+/// The words under the head of the card: what changed since it was shown, who asks for what, what the work may do, whether any memory goes along, and that a spoken request is handed over by this press only.
+/// The brief that the agent is given is made from the words of the task, its passages and its files and from nothing else (`assistant_grants::packet`), and from the decisions of the assistant that a
+/// person added on this card for this task: none is in it otherwise, no rule and no note, and the card says so in words of its own, for a list of what goes along would not say whether memory was looked at.
 fn offer_words(offer: &Offer) -> Vec<String> {
     let mut said = Vec::new();
     if let Some(notice) = &offer.notice {
@@ -558,21 +662,34 @@ fn offer_words(offer: &Offer) -> Vec<String> {
     }
     said.push(tr_f!("{assistant} asks: \u{201c}{title}\u{201d}.", assistant = offer.recipient, title = offer.title));
     said.push(rights_words(offer));
-    said.push(memory_sentence());
+    said.push(memory_words(offer));
     if offer.spoken {
         said.push(tr!("You asked for it by voice, so only this press hands it over.").to_string());
     }
     said
 }
 
-/// What the card says of memory under its head.
+/// What the card says of memory under its head where the assistant has nothing that it may offer to hand over.
 fn memory_sentence() -> String {
     tr!("No memory goes along.").to_string()
 }
 
-/// What the row of memory says where the parts are listed.
-fn memory_figure() -> String {
-    tr!("None goes along").to_string()
+/// What the card says of memory under its head: that none goes along where the assistant has nothing to offer, that it has decisions and none goes unless a person adds it, or how many go along and that
+/// they give no permission. What goes is what the preview says, so the count is of the decisions that the preview carries, rules that came with a note included.
+fn memory_words(offer: &Offer) -> String {
+    let carried = offer.notes.iter().filter(|note| note.stand != Stand::Out).count();
+    if offer.notes.is_empty() {
+        memory_sentence()
+    } else if carried == 0 {
+        tr_f!("{assistant} has decisions for this Project. None goes along unless you add it in the details.", assistant = offer.recipient)
+    } else {
+        tr_n!(carried, "{n} decision goes along with this task. It records what was decided and gives no permission.", "{n} decisions go along with this task. They record what was decided and give no permission.")
+    }
+}
+
+/// What the row of memory says where the parts are listed: none, or how many decisions go along.
+fn memory_figure(carried: usize) -> String {
+    if carried == 0 { tr!("None goes along").to_string() } else { tr_n!(carried, "{n} decision", "{n} decisions") }
 }
 
 /// What the work may do, in words.
@@ -590,8 +707,9 @@ fn figure_words(words: String, theme: Theme, room: f32) -> AnyElement {
     div().min_w_0().max_w(px(room)).truncate().text_size(px(thread_card::FIGURE)).text_color(theme.text_faint).child(SharedString::from(words)).into_any_element()
 }
 
-/// The button of a part that comes over the end of its name with the pointer on its row or the keyboard on it: leave it out (or put it back). It keeps its box and its place in the Tab order
-/// all the time and only its picture waits (`code_blocks::come_with`), as the buttons of a changed file do.
+/// The button of a part (or, with `note`, of a decision of the assistant) that comes over the end of its name with the pointer on its row or the keyboard on it: leave it out (or put it back), or take a
+/// decision back (or add it). It keeps its box and its place in the Tab order all the time and only its picture waits (`code_blocks::come_with`), as the buttons of a changed file do. `out` is
+/// whether the part is left out, or the decision does not go along, now: the press is the other way.
 #[derive(IntoElement)]
 struct PieceWays {
     n: usize,
@@ -600,20 +718,27 @@ struct PieceWays {
     key: String,
     piece: String,
     out: bool,
+    note: bool,
     theme: Theme,
     view: WeakEntity<ChatView>,
 }
 
 impl RenderOnce for PieceWays {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let PieceWays { n, group, row_stop, key, piece, out, theme, view } = self;
-        let out_name = format!("chat-delegate-leave-{piece}");
+        let PieceWays { n, group, row_stop, key, piece, out, note, theme, view } = self;
+        let (base, icon, tip) = match (note, out) {
+            (false, true) => ("chat-delegate-leave", assets::EYE, tr!("Put back")),
+            (false, false) => ("chat-delegate-leave", assets::CLOSE, tr!("Leave out")),
+            (true, true) => ("chat-delegate-add", assets::PLUS, tr!("Add")),
+            (true, false) => ("chat-delegate-add", assets::CLOSE, tr!("Leave out")),
+        };
+        let out_name = if note { format!("{base}-{}", crate::probe::slug(&piece, || "note".to_string())) } else { format!("{base}-{piece}") };
         let out_stop = view.read_with(cx, |this, cx| this.stop_handle(&out_name, cx)).unwrap_or_else(|_| cx.focus_handle());
         let shown = code_blocks::come_with(&group, &[&row_stop, &out_stop], out, window);
         let leave = {
             let (asked, name) = (view.clone(), out_name.clone());
-            controls::icon_button(("chat-delegate-leave", n), if out { assets::EYE } else { assets::CLOSE }, theme)
-                .tip(if out { tr!("Put back") } else { tr!("Leave out") }, None)
+            controls::icon_button((base, n), icon, theme)
+                .tip(tip, None)
                 .shown_with(shown.clone())
                 .track_focus(&out_stop)
                 .tab_stop(true)
@@ -623,7 +748,8 @@ impl RenderOnce for PieceWays {
                 .on_click(move |_: &ClickEvent, _, cx| {
                     // The press is the button's own: it does not open or shut the part under the row.
                     cx.stop_propagation();
-                    asked.update(cx, |this, cx| this.delegate_act(Act::Choose { key: key.clone(), piece: piece.clone(), out: !out }, cx)).ok();
+                    let act = if note { Act::Note { key: key.clone(), id: piece.clone(), add: out } } else { Act::Choose { key: key.clone(), piece: piece.clone(), out: !out } };
+                    asked.update(cx, |this, cx| this.delegate_act(act, cx)).ok();
                 })
         };
         // The row's own wash stands under the button, so that the end of the name is not read through it.

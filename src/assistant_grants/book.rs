@@ -12,7 +12,7 @@ use super::id::{GrantId, RuleId};
 use super::packet::Preview;
 use super::record::{By, Entry, Event, GRANT_LIFE, Grant, RULE_LIFE_MOST, RULE_USES_MOST, Rule, RuleState, State, Why};
 use super::refusal::Refused;
-use super::scope::Class;
+use super::scope::{Class, Material};
 use crate::assistant_tasks::file::Found;
 use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::record::{Access, Executor, Operation};
@@ -450,6 +450,10 @@ impl Book {
         }
         if !matches!(grant.state, State::Given | State::Starting { .. } | State::Started { .. }) {
             return Err(Refused::Rule("a rule is made from a yes that is in use: this one was not given, or ended"));
+        }
+        // What the assistant decided goes along only where a person was shown it for this very task, so no rule is made from a yes that took some along, and none that exists covers one (`fits`).
+        if grant.material > Material::Files {
+            return Err(Refused::Rule("a task that takes the assistant's decisions along is asked for each time, so no rule is made from it"));
         }
         if bounds.uses == 0 || bounds.uses > RULE_USES_MOST {
             return Err(Refused::Rule("a rule is good for a few uses: at least one and no more than the most that it may have"));

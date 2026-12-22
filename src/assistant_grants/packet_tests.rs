@@ -55,7 +55,9 @@ fn the_brief_is_the_statement_the_passages_and_the_file_names_and_nothing_else()
     assert!(brief.contains("the error type is Fault") && brief.contains("- src/lib.rs") && brief.contains("- docs/"));
     assert_eq!(preview.material(), Material::Files);
     assert_eq!(preview.brief_digest(), crate::sha256::hex(brief.as_bytes()));
-    assert_eq!(brief, render(preview.statement(), preview.passages(), preview.files()), "made from what the preview shows, and from nothing else");
+    // Mended to the new fact: the brief is also made from the decisions that a person chose, and a preview made by `build` has none (`decisions_tests.rs`).
+    assert_eq!(brief, render(preview.statement(), preview.passages(), preview.decisions(), preview.files()), "made from what the preview shows, and from nothing else");
+    assert!(preview.decisions().is_empty(), "no decision of the assistant goes along unless a person chose it");
     assert!(preview.intact());
 }
 

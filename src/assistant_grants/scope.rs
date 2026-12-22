@@ -90,6 +90,9 @@ pub enum Material {
     Excerpts,
     /// And files of the project that the task is told to read.
     Files,
+    /// And decisions that the assistant kept and that a person chose to hand over with this one task. It is the most, so no rule that was made from anything less covers it, and none is made from it:
+    /// what the assistant decided goes along only where a person was shown it for this very task.
+    Decisions,
 }
 
 impl Material {
@@ -98,6 +101,7 @@ impl Material {
             Material::Words => "only the assistant's own words",
             Material::Excerpts => "its own words and passages it picked out",
             Material::Files => "its own words, passages and files of the project to read",
+            Material::Decisions => "its own words, passages, files of the project to read and decisions that a person chose to hand over",
         }
     }
 }
