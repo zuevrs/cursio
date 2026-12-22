@@ -9,6 +9,12 @@
 //! puts the end off while it lasts and a moment after it, for at most `SOUND_WAIT` from the last words, so that a room that is never quiet does not hold a phrase for ever. A hum that stays one
 //! level is the room, and is not waited for.
 //!
+//! A short, complete order for a window that the Thread has lent (`Machine::is_a_quick_order`) has less to wait for, and nothing else has. "Open the settings" is the whole of what was said and the
+//! window is the agent's to move, so the grace period of such a phrase is `Timing::order_grace` and a sound with no words in it puts its end off for at most `Timing::order_sound_wait`. It is the wait
+//! that is shorter and never the speech: what the person says or sounds in that time puts the end off as it does for any phrase, and a cancel drops it as it does any phrase. A phrase that is not wholly an
+//! order of a kind that `is_a_short_order` knows (a fragment, two orders in one, a question, a long request, anything that sends, spends, deletes or answers for the person, or words of another language)
+//! keeps the whole of its grace, and so does every phrase over a window that is not lent.
+//!
 //! A microphone that went, that another part of the app took, or a leave to listen that was withdrawn is no quiet room: it is told, and a phrase that was said in full is not lost with it. It is kept
 //! (`keep_what_was_said_in_full`) and is not sent, nothing listens over it, and it goes once, when the person says so. A talk by the key that loses its microphone keeps what it said in full the same
 //! way (`held`).
@@ -81,20 +87,26 @@ impl Sounding {
 }
 
 impl Cap {
+    /// The last moment at which the person was heard to say or to sound anything in this talk: the later of the recognizer's last change of words and the last stretch of sound.
+    fn last_heard(&mut self) -> Instant {
+        self.sound.last().map_or(self.words_at, |sound| sound.max(self.words_at))
+    }
+
     /// When the phrase of this talk goes if nothing more is said and it is not cancelled. The grace period is counted from the last that the person was heard to say or to sound, the later of the
     /// recognizer's last change of words and the last stretch of sound, so that the quiet that ended the phrase is inside it and no second wait follows it. A phrase that is found out late (a
     /// recognizer that says its last words by itself after a long quiet) goes as soon as it is found, and never before `now`.
     pub(super) fn goes_at(&mut self, now: Instant, grace: Duration) -> Instant {
-        let last = self.sound.last().map_or(self.words_at, |sound| sound.max(self.words_at));
-        (last + grace).max(now)
+        (self.last_heard() + grace).max(now)
     }
 }
 
 impl Machine {
     /// Whether the end of what was said is not to be taken now, because a person is speaking: their sound is in the levels, and the last words are not so old that the sound is more likely to be no
-    /// one's. What the recognizer said in full is what goes, and a recognizer that was asked for its last words is given the time that it was promised, so neither is waited for by the sound.
+    /// one's. What the recognizer said in full is what goes, and a recognizer that was asked for its last words is given the time that it was promised, so neither is waited for by the sound. A short order
+    /// is a few words, so a sound that has made none in `Timing::order_sound_wait` is no more of it.
     pub(super) fn sound_holds_the_end(&mut self, now: Instant) -> bool {
-        let wait = self.cfg.timing.end_of_speech + SOUND_WAIT;
+        let sound_wait = if self.is_a_quick_order(now) { self.cfg.timing.order_sound_wait.min(SOUND_WAIT) } else { SOUND_WAIT };
+        let wait = self.cfg.timing.end_of_speech + sound_wait;
         let Some(cap) = self.cap.as_mut() else { return false };
         if cap.over || cap.stopped.is_some() || now.saturating_duration_since(cap.words_at) >= wait {
             return false;
@@ -102,15 +114,48 @@ impl Machine {
         cap.sound.holds(now)
     }
 
-    /// A person speaks while the phrase waits to go: the time that it has is counted again from their sound.
+    /// A person speaks while the phrase waits to go: the time that it has is counted again from their sound. A short order that nobody speaks over (the sound that held it is over, or was held to its
+    /// bound) goes `Timing::order_grace` after the last that was heard of the person, and never later than it would have gone: the shorter time only ever takes from the wait, and what is said or sounded
+    /// in it gives the whole of it back.
     pub(super) fn put_off_by_sound(&mut self, now: Instant) {
-        if !self.sound_holds_the_end(now) {
-            return;
+        let quick = self.is_a_quick_order(now);
+        let t = &self.cfg.timing;
+        let (grace, order_grace) = (t.grace, t.order_grace.min(t.grace));
+        if self.sound_holds_the_end(now) {
+            let until = now + if quick { order_grace } else { grace };
+            if let Some((at, _)) = self.cap.as_mut().and_then(|cap| cap.grace.as_mut()) {
+                *at = (*at).max(until);
+            }
+        } else if quick && let Some(cap) = self.cap.as_mut() {
+            let by = (cap.last_heard() + order_grace).max(now);
+            if let Some((at, _)) = cap.grace.as_mut() {
+                *at = (*at).min(by);
+            }
         }
-        let until = now + self.cfg.timing.grace;
-        if let Some((at, _)) = self.cap.as_mut().and_then(|cap| cap.grace.as_mut()) {
-            *at = (*at).max(until);
+    }
+
+    /// Whether the phrase of the open talk is a short, complete order for a window that is lent to this Thread, so that it goes sooner (`Timing::order_grace`, `Timing::order_sound_wait`). It is said
+    /// hands-free over a window that the Thread has lent, it is an order that `is_a_short_order` knows and nothing else, nothing is kept that it would go with, and it is neither the reply that the voice
+    /// said nor the sentence that the person asked to hear it by, given back by the room. Whatever fails any of that is waited for as every phrase is.
+    pub(super) fn is_a_quick_order(&self, now: Instant) -> bool {
+        let Some(cap) = self.cap.as_ref() else { return false };
+        if cap.held || cap.stopped.is_some() {
+            return false;
         }
+        let text = match &cap.last {
+            Some(last) if cap.over => last.clone(),
+            _ => joined(&cap.before, &cap.words),
+        };
+        self.is_a_quick_order_text(&text, now)
+    }
+
+    fn is_a_quick_order_text(&self, text: &str, now: Instant) -> bool {
+        self.mode == Mode::HandsFree
+            && self.kept.is_none()
+            && self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some())
+            && is_a_short_order(text)
+            && !self.is_the_replys_own(text, now)
+            && !self.is_a_sentence_heard_back(text, now)
     }
 
     /// The recognizer of a hands-free talk said its last words by itself, and the phrase waits to go: the talk goes on over a recognizer of its own, with the time that the phrase has. It does not
@@ -129,7 +174,12 @@ impl Machine {
         {
             return;
         }
-        let Some(old) = self.cap.take() else { return };
+        // Whether what was said in full is a short order is asked before the talk that said it is gone, and the time that such an order has is counted from what that talk last heard of the person: the
+        // shorter time is taken from the wait that is carried over, and never added to it.
+        let quick = self.is_a_quick_order_text(&text, now);
+        let order_grace = t.order_grace.min(t.grace);
+        let Some(mut old) = self.cap.take() else { return };
+        let order_at = (old.last_heard() + order_grace).max(now);
         // The microphone that the recognizer left open is closed, as `finished` does.
         fx.push(Effect::Cancel(old.id));
         // A talk that a cut began was a person's, as these words show: what is said next is theirs too, and cutting in is not shut by it.
@@ -145,7 +195,7 @@ impl Machine {
             cap.heard_under = old.heard_under;
             cap.evidence = old.evidence;
             cap.before = text;
-            cap.grace = old.grace.map(|(at, _)| (at, String::new()));
+            cap.grace = old.grace.map(|(at, _)| (if quick { at.min(order_at) } else { at }, String::new()));
         }
         fx.push(Effect::Open { id });
     }
@@ -283,4 +333,103 @@ impl Machine {
 /// Whether `why` is what the adapter says of a microphone that went away: Windows says it as the failure of what listens, the Mac's adapter as a microphone that was lost (`Input::MicLost`).
 pub(super) fn is_mic_gone(why: &str) -> bool {
     why == tr!(MIC_GONE).to_string()
+}
+
+/// The most words that a short order has, not counting a word of politeness: a longer phrase is a request, or dictation, and its end is waited for as any phrase's is.
+const MOST_ORDER_WORDS: usize = 6;
+
+/// Speech recognition vocabulary is independent of the language of the window. If the vocabulary cannot be read, every utterance gets the full wait.
+#[derive(serde::Deserialize)]
+struct Vocabulary {
+    polite: std::collections::HashSet<String>,
+    order_verbs: std::collections::HashSet<String>,
+    order_alone: std::collections::HashSet<String>,
+    joins: std::collections::HashSet<String>,
+    leaves_open: std::collections::HashSet<String>,
+    for_the_person: std::collections::HashSet<String>,
+    for_the_person_stems: std::collections::HashSet<String>,
+    modifiers: std::collections::HashSet<String>,
+    clicks: std::collections::HashSet<String>,
+}
+
+static ORDERS: std::sync::LazyLock<Option<Vocabulary>> = std::sync::LazyLock::new(|| toml::from_str(include_str!("short_orders.toml")).ok());
+
+/// Whether `text` is a short, complete order for a window, in English or in Russian, of the kind that nothing said after it changes: one of `ORDER_VERBS` and a few words that say what it is done to, with no
+/// word that joins another order to it, that leaves it open, or that `FOR_THE_PERSON` has. It ends in a full stop, a bang or nothing: any other mark inside it or at its end (a comma, a question, a dash,
+/// three dots) says that more is to come or that the sentence is no order. What is not wholly known is no order here, and is waited for as any phrase is.
+pub(super) fn is_a_short_order(text: &str) -> bool {
+    let Some(vocab) = ORDERS.as_ref() else { return false };
+    let text = text.to_lowercase().replace('ё', "е");
+    let trimmed = text.trim();
+    let body = trimmed.strip_suffix(['.', '!']).unwrap_or(trimmed).trim_end();
+    if body.is_empty() || !body.chars().all(|c| c.is_alphanumeric() || c.is_whitespace() || matches!(c, '-' | '\'' | '\u{2019}')) {
+        return false;
+    }
+    let mut words: Vec<&str> = body.split_whitespace().collect();
+    if words.first().is_some_and(|word| vocab.polite.contains(*word)) {
+        words.remove(0);
+    }
+    if words.last().is_some_and(|word| vocab.polite.contains(*word)) {
+        words.pop();
+    }
+    // The kind of click is a word before the click, and is no part of what is clicked.
+    if words.len() > 1 && vocab.modifiers.contains(words[0]) && vocab.clicks.contains(words[1]) {
+        words.remove(0);
+    }
+    let Some(&verb) = words.first() else { return false };
+    if words.len() > MOST_ORDER_WORDS || !vocab.order_verbs.contains(verb) {
+        return false;
+    }
+    if words.len() == 1 {
+        return vocab.order_alone.contains(verb);
+    }
+    let last = words[words.len() - 1];
+    !vocab.leaves_open.contains(last)
+        && !words.iter().any(|word| vocab.joins.contains(*word) || vocab.for_the_person.contains(*word) || vocab.for_the_person_stems.iter().any(|stem| word.starts_with(stem.as_str())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_a_short_order;
+
+    #[test]
+    fn a_short_complete_order_for_a_window_is_known_in_english_and_in_russian() {
+        for text in [
+            "Open the settings.", "open settings", "Please open the settings", "open the settings please", "Click the Save button.", "click on the settings icon", "Scroll down.", "scroll down a little bit",
+            "Go back.", "go to the settings tab", "Select all.", "switch to the browser", "Close this tab", "double click the file", "right-click the icon", "Refresh.", "reload", "Maximize", "press escape",
+            "Открой настройки.", "открой настройки пожалуйста", "Пожалуйста открой настройки", "нажми на кнопку сохранить", "закрой окно", "прокрути вниз", "перейди на вкладку браузера", "Обнови.",
+            "Нажми Escape", "Щёлкни по значку.",
+        ] {
+            assert!(is_a_short_order(text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_fragment_two_orders_a_long_request_or_a_question_is_no_short_order() {
+        for text in [
+            // Not finished: a word that wants more, or an order that has no object.
+            "open", "open the", "click on", "click on the", "open the settings and", "go to", "scroll", "click the blue", "open my", "open the first", "show me how", "please", "открой", "открой настройки и",
+            "нажми на", "нажми на синюю", "right click",
+            // More than one order, or more than a few words.
+            "open the settings and click save", "open the terminal then close it", "открой почту и календарь", "click save, then close", "open the settings page in the sidebar menu",
+            "click the save button in the dialog",
+            // A question, a sentence, or the sign of more to come.
+            "can you open the settings", "open the settings?", "Open the settings, please.", "open the settings...", "open the settings.. ", "what is the settings page", "open the settings;",
+            // Not an order for a window.
+            "delete the file", "send it", "tell me about the settings", "the settings", "hello", "",
+        ] {
+            assert!(!is_a_short_order(text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn what_answers_for_the_person_sends_spends_or_takes_away_is_never_a_short_order() {
+        for text in [
+            "click yes", "click ok", "press enter", "click delete", "select all and delete", "click allow", "go ahead", "go on", "click continue", "click send", "click buy now", "open the password manager",
+            "click accept", "choose remove", "press return", "click install", "click apply", "open the token", "log out", "нажми ок", "нажми да", "нажми разрешить", "нажми удалить", "нажми отправить",
+            "открой пароли", "нажми подтвердить", "нажми продолжить", "выбери оплатить",
+        ] {
+            assert!(!is_a_short_order(text), "{text:?}");
+        }
+    }
 }

@@ -1,0 +1,54 @@
+# A word of politeness at either end of an order, which says nothing of what is asked.
+polite = ["please", "пожалуйста"]
+
+# What an order for a window begins with, in English and in Russian: to press, open, close, scroll, choose, go to, show or hide something in it, or to change the window itself. A phrase that begins with
+# another word is no order that is known here, whatever it says after it.
+order_verbs = [
+    "click", "double-click", "right-click", "tap", "press", "open", "close", "scroll", "select", "choose", "switch", "go", "show", "hide", "minimize", "minimise", "maximize", "maximise", "zoom", "refresh",
+    "reload", "expand", "collapse", "focus", "нажми", "нажмите", "кликни", "кликните", "щелкни", "щелкните", "открой", "откройте", "закрой", "закройте", "прокрути", "прокрутите", "пролистай", "пролистайте",
+    "выбери", "выберите", "перейди", "перейдите", "переключись", "переключитесь", "покажи", "покажите", "скрой", "скройте", "сверни", "сверните", "разверни", "разверните", "увеличь", "увеличьте", "обнови",
+    "обновите",
+]
+
+# The few of them that are an order with no word after.
+order_alone = ["refresh", "reload", "minimize", "minimise", "maximize", "maximise", "обнови", "обновите", "сверни", "сверните", "разверни", "разверните"]
+
+# A word that joins a second order, or a clause or a question, to the first: what follows it is part of what is said, and its end is not here.
+joins = [
+    "and", "then", "also", "but", "or", "after", "before", "while", "plus", "so", "because", "if", "when", "until", "once", "afterwards", "afterward", "later", "too", "as", "than", "whether", "which", "how",
+    "what", "why", "where", "who", "whom", "whose", "и", "а", "но", "или", "либо", "потом", "затем", "после", "перед", "пока", "также", "тоже", "еще", "если", "когда", "чтобы", "зато", "кроме", "тогда",
+    "сначала", "сперва", "дальше", "далее", "что", "как", "почему", "зачем", "где", "куда", "откуда", "кто", "сколько",
+]
+
+# A word that a phrase is not ended on: an article, a preposition, a pronoun that points at what is not said yet, an ordinal or a colour that wants its noun after it.
+leaves_open = [
+    "a", "an", "the", "to", "of", "in", "on", "at", "by", "for", "with", "from", "into", "onto", "over", "under", "through", "about", "like", "named", "called", "labeled", "labelled", "titled", "my", "your",
+    "his", "her", "its", "our", "their", "this", "that", "these", "those", "some", "any", "each", "every", "another", "other", "not", "no", "is", "are", "was", "be", "first", "second", "third", "fourth",
+    "fifth", "sixth", "red", "blue", "green", "yellow", "orange", "purple", "black", "white", "gray", "grey", "big", "small", "large", "little", "new", "old", "main", "same", "whole", "entire", "в", "во",
+    "на", "с", "со", "к", "ко", "по", "о", "об", "обо", "от", "до", "из", "за", "для", "при", "про", "под", "над", "у", "без", "через", "между", "около", "ли", "же", "бы", "не", "ни", "это", "этот", "эта",
+    "эту", "эти", "этой", "этом", "тот", "та", "те", "той", "мой", "моя", "мою", "мои", "моей", "твой", "твою", "твои", "его", "ее", "их", "наш", "нашу", "каждый", "каждую", "любой", "любую", "какой",
+    "какую", "который", "которую", "другой", "другую", "первый", "первую", "второй", "вторую", "третий", "третью", "последний", "последнюю", "красный", "красную", "синий", "синюю", "зеленый", "зеленую",
+    "желтый", "желтую", "большой", "большую", "маленький", "маленькую", "новый", "новую", "старый", "старую", "главный", "главную",
+]
+
+# Words that no short order has, because they answer for the person (a yes, a leave, a refusal), send, spend, take something away, start a program, or are a secret. A phrase with one is waited for as every
+# phrase is, so that nothing here goes sooner than the whole of its grace allows and nothing is taken for a yes.
+for_the_person = [
+    "ok", "okay", "yes", "yeah", "yep", "yup", "sure", "fine", "alright", "accept", "allow", "agree", "grant", "deny", "reject", "decline", "cancel", "stop", "quit", "exit", "shut", "reset", "format", "wipe",
+    "replace", "merge", "push", "commit", "deploy", "run", "execute", "log", "sign", "token", "secret", "bank", "wire", "clear", "apply", "ahead", "proceed", "continue", "finish", "done", "share", "invite",
+    "forward", "kill", "enter", "return", "post", "pay", "buy", "order", "да", "ок", "окей", "ладно", "хорошо", "конечно", "давай", "вперед", "угу", "ага", "стоп", "ввод", "стереть", "сотри", "сотрите",
+    "купи", "купите", "прими", "примите",
+]
+
+# The beginnings of such words, for the many forms that they have.
+for_the_person_stems = [
+    "delet", "remov", "eras", "discard", "submit", "purchas", "subscri", "unsubscri", "authori", "approv", "confirm", "overwrit", "install", "uninstall", "reboot", "restart", "shutdown", "password", "passcode",
+    "payment", "transfer", "logout", "login", "log-", "signin", "signout", "sign-", "destroy", "terminat", "revok", "publish", "upload", "reply", "checkout", "send", "удал", "очист", "отправ", "опублик",
+    "оплат", "оплач", "заказ", "подпис", "установ", "подтверд", "разреш", "одобр", "соглас", "соглаш", "принят", "приня", "отклон", "запрет", "откаж", "отмен", "остан", "выйд", "выйт", "выход", "перезагруз",
+    "перезапус", "перезапис", "сброс", "форматир", "отформат", "замен", "запуст", "запуск", "выполн", "парол", "токен", "секрет", "платеж", "банк", "перевод", "перевед", "войд", "войт", "логин", "ввест",
+    "энтер", "ентер", "продолж", "примен", "готов", "заверш", "подели", "приглас", "ответ", "загруз", "уничтож", "куп",
+]
+
+# Mouse modifiers only make sense immediately before a click.
+modifiers = ["double", "right", "left", "middle"]
+clicks = ["click", "tap"]

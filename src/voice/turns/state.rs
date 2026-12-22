@@ -315,6 +315,13 @@ pub struct Timing {
     /// Hands-free: how long after the last words the phrase can be cancelled or gone on with before it goes. It is counted from the last words, the quiet that ends the phrase included, so that the
     /// phrase goes this long after the person stopped and not this long after the quiet was noticed (`Cap::goes_at`).
     pub grace: Duration,
+    /// Hands-free, over a window that is lent to the Thread: the same as `grace` for a short, complete order that moves or shows something in the window (`Machine::is_a_quick_order`), and never
+    /// longer than it. It is more than a talk has to have stood still for its last words to be asked for at once, so the wait of the microphone does not follow it, and a phrase that does not
+    /// pass that test keeps `grace` whole: this is no wait that dictation or a long phrase is given.
+    pub order_grace: Duration,
+    /// For such an order, the longest that a sound with no words of its own puts its end off, counted from the last words and the quiet that ends a phrase (`SOUND_WAIT` for any other phrase): an
+    /// order is a few words, and a recognizer has shown them in that time if the sound was the person saying more.
+    pub order_sound_wait: Duration,
     /// Hands-free: how long it listens with nothing said before it gives up.
     pub silence_limit: Duration,
     /// How long the window is given to say whether the Thread took the words.
@@ -342,6 +349,8 @@ impl Default for Timing {
             finalize: Duration::from_secs(5),
             end_of_speech: Duration::from_millis(1200),
             grace: Duration::from_millis(2000),
+            order_grace: Duration::from_millis(1600),
+            order_sound_wait: Duration::from_millis(1500),
             silence_limit: Duration::from_secs(30),
             send_within: Duration::from_secs(8),
             begin_within: Duration::from_secs(30),

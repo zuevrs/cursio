@@ -51,6 +51,7 @@ mod machine;
 mod overhear;
 mod pace;
 mod playback;
+mod quick_orders;
 mod reply;
 mod sample;
 mod sample_echo;
