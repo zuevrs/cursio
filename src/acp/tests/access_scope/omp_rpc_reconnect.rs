@@ -440,3 +440,49 @@ fn a_list_of_omp_older_than_a_fresh_message_takes_none_of_the_restored_ones_and_
     assert_eq!(prompts_sent(&talk), ["first", "second", "fresh"], "each went once, in order: {:?}", talk.sent_methods());
     assert!(talk.engine.queued_words().is_empty());
 }
+
+/// What a person meets after an omp that was started before side questions comes back wider, in one Thread: the first of two messages that waited was let go, omp lists part of what it holds, a side question
+/// is refused for good, and the person asks it again. The parts are told where they belong (`omp_btw.rs`, `omp_stale_list.rs` and above); here they share one Thread, for the message that waits is the engine's
+/// and a side question is the panel's: no list of omp's takes the message away or makes a second of it, no refusal moves or sends it, the question is no row and no prompt, and it is asked again by the
+/// person alone. What the log of the window holds of the refusal is what its panel goes by (`btw::Log::refused`).
+#[test]
+fn a_side_question_that_an_old_omp_refuses_between_two_lists_of_its_queue_leaves_what_waits_as_it_was_and_is_asked_again_only_by_the_person() {
+    let state = Scratch::new("omp-rpc-side-between-lists");
+    let folder = std::env::temp_dir();
+    let (mut talk, mut log) = first_of_two_let_go(&state, &folder);
+    let asked = |talk: &Talk| talk.sent.iter().filter(|line| line["method"] == "omp/btw").count();
+    // omp lists none of what it was given, and the side question goes while it does.
+    omp_holds(&mut talk, &[]);
+    talk.says(chat::Input::Btw { question: "why was it slow?".into(), topic: None });
+    assert_eq!(asked(&talk), 1, "the side question went to omp, once: {:?}", talk.sent_methods());
+    omp_holds(&mut talk, &[]);
+    assert_eq!(talk.engine.queued_words(), ["second"], "a list of none takes away only what omp was given");
+    assert_eq!(drawn(&mut talk, &mut log), ["first", "second (waits)"], "and the side question is no row of the Thread");
+    // This omp has no side questions: it refuses for good, and the log of the window holds what the panel goes by.
+    talk.update(json!({"sessionUpdate": "omp_btw_refused", "recordId": null, "error": "Unknown command: btw"}));
+    for event in talk.heard() {
+        log.apply(event);
+    }
+    let refused = log.btw.refused.clone().expect("the window was told that the question was refused");
+    assert_eq!((refused.seq, refused.topic, refused.lasting), (1, None, true));
+    assert_eq!(talk.engine.queued_words(), ["second"], "the refusal moves nothing");
+    assert_eq!(asked(&talk), 1, "and asks nothing: asking again is the person's");
+    // A list that names the message that waits here shows it once, and the person asks again.
+    omp_holds(&mut talk, &["second"]);
+    assert_eq!(talk.engine.queued_words(), ["second"], "omp holds none of it: it is the Thread's own");
+    assert_eq!(drawn(&mut talk, &mut log), ["first", "second (waits)"], "and no second row of it is made");
+    talk.says(chat::Input::Btw { question: "why was it slow?".into(), topic: None });
+    assert_eq!(asked(&talk), 2, "asked of omp once more, by the person: {:?}", talk.sent_methods());
+    talk.update(json!({"sessionUpdate": "omp_btw_refused", "recordId": null, "error": "Unknown command: btw"}));
+    for event in talk.heard() {
+        log.apply(event);
+    }
+    assert_eq!(log.btw.refused.as_ref().map(|refused| (refused.seq, refused.lasting)), Some((2, true)), "refused the same way, and told as a second refusal");
+    // The turn ends: what waited here goes once, and nothing of the side question went to the model.
+    ends_turn(&mut talk, "end_turn");
+    assert_eq!(prompts_sent(&talk), ["first", "second"], "{:?}", talk.sent_methods());
+    ends_turn(&mut talk, "end_turn");
+    assert_eq!(prompts_sent(&talk), ["first", "second"], "nothing goes twice: {:?}", talk.sent_methods());
+    assert!(talk.engine.queued_words().is_empty());
+    assert_eq!(drawn(&mut talk, &mut log), ["first", "second"]);
+}

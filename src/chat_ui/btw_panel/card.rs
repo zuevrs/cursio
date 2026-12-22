@@ -313,7 +313,9 @@ impl BtwCard {
         }
     }
 
-    /// A question that comes from the Thread's own field (`/btw question`): it begins a topic of its own, whatever is shown, and the keyboard is in the field after it.
+    /// A question that comes from the Thread's own field (`/btw question`): it begins a topic of its own, whatever is shown, and the keyboard is in the field after it. Whether the card has the
+    /// words: it sent them, holds them for the answer that is on its way, or has them in its field where the link is down. It has not where they could not go and words of the person's own stand
+    /// in its field: they cannot go back under those, and what was shown stays as it was, for the words in the field may be a follow-up of it. The caller then keeps them in the Thread's own field.
     pub(super) fn ask_new(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let text = text.trim().to_string();
         if text.is_empty() {
@@ -328,15 +330,19 @@ impl BtwCard {
             cx.notify();
             return true;
         }
-        self.ui.start_over();
-        let sent = self.go(text.clone(), None, cx);
-        if !sent {
-            // It did not go (the link is down, or a sign-in goes on) and the card says so under its list: the words are the person's, and they stay in the field of the card, where Return
-            // asks them again, as the words of a `/btw` stay in the field of the card of a fork (`SideCard::ask_with`). The caller has let go of them in the Thread's own field.
+        // Where it goes, it begins a topic and what was shown gives way to it (`Ui::asked`). Where it does not (the link is down, or a sign-in goes on) the card says so under its list and the words
+        // are the person's: with the field empty they stay in the field of the card, where Return asks them again as a topic of their own, as the words of a `/btw` stay in the field of the card of a fork
+        // (`SideCard::ask_with`), and the caller lets go of them in the Thread's own field. With words of the person's own in it nothing is done: they were written first and are not written over.
+        let free = self.field.read(cx).value().trim().is_empty();
+        if !self.go(text.clone(), None, cx) {
+            if !free {
+                return false;
+            }
+            self.ui.start_over();
             self.field.update(cx, |field, cx| field.set_value(text, window, cx));
         }
         window.focus(&self.field_focus, cx);
-        sent
+        true
     }
 
     /// The question goes to omp, and the card shows it at once. Whether it was sent.
@@ -777,6 +783,11 @@ impl BtwCard {
         }
         (!chips.is_empty()).then(|| div().flex_none().flex().flex_wrap().items_center().gap(px(S1)).px(px(anatomy::PAD)).pb(px(anatomy::GAP)).children(chips).into_any_element())
     }
+
+    /// What the card says under its list of what was typed and did not go, or of a question that waits for the answer on its way (b4311).
+    pub(in crate::chat_ui) fn said_under(&self) -> Option<String> {
+        self.said.as_ref().map(ToString::to_string)
+    }
 }
 
 #[cfg(all(test, feature = "offscreen"))]
@@ -804,10 +815,6 @@ impl BtwCard {
         self.field.read(cx).value().to_string()
     }
 
-    /// What the card says under its list of what was typed and did not go, or of a question that waits for the answer on its way (b4311).
-    pub(in crate::chat_ui) fn said_under(&self) -> Option<String> {
-        self.said.as_ref().map(ToString::to_string)
-    }
 }
 
 impl Render for BtwCard {

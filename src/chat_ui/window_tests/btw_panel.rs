@@ -509,6 +509,52 @@ fn a_held_question_that_did_not_go_with_other_words_in_the_field_is_named_under_
     );
 }
 
+/// A `/btw` typed in the Thread's own field while the link is down, when the field of the card already holds a question that did not go: the new one cannot go and cannot go back under it, so it is not
+/// let go of. The Thread's own field keeps it, as where omp cannot be asked yet, and the words that were in the field of the card are as they were.
+#[gpui_kit::test]
+fn a_btw_that_did_not_go_while_the_field_of_the_card_holds_one_that_did_not_stays_in_the_field_of_the_thread_and_the_first_is_not_written_over(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = omp_thread_down(cx);
+    forget_told();
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    assert_eq!(cx.update(|cx| view.read(cx).btw_card_entity().map(|card| card.read(cx).field_words(cx))), Some(QUESTION.to_string()), "the first did not go: its words are in the field of the card");
+    assert_eq!(draft(cx, &view), "", "and the field of the Thread let them go, as it does a message that was sent");
+    send(cx, handle, &view, "/btw and the other one?");
+    assert_eq!(draft(cx, &view), "/btw and the other one?", "nothing was done with the second: it stays in the field of the Thread, where Return asks it again");
+    assert_eq!(said_under(cx, &view), Some(NOT_SENT_RECONNECTING.to_string()), "and the card says why under its list");
+    assert_eq!(
+        cx.update(|cx| view.read(cx).btw_card_entity().map(|card| card.read(cx).field_words(cx))),
+        Some(QUESTION.to_string()),
+        "the words that were in the field of the card were written first and are not written over"
+    );
+    assert!(shown(cx, &view).is_empty(), "and nothing was asked: {:?}", shown(cx, &view));
+    assert_eq!(asked_of_omp().len(), 2, "each was tried once and neither was asked again by itself: {:?}", said_so());
+}
+
+/// The same while an answer is shown and the person has begun a follow-up of it in the field of the card, and the link dropped meanwhile: the `/btw` stays in the field of the Thread, the follow-up stays in the
+/// field of the card, the answer that is shown stays on the card, and when the link is back Return asks the `/btw` once, as a topic of its own.
+#[gpui_kit::test]
+fn a_btw_that_did_not_go_leaves_the_answer_and_the_follow_up_that_the_person_was_writing_where_they_were(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = omp_thread_down(cx);
+    let link = crate::terminal::pretend_link_up();
+    send(cx, handle, &view, &format!("/btw {QUESTION}"));
+    hear(cx, &terminal, vec![turn("t1", 0, QUESTION, "It starts in main.rs.", Status::Complete)]);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_text("and then?", window, cx))).expect("the window is open");
+    drop(link);
+    forget_told();
+    send(cx, handle, &view, "/btw an unrelated thing");
+    assert_eq!(draft(cx, &view), "/btw an unrelated thing", "it could not go: it stays in the field of the Thread");
+    assert_eq!(said_under(cx, &view), Some(NOT_SENT_RECONNECTING.to_string()), "and the card says why");
+    assert_eq!(shown(cx, &view), [(QUESTION.to_string(), "It starts in main.rs.".to_string(), "done")], "the answer that was shown is still shown");
+    assert_eq!(cx.update(|cx| view.read(cx).btw_card_entity().map(|card| card.read(cx).field_words(cx))), Some("and then?".to_string()), "the follow-up that was being written is as it was");
+    // Return in the field of the Thread asks it again, and it goes once, now that the link is back.
+    let link = crate::terminal::pretend_link_up();
+    forget_told();
+    send(cx, handle, &view, "/btw an unrelated thing");
+    assert_eq!(asked_of_omp(), [Input::Btw { question: "an unrelated thing".into(), topic: None }], "asked once, as a topic of its own: {:?}", said_so());
+    assert_eq!(draft(cx, &view), "", "and the field of the Thread has let go of it");
+    drop(link);
+}
+
 /// What the pane hears from its session server besides the Thread's own words: the link breaking and being mended.
 fn link(cx: &mut TestAppContext, terminal: &Entity<Terminal>, news: Vec<crate::session::Incoming>) {
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hear_server_in_test(news, cx)));

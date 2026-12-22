@@ -32,7 +32,8 @@ impl ChatView {
     /// `Ask on the side` in a Thread of omp over its own protocol (`side::Way::Own`): the panel opens, or the one that is open is used, and the question begins a topic of its
     /// own; with no question the panel only opens and has the keyboard. omp answers it from the session as it stands, with the reply that is being written in it, and the answer is
     /// the panel's and never the Thread's. A card of a side that is open is put out of sight (its answer, if one is on its way, goes on), for the two stand in the same place.
-    /// Where omp cannot be asked yet, the line that says so is the answer, for the Thread's own quiet line, and the words stay in the field.
+    /// Where omp cannot be asked yet, the line that says so is the answer, for the Thread's own quiet line, and the words stay in the field. So they do where the link is down and the card holds words
+    /// that the person typed in its own field: the question cannot go back under them (`BtwCard::ask_new`).
     pub(crate) fn ask_btw(&mut self, question: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         if !self.terminal.read(cx).chat().is_some_and(|log| log.ready) {
             return Err(tr!("omp is not ready yet. Ask again in a moment.").to_string());
@@ -52,13 +53,21 @@ impl ChatView {
             self.btw.open = Some(Open { card, _closed: closed, _kept: kept });
         }
         if let Some(open) = &self.btw.open {
-            open.card.update(cx, |card, cx| {
+            let taken = open.card.update(cx, |card, cx| {
                 if question.trim().is_empty() {
                     card.take_keyboard(window, cx);
+                    true
                 } else {
-                    card.ask_new(question, window, cx);
+                    card.ask_new(question, window, cx)
                 }
             });
+            // The question could not go (the link is down) and words of the person's own stand in the field of the card: it is not let go of. It is the Thread's own field that keeps it, as where omp
+            // cannot be asked yet, and the reason is the line that the card says under its list.
+            if !taken {
+                let why = open.card.read(cx).said_under().unwrap_or_else(|| tr!("omp is not ready yet. Ask again in a moment.").to_string());
+                cx.notify();
+                return Err(why);
+            }
         }
         cx.notify();
         Ok(())
