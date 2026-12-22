@@ -300,6 +300,23 @@ fn a_card_stays_what_it_was_while_the_answer_goes_on_to_its_end_and_while_the_tr
         assert!(stand.asked().is_empty(), "the answer is still being said");
         terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Done { how: How::Fine, words: "done".into(), secs: 1 }], cx));
         view.update(cx, |view, cx| view.sync(cx));
+    })
+    .unwrap();
+    // Done closes the stream before the last words have necessarily appeared. Advance the test clock
+    // through the actual reveal frames before inspecting the table at the end of the answer.
+    for _ in 0..120 {
+        if cx.update(|cx| view.read(cx).reveal.is_idle()) {
+            break;
+        }
+        let step = std::time::Duration::from_millis(16);
+        if crate::widgets::step_mode() {
+            crate::widgets::advance_clock(step);
+        }
+        cx.executor().advance_clock(step);
+        cx.update(|cx| view.update(cx, |view, cx| view.reveal_frame(cx)));
+    }
+    cx.update_window(handle, |_, window, cx| {
+        assert!(view.read(cx).reveal.is_idle());
         let boxes = frame(window, cx);
         assert_eq!(stand.asked().len(), 1, "a whole answer is asked of the plugin that draws answers, once: {:?}", stand.asked());
         let cards = cards_of(&boxes);

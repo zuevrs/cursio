@@ -405,7 +405,9 @@ fn a_rewrite_of_the_selected_words_changes_those_and_the_words_around_them_stay(
 fn what_the_person_wrote_while_the_plugin_was_asked_is_not_written_over(cx: &mut TestAppContext) {
     let _drafts = crate::testkit::scrollsave::use_test_draft_dir("plugin-acts-manual");
     let on = Rc::new(Cell::new(true));
-    let (_guard, handle, view) = field_with(cx, "my notes", 0..0);
+    // The edit appends to the draft while the plugin works. A collapsed selection at zero inserts before it.
+    let draft = "my notes";
+    let (_guard, handle, view) = field_with(cx, draft, draft.len()..draft.len());
     set_source(cx, &view, &on);
     let heard = Rc::new(RefCell::new(Heard::default()));
     let listening = heard.clone();

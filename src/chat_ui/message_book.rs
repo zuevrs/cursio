@@ -6,7 +6,8 @@
 //!
 //! What a message is offered as, and what is offered at all, is decided here and nowhere else: a message of the person or of the agent that is complete (not the one that is being written, not one
 //! that waits for its turn, not one that is folded into the work of a turn), that has words and is not huge, in a Thread whose session is known, and only while a plugin that draws that kind of message is
-//! the one that was chosen and is not held down (`plugin_message::book`). Everything else is Cursio's, and so is every message when no plugin is chosen.
+//! the one that was chosen and is not held down (`plugin_message::book`). Everything else is Cursio's, and so is every message when no plugin is chosen. An answer is asked for when all of its words are in view:
+//! a little after its turn is over, while the pace of the answer lets the last of them in (`reveal`), it is still Cursio's, since the blocks that the subject lists are those that are in view.
 
 use super::*;
 use crate::plugin_message::Role;
@@ -188,22 +189,24 @@ fn block_facts(parts: &[SharedBlock]) -> Vec<BlockFact> {
         .collect()
 }
 
-/// The tree that a plugin made for the answer `ix` of the agent, when a plugin draws it and the tree is there. An answer that is being written (`writing`), one that is a line of the work of a turn, one
-/// of another Thread than one with a session, and every answer while no plugin draws, are Cursio's.
+/// The tree that a plugin made for the answer `ix` of the agent, when a plugin draws it and the tree is there. An answer that is being written (`writing`) or whose last words the pace is still
+/// letting into view (`reveal`), one that is a line of the work of a turn, one of another Thread than one with a session, and every answer while no plugin draws, are Cursio's.
 pub(super) fn said_tree(text: &str, ix: usize, writing: bool, parts: &[SharedBlock], view: &WeakEntity<ChatView>, cx: &App) -> Option<Arc<Tree>> {
     // With no plugin that draws answers this is all that a frame of a Thread does here.
     if writing || !takes(Role::Agent) {
         return None;
     }
-    let (session, plain, agent) = view
+    let (session, plain, agent, coming) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat()?;
             let plain = this.slots.get(ix).is_none_or(|slot| matches!(slot.shown, Shown::Plain));
-            Some((log.session.clone()?, plain, log.author_of(ix).to_string()))
+            // The turn can be over while the end of the answer is still coming into view, and then `parts` are the blocks of what is in view. The ask is kept for the whole words, which do
+            // not change as the rest comes, so an ask made now would lay out a part of the answer for good: the plugin is asked when the pace has let go (`SaidStore::held`).
+            Some((log.session.clone()?, plain, log.author_of(ix).to_string(), this.said_blocks.held(ix)))
         })
         .ok()
         .flatten()?;
-    if !plain {
+    if !plain || coming {
         return None;
     }
     let offer = offer_of(Role::Agent, &session, ix, text, &[])?;
