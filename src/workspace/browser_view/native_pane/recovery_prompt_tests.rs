@@ -682,3 +682,36 @@ fn the_blank_tab_that_takes_the_place_of_the_last_page_that_is_closed_has_nothin
     add(cx, handle, &ws);
     assert_eq!(draft(cx, &ws), "");
 }
+
+#[gpui_kit::test]
+fn the_rows_of_a_page_that_is_not_in_front_are_not_ticked_or_added_by_a_press_that_comes_while_another_page_is_in_front_and_are_added_once_back_at_their_page(cx: &mut TestAppContext) {
+    let (_guard, handle, ws, _host) = scene(cx);
+    let first = front(cx, &ws);
+    loaded(cx, &ws, first, PAGE, "Launch");
+    typed(cx, handle, &ws, "My own words about this page.");
+    let written = draft(cx, &ws);
+    recorded(cx, handle, &ws, first);
+    tick_rows(cx, &ws, &[0]);
+    assert_eq!(chosen(cx, &ws), Some(vec![true, false]));
+
+    // Another page of the Browser comes to the front. The record is the first page's, and a press that reaches the model now is not for it: it ticks nothing, ticks nothing more, and adds nothing to
+    // the Thread that is beside the Browser.
+    let second = open_tab(cx, handle, &ws, Some(OTHER));
+    loaded(cx, &ws, second, OTHER, "Guide");
+    tick_rows(cx, &ws, &[1]);
+    assert_eq!(chosen(cx, &ws), Some(vec![true, false]), "a row of the first page's record was not ticked from the second page");
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.native_record_choose_all(true, cx)));
+    assert_eq!(chosen(cx, &ws), Some(vec![true, false]), "and neither was every row");
+    add(cx, handle, &ws);
+    assert_eq!(draft(cx, &ws), written, "the first page's rows went to no prompt from the second page");
+
+    // Back at the first page, the same press adds the row that was ticked there, once.
+    select_tab(cx, handle, &ws, first);
+    add(cx, handle, &ws);
+    let added = draft(cx, &ws);
+    assert!(added.starts_with(&written), "what was written stays where it was: {added}");
+    assert!(added.contains("api.test") && !added.contains("cdn.test"), "the row that was ticked is added, and the other is not: {added}");
+    assert_eq!(added.matches("api.test").count(), 1, "once: {added}");
+    nothing_private(&added, "the prompt");
+    no_query(&added);
+}

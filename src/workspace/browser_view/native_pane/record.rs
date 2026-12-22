@@ -80,6 +80,14 @@ impl Workspace {
         native.recording.as_ref().filter(|recording| recording.tab == native.current)
     }
 
+    /// The same record, to be changed: what the person does with the rows (ticking them, adding them to the prompt) is done to the record of the page in front and to no other page's, so that a press
+    /// that reaches the model while another page is in front cannot tick, or send to a Thread, the rows of a page that is not the one being looked at.
+    fn native_recording_here_mut(&mut self) -> Option<&mut Recording> {
+        let native = self.browser.native.as_mut()?;
+        let current = native.current;
+        native.recording.as_mut().filter(|recording| recording.tab == current)
+    }
+
     /// The lines of the head's `...` for the record, of the person's own pages (the agent's pictures have none): ask for one, stop the one that goes on, or look at what it found and ask again.
     /// Where the host cannot see requests the line is there and grey with its reason, so that "cannot" is told and is never mistaken for "nothing failed".
     pub(in crate::workspace) fn record_lines(&self) -> Vec<MenuLine> {
@@ -252,7 +260,7 @@ impl Workspace {
 
     /// A row is ticked, or not.
     pub(super) fn native_record_toggle(&mut self, row: usize, cx: &mut Context<Self>) {
-        if let Some(on) = self.browser.native.as_mut().and_then(|native| native.recording.as_mut()).and_then(|recording| recording.chosen.get_mut(row)) {
+        if let Some(on) = self.native_recording_here_mut().and_then(|recording| recording.chosen.get_mut(row)) {
             *on = !*on;
         }
         cx.notify();
@@ -260,7 +268,7 @@ impl Workspace {
 
     /// Every row is ticked, or none.
     pub(super) fn native_record_choose_all(&mut self, on: bool, cx: &mut Context<Self>) {
-        if let Some(recording) = self.browser.native.as_mut().and_then(|native| native.recording.as_mut()) {
+        if let Some(recording) = self.native_recording_here_mut() {
             recording.chosen.iter_mut().for_each(|chosen| *chosen = on);
         }
         cx.notify();
@@ -269,7 +277,7 @@ impl Workspace {
     /// The rows that were ticked go to the prompt of this tab's Thread, as words, and nothing is sent: where the tab has no Thread nothing goes anywhere (nothing is put on the clipboard either) and
     /// the foot says so. Another tab's Thread is never the place for them.
     pub(super) fn native_record_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(recording) = self.browser.native.as_ref().and_then(|native| native.recording.as_ref()) else { return };
+        let Some(recording) = self.native_recording_here() else { return };
         let rows: Vec<&capture::Row> = recording.capture.rows().iter().zip(&recording.chosen).filter(|(_, on)| **on).map(|(row, _)| row).collect();
         if rows.is_empty() {
             return;
@@ -309,7 +317,7 @@ impl Workspace {
     /// add the ticked rows to the prompt, tick all or none, and discard the record.
     pub(super) fn record_body(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let Some(recording) = self.browser.native.as_ref().and_then(|native| native.recording.as_ref()) else {
+        let Some(recording) = self.native_recording_here() else {
             return div().id("native-requests").flex_1().px(px(design::MD)).text_size(px(12.5)).text_color(theme.text_faint).child(SharedString::from(tr!("Nothing recorded"))).into_any_element();
         };
         let capture = &recording.capture;
