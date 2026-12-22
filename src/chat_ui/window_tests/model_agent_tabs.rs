@@ -121,17 +121,16 @@ pub(super) fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str
     cx.update_window(handle, |_, window, cx| click_on(window, cx, name)).unwrap();
 }
 
-/// A click with the alt key held, as a hand makes it for a new tab.
-fn click_with_alt(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+/// A click with a modifier held for a preview or a new tab.
+fn modified_click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str, modifiers: gpui_kit::Modifiers) {
     cx.update_window(handle, |_, window, cx| {
         let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is drawn"));
         let position = gpui_kit::point(crate::scale::raw(x), crate::scale::raw(y));
-        let alt = gpui_kit::Modifiers { alt: true, ..gpui_kit::Modifiers::none() };
         window.dispatch_event(
-            gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers: alt, click_count: 1, first_mouse: false }),
+            gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers, click_count: 1, first_mouse: false }),
             cx,
         );
-        window.dispatch_event(gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: alt, click_count: 1 }), cx);
+        window.dispatch_event(gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers, click_count: 1 }), cx);
         // The hand lets the alt key go: the window keeps the modifiers of the last event it had, and a key pressed later is not an alt key.
         window.dispatch_event(
             gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers: gpui_kit::Modifiers::none() }),
@@ -149,6 +148,9 @@ pub(super) fn watch_picks(view: &Entity<ChatView>, cx: &mut TestAppContext) -> (
     let listening = cx.update(|cx| {
         cx.subscribe(view, move |_, event: &ChatEvent, _| match event {
             ChatEvent::PickAgent { id, alt } => kept.borrow_mut().push(format!("agent {id} alt={alt}")),
+            ChatEvent::HandoffPreview { switch, .. } if switch.from_tabs => {
+                kept.borrow_mut().push(format!("preview {} {}", switch.id, switch.model.as_deref().unwrap_or("default")));
+            }
             ChatEvent::PickAgentModel { id, model: Some(model), alt } => kept.borrow_mut().push(format!("agent {id} model {model} alt={alt}")),
             ChatEvent::PickAgentModel { id, model: None, alt } => kept.borrow_mut().push(format!("agent {id} alt={alt}")),
             _ => {}
@@ -296,6 +298,29 @@ fn a_press_under_another_tab_asks_the_window_to_switch_and_carries_the_model_whe
 }
 
 #[gpui_kit::test]
+fn shift_previews_another_agent_before_switching_with_or_without_a_model(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
+    codex_lists();
+    tell(cx, &view, three_ready);
+    let (asked, _listening) = watch_picks(&view, cx);
+    let shift = gpui_kit::Modifiers { shift: true, ..gpui_kit::Modifiers::none() };
+    opened(cx, handle, &terminal, &view);
+    press(cx, handle, "right");
+    let rows = rows_of(&seen(cx, handle), "codex");
+    let mini = rows.iter().find(|row| row.contains("mini")).expect("the small model");
+    modified_click(cx, handle, mini, shift);
+    cx.run_until_parked();
+    assert_eq!(*asked.borrow(), ["preview codex gpt-6.1-mini"]);
+    opened(cx, handle, &terminal, &view);
+    press(cx, handle, "right");
+    press(cx, handle, "right");
+    seen(cx, handle);
+    modified_click(cx, handle, "chat-model-continue-gemini-cli", shift);
+    cx.run_until_parked();
+    assert_eq!(*asked.borrow(), ["preview codex gpt-6.1-mini", "preview gemini-cli default"]);
+}
+
+#[gpui_kit::test]
 fn with_alt_the_press_asks_for_a_new_tab_and_return_takes_the_lit_row(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
     codex_lists();
@@ -305,7 +330,7 @@ fn with_alt_the_press_asks_for_a_new_tab_and_return_takes_the_lit_row(cx: &mut T
     press(cx, handle, "right");
     let boxes = seen(cx, handle);
     let rows = rows_of(&boxes, "codex");
-    click_with_alt(cx, handle, &rows[0]);
+    modified_click(cx, handle, &rows[0], gpui_kit::Modifiers { alt: true, ..gpui_kit::Modifiers::none() });
     cx.run_until_parked();
     assert_eq!(*asked.borrow(), ["agent codex model gpt-6.1 alt=true"], "alt is told to the window, which makes the tab");
     // Return takes the row that a typed word lit.

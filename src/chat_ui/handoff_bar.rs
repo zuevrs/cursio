@@ -30,7 +30,7 @@ pub(super) struct State {
     /// What was chosen on the switch of the hand-off door for this conversation, or none where nothing was: the window's default is what goes along then
     /// (`handoff_choice_with`, Settings `switch_carries`).
     pub mode: Option<HandoffMode>,
-    /// What the person pinned or left out of the preview of this switch: it is for that one switch, and it is gone when the preview is shut or the switch is made.
+    /// What the person pinned or left out of the preview of this switch: it is for that one switch, and it is gone when the preview is shut or the switch is made. A preview that is only pointed at another agent is still that switch.
     pub choices: Choices,
     /// The card that shows what another agent would receive (`handoff_preview.rs`), while one stands.
     pub preview: Option<super::handoff_preview::Preview>,

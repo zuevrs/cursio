@@ -215,8 +215,8 @@ impl ChatView {
         self.handoff.requests.take(request)
     }
 
-    /// Shift was held on a row of the list of agents: a card that is asked for anew begins with nothing pinned and nothing left out, and a card that stands, pointed at another agent or model, keeps the notes that were left out of
-    /// it (`handoff_choices_for_a_look`). That is held until the window begins to make the card (`handoff_asked`), and let go of when the press is over (`handoff_look_over`).
+    /// Shift was held on a row of the list of agents: a card that is asked for anew begins with nothing pinned and nothing left out, and a card that stands, pointed at another agent or model, keeps what was chosen on
+    /// it, the parts and the notes (`handoff_choices_for_a_look`). That is held until the window begins to make the card (`handoff_asked`), and let go of when the press is over (`handoff_look_over`).
     pub(crate) fn handoff_look_begins(&mut self) {
         self.handoff.look = Some(self.handoff_choices_for_a_look());
     }
@@ -285,8 +285,9 @@ impl ChatView {
         self.handoff.choices = choices;
     }
 
-    /// What stays chosen when the window is asked for a card: nothing where none stands, and where one does (it is pointed at another agent or model, or at the same one again) the notes that were left out of
-    /// it, for that is still the one request (`Choices::for_another_switch`). A card that was put away has ended the request, and the next begins with nothing left out.
+    /// What stays chosen when the window is asked for a card: nothing where none stands, and where one does (it is pointed at another agent or model, or at the same one again) all that was chosen on it, the parts
+    /// that were pinned or left out and the notes that were left out, for that is still the one request (`Choices::for_another_switch`). A card that was put away has ended the request, and the next begins with
+    /// nothing pinned and nothing left out.
     pub(crate) fn handoff_choices_for_a_look(&self) -> Choices {
         if self.handoff.preview.is_some() { self.handoff.choices.for_another_switch() } else { Choices::default() }
     }

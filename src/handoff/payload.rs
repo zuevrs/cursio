@@ -104,14 +104,14 @@ pub fn carries(mode: HandoffMode, part: Part) -> bool {
     }
 }
 
-/// What the person decided about the parts. A part is pinned or left out, never both.
+/// What the person decided about the parts. A part is pinned or left out, never both. All of it is for the one request that a card is: a card that is put away, a switch that was made and an approval that
+/// was dropped end it, and a card that is only pointed at another agent does not (`for_another_switch`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Choices {
     pub pinned: BTreeSet<Part>,
     pub removed: BTreeSet<Part>,
-    /// The optional records, by the name that their keeper gives them, that are left out of THIS hand-off (`recall`). It goes with the rest of the choices: a card that is put away, a switch that was made and
-    /// an approval that was dropped all end it, so that nothing that was left out once is left out again, and nothing is left out that was not asked for. A card that is only pointed at another agent
-    /// does not end it (`for_another_switch`).
+    /// The optional records, by the name that their keeper gives them, that are left out of THIS hand-off (`recall`). It goes with the rest of the choices, so that nothing that was left out once is left out
+    /// again, and nothing is left out that was not asked for. Where a rule is named among them it is no choice that holds: a rule is always carried (`recall::pick`).
     pub left: BTreeSet<String>,
 }
 
@@ -139,10 +139,11 @@ impl Choices {
         }
     }
 
-    /// What is still chosen when the card that stands is pointed at another agent, or at another model of the same one, and has not been put away: the notes that were left out, for it is the same request
-    /// for the same work and only who receives it changed. The parts begin afresh, as they always did for a card that is asked for anew. Rules stay carried as always (`recall::pick`).
+    /// What is still chosen when the card that stands is pointed at another agent, or at another model of the same one, and has not been put away: all of it, the parts that were pinned or left out and the notes
+    /// that were left out, for it is the same request for the same work and only who receives it changed. The parts are of the Thread and not of whoever receives it, and the notes are asked of the keeper again
+    /// for the agent that the card is now for, so none of this moves a record to where it does not apply; a rule is carried as always (`recall::pick`). A card that is asked for anew has none of it.
     pub fn for_another_switch(&self) -> Choices {
-        Choices { left: self.left.clone(), ..Choices::default() }
+        self.clone()
     }
 
     pub fn is_empty(&self) -> bool {

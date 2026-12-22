@@ -36,7 +36,7 @@ pub(in crate::chat_ui) enum TabsEvent {
     /// The pointer is over the head: the list that is open beside a row of the menu shuts.
     Hovered,
     /// A row of another agent's tab was pressed: the Thread goes on with that agent, with the model of the row where the agent can start with it.
-    Switch { who: Who, model: Option<String>, alt: bool },
+    Switch { who: Who, model: Option<String>, alt: bool, preview: bool },
     /// A row of the `+` tab was pressed: an agent that waits for a sign-in, the Terminal or `Add an agent`, by the id that the window is told (`agent_list`).
     Door { id: String, alt: bool },
     /// The lit tab changed: whether it is the Thread's own agent's, and the agent where it is an agent's tab. The rows of the menu under the head are that agent's: the Thread's own (its access, its
@@ -529,7 +529,7 @@ impl AgentTabs {
     }
 
     /// A press on line `ix` of the plan, or Return on it: a model of the Thread's own agent is chosen and the menu is done (with Shift held, `keep`, it is chosen once and the menu stays for what is chosen
-    /// about the model next); a model of another agent, or the row that goes on with it, tells the menu to switch the Thread.
+    /// about the model next); a model of another agent, or the row that goes on with it, asks for a preview with Shift and switches the Thread otherwise.
     fn press(&mut self, ix: usize, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
         let alt = window.modifiers().alt;
         match self.plan(cx).get(ix) {
@@ -543,8 +543,8 @@ impl AgentTabs {
                 let told = self.view.update(cx, |chat, cx| chat.change(&id, &value, Some(&called), false, cx)).unwrap_or(false);
                 self.chosen(keep && told, cx);
             }
-            Some(Entry::Model(pick)) => cx.emit(TabsEvent::Switch { who: pick.who.clone(), model: Some(pick.value.clone()), alt }),
-            Some(Entry::Continue(who)) => cx.emit(TabsEvent::Switch { who: who.clone(), model: None, alt }),
+            Some(Entry::Model(pick)) => cx.emit(TabsEvent::Switch { who: pick.who.clone(), model: Some(pick.value.clone()), alt, preview: keep && !alt }),
+            Some(Entry::Continue(who)) => cx.emit(TabsEvent::Switch { who: who.clone(), model: None, alt, preview: keep && !alt }),
             // An agent that is ready and has no tab for want of room is lit, as its tab would be: its tab takes a place in the row and its models are the list, and the Thread goes on with it when a model
             // of that list is chosen, or the row that goes on with it, as under any other tab. The `+` is a door, and a door that switched at once made the tab that was never seen a way to lose the Thread's agent.
             Some(Entry::Door(Door::Ready(who))) => {

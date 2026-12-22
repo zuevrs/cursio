@@ -27,9 +27,9 @@ impl Workspace {
         let chat = self.panes.get(&pane).and_then(|held| held.chat.clone());
         let look = ask == PreviewAsk::Open;
         if look && let Some(chat) = &chat {
-            // A card that is asked for anew begins with nothing pinned and nothing left out. A card that stands and is pointed at another agent or model is the same request, so what was left out of it stays
-            // left out. That is held here and taken where the ask for the card begins (`continue_in_place`): a look that the door refuses (the agent that the Thread is with already, one that is at work) is no
-            // ask, and what was chosen on the card that stands is as it was.
+            // A card that is asked for anew begins with nothing pinned and nothing left out. A card that stands and is pointed at another agent or model is the same request, so what was pinned or left out of it,
+            // the parts and the notes, stays so. That is held here and taken where the ask for the card begins (`continue_in_place`): a look that the door refuses (the agent that the Thread is with already,
+            // one that is at work) is no ask, and what was chosen on the card that stands is as it was.
             chat.update(cx, |chat, _| chat.handoff_look_begins());
         }
         let then = if matches!(ask, PreviewAsk::Go(_)) { Then::Switch } else { Then::Show };

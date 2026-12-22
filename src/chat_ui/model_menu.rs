@@ -1235,8 +1235,14 @@ impl ModelMenu {
                 cx.notify();
             }
             // A model of another agent, or the row that goes on with it: the Thread is switched (the window does it), and the menu is done.
-            TabsEvent::Switch { who, model, alt } => {
-                let event = ChatEvent::PickAgentModel { id: who.id.clone(), model: model.clone(), alt: *alt };
+            TabsEvent::Switch { who, model, alt, preview } => {
+                // A tab and the agent list must agree on Shift. Keep the chosen model through the preview.
+                let event = if *preview {
+                    let switch = super::handoff_preview::Switch { model: model.clone(), from_tabs: true, ..super::handoff_preview::Switch::asked(&who.id) };
+                    ChatEvent::HandoffPreview { switch, ask: super::handoff_preview::PreviewAsk::Open }
+                } else {
+                    ChatEvent::PickAgentModel { id: who.id.clone(), model: model.clone(), alt: *alt }
+                };
                 self.view.update(cx, |_, cx| cx.emit(event)).ok();
                 cx.emit(DismissEvent);
             }

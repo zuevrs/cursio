@@ -15,7 +15,7 @@ use crate::running::{Left, StopState};
 use crate::workspace::handoff_preview_window_tests::id_of;
 
 /// A Thread of Claude Code that was asked twice and stopped at its limit on the second, in a window that has the two other agents here, so that the card can be pointed at either.
-fn at_its_limit_with_two_to_choose_from(cx: &mut TestAppContext, name: &str, marker: &str) -> Scene {
+pub(super) fn at_its_limit_with_two_to_choose_from(cx: &mut TestAppContext, name: &str, marker: &str) -> Scene {
     let scene = at_its_limit_after(cx, name, "Claude Code", &TWO_TO_CHOOSE_FROM, false, Some(marker));
     tell(cx, &scene, &[asks("Then the lexer, same way"), Event::Said { text: "The lexer is next.".into(), fresh: true }, Event::Started, Event::Done { how: How::Failed, words: LIMIT.into(), secs: 1 }]);
     scene
@@ -29,7 +29,7 @@ fn ask_at_once(cx: &mut TestAppContext, scene: &Scene, name: &str) {
 }
 
 /// Whom the card says would receive the words.
-fn card_is_for(cx: &mut TestAppContext, scene: &Scene) -> Option<String> {
+pub(super) fn card_is_for(cx: &mut TestAppContext, scene: &Scene) -> Option<String> {
     let chat = chat_of(cx, scene);
     let lines = cx.update(|cx| chat.read(cx).handoff_describe());
     let line = lines.first()?.strip_prefix("handoff card: to=")?;

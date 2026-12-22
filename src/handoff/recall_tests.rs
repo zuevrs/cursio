@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 mod preview_packet;
+mod retarget;
 
 const PATCH: &str = "diff --git a/src/login.rs b/src/login.rs\n--- a/src/login.rs\n+++ b/src/login.rs\n@@ -1,2 +1,3 @@\n fn login() {}\n-old\n+new\n";
 
@@ -383,8 +384,8 @@ fn the_choice_of_records_to_leave_out_is_this_request_only_and_is_part_of_the_ch
 }
 
 #[test]
-fn a_card_pointed_at_another_agent_keeps_the_notes_left_out_and_every_agent_is_told_the_rules() {
-    use crate::handoff::payload::Part;
+fn a_card_pointed_at_another_agent_keeps_what_was_chosen_on_it_and_every_agent_is_told_the_rules() {
+    use crate::handoff::payload::{Part, Standing};
     let here = ask("/w/app", "");
     let mut chosen = Choices::default();
     chosen.toggle_pin(Part::Asked);
@@ -395,14 +396,20 @@ fn a_card_pointed_at_another_agent_keeps_the_notes_left_out_and_every_agent_is_t
 
     let next = chosen.for_another_switch();
     assert_eq!(next.left, left_of(&["note-commits", "rule-installer"]), "what was left out of the card stays left out when it is pointed at another agent");
-    assert!(next.pinned.is_empty() && next.removed.is_empty(), "the parts begin afresh, as they do for any card that is asked for anew");
-    assert_eq!(next.key(), "pin: out: drop:note-commits,rule-installer");
-    assert_eq!(Choices::default().for_another_switch(), Choices::default(), "where nothing was left out nothing is chosen");
+    // Mended to the new fact: this line said that the parts begin afresh when a card is pointed at another agent, which lost what the person had pinned or left out of the same request.
+    assert_eq!((next.pinned.clone(), next.removed.clone()), (BTreeSet::from([Part::Asked]), BTreeSet::from([Part::Last])), "the parts that were pinned or left out stay so");
+    assert_eq!(next, chosen, "all of it is the same request, and only who receives it changed");
+    assert_eq!(next.key(), "pin:asked out:last drop:note-commits,rule-installer");
+    assert_eq!(Choices::default().for_another_switch(), Choices::default(), "where nothing was chosen nothing is chosen");
 
     // Whoever receives it, at whatever level and by whichever route, the note that was left out is in none of its words and the rule is in all of them.
     let keeper = a_day_of_notes();
     let extras = Extras { diff: Some(PATCH.into()), recall: pick(keeper.read(&here), &here, &next.left), choices: next.clone(), ..Extras::default() };
     assert!(carried(&extras.recall, "rule-installer") && carried(&extras.recall, "note-tabs") && !carried(&extras.recall, "note-commits"));
+    let whole = made(&extras, HandoffMode::Full, DEFAULT_LIMIT, &first());
+    let row = |part: Part| whole.rows.iter().find(|row| row.part == part).expect("every part is a row of the card");
+    assert!(row(Part::Asked).pinned && row(Part::Last).standing == Standing::Removed, "the next agent's words are made with the parts as they were chosen");
+    assert!(!whole.markdown.contains("The token is renewed.") && whole.markdown.contains("where it stopped"), "what was left out is not told, and the brief says that it was left out:\n{}", whole.markdown);
     let plans = [first(), back(Some("# Handoff brief: since you were last here\n\nOne file changed.\n"))];
     for mode in HandoffMode::ALL {
         for plan in &plans {
