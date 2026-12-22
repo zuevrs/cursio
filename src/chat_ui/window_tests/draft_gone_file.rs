@@ -333,3 +333,59 @@ fn each_missing_file_keeps_its_own_refusal_until_its_own_card_is_settled(cx: &mu
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn two_missing_files_of_one_name_share_one_refusal_until_the_last_of_them_is_settled(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("draft-refusal-twins");
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let (first, second) = (crate::testkit::scratch::fresh("draft-refusal-twin-a"), crate::testkit::scratch::fresh("draft-refusal-twin-b"));
+    let (one, two) = (first.join("shot.png"), second.join("shot.png"));
+    let keys = cx.update(|cx| view.read(cx).current_draft_keys(cx));
+    scrollsave::write_chat_draft_in(drafts.path(), &keys, &ChatDraft { text: "both shots".into(), files: vec![text(&one), text(&two)], ..Default::default() }).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.draft_keys.clear();
+            view.draft_restore(window, cx);
+        });
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(said_of(&terminal, &["shot.png"], cx).len(), 1, "the note names the file and not its folder: two files of one name are one line");
+        view.update(cx, |view, cx| view.detach(0, cx));
+        assert_eq!(said_of(&terminal, &["shot.png"], cx).len(), 1, "the line stays while the other file is still not there");
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(said_of(&terminal, &["shot.png"], cx).len(), 1, "and a press says it once");
+        view.update(cx, |view, cx| view.detach(0, cx));
+        assert!(said_of(&terminal, &["shot.png"], cx).is_empty(), "it goes with the last of the cards");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_refusal_of_a_card_that_goes_aside_with_the_draft_goes_too_and_is_said_again_when_it_is_pressed_again(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("draft-refusal-apart");
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let dir = crate::testkit::scratch::fresh("draft-refusal-apart");
+    let (kept, gone) = (dir.join("kept.txt"), dir.join("ada.png"));
+    std::fs::write(&kept, "one\n").unwrap();
+    let keys = cx.update(|cx| view.read(cx).current_draft_keys(cx));
+    scrollsave::write_chat_draft_in(drafts.path(), &keys, &ChatDraft { text: "a draft".into(), files: vec![text(&gone), text(&kept)], ..Default::default() }).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.draft_keys.clear();
+            view.draft_restore(window, cx);
+        });
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(said_of(&terminal, &["ada.png"], cx).len(), 1, "the press was refused and said which file");
+        // A message is changed: the draft goes aside with its cards, and the Thread does not go on saying that a file of the field is not there.
+        let apart = view.update(cx, |view, cx| view.take_apart(cx));
+        assert!(said_of(&terminal, &["ada.png"], cx).is_empty(), "the field holds the message now: the refusal of a card that is not in it goes");
+        // The draft comes back whole, with its card, and the next press says it once.
+        view.update(cx, |view, cx| view.bring_apart_back(apart, window, cx));
+        assert_eq!(view.read(cx).attached(), [text(&gone), text(&kept)], "the draft and its card are as they were");
+        assert!(view.read(cx).is_missing(&text(&gone)));
+        forget_told();
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(said_count(), 0, "nothing goes while the card is in the field");
+        assert_eq!(said_of(&terminal, &["ada.png"], cx).len(), 1, "and it is said once");
+    })
+    .unwrap();
+}

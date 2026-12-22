@@ -42,7 +42,10 @@ impl ChatView {
         self.detached.clear();
         self.pasted = None;
         self.taken_paste = None;
-        Apart { text, chips, selected, files: std::mem::take(&mut self.files), offers: std::mem::take(&mut self.path_offers) }
+        let apart = Apart { text, chips, selected, files: std::mem::take(&mut self.files), offers: std::mem::take(&mut self.path_offers) };
+        // The cards of files that are not there went aside with the draft: what a press on Send said of them is no word of the field that holds the message now (`draft_missing`).
+        self.settle_refusals(cx);
+        apart
     }
 
     /// The draft comes back into the field, with its files, its chips and its caret as they were; what the field and its files held for the message is gone from it. Where the keyboard is it stays: the

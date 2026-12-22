@@ -55,16 +55,22 @@ impl Missing {
         Some(self.refused.remove(at).1)
     }
 
-    /// The words of the refusals whose files are none of `cards`, the paths of the cards of files that are not there that the field holds. They are no refusal that stands any more.
+    /// Whether a refusal that stands is said in these words.
+    fn says(&self, words: &str) -> bool {
+        self.refused.iter().any(|(_, kept)| kept == words)
+    }
+
+    /// The words of the refusals whose files are none of `cards`, the paths of the cards of files that are not there that the field holds. They are no refusal that stands any more, unless the refusal of a file that
+    /// still stands is said in the same words: the note names the file and not its folder, so two files of one name in two folders are one note, which goes with the last of them.
     fn settled(&mut self, cards: &[&str]) -> Vec<String> {
-        let mut over = Vec::new();
-        self.refused.retain(|(path, words)| {
-            let stands = cards.iter().any(|card| *card == path.as_str());
-            if !stands {
-                over.push(words.clone());
+        let (stand, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.refused).into_iter().partition(|(path, _)| cards.iter().any(|card| *card == path.as_str()));
+        self.refused = stand;
+        let mut over: Vec<String> = Vec::new();
+        for (_, words) in gone {
+            if !self.says(&words) && !over.contains(&words) {
+                over.push(words);
             }
-            stands
-        });
+        }
         over
     }
 }
@@ -154,7 +160,11 @@ impl ChatView {
         let still: Vec<String> = held.into_iter().filter(|path| self.missing.has(path)).collect();
         let said: Vec<&String> = still.iter().take(view_offers::REFUSALS_SAID).collect();
         let mut over = self.refusals_over();
-        over.extend(said.iter().filter_map(|path| self.missing.unsaid(path)));
+        for words in said.iter().filter_map(|path| self.missing.unsaid(path)) {
+            if !over.contains(&words) {
+                over.push(words);
+            }
+        }
         self.take_back_refusals(&over, cx);
         for path in said {
             self.say_refusal(path, cx);
@@ -200,7 +210,8 @@ impl ChatView {
         let words = refusal_words(path);
         let before = self.rows_of_the_thread(cx);
         self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
-        if self.rows_of_the_thread(cx) > before {
+        // A note that stands already in these words (a file of the same name in another folder, said just before) is the note of this file as well.
+        if self.rows_of_the_thread(cx) > before || self.missing.says(&words) {
             self.missing.refused(path, words);
         }
     }
