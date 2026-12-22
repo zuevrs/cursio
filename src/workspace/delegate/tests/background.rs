@@ -274,7 +274,11 @@ fn a_trigger_is_tried_allowed_and_turned_on_and_then_a_change_is_one_run_no_chan
     assert!(stepping(cx, &world), "a trigger is on, so the window steps it");
     assert_eq!(tasks_kept(&world), 1, "turning it on made no run");
 
-    // No change: the first look takes the files as they are, and every look after it finds them so, which is no run.
+    // An edit before the first timer tick used to become the baseline and disappear.
+    cx.run_until_parked();
+    assert!(watch.triggers.read().get(&watch.trigger).is_some_and(|one| one.cursor.baseline.is_some()), "the first look starts when enabled");
+
+    // No change after that first look makes no run.
     for _ in 0..3 {
         tick(cx, &clock, 10);
     }

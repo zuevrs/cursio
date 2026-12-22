@@ -523,6 +523,8 @@ impl Workspace {
         }
         // A trigger that is on wakes only while the window steps it (`delegate/wake.rs`): turning it on, or putting it back, starts that where it is not running.
         if made.is_ok() && matches!(what, Do::TurnOn | Do::Resume) {
+            // Take the baseline now, even when another assistant already started the clock.
+            self.step_triggers(window, cx);
             self.keep_triggers_stepped(window, cx);
         }
         cx.notify();

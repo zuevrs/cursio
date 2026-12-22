@@ -33,7 +33,7 @@ use crate::assistant_triggers::{Fault as WakeFault, history, one_line};
 use std::collections::HashMap;
 
 /// How often the triggers that are on are stepped, in seconds: well inside the gap that still counts as time that the computer was awake (`driver::STEP_GAP`), and no slower than the files are looked at.
-const STEP_EVERY: u64 = 10;
+const STEP_EVERY: u64 = crate::assistant_triggers::watch::LOOK_EVERY as u64;
 
 /// What is in hand about the agent that does an assistant's work, as the window last looked: the Engine asks nothing of the computer, so the window says it (`Workspace::wake_look`) before it asks.
 #[derive(Default)]
