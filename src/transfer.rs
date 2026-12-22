@@ -182,6 +182,8 @@ impl Stat {
 /// of the file on a line, and then the file: what came is counted against `size` and summed, and a sum that is not the one said ends it. Then the place
 /// is looked at once more: a file that was not there is put by a link, which fails when something was made there in the meantime, and one that was is
 /// put by a rename when it is still the one that was said yes to.
+///
+/// After a disconnect even stderr may be a broken pipe. Ignore SIGPIPE in the receiver so a short-read diagnostic cannot kill the shell before its EXIT cleanup.
 pub fn receive_script(path: &str, size: u64, guard: &Guard) -> String {
     let who = quote(&guard.who);
     let folder = guard.real.as_ref().map_or(String::new(), |real| {
@@ -207,7 +209,7 @@ pub fn receive_script(path: &str, size: u64, guard: &Guard) -> String {
         "set -e; p={}; {RESOLVE} \
          if [ {WHO} != {who} ]; then echo 'this is not the computer that was asked about' >&2; exit {ELSEWHERE}; fi; \
          d=$(dirname -- \"$p\"); b=$(basename -- \"$p\"); {folder}tmp=$(mktemp \"$d/.$b.cursio-part-XXXXXX\"); \
-         trap 'rm -f \"$tmp\"' EXIT; trap 'exit 1' HUP INT TERM; \
+         trap 'rm -f \"$tmp\"' EXIT; trap 'exit 1' HUP INT TERM; trap '' PIPE; \
          IFS= read -r want; cat > \"$tmp\"; \
          got=$(wc -c < \"$tmp\" | tr -d ' '); \
          if [ \"$got\" != '{size}' ]; then printf 'only %s of {size} bytes came\\n' \"$got\" >&2; exit {SHORT}; fi; \
@@ -1504,6 +1506,25 @@ mod tests {
         assert_eq!(done.code, SHORT);
         assert!(!world.there("inbox/s.txt").exists());
         assert_eq!(world.left(), ["here:s.txt", "there:inbox/grow.txt"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn losing_the_error_channel_during_a_short_upload_does_not_leave_a_part() {
+        use std::process::{Command, Stdio};
+
+        let world = World::new("lost-stderr");
+        let file = world.here("short.bin");
+        std::fs::write(&file, b"complete").unwrap();
+        let plan = prepare_send(&world.over(), "me@devbox", &file, "~/inbox/short.bin").unwrap();
+        let script = receive_script(&plan.to, plan.size, &plan.guard);
+        let mut child = Command::new("sh").arg("-c").arg(script).env("HOME", world.root.join("home"))
+            .stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        // ssh is already gone by the time the receiver sees EOF and tries to report the short read.
+        drop(child.stderr.take());
+        child.stdin.take().unwrap().write_all(format!("{}\nshort", "0".repeat(64)).as_bytes()).unwrap();
+        assert!(!child.wait().unwrap().success());
+        assert_eq!(world.left(), ["here:short.bin"]);
     }
 
     #[cfg(unix)]
