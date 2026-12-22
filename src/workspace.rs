@@ -4531,7 +4531,14 @@ impl Render for Workspace {
         // panes they stand in their place, under it (`chat_ui::sheet_over_cards`): a press that is meant for the sheet must not be a press on a card that waits for a yes.
         crate::chat_ui::sheet_over_cards(
             crate::chat_ui::SheetOf::Window,
-            self.viewer.is_some() || self.picture_gallery.is_some() || self.task.is_some() || self.assistants.sheet.is_some() || self.assistants.allow.is_some(),
+            self.viewer.is_some()
+                || self.picture_gallery.is_some()
+                || self.task.is_some()
+                || self.assistants.sheet.is_some()
+                || self.assistants.allow.is_some()
+                || self.assistants.notes.card.is_some()
+                || self.assistants.handing.is_some()
+                || self.reply.is_some(),
         );
 
         // A tray of a stack in the strip that is open has to be drawn again in this frame to stay (`tab_tray.rs`).

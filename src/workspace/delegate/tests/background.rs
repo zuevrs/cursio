@@ -149,7 +149,10 @@ fn a_try_on_the_card_is_a_preview_on_the_thread_and_later_and_no_leave_nothing_b
     assert!(buttons(cx, &world).is_empty(), "a run that waits for a yes is not offered a second time, and there is nothing to turn on");
     assert_eq!(said(cx, &world), None, "an offer is not a refusal");
 
-    leave(cx, &world);
+    // The pending handover used to paint over Close and take its click.
+    press_on_card(cx, &world, "assistant-notes-close");
+    assert!(world.ws.read_with(cx, |ws, _| ws.assistants.notes.card.is_none()), "Close leaves the card even with the offer underneath");
+    assert!(world.wires.begun().is_empty(), "closing the card did not approve the handover");
     let offer = card(cx, &world).expect("the preview stands over the field of the Thread that made the trigger");
     assert_eq!((offer.recipient.as_str(), offer.agent.as_str()), ("Mira", "Codex"), "who answers for the work, and who does it");
     assert!(!offer.edits && !offer.spoken && offer.pieces.is_empty(), "a trial only reads, and what it is told is the brief alone");
