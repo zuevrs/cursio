@@ -102,6 +102,9 @@ impl Shell {
             press.closed();
             return;
         }
+        // A conversation that is carried over the person's "Switch to" has the strip lit by itself, and a press of the microphone is the person's own word: it takes the carrying over where it can (`call_handed_begins`),
+        // and where it cannot the conversation is where the person is, as it is when nothing carries it.
+        self.call_carry_ends();
         // The words of a talk are for the Thread that has the keyboard when it begins. The strip speaks to the Thread in front and to no other: not to one that the person has gone to, and not to
         // one that the welcome or a Board covers.
         let in_front = self.workspace().and_then(|workspace| workspace.read(cx).focused_thread_name());

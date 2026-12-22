@@ -10,6 +10,7 @@
 //! The conversation is tied to ONE Thread, and its strip stands in that Thread and nowhere else. A conversation whose Thread is not in front (another tab, another computer, the Terminal of the pane,
 //! another window) stands still, as one does when the window leaves the front: the microphone is not open where the person cannot see that it is.
 
+mod carried;
 mod ears;
 mod gear;
 mod handed;
@@ -98,6 +99,9 @@ struct Seat {
     focus: Option<bool>,
     /// Whether the conversation was last told that the person is in the app that the screen was handed to (`call_attend`).
     attended: bool,
+    /// The conversation is carried over the person's press of "Switch to" (`call_carry_follows`), and how many of their presses of it were looked at: a count that has grown is a press made since.
+    carry: Option<carried::Carry>,
+    fronts: u64,
     dictating: bool,
     closed: bool,
     looked: Option<Instant>,
@@ -252,6 +256,9 @@ impl Shell {
             followed: None,
             focus: None,
             attended: false,
+            carry: None,
+            // The presses that were made before the conversation began are none of its.
+            fronts: crate::screen::attended_ui::with(|ui| ui.fronts()),
             dictating: false,
             closed: false,
             looked: None,
@@ -584,6 +591,10 @@ impl Shell {
             self.call_told(&workspace, pane, cx);
         }
         if let Some(seat) = self.talk.seat.take() {
+            // A conversation that was carried over a press of "Switch to" leaves nothing lit behind it.
+            if let Some(carry) = &seat.carry {
+                carry.dark();
+            }
             seat.workspace.update(cx, |workspace, cx| {
                 workspace.voice_tap(seat.pane, false, cx);
                 workspace.voice_set_bar(seat.pane, None, cx);
@@ -729,15 +740,18 @@ impl Shell {
 
     /// Whether the person is where the conversation is: the window is in front, as the app counts that, and the Thread that it is tied to is the one in front of it. A person who handed the screen to the app of the
     /// shared window, and pressed the microphone on the strip over it, is where the conversation is for as long as that press stands (`call_is_handed`): the strip is in sight and is theirs, and nothing else makes
-    /// a conversation listen while Cursio is not in front.
+    /// a conversation listen while Cursio is not in front, but one that listens by itself and was carried over the person's own press of "Switch to" (`call_is_carried`), which stands as long as the app that they
+    /// asked for is in front, the strip over it says that the conversation listens, and nothing that it stands on has changed.
     fn call_in_front(&self, window: &Window, cx: &App) -> bool {
         let in_front = self.call_seat_in_front(cx);
-        (crate::notify::window_active(window) && self.visible && in_front) || (in_front && self.call_is_handed())
+        (crate::notify::window_active(window) && self.visible && in_front) || (in_front && (self.call_is_handed() || self.call_is_carried()))
     }
 
     /// The window came to the front or left it, as the app counts that (`notify::window_active`, which a script may set), or the Thread that the conversation is tied to did: another tab, another
     /// computer, or the Terminal of the pane came in front of it. The strip is in that Thread, and a microphone that is open where it cannot be seen is not left open.
     pub(super) fn call_focus(&mut self, window: &Window, cx: &mut Context<Self>) {
+        // Before the person is judged to be elsewhere: the window leaves the front while the app that they asked for comes to it, and a conversation that was carried over that press is told so first.
+        self.call_carry_follows(window, cx);
         let active = self.call_in_front(window, cx);
         let Some(seat) = self.talk.seat.as_mut() else { return };
         if seat.focus == Some(active) {
@@ -1105,6 +1119,9 @@ impl Shell {
             turns.quit(now);
         }
         if let Some(seat) = self.talk.seat.take() {
+            if let Some(carry) = &seat.carry {
+                carry.dark();
+            }
             seat.workspace.update(cx, |workspace, cx| workspace.voice_set_bar(seat.pane, None, cx));
             self.call_hold_nothing(&seat.workspace, cx);
         }

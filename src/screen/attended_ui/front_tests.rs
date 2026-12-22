@@ -1,5 +1,6 @@
 //! The press that asks for the app of the shared window to come in front: it is asked only for a window that is being shared, and it changes nothing that the strip shows or that the agent may do
-//! (the share is paused or going on as it was, and going on is still the press of its own). A screen has no app, so it has no such press.
+//! (the share is paused or going on as it was, and going on is still the press of its own). A screen has no app, so it has no such press. A press that is taken is counted, and waits for the answer of the
+//! app until the app says that it has the keyboard or that it was turned away, which is what a conversation that follows the person asks to tell their own press from an app that came in front by itself.
 
 use super::*;
 
@@ -78,4 +79,59 @@ fn a_go_on_that_was_turned_away_for_the_person_being_elsewhere_can_be_pressed_ag
     assert_eq!(voice_of(&ui).paused, Some(PauseWhy::Away));
     assert_eq!(ui.intend(Intent::Front), Some(Request::Front), "the way to it is still one press");
     assert_eq!(ui.intend(Intent::Resume), Some(Request::Resume), "and so is the go on, once the app is in front");
+}
+
+#[test]
+fn every_press_of_switch_to_that_is_taken_is_counted_and_waits_for_the_answer_of_the_app() {
+    let mut ui = going(notes());
+    assert_eq!((ui.fronts(), ui.fronting()), (0, false), "nothing was pressed");
+
+    assert_eq!(ui.intend(Intent::Front), Some(Request::Front));
+    assert_eq!((ui.fronts(), ui.fronting()), (1, true), "the press is counted, and the app has not answered");
+    ui.apply(Event::Handed(true));
+    assert_eq!((ui.fronts(), ui.fronting()), (1, false), "the app said that it has the keyboard");
+
+    assert_eq!(ui.intend(Intent::Front), Some(Request::Front));
+    assert_eq!((ui.fronts(), ui.fronting()), (2, true), "the next press is counted as well");
+    ui.apply(Event::Turned(Turned::Front("The window did not come in front".to_string())));
+    assert_eq!((ui.fronts(), ui.fronting()), (2, false), "an app that was turned away has answered too");
+}
+
+#[test]
+fn a_press_that_waits_for_the_app_goes_with_the_hand_over_and_the_share_that_it_was_made_for() {
+    // The screen is handed back before the app answered.
+    let mut back = going(notes());
+    back.apply(Event::Handed(true));
+    assert_eq!(back.intend(Intent::Front), Some(Request::Front));
+    assert!(back.fronting());
+    back.intend(Intent::Back);
+    assert!(!back.fronting(), "a hand-over that is taken back waits for nothing");
+
+    // The share is over before the app answered: the press was counted, and is not waited for.
+    let mut over = going(notes());
+    over.intend(Intent::Front);
+    assert!(over.fronting());
+    over.intend(Intent::Stop);
+    assert_eq!((over.fronts(), over.fronting()), (1, false));
+}
+
+#[test]
+fn a_press_that_is_not_taken_is_not_counted() {
+    let mut display = going(screen());
+    assert_eq!(display.intend(Intent::Front), None, "a screen has no app");
+    assert_eq!((display.fronts(), display.fronting()), (0, false));
+
+    let mut nothing = Ui::new();
+    assert_eq!(nothing.intend(Intent::Front), None, "nothing is shared");
+    assert_eq!((nothing.fronts(), nothing.fronting()), (0, false));
+}
+
+#[test]
+fn the_strip_is_up_as_the_app_that_draws_it_says_and_not_before() {
+    let mut ui = going(notes());
+    assert!(!ui.strip_up());
+    ui.strip_is(true);
+    assert!(ui.strip_up());
+    ui.strip_is(false);
+    assert!(!ui.strip_up());
 }

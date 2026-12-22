@@ -1,10 +1,12 @@
 //! A conversation that is listened to from the strip while the person has handed the screen to the app of the shared window.
 //!
 //! A conversation stands still when Cursio is not in front (`call_focus`): nothing is listened to behind the person's back. A person who handed the screen to the app that the agent works in (`Intent::Front`) is
-//! in that app and not in Cursio, and still wants to talk to the agent: the one way is the microphone on the strip over that app, which is in sight, takes no keyboard, and is the person's own press. That
+//! in that app and not in Cursio, and still wants to talk to the agent: the way is the microphone on the strip over that app, which is in sight, takes no keyboard, and is the person's own press. That
 //! press is the yes, and it stands only while all of this does: the screen is handed to the app (`Live::handed`), the strip that says so is up, the conversation is tied to the Thread in front of the window,
 //! and the press is still open. Where any of it stops, the conversation is where it was left (paused if it listens by itself, with nothing open), and it is never gone on with by itself: the next listening is
 //! the person's next press. Nothing here opens a microphone but the conversation's own, at the person's press, and nothing is heard for the agent from an app that the person has not handed the screen to.
+//! The one conversation that needs no press is one that was already listening by itself when the person pressed "Switch to": it is carried over that press (`carried.rs`), and a press is only what it
+//! falls back on.
 //!
 //! What the agent answers while the screen is handed over and the strip is up is said to the person who is there, once, with no press and no microphone (`call_attend`): they asked for the app by their own
 //! "Switch to", and an answer that waited for a resume was never heard. The conversation stands as still after it as before, and the voice stops where the hand-over ends.

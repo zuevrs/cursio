@@ -20,10 +20,10 @@ use crate::unpoisoned::Locked as _;
 use std::sync::Arc;
 
 /// The window is not the one in front, as the app counts that, until this is dropped: the person is in the app that the screen was handed to.
-struct Away;
+pub(super) struct Away;
 
 impl Away {
-    fn new() -> Away {
+    pub(super) fn new() -> Away {
         crate::notify::pretend_active(Some(false));
         Away
     }
@@ -49,17 +49,17 @@ fn handed(thread: &str) {
     });
 }
 
-fn thread_of(s: &Scene, cx: &mut TestAppContext) -> String {
+pub(super) fn thread_of(s: &Scene, cx: &mut TestAppContext) -> String {
     s.o.shell.read_with(cx, |shell, cx| thread_name(shell.local().read(cx).voice_chat_to_stop(PANE).expect("a Thread").entity_id().as_u64()))
 }
 
 /// Whether the strip's microphone is lit.
-fn lit() -> bool {
+pub(super) fn lit() -> bool {
     share::with(|strip| strip.live().is_some_and(|live| live.listening))
 }
 
 /// The person presses the strip's microphone, and the window answers it.
-fn press_the_strip(s: &Scene, cx: &mut TestAppContext, thread: &str) -> Arc<Press> {
+pub(super) fn press_the_strip(s: &Scene, cx: &mut TestAppContext, thread: &str) -> Arc<Press> {
     let press = Press::new(thread, Arc::new(Desktop));
     let begun = press.clone();
     ask(cx, &s.o, move |shell, window, cx| shell.strip_voice(Ask::Begin(begun), window, cx));
@@ -179,7 +179,7 @@ fn nothing_is_listened_to_from_the_strip_unless_the_screen_is_handed_the_strip_i
 }
 
 /// A hands-free call to Codex whose order went once and was taken by the Thread: the agent is at work and has not answered, and the person is in Cursio. The scene, and the name of the call's Thread.
-fn order_at_work(cx: &mut TestAppContext) -> (Scene, String) {
+pub(super) fn order_at_work(cx: &mut TestAppContext) -> (Scene, String) {
     let s = a_phrase_that_waits(cx, "Codex");
     s.at(cx, 4900);
     s.said(WORDS);

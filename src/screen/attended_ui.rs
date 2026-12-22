@@ -540,6 +540,10 @@ pub struct Ui {
     done: Option<Done>,
     /// The strip over the screen is up, as the app that draws it says (`strip_is`).
     strip_open: bool,
+    /// How many times the person pressed "Switch to" for a share that goes on (`Intent::Front`), and whether the last of those has not been answered yet (`Event::Handed`, `Event::Turned`): what a
+    /// conversation that follows the person asks, to tell their own press from an app that came to the front for another reason.
+    fronts: u64,
+    fronting: bool,
 }
 
 /// Whether a ring over `ring` is left behind where the window was, now that the window is told to be at `now` (and was at `was`, where that is known). A ring is over a place on the screen and
@@ -562,7 +566,7 @@ impl Default for Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { step: Step::Idle, owner: None, revision: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume_wanted: false, seen: None, ring: None, done: None, strip_open: false }
+        Ui { step: Step::Idle, owner: None, revision: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume_wanted: false, seen: None, ring: None, done: None, strip_open: false, fronts: 0, fronting: false }
     }
 
     pub fn step(&self) -> &Step {
@@ -607,8 +611,27 @@ impl Ui {
         !self.strip_open && matches!(&self.step, Step::Live(live) if live.handed)
     }
 
+    /// The strip over the screen is up, as the app that draws it said last (`strip_is`).
+    pub fn strip_up(&self) -> bool {
+        self.strip_open
+    }
+
+    /// How many times the person pressed "Switch to" for a share that goes on, whatever came of each press. A press is the one thing that takes the person to the app of the shared window on purpose: a
+    /// count that is higher than it was is a press that was made since.
+    pub fn fronts(&self) -> u64 {
+        self.fronts
+    }
+
+    /// The last press of "Switch to" was not answered yet: the app was asked to come in front, and has not said that it has the keyboard (`Event::Handed`) or that it would not come (`Event::Turned`), and the
+    /// share has not ended or been replaced.
+    pub fn fronting(&self) -> bool {
+        self.fronting
+    }
+
     fn set(&mut self, step: Step) {
         self.step = step;
+        // A press of "Switch to" is for the share that it was made in.
+        self.fronting = false;
         self.revision += 1;
     }
 
@@ -724,9 +747,15 @@ impl Ui {
             }
             (Intent::Access(Reach::Look), Step::Live(live)) if live.reach == Reach::Work => Some(Request::Look { scope: live.scope.clone() }),
             // The app of a shared window is asked to come in front by the person's press and by nothing else, and the share is left as it stands: nothing here pauses it, goes on or changes what the agent may do.
-            (Intent::Front, Step::Live(live)) if !live.scope.is_display() => Some(Request::Front),
+            (Intent::Front, Step::Live(live)) if !live.scope.is_display() => {
+                // The press is counted and waits for its answer: a conversation that follows the person is told by it that the app they go to is the one that they asked for.
+                self.fronts += 1;
+                self.fronting = true;
+                Some(Request::Front)
+            }
             // A hand-over that has lost its strip, or is taken back, is over at once: nothing is heard for the agent from it, and the lease is held back as the person's own pause, which only their go on lets go of.
             (Intent::Back, Step::Live(live)) if live.handed => {
+                self.fronting = false;
                 self.flush();
                 self.with_live(|live| {
                     live.handed = false;
@@ -872,14 +901,21 @@ impl Ui {
             }
             (Event::Listening(on), Step::Live(_)) => self.with_live(|live| live.listening = on),
             // A whole screen has no app to hand over to. The microphone that the strip opened is never left lit for a hand-over that is over.
-            (Event::Handed(on), Step::Live(live)) if !live.scope.is_display() => self.with_live(|live| {
-                live.handed = on;
-                live.turned = None;
-                if !on {
-                    live.listening = false;
-                }
-            }),
-            (Event::Turned(why), Step::Live(_)) => self.with_live(|live| live.turned = Some(why)),
+            (Event::Handed(on), Step::Live(live)) if !live.scope.is_display() => {
+                // The app has said what came of the last press of "Switch to".
+                self.fronting = false;
+                self.with_live(|live| {
+                    live.handed = on;
+                    live.turned = None;
+                    if !on {
+                        live.listening = false;
+                    }
+                });
+            }
+            (Event::Turned(why), Step::Live(_)) => {
+                self.fronting = false;
+                self.with_live(|live| live.turned = Some(why));
+            }
             (Event::Unasked(number), Step::Live(live)) if live.asking.as_ref().is_some_and(|asked| asked.id == number) => self.with_live(|live| live.asking = None),
             (Event::Unringed(number), Step::Live(live)) if live.asking.as_ref().is_some_and(|asked| asked.id == number) => self.with_live(|live| {
                 if let Some(asked) = live.asking.as_mut() {
