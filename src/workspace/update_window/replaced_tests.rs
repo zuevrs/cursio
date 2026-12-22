@@ -256,6 +256,51 @@ fn a_program_or_a_login_of_the_same_name_that_the_next_line_began_stops_the_last
     assert!(goes_on(cx, &first, false), "a program that ended since the yes is no new risk");
 }
 
+/// The shell of the pane `pane` says that a line is over that began `ago` seconds ago: a line that was typed to something that the program in front runs inside itself began after the program came in front, and the
+/// line that began the program began before it.
+fn line_over_that_began_ago(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId, ago: u64) {
+    view.update(cx, |ws, cx| ws.panes[&pane].terminal.clone().update(cx, |terminal, cx| terminal.command_over_that_began_ago(Duration::from_secs(ago), cx)));
+}
+
+/// A program or a login that runs a shell of its own for the person (`sudo -s`, `script`, a login to a computer whose shell says the same marks as the pane's) says the end of each line that is typed to it, and so does a
+/// program that has marks of its own. Each of those lines began after the program came in front, so none is the end of the program that the person said yes to, and the last look goes on for them. The end of the line that
+/// began the program is the end of the program, and the run that the next line makes under the same name is stopped for.
+#[gpui_kit::test]
+fn lines_that_were_typed_inside_the_confirmed_program_or_login_are_no_new_risk_and_the_line_that_began_it_is(cx: &mut TestAppContext) {
+    let _own = OwnRun::begins();
+    let (_guard, handle, first) = a_first_window(cx);
+    handle
+        .update(cx, |_, window, cx| {
+            first.update(cx, |ws, cx| {
+                tab_of(ws, &[4], "build", window, cx);
+                tab_of(ws, &[5], "login", window, cx);
+            })
+        })
+        .expect("the window is open");
+    runs(cx, &first, 4, "sudo", 20);
+    runs(cx, &first, 5, "ssh", 20);
+    assert_eq!(counts(cx, &first, false), (1, 1, 0), "a window that holds its panes itself ends a program and a login with a restart that keeps them");
+    said_yes(cx, &first, false);
+    assert!(goes_on(cx, &first, false), "both run as they did");
+    // Lines that were typed inside the program and inside the login, long after both came in front.
+    for ago in [12, 7, 2] {
+        line_over_that_began_ago(cx, &first, 4, ago);
+        line_over_that_began_ago(cx, &first, 5, ago);
+    }
+    assert_eq!(counts(cx, &first, false), (1, 1, 0), "the count is as it was");
+    assert!(goes_on(cx, &first, false), "what is typed inside the program and the login is no new risk");
+    // The line that began the program began before it came in front, and the next line ran the same program before any look of the server found the shell in front.
+    line_over_that_began_ago(cx, &first, 4, 30);
+    in_front(cx, &first, 4, "sudo");
+    assert!(!goes_on(cx, &first, false), "the program that the next line began is not the one that was confirmed");
+    assert!(goes_on(cx, &first, false), "what is shown is what ends now, so a look at what has not changed since goes on");
+    // The same for the login.
+    line_over_that_began_ago(cx, &first, 5, 30);
+    in_front(cx, &first, 5, "ssh");
+    assert!(!goes_on(cx, &first, false), "the login that the next line made is not the one that was confirmed");
+    assert!(goes_on(cx, &first, false));
+}
+
 #[gpui_kit::test]
 fn the_same_agent_opening_another_conversation_in_place_needs_a_new_restart_confirmation(cx: &mut TestAppContext) {
     let (_guard, handle, first) = a_first_window(cx);

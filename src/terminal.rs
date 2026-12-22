@@ -424,10 +424,13 @@ pub struct Terminal {
     /// The shell has said a command was over: what it said is then the word on how long a command took, and the foreground
     /// program's change that says the same is not told again.
     commands_heard: bool,
-    /// How many command lines of its own the shell has said are over (`command_done`), each once: a mark that closes a line that began. A program that the next line begins again has the name of the first and
-    /// need never be seen leaving the shell at a look of the server, so `in_front_since` cannot tell the two runs apart; this can. It counts only what the shell said, and never what a program prints, titles
-    /// or says of its state, so it stands still for as long as one program runs.
+    /// How many command lines of its own the shell has said are over (`command_done`), each once: a mark that closes a line that began, before the program in front came in front of the shell
+    /// (`began_inside_the_program`). A program that the next line begins again has the name of the first and need never be seen leaving the shell at a look of the server, so `in_front_since` cannot tell
+    /// the two runs apart; this can. It counts only what the shell said, and never what a program prints, titles or says of its state, nor the lines of a shell that the program runs inside itself, so it
+    /// stands still for as long as one program runs.
     commands_ended: u32,
+    /// When the last line that `commands_ended` counted ended, by the clock of the marks (`marks::now`); zero before the first.
+    line_ended_at: u64,
     /// The blocks that are folded to their first and last rows (`cmdblocks::OutputLens::Long`), each as `Block::started`, which
     /// outlasts a scroll, a reflow and the history being let go of. Only what the person asked to fold is in it, and the oldest goes
     /// when there are more than `MOST_FOLDS`. The grid keeps every row of a folded block: a fold changes which rows the pane shows.
@@ -905,6 +908,7 @@ impl Terminal {
             told_after: Some(COMMAND_TOLD_AFTER),
             commands_heard: false,
             commands_ended: 0,
+            line_ended_at: 0,
             folds: Vec::new(),
             fold_return: None,
             tsp: false,
@@ -2205,6 +2209,15 @@ impl Terminal {
         self.command_done(Finished { exit, started: Some(1), ended: 2 }, cx);
     }
 
+    /// The shell says that a line is over that began `began_ago` before now and ends now (for the same tests): a line that was typed to something that runs inside the program in front began after
+    /// that program came in front, and the line that began the program before it.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn command_over_that_began_ago(&mut self, began_ago: Duration, cx: &mut Context<Self>) {
+        let now = crate::marks::now();
+        let began = now.saturating_sub(began_ago.as_millis() as u64);
+        self.command_done(Finished { exit: Some(0), started: Some(began), ended: now }, cx);
+    }
+
     /// The agent said, by its hooks, the session it is in (what `apply_info` keeps of a status that has one): a screen that was begun fresh knows it
     /// after the first message.
     #[cfg(all(test, feature = "offscreen"))]
@@ -2449,7 +2462,8 @@ impl Terminal {
     }
 
     /// How many command lines of the pane's shell have been said to be over (`commands_ended`). With `program_started` it tells one run of a program from the next run of a program of the same name that the
-    /// next line began before any look of the server found the shell in front: only the shell's own word that the first line was over can say so, and nothing that the program prints or says of its state does.
+    /// next line began before any look of the server found the shell in front: only the shell's own word that the first line was over can say so, and nothing that the program prints or says of its state does,
+    /// nor does a line that was typed to a shell that the program runs inside itself (`began_inside_the_program`).
     pub fn commands_ended(&self) -> u32 {
         self.commands_ended
     }
@@ -2702,8 +2716,12 @@ impl Terminal {
             return;
         };
         self.commands_heard = true;
-        // A mark that closes no line that began (the first prompt of a shell says one) has returned above. This one closes a line that ran, so what the next line runs is another run, however it is named.
-        self.commands_ended = self.commands_ended.saturating_add(1);
+        // A mark that closes no line that began (the first prompt of a shell says one) has returned above. This one closes a line that ran, so what the next line runs is another run, however it is named; unless the line
+        // was typed to something that runs inside the program in front, which says nothing of whether that program is over.
+        if !self.began_inside_the_program(began) {
+            self.commands_ended = self.commands_ended.saturating_add(1);
+            self.line_ended_at = self.line_ended_at.max(done.ended);
+        }
         cx.emit(TerminalEvent::CommandEnded);
         let took = Duration::from_millis(done.ended.saturating_sub(began));
         if !is_news(took, self.told_after, self.notify_commands) {
@@ -2715,6 +2733,18 @@ impl Terminal {
             None => tr!("Command finished").to_string(),
         };
         cx.emit(TerminalEvent::CommandDone { failed, text });
+    }
+
+    /// Whether the line that began at `began` (by the clock of the marks) began after the program that is in front now came in front, so that it was typed to something that runs inside the program and is no
+    /// line of the shell that began it: a shell that the program runs for the person (`sudo -s`, `script`, a login to a computer whose shell says the same marks), or a program that says marks of its own. Its
+    /// end says nothing of whether that program is over, and only the end of the line that began the program does. Where no program is in front, or the one that is was last told to be in front before a line
+    /// that was counted ended (that line was its line, and the same name that is in front now is a run that began after it, with no look of the server between), every line is the shell's own.
+    fn began_inside_the_program(&self, began: u64) -> bool {
+        let Some(since) = self.in_front_since else {
+            return false;
+        };
+        let came = crate::marks::now().saturating_sub(since.elapsed().as_millis() as u64);
+        came > self.line_ended_at && began > came
     }
 
     /// Whether the program worked for a while, and has stopped printing.

@@ -37,7 +37,7 @@ pub struct Item {
     pub began: Option<Instant>,
     /// How many command lines of its shell had been said to be over when the item was read (`Terminal::commands_ended`). A program that the next line began, with the same name, in the same pane and with no
     /// look of the server between that found the shell in front, has the moment of the first (`began`); the shell's own word that the line before was over is what tells the two runs apart, and it stands
-    /// still for as long as one program runs, so nothing that the program prints or says of itself makes the same run another.
+    /// still for as long as one program runs, so nothing that the program prints or says of itself, and no line that is typed to a shell that the program runs inside itself, makes the same run another.
     pub lines_over: u32,
 }
 

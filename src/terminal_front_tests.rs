@@ -47,6 +47,13 @@ fn hears(cx: &mut TestAppContext, terminal: &Entity<Terminal>, incoming: Vec<Inc
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.handle_events(incoming, cx)));
 }
 
+/// The shell says that a line is over that began `began` seconds ago and ended `ended` seconds ago, by the clock that the marks of a prompt are stamped with.
+fn line_that_began_over(cx: &mut TestAppContext, terminal: &Entity<Terminal>, began: u64, ended: u64) {
+    let now = crate::marks::now();
+    let ago = |seconds: u64| now.saturating_sub(seconds * 1000);
+    hears(cx, terminal, vec![Incoming::CommandDone(crate::osc::Finished { exit: Some(0), started: Some(ago(began)), ended: ago(ended) })]);
+}
+
 #[gpui_kit::test]
 fn a_program_that_came_in_front_of_another_with_no_prompt_between_is_a_start_of_its_own(cx: &mut TestAppContext) {
     let (_session, terminal) = pane(7963, cx);
@@ -135,4 +142,42 @@ fn the_same_program_that_the_next_line_began_is_told_from_the_first_by_the_lines
     // Going on, that program is one run again.
     is_in_front(cx, &terminal, "sleep", Some("/tmp/elsewhere"));
     assert_eq!((started(cx, &terminal), lines_over(cx, &terminal)), again, "and it stays the same run");
+}
+
+/// A program that runs a shell of its own for the person (`sudo -s`, `script`, a login to a computer whose shell says the same marks as the pane's) says the end of each line that is typed to it, and so does a
+/// program that has marks of its own. Each of those lines began after the program came in front of the shell, so none of them is the end of the program: only the line that began it is.
+#[gpui_kit::test]
+fn a_line_that_was_typed_inside_the_program_in_front_is_no_end_of_it_and_the_line_that_began_it_is(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(7960, cx);
+    is_in_front(cx, &terminal, "ssh", None);
+    began_ago(cx, &terminal, 20);
+    let run = (started(cx, &terminal), lines_over(cx, &terminal));
+    line_that_began_over(cx, &terminal, 15, 14);
+    line_that_began_over(cx, &terminal, 9, 8);
+    line_that_began_over(cx, &terminal, 3, 0);
+    assert_eq!((started(cx, &terminal), lines_over(cx, &terminal)), run, "what is typed inside the program changes nothing of the run");
+    // The line that began the program began before the program came in front of the shell: its end is the end of the program.
+    line_that_began_over(cx, &terminal, 30, 0);
+    assert_eq!(lines_over(cx, &terminal), run.1 + 1, "the end of the line that began the program is counted");
+}
+
+/// Two runs of one name that follow each other before any look of the server finds the shell in front: the window still says that the program came in front at the first, which is before the end of the line that
+/// began it, so what it says is of the run that ended, and the line of the run after it began with the shell in front. A look that then finds another program in front says a run that began after those lines
+/// ended, and what is typed inside that one is its own again.
+#[gpui_kit::test]
+fn the_runs_of_a_name_that_follow_each_other_before_a_look_are_each_told_by_the_line_that_began_them(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(7961, cx);
+    is_in_front(cx, &terminal, "sleep", None);
+    began_ago(cx, &terminal, 35);
+    line_that_began_over(cx, &terminal, 50, 25);
+    assert_eq!(lines_over(cx, &terminal), 1, "the line that began the program");
+    line_that_began_over(cx, &terminal, 20, 10);
+    assert_eq!(lines_over(cx, &terminal), 2, "the line of the run that came after it began with the shell in front, and is the shell's own");
+    is_in_front(cx, &terminal, "zsh", None);
+    is_in_front(cx, &terminal, "vim", None);
+    began_ago(cx, &terminal, 5);
+    line_that_began_over(cx, &terminal, 3, 0);
+    assert_eq!(lines_over(cx, &terminal), 2, "a line that was typed inside the program that came in front since is not counted");
+    line_that_began_over(cx, &terminal, 8, 0);
+    assert_eq!(lines_over(cx, &terminal), 3, "the line that began it is");
 }
