@@ -96,15 +96,16 @@ pub(super) fn gone_among(picked: Vec<PathBuf>) -> HashSet<PathBuf> {
     picked.into_iter().filter(|path| path.symlink_metadata().is_err_and(|error| matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory))).collect()
 }
 
-/// The files among `picked` that are gone from another computer: one that sits in a folder which has just said what it has (`read`: each folder that answered, with what it said), to its end, and does not name it, and that git
-/// says is deleted (`deleted`: what git said in the same asking as the folders, and not what the tree holds of an asking before, which may be older than they are). What a folder says is no proof of that alone: it leaves out what
-/// the ignore files leave out, so a file whose line was added since it was picked is not in it and is still there, and a folder that could not be opened is told as one with nothing in it. A folder that said nothing (it is shut
-/// in the tree, or it did not answer), one whose names stop short of its end (`Listing::more`: a file that is back may be past them) and one that says it could not be opened (`Listing::shut`) tell nothing either, so what is
-/// picked there stays picked. It is what `gone_among` is for a computer that cannot be asked of one file at a time: nothing here asks a disk.
+/// The files among `picked` that are gone from another computer: one that sits in a folder which has just said what it has (`read`: each folder that answered, with what it said), to its end, and does not name it, and that the
+/// computer says is not on its disk (`absent`: what it said in the same asking as the folders, and not what the tree holds of an asking before, which may be older than they are). What a folder says is no proof of that alone: it
+/// leaves out what the ignore files leave out, so a file whose line was added since it was picked is not in it and is still there, and a folder that could not be opened is told as one with nothing in it. What git says is deleted is
+/// none either: a file that was only taken out of the index is still on the disk (`Told::gone` is the word of the disk). A folder that said nothing (it is shut in the tree, or it did not answer), one whose names stop short of its end
+/// (`Listing::more`: a file that is back may be past them) and one that says it could not be opened (`Listing::shut`) tell nothing either, so what is picked there stays picked. It is what `gone_among` is for a computer that cannot be
+/// asked of one file at a time: nothing here asks a disk.
 pub(super) fn gone_from_far<'a, 'b>(
     picked: &[PathBuf],
     read: impl IntoIterator<Item = (&'a Path, &'b crate::disk::Listing)>,
-    deleted: impl Fn(&Path) -> bool,
+    absent: impl Fn(&Path) -> bool,
 ) -> HashSet<PathBuf> {
     let mut gone = HashSet::new();
     if picked.is_empty() {
@@ -123,7 +124,7 @@ pub(super) fn gone_from_far<'a, 'b>(
         }
         let Some(files) = sitting.get(folder) else { continue };
         let named: HashSet<&Path> = listing.entries.iter().map(|entry| entry.path.as_path()).collect();
-        gone.extend(files.iter().filter(|file| !named.contains(**file) && deleted(**file)).map(|file| file.to_path_buf()));
+        gone.extend(files.iter().filter(|file| !named.contains(**file) && absent(**file)).map(|file| file.to_path_buf()));
     }
     gone
 }
@@ -132,8 +133,8 @@ pub(super) fn gone_from_far<'a, 'b>(
 /// it every time they are read, and what is picked there is kept.
 const GIT_WITH_FOLDERS: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Whether git is asked in the same breath as the folders `dirs` of another computer: when a file among `picked` sits in one of them, since only then can what they say let a pick go (`gone_from_far`), and when git was
-/// quick the last time it was asked (`took`), as a big project takes it a while and the folders wait for all that is asked with them.
+/// Whether the other computer is asked what has changed in the project in the same breath as the folders `dirs` (it says which files are deleted, and which of those are not on its disk: `Told::gone`): when a file among `picked`
+/// sits in one of them, since only then can what they say let a pick go (`gone_from_far`), and when git was quick the last time it was asked (`took`), as a big project takes it a while and the folders wait for all that is asked with them.
 pub(super) fn git_with_folders(picked: &[PathBuf], dirs: &[PathBuf], took: std::time::Duration) -> bool {
     took <= GIT_WITH_FOLDERS && picked.iter().any(|file| file.parent().is_some_and(|folder| dirs.iter().any(|dir| dir.as_path() == folder)))
 }

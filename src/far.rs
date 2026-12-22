@@ -226,6 +226,11 @@ pub struct Told {
     pub words: Vec<complete::Candidate>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changes: Vec<disk::Change>,
+    /// Of the files that `changes` says are deleted (`Question::Status`), those that the far end looked for on its own disk and did not find (`disk::gone_from_disk`), by their paths from the root. Git says "deleted" of a file that
+    /// was only taken out of the index too, and one of those that a line of an ignore file hides is still there, so a window that lets go of a file for being deleted goes by this and not by git alone. A far end that is older says
+    /// none: with none nothing is known to be gone, and a window that is older lets it be.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gone: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen: Option<disk::Seen>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
@@ -379,7 +384,11 @@ pub fn answer_in(question: &Question, place: &dyn Fn() -> asked::Place) -> Told 
         }
         Question::Home => told.home = home(),
         Question::Status { root } => match disk::status(Path::new(root)) {
-            Ok(changes) => told.changes = changes,
+            Ok(changes) => {
+                // The disk is looked at now, and said in the one answer with what git says: a window that takes them together has them as of one time.
+                told.gone = disk::gone_from_disk(Path::new(root), &changes);
+                told.changes = changes;
+            }
             Err(problem) => told.error = Some(problem),
         },
         Question::Look { root, path, mark } => told.seen = Some(disk::seen(Path::new(root), path, *mark)),
@@ -1506,6 +1515,63 @@ mod tests {
         let told = answer(&Question::Status { root: text_of(&dir) });
         assert!(told.error.is_none(), "{:?}", told.error);
         assert_eq!(told.changes, [disk::Change { path: "new.txt".into(), mark: disk::Mark::Untracked, from: None }]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_far_end_that_is_older_says_no_gone_and_none_is_sent_when_there_is_none() {
+        let deleted = disk::Change { path: "a.rs".into(), mark: disk::Mark::Deleted, from: None };
+        // An older far end says only what git says: no file is known to be gone.
+        let older: Told = serde_json::from_str(r#"{"id":4,"changes":[{"path":"a.rs","mark":"deleted"}]}"#).unwrap();
+        assert!(older.gone.is_empty() && older.changes == [deleted.clone()], "{older:?}");
+        let told = Told { id: 4, changes: vec![deleted], gone: vec!["a.rs".into()], ..Told::default() };
+        assert_eq!(serde_json::to_string(&told).unwrap(), r#"{"id":4,"changes":[{"path":"a.rs","mark":"deleted"}],"gone":["a.rs"]}"#);
+        assert_eq!(serde_json::to_string(&Told { id: 4, ..Told::default() }).unwrap(), r#"{"id":4}"#, "a far end that has none to say sends none");
+    }
+
+    #[test]
+    fn the_far_end_says_which_deleted_files_are_not_on_its_disk() {
+        let dir = folder("gone");
+        let Some(git) = disk::git() else {
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        };
+        // No settings of the person's, no hooks, an identity of its own.
+        let run = |args: &[&str]| {
+            std::process::Command::new(&git)
+                .args(["-c", "user.name=far", "-c", "user.email=far@example.invalid", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .current_dir(&dir)
+                .env("HOME", &dir)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::piped())
+                .output()
+                .ok()
+        };
+        let done = |said: Option<std::process::Output>| said.is_some_and(|said| said.status.success());
+        let init = run(&["init", "-q"]);
+        if hooks_refused(&init) {
+            skipped("git is refused its hooks folder here (Operation not permitted)");
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        assert!(done(init));
+        for (name, text) in [(".gitignore", "*.log\n"), ("keep.log", "a"), ("both.log", "b"), ("real.txt", "c"), ("other.txt", "d")] {
+            fs::write(dir.join(name), text).unwrap();
+        }
+        assert!(done(run(&["add", "-f", "--", ".gitignore", "keep.log", "both.log", "real.txt", "other.txt"])));
+        assert!(done(run(&["commit", "-q", "-m", "base"])));
+        // keep.log is taken out of the index only and a line of an ignore file hides it; both.log and real.txt are taken out of the index and off the disk; other.txt is only deleted from the disk.
+        assert!(done(run(&["rm", "-q", "--cached", "--", "keep.log"])));
+        assert!(done(run(&["rm", "-q", "--", "both.log", "real.txt"])));
+        fs::remove_file(dir.join("other.txt")).unwrap();
+        let told = answer(&Question::Status { root: text_of(&dir) });
+        assert!(told.error.is_none(), "{:?}", told.error);
+        let by_git: Vec<&str> = told.changes.iter().filter(|change| change.mark == disk::Mark::Deleted).map(|change| change.path.as_str()).collect();
+        assert_eq!(by_git, ["both.log", "keep.log", "other.txt", "real.txt"], "git says all four are deleted: what it says of a file taken out of the index only is what it says of one that is gone");
+        assert_eq!(told.gone, ["both.log", "other.txt", "real.txt"], "keep.log is on the disk, and is not said to be gone");
         let _ = fs::remove_dir_all(&dir);
     }
 

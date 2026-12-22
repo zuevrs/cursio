@@ -1077,6 +1077,20 @@ fn status_under(root: &Path, home: &Path) -> Result<Vec<Change>, String> {
     ask_git(root, &["status", "--porcelain=v1", "-z", untracked_asked(root, home)]).map(|bytes| parse_status(&bytes))
 }
 
+/// Of `changes`, the paths that git says are deleted and that are not on the disk under `root` either, in the order of `changes`. Each is looked for as it is (`symlink_metadata`), and only a file that is not there, or that has
+/// a file where a folder of its path should be, counts as gone: one that cannot be looked at (a folder that is not let be searched) does not. Git says "deleted" of a file that was only taken out of the index (`git rm --cached`) too,
+/// and one of those that a line of an ignore file hides is still on the disk and is in no list of its folder, so nothing that git says tells it from one that is gone, and the disk does.
+pub fn gone_from_disk(root: &Path, changes: &[Change]) -> Vec<String> {
+    changes
+        .iter()
+        .filter(|change| change.mark == Mark::Deleted)
+        // What git says is down from the root: a path that is not made of plain names is not looked for.
+        .filter(|change| Path::new(&change.path).components().all(|part| matches!(part, std::path::Component::Normal(_))))
+        .filter(|change| root.join(&change.path).symlink_metadata().is_err_and(|error| matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory)))
+        .map(|change| change.path.clone())
+        .collect()
+}
+
 /// How many lines were put in and taken out of each file that git knows, since
 /// the last commit, by its path from the root. A file that is new to git has no
 /// count here (it is not a change to anything).
@@ -1680,6 +1694,32 @@ mod tests {
         );
         assert!(parse_status(b"").is_empty());
         assert!(parse_status(b"\0\0M\0 x").is_empty(), "what is not a line of it is not read");
+    }
+
+    #[test]
+    fn a_file_that_git_says_is_deleted_is_gone_only_when_the_disk_has_none() {
+        let dir = folder("gone");
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(dir.join("src/kept.log"), "").unwrap();
+        fs::write(dir.join("plain.txt"), "").unwrap();
+        let changes = [
+            // Taken out of the index only (`git rm --cached`): git says deleted, and it is on the disk.
+            change("src/kept.log", Mark::Deleted),
+            // Not on the disk: in a folder that is there, and in one that is not.
+            change("src/real.rs", Mark::Deleted),
+            change("old/x.rs", Mark::Deleted),
+            // A file is where a folder of its path should be.
+            change("plain.txt/under.rs", Mark::Deleted),
+            // Not said to be deleted, whatever the disk has.
+            change("never.rs", Mark::Modified),
+            change("fresh.rs", Mark::Untracked),
+            // Not down from the root: it is not looked for.
+            change("../outside.rs", Mark::Deleted),
+            change("/abs/path.rs", Mark::Deleted),
+        ];
+        assert_eq!(gone_from_disk(&dir, &changes), ["src/real.rs", "old/x.rs", "plain.txt/under.rs"], "only a deleted file that the disk has none of is gone, in the order git said them");
+        assert!(gone_from_disk(&dir, &[]).is_empty());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
