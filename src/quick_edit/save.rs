@@ -113,6 +113,9 @@ pub(super) fn see(path: &Path) -> Result<Seen, Unseen> {
     let file = match open_nowait(&target) {
         Ok(file) => file,
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => return Err(Unseen::Gone(Gone::Missing)),
+        // Windows denies opening a directory as a file before we can ask the handle what it is.
+        // Keep the original error unless the path itself confirms the replacement.
+        Err(error) if error.kind() == ErrorKind::PermissionDenied && target.is_dir() => return Err(Unseen::Gone(Gone::NotAFile)),
         Err(error) => return Err(refused(&error)),
     };
     let meta = file.metadata().map_err(|error| refused(&error))?;
