@@ -178,10 +178,17 @@ impl Recipe {
 pub(super) struct Talk {
     pub capture: String,
     pub opened_ms: u64,
-    /// Has the recognizer given any words of the current utterance yet?
+    /// Has the current utterance begun: the recognizer gave a word of it, or the levels of the microphone said that a person's sound began (`onset_ms`)?
     pub partial: bool,
-    /// The window changed while recognition was pending. A final alone cannot establish a fresh order.
+    /// A yes began or was given since the words of the current utterance began (or since the microphone was opened, for a final that no partial came before): a final alone cannot say that
+    /// it began after it.
     pub crossed: bool,
+    /// The count of yes (`Desk::yes`) when the words of the current utterance began, or when the microphone was opened for words that have no earlier partial: the yes that they were said to.
+    /// Words are old only where `crossed` and the count is another now, or a yes is being made; a yes that was begun and made no lease changes nothing for them.
+    pub yes: u64,
+    /// When a person's sound began in the talk, on the controller's clock, as the levels of its microphone said it before any word came (`Controller::talk_spoke`): none where a word began the
+    /// utterance. It stands for the start of the utterance only for the words that come soon after it; a sound that no word follows was something else.
+    pub onset_ms: Option<u64>,
 }
 
 /// A yes that is being made for a Thread, from the pick of its window to the lease that it makes. What the person says or presses in that time finds no lease of this yes to act on (after a take-back
@@ -206,6 +213,9 @@ pub(super) struct Desk {
     pub last_end: Option<(String, Ended, String)>,
     /// Counts every change of who holds the screen or whether it is held back, so that a request that began before the change is not carried out after it.
     pub epoch: u64,
+    /// Counts the yes that were given, one for each lease that is made. What a talk's words were said to is told by it (`Talk::yes`), and not by the clock: the first words, the stop and the yes of
+    /// another window may all come in one tick.
+    pub yes: u64,
     /// The Threads the host says are open: a Thread that is not in it is lent nothing and heard in nothing.
     pub threads: BTreeSet<String>,
     /// What happened, in order, and has not been told yet: every change of the lease writes its own event here, under the same lock.
@@ -230,7 +240,9 @@ pub(super) struct Desk {
 pub const AT_REST_FRESH_MS: u64 = 3_000;
 
 impl Desk {
-    /// Mark the boundary under the same lock as the grant. Two events can have the same timestamp.
+    /// A yes began for `thread` (its window is being picked), or is given without a pick: the words of its talk that came before are marked, under the same lock as the grant, so that they are
+    /// told from the ones that come after it even when both have the same timestamp. Whether they are old is told by `Desk::yes` as well (`Controller::hear`), so that a yes that made no lease does not
+    /// make them so.
     pub fn new_target(&mut self, thread: &str) {
         if let Some(talk) = self.talks.get_mut(thread) {
             talk.crossed = true;

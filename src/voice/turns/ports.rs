@@ -78,6 +78,9 @@ pub trait Overhear {
     /// The microphone was opened for the talk `id`, and the sound that it takes began `ago` before now: a talk that began by speaking over the voice has some from before it was opened. The words of
     /// the talk are never older than this, and what hears them may keep it to tell them from what was done after it. It is told before any word of the talk, and nothing is asked of it.
     fn opened(&mut self, _id: CaptureId, _ago: Duration) {}
+    /// A person's sound began in the talk `id`, as the levels of its microphone say, before the recognizer could give a word of it. It is told once for each utterance, and nothing is asked of it. What
+    /// hears the words may keep it to tell an utterance that began before a change of the share from one that began after it, which the words alone cannot say when the last of them is the only one.
+    fn spoke(&mut self, _id: CaptureId) {}
     /// The words so far of the talk `id`, which may still change. Nothing is taken by them.
     fn partial(&mut self, id: CaptureId, words: &str);
     /// The last words of the talk `id`. True says that they were for something else and that has done with them: the conversation does not take them for a message.

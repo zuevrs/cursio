@@ -18,6 +18,7 @@
 use super::barge::Sound;
 use super::ids::{Binding, CaptureId, Call, TurnId};
 use super::machine::{Effect, Input, Machine};
+use super::onset::Talking;
 use super::pace::Pace;
 use super::ports::{MicEvent, Microphone, Mute, Overhear, Routes, Speaker};
 use super::route::{NoRoutes, SystemRoutes};
@@ -50,6 +51,13 @@ pub enum Refused {
     Target,
 }
 
+/// What the levels of the open talk say of when a person's sound began in it, so that the ears can be told before any word comes (`Overhear::spoke`): once for each utterance.
+struct Voiced {
+    capture: CaptureId,
+    talking: Talking,
+    told: bool,
+}
+
 pub struct Turns {
     mic: Box<dyn Microphone>,
     speaker: Box<dyn Speaker>,
@@ -62,6 +70,8 @@ pub struct Turns {
     parked: Vec<(CaptureId, Instant)>,
     /// What hears the person's words before the conversation takes them, for as long as this conversation is (`overhear`).
     ears: Option<Box<dyn Overhear>>,
+    /// The sound of the talk that is listened to, as far as the ears have been told of it.
+    voiced: Option<Voiced>,
     /// How long the turn that went last took, in numbers (`pace`), and the last words of the person that it is counted from, as they were last seen of the open talk.
     pace: Pace,
     spoke: Option<Instant>,
@@ -69,7 +79,7 @@ pub struct Turns {
 
 impl Turns {
     pub fn new(mic: Box<dyn Microphone>, speaker: Box<dyn Speaker>) -> Turns {
-        Turns { mic, speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true, parked: Vec::new(), ears: None, pace: Pace::default(), spoke: None }
+        Turns { mic, speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true, parked: Vec::new(), ears: None, voiced: None, pace: Pace::default(), spoke: None }
     }
 
     /// A conversation by the system's own microphone and recognizer, and, where the build has one, its voice.
@@ -136,6 +146,7 @@ impl Turns {
         self.machine = None;
         self.parked.clear();
         self.ears = None;
+        self.voiced = None;
     }
 
     /// The window is closing or quitting.
@@ -145,6 +156,7 @@ impl Turns {
         self.machine = None;
         self.parked.clear();
         self.ears = None;
+        self.voiced = None;
     }
 
     pub fn active(&self) -> bool {
@@ -364,7 +376,7 @@ impl Turns {
         }
         for event in self.mic.poll() {
             inputs.push(match event {
-                MicEvent::Heard(capture, heard) => self.overheard(capture, heard),
+                MicEvent::Heard(capture, heard) => self.overheard(capture, heard, now),
                 MicEvent::Access(answer) => Input::Access(answer),
                 MicEvent::Lost(capture, why) => Input::MicLost { capture, why },
             });
@@ -380,13 +392,32 @@ impl Turns {
     }
 
     /// What the recognizer said, after what hears the person has heard it: the words so far of the talk that is listened to, and its last words, which are not the conversation's when they
-    /// were taken. Words of any other opening, and words that are not words, are the conversation's to tell apart as they always were.
-    fn overheard(&mut self, capture: CaptureId, heard: Heard) -> Input {
+    /// were taken. Words of any other opening, and words that are not words, are the conversation's to tell apart as they always were. The levels of that talk's microphone are read for the moment a
+    /// person's sound began in it, which the ears are told before any word comes: the recognizer is slow, and a last word that has no word before it says nothing of when it began.
+    fn overheard(&mut self, capture: CaptureId, heard: Heard, now: Instant) -> Input {
         let talk = self.machine.as_ref().is_some_and(|machine| machine.is_talk(capture));
         if let (true, Some(ears)) = (talk, self.ears.as_mut()) {
             match &heard {
+                Heard::Level(level) => {
+                    if self.voiced.as_ref().is_none_or(|voiced| voiced.capture != capture) {
+                        self.voiced = Some(Voiced { capture, talking: Talking::default(), told: false });
+                    }
+                    if let Some(voiced) = self.voiced.as_mut() {
+                        voiced.talking.feed(*level, now);
+                        if !voiced.told && voiced.talking.speaking(now) {
+                            voiced.told = true;
+                            ears.spoke(capture);
+                        }
+                    }
+                }
                 Heard::Words(words) => ears.partial(capture, words),
-                Heard::Said(words) if ears.said(capture, words) => return Input::Overheard { capture },
+                Heard::Said(words) => {
+                    // The last words end the utterance: the sound that comes next is a new one, and is told afresh.
+                    self.voiced = None;
+                    if ears.said(capture, words) {
+                        return Input::Overheard { capture };
+                    }
+                }
                 _ => {}
             }
         }

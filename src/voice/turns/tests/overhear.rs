@@ -14,9 +14,11 @@ use std::time::Duration;
 struct Told {
     /// Each opening of the microphone that it was told of, with how long before the opening the sound that it takes began.
     opened: Vec<(CaptureId, Duration)>,
+    /// Each opening of the microphone that it was told a person's sound began in.
+    spoke: Vec<CaptureId>,
     partial: Vec<(CaptureId, String)>,
     said: Vec<(CaptureId, String)>,
-    /// What it was told, in the order that it was told: `opened`, `partial` or `said`.
+    /// What it was told, in the order that it was told: `opened`, `spoke`, `partial` or `said`.
     order: Vec<&'static str>,
 }
 
@@ -31,6 +33,12 @@ impl Overhear for Takes {
         let mut told = self.told.borrow_mut();
         told.opened.push((id, ago));
         told.order.push("opened");
+    }
+
+    fn spoke(&mut self, id: CaptureId) {
+        let mut told = self.told.borrow_mut();
+        told.spoke.push(id);
+        told.order.push("spoke");
     }
 
     fn partial(&mut self, id: CaptureId, words: &str) {
@@ -79,6 +87,26 @@ fn words_that_were_taken_are_no_message_and_the_talk_ends_without_a_word_of_it()
     // The next talk is the person's as ever.
     let sent = talk(&mut rig, 5000, "Fix the parser.").expect("the other words go");
     assert_eq!(sent.text, "Fix the parser.");
+}
+
+#[test]
+fn the_ears_are_told_once_when_a_persons_sound_began_and_before_any_word_of_it() {
+    let (mut rig, told) = rig_that_takes(Config { hands_free: true, ..Config::default() }, &[]);
+    assert!(rig.turns.listen(rig.at(0)).is_none());
+    let id = rig.mic.borrow().last();
+    let mut at = 0;
+    for level in quiet(600) {
+        at += FRAME;
+        rig.hear(at, Heard::Level(level));
+    }
+    assert!(told.borrow().spoke.is_empty(), "a quiet room is nobody speaking");
+    for level in SPEECH {
+        at += FRAME;
+        rig.hear(at, Heard::Level(level));
+    }
+    assert_eq!(told.borrow().spoke, [id], "told once, however long the sound goes on");
+    rig.hear(at + 300, Heard::Words("fix the parser".into()));
+    assert_eq!(told.borrow().order, ["opened", "spoke", "partial"], "the sound came before the first word");
 }
 
 #[test]

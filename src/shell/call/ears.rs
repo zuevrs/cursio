@@ -32,6 +32,10 @@ impl Overhear for ScreenEars {
         self.ears.opened(&opening(id), ago);
     }
 
+    fn spoke(&mut self, id: CaptureId) {
+        self.ears.spoke(&opening(id));
+    }
+
     fn partial(&mut self, id: CaptureId, words: &str) {
         self.ears.partial(&opening(id), words);
     }

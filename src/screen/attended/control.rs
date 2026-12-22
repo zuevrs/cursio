@@ -372,6 +372,8 @@ impl Controller {
         desk.outbox.push(Event::Lent { thread: thread.to_string(), app: app.to_string(), scope, authority, expires_ms: grant.expires_ms });
         desk.lease = Some(lease);
         desk.epoch += 1;
+        // A lease was made: the words that were said to a yes before it are old, and an abandoned yes (no lease made) leaves the count as it was.
+        desk.yes += 1;
         // The person spoke to the Thread, or pressed Pause, while the yes was being made: the lease begins held back, as the person's own pause, and only their go on lets it work. Nothing that
         // was given to the lease before goes with it, and nothing new is given.
         if making.is_some_and(|making| making.held) {

@@ -11,8 +11,10 @@
 //!
 //! The recognizer gives the last words of a talk some time after they were said, and the person's yes to a window may come in between: after a stop, or to another window. Words that began before
 //! the yes that stands (or is being made) were said to what stood before it. They look at nothing, point at nothing, hold nothing back and stop nothing of the window that was lent after them, and
-//! go on to the agent as the order that they are (`began_before_the_yes`). When they began is told by their first word and not by when the microphone was opened, which a conversation that
-//! listens by itself does long before it is spoken to: the first order after the person's yes works whenever the microphone was opened.
+//! go on to the agent as the order that they are (`began_before_the_yes`). They are tied to the yes that they were said to (the count of yes when they began) and not to the clock, which the first
+//! words, the stop and the yes may all share. When they began is told by their first partial and not by when the microphone was opened, which a conversation that listens by itself does long before
+//! it is spoken to: the first order after the person's yes works whenever the microphone was opened. A final that no partial came before cannot say that it began after the yes, and after one it is old,
+//! unless the levels of the microphone said when the person's sound began (`talk_spoke`), which tells it as the first partial would, and sooner.
 
 use super::{Adapter, Asker, Caller, Code, Controller, Host, Signal, Talk, Target};
 use crate::unpoisoned::Locked as _;
@@ -30,6 +32,10 @@ const ROUNDS: usize = 2;
 
 /// The most of a word of an element that is told to the front: a name is the window's own and may be any length, and a selector of the boundary is bounded.
 const MOST_PENDING_WORD: usize = 100;
+
+/// How long after a person's sound began (`Controller::talk_spoke`) the words that come are still taken to be of it: the recognizer gives its first words well within this. A sound that came before
+/// it was a cough or a knock, or a room, and the words that follow it begin themselves, so that it does not make a person's order after a yes look old.
+const ONSET_WORDS_MS: u64 = 3_000;
 
 /// The microphone's own facts, which only the host knows: the opening that is listened to now, and the place of the newest partial it has given.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -159,28 +165,59 @@ impl Controller {
 
     /// The host opened the microphone for `capture` to listen for `thread`, and the sound that it takes began `ago_ms` before now (a talk that began by speaking over the voice has some
     /// from before it was opened). It is the opening that the Thread's ears listen to from now on, and what the controller knows of when its words began: words are never newer than it.
-    /// Its first word, when it comes, says more (`began_before_the_yes`). Nothing is kept for a Thread that is not open.
+    /// It also keeps the count of yes that stands, for a final that no word comes before; the first word, when it comes, says more (`began_before_the_yes`). Nothing is kept for a Thread that is not open.
     pub fn talk_began(&self, thread: &str, capture: &str, ago_ms: u64) {
         let opened_ms = self.now().saturating_sub(ago_ms);
         let mut desk = self.desk.locked();
         if desk.threads.contains(thread) {
-            desk.talks.insert(thread.to_string(), Talk { capture: capture.to_string(), opened_ms, partial: false, crossed: false });
+            let yes = desk.yes;
+            desk.talks.insert(thread.to_string(), Talk { capture: capture.to_string(), opened_ms, partial: false, crossed: false, yes, onset_ms: None });
         }
     }
 
-    /// The microphone can be open before a window is picked. A first partial after the pick belongs
-    /// to the new window. A continued partial or a final from before the pick must not control it.
-    fn began_before_the_yes(&self, thread: &str, mic: &Mic, kind: Option<&str>) -> bool {
+    /// A person's sound began in the talk that `capture` is, as the levels of its microphone say it, before the recognizer could give a word. It begins the utterance as its first partial would, and
+    /// sooner: the recognizer is slow, so a first word may come after a change of the share that the sound began before, and a last word with no word before it says nothing of when it began. A
+    /// sound that no word follows within `ONSET_WORDS_MS` was something else (`began_before_the_yes`). Nothing is kept for a talk that is not the one listened to, or that has begun already.
+    pub fn talk_spoke(&self, thread: &str, capture: &str) {
+        let now = self.now();
         let mut desk = self.desk.locked();
+        let yes = desk.yes;
+        if let Some(talk) = desk.talks.get_mut(thread).filter(|talk| talk.capture == capture && !talk.partial) {
+            talk.partial = true;
+            talk.crossed = false;
+            talk.yes = yes;
+            talk.onset_ms = Some(now);
+        }
+    }
+
+    /// Whether the words of the talk that `mic` listens to were said to a yes that is not the one they are heard by. The recognizer gives the last words of a talk some time after they were said,
+    /// and a stop, or a yes to another window, may come in between. The words are tied to the count of yes that stood when they began (`Talk::yes`: their first partial, or the opening of the
+    /// microphone for a final that no partial came before), and not to the clock, since the first words, the stop and the yes may all come in one tick. They are old where a yes began or was given
+    /// since (`Talk::crossed`) and the count is another now, or a yes is being made; a yes that was begun and made no lease changes nothing for the lease that stands, so that what was said to it,
+    /// a stop above all, is still its own. The microphone can be open before a window is picked: a first partial after the pick belongs to the new window, and a continued partial, or a final
+    /// that no partial came before, from before the pick does not. The last words of a talk end it: the next utterance of the same opening begins afresh.
+    fn began_before_the_yes(&self, thread: &str, mic: &Mic, kind: Option<&str>) -> bool {
+        let now = self.now();
+        let mut desk = self.desk.locked();
+        let yes = desk.yes;
+        let picking = desk.making.as_ref().is_some_and(|making| making.thread == thread);
         let Some(talk) = desk.talks.get_mut(thread).filter(|talk| talk.capture == mic.capture) else { return false };
+        // The first words after a sound say whether it was their start: one that came long before them was something else, and the words begin themselves.
+        if let Some(heard) = talk.onset_ms.take()
+            && now.saturating_sub(heard) > ONSET_WORDS_MS
+        {
+            talk.partial = false;
+        }
         if kind == Some("partial") && !talk.partial {
             talk.partial = true;
             talk.crossed = false;
+            talk.yes = yes;
         }
-        let old = talk.crossed;
+        let old = talk.crossed && (picking || talk.yes != yes);
         if kind == Some("final") {
             talk.partial = false;
             talk.crossed = false;
+            talk.yes = yes;
         }
         old
     }

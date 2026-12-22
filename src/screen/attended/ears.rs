@@ -114,6 +114,15 @@ impl Ears {
         }
     }
 
+    /// A person's sound began in opening `capture` of the microphone, as its levels say, before the recognizer gave a word of it. The screen control keeps when, so that words that come late, a last
+    /// word that has no word before it above all, are told from words said after a change of the share (`Controller::talk_spoke`). Nothing is taken by it and nothing is told of it.
+    pub fn spoke(&mut self, capture: &str) {
+        self.open(capture);
+        if let Some(controller) = self.controller() {
+            controller.talk_spoke(&self.thread, capture);
+        }
+    }
+
     /// The words so far of opening `capture` of the microphone, which may still change. Nothing is taken by them and nothing is told of them: where the agent works a window and the
     /// words are not on their way to being a command, the lease is held back, so that nobody is worked over. The first of them also says when the talk's words began: its last words are no word to
     /// a window that the person lent after that (`Controller::hear`), however late the recognizer gives them.
