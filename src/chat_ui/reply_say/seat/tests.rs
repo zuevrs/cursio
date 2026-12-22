@@ -175,14 +175,32 @@ fn a_reply_that_is_combined_with_another_waiting_line_is_no_row_of_its_own_any_m
 }
 
 #[test]
-fn a_message_that_was_steered_into_the_turn_and_goes_back_to_the_queue_is_a_row_made_again() {
+fn a_message_that_was_steered_into_the_turn_and_goes_back_to_the_queue_keeps_its_name_and_waits_again() {
     let mut log = at_work(&["the reply"]);
     let reply = named_at(&log, 2);
     log.apply(Event::Started);
     assert_eq!(seat_of(&log, reply), Seat::Turn, "the turn at work took it in");
-    // The agent gives it back (mended to the NEW fact: the program says so by an event of its own): the row of the turn is taken out and another waits at the front of the queue.
+    // The agent gives it back. Mended to the NEW fact: the program says which message it is by an event of its own, so the row of the turn goes to the front of the queue with its name, and the sheet
+    // reads that the message waits (it read it as gone before, and kept saying that the turn had it).
     log.apply(Event::SteerGivenBack { text: "the reply".into(), files: Vec::new() });
-    assert_eq!(seat_of(&log, reply), Seat::Gone, "the name of the first row is not the name of the row that is made again");
+    assert_eq!(seat_of(&log, reply), Seat::Waiting, "the same row, back in the queue");
+    // It begins its own turn when the one at work ends.
+    next_turn(&mut log);
+    assert_eq!(seat_of(&log, reply), Seat::Turn, "and it is received once that turn is its own");
+}
+
+#[test]
+fn a_reply_that_the_turn_took_in_and_gave_back_is_the_one_that_waits_and_not_a_message_of_the_same_words() {
+    let mut log = at_work(&["the reply"]);
+    let reply = named_at(&log, 2);
+    log.apply(Event::Started);
+    // The person says the same words again while the reply is in the turn, and then the reply is given back: two rows wait, and the reply's name is on the one that was the reply.
+    log.apply(queued("the reply"));
+    log.apply(Event::SteerGivenBack { text: "the reply".into(), files: Vec::new() });
+    assert_eq!(seat_of(&log, reply), Seat::Waiting);
+    let waiting: Vec<usize> = (0..log.items.len()).filter(|at| matches!(log.items.get(*at), Some(Item::User { queued: true, .. }))).collect();
+    assert_eq!(waiting.len(), 2, "both wait: {:?}", log.items);
+    assert_eq!(log.items.place_of(reply), waiting.first().copied(), "the reply is first, as the program's queue holds it");
 }
 
 #[test]

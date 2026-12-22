@@ -4,8 +4,9 @@
 //! (`terminal::sends`) knows where the row will stand among the messages of the person's until the Thread shows it, and lets the message go then. What a count of rows cannot say afterwards is
 //! which row is the reply's once the queue is no longer taken up in the order it was told: the person may take a message out of it, move one or send one now, and the program may end or
 //! begin again. So the first time the Thread is asked, the row is found by its place, as the book counts places (and as `keep_spoken` finds the row of a spoken message), and named; from then
-//! on the name is what is asked. A name stays with its row while rows come in and go out around it and while one that waits is moved, is never another row's, and finds nothing where the
-//! row was taken out, cut, combined with another or made again: the answer is then `Seat::Gone`, which the sheet never reads as received.
+//! on the name is what is asked. A name stays with its row while rows come in and go out around it, while one that waits is moved, and while a steer that the agent gives back puts the row from the
+//! turn to the front of the queue again (`ChatLog::steer_given_back`: the sheet then reads that the message waits, not that the turn has it). It is never another row's, and it finds nothing where
+//! the row was taken out, cut, combined with another or told again from the start: the answer is then `Seat::Gone`, which the sheet never reads as received.
 //!
 //! Nothing here reads what a row says: two messages of the same words are two, and a row that says what a reply said may be one that was typed.
 

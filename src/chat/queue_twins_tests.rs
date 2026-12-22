@@ -199,7 +199,8 @@ fn a_message_that_a_steer_gave_back_is_the_row_that_the_steer_made_and_not_the_o
     log.apply(given_back("then"));
     assert_eq!(messages(&log), [("start", false), ("then", true), ("also", true), ("then", true)], "three rows that wait: {:?}", log.items);
     assert_eq!(log.items.place_of(said_again), Some(3), "the message that was said again is the row that it was, behind the rest");
-    assert_eq!(log.items.place_of(steered), None, "the row of the turn is made again where the queue holds it, first");
+    // Mended to the NEW fact: the row of the turn is the row that waits first, with its name (it was made again, with another name, before).
+    assert_eq!(log.items.place_of(steered), Some(1), "the row of the turn goes back where the queue holds it, first, and is the same row");
     assert!(!log.was_steered(1));
 }
 
@@ -345,7 +346,7 @@ fn a_report_of_a_helper_keeps_its_place_between_the_turn_and_the_rows_that_wait_
 }
 
 #[test]
-fn a_report_that_comes_while_a_steer_is_in_the_turn_does_not_take_the_place_of_the_row_that_is_made_again() {
+fn a_report_that_comes_while_a_steer_is_in_the_turn_does_not_take_the_place_of_the_row_that_goes_back() {
     let mut log = log_of(vec![hello(), user("start"), Event::Started, working(), queued("one"), queued("two")]);
     log.apply(Event::Started);
     log.apply(report("a helper is done"));

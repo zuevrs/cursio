@@ -33,6 +33,10 @@ mod restore;
 #[path = "reply_sheet_format_window_tests.rs"]
 mod example;
 
+// A reply that the turn at work took in and the agent gave back: the sheet says that it waits again, in its own Thread, and the Thread beside it is not moved.
+#[path = "reply_sheet_given_back_window_tests.rs"]
+mod given_back;
+
 /// A Thread of a window: the tab that holds it, its pane, its agent, its folder and the name of its conversation.
 #[derive(Clone, Copy)]
 struct Spec {

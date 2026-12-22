@@ -72,7 +72,7 @@ fn a_spoken_message_that_waits_behind_a_typed_turn_begins_a_spoken_turn_only_whe
 
 #[test]
 fn a_spoken_message_that_was_taken_into_the_turn_makes_the_turn_spoken_and_one_that_goes_back_keeps_what_it_was() {
-    // The agent takes a message that waited into the turn that goes on (a steer); where the steer fails the message goes back to the queue as a row made again.
+    // The agent takes a message that waited into the turn that goes on (a steer); where the steer fails the message goes back to the queue as the same row.
     let mut log = log_of(vec![hello(), user("typed"), Event::Started, working(), queued("spoken")]);
     log.keep_spoken(&[2]);
     log.apply(Event::Started);
