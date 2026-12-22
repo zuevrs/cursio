@@ -3,10 +3,13 @@
 //! A restart that keeps the panes (the new build speaks the language of the session server) ends nothing but what the app holds itself: the program of the quick terminal's shell. A restart that
 //! ends the panes, or one of a window that holds its panes itself (no server outlives it), ends every Thread and every program that runs. Each of those is an `Item` with the identity of its
 //! pane, so that what the person was shown is compared item by item and never by how many there were: one Thread that ended and another that began leave the count as it was and the risk new.
+//! A pane keeps its number when the program in front of its shell ends and another takes its place, so what runs there is told by the moment it came in front as well (`Item::began`): a command, an
+//! editor, a login or an agent that was shown is not the one that runs in the same pane after it, and one that ended and another that took its pane leave the count as it was and the risk new too.
 //! An impact that cannot be read (the link to the server is down, and the server may hold more than this window knows of) is `Impact::Unknown`, which is its own warning, and only of that: it names
 //! nothing. A person who was told that more may end has been told that it may, not what, so the first list that can be read and has something on it is asked about once, and is held as any list is.
 
 use std::collections::BTreeSet;
+use std::time::Instant;
 
 /// What kind of thing ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -22,16 +25,26 @@ pub enum Kind {
 /// The identity of the shell of the quick terminal in an `Item`: it is the app's own, so no pane number names it.
 pub const QUICK_TERMINAL: &str = "quick-terminal";
 
-/// One thing that would end: its kind and the identity that tells it from every other (a pane, with the Computer it is on).
+/// One thing that would end: its kind and the identity that tells it from every other (a pane, with the Computer it is on, and for a program the moment it came in front of its shell).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Item {
     pub kind: Kind,
     pub key: String,
+    /// When the program in front of its shell came there (`Terminal::program_started`); for a Thread that program is its agent. The pane keeps its number when that program ends and another takes its
+    /// place, so the pane alone would take the new program or the new Thread for the one that was shown; the moment tells them apart, and stays the same for as long as the program runs. None where the pane
+    /// has no program in front (an agent that works there is told by its pane alone).
+    pub began: Option<Instant>,
 }
 
 impl Item {
     pub fn new(kind: Kind, key: impl Into<String>) -> Item {
-        Item { kind, key: key.into() }
+        Item { kind, key: key.into(), began: None }
+    }
+
+    /// The same item for the program that came in front of its shell at `at`.
+    pub fn begun(mut self, at: Option<Instant>) -> Item {
+        self.began = at;
+        self
     }
 }
 
@@ -147,6 +160,7 @@ pub fn is_remote_login(process: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn known(items: &[(Kind, &str)]) -> Impact {
         Impact::known(items.iter().map(|(kind, key)| Item::new(*kind, *key)))
@@ -181,6 +195,27 @@ mod tests {
         // The same pane number as another kind of thing is another thing.
         assert!(!known(&[(Kind::Terminal, "1")]).covers(&known(&[(Kind::Thread, "1")])));
         assert!(!known(&[(Kind::Terminal, "1")]).covers(&known(&[(Kind::Remote, "1")])), "a terminal that now holds a login is more than a terminal");
+    }
+
+    #[test]
+    fn a_program_a_login_or_a_thread_that_took_the_place_of_another_in_its_pane_is_new_risk_at_the_same_count() {
+        let first = Instant::now();
+        let later = first + Duration::from_secs(30);
+        let run = |kind, key: &str, began| Item::new(kind, key).begun(Some(began));
+        // A command in pane 2, a login in pane 3 and an agent's Thread in pane 4, each as it came in front of its shell.
+        let all = |command, login, thread| Impact::known([run(Kind::Terminal, "/2", command), run(Kind::Remote, "/3", login), run(Kind::Thread, "/4", thread)]);
+        let shown = all(first, first, first);
+        // The same ones, still running as they were.
+        assert!(shown.covers(&all(first, first, first)));
+        assert_eq!(told(Some(&shown), &all(first, first, first)), Told::All);
+        // Each of them ended and another began in its pane: the count of its kind is the same, and the one that runs now was never shown.
+        for (what, now) in [("command", all(later, first, first)), ("login", all(first, later, first)), ("Thread", all(first, first, later))] {
+            assert_eq!((now.count(Kind::Terminal), now.count(Kind::Remote), now.count(Kind::Thread)), (1, 1, 1), "{what}: the count is the same");
+            assert!(!shown.covers(&now), "{what}: another one in the same pane is not the one that was shown");
+            assert_eq!(told(Some(&shown), &now), Told::More, "{what}");
+        }
+        // What ended since is no new risk.
+        assert!(shown.covers(&Impact::known([run(Kind::Remote, "/3", first)])));
     }
 
     #[test]

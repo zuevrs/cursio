@@ -35,6 +35,8 @@ mod recover;
 mod held_idle;
 // Text that was changed in a file and not saved, and the restart.
 mod held_text;
+// A program of the quick terminal that took the place of the one the card asked about.
+mod replaced;
 
 /// What the dmg that the download kept holds.
 enum Image {

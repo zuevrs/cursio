@@ -30,6 +30,8 @@ mod drafts_tests;
 mod wait_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod idle_card_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod replaced_tests;
 mod impact;
 #[cfg(test)]
 mod impact_tests;
@@ -211,6 +213,9 @@ pub(super) struct Inside {
     /// The words that only the windows hold, as they stood when the person had said yes to every question that the press asked about them (`drafts`): the last look before the app exits compares what
     /// stands then with them, draft by draft. None while no press has been answered.
     pub(super) confirmed: Option<crate::restart_drafts::Drafts>,
+    /// The review comments that the person said yes to, and when the yes last stood, while the questions of the press went one after another (`restart_comments_answered`): it stands for the comments that stand as
+    /// they were, for as long as a question does, so that the question about words that comes after it, and replaces it as the one that is open, does not bring it back. None while no yes was said.
+    pub(super) comments_yes: Option<(crate::restart_drafts::Drafts, std::time::Instant)>,
     /// The quiet moment that `Update when idle` was waiting for when the start began by itself (`update_auto`): where the last look stops that start, the wait goes on for it (`update_asks_again`).
     /// None for a start that a press began, which a last look that stops it asks the person about again.
     waited: Option<Quiet>,
@@ -220,7 +225,7 @@ pub(super) struct Inside {
 
 impl Inside {
     pub(super) fn new(version: &str, phase: Phase) -> Inside {
-        Inside { version: version.to_string(), phase, task: None, look: None, by_hand: false, asked: None, shown: None, confirmed: None, waited: None, readied: None }
+        Inside { version: version.to_string(), phase, task: None, look: None, by_hand: false, asked: None, shown: None, confirmed: None, comments_yes: None, waited: None, readied: None }
     }
 
     /// Whether the card offers the page of the release as a second way: the update has stopped, and on a failure that a download by hand can help.
@@ -495,10 +500,11 @@ impl Workspace {
     /// Whether the restart may begin now (`leave_step`, and `impact::press_step` for what the person was shown). Where something would end with it that the person was not shown (a program of the quick terminal; with
     /// the panes ended, or held by this window alone, the Threads and programs that run in them) the card asks (what ends is its line, `impact::held_words`, in place of its sentence) and the update waits for
     /// the next press, which answers it; a restart that ends the panes shows what it ends in the card's own sentence, so its press is the answer. What ends is read again at each press and compared item by item
-    /// with what was shown, so a Thread that began since asks again whatever the count. This comes before anything is moved: the new app is put in place of this one and the helper that opens it is started in
+    /// with what was shown, so a Thread that began since, or a program that took the place of another in its pane, asks again whatever the count. This comes before anything is moved: the new app is put in place of this one and the helper that opens it is started in
     /// ways that a quit that is refused afterwards cannot take back. Review comments that no prompt has taken are asked about after that, in the window's own words for them
-    /// (`ask_before_dropping_comments`), as a quit asks; the words of a spoken call that were not sent come after them (`restart_waits_for_call`), and the words that a dictation kept for the person
-    /// to put in come last (`restart_waits_for_kept`). Once all of them are answered, the words that stand are written down as what the person confirmed (`Inside::confirmed`).
+    /// (`ask_before_dropping_comments`), as a quit asks, and the yes stands for those comments while the questions after it are asked (`restart_comments_answered`); the words of a spoken call that were not
+    /// sent come after them (`restart_waits_for_call`), and the words that a dictation kept for the person to put in come last (`restart_waits_for_kept`). Once all of them are answered, the words that stand are
+    /// written down as what the person confirmed (`Inside::confirmed`).
     fn update_inside_may_leave(&mut self, end_panes: bool, cx: &mut Context<Self>) -> bool {
         let impact = self.restart_impact(end_panes, cx);
         let now = crate::widgets::clock_elapsed();
@@ -515,12 +521,13 @@ impl Workspace {
                 // The comments are kept by this window alone, and the quit that comes of this restart is told nothing (`update_is_leaving`), so the press that begins it is where they are asked about. The yes
                 // to a program stands while they are, so that the card does not put its own question a second time.
                 // Text that was changed in a file and not saved is kept by this window alone too, and goes with the quit: it is asked about before the comments. The words that a spoken conversation has not
-                // sent come after them (`restart_waits_for_call`): the yes to the two before them lets those go, so neither comes back, and a press that leaves this one unanswered drops nothing of the call.
+                // sent come after them (`restart_waits_for_call`): the yes to the text lets it go, and the yes to the comments is remembered for the comments that stand as they were (`restart_comments_answered`),
+                // so neither comes back, and a press that leaves this one unanswered drops nothing of the call.
                 // The words that a dictation kept for the person to put in come last (`restart_waits_for_kept`): they are held by the panes alone, and a press that leaves their question unanswered lets none go.
                 // Both are counted in every window that the quit ends (the windows of the agents that were taken out of this one too), as a quit that a person made counts them.
                 let (texts, waiting) = (self.unsaved_texts_everywhere(cx), self.comments_waiting_everywhere(cx));
                 if (texts == 0 || self.ask_before_dropping_texts(texts, None, cx))
-                    && (waiting == 0 || self.ask_before_dropping_comments(waiting, cx))
+                    && (waiting == 0 || self.restart_comments_answered(waiting, cx))
                     && !self.restart_waits_for_call(cx)
                     && !self.restart_waits_for_kept(cx)
                 {

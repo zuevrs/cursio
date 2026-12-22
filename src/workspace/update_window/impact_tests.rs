@@ -4,6 +4,7 @@
 use super::impact::press_step;
 use super::*;
 use crate::restart_impact::{Impact, Item, Kind, QUICK_TERMINAL};
+use std::time::Instant;
 
 fn ready() -> Phase {
     Phase::Ready(Language::Same)
@@ -53,6 +54,29 @@ fn what_began_between_the_question_and_the_answer_is_asked_about_anew_even_at_th
     assert_eq!(step.kept, None, "the old answer is gone");
     let answered = press_step(Some(&ready()), false, step.shown.as_ref(), step.asked, at(10) + READ_FOR * 4 + READ_FOR, now);
     assert_eq!(answered.leave, Leave::Go);
+}
+
+#[test]
+fn a_program_that_took_the_place_of_the_one_that_was_shown_is_asked_about_anew_at_the_same_count_on_either_route() {
+    let first = Instant::now();
+    let later = first + Duration::from_secs(30);
+    // A Thread and a program that runs in pane 2, which came in front of its shell at `began`.
+    let both = |began: Instant| Impact::known([Item::new(Kind::Thread, "/1"), Item::new(Kind::Terminal, "/2").begun(Some(began))]);
+    let shown = both(first);
+    // The same program, after the line could be read, is answered by the press.
+    let yes = press_step(Some(&ready()), false, Some(&shown), Some(at(10)), at(10) + READ_FOR, both(first));
+    assert_eq!(yes.leave, Leave::Go);
+    // That program ended and another began in its pane: one Terminal before and one now, and the press is not the answer to the one that runs now.
+    let again = press_step(Some(&ready()), false, Some(&shown), Some(at(10)), at(10) + READ_FOR, both(later));
+    assert_eq!((again.leave, again.asked), (Leave::Ask, Some(at(10) + READ_FOR)), "the yes was for another program");
+    assert_eq!(again.shown, Some(both(later)), "and the card says what ends now");
+    assert_eq!(again.kept, None, "the old answer is gone");
+    // The card of a restart that ends the panes said what ended then: a press on it is not the answer to another program, and the one after it is.
+    let card = press_step(Some(&ends()), true, Some(&shown), None, at(10), both(later));
+    assert_eq!((card.leave, card.asked), (Leave::Ask, None));
+    assert_eq!(card.shown, Some(both(later)));
+    let answered = press_step(Some(&ends()), true, card.shown.as_ref(), None, at(11), both(later));
+    assert_eq!(answered.leave, Leave::Go, "the next press is the answer to what is shown");
 }
 
 #[test]

@@ -66,6 +66,11 @@ impl Drafts {
     pub fn is_new_since(&self, confirmed: &Drafts) -> bool {
         self.0.iter().any(|(draft, count)| *count > confirmed.0.get(draft).copied().unwrap_or(0))
     }
+
+    /// The drafts of one `kind` among them, as many times as each stands: what a yes to the question about that kind is compared with, since that question never named the others.
+    pub fn of(&self, kind: Kind) -> Drafts {
+        Drafts(self.0.iter().filter(|(draft, _)| draft.kind == kind).map(|(draft, count)| (draft.clone(), *count)).collect())
+    }
 }
 
 #[cfg(test)]
@@ -143,6 +148,21 @@ mod tests {
         let twice = drafts([comment("a.rs let x", "rename it"), comment("a.rs let x", "rename it")]);
         assert!(twice.is_new_since(&confirmed), "the same words said again are words that nobody read");
         assert!(!confirmed.is_new_since(&twice), "and one fewer is not");
+    }
+
+    #[test]
+    fn the_drafts_of_one_kind_are_taken_from_the_rest_and_a_yes_to_them_is_for_them_alone() {
+        let call = Draft::new(Kind::Call, HERE, "Codex/61", "fix it");
+        let all = drafts([comment("a.rs let x", "rename it"), comment("a.rs let x", "rename it"), comment("b.rs fn y", "why?"), text("/p/notes.md", "hello"), call.clone()]);
+        let comments = all.of(Kind::Comment);
+        assert_eq!(comments, drafts([comment("a.rs let x", "rename it"), comment("a.rs let x", "rename it"), comment("b.rs fn y", "why?")]), "only the comments, each as many times as it stands");
+        assert_eq!(all.of(Kind::Call), drafts([call]), "and only the call");
+        assert_eq!(all.of(Kind::Kept), Drafts::default(), "none of a kind that does not stand");
+        assert!(!all.of(Kind::Comment).is_new_since(&comments), "the comments stand as they were said yes to, whatever else came since");
+        let more = drafts([comment("a.rs let x", "rename it"), comment("a.rs let x", "rename it"), comment("b.rs fn y", "why?"), comment("c.rs fn z", "and this?")]);
+        assert!(more.of(Kind::Comment).is_new_since(&comments), "a comment that came after the yes is news to it");
+        let written_over = drafts([comment("a.rs let x", "rename it to count"), comment("a.rs let x", "rename it"), comment("b.rs fn y", "why?")]);
+        assert!(written_over.of(Kind::Comment).is_new_since(&comments), "and so are words that were written over, at the same count");
     }
 
     #[test]

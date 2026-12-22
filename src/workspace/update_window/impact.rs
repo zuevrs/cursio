@@ -2,13 +2,15 @@
 //!
 //! The press of a restart that keeps the panes asks first where something would still end (the quick terminal's program, or, in a window that holds its panes itself, every Thread and program that
 //! runs); the press of a restart that ends the panes is the answer to the card's own sentence, which says what it ends. Either way the impact is read again at the press and again at the last look
-//! before anything is moved (`update_boundary_holds`), and each is compared with what the person was shown item by item: a Thread that began since, an impact that can no longer be read, or one that
-//! can be read after the card said it could not, is asked about anew, with the count the same or not. The first list that can be read is shown once, and a press after it is the answer.
+//! before anything is moved (`update_boundary_holds`), and each is compared with what the person was shown item by item: a Thread that began since, a program or a login that took the place of the one that
+//! was shown in the same pane or in the quick terminal's shell, an impact that can no longer be read, or one that can be read after the card said it could not, is asked about anew, with the count the
+//! same or not. The first list that can be read is shown once, and a press after it is the answer.
 
 use super::*;
 use crate::restart_impact::{self, Impact, Item, Kind, QUICK_TERMINAL, Told};
 use crate::session::{Condition, Holder};
 use std::collections::BTreeSet;
+use std::time::Instant;
 
 /// What a press that begins the restart does, and what the card holds of the question after it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,7 +57,7 @@ impl Workspace {
     pub(super) fn restart_impact(&self, end_panes: bool, cx: &gpui_kit::App) -> Impact {
         let mut items = BTreeSet::new();
         if self.update_ends_a_program(cx) {
-            items.insert(Item::new(Kind::Terminal, QUICK_TERMINAL));
+            items.insert(Item::new(Kind::Terminal, QUICK_TERMINAL).begun(self.quick_program_began(cx)));
         }
         // A window that holds its panes itself ends them with every restart (`update_holds_its_panes`).
         let ends_panes = end_panes || self.update_holds_its_panes();
@@ -69,6 +71,12 @@ impl Workspace {
             }
         }
         Impact::known(items)
+    }
+
+    /// When the program that runs in the shell of the quick terminal came in front of it. The shell keeps its identity when that program ends and another takes its place, so the moment is what tells the
+    /// program that the person was shown from the one that runs now (`Item::began`).
+    fn quick_program_began(&self, cx: &gpui_kit::App) -> Option<Instant> {
+        self.update.panel.as_ref().and_then(|panel| panel.upgrade()).and_then(|terminal| terminal.read(cx).program_started())
     }
 
     /// Whether this window holds its panes itself: it is a person's own window, and no server outlives it, so every restart ends them. A test's window and a script's is no one's own (`own_run`), and its
@@ -89,7 +97,7 @@ impl Workspace {
     }
 
     /// The panes of this window that hold something that ending them would stop, each by its identity (`alive_in` counts the same ones): a Thread that is up, a program that runs in front of the shell,
-    /// an agent that works or waits. The pane number is only the server's, so the Computer is part of the identity.
+    /// an agent that works or waits. The pane number is only the server's, so the Computer is part of the identity, and so is the moment that a program came in front of its shell.
     fn live_items(&self, cx: &gpui_kit::App) -> Vec<Item> {
         let agents = self.agents(cx);
         let machine = self.machine.as_deref().unwrap_or("");
@@ -110,7 +118,9 @@ impl Workspace {
             } else {
                 Kind::Terminal
             };
-            out.push(Item::new(kind, format!("{machine}/{id}")));
+            // A pane keeps its number when the program in front of its shell ends and another takes its place, and so does the Thread of a program that ended and was begun again in the same shell: what runs there
+            // is told by when it came in front of the shell as well, and stays the same for as long as it runs.
+            out.push(Item::new(kind, format!("{machine}/{id}")).begun(terminal.program_started()));
         }
         out
     }
@@ -124,7 +134,8 @@ impl Workspace {
         }
     }
 
-    /// The last look before the restart ends or starts anything (`update_inside_go`): whether what would end now is all that the person was shown. Where it is not, what is shown is made what ends now, so
+    /// The last look before the restart ends or starts anything (`update_inside_go`): whether what would end now is all that the person was shown, item by item: a program, a login or a Thread that took the
+    /// place of the one that was shown in the same pane (or in the quick terminal's shell) is not it, whatever the count (`Item::began`). Where it is not, what is shown is made what ends now, so
     /// that the card says it when it asks again (`update_asks_again`). The words that only the windows hold (text that was changed and not saved, review comments, the words of a call that were not sent,
     /// the words that a dictation kept) go with a quit that asks nothing, and the person's yes was for those that stood when it was said (`Inside::confirmed`): what stands now is compared with them
     /// draft by draft and not by count (`restart_drafts`), in this window and in the windows of the agents that were taken out of it. A draft that came since, words that were written over at the same

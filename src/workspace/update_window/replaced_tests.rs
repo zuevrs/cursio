@@ -1,0 +1,175 @@
+//! A program, a login or a Thread that takes the place of the one that the person said yes to, at the same count (`impact::live_items`, `update_boundary_holds`): a pane keeps its number when what runs in
+//! it ends and another begins in the same shell, so what is shown is compared by the moment that each came in front of its shell as well (`Item::began`), and the last look stops the restart for the one
+//! that the person never saw. Real windows of GPUI's test platform; nothing is installed, nothing quits and no program runs: what is in front of a shell is said by hand, and the moment that it came there
+//! is set by hand too, so that no test waits for a clock. Where a window must hold its panes itself for a restart that keeps them to end what runs in them, the test says it is a person's own (`OwnRun`).
+
+use super::impact::OwnRun;
+use super::*;
+use crate::layout::PaneId;
+use crate::restart_impact::Kind;
+use crate::workspace::agent_window_move_tests::{give_a_thread, move_it, seat_of};
+use crate::workspace::agent_window_tests::{a_conversation, a_first_window};
+use crate::workspace::door_tests::tab_of;
+use crate::workspace::update_auto_window_tests::{open, phase, settle};
+use gpui_kit::{Entity, TestAppContext};
+
+const READY: Phase = Phase::Ready(Language::Same);
+
+/// The person was shown what the restart ends and said yes to it, with no words that only the windows hold to be asked about: the last look compares what ends then with it. `end_panes` is the restart that
+/// ends the panes, whose card says what it ends, and otherwise the one that keeps them, which ends what runs in the panes only where the window holds them itself. The press that said yes has put the card at
+/// `Leaving`, which is where every last look is made: a card that stands at its button of a restart that ends the panes reads what it shows again at each draw (`update_question_refresh`), and GPUI's test
+/// platform draws a window after every update, so a window left at its button would take the Thread that came since for the one that the person was shown.
+fn said_yes(cx: &mut TestAppContext, view: &Entity<Workspace>, end_panes: bool) {
+    view.update(cx, |ws, cx| {
+        let mut inside = Inside::new("0.2.0", Phase::Leaving);
+        inside.shown = Some(ws.restart_impact(end_panes, cx));
+        ws.update.inside = Some(inside);
+        ws.update_drafts_confirmed(cx);
+    });
+}
+
+/// Whether the last look lets the restart go on: no, where more would end than the person was shown.
+fn goes_on(cx: &mut TestAppContext, view: &Entity<Workspace>, end_panes: bool) -> bool {
+    view.update(cx, |ws, cx| ws.update_boundary_holds(end_panes, cx))
+}
+
+/// How many Terminals, logins on another computer and Threads the restart ends now, in this window and in the windows of the agents that were taken out of it.
+fn counts(cx: &mut TestAppContext, view: &Entity<Workspace>, end_panes: bool) -> (usize, usize, usize) {
+    view.update(cx, |ws, cx| {
+        let impact = ws.restart_impact(end_panes, cx);
+        (impact.count(Kind::Terminal), impact.count(Kind::Remote), impact.count(Kind::Thread))
+    })
+}
+
+/// The program in front of the shell of the pane `pane` came there `ago` seconds ago: a test gives each program that comes after another a smaller number, so that no two are the same moment, and keeps
+/// every number under the ten seconds after which a program that ends is announced as finished (`notifications.finished_after`), so that no test announces anything.
+fn began_ago(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId, ago: u64) {
+    view.update(cx, |ws, cx| ws.panes[&pane].terminal.clone().update(cx, |terminal, _| terminal.began_running_ago(Duration::from_secs(ago))));
+}
+
+/// The program `program` is in front of the shell of the pane `pane`, and came there `ago` seconds ago.
+fn runs(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId, program: &str, ago: u64) {
+    view.update(cx, |ws, cx| ws.panes[&pane].terminal.clone().update(cx, |terminal, cx| terminal.process_is(program, cx)));
+    began_ago(cx, view, pane, ago);
+}
+
+/// Nothing runs under the made-up shell of the pane `pane`: the window is not to look in the real process table at a number that may be a program of the machine's (`door_tests::tab_of` pins the same).
+fn nothing_runs_under(pane: PaneId) {
+    crate::workspace::panes::set_pane_procs_for_test(pane, pane + 100, Vec::new());
+}
+
+/// The shell is back in front of the pane `pane`: what ran there is over.
+fn over(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) {
+    view.update(cx, |ws, cx| ws.panes[&pane].terminal.clone().update(cx, |terminal, cx| terminal.process_is("zsh", cx)));
+}
+
+/// A program that ended and another that began in front of the same shell leave the pane's number and the count as they were, and so does a login that was hung up and made again: the yes was for the ones
+/// that ran when it was said. The last look stops the restart for either, however the program is named and whichever computer the login is to, and not for the ones that run as they did, nor for one
+/// that ended since.
+#[gpui_kit::test]
+fn a_program_or_a_login_that_took_the_place_of_the_confirmed_one_in_its_pane_stops_the_last_look_and_those_that_went_on_do_not(cx: &mut TestAppContext) {
+    let _own = OwnRun::begins();
+    let (_guard, handle, first) = a_first_window(cx);
+    handle
+        .update(cx, |_, window, cx| {
+            first.update(cx, |ws, cx| {
+                tab_of(ws, &[4], "build", window, cx);
+                tab_of(ws, &[5], "login", window, cx);
+            })
+        })
+        .expect("the window is open");
+    runs(cx, &first, 4, "sleep", 5);
+    runs(cx, &first, 5, "ssh", 5);
+    assert_eq!(counts(cx, &first, false), (1, 1, 0), "a window that holds its panes itself ends a program and a login with a restart that keeps them");
+    said_yes(cx, &first, false);
+    assert!(goes_on(cx, &first, false), "both run as they did");
+    // The program ended and another began in the same shell: one program before and one now, and the yes was not for this one.
+    over(cx, &first, 4);
+    runs(cx, &first, 4, "vim", 3);
+    assert_eq!(counts(cx, &first, false), (1, 1, 0), "the count is as it was");
+    assert!(!goes_on(cx, &first, false), "the program in the pane is not the one that was confirmed");
+    assert!(goes_on(cx, &first, false), "what is shown is what ends now, so a look at what has not changed since goes on");
+    // The same program run again is another program.
+    over(cx, &first, 4);
+    runs(cx, &first, 4, "vim", 2);
+    assert!(!goes_on(cx, &first, false), "a program that was begun again is not the one that was confirmed either");
+    assert!(goes_on(cx, &first, false));
+    // The login was hung up and another one made, to whatever computer.
+    over(cx, &first, 5);
+    runs(cx, &first, 5, "ssh", 1);
+    assert_eq!(counts(cx, &first, false), (1, 1, 0), "the count is as it was");
+    assert!(!goes_on(cx, &first, false), "the login in the pane is not the one that was confirmed");
+    assert!(goes_on(cx, &first, false));
+    // Less to end than was shown is no reason to stop.
+    over(cx, &first, 4);
+    assert_eq!(counts(cx, &first, false), (0, 1, 0));
+    assert!(goes_on(cx, &first, false), "a program that ended since the yes is no new risk");
+}
+
+/// An agent that ended and another that began in the same shell of a pane leave the pane's number and the count as they were: the Thread that runs now is not the one that was confirmed, and the last look
+/// stops the restart that ends the panes for it. The same Thread, going on, is no reason to stop.
+#[gpui_kit::test]
+fn a_thread_that_took_the_place_of_the_confirmed_one_in_its_pane_stops_the_last_look_and_the_one_that_went_on_does_not(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    give_a_thread(cx, handle, &first, 7, a_conversation());
+    began_ago(cx, &first, 7, 5);
+    assert_eq!(counts(cx, &first, true), (0, 0, 1), "the restart ends the Thread");
+    said_yes(cx, &first, true);
+    assert!(goes_on(cx, &first, true), "the Thread goes on as it did");
+    // Its agent ended, and the shell is in front of the pane: nothing ends there.
+    over(cx, &first, 7);
+    assert_eq!(counts(cx, &first, true), (0, 0, 0), "a Thread that ended is nothing that ends");
+    assert!(goes_on(cx, &first, true), "less to end than was shown is no reason to stop");
+    // Another agent is begun in the same shell, and tells a conversation of its own: one Thread, as before.
+    runs(cx, &first, 7, "cursio", 1);
+    first.update(cx, |ws, cx| ws.panes[&7].terminal.clone().update(cx, |terminal, cx| terminal.hears(&a_conversation(), cx)));
+    assert_eq!(counts(cx, &first, true), (0, 0, 1), "the count is as it was");
+    assert!(!goes_on(cx, &first, true), "the Thread in the pane is not the one that was confirmed");
+    assert!(goes_on(cx, &first, true), "what is shown is what ends now, so a look at what has not changed since goes on");
+}
+
+/// A Thread that was taken out into a window of its own and ended there, while another began in the first window, leaves the count as it was: the Thread that runs now was never shown, and it is in
+/// another pane of another window, so the last look stops the restart for it as well.
+#[gpui_kit::test]
+fn a_thread_that_ended_in_the_window_of_an_agent_while_another_began_in_the_first_window_stops_the_last_look(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    handle.update(cx, |_, window, cx| first.update(cx, |ws, cx| tab_of(ws, &[1], "shell", window, cx))).expect("the window is open");
+    give_a_thread(cx, handle, &first, 7, a_conversation());
+    assert!(move_it(cx, handle, &first, 7), "the agent is taken out into a window of its own");
+    let (_agent_handle, agent) = seat_of(cx, &first, 7);
+    assert_eq!(counts(cx, &first, true), (0, 0, 1), "the Thread of the window of the agent ends with the restart");
+    said_yes(cx, &first, true);
+    assert!(goes_on(cx, &first, true), "the Thread goes on as it did, in the window that it was taken to");
+    // That Thread ended, and another one began in the first window.
+    agent.update(cx, |ws, cx| ws.panes[&7].terminal.clone().update(cx, |terminal, cx| terminal.hears(&[crate::chat::Event::Over], cx)));
+    give_a_thread(cx, handle, &first, 8, a_conversation());
+    assert_eq!(counts(cx, &first, true), (0, 0, 1), "the count is as it was");
+    assert!(!goes_on(cx, &first, true), "the yes was for the Thread of the other window");
+    assert!(goes_on(cx, &first, true), "what is shown is what ends now");
+}
+
+/// A wait for a quiet moment that the person took (`Update when idle`) is no yes to Threads that the card showed before: where a Thread took the place of the one that was shown, at the same count, the
+/// wait ends in the question, and nothing is begun. Where the window holds its panes itself the restart ends them, and no agent is at work, so the wait does not hold it back.
+#[gpui_kit::test]
+fn a_wait_for_a_quiet_moment_asks_and_begins_nothing_over_a_thread_that_took_the_place_of_the_one_that_was_shown(cx: &mut TestAppContext) {
+    let _own = OwnRun::begins();
+    let (_guard, handle, view) = open(cx, "replaced-wait", "install_updates = false\n", Some(READY), true);
+    give_a_thread(cx, handle, &view, 7, a_conversation());
+    nothing_runs_under(7);
+    // The card showed the Thread of pane 7, and the person took the wait without answering.
+    view.update(cx, |ws, cx| {
+        let shown = ws.restart_impact(false, cx);
+        ws.update.inside.as_mut().expect("the update is ready").shown = Some(shown);
+    });
+    assert_eq!(counts(cx, &view, false), (0, 0, 1));
+    // That Thread ended and another began, in another pane.
+    view.update(cx, |ws, cx| ws.panes[&7].terminal.clone().update(cx, |terminal, cx| terminal.hears(&[crate::chat::Event::Over], cx)));
+    give_a_thread(cx, handle, &view, 8, a_conversation());
+    nothing_runs_under(8);
+    assert_eq!(counts(cx, &view, false), (0, 0, 1), "the count is as it was");
+    view.update(cx, |ws, cx| ws.update_restart_when_idle(cx));
+    settle(cx, handle);
+    assert_eq!(phase(cx, &view), Some(READY), "the restart was not begun: the Thread that ends now was never asked about");
+    assert!(view.update(cx, |ws, _| ws.update.inside.as_ref().is_some_and(|inside| inside.asked.is_some())), "the card asks about it");
+    assert!(view.update(cx, |ws, _| ws.update.when_idle.is_none()), "the wait is over: the person's press is what goes on from here");
+}
