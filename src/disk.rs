@@ -1091,6 +1091,29 @@ pub fn gone_from_disk(root: &Path, changes: &[Change]) -> Vec<String> {
         .collect()
 }
 
+/// Before the first commit the index and work tree are changes from an empty tree. Keep the usual single call for an existing HEAD.
+/// Only retry when Git explicitly reports an initial branch. Hash the empty input without writing an object, using this repository's format.
+fn from_head(root: &Path, diff: impl Fn(&str) -> Result<Vec<u8>, String>) -> Result<Vec<u8>, String> {
+    let error = match diff("HEAD") {
+        Ok(bytes) => return Ok(bytes),
+        Err(error) => error,
+    };
+    if error != "git did not say" {
+        return Err(error);
+    }
+    let status = ask_git(root, &["status", "--porcelain=v2", "--branch", "--untracked-files=no", "--ignore-submodules=all"])?;
+    if !status.starts_with(b"# branch.oid (initial)\n") {
+        return Err(error);
+    }
+    let tree = ask_git(root, &["hash-object", "-t", "tree", "--stdin"])?;
+    let tree = String::from_utf8_lossy(&tree);
+    let id = tree.trim();
+    if !matches!(id.len(), 40 | 64) || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(error);
+    }
+    diff(id)
+}
+
 /// How many lines were put in and taken out of each file that git knows, since
 /// the last commit, by its path from the root. A file that is new to git has no
 /// count here (it is not a change to anything).
@@ -1099,7 +1122,7 @@ pub fn numstat(root: &Path) -> Result<HashMap<String, crate::diff::Count>, Strin
         return Ok(HashMap::new());
     }
     // The `--` ends the revisions: a file or a folder called `HEAD` at the top of the project makes a bare `HEAD` a name that is a revision and a path, which git refuses.
-    ask_git(root, &["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "HEAD", "--"])
+    from_head(root, |base| ask_git(root, &["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", base, "--"]))
         .map(|bytes| crate::diff::parse_numstat(&bytes))
 }
 
@@ -1117,10 +1140,9 @@ pub fn diff_of(root: &Path, path: &str) -> Result<String, String> {
     if !inside(path) {
         return Err("That is not a file of the project.".to_string());
     }
-    let said = ask_git(
-        root,
-        &["diff", "HEAD", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=3", "--", path],
-    )?;
+    let said = from_head(root, |base| {
+        ask_git(root, &["diff", base, "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=3", "--", path])
+    })?;
     Ok(String::from_utf8_lossy(&said).into_owned())
 }
 
@@ -1890,6 +1912,28 @@ mod tests {
         assert_eq!(status(&plain), Ok(Vec::new()));
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&plain);
+    }
+
+    #[test]
+    fn a_staged_file_before_the_first_commit_shows_the_work_tree_and_its_count() {
+        let dir = folder("first-diff");
+        if git().is_none() || !clone_in(&dir) {
+            let _ = fs::remove_dir_all(&dir);
+            return;
+        }
+        let name = "first file.rs";
+        fs::write(dir.join(name), "one\n").unwrap();
+        assert!(git_in(&dir, &["add", "--", name]));
+        fs::write(dir.join(name), "one\ntwo\n").unwrap();
+        fs::write(dir.join("untracked"), "other\n").unwrap();
+        assert_eq!(crate::diff::parse(&diff_of(&dir, name).unwrap()).counts(), (2, 0));
+        let counts = numstat(&dir).unwrap();
+        assert_eq!(counts.len(), 1);
+        assert_eq!(counts[name].added, 2);
+        assert!(!git_in(&dir, &["rev-parse", "--verify", "HEAD"]));
+        assert!(git_in(&dir, &["commit", "-q", "-m", "first"]));
+        assert_eq!(crate::diff::parse(&diff_of(&dir, name).unwrap()).counts(), (1, 0));
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
