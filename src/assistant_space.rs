@@ -115,6 +115,8 @@ impl Stand {
             (Phase::Proposed, _) => Stand::NeedsYou(Need::Yes),
             (Phase::NeedsAnswer, _) => Stand::NeedsYou(Need::Answer),
             (Phase::Uncertain, _) => Stand::NeedsYou(Need::Say),
+            // A refused start leaves the offer on screen for a fresh decision. No worker took it (Tasks::start_refused).
+            (Phase::Waiting, _) if task.start.is_none() && task.note.is_some() => Stand::NeedsYou(Need::Yes),
             (Phase::Waiting | Phase::Running, _) => Stand::Working,
             (Phase::Interrupted, _) => Stand::Stopped,
             (Phase::Ended, Some(Outcome::Done)) => Stand::Done,

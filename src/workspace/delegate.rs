@@ -1168,15 +1168,11 @@ impl Workspace {
                 return;
             }
         };
-        let parent = self.delegate.stores.tasks.read().get(&job.id).and_then(|task| self.delegate_pane_of(&task.caller.thread, cx));
         let Some(pane) = self.start_thread_behind(Some(job.folder.clone()), &job.name, &entry, line, window, cx) else {
             let _ = back.send(Err(nothing(tr!("The Thread could not be opened").to_string())));
             return;
         };
-        // The Thread of the work is one of the helpers of the Thread that handed it out: the roster over its field lists it, with its question, its Open and its Stop.
-        if let Some(parent) = parent {
-            self.session.note_parent_pane(pane, parent);
-        }
+        // Only delegate_note_started registers a helper. A refused launch leaves a diagnostic tab, not a second worker on retry.
         let unsent = job.first_message.clone();
         self.say_when_up(pane, job.first_message, unsent, window, cx);
         self.delegate.starting.push(Starting { id: job.id, key: job.key, agent: job.agent, pane, back, since: Instant::now() });

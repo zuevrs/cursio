@@ -121,6 +121,12 @@ fn every_place_and_ending_of_a_task_stands_as_one_of_six_and_what_asks_the_perso
     assert_eq!(stand(Phase::NeedsAnswer, None), Stand::NeedsYou(Need::Answer));
     assert_eq!(stand(Phase::Uncertain, None), Stand::NeedsYou(Need::Say));
     assert_eq!(stand(Phase::Waiting, None), Stand::Working);
+    let mut refused = task(2, &owner, &project, "review", Phase::Waiting, None, 1, 2);
+    refused.start = None;
+    refused.note = Some("the child exited before taking the task".into());
+    assert_eq!(Stand::of(&refused), Stand::NeedsYou(Need::Yes), "a refused launch goes back to the offer, with no worker running");
+    refused.note = None;
+    assert_eq!(Stand::of(&refused), Stand::Working, "the next claim clears the refusal");
     assert_eq!(stand(Phase::Running, None), Stand::Working);
     assert_eq!(stand(Phase::Interrupted, None), Stand::Stopped);
     assert_eq!(stand(Phase::Ended, Some(Outcome::Done)), Stand::Done);
