@@ -11,6 +11,12 @@
 //! - the uninstall log (what Setup made, which the uninstaller takes away) is kept when the uninstaller is written, which is after the registry rows (`Uninstaller::AfterRegistry`) or at the start
 //!   (`Uninstaller::First`); a setup that stops before has no uninstaller and no log. Which of the two is true is not known here, so the stories that depend on it are told of both;
 //! - a file that a program holds is neither written nor deleted; the uninstaller goes on to what is left when a file cannot be deleted;
+//! - the uninstaller asks `InitializeUninstall` first, before it runs or changes anything, and one that is answered `False` ends there with the PC as it was (`Removal::Refused`); then come the entries of
+//!   `[UninstallRun]`, `CurUninstallStepChanged(usUninstall)` right before the log is taken, the log (the files, then the folders, then the keys) and `CurUninstallStepChanged(usPostUninstall)` after it;
+//! - the log takes a shortcut by its name (whoever wrote the file that stands under the name), and so does the log of every earlier setup that this one updated (`UninstallLogMode=append`, the default: a setup
+//!   is added to the log that is there), but an icon that has `uninsneveruninstall` is not put in the log at all;
+//! - the `Check` of a row of `[Icons]` is asked right before the icon is written, and the icon is not written where it says no;
+//! - `WScript.Shell` reads where a shortcut leads and the arguments that it has, as they were written into it, and raises an error for a file that is no shortcut, which a `try ... except` of the script takes;
 //! - in the other direction, `and` and `or` read both of their sides (the manual does not say that the right one is left unread): a script that reads a letter of a string on the right of an `and` stops
 //!   in the model where the left side was meant to keep it from being read, and the script is written so that it is right either way.
 
@@ -200,6 +206,25 @@ impl Machine {
         true
     }
 
+    /// The lines of the shortcut at `file` as the model keeps one: what it runs, the folder it runs in, the file of its icon and the id of its program (`Setup::actions` writes these four from the row of
+    /// `[Icons]`), and a fifth, the arguments after the program, in a shortcut that has some (the row has none, so only a shortcut that a person made does). A file of any other shape is one that Windows
+    /// cannot open as a shortcut, and a file that is not there has nothing to open.
+    fn shortcut_lines(&self, file: &str) -> Result<Vec<String>, String> {
+        let text = self.text(file).ok_or_else(|| format!("{file} is not there"))?;
+        let lines: Vec<String> = text.split('\n').map(str::to_string).collect();
+        if lines.len() == 4 || lines.len() == 5 { Ok(lines) } else { Err(format!("{file} is no shortcut that Windows can open")) }
+    }
+
+    /// Where the shortcut at `file` leads, as Windows reads it (`CreateShortcut(file).TargetPath`): the first line, which is nothing where the entry leads nowhere.
+    pub(super) fn shortcut_target(&self, file: &str) -> Result<String, String> {
+        Ok(self.shortcut_lines(file)?.swap_remove(0))
+    }
+
+    /// The arguments of the shortcut at `file` (`CreateShortcut(file).Arguments`): the fifth line, and nothing for a shortcut that has none.
+    pub(super) fn shortcut_arguments(&self, file: &str) -> Result<String, String> {
+        Ok(self.shortcut_lines(file)?.get(4).cloned().unwrap_or_default())
+    }
+
     /// A folder taken away when nothing is in it.
     pub(super) fn remove_folder(&mut self, path: &str) -> bool {
         let under = format!("{}\\", key(path));
@@ -303,6 +328,11 @@ impl Machine {
             log.push(item);
         }
     }
+
+    /// What the log of the uninstaller of the setup of the folder `app` holds, in the order in which it was written.
+    pub(super) fn logged(&self, app: &str) -> Vec<Logged> {
+        self.logs.get(&key(app)).cloned().unwrap_or_default()
+    }
 }
 
 /// The constants of Inno Setup that the script uses, with the values that this PC gives them for the setup of the folder `app`.
@@ -363,6 +393,15 @@ pub(super) enum Ended {
     Failed { after: usize, why: String },
 }
 
+/// How a run of an uninstaller ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Removal {
+    /// It ran to its end.
+    Done,
+    /// `InitializeUninstall` said no: nothing was run, taken or changed.
+    Refused,
+}
+
 /// One thing that a setup does, which a kill can come after and not inside.
 #[derive(Clone, Debug)]
 enum Action {
@@ -378,6 +417,10 @@ enum Action {
     Icon {
         to: String,
         text: String,
+        /// The `Check` function of the row: the icon is written when it says yes.
+        check: Option<String>,
+        /// Whether the log of the uninstaller takes the icon: not where the row has `uninsneveruninstall`.
+        logged: bool,
     },
     Value {
         key: String,
@@ -448,6 +491,26 @@ impl World for Session<'_> {
     fn delete_tree(&mut self, folder: &str, files: bool, subfolders: bool, itself: bool) -> bool {
         self.pc.delete_tree(folder, files, subfolders, itself)
     }
+
+    fn file_exists(&self, file: &str) -> bool {
+        self.pc.has(file)
+    }
+
+    fn delete_file(&mut self, file: &str) -> bool {
+        self.pc.has(file) && self.pc.delete(file)
+    }
+
+    fn log(&mut self, text: &str) {
+        self.pc.said.push(format!("log: {text}"));
+    }
+
+    fn shortcut_target(&self, file: &str) -> Result<String, String> {
+        self.pc.shortcut_target(file)
+    }
+
+    fn shortcut_arguments(&self, file: &str) -> Result<String, String> {
+        self.pc.shortcut_arguments(file)
+    }
 }
 
 // ---- the script ------------------------------------------------------------------------------------------------------------------------
@@ -514,16 +577,21 @@ impl Iss {
         self.code.call(name, args, &mut session).unwrap_or_else(|why| panic!("the script stops in {name}: {why}"))
     }
 
-    /// The uninstaller of the setup that was made in `app`: the entries of `[UninstallRun]`, the log (files, then folders that are empty, the keys), the code at `usPostUninstall`, and then the
-    /// uninstaller itself. A setup that left no log has nothing of the setup to take away: only the code runs.
-    pub(super) fn uninstall(&self, pc: &mut Machine, app: &str) {
+    /// The uninstaller of the setup that was made in `app`: `InitializeUninstall` (a script that has it and is answered no by it ends here, with nothing run, taken or changed), the entries of `[UninstallRun]`,
+    /// the code at `usUninstall`, the log (files, then folders that are empty, the keys), the code at `usPostUninstall`, and then the uninstaller itself. A setup that left no log has nothing of the setup to
+    /// take away: only the code runs.
+    pub(super) fn uninstall(&self, pc: &mut Machine, app: &str) -> Removal {
         let places = pc.places(app);
+        if self.code.has("InitializeUninstall") && self.call_with(pc, &places, &BTreeSet::new(), "InitializeUninstall", Vec::new()) == Val::Flag(false) {
+            return Removal::Refused;
+        }
         for row in &self.uninstall_run {
             let file = places.expand(param(row, "Filename").expect("a file to run")).expect("a constant that the model knows");
             if pc.has(&file) || !param(row, "Flags").is_some_and(|flags| flags.contains("skipifdoesntexist")) {
                 pc.said.push(format!("ran {file} {}", param(row, "Parameters").unwrap_or_default()));
             }
         }
+        self.call_with(pc, &places, &BTreeSet::new(), "CurUninstallStepChanged", vec![constant("usuninstall").expect("a step of the uninstaller")]);
         let log = pc.logs.get(&key(app)).cloned().unwrap_or_default();
         for item in &log {
             match item {
@@ -546,12 +614,13 @@ impl Iss {
             pc.remove_folder(app);
         }
         pc.logs.remove(&key(app));
+        Removal::Done
     }
 
     /// The uninstaller as the list of apps starts it: the folder is the one that the entry of this setup in the registry says.
-    pub(super) fn uninstall_from_the_list_of_apps(&self, pc: &mut Machine) {
+    pub(super) fn uninstall_from_the_list_of_apps(&self, pc: &mut Machine) -> Removal {
         let app = pc.value(&self.uninstall_key(), "Inno Setup: App Path").map(|value| value.text.clone()).expect("the list of apps names one Cursio");
-        self.uninstall(pc, &app);
+        self.uninstall(pc, &app)
     }
 
     /// The key that the list of apps keeps for this setup (the one id of `AppId`, which makes a later setup an update of this one).
@@ -652,7 +721,12 @@ impl<'a> Setup<'a> {
         }
         for row in &self.iss.icons {
             let text = ["Filename", "WorkingDir", "IconFilename", "AppUserModelID"].map(|name| expand(param(row, name).unwrap_or_default())).join("\n");
-            actions.push(Action::Icon { to: format!("{}.lnk", expand(param(row, "Name").expect("a name"))), text });
+            actions.push(Action::Icon {
+                to: format!("{}.lnk", expand(param(row, "Name").expect("a name"))),
+                text,
+                check: param(row, "Check").map(str::to_string),
+                logged: !param(row, "Flags").is_some_and(|flags| flags.split_whitespace().any(|flag| flag == "uninsneveruninstall")),
+            });
         }
         for row in &self.iss.registry {
             assert_eq!(param(row, "Root"), Some("HKCU"), "a setup for one person writes the registry of that person: {row:?}");
@@ -712,6 +786,11 @@ impl<'a> Setup<'a> {
         self.iss.call_with(pc, &self.places, &self.tasks, name, args);
     }
 
+    /// What a function of the code (the `Check` of a row) answers.
+    fn ask(&self, pc: &mut Machine, name: &str) -> Val {
+        self.iss.call_with(pc, &self.places, &self.tasks, name, Vec::new())
+    }
+
     fn log(&self, pc: &mut Machine, pending: &mut Pending, item: Logged) {
         if pending.written {
             pc.remember(&self.places.app, item);
@@ -755,7 +834,21 @@ impl<'a> Setup<'a> {
                 }
                 self.write(pc, pending, to, bytes.clone())
             }
-            Action::Icon { to, text } => self.write(pc, pending, to, text.clone().into_bytes()),
+            Action::Icon { to, text, check, logged } => {
+                // The `Check` is asked right before the icon is written; an icon that it says no to is not written, not logged and not an error.
+                let wanted = match check {
+                    Some(name) => self.ask(pc, name) == Val::Flag(true),
+                    None => true,
+                };
+                if !wanted {
+                    return Ok(());
+                }
+                if *logged {
+                    self.write(pc, pending, to, text.clone().into_bytes())
+                } else {
+                    pc.put(to, text.clone().into_bytes())
+                }
+            }
             Action::Value { key: key_path, name, text, takes_the_key } => {
                 pc.set(key_path, name, text, false);
                 if *takes_the_key {

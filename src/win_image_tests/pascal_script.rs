@@ -1,7 +1,9 @@
 //! The Pascal Script of the installer (`[Code]` of `release/windows/cursio.iss`), read and run in memory. Inno Setup's compiler is on no computer that runs these tests, so the model of the setup
 //! (`setup_model`) runs the text of the script itself and not a copy of it that a person wrote beside it: this file reads and runs the part of the language that the script uses, and nothing else.
 //! A word that the script uses and that this file does not know stops the reading and is said by its name, so a script that grows a function that the model lacks is never run wrong: the model is
-//! taught the function. What Inno's own functions do to the PC (a file, a value of the registry, a box on the screen) is asked of `World`; the language is here.
+//! taught the function. What Inno's own functions do to the PC (a file, a value of the registry, a box on the screen) is asked of `World`; the language is here. The part that reads where an entry of the
+//! Start menu leads is `try ... except ... end` and the one object that the script opens, `CreateOleObject('WScript.Shell')`, with its `CreateShortcut(file)` and the `TargetPath` and `Arguments` of what that gives: a
+//! failure that the PC raises (a file that is no shortcut) is taken by an `except`, and a fault of the script itself (a name it does not have) never is.
 //!
 //! Held to what the engine does and this file cannot check: `and` and `or` stop at the part that settles them (the script has `(Length(Result) > 3) and (Result[Length(Result)] = '\')`), a string is
 //! counted from 1, and a letter that is not there is a failure (`Out of string range`) and never an empty word.
@@ -15,6 +17,10 @@ pub(super) enum Val {
     Number(i64),
     Flag(bool),
     List(Vec<String>),
+    /// The object that `CreateOleObject('WScript.Shell')` gives, which opens shortcuts.
+    Shell,
+    /// A shortcut that `CreateShortcut(file)` of that object opened: where it leads is asked of the PC when `TargetPath` is read.
+    Link(String),
 }
 
 /// What Inno Setup's functions do to the PC; the PC of the model answers (`setup_model::Session`).
@@ -41,6 +47,18 @@ pub(super) trait World {
     fn box_says(&mut self, text: &str);
     /// `DelTree`: whether all that was asked for is gone.
     fn delete_tree(&mut self, folder: &str, files: bool, subfolders: bool, itself: bool) -> bool;
+    /// `FileExists`.
+    fn file_exists(&self, file: &str) -> bool;
+    /// `DeleteFile`: whether the file is gone now. A file that is not there and a file that a program holds are not deleted, and that says false.
+    fn delete_file(&mut self, file: &str) -> bool;
+    /// `Log`: a line for the log of the setup or of the uninstaller (what `/LOG` writes).
+    fn log(&mut self, text: &str);
+    /// `CreateShortcut(file).TargetPath` of `WScript.Shell`: where the shortcut leads, as it was written into it, and nothing where it leads nowhere. What Windows cannot open as a shortcut raises an error,
+    /// which is the `Err`.
+    fn shortcut_target(&self, file: &str) -> Result<String, String>;
+    /// `CreateShortcut(file).Arguments` of `WScript.Shell`: the words after the program, as they were written into the shortcut, and nothing where it has none. What Windows cannot open as a shortcut
+    /// raises an error, which is the `Err`.
+    fn shortcut_arguments(&self, file: &str) -> Result<String, String>;
 }
 
 /// The words that Inno Setup gives a script as constants, with the values that the model gives them (`CurStep = ssInstall` compares two of them, and a step of the uninstaller is never one of the setup).
@@ -57,6 +75,7 @@ pub(super) fn constant(name: &str) -> Option<Val> {
         "uspostuninstall" => Val::Number(22),
         "usdone" => Val::Number(23),
         "mbinformation" => Val::Number(1),
+        "mberror" => Val::Number(2),
         "mb_ok" => Val::Number(0),
         "idok" => Val::Number(1),
         _ => return None,
@@ -83,7 +102,21 @@ const BUILTINS: &[(&str, usize)] = &[
     ("wizardistaskselected", 1),
     ("suppressiblemsgbox", 4),
     ("deltree", 4),
+    ("fileexists", 1),
+    ("deletefile", 1),
+    ("log", 1),
+    ("createoleobject", 1),
 ];
+
+/// The members of the object that the script opens (`WScript.Shell` and the shortcut it gives), which are the ones that the model reads.
+const MEMBERS: &[&str] = &["createshortcut", "targetpath", "arguments"];
+
+/// What the words of an error begin with where it is one that the PC raised (what a call of Inno Setup raises, and an `except` takes): an error of the script itself does not begin with it.
+const RAISED: &str = "an error of the PC: ";
+
+fn raised(why: &str) -> String {
+    format!("{RAISED}{why}")
+}
 
 // ---- the words of the text -------------------------------------------------------------------------------------------------------------
 
@@ -163,6 +196,8 @@ enum Expr {
     Name(String),
     Call(String, Vec<Expr>),
     Index(Box<Expr>, Box<Expr>),
+    /// `Object.Member` or `Object.Member(values)`, the name in lower case.
+    Member(Box<Expr>, String, Vec<Expr>),
     Not(Box<Expr>),
     Minus(Box<Expr>),
     Binary(&'static str, Box<Expr>, Box<Expr>),
@@ -175,6 +210,8 @@ enum Stmt {
     If(Expr, Box<Stmt>, Option<Box<Stmt>>),
     While(Expr, Box<Stmt>),
     Block(Vec<Stmt>),
+    /// `try ... except ... end`: the first is run, and the second where the first stops with an error that the PC raised.
+    Try(Box<Stmt>, Box<Stmt>),
     Exit,
 }
 
@@ -264,7 +301,8 @@ impl Parser {
         }
         let name = self.name()?;
         let mut params = Vec::new();
-        if self.sign("(") {
+        // `function InitializeUninstall(): Boolean;` has brackets with nothing in them, as the manual of Inno Setup writes its events.
+        if self.sign("(") && !self.sign(")") {
             loop {
                 if self.at_word("var") || self.at_word("const") {
                     return Err(format!("{name} has a value that is given by reference, which the model does not read"));
@@ -337,6 +375,13 @@ impl Parser {
             self.expect_word("do")?;
             return Ok(Stmt::While(test, Box::new(self.statement()?)));
         }
+        if self.word("try") {
+            let body = self.statements_until("except")?;
+            self.expect_word("except")?;
+            let handler = self.statements_until("end")?;
+            self.expect_word("end")?;
+            return Ok(Stmt::Try(Box::new(Stmt::Block(body)), Box::new(Stmt::Block(handler))));
+        }
         if self.word("exit") {
             return Ok(Stmt::Exit);
         }
@@ -346,6 +391,18 @@ impl Parser {
         }
         let args = if self.sign("(") { self.arguments()? } else { Vec::new() };
         Ok(Stmt::Call(name, args))
+    }
+
+    /// The statements up to the word `stop` (which is not read): what stands between `try` and `except`, and between `except` and `end`.
+    fn statements_until(&mut self, stop: &str) -> Result<Vec<Stmt>, String> {
+        let mut list = Vec::new();
+        while !self.at_word(stop) {
+            list.push(self.statement()?);
+            if !self.sign(";") {
+                break;
+            }
+        }
+        Ok(list)
     }
 
     fn arguments(&mut self) -> Result<Vec<Expr>, String> {
@@ -419,12 +476,20 @@ impl Parser {
             return Ok(Expr::Minus(Box::new(self.factor()?)));
         }
         let mut base = self.primary()?;
-        while self.sign("[") {
-            let at = self.expression()?;
-            self.expect_sign("]")?;
-            base = Expr::Index(Box::new(base), Box::new(at));
+        loop {
+            if self.sign("[") {
+                let at = self.expression()?;
+                self.expect_sign("]")?;
+                base = Expr::Index(Box::new(base), Box::new(at));
+            } else if self.sign(".") {
+                // `Shell.CreateShortcut(file)` and `Link.TargetPath`: a member of an object, with the values in brackets where it takes some.
+                let member = self.name()?;
+                let args = if self.sign("(") { self.arguments()? } else { Vec::new() };
+                base = Expr::Member(Box::new(base), member, args);
+            } else {
+                return Ok(base);
+            }
         }
-        Ok(base)
     }
 
     fn primary(&mut self) -> Result<Expr, String> {
@@ -504,6 +569,10 @@ impl Script {
                 self.scan_expression(within, test, scope, unknown);
                 self.scan_statement(within, body, scope, unknown);
             }
+            Stmt::Try(body, handler) => {
+                self.scan_statement(within, body, scope, unknown);
+                self.scan_statement(within, handler, scope, unknown);
+            }
             Stmt::Exit => {}
             Stmt::Assign(name, value) => {
                 if !scope.contains(name.as_str()) {
@@ -533,6 +602,13 @@ impl Script {
             Expr::Index(base, at) | Expr::Binary(_, base, at) => {
                 self.scan_expression(within, base, scope, unknown);
                 self.scan_expression(within, at, scope, unknown);
+            }
+            Expr::Member(base, member, args) => {
+                if !MEMBERS.contains(&member.as_str()) {
+                    unknown.push(format!("{within}: `{member}` is a member of an object that the model does not know"));
+                }
+                self.scan_expression(within, base, scope, unknown);
+                args.iter().for_each(|arg| self.scan_expression(within, arg, scope, unknown));
             }
             Expr::Not(inner) | Expr::Minus(inner) => self.scan_expression(within, inner, scope, unknown),
         }
@@ -584,6 +660,8 @@ fn blank(kind: &str) -> Result<Val, String> {
         "integer" => Ok(Val::Number(0)),
         "boolean" => Ok(Val::Flag(false)),
         "tarrayofstring" => Ok(Val::List(Vec::new())),
+        // A `Variant` is empty until the script gives it something, and the script gives it an object.
+        "variant" => Ok(Val::Text(String::new())),
         other => Err(format!("a variable of the type {other}, which the model does not know")),
     }
 }
@@ -672,6 +750,11 @@ impl Run<'_> {
                 }
                 Ok(Flow::Go)
             }
+            // What the PC raises in the first part is taken by the second; a fault of the script itself is not (a script that hides its own mistakes in an `except` is not one that the model has run).
+            Stmt::Try(body, handler) => match self.run(body, frame) {
+                Err(why) if why.starts_with(RAISED) => self.run(handler, frame),
+                other => other,
+            },
             Stmt::Exit => Ok(Flow::Exit),
             Stmt::Assign(name, value) => {
                 let value = self.eval(value, frame)?;
@@ -720,6 +803,19 @@ impl Run<'_> {
                         .ok_or_else(|| format!("Out of string range: letter {at} of a string of {}", text.chars().count())),
                     Val::List(items) => usize::try_from(at).ok().and_then(|place| items.get(place)).map(|item| Val::Text(item.clone())).ok_or_else(|| format!("Out of list range: item {at} of {}", items.len())),
                     other => Err(format!("{other:?} has no places")),
+                }
+            }
+            Expr::Member(base, member, args) => {
+                let base = self.eval(base, frame)?;
+                let mut given = Vec::new();
+                for arg in args {
+                    given.push(self.eval(arg, frame)?);
+                }
+                match (base, member.as_str(), given.as_slice()) {
+                    (Val::Shell, "createshortcut", [Val::Text(file)]) => Ok(Val::Link(file.clone())),
+                    (Val::Link(file), "targetpath", []) => self.world.shortcut_target(&file).map(Val::Text).map_err(|why| raised(&why)),
+                    (Val::Link(file), "arguments", []) => self.world.shortcut_arguments(&file).map(Val::Text).map_err(|why| raised(&why)),
+                    (other, member, given) => Err(format!("{other:?} has no member `{member}` that the model reads with {} values", given.len())),
                 }
             }
             Expr::Not(inner) => Ok(Val::Flag(!self.truth(inner, frame)?)),
@@ -883,6 +979,24 @@ impl Run<'_> {
             "deltree" => {
                 let (folder, is_folder, files, subfolders) = (self.text(args, 0, frame)?, self.flag(args, 1, frame)?, self.flag(args, 2, frame)?, self.flag(args, 3, frame)?);
                 Ok(Val::Flag(self.world.delete_tree(&folder, files, subfolders, is_folder)))
+            }
+            "fileexists" => {
+                let file = self.text(args, 0, frame)?;
+                Ok(Val::Flag(self.world.file_exists(&file)))
+            }
+            "deletefile" => {
+                let file = self.text(args, 0, frame)?;
+                Ok(Val::Flag(self.world.delete_file(&file)))
+            }
+            "log" => {
+                let text = self.text(args, 0, frame)?;
+                self.world.log(&text);
+                Ok(Val::Flag(true))
+            }
+            // The one object that the script opens. A class that the model does not know is a word that it lacks, said by its name, and not an error of the PC that an `except` would take.
+            "createoleobject" => {
+                let class = self.text(args, 0, frame)?;
+                if class.eq_ignore_ascii_case("WScript.Shell") { Ok(Val::Shell) } else { Err(format!("`CreateOleObject` is given the class {class}, which the model does not know")) }
             }
             other => Err(format!("`{other}` is in the table of the model and has no body")),
         }

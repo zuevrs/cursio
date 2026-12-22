@@ -51,3 +51,5 @@ mod setup_model;
 mod setup_model_tests;
 // The window's way back over the folder that a cut setup leaves, where a start fails or a pointer is held while it is put back or written.
 mod setup_model_back_tests;
+// The entry of the Start menu at the removal: what the uninstaller does with one that another install wrote, one that leads nowhere or cannot be read, and the one that the setup made, over an update too.
+mod setup_model_entry_tests;

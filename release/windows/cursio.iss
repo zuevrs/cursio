@@ -5,7 +5,11 @@
 ; build, <version>\cursio.exe. It asks for no administrator, adds an entry to the Start menu and (if the person leaves it ticked) the folder
 ; to the PATH of the person, and has an uninstaller that takes both away. Before the uninstaller takes a file away it ends the session server
 ; and the programs of the panes ([UninstallRun]): they run from files of this folder, and Windows does not delete a program while it runs. The uninstaller also takes away the login
-; item of the person (the value `Cursio` of the Run key, which the switch in the Settings of Cursio writes and this setup never does) when it starts a program of this folder.
+; item of the person (the value `Cursio` of the Run key, which the switch in the Settings of Cursio writes and this setup never does) when it starts a program of this folder. The entry of the Start
+; menu is this setup's only while it leads to the cursio-launch.exe of this folder with nothing added after the program (IsOurEntry). The setup does not write over an entry of that name that is not its
+; own (EntryMayBeWritten), and it keeps its own entry out of the log of the uninstaller (uninsneveruninstall): a log takes an entry by its name and does not ask whose it is. The uninstaller takes the
+; entry away itself (RemoveOwnEntry), after it has read the entry once more. The log of an install may still hold a record that takes an entry of that name (a setup of an earlier script adds one to it,
+; and a script can neither read a log nor take a record out of it), so the uninstaller stops, before it changes anything, while an entry that is not shown to be this setup's stands there (InitializeUninstall).
 ;
 ; The entry of the Start menu and the start after the setup run cursio-launch.exe, which is of the window subsystem (Windows makes no console
 ; for it): it starts the program of the build that `current` names, and ends. cursio.cmd stays for a terminal, where the words are typed.
@@ -87,7 +91,9 @@ Source: "{#Source}\cursio-launch.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\current"; DestDir: "{app}"; Flags: ignoreversion; BeforeInstall: KeepPrevious
 
 [Icons]
-Name: "{autoprograms}\Cursio"; Filename: "{app}\cursio-launch.exe"; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\cursio-launch.exe"; AppUserModelID: "dev.cursio.terminal"
+; uninsneveruninstall keeps the entry out of the log of the uninstaller, which would take whatever stands under its name, and the uninstaller takes the entry itself while it is this setup's (RemoveOwnEntry).
+; The Check is false where an entry of that name is there and is not shown to be this setup's: the setup leaves it as it is.
+Name: "{autoprograms}\Cursio"; Filename: "{app}\cursio-launch.exe"; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\cursio-launch.exe"; AppUserModelID: "dev.cursio.terminal"; Flags: uninsneveruninstall; Check: EntryMayBeWritten
 
 [Registry]
 ; The words of the folder menu are the ones of the Mac's service of the same name. The icon is the launcher's, whose path is the same for every build, so that an update
@@ -258,6 +264,76 @@ begin
   RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'Cursio');
 end;
 
+// Whether the entry of the Start menu at Entry is the one that this setup made: it leads to the small program of this folder (the one that is being installed in or removed), which is what the entry of
+// [Icons] runs, with the letters of the path counted as one (it is the same path), and it has no arguments (a shortcut that somebody made to the same program with words after it is that person's). The
+// name of the entry says nothing of whose it is, for another install of Cursio of the person's, or the person, may have written an entry of that name since. One that leads elsewhere (the folder, another
+// program of it, a folder that only begins with the same letters), leads nowhere, has arguments or cannot be read is not shown to be this setup's: the failure of Windows to open the file as a shortcut
+// stays inside the try, and is no answer but that.
+function IsOurEntry(Entry: String): Boolean;
+var
+  Shell, Link: Variant;
+  Target, Arguments: String;
+begin
+  Result := False;
+  if not FileExists(Entry) then
+    exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Link := Shell.CreateShortcut(Entry);
+    Target := Link.TargetPath;
+    Arguments := Link.Arguments;
+    if Arguments = '' then
+      Result := CompareText(Trim(Target), ExpandConstant('{app}\cursio-launch.exe')) = 0;
+  except
+    Result := False;
+  end;
+end;
+
+function EntryName: String;
+begin
+  Result := ExpandConstant('{autoprograms}\Cursio.lnk');
+end;
+
+// An entry of that name that is there and is not shown to be this setup's: another install's, one that leads nowhere, one that cannot be read. Nothing of this setup writes over it or takes it away.
+function EntryIsInTheWay: Boolean;
+begin
+  Result := False;
+  if FileExists(EntryName) then
+    Result := not IsOurEntry(EntryName);
+end;
+
+// The Check of the entry of [Icons], asked right before the entry is written: it is written where there is none and where the one that is there is this setup's own (an update), and never over one that is
+// in the way. The setup says in its log (/LOG) that it left one.
+function EntryMayBeWritten: Boolean;
+begin
+  Result := not EntryIsInTheWay;
+  if not Result then
+    Log('The Start menu entry ' + EntryName + ' is not shown to belong to this install, and the setup leaves it as it is.');
+end;
+
+// The entry goes with the uninstall, but only while it is this setup's: it is read again right now, immediately before it is deleted, and one that is not shown to be this setup's is not touched.
+procedure RemoveOwnEntry;
+begin
+  if IsOurEntry(EntryName) then
+    DeleteFile(EntryName);
+end;
+
+// Asked before the uninstaller does anything, and always: an entry of the Start menu that is there and is not shown to be this setup's (another install's, one with arguments that somebody added, one that
+// leads nowhere, one that Windows cannot read) is a reason to stop, with nothing changed, until the person has moved it out of the way. The log of this folder may hold a record that takes the entry by its
+// name whoever wrote the file that stands there (a setup of an earlier script adds one, also over a log that had none), and nothing here can read a log, take a record out of it or tell what it holds.
+function InitializeUninstall(): Boolean;
+begin
+  Result := True;
+  if EntryIsInTheWay then
+  begin
+    Log('The uninstaller stops: the Start menu entry ' + EntryName + ' is not shown to belong to this install, and a log of this install may take it away by its name.');
+    SuppressibleMsgBox('Cursio was not removed, and nothing was changed.' + #13#10 + #13#10 +
+      'The Start menu has a shortcut called Cursio that is not the one that this installation made (it leads elsewhere, has arguments added, or Windows cannot read it), and the uninstaller might delete it. ' +
+      'Move or rename ' + EntryName + ', then run the uninstaller again. The shortcut can be put back afterwards.', mbError, MB_OK, IDOK);
+    Result := False;
+  end;
+end;
+
 // Git for Windows is a hard need (Worktrees and Changes run git): it is on the PATH, or it left its folder in the registry.
 function GitIsHere: Boolean;
 var
@@ -283,6 +359,8 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  if CurUninstallStep = usUninstall then
+    RemoveOwnEntry;
   if CurUninstallStep = usPostUninstall then
   begin
     RemoveFromUserPath(ExpandConstant('{app}'));
