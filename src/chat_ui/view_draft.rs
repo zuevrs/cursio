@@ -1704,18 +1704,23 @@ impl ChatView {
         if self.words_wait() {
             return;
         }
-        // The goal is being written again (`edit_session`): what Send does here is make it again with these words.
-        if self.finish_goal_edit(window, cx) {
-            return;
+        // What is written on the page of an assistant goes on into its conversation, which is this Thread's own: the page gives way to the list, and no other Thread is begun (`assistant_space.rs`). It gives
+        // way before anything can refuse the press, for a refusal is said in the Thread (a file that is not there, a goal that is too long) and the page stands in front of the Thread: the person
+        // would find the field as it was and no word of why. Nothing of the field changes by it.
+        let from_page = self.space_is_up() && (!self.composer.read(cx).value().trim().is_empty() || !self.files.is_empty());
+        if from_page {
+            self.leave_space(cx);
         }
+        // The goal is being written again (`edit_session`): what Send does here is make it again with these words.
         // A file of the draft that was not there when it came back is still in the field, as a card that says so: the message does not go without it, whatever the Thread is waiting for, and the
         // words and the other files stay as they are. The person takes the card off or attaches the file again (`draft_missing`).
-        if self.refuses_missing(cx) {
+        if self.finish_goal_edit(window, cx) || self.refuses_missing(cx) {
+            // Nobody was reading the Thread while the page stood in front of it, and the place that the list was left at (or came back to by a restart) is not what the person is to find: what the
+            // press was told is at its end.
+            if from_page {
+                self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+            }
             return;
-        }
-        // What is written on the page of an assistant goes on into its conversation, which is this Thread's own: the page gives way to the list, and no other Thread is begun (`assistant_space.rs`).
-        if self.space_is_up() && (!self.composer.read(cx).value().trim().is_empty() || !self.files.is_empty()) {
-            self.leave_space(cx);
         }
         let (ready, over) = self.terminal.read(cx).chat().map_or((false, true), |log| (log.ready, log.over));
         // A message typed in a Thread whose agent ended is the way back (b2415): the Thread begins again in this place, going back to its session, and the words go the moment

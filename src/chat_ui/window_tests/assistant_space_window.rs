@@ -4,9 +4,12 @@
 
 use super::composer_axis::drawn_in;
 use super::edit_and_revert::click_named;
+use super::send_recovery::{all_notes, said_count};
 use super::*;
 use crate::assistant_space::{Go, Need, Note, Space, Stand, Tab, Today, View};
+use crate::chat::Input;
 use crate::chat_ui::{Addressee, SpaceAct, SpaceGiven};
+use crate::scrollsave::{self, ChatDraft};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -83,7 +86,9 @@ fn view_of(cx: &mut TestAppContext, view: &Entity<ChatView>) -> View {
 fn the_page_stands_in_place_of_the_list_and_the_field_stays_at_the_foot(cx: &mut TestAppContext) {
     let (_guard, handle, _view, _heard) = up(cx, View::default());
     let names = drawn(cx, handle);
-    for wanted in ["assistant-space", "assistant-space-tab-overview", "assistant-space-tab-tasks", "assistant-space-tab-memory", "assistant-space-tab-history", "chat-addressee", "chat-field"] {
+    // The page carries the name itself. Only the conversation needs the separate addressee.
+    assert!(!names.iter().any(|name| name == "chat-addressee"));
+    for wanted in ["assistant-space", "assistant-space-tab-overview", "assistant-space-tab-tasks", "assistant-space-tab-memory", "assistant-space-tab-history", "assistant-space-name", "chat-field"] {
         assert!(names.iter().any(|name| name == wanted), "{wanted} is drawn; what is: {names:?}");
     }
 }
@@ -134,6 +139,7 @@ fn a_message_that_is_written_leaves_the_page_for_the_thread_and_the_page_is_not_
     let (_guard, handle, view, heard) = up(cx, View::default());
     drawn(cx, handle);
     assert!(heard.asked.get().0 > 0, "the page is read while it is drawn");
+    press(cx, handle, "chat-field");
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| view.type_text("hello", window, cx));
         window.press("enter", cx);
@@ -143,6 +149,7 @@ fn a_message_that_is_written_leaves_the_page_for_the_thread_and_the_page_is_not_
     assert_eq!(view_of(cx, &view), View { tab: Tab::Overview, away: true }, "the message goes on in this Thread: the page gave way to it");
     assert_eq!(heard.acts.borrow().last(), Some(&SpaceAct::Viewed(View { tab: Tab::Overview, away: true })), "and the window keeps that");
     let names = drawn(cx, handle);
+    assert!(names.iter().any(|name| name == "chat-addressee"));
     assert!(!names.iter().any(|name| name == "assistant-space"), "the page is not drawn over the Thread: {names:?}");
     let (with, _) = heard.asked.get();
     drawn(cx, handle);
@@ -164,4 +171,115 @@ fn a_thread_that_was_left_for_the_conversation_comes_back_in_it(cx: &mut TestApp
     let names = drawn(cx, handle);
     assert_eq!(view_of(cx, &view), View { tab: Tab::Tasks, away: true });
     assert!(!names.iter().any(|name| name == "assistant-space"), "the conversation is what shows: {names:?}");
+}
+
+fn text(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+/// The notes of the Thread that name `file`: what the Thread says of the files in these tests.
+fn said_of(terminal: &Entity<Terminal>, file: &str, cx: &App) -> Vec<String> {
+    all_notes(terminal, cx).into_iter().filter(|line| line.contains(file)).collect()
+}
+
+/// Ada's Thread after a start again: the draft that was kept comes back with its words and a card for each of two files that share the name `name` and are not there, and the page stands in front of the
+/// Thread. The files are the paths that the cards have.
+fn restarted_with_twins(cx: &mut TestAppContext, drafts: &Path, name: &str) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<ChatView>, Heard, [PathBuf; 2]) {
+    let (guard, handle, view, heard) = up(cx, View::default());
+    let (first, second) = (crate::testkit::scratch::fresh("space-twin-a"), crate::testkit::scratch::fresh("space-twin-b"));
+    let twins = [first.join(name), second.join(name)];
+    let keys = cx.update(|cx| view.read(cx).current_draft_keys(cx));
+    scrollsave::write_chat_draft_in(drafts, &keys, &ChatDraft { text: "look at both".into(), files: twins.iter().map(|path| text(path)).collect(), ..Default::default() }).unwrap();
+    drawn(cx, handle);
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.draft_keys.clear();
+            view.draft_restore(window, cx);
+        });
+    })
+    .expect("the window is open");
+    (guard, handle, view, heard, twins)
+}
+
+/// Return in the field, as it is pressed on the page.
+fn send(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.send(window, cx))).expect("the window is open");
+}
+
+/// The person goes back to the page, and it is drawn.
+fn back_to_the_page(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
+    cx.update(|cx| view.update(cx, |view, cx| view.show_space(cx)));
+    let names = drawn(cx, handle);
+    assert!(names.iter().any(|name| name == "assistant-space"), "the page is what shows again: {names:?}");
+}
+
+#[gpui_kit::test]
+fn a_press_that_two_files_that_are_not_there_refuse_gives_the_page_way_to_one_refusal_and_keeps_the_draft(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("space-refusal-same");
+    let (_guard, handle, view, heard, twins) = restarted_with_twins(cx, drafts.path(), "same.png");
+    let terminal = cx.update(|cx| view.read(cx).terminal.clone());
+    let both = [text(&twins[0]), text(&twins[1])];
+    let names = drawn(cx, handle);
+    assert!(names.iter().any(|name| name == "assistant-space"), "after the start the page is what shows: {names:?}");
+    assert_eq!(cx.update(|cx| view.read(cx).attached()), both, "both cards came back");
+    // Return on the page: nothing goes, and the Thread, which holds the refusal, is what shows. It is said once for the two files, which have one name.
+    forget_told();
+    send(cx, handle, &view);
+    assert_eq!(said_count(), 0, "nothing was said to the agent");
+    assert_eq!(view_of(cx, &view), View { tab: Tab::Overview, away: true }, "the page gave way to the Thread that holds the refusal");
+    assert_eq!(heard.acts.borrow().last(), Some(&SpaceAct::Viewed(View { tab: Tab::Overview, away: true })), "and the window keeps that");
+    assert_eq!(cx.update(|cx| said_of(&terminal, "same.png", cx).len()), 1, "the Thread says that the file is not there, once");
+    cx.update(|cx| {
+        let field = view.read(cx);
+        assert_eq!((field.draft(cx).as_str(), field.attached()), ("look at both", both.to_vec()), "the words and both cards stay as they were");
+        assert!(both.iter().all(|path| field.is_missing(path)), "and both are still the cards of files that are not there");
+    });
+    let names = drawn(cx, handle);
+    assert!(!names.iter().any(|name| name == "assistant-space"), "the page is not drawn over the Thread: {names:?}");
+    assert!(names.iter().any(|name| name.strip_prefix("chat-note-").is_some_and(|rest| rest.bytes().all(|byte| byte.is_ascii_digit()))), "and the refusal is drawn in it: {names:?}");
+    // The person goes back to the page and presses again: it is the one refusal still, and the page gives way again.
+    back_to_the_page(cx, handle, &view);
+    send(cx, handle, &view);
+    assert_eq!(said_count(), 0);
+    assert!(view_of(cx, &view).away, "the page gave way again");
+    assert_eq!(cx.update(|cx| said_of(&terminal, "same.png", cx).len()), 1, "a second press does not say it twice");
+    // The first card is taken off: the other has the same name and is not there either, so the refusal stays until the last of them is gone.
+    cx.update(|cx| {
+        view.update(cx, |view, cx| view.detach(0, cx));
+        assert_eq!(said_of(&terminal, "same.png", cx).len(), 1, "the refusal stays while a card of that name is left");
+        view.update(cx, |view, cx| view.detach(0, cx));
+        assert!(said_of(&terminal, "same.png", cx).is_empty(), "and goes with the last card");
+        assert_eq!(view.read(cx).draft(cx), "look at both", "the words stay");
+    });
+}
+
+#[gpui_kit::test]
+fn files_that_are_back_when_the_press_is_made_from_the_page_go_with_the_message_and_take_the_refusal_along(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("space-refusal-back");
+    let (_guard, handle, view, _heard, twins) = restarted_with_twins(cx, drafts.path(), "same.txt");
+    let terminal = cx.update(|cx| view.read(cx).terminal.clone());
+    let both = [text(&twins[0]), text(&twins[1])];
+    forget_told();
+    send(cx, handle, &view);
+    assert_eq!((said_count(), cx.update(|cx| said_of(&terminal, "same.txt", cx).len())), (0, 1), "the first press is refused, and said once");
+    // One of the two is back on the disk: the press from the page finds it, the other is still the one refusal, and nothing goes.
+    std::fs::write(&twins[0], "one\n").unwrap();
+    back_to_the_page(cx, handle, &view);
+    send(cx, handle, &view);
+    assert_eq!(said_count(), 0, "nothing goes while a file of the field is not there");
+    assert!(view_of(cx, &view).away, "and the Thread is what shows");
+    assert_eq!(cx.update(|cx| said_of(&terminal, "same.txt", cx).len()), 1, "the refusal is one line still");
+    cx.update(|cx| {
+        let field = view.read(cx);
+        assert_eq!(field.attached(), both, "the cards are where they were, none twice");
+        assert!(!field.is_missing(&both[0]) && field.is_missing(&both[1]), "the file that is back is a file, the other is still not there");
+    });
+    // The other is back too: the press from the page goes with both files, and the refusal is gone from the Thread.
+    std::fs::write(&twins[1], "two\n").unwrap();
+    back_to_the_page(cx, handle, &view);
+    send(cx, handle, &view);
+    let said: Vec<Input> = said_so().into_iter().filter(|input| matches!(input, Input::Say { .. })).collect();
+    assert_eq!(said, [Input::Say { text: "look at both".into(), files: both.to_vec() }], "the message goes once, with both files");
+    assert!(view_of(cx, &view).away, "and the Thread is what shows");
+    assert!(cx.update(|cx| said_of(&terminal, "same.txt", cx).is_empty()), "nothing is said of a file that is not there any more");
 }

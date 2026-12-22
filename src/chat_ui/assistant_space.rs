@@ -1,6 +1,7 @@
 //! The page of an assistant, which stands where the list of its Thread is until the person goes on into a conversation: who it is (its picture, its name, what it is for and the Project it works in), four
 //! tabs (Overview, Tasks, Memory, History) and, under them, what the records say. The field stays where it is at the foot, so that what is written in it, and the wave beside it, go to THIS conversation:
-//! the page is a front for the Thread, not another Thread, and a message that is sent from the field takes the page away and shows the conversation.
+//! the page is a front for the Thread, not another Thread, and a message that is sent from the field takes the page away and shows the conversation. So does a press that is refused, for the refusal is
+//! said in the Thread (`ChatView::send_with`): the page gives way to it, and the field is as it was.
 //!
 //! The window knows what the records say (`Workspace::space_of`) and gives it as plain data each frame (`Source`); a press on a line is only an event for the window (`ChatEvent::AssistantSpace`), which reads
 //! the records again before it goes where the line says. What this view keeps is which tab is open and whether the person has gone on into the conversation, and it tells the window when that changes
@@ -162,8 +163,8 @@ impl ChatView {
         self.page_moved(cx);
     }
 
-    /// The conversation is what this Thread shows: a message was sent from the field, or a line of the page led to it. The page is only a front, so the conversation is this Thread's own. It asks the
-    /// window nothing: a Thread that has no page has none to leave.
+    /// The conversation is what this Thread shows: a message was sent from the field, a press on Send was refused (what refuses it is said in the conversation, which the page stands in front of), or a line
+    /// of the page led to it. The page is only a front, so the conversation is this Thread's own. It asks the window nothing: a Thread that has no page has none to leave.
     pub fn leave_space(&mut self, cx: &mut Context<Self>) {
         if !self.assistant_page.given || self.assistant_page.away {
             return;
