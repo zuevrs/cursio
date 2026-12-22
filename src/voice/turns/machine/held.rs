@@ -55,20 +55,25 @@ impl Machine {
 
     /// The recognizer failed. A recognizer that gave up on a room where nothing was said, under a key that is still down, is no fault: the person goes on. Where the talk has words that an earlier
     /// recognizer said in full, a failure of a later one does not take them with it: they are the talk's last words, and go when the key is let go (at once where it is), unless that recognizer showed
-    /// words after them (`part_only`), which are then no part to go alone. Whether the failure was met here, so that nothing else is done of it.
+    /// words after them (`part_only`), which are then no part to go alone, and unless it said last words of its own before it failed, which stand with them. Whether the failure was met here, so that
+    /// nothing else is done of it.
     pub(super) fn failed_under_the_key(&mut self, nothing_said: bool, why: &str, now: Instant, fx: &mut Vec<Effect>) -> bool {
         if nothing_said && self.held_through(now) {
             self.go_on(now, fx);
             return true;
         }
+        // A recognizer that said last words of its own before it failed has said them: they stand with the ones before it, and the failure takes nothing of them with it.
+        let said_itself = self.said_last_words_itself();
         // A recognizer that showed words after them and failed is not the end of a talk that ends with the part alone (`keep_the_part_and_what_followed`).
-        if self.part_only() {
+        if !said_itself && self.part_only() {
             self.keep_the_part_and_what_followed(Notice::Failed(why.to_string()), now, fx);
             return true;
         }
         let Some(cap) = self.cap.as_mut().filter(|cap| !cap.before.is_empty()) else { return false };
-        cap.over = true;
-        cap.last = Some(cap.before.clone());
+        if !said_itself {
+            cap.over = true;
+            cap.last = Some(cap.before.clone());
+        }
         if self.phase == Phase::Finalizing {
             self.finished(now, fx);
         }
@@ -89,6 +94,11 @@ impl Machine {
             Some(Kept { text: before, why: KeptWhy::NotSent(Refusal::Busy) }) => Kept { text: joined(&before, &said), why: KeptWhy::NotSent(Refusal::Busy) },
             _ => Kept { text: said, why: KeptWhy::NotSent(Refusal::Declined(why.to_string())) },
         });
+    }
+
+    /// Whether the open recognizer said last words of its own, after what the ones before it said in full: its last words are more than what stood before them (`Cap::before`).
+    fn said_last_words_itself(&self) -> bool {
+        self.cap.as_ref().is_some_and(|cap| cap.over && cap.last.as_deref().is_some_and(|last| last != cap.before))
     }
 
     /// Whether the open recognizer showed words after what an earlier one said in full: what was said in full is then only a part of what the person said, and the words after it were never said in full.

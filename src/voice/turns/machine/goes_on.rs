@@ -15,7 +15,8 @@
 //!
 //! The first words of a talk are not lost without a trace where a recognizer ends them either: the last words that come empty or never come, a recognizer that fails after them, a window that is left
 //! and a machine that sleeps under an open talk. What was said in full is kept as above, and what a recognizer had made of the first words is kept as text to write over by hand (`keep_what_was_heard`,
-//! `keep_as_heard`), and is never sent by anything but the person's own Send.
+//! `keep_as_heard`), and is never sent by anything but the person's own Send. A Thread that is moved, or that cannot be reached, keeps a phrase that was said in full the same way (`keep_a_phrase`), in
+//! place of first words that were kept before it and behind words that wait for an agent at work.
 //!
 //! On a Mac the speech layer begins the recognizer again by itself inside one talk (`speech::restart`) and says the talk's last words only when it cannot go on. What ends a capture there is the
 //! end of that talk, and the one new talk that is begun here is the only restart made here: a capture that is no more than a second old is not gone on over, a failure of the new talk begins
@@ -174,13 +175,19 @@ impl Machine {
     /// person's. It is not sent, because what it waited out its grace period for, a moment to cancel it in, is cut short by the loss and nothing is sent after a leave is withdrawn; and it is not let go
     /// of either: it is kept as words that did not go are (`Kept`), and the person sends it again, writes it over or lets it go once the call can listen. `why` is the system's own words for what went,
     /// where it has any, and the person is told by the notice of the loss. Nothing is listened over kept words, and what is said after them takes their place, so that a phrase that is said
-    /// again is not sent twice.
+    /// again is not sent twice; only words that wait for an agent at work stay, in front of it as one text, for they were never said again.
     pub(super) fn keep_what_was_said_in_full(&mut self, why: &str) {
         if self.mode != Mode::HandsFree || self.edit.is_some() || !matches!(self.phase, Phase::Listening | Phase::Pending | Phase::Finalizing) {
             return;
         }
         match self.said_in_full() {
-            Some(text) => self.kept = Some(Kept { text, why: KeptWhy::NotSent(Refusal::Declined(why.to_string())) }),
+            Some(text) => {
+                self.kept = Some(match self.kept.take() {
+                    // Words that wait for an agent at work stay kept for it and in front of what was said after them, as at `commit`: neither takes the other's place.
+                    Some(Kept { text: before, why: KeptWhy::NotSent(Refusal::Busy) }) => Kept { text: joined(&before, &text), why: KeptWhy::NotSent(Refusal::Busy) },
+                    _ => Kept { text, why: KeptWhy::NotSent(Refusal::Declined(why.to_string())) },
+                });
+            }
             None => self.keep_what_was_heard(),
         }
     }
@@ -189,14 +196,41 @@ impl Machine {
     /// for its last words. The phrase is for the Thread that the call was begun with, so nothing is handed to the one that is there now, and the talk is cut at once, as at `commit` when the look
     /// comes a moment later. It is kept as that does too, as words that did not go for that reason: a look that comes just before the grace period is out must not decide whether the person still has
     /// them. They are sent again only once the Thread they were said to is back (`resume` waits for it and `commit` asks again), and the end of the call hands them over the field to put in or let go of.
-    /// Words that were only partly heard are no phrase, and words that are kept already stay as they are.
+    /// Words that were only partly heard are no phrase. Words that are kept already give way to it or stay in front of it as at `commit` (`keep_a_phrase`).
     pub(super) fn keep_what_was_said_to_a_thread_that_moved(&mut self, now: Instant) {
-        if self.mode != Mode::HandsFree || self.edit.is_some() || self.kept.is_some() || !matches!(self.phase, Phase::Listening | Phase::Pending | Phase::Finalizing) {
+        if self.mode != Mode::HandsFree || self.edit.is_some() || !matches!(self.phase, Phase::Listening | Phase::Pending | Phase::Finalizing) {
             return;
         }
         if let Some(text) = self.said_in_full() {
-            self.keep(text, KeptWhy::NotSent(Refusal::Target), Notice::NotSent(Refusal::Target), now);
+            self.keep_a_phrase(text, Refusal::Target, now);
         }
+    }
+
+    /// The Thread cannot be reached (its link is down, or it is over) while a phrase that was said in full waits to go, or is being asked for its last words. The call stands still without the person
+    /// having asked for it, and what was said is not taken away with it without a trace, as when a window is left: the phrase is kept as words that did not go for the very reason that `commit` would
+    /// find a moment later, and is sent again once, by the person, when the Thread can be reached and the call goes on. First words that were only partly heard are kept to write over.
+    pub(super) fn keep_what_was_said_to_a_thread_out_of_reach(&mut self, now: Instant) {
+        if self.mode != Mode::HandsFree || self.edit.is_some() || !matches!(self.phase, Phase::Listening | Phase::Pending | Phase::Finalizing) {
+            return;
+        }
+        match self.said_in_full() {
+            Some(text) => {
+                let why = self.look.as_ref().and_then(|look| verdict(&look.facts, &text).err()).unwrap_or(Refusal::LinkDown);
+                self.keep_a_phrase(text, why, now);
+            }
+            None => self.keep_what_was_heard(),
+        }
+    }
+
+    /// Keeps a phrase that was said in full as words that did not go for `why`, and says so. What is said after kept words takes their place, so that a phrase that is said again is not sent twice,
+    /// as at `commit`; words that wait for an agent at work stay in front of it as one text, since they were never said again, and words that may have gone (`KeptWhy::Uncertain`) are not taken away.
+    fn keep_a_phrase(&mut self, text: String, why: Refusal, now: Instant) {
+        let text = match &self.kept {
+            Some(Kept { why: KeptWhy::Uncertain, .. }) => return,
+            Some(Kept { text: before, why: KeptWhy::NotSent(Refusal::Busy) }) => joined(before, &text),
+            _ => text,
+        };
+        self.keep(text, KeptWhy::NotSent(why.clone()), Notice::NotSent(why), now);
     }
 
     /// The window is lent to the Thread and the client of its agent has not been offered the tool (`Facts::awaits_tool`) while a phrase that was said in full waits out its grace period, with nothing

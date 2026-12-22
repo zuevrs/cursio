@@ -1245,7 +1245,8 @@ impl Machine {
             self.latest = None;
             self.pause(Pause::Target, now, fx);
         } else if gone && self.edit.is_none() {
-            // A message that is put together stays under the person's hands, and says what stops it from going.
+            // A message that is put together stays under the person's hands, and says what stops it from going. What was said in full is not taken away with the pause.
+            self.keep_what_was_said_to_a_thread_out_of_reach(now);
             self.pause(Pause::Link, now, fx);
         } else if awaits_tool {
             let under = self.look.as_ref().and_then(|look| look.facts.lent_under.clone());

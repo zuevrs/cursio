@@ -9,7 +9,8 @@
 //! What a hands-free talk does with a phrase that was said in full and waits to go, while the person goes on speaking over its end, is `next_phrase`, and what it does with the same phrase when the
 //! microphone, or the leave to listen, is lost while it waits is `kept_in_a_loss`. What a talk by the key does with the words that were said in full when the microphone is lost under it before the key
 //! is let go is `held_in_a_loss`. What it does with the first words of a talk that no recognizer had said in full when the microphone was lost (kept as text to write over by hand, never sent, and
-//! never put beside words that were said in full) is `heard_in_a_loss`.
+//! never put beside words that were said in full) is `heard_in_a_loss`. What a hands-free talk keeps when the call stands still for any other reason (a Thread that is moved or whose link is down) or
+//! after first words that came to nothing, and what a recognizer that fails after its own last words takes back, is `kept_over_a_pause`.
 //! What reaches the Thread when a recognizer ends a request by itself at a pause and the talk goes on over the next, with two phrases made in memory for a voice, is `synthetic_talk`.
 //! What the conversation keeps in sight of the turn that the Thread took last, for the strip to show beside what is being said now, is `last_turn`.
 //! How long a spoken turn takes, counted from the person's last words to the message, the reply, the ask for the voice and its first sound, with numbers and no words, is `pace`.
@@ -34,6 +35,7 @@ mod hands_free_call;
 mod input_lost;
 mod interplay;
 mod kept_in_a_loss;
+mod kept_over_a_pause;
 mod last_turn;
 mod follow_up;
 mod heard_in_a_loss;
