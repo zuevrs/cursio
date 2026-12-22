@@ -47,7 +47,10 @@ pub fn verdict(facts: &Facts, text: &str) -> Result<(), Refusal> {
 /// Whether the microphone may be opened for words that are about to be said. What is said is kept where it cannot go, so a turn at work and messages that wait
 /// are no reason to stay deaf; every other reason is one for any delivery, and the person is told at once and not after they have spoken.
 pub fn listen_verdict(facts: &Facts) -> Result<(), Refusal> {
-    verdict(&Facts { working: false, queued: 0, ..facts.clone() }, "words")
+    // A window already lent to this Thread can hold the first phrase while the agent gets its tools.
+    // Only the microphone gets this exception. Sending still needs the original lease and a ready client.
+    let ready = facts.ready || (facts.awaits_tool && facts.lent_under.is_some());
+    verdict(&Facts { ready, working: false, queued: 0, ..facts.clone() }, "words")
 }
 
 /// Where words that the plain way refuses for the one reason that a turn is at work may go instead: nowhere unless that is the whole of the reason (nothing waits ahead of them,
@@ -205,6 +208,19 @@ mod tests {
         // Still refused for what is wrong with the words themselves.
         assert_eq!(verdict_by(&Facts::open(), "/clear", Delivery::Queue), Err(Refusal::Command));
         assert_eq!(verdict_by(&Facts { queued: 2, ..Facts::open() }, "hi", Delivery::Steer), Err(Refusal::QueueWaits));
+    }
+
+    #[test]
+    fn a_named_lease_allows_listening_while_the_tool_list_is_pending_but_never_delivery() {
+        let pending = Facts { ready: false, awaits_tool: true, lent_under: Some("first".into()), ..Facts::open() };
+        assert_eq!(listen_verdict(&pending), Ok(()));
+        assert_eq!(verdict(&pending, "show me"), Err(Refusal::NotReady));
+        assert_eq!(listen_verdict(&Facts { lent_under: None, ..pending.clone() }), Err(Refusal::NotReady));
+        assert_eq!(listen_verdict(&Facts { awaits_tool: false, ..pending.clone() }), Err(Refusal::NotReady));
+        assert_eq!(listen_verdict(&Facts { over: true, ..pending.clone() }), Err(Refusal::NotReady));
+        assert_eq!(listen_verdict(&Facts { ask_waits: true, ..pending.clone() }), Err(Refusal::AskWaits));
+        assert_eq!(listen_verdict(&Facts { budget_stops: true, ..pending.clone() }), Err(Refusal::Budget));
+        assert_eq!(listen_verdict(&Facts { link_up: false, ..pending }), Err(Refusal::LinkDown));
     }
 
     #[test]

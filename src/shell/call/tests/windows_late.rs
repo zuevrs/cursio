@@ -254,6 +254,12 @@ fn a_yes_to_hearing_online_does_not_outlive_a_change_to_stay_on_this_pc_made_bef
 fn hold_to_talk_chosen_while_the_pc_is_read_is_the_way_the_call_begins_in_and_nothing_listens(cx: &mut TestAppContext) {
     let s = scene(cx, "Codex", true);
     let config = ScratchConfig::held();
+    // Choosing a call mode reloads the file. Keep the simulated PC's language there too, so the
+    // mode is the only setting that changes, independent of the test computer's keyboard layout.
+    s.late_does(cx, |shell, window, cx| {
+        use crate::config_edit::Pick;
+        assert!(shell.picks(&[Pick::DictationLanguage("en-US".into()), Pick::DictationOnDevice(true)], window, cx));
+    });
     let asked = on_a_pc(&s, cx, pc(), "en-US", true);
     s.set_time(0);
     s.go_to(cx, PANE);

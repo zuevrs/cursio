@@ -933,3 +933,4 @@ mod screen_words;
 mod joinflow;
 mod lost_input;
 mod first_words_left;
+mod tool_ready;

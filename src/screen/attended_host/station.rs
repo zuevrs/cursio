@@ -482,6 +482,24 @@ pub fn the_app() -> Option<Arc<Station>> {
     APP.get().cloned()
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The station that the test running on this thread made in the place of the app's (`isolated`), read only by the wait for the tool: the app's own is never made in a test, and what the window
+    /// tells the app's station each frame is not told to this one. A thread that made none sees none, so a test cannot lend its station to another.
+    static STAND_IN: std::cell::RefCell<Option<Arc<Station>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The station that the wait for the tool reads: the app's, and in a test the one that the test made.
+#[cfg(test)]
+fn station_for_the_wait() -> Option<Arc<Station>> {
+    STAND_IN.with(|stood| stood.borrow().clone()).or_else(the_app)
+}
+
+#[cfg(not(test))]
+fn station_for_the_wait() -> Option<Arc<Station>> {
+    the_app()
+}
+
 /// Whether what is said to the agent of a Thread is to wait, because the window is lent to the Thread (`lent`) and the client of its agent has not been offered the tool under that very yes
 /// (`offered`, `Station::offered_under`). Both live transports can report a written list. A file cannot.
 pub fn tool_awaited(door: crate::vendors::ToolsDoor, lent: bool, offered: bool) -> bool {
@@ -496,7 +514,7 @@ pub fn tool_wait_of(who: &str, thread: &str) -> (bool, Option<String>) {
     let lease = crate::screen::attended::live().and_then(|live| live.controller().lease_of(thread));
     let mark = lease.as_deref().map(crate::screen::attended_agent::mcp::mark_of);
     let Some(agent) = crate::vendors::by_name(who) else { return (false, mark) };
-    let Some(station) = the_app() else { return (false, mark) };
+    let Some(station) = station_for_the_wait() else { return (false, mark) };
     let offered = lease.as_deref().is_some_and(|lease| station.offered_under(thread, lease));
     let door = agent.spec().tools_door;
     if door == crate::vendors::ToolsDoor::Http && !crate::screen::attended_agent::capabilities::offered_here(agent.spec().id) {
@@ -563,6 +581,10 @@ pub fn start() -> Option<Arc<Station>> {
 
 #[cfg(test)]
 pub(in crate::screen::attended_host) mod tests;
+#[cfg(test)]
+pub(crate) mod isolated;
+#[cfg(test)]
+mod isolated_tests;
 #[cfg(test)]
 mod access_tests;
 #[cfg(all(test, target_os = "macos"))]

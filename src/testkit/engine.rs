@@ -214,6 +214,9 @@ pub(crate) mod screen {
         pub(crate) use crate::screen::attended::stand_in::{Machine, Port};
         pub(crate) use crate::screen::attended::uninstall;
     }
+    pub(crate) mod attended_host {
+        pub(crate) use crate::screen::attended_host::station::isolated::Isolated;
+    }
     pub(crate) mod attended_ui {
         pub(crate) use crate::screen::attended_ui::reset;
     }
