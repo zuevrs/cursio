@@ -255,3 +255,23 @@ fn a_return_to_an_agent_that_was_in_the_thread_is_given_nothing_of_what_waited_a
     assert_eq!(kept(&state, &folder, "s1"), ["first", "second"]);
     assert!(kept(&state, &folder, "s2").is_empty());
 }
+
+#[test]
+fn a_helper_that_reports_while_the_new_session_is_begun_does_not_keep_what_waited_in_the_old_one_from_coming_back() {
+    for door in GIVING {
+        let state = Scratch::new("refused-report");
+        let folder = std::env::temp_dir();
+        closed(&state, codex_in(&folder), said_in("agent", &[]), &["first", "second"]);
+        let mut talk = goes_back(&state, door, codex_in(&folder));
+        talk.says(helper_done());
+        begins(&mut talk, as_session(said_in("agent", &[]), "s2"));
+        let told = talk.heard();
+        assert_eq!(told_waiting(&told), ["first", "second"], "{door:?}: each is shown waiting, once, though a report waited when the session came up: {told:?}");
+        let words = talk.engine.queued_words();
+        assert_eq!(words.len(), 3, "{door:?}: the report waits with them: {words:?}");
+        assert_eq!(words[..2], ["first", "second"], "{door:?}: and behind them");
+        assert!(prompts_sent(&talk).is_empty(), "{door:?}: nothing is sent on the person's behalf: {:?}", talk.sent_methods());
+        assert_eq!(kept(&state, &folder, "s2"), ["first", "second"], "{door:?}: they are the Thread's own list from then on");
+        assert_eq!(kept(&state, &folder, "s1"), ["first", "second"], "{door:?}: and the one of the session that was refused, while they wait");
+    }
+}

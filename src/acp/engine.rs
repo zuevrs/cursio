@@ -1290,6 +1290,8 @@ pub struct Engine {
     pub(super) later: Vec<Pending>,
     /// Whether `self.queue` was restored from disk on `session/load` and is waiting for the person to press send before starting a turn.
     queue_paused: bool,
+    /// Whether `restore_queue` has looked for the list that the session kept: until it has, a Thread that goes back to a session writes none (`queue_unread`).
+    queue_read: bool,
     /// The session that the Thread went back to and the agent would not open, and what became of the messages that waited in it (`refused.rs`).
     refused: refused::Refused,
     /// The access that the agent last said (`scope.rs`), and the change of it that waits for the person's word.
@@ -1592,6 +1594,7 @@ impl Engine {
             helper_stops: Vec::new(),
             later: Vec::new(),
             queue_paused: false,
+            queue_read: false,
             refused: refused::Refused::default(),
             scope: scope::Guard::default(),
             #[cfg(test)]
@@ -2436,9 +2439,11 @@ impl Engine {
                     self.queue_paused = false;
                     self.next(out);
                 } else if let Some((from, to)) = self.swap_places(from, to, text.as_deref()) {
+                    // The window is told the rows of the two, which are not their places where a report of a helper stands in front of them or between.
+                    let (from_row, to_row) = (self.row_of(from), self.row_of(to));
                     self.queue.swap(from, to);
                     self.save_queue();
-                    self.window(out, chat::Event::QueueMoved { from, to });
+                    self.window(out, chat::Event::QueueMoved { from: from_row, to: to_row });
                 }
             }
             chat::Input::SubagentWake(wake) => self.on_subagent_wake(wake, out),
@@ -2566,6 +2571,8 @@ impl Engine {
     /// is told, to drop the row; one that came later is told of it too, in its place.
     fn unqueue(&mut self, at: usize, text: &str, out: &mut Vec<Out>) {
         let Some(place) = self.queued_at(at, text) else { return };
+        // The window is told the row that the message had, which is not its place in the queue where a report of a helper waits before it.
+        let row = self.row_of(place);
         if let Some(removed) = self.queue.remove(place) {
             // A combination that is taken back to be changed keeps what it was made of, for the message that comes back (`SayAgain`).
             if !removed.parts.is_empty() {
@@ -2580,7 +2587,7 @@ impl Engine {
             self.queue_paused = false;
         }
         self.save_queue();
-        self.window(out, chat::Event::Unqueued { at: place });
+        self.window(out, chat::Event::Unqueued { at: row });
     }
 
     /// The words of the messages that wait, in the order they will be said.
@@ -2589,25 +2596,57 @@ impl Engine {
         self.queue.iter().map(|waiting| waiting.text.clone()).collect()
     }
 
-    /// Where the message that waits is, as a window names it: at this place, or, if it is not the one with these words any more, the
-    /// first that waits with them.
-    fn queued_at(&self, at: usize, text: &str) -> Option<usize> {
-        match self.queue.get(at) {
+    /// The row that a window names, as it names it (`chat::Input::Unqueue`: the place among the messages that wait, the oldest is 0): the one at this place, if it has these words, or, if it has not any more (the
+    /// hand was on its way while the one before it was taken up), the first that has them. A report of a helper that waits has no row (`Saying::wake`) and is never named, by a place or by words.
+    fn row_named(&self, at: usize, text: &str) -> Option<usize> {
+        let rows: Vec<&Saying> = self.queue.iter().filter(|waiting| !waiting.wake).collect();
+        match rows.get(at) {
             Some(waiting) if waiting.text == text => Some(at),
-            _ => self.queue.iter().position(|waiting| waiting.text == text),
+            _ => rows.iter().position(|waiting| waiting.text == text),
         }
     }
 
-    /// The two places that a move of the queue swaps, as a window names them (b4841): the message at `from`, which is the one with the words `text` (the first that waits with
-    /// them where it is not: the hand was on its way while the one before it was taken up), and the one at `to`, which has moved as far as that message did. Where no words are
-    /// told the places are as they were named. None where a message is not waiting, or where the two are one.
+    /// Where the message that waits is in the queue, as a window names it (`row_named`). With a report of a helper in front of it or between, the row is not the place in the queue: two messages
+    /// with the same words and other files are told apart by it, and a report is not taken for a message.
+    fn queued_at(&self, at: usize, text: &str) -> Option<usize> {
+        self.place_of_row(self.row_named(at, text)?)
+    }
+
+    /// The place in the queue of the message that has this row among the ones that wait; none where no message has it.
+    fn place_of_row(&self, row: usize) -> Option<usize> {
+        self.queue.iter().enumerate().filter(|(_, waiting)| !waiting.wake).nth(row).map(|(place, _)| place)
+    }
+
+    /// The row that the message at `place` of the queue has among the ones that wait: a report of a helper has none (`Saying::wake`), so it is not counted.
+    fn row_of(&self, place: usize) -> usize {
+        self.queue.iter().take(place).filter(|waiting| !waiting.wake).count()
+    }
+
+    /// The message at `place` goes up to `to` (`to` is not after it), swapped with each one before it, and a window is told each swap of two rows: a report of a helper that waits has no row, so passing one
+    /// tells the window nothing, and the row that moves is counted without it.
+    fn lift(&mut self, place: usize, to: usize, out: &mut Vec<Out>) {
+        let mut row = self.row_of(place);
+        for at in (to + 1..=place).rev() {
+            let passes_row = !self.queue[at - 1].wake;
+            self.queue.swap(at, at - 1);
+            if passes_row {
+                self.window(out, chat::Event::QueueMoved { from: row, to: row - 1 });
+                row -= 1;
+            }
+        }
+    }
+
+    /// The two places of the queue that a move swaps, as a window names them by rows (b4841): the message at row `from`, which is the one with the words `text` (the first that waits with
+    /// them where it is not: the hand was on its way while the one before it was taken up), and the one at row `to`, which has moved as far as that message did. Where no words are told the rows
+    /// are as they were named. None where a message is not waiting, where the row is no message's (a report of a helper has none), or where the two are one.
     fn swap_places(&self, from: usize, to: usize, text: Option<&str>) -> Option<(usize, usize)> {
-        let place = match text {
-            Some(text) => self.queued_at(from, text)?,
+        let row = match text {
+            Some(text) => self.row_named(from, text)?,
             None => from,
         };
-        let to = if place >= from { to.checked_add(place - from)? } else { to.checked_sub(from - place)? };
-        (place != to && place < self.queue.len() && to < self.queue.len()).then_some((place, to))
+        let to_row = if row >= from { to.checked_add(row - from)? } else { to.checked_sub(from - row)? };
+        let (place, to_place) = (self.place_of_row(row)?, self.place_of_row(to_row)?);
+        (place != to_place).then_some((place, to_place))
     }
 
     /// What waits for its turn is given up, the oldest first, as a window is told: Stop is to stop, and not to go on to the
@@ -2648,8 +2687,15 @@ impl Engine {
         keys
     }
 
+    /// Whether the file of the queue still holds a list that this Thread has not read: a Thread that goes back to a session finds the messages that waited in it there (`restore_queue`), and
+    /// whatever it wrote before that (a report of a helper that came while the session loaded, a message said then) would take them away, a list of no message that is written removing the file.
+    fn queue_unread(&self) -> bool {
+        // On a refused return the old id has left resume, but its messages must still survive until the replacement session opens.
+        !self.queue_read && !self.rows_held && (self.opts.resume.is_some() || self.refused_unread_key().is_some())
+    }
+
     pub(super) fn save_queue(&self) {
-        if !self.chat.on {
+        if !self.chat.on || self.queue_unread() {
             return;
         }
         let keys = self.queue_keys();
@@ -2685,12 +2731,16 @@ impl Engine {
     /// A return to an agent that was in the Thread, of which the window holds every row (`rows_held`), reads none, whether the agent opens the session or turns it down: what waited when the
     /// Thread was let go of is in the field of the Thread that took its place, and the list on disk is the one that the old agent left, not what waits now. Read again it would show the messages
     /// waiting a second time, and the first words that tell the agent what was said before would let them go before the person pressed anything. The list is left as it is.
+    ///
+    /// What waits already when the list is read first (a report of a helper that came while the session loaded, a message said then) was not written (`queue_unread`), and does not keep the list from being
+    /// read: what the session kept was said before it, so it stands in front, once, and the file holds the whole of it from then on. A second look is made only for a queue that is empty, as it was.
     pub(super) fn restore_queue(&mut self, out: &mut Vec<Out>) {
+        let first = !std::mem::replace(&mut self.queue_read, true);
         if self.rows_held {
             return;
         }
         let refused = if self.opts.resume.is_none() { self.refused_unread_key() } else { None };
-        if !self.chat.on || (self.opts.resume.is_none() && refused.is_none()) || !self.queue.is_empty() {
+        if !self.chat.on || (self.opts.resume.is_none() && refused.is_none()) || (!first && !self.queue.is_empty()) {
             return;
         }
         let keys = match &refused {
@@ -2701,10 +2751,17 @@ impl Engine {
         if refused.is_some() {
             self.refused_read(!saved.is_empty());
         }
+        // How many rows of waiting messages the Thread has been told already: what was said while the session loaded (a report of a helper has no row).
+        let newer = self.queue.iter().filter(|waiting| !waiting.wake).count();
+        let waited = !self.queue.is_empty();
         if saved.is_empty() {
+            if waited {
+                self.save_queue();
+            }
             return;
         }
         self.queue_paused = true;
+        let mut restored = 0;
         for item in saved {
             self.window(
                 out,
@@ -2721,10 +2778,18 @@ impl Engine {
                 Vec::new()
             };
             let message = self.named(Saying { text: item.text, files: item.files, parts, ..Saying::default() });
-            self.queue.push_back(message);
+            // What the session kept was said before whatever waits now: it stands in front of it, in its own order.
+            self.queue.insert(restored, message);
+            restored += 1;
+        }
+        // The rows of what was said while the session loaded were told before these, and stand behind them as the messages do.
+        for done in 1..=restored {
+            for row in (done..done + newer).rev() {
+                self.window(out, chat::Event::QueueMoved { from: row, to: row - 1 });
+            }
         }
         // What came back is the list of the session that the Thread is in now, from this moment: a Thread that is closed before anything changes finds it there.
-        if refused.is_some() {
+        if refused.is_some() || waited {
             self.save_queue();
         }
     }

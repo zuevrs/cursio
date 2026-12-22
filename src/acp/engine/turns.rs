@@ -828,10 +828,7 @@ impl Engine {
             }
             return;
         };
-        for i in (to + 1..=place).rev() {
-            self.queue.swap(i, i - 1);
-            self.window(out, chat::Event::QueueMoved { from: i, to: i - 1 });
-        }
+        self.lift(place, to, out);
         self.save_queue();
         // The message goes when the turn has ended or at once, whatever the agent does with its context: a compaction that began inside the turn
         // (b481) is waited for after the turn, and the message of a person who pressed Send now is not held for it.
@@ -904,10 +901,7 @@ impl Engine {
             (None, None) => (prompt_msg, SteerWay::Prompt),
         };
         // It goes first, as the window has the queue, and then it leaves it, as the agent has it.
-        for i in (1..=place).rev() {
-            self.queue.swap(i, i - 1);
-            self.window(out, chat::Event::QueueMoved { from: i, to: i - 1 });
-        }
+        self.lift(place, 0, out);
         let Some(saying) = self.queue.pop_front() else { return false };
         self.save_queue();
         if let Some((method, params)) = notice_msg {
