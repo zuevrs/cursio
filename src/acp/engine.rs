@@ -372,7 +372,11 @@ const MOST_LOOKED_BACK: usize = 256;
 impl Telling {
     pub(super) fn weight(event: &chat::Event) -> usize {
         64 + match event {
-            chat::Event::Said { text, .. } | chat::Event::Thought { text } | chat::Event::User { text, .. } | chat::Event::Mandate { text } => text.len(),
+            chat::Event::Said { text, .. }
+            | chat::Event::Thought { text }
+            | chat::Event::User { text, .. }
+            | chat::Event::SteerGivenBack { text, .. }
+            | chat::Event::Mandate { text } => text.len(),
             chat::Event::ToolEnded { details, .. } => details.len() * 80,
             chat::Event::Ask { details, shape, .. } => details.len() * 80 + shape.plan.as_ref().map_or(0, String::len),
             chat::Event::Plan { steps } => steps.len() * 80,
@@ -398,6 +402,10 @@ impl Telling {
             chat::Event::Thought { text } if too_long(text) => Some(pieces(text).map(|piece| chat::Event::Thought { text: piece.to_string() }).collect()),
             chat::Event::User { text, queued, files } if too_long(text) => {
                 Some(vec![chat::Event::User { text: format!("{}\u{2026}", &text[..piece_at(text)]), queued: *queued, files: files.clone() }])
+            }
+            // A message that a steer gave back is cut as it was when it was told as sent, so that it names the same row.
+            chat::Event::SteerGivenBack { text, files } if too_long(text) => {
+                Some(vec![chat::Event::SteerGivenBack { text: format!("{}\u{2026}", &text[..piece_at(text)]), files: files.clone() }])
             }
             // What a Stop gives back of the messages that waited is one event for all of them, and a few long messages are more than a window takes
             // together: it drops such an event whole and the words are lost, so they come in as many events as they need, in their order.

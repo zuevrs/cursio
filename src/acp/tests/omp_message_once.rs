@@ -277,3 +277,39 @@ fn what_omp_took_up_begins_in_its_own_row_when_a_report_of_a_helper_waits_ahead_
     assert_eq!(talk.engine.queued_words()[1..].to_vec(), ["two", "later"], "what omp took up leaves, and what waits here stays");
     assert_eq!(rows(&log), ["one", "fresh", "two (waits)", "later (waits)"], "the row that begins is the one that omp took up: {:?}", log.items);
 }
+
+/// What omp took up while the turn that is at work goes on is a row of that turn, and the same words said again are a message of their own that waits behind the rest: the row that omp took up is
+/// not made again as one that waits, and what waits in the Thread is what the queue holds.
+#[test]
+fn the_same_words_said_again_after_omp_took_a_message_up_are_a_message_of_their_own_that_waits() {
+    let state = Scratch::new("omp-took-up-twin");
+    let (mut talk, mut bridge, mut log) = omp_idle();
+    talk.engine.queue_folder = Some(state.path().to_path_buf());
+    talk.update(omp_compacts("in_progress"));
+    for words in ["one", "two"] {
+        talk.says(chat::Input::Say { text: words.into(), files: vec![] });
+    }
+    talk.says(chat::Input::SendNow { at: 0, text: "one".into() });
+    thread_of(&mut talk, &mut log);
+    omp_says(&mut talk, &mut bridge, &queue(&[], &[]));
+    thread_of(&mut talk, &mut log);
+    let from = talk.sent.len();
+    talk.says(chat::Input::Say { text: "fresh".into(), files: vec![] });
+    to_omp(&talk, &mut bridge, from);
+    omp_says(&mut talk, &mut bridge, &queue(&[], &["fresh"]));
+    thread_of(&mut talk, &mut log);
+    // omp takes it up while the turn goes on: it is told as begun, and the row that begins is that one.
+    omp_says(&mut talk, &mut bridge, &queue(&[], &[]));
+    thread_of(&mut talk, &mut log);
+    assert_eq!(rows(&log), ["one", "fresh", "two (waits)"], "{:?}", log.items);
+    assert_eq!(talk.engine.queued_words(), ["two"]);
+    // The person says the same words once more: a message of its own, which waits behind the second, and the row that omp took up stays where it began.
+    let from = talk.sent.len();
+    talk.says(chat::Input::Say { text: "fresh".into(), files: vec![] });
+    thread_of(&mut talk, &mut log);
+    assert_eq!(rows(&log), ["one", "fresh", "two (waits)", "fresh (waits)"], "{:?}", log.items);
+    assert_eq!(talk.engine.queued_words(), ["two", "fresh"]);
+    let asked = to_omp(&talk, &mut bridge, from);
+    let given = asked.iter().filter(|command| command["type"] == "follow_up" && command["message"] == "fresh").count();
+    assert_eq!(given, 1, "omp is given the new message once: {asked:?}");
+}

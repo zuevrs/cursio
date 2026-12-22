@@ -77,11 +77,25 @@ fn a_spoken_message_that_was_taken_into_the_turn_makes_the_turn_spoken_and_one_t
     log.keep_spoken(&[2]);
     log.apply(Event::Started);
     assert!(log.spoken_turn(), "the turn took the spoken words in");
-    log.apply(queued("spoken"));
+    // Mended to the NEW fact: the program says that the steer came back by an event of its own, and a `User` that waits is a message of its own.
+    log.apply(Event::SteerGivenBack { text: "spoken".into(), files: Vec::new() });
     assert!(!log.spoken_turn(), "it is back in the queue: the turn is the typed message's again");
     log.apply(done());
     log.apply(Event::Started);
     assert!(log.spoken_turn(), "and when it is taken up it is still the words that were said into a call");
+}
+
+#[test]
+fn the_same_words_typed_again_while_a_spoken_message_is_in_the_turn_are_a_message_of_their_own() {
+    let mut log = log_of(vec![hello(), user("typed"), Event::Started, working(), queued("spoken")]);
+    log.keep_spoken(&[2]);
+    log.apply(Event::Started);
+    assert!(log.spoken_turn(), "the turn took the spoken words in");
+    log.apply(queued("spoken"));
+    assert!(log.spoken_turn(), "the words typed again are no steer that came back: the turn keeps the words that were said into a call");
+    log.apply(done());
+    log.apply(Event::Started);
+    assert!(!log.spoken_turn(), "and the message that waited and begins the next turn was typed");
 }
 
 #[test]

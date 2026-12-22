@@ -871,6 +871,15 @@ pub enum Event {
         #[serde(default)]
         id: u64,
     },
+    /// A steer that the agent did not take (it refused the message, did not answer in time, or said that no turn was at work): the message that was moved into the turn (`Started` while the turn went on) is
+    /// first in the queue again, in these words and with these files. It is the one way that a row of the turn becomes a row that waits again, and it is the program that says so: a `User` that waits is always
+    /// a message of its own, whatever words it has. It is a change of the conversation, so it is told again to a window that comes later, in its order among the rows. A window that does not know it lets it go
+    /// (an event it cannot read is dropped), and keeps the message as a row of the turn.
+    SteerGivenBack {
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
+    },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -3087,57 +3096,16 @@ impl ChatLog {
             Event::Commands { items } => self.commands = items,
             Event::ModelsCut { offered, held } => self.models_cut = (offered > held).then_some((offered, held)),
             Event::User { text, queued: true, files } => {
-                // It waits at the end, behind what the agent is still saying; if a mid-turn steer failed, the message
-                // that had been moved into the turn goes back to the front of the queue instead of duplicating.
+                // It waits at the end, behind what the agent is still saying, and it is a message of its own whatever words it has: the same words said again while an earlier message of them was taken
+                // into the turn (a steer, or the agent took it up) are two messages. A message that a steer gave back is told by its own event (`SteerGivenBack`), and the words and the files of the
+                // rows never say that one message is another.
                 let text = crate::chat_restart::displayed_user_text(&text).to_string();
                 // A first message that the program holds back (no room under the limit, the access, another account) is told as one that waits: it is the row that stood for it since before
                 // the agent was up, and it makes no second.
                 if self.queues_early(&text, &files) {
                     return;
                 }
-                // The program tells a message that came back and a new one in the same words and names neither, so the words and the files are all that tell them apart: a message that says
-                // what a message of this turn said, in the same files, is taken for the one that came back, and any other is new. Two messages of one turn that say the same words cannot be
-                // told apart by this; only the program can say which it is.
-                // The turn that goes on begins after the last footer, and after what was told again from the session's history: a replay
-                // has no footers, and a message that says what one of its messages said must not be taken for the steered one.
-                let after_footer = self.run_start();
-                let first_user = self.items[after_footer..]
-                    .iter()
-                    .position(|item| matches!(item, Item::User { queued: false, .. }))
-                    .map(|pos| after_footer + pos);
-                // The message that began the turn is never the one that came back: whoever says it again has said it twice. A turn that began with no message of the person's (a report of a
-                // helper woke the agent) has the steered message first, and it is known by its mark.
-                let steered_pos = first_user.and_then(|first| {
-                    let from = if self.was_steered(first) { first } else { first + 1 };
-                    self.items[from..]
-                        .iter()
-                        .rposition(|item| matches!(item, Item::User { text: held, queued: false, files: held_files } if held == &text && held_files == &files))
-                        .map(|pos| from + pos)
-                });
-                if let Some(at) = steered_pos {
-                    // The message that goes back is the same one, said as it was: its row is made again, and keeps what it was said by.
-                    let spoken = self.is_spoken_row(at);
-                    self.items.remove(at);
-                    // The row is no longer in the turn: it has no mark, and the marks of the rows after it stand one place nearer the top.
-                    self.steered.retain(|(row, _)| *row != at);
-                    for (row, _) in &mut self.steered {
-                        if *row > at {
-                            *row -= 1;
-                        }
-                    }
-                    let first_queued = self
-                        .items
-                        .iter()
-                        .position(|item| matches!(item, Item::User { queued: true, .. }))
-                        .unwrap_or(self.items.len());
-                    self.touch(at.min(first_queued));
-                    self.items.insert(first_queued, Item::User { text, queued: true, files });
-                    if spoken {
-                        self.mark_spoken_row(first_queued);
-                    }
-                } else {
-                    self.items.push(Item::User { text, queued: true, files });
-                }
+                self.items.push(Item::User { text, queued: true, files });
             }
             Event::User { text, queued: false, files } => {
                 self.dropped_queue.clear();
@@ -3693,6 +3661,7 @@ impl ChatLog {
                     self.dropped_queue.push((self.told, messages));
                 }
             }
+            Event::SteerGivenBack { text, files } => self.steer_given_back(text, files),
         }
     }
 
@@ -5093,6 +5062,9 @@ mod new_tab_note_tests;
 mod queue_move_tests;
 #[cfg(test)]
 mod queue_twins_tests;
+
+/// A steer that the agent did not take: the message that was moved into the turn waits again (`Event::SteerGivenBack`), and no message is ever taken for another by what it says.
+mod steered_back;
 
 /// Waiting messages combined into one and split again: what the program tells of its queue, why it would not, and what a window does with it (`queue_join`).
 pub mod queue_join;

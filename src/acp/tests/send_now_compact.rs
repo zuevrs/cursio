@@ -106,7 +106,9 @@ fn a_compaction_that_codex_does_not_let_steer_gives_the_message_back_with_the_re
         notes.iter().any(|(text, bad)| *bad && text.contains("did not take it while it works") && text.contains("cannot steer a compact turn") && text.starts_with("Your message is back in the queue.")),
         "the press says what became of it: {notes:?}"
     );
-    assert!(told.iter().any(|event| matches!(event, chat::Event::User { text, queued: true, .. } if text == "second")), "its row is in the strip again: {told:?}");
+    // Mended to the NEW fact: a steer that was not taken is told by its own event, and a `User` that waits is a message of its own, which this message is not.
+    assert!(told.iter().any(|event| matches!(event, chat::Event::SteerGivenBack { text, .. } if text == "second")), "its row is in the strip again: {told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::User { queued: true, .. })), "and it is not told as a new message that waits: {told:?}");
     assert_eq!(talk.engine.waiting(), ["second"]);
     assert_eq!(prompts_sent(&talk), ["/compact"], "it is not sent while the compaction runs");
     // The compaction ends by itself and the message is what comes next: once.

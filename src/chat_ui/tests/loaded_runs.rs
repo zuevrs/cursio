@@ -288,7 +288,8 @@ fn a_steer_that_failed_goes_back_to_the_queue_after_a_history_as_it_did_before_i
     for event in [asked("go on"), Event::Started, asked("and also this")] {
         log.apply(event);
     }
-    log.apply(Event::User { text: "and also this".into(), queued: true, files: Vec::new() });
+    // Mended to the NEW fact: the program says that the steer came back by an event of its own, and a `User` that waits is a message of its own.
+    log.apply(Event::SteerGivenBack { text: "and also this".into(), files: Vec::new() });
     let users: Vec<(&str, bool)> = log
         .items
         .iter()
@@ -298,5 +299,27 @@ fn a_steer_that_failed_goes_back_to_the_queue_after_a_history_as_it_did_before_i
         })
         .collect();
     assert_eq!(users, [("a", false), ("go on", false), ("and also this", true)], "the steered copy is the one that waits again");
+    assert_eq!(log.history, 2);
+}
+
+#[test]
+fn the_same_words_said_again_after_a_steer_that_the_agent_took_are_a_message_of_their_own_after_a_history() {
+    let mut log = loaded(vec![asked("a"), said("one")]);
+    for event in [asked("go on"), Event::Started] {
+        log.apply(event);
+    }
+    // A message that waits is moved into the turn and the agent takes it; the person says the same words once more.
+    log.apply(Event::User { text: "and also this".into(), queued: true, files: Vec::new() });
+    log.apply(Event::Started);
+    log.apply(Event::User { text: "and also this".into(), queued: true, files: Vec::new() });
+    let users: Vec<(&str, bool)> = log
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::User { text, queued, .. } => Some((text.as_str(), *queued)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(users, [("a", false), ("go on", false), ("and also this", false), ("and also this", true)], "the one that the turn took in stays, and the new one waits behind it");
     assert_eq!(log.history, 2);
 }

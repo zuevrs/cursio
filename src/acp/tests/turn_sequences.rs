@@ -649,11 +649,12 @@ impl Sim {
 
     /// What the window is told, held against what is known of the messages and the questions.
     fn emitted(&mut self, event: &chat::Event, cause: &Cause, ends_badly: bool) -> Result<(), String> {
+        // Mended to the NEW fact: a message that a steer gave back is told by its own event (`SteerGivenBack`), and no longer as a `User` that waits.
         match event {
-            chat::Event::User { text, queued: true, .. } if ends_badly && self.second_sent.contains(text) => {
+            chat::Event::User { text, queued: true, .. } | chat::Event::SteerGivenBack { text, .. } if ends_badly && self.second_sent.contains(text) => {
                 self.second_given_back.insert(text.clone());
             }
-            chat::Event::User { text, queued: true, .. } if self.steer_requests.contains_key(text) => {
+            chat::Event::User { text, queued: true, .. } | chat::Event::SteerGivenBack { text, .. } if self.steer_requests.contains_key(text) => {
                 self.given_back_steers.insert(text.clone());
             }
             chat::Event::Started => self.count("started"),

@@ -180,9 +180,22 @@ fn a_message_that_was_steered_into_the_turn_and_goes_back_to_the_queue_is_a_row_
     let reply = named_at(&log, 2);
     log.apply(Event::Started);
     assert_eq!(seat_of(&log, reply), Seat::Turn, "the turn at work took it in");
-    // The agent gives it back: the row of the turn is taken out and another waits at the front of the queue.
-    log.apply(queued("the reply"));
+    // The agent gives it back (mended to the NEW fact: the program says so by an event of its own): the row of the turn is taken out and another waits at the front of the queue.
+    log.apply(Event::SteerGivenBack { text: "the reply".into(), files: Vec::new() });
     assert_eq!(seat_of(&log, reply), Seat::Gone, "the name of the first row is not the name of the row that is made again");
+}
+
+#[test]
+fn the_same_words_said_again_while_the_reply_is_in_the_turn_are_a_row_of_their_own() {
+    let mut log = at_work(&["the reply"]);
+    let reply = named_at(&log, 2);
+    log.apply(Event::Started);
+    assert_eq!(seat_of(&log, reply), Seat::Turn, "the turn at work took it in");
+    // The person says the same words again: a message that waits is a message of its own, and the row that the turn took in stays where it is, with its name.
+    log.apply(queued("the reply"));
+    assert_eq!(seat_of(&log, reply), Seat::Turn, "the name follows the row that was taken in, and no row that says the same takes it");
+    let rows = log.items.iter().filter(|item| matches!(item, Item::User { text, .. } if text == "the reply")).count();
+    assert_eq!(rows, 2, "the row of the turn and the row that waits");
 }
 
 #[test]

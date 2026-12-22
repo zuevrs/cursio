@@ -324,10 +324,11 @@ fn codex_send_now_in_window_moves_queued_message_into_live_turn_and_keeps_runnin
         assert_eq!(tools, [("t1", &chat::ToolState::Done)]);
 
         // If the agent refuses or does not answer the steer, the message returns to the queued strip with a note saying why.
+        // Mended to the NEW fact: the program says that the steer came back by an event of its own, and a `User` that waits is a message of its own.
         terminal.update(cx, |terminal, cx| {
             terminal.hears(
                 &[
-                    waiting("also check Cargo.toml", &[]),
+                    Event::SteerGivenBack { text: "also check Cargo.toml".into(), files: Vec::new() },
                     Event::Note {
                         text: "Your message is back in the queue.\nCodex did not take it while it works: no active turn to steer".into(),
                         bad: true,

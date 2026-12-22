@@ -961,14 +961,9 @@ impl Engine {
         let stopped = self.stopped_by_person();
         self.queue.push_front(steer.saying.clone());
         self.save_queue();
-        self.window(
-            out,
-            chat::Event::User {
-                text: steer.saying.text,
-                queued: true,
-                files: steer.saying.files,
-            },
-        );
+        // The window made a row of the turn for the message when the steer began. It is told that this row waits again, and never told the message as one that waits: no words tell a message that
+        // came back from a new one that says the same, and a person who says the same thing twice has said it twice.
+        self.window(out, chat::Event::SteerGivenBack { text: steer.saying.text, files: steer.saying.files });
         if stopped && let Some(back) = self.queue.pop_front() {
             self.save_queue();
             self.window(out, chat::Event::Unqueued { at: 0 });

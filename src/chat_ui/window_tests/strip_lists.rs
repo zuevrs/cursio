@@ -274,7 +274,8 @@ fn the_notes_of_the_start_that_go_while_a_message_comes_move_the_numbers_with_th
 #[gpui_kit::test]
 fn a_message_that_was_steered_into_the_turn_and_comes_back_to_the_queue_leaves_the_list_with_the_same_number_of_items(cx: &mut TestAppContext) {
     let before: Vec<Event> = turn(0).into_iter().chain([ask("two"), say("starting"), ask("steer me")]).collect();
-    let run = run(cx, before, told(vec![waits("steer me")]));
+    // Mended to the NEW fact: the program says that the steer came back by an event of its own, and a `User` that waits is a message of its own.
+    let run = run(cx, before, told(vec![Event::SteerGivenBack { text: "steer me".into(), files: Vec::new() }]));
     assert_eq!(run.was, (vec![0, 3, 5], vec![1, 4]));
     assert_eq!(run.now, (vec![0, 3], vec![1, 4]), "it waits again, and what waits is no message yet");
     assert_eq!(run.items, (6, 6), "the same number of items");
