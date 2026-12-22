@@ -46,8 +46,25 @@ struct Heard {
     asked: Rc<Cell<(usize, usize)>>,
 }
 
+/// A page of an assistant that has done and kept nothing yet.
+fn empty_page() -> Rc<Space> {
+    Rc::new(Space {
+        assistant: "asst-1".into(),
+        name: "Ada".into(),
+        role: "reviews diffs".into(),
+        project: "cursio".into(),
+        avatar: crate::mark::GLYPHS[0].1,
+        ..Space::default()
+    })
+}
+
 /// A Thread of Ada's, over a stand-in window that only listens; `saved` is how the person left the page the last time.
 fn up(cx: &mut TestAppContext, saved: View) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<ChatView>, Heard) {
+    up_with(cx, saved, page)
+}
+
+/// `up`, with the page that `made` gives.
+fn up_with(cx: &mut TestAppContext, saved: View, made: fn() -> Rc<Space>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<ChatView>, Heard) {
     let (guard, handle, _terminal, view) = chat_window(cx, true, hello());
     let heard = Heard { acts: Rc::new(RefCell::new(Vec::new())), asked: Rc::new(Cell::new((0, 0))) };
     let (acts, asked) = (heard.acts.clone(), heard.asked.clone());
@@ -57,7 +74,7 @@ fn up(cx: &mut TestAppContext, saved: View) -> (crate::probe::WindowGuard, AnyWi
             chat.set_space_source(Rc::new(move |_, wanted| {
                 let (with, without) = asked.get();
                 asked.set(if wanted { (with + 1, without) } else { (with, without + 1) });
-                Some(SpaceGiven { space: wanted.then(page), saved })
+                Some(SpaceGiven { space: wanted.then(made), saved })
             }));
         });
         cx.subscribe(&view, move |_, event: &ChatEvent, _| {
@@ -132,6 +149,30 @@ fn a_line_that_is_pressed_asks_the_window_to_go_where_it_leads_and_the_page_stay
     press(cx, handle, "assistant-space-memory-all");
     assert_eq!(heard.acts.borrow().last(), Some(&SpaceAct::Open(Go::Decisions)), "all the decisions are the card that already is");
     assert!(!view_of(cx, &view).away, "only the window, once it has gone there, takes the person off the page");
+}
+
+#[gpui_kit::test]
+fn the_memory_tab_draws_a_way_to_add_where_nothing_is_kept_and_it_asks_for_the_card_of_the_decisions(cx: &mut TestAppContext) {
+    let (_guard, handle, view, heard) = up_with(cx, View { tab: Tab::Memory, away: false }, empty_page);
+    let names = drawn(cx, handle);
+    assert!(!names.iter().any(|name| name.starts_with("assistant-space-note-")), "nothing is kept: {names:?}");
+    assert!(names.iter().any(|name| name == "assistant-space-memory-add"), "the way to a first decision is drawn where nothing is kept: {names:?}");
+    press(cx, handle, "assistant-space-memory-add");
+    assert_eq!(heard.acts.borrow().last(), Some(&SpaceAct::Open(Go::Decisions)), "it is the card of the decisions that already is, and no other");
+    assert_eq!(view_of(cx, &view), View { tab: Tab::Memory, away: false }, "the person stays on the tab until the window has gone there");
+}
+
+#[gpui_kit::test]
+fn the_way_to_add_stands_on_the_memory_tab_beside_the_decisions_and_the_overview_keeps_its_own_control(cx: &mut TestAppContext) {
+    let (_guard, handle, _view, _heard) = up(cx, View { tab: Tab::Memory, away: false });
+    let names = drawn(cx, handle);
+    assert!(names.iter().any(|name| name == "assistant-space-note-0"), "a decision is kept: {names:?}");
+    assert!(names.iter().any(|name| name == "assistant-space-memory-add"), "and the way to add the next one stands beside it: {names:?}");
+    assert!(!names.iter().any(|name| name == "assistant-space-memory-all"), "View all is the Overview's, where Memory is a few lines of it: {names:?}");
+    press(cx, handle, "assistant-space-tab-overview");
+    let names = drawn(cx, handle);
+    assert!(names.iter().any(|name| name == "assistant-space-memory-all"), "the Overview has its control as it had: {names:?}");
+    assert!(!names.iter().any(|name| name == "assistant-space-memory-add"), "and Add is the tab's: {names:?}");
 }
 
 #[gpui_kit::test]

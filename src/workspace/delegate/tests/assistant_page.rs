@@ -170,3 +170,73 @@ fn the_page_stays_on_the_tab_it_was_left_on_and_the_row_of_the_assistant_brings_
     let again = AssistantId::parse(mira.as_str()).expect("an id");
     assert_eq!(cx.update(|cx| world.ws.read(cx).assistants.views.borrow().get(&again)), Some(View { tab: Tab::Memory, away: false }));
 }
+
+/// The names of the controls of the page that the last frames drew.
+fn page_names(cx: &mut TestAppContext, world: &World) -> Vec<String> {
+    spots(cx, world.handle, "assistant-space-").into_keys().collect()
+}
+
+/// The words that stand in the field of Mira's Thread.
+fn field_of(cx: &mut TestAppContext, world: &World) -> String {
+    let chat = chat_of(cx, world, MINE);
+    cx.update(|cx| chat.read(cx).draft(cx))
+}
+
+#[gpui_kit::test]
+fn the_empty_memory_tab_makes_a_first_decision_through_the_card_and_escape_comes_back_to_the_tab_with_the_field_as_it_was(cx: &mut TestAppContext) {
+    let world = world(cx, "space-memory-add");
+    // The decisions of this window are a file of this test's own.
+    let kept = crate::assistant_memory::file::place_in(&crate::testkit::scratch::fresh("space-memory-add-decisions"));
+    let memory = crate::assistant_memory::store::Memory::at(kept).with_clock(|| 1_000);
+    cx.update(|cx| world.ws.update(cx, |ws, _| ws.assistants.notes.memory = memory.clone()));
+    let (mira, project) = {
+        let people = world.stores.people.read();
+        let one = people.active().next().expect("Mira is kept");
+        (one.id.clone(), one.allowed[0].project.clone())
+    };
+    looks(cx, &world);
+
+    // The person has begun a message in the field of the Thread, and is on the Memory tab, where nothing is kept yet and the way to the first decision is drawn.
+    let chat = chat_of(cx, &world, MINE);
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.focus_pane(MINE, window, cx));
+    with(cx, world.handle, &world.ws, |_, window, cx| chat.update(cx, |chat, cx| chat.type_text("Look at the lexer next", window, cx)));
+    settle(cx, world.handle);
+    click(cx, world.handle, "assistant-space-tab-", "assistant-space-tab-memory");
+    assert_eq!(view_of(cx, &world), View { tab: Tab::Memory, away: false }, "the Memory tab is open");
+    let seen = page_names(cx, &world);
+    assert!(!seen.iter().any(|name| name.starts_with("assistant-space-note-")), "nothing is kept yet: {seen:?}");
+    assert!(seen.iter().any(|name| name == "assistant-space-memory-add"), "the way to the first decision is drawn where nothing is kept: {seen:?}");
+
+    // The press opens the card of the decisions, with the keyboard in the line of a new one, and keeps nothing by itself.
+    click(cx, world.handle, "assistant-space-", "assistant-space-memory-add");
+    settle(cx, world.handle);
+    let opened = with(cx, world.handle, &world.ws, |ws, window, cx| {
+        let card = ws.assistants.notes.card.as_ref().expect("the card of the decisions is open");
+        (card.view == crate::workspace::assistant_notes::View::Decisions, card.draft.read(cx).focus.is_focused(window), card.project() == Some(&project))
+    });
+    assert_eq!(opened, (true, true, true), "the card is the decisions', the keyboard is where a decision is typed, and the Project is the one that Mira is in here");
+    assert_eq!(memory.read().of(&mira, &project).count(), 0, "opening it kept nothing");
+
+    // What is typed there and said yes to by Return is kept for Mira in this Project, once.
+    with(cx, world.handle, &world.ws, |ws, window, cx| {
+        let draft = ws.assistants.notes.card.as_ref().expect("the card is open").draft.clone();
+        draft.update(cx, |field, cx| field.type_text("Never touch the lockfile.", window, cx));
+    });
+    cx.simulate_keystrokes(world.handle, "enter");
+    cx.run_until_parked();
+    let saved: Vec<String> = memory.read().of(&mira, &project).map(|decision| decision.text.clone()).collect();
+    assert_eq!(saved, ["Never touch the lockfile."], "one decision, kept by that press");
+
+    // Escape leaves from the line. The person is on the tab that the press was made on, the decision is a line of it, and the field of the Thread is as it was left.
+    cx.simulate_keystrokes(world.handle, "escape");
+    cx.run_until_parked();
+    assert!(with(cx, world.handle, &world.ws, |ws, _, _| ws.assistants.notes.card.is_none()), "Escape leaves the card");
+    looks(cx, &world);
+    assert_eq!(view_of(cx, &world), View { tab: Tab::Memory, away: false }, "back on the tab that the press was made on");
+    assert_eq!(field_of(cx, &world), "Look at the lexer next", "and the words that were being written in the Thread are as they were");
+    assert!(with(cx, world.handle, &world.ws, |ws, window, cx| ws.panes[&MINE].holds_keyboard(window, cx)), "with the keyboard in that Thread again");
+    let seen = page_names(cx, &world);
+    assert!(seen.iter().any(|name| name == "assistant-space-note-0"), "the decision is a line of the tab: {seen:?}");
+    assert!(seen.iter().any(|name| name == "assistant-space-memory-add"), "and the way to add the next one stays: {seen:?}");
+    assert_eq!(memory.read().of(&mira, &project).count(), 1, "leaving kept nothing more");
+}

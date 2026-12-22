@@ -351,6 +351,30 @@ impl ChatView {
         div().w_full().flex().flex_col().child(div().w_full().flex().items_end().children(tabs)).child(design::divider(&theme, Tone::Raised)).into_any_element()
     }
 
+    /// The head of the Memory part: its title, and at the right the small control that goes to the card of the decisions (`Go::Decisions`), where the keyboard is in the line of a new one. The Overview
+    /// names it `View all` and the tab of its own `Add`; the control is drawn where nothing is kept yet as well, for that is where the first decision is made.
+    fn memory_head(&self, words: &'static str, probe: &'static str, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let control = div()
+            .id(probe)
+            .flex_none()
+            .px(px(S2))
+            .h(px(24.0))
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .shaped(Form::Control)
+            .text_size(px(THREAD_META))
+            .text_color(dim(theme))
+            .map(|control| crate::controls::fade_fill(control, design::hover(&theme, Tone::Raised)))
+            .child(words)
+            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                cx.emit(ChatEvent::AssistantSpace(Act::Open(Go::Decisions)));
+            }));
+        div().w_full().flex().items_center().justify_between().child(part_title(theme, tr!("Memory"))).child(named(control, move || probe.to_string())).into_any_element()
+    }
+
     /// Today, the memory that the Overview pins and the conversations: each of them from the records, and in words of its own where there is nothing.
     fn space_overview(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
@@ -367,29 +391,12 @@ impl ChatView {
             ))
             .child(lines(theme, today_rows));
         let memory_rows: Vec<AnyElement> = space.pinned().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-pinned-{at}"), note, cx)).collect();
-        let all = div()
-            .id("assistant-space-memory-all")
-            .flex_none()
-            .px(px(S2))
-            .h(px(24.0))
-            .flex()
-            .items_center()
-            .cursor_pointer()
-            .shaped(Form::Control)
-            .text_size(px(THREAD_META))
-            .text_color(dim(theme))
-            .map(|all| crate::controls::fade_fill(all, design::hover(&theme, Tone::Raised)))
-            .child(tr!("View all"))
-            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                cx.emit(ChatEvent::AssistantSpace(Act::Open(Go::Decisions)));
-            }));
         let memory = div()
             .w_full()
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .child(div().w_full().flex().items_center().justify_between().child(part_title(theme, tr!("Memory"))).child(named(all, || "assistant-space-memory-all".to_string())))
+            .child(self.memory_head(tr!("View all"), "assistant-space-memory-all", cx))
             .child(if memory_rows.is_empty() { self.nothing_words(crate::assistant_space::empty_words(PageTab::Memory)) } else { lines(theme, memory_rows).into_any_element() });
         let chat_rows: Vec<AnyElement> =
             space.chats.iter().take(crate::assistant_space::MOST_CHATS).enumerate().map(|(at, chat)| self.chat_line(format!("assistant-space-chat-{at}"), chat, cx)).collect();
@@ -411,12 +418,13 @@ impl ChatView {
         vec![div().w_full().flex().flex_col().gap(px(8.0)).child(part_title(theme, tr!("Tasks"))).child(body).into_any_element()]
     }
 
-    /// The decisions of the assistant in the Project, the ones that wait for a yes first; the card that changes them is one press away.
+    /// The decisions of the assistant in the Project, the ones that wait for a yes first. The card that changes them is one press away, at the head of the part, and the first decision is made with the
+    /// same press where nothing is kept yet.
     fn space_memory(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
         let rows: Vec<AnyElement> = space.notes.iter().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-note-{at}"), note, cx)).collect();
         let body = if rows.is_empty() { self.nothing_words(crate::assistant_space::empty_words(PageTab::Memory)) } else { lines(theme, rows).into_any_element() };
-        vec![div().w_full().flex().flex_col().gap(px(8.0)).child(part_title(theme, tr!("Memory"))).child(body).into_any_element()]
+        vec![div().w_full().flex().flex_col().gap(px(8.0)).child(self.memory_head(tr!("Add"), "assistant-space-memory-add", cx)).child(body).into_any_element()]
     }
 
     /// What happened, the newest first: the background work, the tasks, the decisions and the conversations, and not the journal of the automations alone.
