@@ -53,3 +53,10 @@ mod setup_model_tests;
 mod setup_model_back_tests;
 // The entry of the Start menu at the removal: what the uninstaller does with one that another install wrote, one that leads nowhere or cannot be read, and the one that the setup made, over an update too.
 mod setup_model_entry_tests;
+// The Path of the person at the removal: the uninstaller takes the folder of the install out of a value that holds it, and writes nothing to one that does not.
+mod setup_model_path_tests;
+// The folder menu and the address that another program registered under the names of the setup's, and the files and folders of the person in the folder of the install: the setup and its uninstaller leave them.
+mod setup_model_foreign_tests;
+// The script that runs the life of the setup program on a disposable Windows and checks what is not Cursio's (`release/windows/verify_lifecycle.ps1`), held as text, over the model of the setup and,
+// on Windows, by the parser of PowerShell. (The file has `tests` in its name for the reason given at `install_check_tests`.)
+mod lifecycle_check_tests;

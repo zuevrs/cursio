@@ -21,6 +21,8 @@ pub(super) enum Val {
     Shell,
     /// A shortcut that `CreateShortcut(file)` of that object opened: where it leads is asked of the PC when `TargetPath` is read.
     Link(String),
+    /// What `FindFirst` gives a `TFindRec`: the names that `FindNext` still has to give, and the name that the search stands at (`.Name`).
+    Found(Vec<String>, String),
 }
 
 /// What Inno Setup's functions do to the PC; the PC of the model answers (`setup_model::Session`).
@@ -49,6 +51,12 @@ pub(super) trait World {
     fn delete_tree(&mut self, folder: &str, files: bool, subfolders: bool, itself: bool) -> bool;
     /// `FileExists`.
     fn file_exists(&self, file: &str) -> bool;
+    /// `DirExists`.
+    fn folder_exists(&self, folder: &str) -> bool;
+    /// `FindFirst` and `FindNext`: the names of what is directly in a folder, files and folders, in no order that the script may count on.
+    fn names_in(&self, folder: &str) -> Vec<String>;
+    /// `RegDeleteKeyIfEmpty`: whether the key is gone now. A key that holds a value or another key is not deleted, and one that is not there is not either, and that says false.
+    fn delete_key_if_empty(&mut self, root: &str, key: &str) -> bool;
     /// `DeleteFile`: whether the file is gone now. A file that is not there and a file that a program holds are not deleted, and that says false.
     fn delete_file(&mut self, file: &str) -> bool;
     /// `Log`: a line for the log of the setup or of the uninstaller (what `/LOG` writes).
@@ -97,19 +105,24 @@ const BUILTINS: &[(&str, usize)] = &[
     ("regquerystringvalue", 4),
     ("regwriteexpandstringvalue", 4),
     ("regdeletevalue", 3),
+    ("regdeletekeyifempty", 2),
     ("filesearch", 2),
     ("getenv", 1),
     ("wizardistaskselected", 1),
     ("suppressiblemsgbox", 4),
     ("deltree", 4),
     ("fileexists", 1),
+    ("direxists", 1),
+    ("findfirst", 2),
+    ("findnext", 1),
+    ("findclose", 1),
     ("deletefile", 1),
     ("log", 1),
     ("createoleobject", 1),
 ];
 
-/// The members of the object that the script opens (`WScript.Shell` and the shortcut it gives), which are the ones that the model reads.
-const MEMBERS: &[&str] = &["createshortcut", "targetpath", "arguments"];
+/// The members of the objects that the script opens (`WScript.Shell`, the shortcut it gives and the record of a search of a folder), which are the ones that the model reads.
+const MEMBERS: &[&str] = &["createshortcut", "targetpath", "arguments", "name"];
 
 /// What the words of an error begin with where it is one that the PC raised (what a call of Inno Setup raises, and an `except` takes): an error of the script itself does not begin with it.
 const RAISED: &str = "an error of the PC: ";
@@ -662,6 +675,8 @@ fn blank(kind: &str) -> Result<Val, String> {
         "tarrayofstring" => Ok(Val::List(Vec::new())),
         // A `Variant` is empty until the script gives it something, and the script gives it an object.
         "variant" => Ok(Val::Text(String::new())),
+        // The record that a search of a folder fills in, with nothing found in it yet.
+        "tfindrec" => Ok(Val::Found(Vec::new(), String::new())),
         other => Err(format!("a variable of the type {other}, which the model does not know")),
     }
 }
@@ -815,6 +830,7 @@ impl Run<'_> {
                     (Val::Shell, "createshortcut", [Val::Text(file)]) => Ok(Val::Link(file.clone())),
                     (Val::Link(file), "targetpath", []) => self.world.shortcut_target(&file).map(Val::Text).map_err(|why| raised(&why)),
                     (Val::Link(file), "arguments", []) => self.world.shortcut_arguments(&file).map(Val::Text).map_err(|why| raised(&why)),
+                    (Val::Found(_, name), "name", []) => Ok(Val::Text(name)),
                     (other, member, given) => Err(format!("{other:?} has no member `{member}` that the model reads with {} values", given.len())),
                 }
             }
@@ -956,6 +972,10 @@ impl Run<'_> {
                 let (root, key, value) = (self.text(args, 0, frame)?, self.text(args, 1, frame)?, self.text(args, 2, frame)?);
                 Ok(Val::Flag(self.world.delete_value(&root, &key, &value)))
             }
+            "regdeletekeyifempty" => {
+                let (root, key) = (self.text(args, 0, frame)?, self.text(args, 1, frame)?);
+                Ok(Val::Flag(self.world.delete_key_if_empty(&root, &key)))
+            }
             "filesearch" => {
                 let (file, folders) = (self.text(args, 0, frame)?, self.text(args, 1, frame)?);
                 Ok(Val::Text(self.world.search(&file, &folders)))
@@ -983,6 +1003,39 @@ impl Run<'_> {
             "fileexists" => {
                 let file = self.text(args, 0, frame)?;
                 Ok(Val::Flag(self.world.file_exists(&file)))
+            }
+            "direxists" => {
+                let folder = self.text(args, 0, frame)?;
+                Ok(Val::Flag(self.world.folder_exists(&folder)))
+            }
+            // `FindFirst(Folder + '\*', Found)` gives `.` and `..` first, as Windows does, and then what is in the folder; any other pattern is a word that the model lacks.
+            "findfirst" => {
+                let pattern = self.text(args, 0, frame)?;
+                let Some(folder) = pattern.strip_suffix("\\*") else {
+                    return Err(format!("`FindFirst` is given {pattern:?}, and the model reads only a folder with `\\*` after it"));
+                };
+                if !self.world.folder_exists(folder) {
+                    return Ok(Val::Flag(false));
+                }
+                let mut names = self.world.names_in(folder);
+                names.sort_by_key(|name| name.to_lowercase());
+                let mut rest: Vec<String> = [".", ".."].iter().map(ToString::to_string).chain(names).collect();
+                let first = rest.remove(0);
+                self.keep(args, 1, Val::Found(rest, first), frame)?;
+                Ok(Val::Flag(true))
+            }
+            "findnext" => match self.arg(args, 0, frame)? {
+                Val::Found(mut rest, _) if !rest.is_empty() => {
+                    let next = rest.remove(0);
+                    self.keep(args, 0, Val::Found(rest, next), frame)?;
+                    Ok(Val::Flag(true))
+                }
+                Val::Found(..) => Ok(Val::Flag(false)),
+                other => Err(format!("{other:?} is given to FindNext, and FindFirst did not fill it")),
+            },
+            "findclose" => {
+                self.arg(args, 0, frame)?;
+                Ok(Val::Flag(true))
             }
             "deletefile" => {
                 let file = self.text(args, 0, frame)?;

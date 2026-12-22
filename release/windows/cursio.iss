@@ -17,7 +17,8 @@
 ; The entry of the Start menu carries the id that the window gives itself (AppUserModelID, the text of src\os_identity.rs), so that the button
 ; of the window in the taskbar and the entry that it was pinned from are one Cursio and not two. The menu of a folder in Explorer gets
 ; "Open in Cursio", on a folder and on the background of one that is open, for this person only: it runs cursio-launch.exe with the folder as its
-; one word, as `cursio PATH` is typed, and the uninstaller takes both keys away.
+; one word, as `cursio PATH` is typed. The address `cursio://` is registered for the same person. The setup writes none of the three where a command of another program already stands, and the uninstaller takes
+; the values that the setup wrote, and a key that is then empty, while the command is still this setup's: what somebody else added to such a key stays (RemoveOwnRegistrations).
 ;
 ; Make it, after package.ps1 (nothing in the repository runs this; ISCC.exe is not on every computer):
 ;
@@ -99,20 +100,25 @@ Name: "{autoprograms}\Cursio"; Filename: "{app}\cursio-launch.exe"; WorkingDir: 
 ; The words of the folder menu are the ones of the Mac's service of the same name. The icon is the launcher's, whose path is the same for every build, so that an update
 ; does not leave the menu with an icon that is gone. The folder is the one word of the command, as `cursio PATH` takes it. The dot at its end is there because Explorer
 ; names the root of a drive with a backslash at its end, which a command line reads as the escape of the quote after it; the program works `.` out of the path, as it does
-; for `cursio .`. uninsdeletekey takes the whole key away with the uninstaller, the command under it too.
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\Cursio"; ValueType: string; ValueName: ""; ValueData: "Open in Cursio"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\Cursio"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\cursio-launch.exe"""
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\Cursio\command"; ValueType: string; ValueName: ""; ValueData: """{app}\cursio-launch.exe"" ""%1\."""
-Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Cursio"; ValueType: string; ValueName: ""; ValueData: "Open in Cursio"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Cursio"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\cursio-launch.exe"""
-Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Cursio\command"; ValueType: string; ValueName: ""; ValueData: """{app}\cursio-launch.exe"" ""%V\."""
+; for `cursio .`.
+; Whose each key is, is told by its command: the command is the first row of every key, and the Check of every row of the key (asked right before the row is written) says yes where no command stands
+; there yet and where the command is the small program of this folder, as these rows write it (an update, or the same setup run again), and no where the command is anything else (a folder menu entry or
+; an address that a person or another program registered under the same name, another install of Cursio's). Nothing of such a key is then written over, and the log (/LOG) says so. No row has uninsdeletekey,
+; which takes a whole key by its name at the uninstall, a value or a key that somebody added under it too: the uninstaller takes the values that these rows write, and a key only when nothing is left in it,
+; and only while the command is still this setup's (RemoveOwnRegistrations).
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\Cursio\command"; ValueType: string; ValueName: ""; ValueData: """{app}\cursio-launch.exe"" ""%1\."""; Check: FolderMenuMayBeWritten
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\Cursio"; ValueType: string; ValueName: ""; ValueData: "Open in Cursio"; Check: FolderMenuMayBeWritten
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\Cursio"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\cursio-launch.exe"""; Check: FolderMenuMayBeWritten
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Cursio\command"; ValueType: string; ValueName: ""; ValueData: """{app}\cursio-launch.exe"" ""%V\."""; Check: BackgroundMenuMayBeWritten
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Cursio"; ValueType: string; ValueName: ""; ValueData: "Open in Cursio"; Check: BackgroundMenuMayBeWritten
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\Cursio"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\cursio-launch.exe"""; Check: BackgroundMenuMayBeWritten
 ; The address `cursio://`, which the Mac's bundle registers as a URL type: a link in a browser, a tracker or a note opens the window, and the whole link is the one word of the
 ; command, as `cursio ADDRESS` takes it from a terminal (the program tells an address from a folder by its first letters). The launcher is the same for every build and starts the
-; window when none is open. "URL Protocol" empty is what makes Windows treat the key as an address; the key goes with the uninstaller, the command under it too.
-Root: HKCU; Subkey: "Software\Classes\cursio"; ValueType: string; ValueName: ""; ValueData: "URL:Cursio"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\cursio"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
-Root: HKCU; Subkey: "Software\Classes\cursio\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\cursio-launch.exe"""
-Root: HKCU; Subkey: "Software\Classes\cursio\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\cursio-launch.exe"" ""%1"""
+; window when none is open. "URL Protocol" empty is what makes Windows treat the key as an address. The command is the first row here too, and the same Check holds the rest of the key to it.
+Root: HKCU; Subkey: "Software\Classes\cursio\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\cursio-launch.exe"" ""%1"""; Check: AddressMayBeWritten
+Root: HKCU; Subkey: "Software\Classes\cursio"; ValueType: string; ValueName: ""; ValueData: "URL:Cursio"; Check: AddressMayBeWritten
+Root: HKCU; Subkey: "Software\Classes\cursio"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Check: AddressMayBeWritten
+Root: HKCU; Subkey: "Software\Classes\cursio\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\cursio-launch.exe"""; Check: AddressMayBeWritten
 
 [Run]
 Filename: "{app}\cursio-launch.exe"; Description: "Start Cursio"; WorkingDir: "{%USERPROFILE}"; Flags: nowait postinstall skipifsilent
@@ -176,22 +182,25 @@ begin
     SaveStringToFile(ExpandConstant('{app}\previous'), Old + #13#10 + Older + #13#10, False);
 end;
 
-// The folder goes at the end of the PATH of the person, once, and what was there is kept as it was written (a name with %VARIABLES% stays one).
+// The folder goes at the end of the PATH of the person, once, and what was there is kept as it was written (a name with %VARIABLES% stays one, and so does every empty piece between two semicolons and
+// at the ends). Where the value ends with a semicolon the folder goes before it and is followed by one: the value then ends as it did, and RemoveFromUserPath gives back exactly what was there.
 procedure AddToUserPath(Folder: String);
 var
   Old, Rest, Part: String;
   Cut: Integer;
+  Done: Boolean;
 begin
   Old := '';
   RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Old);
   Rest := Old;
-  while Rest <> '' do
+  Done := False;
+  while not Done do
   begin
     Cut := Pos(';', Rest);
     if Cut = 0 then
     begin
       Part := Rest;
-      Rest := '';
+      Done := True;
     end
     else
     begin
@@ -204,43 +213,52 @@ begin
   if Old = '' then
     Old := Folder
   else if Old[Length(Old)] = ';' then
-    Old := Old + Folder
+    Old := Old + Folder + ';'
   else
     Old := Old + ';' + Folder;
   RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Old);
 end;
 
-// The same folder out of the PATH, and nothing else of it.
+// The same folder out of the PATH, and nothing else of it: every other piece stays where it was, the empty ones too (a semicolon at the end, two in a row), so that what AddToUserPath wrote goes back to
+// what the person had. A PATH that does not hold the folder is not written at all: the setup put nothing there when the task was off, and the value of the person stays as it was, whatever kind it is.
+// Only a value that held the folder is written back, without it.
 procedure RemoveFromUserPath(Folder: String);
 var
   Old, Rest, Part, Kept: String;
   Cut: Integer;
+  Done, Found, Started: Boolean;
 begin
   if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Old) then
     exit;
+  Found := False;
+  Started := False;
+  Done := False;
   Kept := '';
   Rest := Old;
-  while Rest <> '' do
+  while not Done do
   begin
     Cut := Pos(';', Rest);
     if Cut = 0 then
     begin
       Part := Rest;
-      Rest := '';
+      Done := True;
     end
     else
     begin
       Part := Copy(Rest, 1, Cut - 1);
       Rest := Copy(Rest, Cut + 1, Length(Rest));
     end;
-    if (Part <> '') and (CompareText(Plain(Part), Plain(Folder)) <> 0) then
+    if CompareText(Plain(Part), Plain(Folder)) = 0 then
+      Found := True
+    else
     begin
-      if Kept <> '' then
+      if Started then
         Kept := Kept + ';';
       Kept := Kept + Part;
+      Started := True;
     end;
   end;
-  if Kept <> Old then
+  if Found then
     RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', Kept);
 end;
 
@@ -318,6 +336,175 @@ begin
     DeleteFile(EntryName);
 end;
 
+// Whether the command that is the (Default) value of Key starts the small program of this folder, in quotes as the rows of [Registry] write it, with the letters of the path counted as one and nothing
+// that follows the program looked at (the folder or the address). No value, and a command that starts anything else (another program, another install of Cursio's), is not shown to be this setup's.
+function CommandIsOurs(Key: String): Boolean;
+var
+  Command, Ours: String;
+begin
+  Result := False;
+  if RegQueryStringValue(HKEY_CURRENT_USER, Key, '', Command) then
+  begin
+    Ours := '"' + ExpandConstant('{app}\cursio-launch.exe') + '"';
+    Result := CompareText(Copy(Trim(Command), 1, Length(Ours)), Ours) = 0;
+  end;
+end;
+
+// The Check of the rows of one registration, asked right before each is written: yes where no command stands at Command yet (nothing of that name is registered) and where the command is this setup's
+// own (an update, or the same setup run again, which has written it as the first row), no where it is anything else: that registration is somebody's, and the setup leaves all of it as it is and says
+// so in its log (/LOG).
+function RegistrationMayBeWritten(Command, What: String): Boolean;
+var
+  Old: String;
+begin
+  Result := True;
+  if RegQueryStringValue(HKEY_CURRENT_USER, Command, '', Old) then
+    Result := CommandIsOurs(Command);
+  if not Result then
+    Log('The ' + What + ' registered at HKCU\' + Command + ' is not shown to belong to this install, and the setup leaves it as it is.');
+end;
+
+function FolderMenuMayBeWritten: Boolean;
+begin
+  Result := RegistrationMayBeWritten('Software\Classes\Directory\shell\Cursio\command', 'folder menu entry');
+end;
+
+function BackgroundMenuMayBeWritten: Boolean;
+begin
+  Result := RegistrationMayBeWritten('Software\Classes\Directory\Background\shell\Cursio\command', 'folder background menu entry');
+end;
+
+function AddressMayBeWritten: Boolean;
+begin
+  Result := RegistrationMayBeWritten('Software\Classes\cursio\shell\open\command', 'address cursio://');
+end;
+
+// The entry of the menu of a folder (Place is Directory or Directory\Background) goes with the uninstall while its command is this setup's, read again right now: the values that the rows write, and
+// each key that has nothing left in it. A value or a key that somebody added under it stays, and so does the key with it.
+procedure RemoveFolderMenu(Place: String);
+var
+  Key: String;
+begin
+  Key := 'Software\Classes\' + Place + '\shell\Cursio';
+  if CommandIsOurs(Key + '\command') then
+  begin
+    RegDeleteValue(HKEY_CURRENT_USER, Key + '\command', '');
+    RegDeleteKeyIfEmpty(HKEY_CURRENT_USER, Key + '\command');
+    RegDeleteValue(HKEY_CURRENT_USER, Key, '');
+    RegDeleteValue(HKEY_CURRENT_USER, Key, 'Icon');
+    RegDeleteKeyIfEmpty(HKEY_CURRENT_USER, Key);
+  end;
+end;
+
+// The address `cursio://` the same way: only while its command is this setup's, and only what the rows write.
+procedure RemoveAddress;
+var
+  Key: String;
+begin
+  Key := 'Software\Classes\cursio';
+  if CommandIsOurs(Key + '\shell\open\command') then
+  begin
+    RegDeleteValue(HKEY_CURRENT_USER, Key + '\shell\open\command', '');
+    RegDeleteKeyIfEmpty(HKEY_CURRENT_USER, Key + '\shell\open\command');
+    RegDeleteKeyIfEmpty(HKEY_CURRENT_USER, Key + '\shell\open');
+    RegDeleteKeyIfEmpty(HKEY_CURRENT_USER, Key + '\shell');
+    RegDeleteValue(HKEY_CURRENT_USER, Key + '\DefaultIcon', '');
+    RegDeleteKeyIfEmpty(HKEY_CURRENT_USER, Key + '\DefaultIcon');
+    RegDeleteValue(HKEY_CURRENT_USER, Key, '');
+    RegDeleteValue(HKEY_CURRENT_USER, Key, 'URL Protocol');
+    RegDeleteKeyIfEmpty(HKEY_CURRENT_USER, Key);
+  end;
+end;
+
+procedure RemoveOwnRegistrations;
+begin
+  RemoveFolderMenu('Directory');
+  RemoveFolderMenu('Directory\Background');
+  RemoveAddress;
+end;
+
+// Whether a name is one that a build's folder has when Cursio's window makes it (as src\remote_update.rs reads one): letters, digits and . _ + -, no more than 40, not beginning with a dot or a hyphen.
+// A name with a space in it, or any other letter, is never one.
+function IsBuildName(Name: String): Boolean;
+var
+  Place: Integer;
+begin
+  Result := (Name <> '') and (Length(Name) <= 40);
+  Place := 1;
+  while Result and (Place <= Length(Name)) do
+  begin
+    if Pos(Copy(Name, Place, 1), 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._+-') = 0 then
+      Result := False;
+    Place := Place + 1;
+  end;
+  if (Copy(Name, 1, 1) = '.') or (Copy(Name, 1, 1) = '-') then
+    Result := False;
+end;
+
+// Whether Folder\Name is a folder that the window made when it updated and Setup did not: a build (a build's name, and its program in it) or the folder of a try that stopped (.stage- and a build's name, with the program in it).
+// A file, and a folder of any other name or without the program, is not.
+function IsLeftBuild(Folder, Name: String): Boolean;
+begin
+  Result := False;
+  if DirExists(Folder + '\' + Name) then
+  begin
+    if IsBuildName(Name) then
+      Result := FileExists(Folder + '\' + Name + '\cursio.exe');
+    if CompareText(Copy(Name, 1, 7), '.stage-') = 0 then
+      Result := IsBuildName(Copy(Name, 8, Length(Name))) and FileExists(Folder + '\' + Name + '\cursio.exe');
+  end;
+end;
+
+// Whether the file at Path is a pointer as win_install writes one: its first line is the name of a build.
+function IsPointer(Path: String): Boolean;
+var
+  Lines: TArrayOfString;
+begin
+  Result := False;
+  if LoadStringsFromFile(Path, Lines) then
+    if GetArrayLength(Lines) > 0 then
+      Result := IsBuildName(Trim(Lines[0]));
+end;
+
+// What Cursio put in the folder of the setup by itself and no list of files has: the builds that the window put there when it updated, the folders of its tries that stopped, and the pointer `previous`,
+// which KeepPrevious writes by code. Each is named exactly and looked at before it goes (IsLeftBuild, IsPointer), one at a time: DelTree is given the folder of one build and never a pattern, and never
+// this folder itself. What else is there, a file or a folder of the person's own whatever its name, stays, and so does the folder with it, which Windows does not remove while anything is in it.
+// The names are gathered first and taken afterwards, for a search is not to see a folder go that it is walking.
+procedure RemoveLeftBuilds(Folder: String);
+var
+  Entry: TFindRec;
+  Gathered, Rest, Name: String;
+  Cut: Integer;
+  More: Boolean;
+begin
+  if Length(Folder) <= 3 then
+    exit;
+  Gathered := '';
+  if FindFirst(Folder + '\*', Entry) then
+  begin
+    More := True;
+    while More do
+    begin
+      Name := Entry.Name;
+      if IsLeftBuild(Folder, Name) then
+        Gathered := Gathered + Name + ';';
+      More := FindNext(Entry);
+    end;
+    FindClose(Entry);
+  end;
+  Rest := Gathered;
+  while Rest <> '' do
+  begin
+    Cut := Pos(';', Rest);
+    Name := Copy(Rest, 1, Cut - 1);
+    Rest := Copy(Rest, Cut + 1, Length(Rest));
+    if IsLeftBuild(Folder, Name) then
+      DelTree(Folder + '\' + Name, True, True, True);
+  end;
+  if IsPointer(Folder + '\previous') then
+    DeleteFile(Folder + '\previous');
+end;
+
 // Asked before the uninstaller does anything, and always: an entry of the Start menu that is there and is not shown to be this setup's (another install's, one with arguments that somebody added, one that
 // leads nowhere, one that Windows cannot read) is a reason to stop, with nothing changed, until the person has moved it out of the way. The log of this folder may hold a record that takes the entry by its
 // name whoever wrote the file that stands there (a setup of an earlier script adds one, also over a log that had none), and nothing here can read a log, take a record out of it or tell what it holds.
@@ -360,15 +547,20 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
+  begin
     RemoveOwnEntry;
+    RemoveOwnRegistrations;
+  end;
   if CurUninstallStep = usPostUninstall then
   begin
     RemoveFromUserPath(ExpandConstant('{app}'));
     RemoveLoginItem;
-    // The builds that Cursio put there itself when it updated, the pointers and the stamps are not among what Setup installed: they go with the
-    // folder, but only the folder that this setup chooses for itself (DefaultDirName), and not one that it was told with /DIR: a folder of that
-    // name somewhere else may be a person's own, with their work in it, and then the uninstaller takes only the files that Setup put there.
+    // The builds that Cursio put there itself when it updated and the pointer `previous` are not among what Setup installed: they go, one at a
+    // time and after a look at each (RemoveLeftBuilds), but only from the folder that this setup chooses for itself (DefaultDirName), and not
+    // from one that it was told with /DIR: a folder of that name somewhere else may be a person's own, with their work in it, and then the
+    // uninstaller takes only the files that Setup put there. Nothing else in the folder is taken, and the folder is not either: it is the
+    // uninstaller that removes what it made, when nothing is left in it.
     if CompareText(Plain(ExpandConstant('{app}')), Plain(ExpandConstant('{localappdata}\Programs\Cursio'))) = 0 then
-      DelTree(ExpandConstant('{app}'), True, True, True);
+      RemoveLeftBuilds(Plain(ExpandConstant('{app}')));
   end;
 end;

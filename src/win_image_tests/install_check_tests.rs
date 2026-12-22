@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 const SCRIPT: &str = "release/windows/check_install.ps1";
 const MAKE: &str = "release/windows/make_setup.ps1";
 const PACKAGE: &str = "release/windows/package.ps1";
+const VERIFY: &str = "release/windows/verify_lifecycle.ps1";
 const PAGE: &str = "release/windows/SETUP_TEST.md";
 const ISS: &str = "release/windows/cursio.iss";
 
@@ -159,7 +160,7 @@ fn the_keys_that_the_check_script_reads_are_the_ones_that_the_installer_script_w
 fn the_page_of_steps_names_files_and_switches_that_exist_and_says_that_none_of_it_was_done_exactly_while_no_box_of_its_table_is_filled() {
     let page = unix(&read(PAGE));
     let folder = crate::testkit::tree::root().join("release").join("windows");
-    for name in ["package.ps1", "make_setup.ps1", "check_install.ps1", "cursio.iss", "SETUP.md", "README.md"] {
+    for name in ["package.ps1", "make_setup.ps1", "check_install.ps1", "verify_lifecycle.ps1", "cursio.iss", "SETUP.md", "README.md"] {
         assert!(page.contains(name), "{PAGE} does not name {name}");
         assert!(folder.join(name).is_file(), "{PAGE} names {name}, which is not in release/windows");
     }
@@ -167,6 +168,7 @@ fn the_page_of_steps_names_files_and_switches_that_exist_and_says_that_none_of_i
     let make = parameters_of(&unix(&read(MAKE)));
     let package = parameters_of(&unix(&read(PACKAGE)));
     let check = parameters_of(&unix(&read(SCRIPT)));
+    let verify = parameters_of(&unix(&read(VERIFY)));
     let mut fenced = false;
     let mut seen = 0;
     for line in page.lines() {
@@ -183,6 +185,8 @@ fn the_page_of_steps_names_files_and_switches_that_exist_and_says_that_none_of_i
             (&package, "package.ps1")
         } else if line.contains("-File $check") {
             (&check, "check_install.ps1")
+        } else if line.contains("-File $verify") {
+            (&verify, "verify_lifecycle.ps1")
         } else {
             panic!("a command of {PAGE} runs a script that the test does not know: {line}");
         };
@@ -215,7 +219,7 @@ fn the_page_of_steps_names_files_and_switches_that_exist_and_says_that_none_of_i
 #[test]
 fn the_pages_that_a_person_reads_say_that_the_setup_program_is_optional_has_not_been_built_and_where_the_steps_are() {
     let readme = unix(&read("release/windows/README.md"));
-    for name in ["make_setup.ps1", "check_install.ps1", "SETUP_TEST.md"] {
+    for name in ["make_setup.ps1", "check_install.ps1", "verify_lifecycle.ps1", "SETUP_TEST.md"] {
         assert!(readme.contains(&format!("| `{name}` |")), "the table of the files of release/windows has no row for {name}");
     }
     assert!(readme.contains("It has not been built"), "the README of the folder says no more that the setup program has not been built");

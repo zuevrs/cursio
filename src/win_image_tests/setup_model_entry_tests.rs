@@ -44,7 +44,8 @@ fn earlier(text: &str) -> String {
     for (from, to) in [
         ("; Flags: uninsneveruninstall; Check: EntryMayBeWritten", ""),
         ("function InitializeUninstall(): Boolean;", "function NotAnEventOfTheUninstaller(): Boolean;"),
-        ("  if CurUninstallStep = usUninstall then\n    RemoveOwnEntry;\n", ""),
+        // MENDED to the new fact: the step holds the registrations as well now, so the entry is the one call that is taken out of it.
+        ("    RemoveOwnEntry;\n    RemoveOwnRegistrations;\n", "    RemoveOwnRegistrations;\n"),
     ] {
         assert!(old.contains(from), "the text of the script as it was is made of the one that is: it has no `{from}`");
         old = old.replace(from, to);
@@ -376,11 +377,13 @@ fn a_file_that_is_called_like_an_old_note_proves_nothing_and_is_not_touched() {
             setup(&mut again, &now, V3);
             assert_eq!(again.text(&entry), Some(other), "{kind}, {what}: a setup leaves the entry of another install");
             assert_eq!(again.text(&marker).as_deref(), Some(text), "{kind}, {what}: and the file, which it did not write, as it was");
-            // Over the entry of the setup the uninstaller goes through, and the folder that the setup chose goes with all that is in it.
+            // Over the entry of the setup the uninstaller goes through, and a file outside its log now survives even in the default folder.
             let mut pc = installed.clone();
             pc.put(&marker, text).expect("nothing is held");
             assert_eq!(uninstall(&mut pc, &now, V3), Removal::Done, "{kind}, {what}");
-            assert_eq!(pc.lines(), Machine::person(PROFILE).lines(), "{kind}, {what}: the entry is taken, and the file goes with the folder");
+            let mut expected = Machine::person(PROFILE);
+            expected.put(&marker, text).expect("the old note is the person's file");
+            assert_eq!(pc.lines(), expected.lines(), "{kind}, {what}: the entry is taken and only the unowned note remains in the folder");
         }
     }
     // A folder that was told with `/DIR` and has such a file of somebody's own: the setup does not write it, change it or ask about it, and the uninstaller leaves it.
@@ -629,13 +632,24 @@ fn the_script_keeps_the_entry_out_of_the_log_asks_before_it_writes_and_before_it
     let take = text.split("procedure RemoveOwnEntry;").nth(1).and_then(|rest| rest.split("\nend;\n").next()).expect("the script has `procedure RemoveOwnEntry;`");
     let (asked, deleted) = (take.find("IsOurEntry(EntryName)").expect("the entry is read again before it is taken"), take.find("DeleteFile(EntryName)").expect("and taken"));
     assert!(asked < deleted, "{take}");
-    assert_eq!(text.matches("DeleteFile(").count(), 1, "the script deletes a file in one place, and it is the entry");
-    assert!(text.contains("  if CurUninstallStep = usUninstall then\n    RemoveOwnEntry;\n"), "the entry is taken at the step before the log is taken");
+    // MENDED to the new fact: the script deletes a file in two places, the entry and the pointer `previous` of the folder of the install (`RemoveLeftBuilds`, after a look at what the file holds), which no
+    // list of files has because KeepPrevious writes it by code. Nothing else of the script deletes a file.
+    assert_eq!(text.matches("DeleteFile(").count(), 2, "the script deletes a file in two places: the entry and the pointer `previous`");
+    assert!(text.contains("if IsPointer(Folder + '\\previous') then\n    DeleteFile(Folder + '\\previous');"), "the pointer is read before it is deleted");
+    // MENDED to the new fact: the step before the log is taken now holds two calls, the entry and the registrations of the folder menu and of the address (each looked at again before it is taken).
+    assert!(text.contains("  if CurUninstallStep = usUninstall then\n  begin\n    RemoveOwnEntry;\n    RemoveOwnRegistrations;\n  end;\n"), "the entry is taken at the step before the log is taken");
     let check = text.split("function EntryMayBeWritten: Boolean;").nth(1).and_then(|rest| rest.split("\nend;\n").next()).expect("the script has `function EntryMayBeWritten: Boolean;`");
     assert!(!check.contains("DeleteFile") && !check.contains("SaveStringToFile"), "what is asked before the entry is written changes nothing: {check}");
     // Nothing is moved, renamed or looked for beside the entry, and no note is written, read or deleted.
-    for word in ["RenameFile", "FindFirst", "FindNext", "FileCopy", ".kept", "SetAside", "PutBack", "entry-not-in-log", "NoteName", "AfterInstall"] {
+    for word in ["RenameFile", "FileCopy", ".kept", "SetAside", "PutBack", "entry-not-in-log", "NoteName", "AfterInstall"] {
         assert!(!text.contains(word), "{SCRIPT} has `{word}`: a name beside the entry is nobody's to look at, and a file beside the program proves nothing");
+    }
+    // MENDED to the new fact: a search of a folder is in the script now, in ONE place and not beside the entry: the folder of the install, for the builds that the window put there (`RemoveLeftBuilds`;
+    // `setup_model_foreign_tests` holds what it takes and what it leaves). Nothing else of the script looks for a name.
+    let (before, after) = text.split_once("procedure RemoveLeftBuilds(Folder: String);").expect("the script has `RemoveLeftBuilds`");
+    let outside = format!("{before}{}", after.split_once("\nend;\n").expect("the routine ends").1);
+    for word in ["FindFirst", "FindNext"] {
+        assert!(text.contains(word) && !outside.contains(word), "{SCRIPT}: `{word}` is for the folder of the install in RemoveLeftBuilds alone, and no name beside the entry is looked for");
     }
     // The reading of the entry stays inside a `try`, the program and the arguments both, and the arguments are asked about before the program is compared.
     let body = text.split("function IsOurEntry(Entry: String): Boolean;").nth(1).and_then(|rest| rest.split("\nend;\n").next()).expect("the script has `function IsOurEntry`");

@@ -15,7 +15,9 @@
 //!   `[UninstallRun]`, `CurUninstallStepChanged(usUninstall)` right before the log is taken, the log (the files, then the folders, then the keys) and `CurUninstallStepChanged(usPostUninstall)` after it;
 //! - the log takes a shortcut by its name (whoever wrote the file that stands under the name), and so does the log of every earlier setup that this one updated (`UninstallLogMode=append`, the default: a setup
 //!   is added to the log that is there), but an icon that has `uninsneveruninstall` is not put in the log at all;
-//! - the `Check` of a row of `[Icons]` is asked right before the icon is written, and the icon is not written where it says no;
+//! - the `Check` of a row of `[Icons]` or of `[Registry]` is asked right before the icon or the value is written, and it is not written where the function says no;
+//! - `FindFirst(Folder + '\*', Found)` gives `.` and `..` first and then what is directly in the folder, `FindNext` the next name and false after the last, and `RegDeleteKeyIfEmpty` takes a key that holds no
+//!   value and no key and leaves any other as it is;
 //! - `WScript.Shell` reads where a shortcut leads and the arguments that it has, as they were written into it, and raises an error for a file that is no shortcut, which a `try ... except` of the script takes;
 //! - in the other direction, `and` and `or` read both of their sides (the manual does not say that the right one is left unread): a script that reads a letter of a string on the right of an `and` stops
 //!   in the model where the left side was meant to keep it from being read, and the script is written so that it is right either way.
@@ -297,6 +299,13 @@ impl Machine {
         self.values.remove(&(key(key_path), name.to_lowercase())).is_some()
     }
 
+    /// A key of the registry taken away when it holds no value and no key (`RegDeleteKeyIfEmpty`). A key that is not there is not taken, and that says false, and so does one that has something in it.
+    pub(super) fn drop_key_if_empty(&mut self, key_path: &str) -> bool {
+        let (whole, under) = (key(key_path), format!("{}\\", key(key_path)));
+        let busy = self.keys.keys().any(|found| found.starts_with(&under)) || self.values.keys().any(|(found, _)| *found == whole || found.starts_with(&under));
+        !busy && self.keys.remove(&whole).is_some()
+    }
+
     /// A key of the registry with all that is under it.
     pub(super) fn drop_key(&mut self, key_path: &str) {
         let (whole, under) = (key(key_path), format!("{}\\", key(key_path)));
@@ -427,6 +436,8 @@ enum Action {
         name: String,
         text: String,
         takes_the_key: bool,
+        /// The `Check` function of the row: the value is written when it says yes.
+        check: Option<String>,
     },
     Uninstaller,
 }
@@ -494,6 +505,18 @@ impl World for Session<'_> {
 
     fn file_exists(&self, file: &str) -> bool {
         self.pc.has(file)
+    }
+
+    fn folder_exists(&self, folder: &str) -> bool {
+        self.pc.is_folder(folder)
+    }
+
+    fn names_in(&self, folder: &str) -> Vec<String> {
+        self.pc.names_in(folder)
+    }
+
+    fn delete_key_if_empty(&mut self, root: &str, key_path: &str) -> bool {
+        self.pc.drop_key_if_empty(&format!(r"{root}\{key_path}"))
     }
 
     fn delete_file(&mut self, file: &str) -> bool {
@@ -736,6 +759,7 @@ impl<'a> Setup<'a> {
                 name: param(row, "ValueName").unwrap_or_default().to_string(),
                 text: expand(param(row, "ValueData").unwrap_or_default()),
                 takes_the_key: param(row, "Flags").is_some_and(|flags| flags.contains("uninsdeletekey")),
+                check: param(row, "Check").map(str::to_string),
             });
         }
         if self.uninstaller == Uninstaller::AfterRegistry {
@@ -849,7 +873,15 @@ impl<'a> Setup<'a> {
                     pc.put(to, text.clone().into_bytes())
                 }
             }
-            Action::Value { key: key_path, name, text, takes_the_key } => {
+            Action::Value { key: key_path, name, text, takes_the_key, check } => {
+                // The `Check` is asked right before the value is written; a value that it says no to is not written, not logged and not an error.
+                let wanted = match check {
+                    Some(function) => self.ask(pc, function) == Val::Flag(true),
+                    None => true,
+                };
+                if !wanted {
+                    return Ok(());
+                }
                 pc.set(key_path, name, text, false);
                 if *takes_the_key {
                     self.log(pc, pending, Logged::Key(key_path.clone()));

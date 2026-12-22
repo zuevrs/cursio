@@ -518,10 +518,12 @@ fn the_folder_goes_at_the_end_of_the_path_once_and_comes_out_with_nothing_else_a
         (None, true, app.to_string(), ""),
         (Some(""), true, app.to_string(), ""),
         (Some(r"C:\a;C:\b"), true, format!(r"C:\a;C:\b;{app}"), r"C:\a;C:\b"),
-        (Some(r"C:\a;"), true, format!(r"C:\a;{app}"), r"C:\a"),
+        // MENDED to the new fact (the two lines that follow): the folder is put before the semicolon that ends a value and is followed by one, and what is taken out of it is the folder and nothing else, so
+        // the empty pieces that a person left in the value (a semicolon at its end, two in a row) are there again after the removal as they were before the setup, where they were dropped.
+        (Some(r"C:\a;"), true, format!(r"C:\a;{app};"), r"C:\a;"),
         (Some(r"%USERPROFILE%\bin;C:\Tools"), true, format!(r"%USERPROFILE%\bin;C:\Tools;{app}"), r"%USERPROFILE%\bin;C:\Tools"),
         (Some(r"c:\users\ann lee\appdata\local\programs\cursio\"), true, r"c:\users\ann lee\appdata\local\programs\cursio\".to_string(), ""),
-        (Some(r"C:\a;;C:\b"), true, format!(r"C:\a;;C:\b;{app}"), r"C:\a;C:\b"),
+        (Some(r"C:\a;;C:\b"), true, format!(r"C:\a;;C:\b;{app}"), r"C:\a;;C:\b"),
         (Some(r"C:\a"), false, format!(r"C:\a;{app}"), r"C:\a"),
     ];
     for (before, expandable, added, removed) in cases {

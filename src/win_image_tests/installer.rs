@@ -112,12 +112,22 @@ fn the_start_menu_the_path_and_the_uninstaller_are_there_and_take_only_what_is_t
     ] {
         assert!(text.contains(needle), "{SCRIPT} has no `{needle}`");
     }
-    // The uninstaller takes the folder away whole (the builds that Cursio put there itself are not among what Setup installed), but only the folder that the setup chooses for itself:
+    // The builds that Cursio put there itself are not among what Setup installed, and the uninstaller takes them, but only from the folder that the setup chooses for itself:
     // a folder that was named with /DIR, whatever it is called, may be a person's own, and is left with what Setup did not write there.
-    let delete = text.find("DelTree(ExpandConstant('{app}'), True, True, True)").expect("the uninstaller takes the folder with the builds of the updater away");
+    // MENDED to the new fact: the uninstaller no longer takes the folder whole with a `DelTree` of its name, which took a file or a folder of the person's own with the rest. It takes the builds and the
+    // pointer that it finds and has looked at, one folder at a time (`RemoveLeftBuilds`), and the folder is left to the uninstaller, which removes it when nothing is in it.
+    assert!(!text.contains("DelTree(ExpandConstant('{app}')"), "the folder of the install is never taken whole by its name");
+    let delete = text.find("RemoveLeftBuilds(Plain(ExpandConstant('{app}')))").expect("the uninstaller takes the builds of the updater away, one at a time");
     let default_folder = format!("Plain(ExpandConstant('{{localappdata}}\\{UNDER_LOCAL}'))");
     let guard = text.find(&format!("CompareText(Plain(ExpandConstant('{{app}}')), {default_folder}) = 0")).expect("only the folder that the setup chose for itself");
-    assert!(guard < delete, "the folder is looked at before it is taken away");
+    assert!(guard < delete, "the folder is looked at before anything is taken from it");
+    // The one `DelTree` is given a folder that a search found and `IsLeftBuild` has looked at, and the one wildcard of the code is that search: nothing is ever deleted by a pattern.
+    let code = section(&text, "Code").join("\n");
+    assert_eq!(code.matches("DelTree(").count(), 1, "one place takes a folder away");
+    assert!(code.contains("if IsLeftBuild(Folder, Name) then\n      DelTree(Folder + '\\' + Name, True, True, True);"), "the folder of a build that was looked at, and nothing else");
+    let patterns: Vec<&str> = code.lines().filter(|line| line.contains(r"\*")).collect();
+    assert_eq!(patterns.len(), 1, "{patterns:?}");
+    assert!(patterns[0].trim_start().starts_with("if FindFirst(Folder + '\\*', Entry) then"), "a pattern is for finding and not for deleting: {patterns:?}");
     assert!(!text.contains("ExtractFileName"), "a name that a folder has is no proof that it is the one that was installed in");
     // Git for Windows is looked for, and said in words, with the page to get it from.
     assert!(text.contains("function GitIsHere") && text.contains("https://git-scm.com/download/win") && text.contains("SOFTWARE\\GitForWindows"));
@@ -363,8 +373,14 @@ fn the_folder_menu_has_open_in_cursio_on_a_folder_and_on_its_background_and_the_
         let label = value(&key, "");
         assert_eq!(param(label, "ValueData"), Some("Open in Cursio"), "{key}");
         assert!(read("bundle.sh").contains("Open in Cursio"), "the Mac's service of the same name is not there to have the same words");
-        // The whole key goes with the uninstaller, the command under it too.
-        assert!(param(label, "Flags").is_some_and(|flags| flags.split_whitespace().any(|flag| flag == "uninsdeletekey")), "{key} is not taken away by the uninstaller: {label:?}");
+        // MENDED to the new fact: the key is no longer taken whole by its name (`uninsdeletekey` takes what somebody else put under it too). The command is the first row of the key, every row has the Check that
+        // is false where another program's command stands, and the uninstaller takes the values that the rows write and the keys that are then empty (`RemoveOwnRegistrations`, which
+        // `setup_model_foreign_tests` runs over a PC that has a foreign verb of the same name).
+        assert!(param(label, "Flags").is_none(), "{key} is taken whole by its name at the uninstall, whoever wrote what is in it: {label:?}");
+        let check = if place.contains("Background") { "BackgroundMenuMayBeWritten" } else { "FolderMenuMayBeWritten" };
+        let of_key: Vec<&Vec<(String, String)>> = lines.iter().filter(|line| param(line, "Subkey").is_some_and(|sub| sub == key || sub.starts_with(&format!("{key}\\")))).collect();
+        assert_eq!(param(of_key[0], "Subkey"), Some(format!("{key}\\command").as_str()), "the command is the first row of the key, so that every Check after it reads this setup's own command: {of_key:?}");
+        assert!(of_key.iter().all(|line| param(line, "Check") == Some(check) && param(line, "Flags").is_none()), "{key}: {of_key:?}");
         // The icon is the one of the launcher, whose path is the same for every build, so that an update does not leave the menu with an icon that is gone.
         assert_eq!(param(value(&key, "Icon"), "ValueData"), Some(format!("\"{{app}}\\{STUB}\"").as_str()), "{key}");
         let command = param(value(&format!("{key}\\command"), ""), "ValueData").unwrap_or_else(|| panic!("{key} has no command"));
@@ -417,7 +433,11 @@ fn the_address_cursio_is_registered_for_this_person_and_hands_the_whole_link_to_
     }
     let label = value_of(&lines, key, "");
     assert!(param(label, "ValueData").is_some_and(|data| data.starts_with("URL:")), "{label:?}");
-    assert!(param(label, "Flags").is_some_and(|flags| flags.split_whitespace().any(|flag| flag == "uninsdeletekey")), "the uninstaller takes the key away, the command under it too: {label:?}");
+    // MENDED to the new fact: the key is no longer taken whole by its name (`uninsdeletekey`), whoever wrote what is in it. The command is the first row, every row has the Check that is false where another
+    // program's command stands, and the uninstaller takes the values that the rows write and the keys that are then empty (`RemoveOwnRegistrations`; `setup_model_foreign_tests` runs it).
+    assert!(param(label, "Flags").is_none(), "the key is taken whole by its name at the uninstall: {label:?}");
+    assert_eq!(param(of_the_address[0], "Subkey"), Some("Software\\Classes\\cursio\\shell\\open\\command"), "the command is the first row, so that every Check after it reads this setup's own command: {of_the_address:?}");
+    assert!(of_the_address.iter().all(|line| param(line, "Check") == Some("AddressMayBeWritten") && param(line, "Flags").is_none()), "{of_the_address:?}");
     // An empty `URL Protocol` is what makes Windows hand a link to the command.
     assert_eq!(param(value_of(&lines, key, "URL Protocol"), "ValueData"), Some(""));
     // The scheme is the one that the program reads, and the icon is the launcher's, whose path is the same for every build.
