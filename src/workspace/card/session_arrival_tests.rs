@@ -1,9 +1,12 @@
 //! The ring of the keys on the Sessions list and the lists that land late, through the window: a read that lands above the ring (the whole list after the first rows) leaves the ring on its session, and
-//! Return is for that one; a read for a project that is not in front is let go and does not take the place of the list that is shown.
+//! Return is for that one; a read for a project that is not in front is let go and does not take the place of the list that is shown. The one search that was opened from the list gives the keyboard
+//! back to it, on the same session, whatever landed while it was open.
 
 use super::session_archive_tests::{ROOT, key, panel, past, settle};
+use super::session_keys_tests::{focus_the_list, press_key, ringed};
 use super::*;
-use gpui_kit::{Entity, TestAppContext};
+use crate::workspace::popover_kit::spots;
+use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
 /// A list that lands as a read of the disk brings it, for the project at `root`.
 fn land(cx: &mut TestAppContext, view: &Entity<Workspace>, root: PathBuf, list: Vec<sessions::Past>) {
@@ -133,4 +136,80 @@ fn a_read_for_a_project_that_is_not_in_front_does_not_take_the_place_of_the_list
     // What lands for the project in front takes its place.
     land(cx, &view, PathBuf::from(ROOT), vec![a, b, c, past(&id("d"), "Tidy the notes", 240)]);
     assert_eq!(view.read_with(cx, |ws, _| ws.files.card.earlier.as_ref().map(|earlier| earlier.list.len())), Some(4));
+}
+
+/// The one search is opened over the list, as the key that opens it does, and drawn.
+fn open_the_search(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.open_one("", window, cx))).expect("the window is open");
+    spots(cx, handle, "session-");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |ws, _| ws.palette.is_some()), "the search is open over the list");
+}
+
+/// Whether the keyboard is in the rows of the list.
+fn the_rows_have_the_keyboard(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) -> bool {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.card_stop_handle("sessions-list", cx).is_focused(window))).expect("the window is open")
+}
+
+#[gpui_kit::test]
+fn the_search_that_was_opened_from_the_rows_gives_the_keyboard_back_to_the_same_session(cx: &mut TestAppContext) {
+    let id = ids();
+    let (a, b, c) = (past(&id("a"), "Fix the loader", 60), past(&id("b"), "Write the changelog", 120), past(&id("c"), "Tune the build", 180));
+    let (_guard, handle, view) = panel(cx, 244.0, vec![a, b.clone(), c]);
+    settle(cx, handle);
+    focus_the_list(cx, handle, &view);
+    // A real key, unlike setting the index, makes the keyboard ring visible.
+    press_key(cx, handle, "down");
+    assert_eq!(under_the_ring(cx, &view), Some(key(&b)));
+    let ring = ringed(cx, handle).expect("the keyboard is in the rows and the second one has the ring");
+
+    open_the_search(cx, handle, &view);
+    assert!(!the_rows_have_the_keyboard(cx, handle, &view), "the search has the keyboard while it is open");
+    press_key(cx, handle, "escape");
+    assert!(view.read_with(cx, |ws, _| ws.palette.is_none()), "Escape puts the search away");
+    assert!(the_rows_have_the_keyboard(cx, handle, &view), "the keyboard is in the rows again");
+    assert_eq!(under_the_ring(cx, &view), Some(key(&b)), "the ring is on the session it was on");
+    assert_eq!(ringed(cx, handle), Some(ring), "and it is drawn on the same row, in the same place");
+}
+
+#[gpui_kit::test]
+fn a_list_that_lands_while_the_search_is_open_leaves_the_ring_on_its_session_when_the_search_goes(cx: &mut TestAppContext) {
+    let id = ids();
+    let (a, b, c) = (past(&id("a"), "Fix the loader", 60), past(&id("b"), "Write the changelog", 120), past(&id("c"), "Tune the build", 180));
+    let (_guard, handle, view) = panel(cx, 244.0, vec![a.clone(), b.clone(), c.clone()]);
+    settle(cx, handle);
+    focus_the_list(cx, handle, &view);
+    // A real key, unlike setting the index, makes the keyboard ring visible.
+    press_key(cx, handle, "down");
+    assert_eq!(under_the_ring(cx, &view), Some(key(&b)));
+    spots(cx, handle, "session-");
+
+    open_the_search(cx, handle, &view);
+    // Two sessions that are newer than all of these are read while the search is in front.
+    let (n1, n2) = (past(&id("n1"), "Add the sheet", 10), past(&id("n2"), "Fix the sheet", 20));
+    land(cx, &view, PathBuf::from(ROOT), vec![n1, n2, a, b.clone(), c]);
+    press_key(cx, handle, "escape");
+    assert!(the_rows_have_the_keyboard(cx, handle, &view), "the keyboard is in the rows again");
+    assert_eq!(under_the_ring(cx, &view), Some(key(&b)), "the ring is on the session it was on, which is the fourth row now");
+    assert_eq!(ring_at(cx, &view), 3);
+    assert!(ringed(cx, handle).is_some(), "and a row of the list has it, drawn");
+}
+
+#[gpui_kit::test]
+fn the_search_that_was_opened_from_the_filter_of_the_list_gives_the_keyboard_back_to_it(cx: &mut TestAppContext) {
+    let id = ids();
+    let (a, b) = (past(&id("a"), "Fix the loader", 60), past(&id("b"), "Write the changelog", 120));
+    let (_guard, handle, view) = panel(cx, 244.0, vec![a, b]);
+    settle(cx, handle);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.focus_sessions_panel(window, cx))).expect("the window is open");
+    spots(cx, handle, "session-");
+    let in_the_filter = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| view.read(cx).files.card.filter_field().is_some_and(|field| field.read(cx).focus.is_focused(window))).expect("the window is open")
+    };
+    assert!(in_the_filter(cx), "the key that opens the Sessions puts the keyboard in the filter");
+
+    open_the_search(cx, handle, &view);
+    assert!(!in_the_filter(cx), "the search has the keyboard while it is open");
+    press_key(cx, handle, "escape");
+    assert!(in_the_filter(cx), "the keyboard is in the filter again");
 }
