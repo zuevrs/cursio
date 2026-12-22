@@ -225,3 +225,45 @@ fn a_folder_that_is_typed_is_taken_as_it_stands_or_refused_with_one_sentence() {
     let full: Vec<String> = (0..16).map(|n| format!("/srv/p{n}")).collect();
     assert_eq!(work_folder_to_add("/srv/more", &full), Err("Sixteen folders are the most that are used".to_string()), "the dispatch reads sixteen, so no more are taken");
 }
+
+/// Dispatch must see exactly the Computers the person allowed in Settings, including a change made after a start.
+#[gpui_kit::test]
+fn the_two_computers_allowed_in_settings_take_new_work_only_where_it_fits(cx: &mut TestAppContext) {
+    use crate::dispatch::drive::request;
+    use crate::dispatch::ledger::State;
+    use crate::testkit::dispatch_sim::{FOLDER, Sim, ask, store};
+
+    let mut file = FILE.to_string();
+    let (_guard, handle, view) = settings_window(cx, Page::Computers, &read(&file));
+    let (picks, _listening) = listen(cx, &view);
+    for index in 0..2 {
+        touch(cx, handle, &view, &format!("machine-row-{index}"));
+        touch(cx, handle, &view, &format!("machine-work-allow-{index}"));
+        type_folder(cx, handle, &view, FOLDER);
+        hit(cx, handle, "enter");
+        let pick = picks.borrow_mut().pop().expect("the folder allows this Computer");
+        written(cx, handle, &view, &mut file, &pick);
+    }
+    let sim = Sim::new();
+    sim.add("box", 0).add("studio", 0);
+    *sim.allowed.lock().unwrap() = allowances(&read(&file));
+    for name in [None, Some("box")] {
+        sim.with(name, |host| {
+            host.working = Some(1);
+            host.limit = Some(1);
+        });
+    }
+    let book = store(&sim, "settings-two");
+    let (first, fresh) = request(&book, &sim, ask("first")).unwrap();
+    assert!(fresh && matches!(&first.state, State::Started { computer: Some(name), .. } if name == "studio"), "{first:?}");
+    touch(cx, handle, &view, "machine-work-1");
+    let pick = picks.borrow_mut().pop().expect("take back new work on studio");
+    written(cx, handle, &view, &mut file, &pick);
+    *sim.allowed.lock().unwrap() = allowances(&read(&file));
+    sim.with(Some("box"), |host| host.working = Some(0));
+    let (same, fresh) = request(&book, &sim, ask("first")).unwrap();
+    assert!(!fresh && same.id == first.id && same.state == first.state);
+    let (next, fresh) = request(&book, &sim, ask("second")).unwrap();
+    assert!(fresh && matches!(&next.state, State::Started { computer: Some(name), .. } if name == "box"), "{next:?}");
+    assert_eq!(sim.began(), 2);
+}
