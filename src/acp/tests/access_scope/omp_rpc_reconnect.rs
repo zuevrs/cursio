@@ -276,3 +276,106 @@ fn a_send_now_pressed_before_the_window_tells_what_omp_holds_does_not_use_up_the
         assert!(access_notes(&talk.heard()).is_empty(), "{what}: what the person accepted is not said again");
     }
 }
+
+/// What omp says that it holds behind its turn (`queue_update`, as the bridge makes it of omp's frame): the follow-ups that this Thread gave it and that it has not taken up.
+fn omp_holds(talk: &mut Talk, follow_up: &[&str]) {
+    talk.update(json!({"sessionUpdate": "queue_update", "steering": [], "followUp": follow_up}));
+}
+
+/// The rows of the person's words that the window draws of what it was told, in order: the words, and `(waits)` after the rows that still wait for their turn.
+fn drawn(talk: &mut Talk, log: &mut chat::ChatLog) -> Vec<String> {
+    for event in talk.heard() {
+        log.apply(event);
+    }
+    log.items
+        .iter()
+        .filter_map(|item| match item {
+            chat::Item::User { text, queued, .. } => Some(if *queued { format!("{text} (waits)") } else { text.clone() }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Two messages came back from the file with a Thread of omp over its own protocol, and a reconnect that finds omp wider holds them. The person presses Send now on the first: its turn is at work, and the
+/// second waits for the turn after it. The second is the Thread's own message: it was never given to omp, which holds no copy of it, whatever omp lists from here on.
+fn first_of_two_let_go(state: &Scratch, folder: &Path) -> (Talk, chat::ChatLog) {
+    closed_rpc(state, folder, "always-ask", &["first", "second"]);
+    let mut talk = reopened(state, rpc_in(folder), rpc_said());
+    let mut log = chat::ChatLog::default();
+    talk.says(said_approval("yolo", false));
+    let told = talk.heard();
+    assert_eq!(access_notes(&told).len(), 1, "omp comes back wider, and what waits is held: {told:?}");
+    for event in told {
+        log.apply(event);
+    }
+    assert_eq!(talk.engine.queued_words(), ["first", "second"]);
+    assert!(prompts_sent(&talk).is_empty(), "nothing is sent on the person's behalf: {:?}", talk.sent_methods());
+    talk.says(chat::Input::SendNow { at: 0, text: "first".into() });
+    assert_eq!(prompts_sent(&talk), ["first"], "the message that the person pressed goes, once: {:?}", talk.sent_methods());
+    assert_eq!(talk.engine.queued_words(), ["second"]);
+    assert_eq!(drawn(&mut talk, &mut log), ["first", "second (waits)"]);
+    (talk, log)
+}
+
+/// What omp lists behind its turn is the follow-ups that it was given, and no list of it, a list of none among them, is a word on a message that waits here for a turn of its own: that message stays, in the
+/// queue and in its row, and goes once when the turn ends. What omp took up of what it was given is told as begun in the place where it stood, though it stood behind the message that waits.
+#[test]
+fn a_message_that_waits_here_stays_when_omp_lists_none_and_goes_once_when_the_turn_ends_though_omp_took_up_one_said_after_it() {
+    let state = Scratch::new("omp-rpc-two-held");
+    let folder = std::env::temp_dir();
+    let (mut talk, mut log) = first_of_two_let_go(&state, &folder);
+    // omp lists nothing behind its turn: the second was never in its queue, so it is not what omp says it took up.
+    omp_holds(&mut talk, &[]);
+    assert_eq!(talk.engine.queued_words(), ["second"], "a list of none takes away only what omp was given");
+    assert_eq!(drawn(&mut talk, &mut log), ["first", "second (waits)"], "and its row waits still");
+    // A message said while the turn goes on is given to omp, once, and stands behind the one that waits here.
+    say(&mut talk, "fresh");
+    let given = talk.sent.iter().filter(|line| line["method"] == "omp/follow_up").count();
+    assert_eq!(given, 1, "omp is given the new message once: {:?}", talk.sent_methods());
+    assert_eq!(talk.engine.queued_words(), ["second", "fresh"]);
+    assert_eq!(drawn(&mut talk, &mut log), ["first", "second (waits)", "fresh (waits)"]);
+    // omp lists the one that it was given: nothing of what waits is taken up.
+    omp_holds(&mut talk, &["fresh"]);
+    assert_eq!(talk.engine.queued_words(), ["second", "fresh"], "omp holds one of the two, and it is the second that is the Thread's own");
+    assert_eq!(drawn(&mut talk, &mut log), ["first", "second (waits)", "fresh (waits)"]);
+    // omp takes it up: the new message is told as begun, in the place where it stood, and the one that waits here is the one that waits.
+    omp_holds(&mut talk, &[]);
+    assert_eq!(talk.engine.queued_words(), ["second"], "only what omp took up leaves the queue");
+    assert_eq!(drawn(&mut talk, &mut log), ["first", "fresh", "second (waits)"], "the row that begins is the one that omp took up");
+    // The turn ends: the one that waited here goes, once, and the one that omp took up is not sent by this Thread.
+    ends_turn(&mut talk, "end_turn");
+    assert_eq!(prompts_sent(&talk), ["first", "second"], "{:?}", talk.sent_methods());
+    assert_eq!(drawn(&mut talk, &mut log), ["first", "fresh", "second"]);
+    ends_turn(&mut talk, "end_turn");
+    assert_eq!(prompts_sent(&talk), ["first", "second"], "nothing goes twice: {:?}", talk.sent_methods());
+    assert!(talk.engine.queued_words().is_empty());
+    assert_eq!(kept(&state, &folder).as_deref(), Some("yolo"), "and the access that the person let it go on in is what the Thread has");
+}
+
+/// What is kept for the next reconnect is what waits here and nothing that omp took up: the file says it when omp takes a message up, so that a Thread closed in the middle of the turn gets the one message
+/// back, waiting for the person (it goes by no word of its own), and it goes once.
+#[test]
+fn what_waits_here_after_omp_took_up_a_message_comes_back_from_the_file_alone_and_goes_once() {
+    let state = Scratch::new("omp-rpc-two-held-restored");
+    let folder = std::env::temp_dir();
+    let (mut talk, mut log) = first_of_two_let_go(&state, &folder);
+    say(&mut talk, "fresh");
+    omp_holds(&mut talk, &["fresh"]);
+    omp_holds(&mut talk, &[]);
+    assert_eq!(drawn(&mut talk, &mut log), ["first", "fresh", "second (waits)"]);
+    drop(talk);
+    // The Thread is opened again in the same session while the turn that omp is at work on has not ended.
+    let mut talk = reopened(&state, rpc_in(&folder), rpc_said());
+    assert_eq!(talk.engine.queued_words(), ["second"], "what comes back is what waited here: omp took up the other");
+    talk.says(said_approval("yolo", false));
+    assert!(access_notes(&talk.heard()).is_empty(), "the approval that the person let it go on in is what it had");
+    assert!(prompts_sent(&talk).is_empty(), "nothing is sent by itself: {:?}", talk.sent_methods());
+    talk.says(chat::Input::SendNow { at: 0, text: "second".into() });
+    assert_eq!(prompts_sent(&talk), ["second"], "the person's word sends it, once: {:?}", talk.sent_methods());
+    assert!(talk.engine.queued_words().is_empty());
+    ends_turn(&mut talk, "end_turn");
+    assert_eq!(prompts_sent(&talk), ["second"], "and nothing goes after it: {:?}", talk.sent_methods());
+    drop(talk);
+    let talk = reopened(&state, rpc_in(&folder), rpc_said());
+    assert!(talk.engine.queued_words().is_empty(), "what went is not kept to go again");
+}

@@ -3,11 +3,13 @@
 //! Thread had not begun), the prompt reached omp as a follow-up that it held, and the list of what omp held (`queue_update`) was taken for a message that came from
 //! elsewhere and was shown again, waiting at the end, and then as sent. What the engine itself began is no news when omp lists it, and what is said twice is still
 //! two messages: these tests say both, for each way into a turn that is at work (`prompt` with a `streamingBehavior`, `follow_up`, `steer`) and for a session that
-//! is loaded, whose replay is history and whose held messages are shown once.
+//! is loaded, whose replay is history and whose held messages are shown once. A message that waits here for a turn of its own (held while omp compacts, or brought back from the
+//! file) was never given to omp: what omp lists, a list of none included, takes none of it, and it goes once when its turn comes.
 
-use super::hostile::{omp_says, thread_of};
+use super::hostile::{ends_turn, omp_says, thread_of};
 use super::*;
 use crate::acp::omp_rpc::OmpRpcBridge;
+use crate::testkit::scratch::Scratch;
 
 const WORDS: &str = "что думаешь";
 
@@ -161,4 +163,112 @@ fn a_session_that_is_loaded_shows_each_message_it_had_and_what_omp_holds_for_it_
     let waiting = log.items.iter().filter(|item| matches!(item, chat::Item::User { text, queued: true, .. } if text == "held from before")).count();
     assert_eq!(waiting, 1, "{:?}", log.items);
     assert_eq!(bubbles(&log), [false, false], "{:?}", log.items);
+}
+
+/// What the compaction of omp's own says of itself: it began (`in_progress`) or is over.
+fn omp_compacts(status: &str) -> Value {
+    json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": status})
+}
+
+/// The rows of the person's words in the Thread, in order: the words, and `(waits)` after the rows that still wait for their turn.
+fn rows(log: &chat::ChatLog) -> Vec<String> {
+    log.items
+        .iter()
+        .filter_map(|item| match item {
+            chat::Item::User { text, queued, .. } => Some(if *queued { format!("{text} (waits)") } else { text.clone() }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Two messages wait here while omp compacts by itself: omp has no copy of either. The person presses Send now on the first, and a third is said while its turn goes on, so that omp is given that one
+/// (`follow_up`) and lists it. None of what omp lists, nor a list of none, is a word on the message that waits here for the turn after the first: it stays, in the queue and in its row, and goes once when the
+/// turn ends. What omp took up is told as begun where it stood, and the row that begins is that one.
+#[test]
+fn a_message_that_waits_here_for_a_turn_of_its_own_is_none_of_omps_queue_and_no_list_of_omp_takes_it_away() {
+    let state = Scratch::new("omp-own-queue");
+    let (mut talk, mut bridge, mut log) = omp_idle();
+    talk.engine.queue_folder = Some(state.path().to_path_buf());
+    talk.update(omp_compacts("in_progress"));
+    for words in ["one", "two"] {
+        talk.says(chat::Input::Say { text: words.into(), files: vec![] });
+    }
+    thread_of(&mut talk, &mut log);
+    assert_eq!(rows(&log), ["one (waits)", "two (waits)"], "{:?}", log.items);
+    assert!(prompts_sent(&talk).is_empty(), "nothing goes while omp compacts: {:?}", talk.sent_methods());
+    // The person's word: the first goes, once, and the second waits for the turn after it.
+    talk.says(chat::Input::SendNow { at: 0, text: "one".into() });
+    thread_of(&mut talk, &mut log);
+    assert_eq!(prompts_sent(&talk), ["one"], "{:?}", talk.sent_methods());
+    assert_eq!(rows(&log), ["one", "two (waits)"], "{:?}", log.items);
+    // omp lists nothing behind its turn: the second was never in its queue, so it is not what omp says it took up.
+    omp_says(&mut talk, &mut bridge, &queue(&[], &[]));
+    thread_of(&mut talk, &mut log);
+    assert_eq!(talk.engine.queued_words(), ["two"], "a list of none takes away only what omp was given");
+    assert_eq!(rows(&log), ["one", "two (waits)"], "and the row waits still: {:?}", log.items);
+    // A third message said while the turn goes on is given to omp once, and stands behind the second.
+    let from = talk.sent.len();
+    talk.says(chat::Input::Say { text: "fresh".into(), files: vec![] });
+    let asked = to_omp(&talk, &mut bridge, from);
+    let given = asked.iter().filter(|command| command["type"] == "follow_up" && command["message"] == "fresh").count();
+    assert_eq!(given, 1, "{asked:?}");
+    omp_says(&mut talk, &mut bridge, &queue(&[], &["fresh"]));
+    thread_of(&mut talk, &mut log);
+    assert_eq!(talk.engine.queued_words(), ["two", "fresh"], "omp holds one of the two, and the second is the Thread's own");
+    assert_eq!(rows(&log), ["one", "two (waits)", "fresh (waits)"], "{:?}", log.items);
+    // omp takes the third up: it is told as begun in the place where it stood, and the second is the one that waits.
+    omp_says(&mut talk, &mut bridge, &queue(&[], &[]));
+    thread_of(&mut talk, &mut log);
+    assert_eq!(talk.engine.queued_words(), ["two"], "only what omp took up leaves the queue");
+    assert_eq!(rows(&log), ["one", "fresh", "two (waits)"], "the row that begins is the one that omp took up: {:?}", log.items);
+    // The turn ends: the second goes, once, and the one that omp took up is not sent by this Thread.
+    let turn = talk.sent.iter().rev().find(|line| line["method"] == "session/prompt").and_then(|line| line["id"].as_u64()).expect("the turn that is at work");
+    ends_turn(&mut talk, turn);
+    thread_of(&mut talk, &mut log);
+    assert_eq!(prompts_sent(&talk), ["one", "two"], "{:?}", talk.sent_methods());
+    assert_eq!(rows(&log), ["one", "fresh", "two"], "{:?}", log.items);
+    assert!(talk.engine.queued_words().is_empty());
+}
+
+/// The report that the end of a helper makes for this Thread, typed as the program that runs the helper types it.
+fn helper_report(talk: &mut Talk) {
+    let wake = chat::input_command(&chat::Input::SubagentWake(crate::wire::SubagentWake {
+        background: 0,
+        parent_pane: 1,
+        child_pane: 2,
+        child_name: Some("alpha".into()),
+        state: crate::wire::AgentState::Done,
+        message: Some("done a".into()),
+        ask: None,
+        report: Some("[cursio] pane 2 (alpha) finished in 1s. Its last answer: \"done a\"".into()),
+        waited: false,
+    }));
+    talk.types(wake.as_bytes());
+}
+
+/// A report of a helper that waits here is in the queue and has no row in the Thread. It stands ahead of what omp took up, and the rows must still change as the queue does: the row that begins is the one that
+/// omp took up, and the one that omp holds still, behind it, keeps waiting.
+#[test]
+fn what_omp_took_up_begins_in_its_own_row_when_a_report_of_a_helper_waits_ahead_of_it() {
+    let state = Scratch::new("omp-own-queue-report");
+    let (mut talk, mut bridge, mut log) = omp_idle();
+    talk.engine.queue_folder = Some(state.path().to_path_buf());
+    talk.update(omp_compacts("in_progress"));
+    talk.says(chat::Input::Say { text: "one".into(), files: vec![] });
+    helper_report(&mut talk);
+    talk.says(chat::Input::Say { text: "two".into(), files: vec![] });
+    assert!(prompts_sent(&talk).is_empty(), "nothing goes while omp compacts: {:?}", talk.sent_methods());
+    talk.says(chat::Input::SendNow { at: 0, text: "one".into() });
+    for words in ["fresh", "later"] {
+        talk.says(chat::Input::Say { text: words.into(), files: vec![] });
+    }
+    thread_of(&mut talk, &mut log);
+    assert_eq!(prompts_sent(&talk), ["one"], "{:?}", talk.sent_methods());
+    assert_eq!(rows(&log), ["one", "two (waits)", "fresh (waits)", "later (waits)"], "the report has no row: {:?}", log.items);
+    assert_eq!(talk.engine.queued_words().len(), 4, "the report, and the three that were said");
+    // omp lists the last of the two that it was given: the first of them was taken up, from behind the report and the second.
+    omp_says(&mut talk, &mut bridge, &queue(&[], &["later"]));
+    thread_of(&mut talk, &mut log);
+    assert_eq!(talk.engine.queued_words()[1..].to_vec(), ["two", "later"], "what omp took up leaves, and what waits here stays");
+    assert_eq!(rows(&log), ["one", "fresh", "two (waits)", "later (waits)"], "the row that begins is the one that omp took up: {:?}", log.items);
 }

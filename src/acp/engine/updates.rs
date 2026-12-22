@@ -766,14 +766,7 @@ impl Engine {
                     .take(MOST_AGENT_QUEUED)
                     .collect();
                 if matches!(self.phase, Phase::Turn(_)) {
-                    while let Some(front) = self.queue.front() {
-                        if remote.iter().any(|r| r == &front.text) {
-                            break;
-                        }
-                        self.queue.pop_front();
-                        self.window(out, chat::Event::Started);
-                        self.window_works(out, self.doing.clone());
-                    }
+                    self.omp_took_up(&remote, out);
                 }
                 // What omp lists is what it holds behind its turn, and some of it is what this engine handed it: the messages that wait here (`omp/follow_up`),
                 // the ones it steered in, and the prompt of the turn it began while omp was at work on a turn that the Thread had not begun (the bridge sends
@@ -1006,6 +999,40 @@ impl Engine {
     fn holds_asked_call(&self, update: &Value) -> bool {
         matches!(text(update, "sessionUpdate"), Some("tool_call" | "tool_call_update"))
             && text(update, "toolCallId").is_some_and(|id| self.transcript.tools.contains_key(&self.transcript.live_id(id)))
+    }
+
+    /// omp listed what it holds behind its turn (`held`). It holds what it was given (`Saying::owned`) in the order it was given it, so the messages of that kind that stand before the first that it still lists were
+    /// taken up by it: each is told as begun and leaves the queue and the file of it. A message that waits here for a turn of its own was never in omp's queue, wherever it stands among the ones that were (one that
+    /// the access or a compaction holds back, or that came back from the file, with another said behind it while a turn goes on): it stays, even when the list is none, and goes when the turn ends. What omp took
+    /// up from behind such a message is moved up to the front first, in the queue and in the rows of the Thread, so that the row told as begun is the one that began (a report of a helper that waits has no row,
+    /// and is passed with no word to the window).
+    fn omp_took_up(&mut self, held: &[String], out: &mut Vec<Out>) {
+        // The place of each message that omp took up, as it stands once the ones before it have gone.
+        let mut taken: Vec<usize> = Vec::new();
+        for (place, waiting) in self.queue.iter().enumerate().filter(|(_, waiting)| waiting.owned) {
+            if held.iter().any(|words| *words == waiting.text) {
+                break;
+            }
+            taken.push(place - taken.len());
+        }
+        if taken.is_empty() {
+            return;
+        }
+        for place in taken {
+            let mut row = self.queue.iter().take(place).filter(|waiting| !waiting.wake).count();
+            for at in (1..=place).rev() {
+                let has_row = !self.queue[at - 1].wake;
+                self.queue.swap(at, at - 1);
+                if has_row {
+                    self.window(out, chat::Event::QueueMoved { from: row, to: row - 1 });
+                    row -= 1;
+                }
+            }
+            self.queue.pop_front();
+            self.window(out, chat::Event::Started);
+            self.window_works(out, self.doing.clone());
+        }
+        self.save_queue();
     }
 
     /// The mode that an agent said in words (`VendorAcpQuirks::mode_said_in_words`) is its mode now, as what `current_mode_update` says is: the mode chip and the setting take it, and the hold of a mode that the
