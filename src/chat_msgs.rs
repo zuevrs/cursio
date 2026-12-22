@@ -1409,7 +1409,8 @@ mod tests {
         let quoted = quote(&answer);
         assert!(quoted.len() < 200_000, "{}", quoted.len());
         assert_eq!(quoted.lines().filter(|line| line.starts_with("> a line")).count(), MOST_QUOTED);
-        assert!(quoted.ends_with(&format!("> (and {} more lines, not quoted)\n\n", 25_000 - MOST_QUOTED)), "{:?}", &quoted[quoted.len() - 60..]);
+        // The omitted line count uses the same thousands grouping as other counts in the window.
+        assert!(quoted.ends_with(&format!("> (and {} more lines, not quoted)\n\n", crate::diff::thousands(25_000 - MOST_QUOTED))), "{:?}", &quoted[quoted.len() - 60..]);
         // One that fits is quoted whole, without that line.
         assert_eq!(quote(&"x\n".repeat(MOST_QUOTED)).lines().count(), MOST_QUOTED + 1);
     }
