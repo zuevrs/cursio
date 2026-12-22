@@ -1182,13 +1182,14 @@ impl Shell {
     }
 
     /// The forwards of each computer that is open are made, and those of a computer that the file no longer has are ended. A computer that is in the file and is not open (it is being reached again
-    /// after `reconnect_machine`, or could not be) is left as it is: its forwards are connections of their own, and the ones that are up stay up while a person signs in or tries again.
+    /// after `reconnect_machine`, or could not be) is left as it is: its forwards are connections of their own, and the ones that are up stay up while a person signs in or tries again. Those that were
+    /// made for another host or port than the file gives it now are not left, open or not: nothing is made for the new one until it is open, but the old one's ports are not kept for it.
     fn sync_forwards(&self) {
         for machine in self.list.iter().filter(|machine| machine.spec.is_some()) {
             let open = matches!(machine.slot, Slot::Ready { .. });
             match self.config.machines.iter().find(|spec| spec.name == machine.name) {
                 Some(spec) if open => crate::forward::sync(spec, &self.config.forwards),
-                Some(_) => {}
+                Some(spec) => crate::forward::retire_previous(spec),
                 None => crate::forward::stop_machine(&machine.name),
             }
         }
@@ -1254,7 +1255,8 @@ impl Shell {
     }
 
     fn retry(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(spec) = self.list.get(ix).and_then(|machine| machine.spec.clone()) else {
+        // With the entry that the file has now: a host, a port, a program or a key that was mended since the computer failed is what is tried (`reconnect.rs`).
+        let Some(spec) = self.spec_to_try(ix) else {
             return;
         };
         let name = spec.name.clone();
@@ -1446,7 +1448,8 @@ impl Shell {
     /// page's is: the end of its command asks the Computer again where the Computers page of Settings is open (`WorkspaceEvent::SetUpEnded`).
     fn set_up_machine(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(machine) = self.list.get(ix) else { return };
-        let Some(line) = machine.spec.as_ref().and_then(crate::remote::setup_line) else { return };
+        // The line goes to the host that the file has for the computer now, which is the one that a person who mended it wants to sign in to.
+        let Some(line) = self.spec_now(ix).as_ref().and_then(crate::remote::setup_line) else { return };
         let name = machine.name.clone();
         self.select(0, window, cx);
         self.local().update(cx, |workspace, cx| workspace.open_set_up_tab(name, line, window, cx));

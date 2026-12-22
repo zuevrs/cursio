@@ -8,14 +8,18 @@ use crate::config::ForwardConfig;
 use crate::forward::{StandIn, State as ForwardState, was_asked_to_try_again};
 use crate::session::{Held, Session};
 use gpui_kit::TestAppContext;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// Whether the stand-in computers answer. A test that sets it holds the window (`Opened` keeps `probe::lock_window`), so that no other test of a window reads it.
 static ANSWERS: AtomicBool = AtomicBool::new(true);
 
+/// The entries that the stand-in was asked to reach since the last computer was opened (`open_at`), as (host, program there): what the shell tried a computer with, in order.
+static REACHED: Mutex<Vec<(String, Option<String>)>> = Mutex::new(Vec::new());
+
 /// What ssh would say, with nothing started: a computer that answers is a session that is closed, and one that does not is turned away as a login that no key opens is.
-fn stand_in(_: &MachineConfig, _: &crate::ssh_ask::Hub) -> std::io::Result<Held> {
+fn stand_in(spec: &MachineConfig, _: &crate::ssh_ask::Hub) -> std::io::Result<Held> {
+    REACHED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push((spec.host.clone(), spec.command.clone()));
     if !ANSWERS.load(Ordering::SeqCst) {
         return Err(std::io::Error::other("me@box: Permission denied (publickey,password)."));
     }
@@ -31,6 +35,7 @@ fn a_computer(name: &str, host: &str) -> MachineConfig {
 /// The computer is opened as a person opens it, at the host that the file gives it, and the stand-in answers for it.
 fn open_at(cx: &mut TestAppContext, o: &Opened, name: &str, host: &str) {
     ANSWERS.store(true, Ordering::SeqCst);
+    REACHED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
     let entry = a_computer(name, host);
     ask(cx, o, |shell, window, cx| {
         shell.reach = stand_in;
@@ -48,6 +53,20 @@ fn press(cx: &mut TestAppContext, o: &Opened, name: &str) {
 /// The press, and the computer's answer.
 fn reconnect(cx: &mut TestAppContext, o: &Opened, name: &str) {
     ask(cx, o, |shell, window, cx| shell.reconnect_machine(name, window, cx));
+}
+
+/// The file lists `entry` as its only computer, as the window takes up a save of it (a hand edited the host, or a key was put right in the settings): nothing is pressed, and nothing is reached by it.
+fn edit(cx: &mut TestAppContext, o: &Opened, entry: MachineConfig) {
+    ask(cx, o, |shell, window, cx| {
+        let mut config = shell.config.clone();
+        config.machines = vec![entry];
+        shell.apply_config(config, window, cx);
+    });
+}
+
+/// What the stand-in was asked to reach since the last computer was opened: the host and the program there, in order.
+fn reached() -> Vec<(String, Option<String>)> {
+    REACHED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
 }
 
 fn is_ready(cx: &mut TestAppContext, o: &Opened, name: &str) -> bool {
@@ -74,6 +93,15 @@ fn index_of(cx: &mut TestAppContext, o: &Opened, name: &str) -> usize {
 /// The host that the window connected the computer to.
 fn host_of(cx: &mut TestAppContext, o: &Opened, name: &str) -> Option<String> {
     o.shell.read_with(cx, |shell, _| shell.list.iter().find(|machine| machine.name == name).and_then(|machine| machine.spec.as_ref()).map(|spec| spec.host.clone()))
+}
+
+/// The host that the file connection of the window of the computer asks, which is where its Files are read from; none while the computer is not open. Reading it dials nothing.
+fn files_host(cx: &mut TestAppContext, o: &Opened, name: &str) -> Option<String> {
+    let workspace = o.shell.read_with(cx, |shell, _| match shell.list.iter().find(|machine| machine.name == name).map(|machine| &machine.slot) {
+        Some(Slot::Ready { workspace, .. }) => Some(workspace.clone()),
+        _ => None,
+    })?;
+    workspace.read_with(cx, |workspace, _| workspace.far_host())
 }
 
 /// The window of the computer, which is open.
@@ -199,6 +227,7 @@ fn a_host_that_has_the_name_now_inherits_neither_the_forwards_nor_the_layout_of_
     reconnect(cx, &o, name);
     assert!(is_ready(cx, &o, name));
     assert_eq!(host_of(cx, &o, name).as_deref(), Some("me@two.example.org"), "it is the host that the file has now that was reached");
+    assert_eq!(files_host(cx, &o, name).as_deref(), Some("me@two.example.org"), "and its files are asked of that host too");
     assert!(open_forwards(name, &[]).is_empty(), "a port that went to the old host is not left listening for the new one");
     assert_eq!(layout_server(name), None, "the tabs of the old host are not put on the new one");
     assert_eq!(open_forwards(other, &[]), ports(&[(4822, 3000, true)]), "another computer keeps its forward");
@@ -245,7 +274,7 @@ fn a_reconnect_that_is_turned_away_keeps_what_there_was_and_trying_again_brings_
     assert_eq!(layout_server(name), Some(7_006), "the layout of its tabs is kept for the try that follows");
     assert_eq!((list_len(cx, &o), chips(cx, &o)), (2, 2), "it is held once, and not twice");
 
-    // The person has signed in and presses Try again: the computer is reached with the entry that the window held, and nothing is sent over again.
+    // The person has signed in and presses Try again: the computer is reached with the entry that the file has for it (the same one here), and nothing is sent over again.
     ANSWERS.store(true, Ordering::SeqCst);
     let ix = index_of(cx, &o, name);
     ask(cx, &o, |shell, window, cx| shell.retry(ix, window, cx));
@@ -271,4 +300,100 @@ fn a_name_that_the_file_lost_while_its_computer_was_open_ends_its_forwards_and_k
     assert_eq!(list_len(cx, &o), 1, "there is no entry to open it from, so it is not open again");
     assert!(open_forwards(name, &[]).is_empty(), "and nothing is left forwarding for a computer that is gone");
     assert_eq!(layout_server(name), Some(7_007), "its layout waits for the day that the entry comes back");
+}
+
+#[gpui_kit::test]
+fn a_key_or_a_program_put_right_is_the_same_computer_for_a_reconnect_and_keeps_its_ports_and_its_tabs(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    let name = "reconnect-mended-box";
+    open_at(cx, &o, name, "me@one.example.org");
+    let _up = StandIn::made_for(&a_computer(name, "me@one.example.org"), 4871, 3000, true, ForwardState::Listening);
+    keep_a_layout(name, 7_010);
+    // A login was turned away, and the way in is mended in the settings: Cursio is at another path there and a key is added. It is the host that it was, at the port that it was.
+    let mended = MachineConfig { command: Some("/opt/cursio".to_string()), ssh_args: vec!["-i".to_string(), "key".to_string()], ..a_computer(name, "me@one.example.org") };
+    ask(cx, &o, |shell, _, _| shell.config.machines = vec![mended]);
+
+    reconnect(cx, &o, name);
+    assert!(is_ready(cx, &o, name));
+    assert_eq!(reached().last(), Some(&("me@one.example.org".to_string(), Some("/opt/cursio".to_string()))), "what the file has now is what was reached");
+    assert_eq!(files_host(cx, &o, name).as_deref(), Some("me@one.example.org"), "its files are asked of the host that it is on");
+    assert_eq!(open_forwards(name, &[]), ports(&[(4871, 3000, true)]), "the port that was in use goes on listening");
+    assert_eq!(layout_server(name), Some(7_010), "and the tabs, with their Threads, come back");
+}
+
+#[gpui_kit::test]
+fn trying_again_goes_to_the_entry_that_the_file_has_now_and_keeps_what_the_same_computer_kept(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    let name = "reconnect-retry-mended-box";
+    open_at(cx, &o, name, "me@one.example.org");
+    let _up = StandIn::made_for(&a_computer(name, "me@one.example.org"), 4881, 3000, true, ForwardState::Listening);
+    keep_a_layout(name, 7_011);
+
+    // The computer is turned away. A person puts Cursio on another path there, adds a key, and presses Try again on its heading: the window holds the entry that failed, and the file has the one that was mended.
+    ANSWERS.store(false, Ordering::SeqCst);
+    reconnect(cx, &o, name);
+    assert!(is_failed(cx, &o, name), "the computer could not be reached");
+    let mended = MachineConfig { command: Some("/opt/cursio".to_string()), ssh_args: vec!["-i".to_string(), "key".to_string()], ..a_computer(name, "me@one.example.org") };
+    ask(cx, &o, |shell, _, _| shell.config.machines = vec![mended]);
+    ANSWERS.store(true, Ordering::SeqCst);
+    let ix = index_of(cx, &o, name);
+    ask(cx, &o, |shell, window, cx| shell.retry(ix, window, cx));
+
+    assert!(is_ready(cx, &o, name), "the computer is open again");
+    assert_eq!(reached().last(), Some(&("me@one.example.org".to_string(), Some("/opt/cursio".to_string()))), "it was tried with the entry that the file has now, and not with the one that failed");
+    assert_eq!(files_host(cx, &o, name).as_deref(), Some("me@one.example.org"), "its files are asked of the host that it is on");
+    assert_eq!(open_forwards(name, &[]), ports(&[(4881, 3000, true)]), "the same computer: its port goes on listening");
+    assert_eq!(layout_server(name), Some(7_011), "and its tabs come back");
+    assert_eq!((list_len(cx, &o), chips(cx, &o)), (2, 2));
+}
+
+#[gpui_kit::test]
+fn trying_again_at_the_host_that_has_the_name_now_inherits_neither_the_ports_nor_the_tabs_of_the_old_one(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    let name = "reconnect-retry-moved-box";
+    open_at(cx, &o, name, "me@one.example.org");
+    let _up = StandIn::made_for(&a_computer(name, "me@one.example.org"), 4891, 3000, true, ForwardState::Listening);
+    keep_a_layout(name, 7_012);
+    ANSWERS.store(false, Ordering::SeqCst);
+    reconnect(cx, &o, name);
+    assert!(is_failed(cx, &o, name), "the computer could not be reached");
+    assert_eq!(open_forwards(name, &[]), ports(&[(4891, 3000, true)]), "the port is where it was while a person looks for what is wrong");
+
+    // The host was written wrong: the settings have the right one now. The computer is not open, so nothing is made for it, but the port that went to the old host is not kept for the new one.
+    edit(cx, &o, a_computer(name, "me@two.example.org"));
+    assert!(open_forwards(name, &[]).is_empty(), "a port that went to the old host does not wait for the new one");
+    assert_eq!(layout_server(name), Some(7_012), "its tabs wait until it is tried");
+
+    ANSWERS.store(true, Ordering::SeqCst);
+    let ix = index_of(cx, &o, name);
+    ask(cx, &o, |shell, window, cx| shell.retry(ix, window, cx));
+    assert!(is_ready(cx, &o, name), "the computer is open again");
+    assert_eq!(reached().last(), Some(&("me@two.example.org".to_string(), None)), "it was the host of the file that was tried");
+    assert_eq!(host_of(cx, &o, name).as_deref(), Some("me@two.example.org"), "and the window holds it from then on");
+    assert_eq!(files_host(cx, &o, name).as_deref(), Some("me@two.example.org"), "its files are asked of the host that its Thread is on, and not of the one that failed");
+    assert_eq!(layout_server(name), None, "the tabs of the old host are not put on the new one");
+    assert_eq!((list_len(cx, &o), chips(cx, &o)), (2, 2));
+}
+
+#[gpui_kit::test]
+fn an_edit_of_an_open_computer_in_the_file_ends_what_went_to_the_old_host_and_leaves_its_window_and_the_rest_alone(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    let (name, other) = ("reconnect-edit-box", "reconnect-edit-other");
+    open_at(cx, &o, name, "me@one.example.org");
+    let held = a_computer(name, "me@one.example.org");
+    let _up = StandIn::made_for(&held, 4871, 3000, true, ForwardState::Listening);
+    let _elsewhere = StandIn::made_for(&a_computer(other, "me@one.example.org"), 4872, 3000, true, ForwardState::Listening);
+    let window = window_of(cx, &o, name);
+
+    // A key is added to its entry: it is the host that it was, at the port that it was, and nothing that goes to it ends.
+    edit(cx, &o, MachineConfig { ssh_args: vec!["-i".to_string(), "key".to_string()], ..held.clone() });
+    assert_eq!(open_forwards(name, &[]), ports(&[(4871, 3000, true)]), "a key is not another computer");
+
+    // Its host is written as another one while the window is open, and nothing is pressed: the forward that went to the old host ends as the file says it, and a forward of a computer that has another name
+    // stays. The window is the one that was open: only a press of Reconnect now makes it again.
+    edit(cx, &o, a_computer(name, "me@two.example.org"));
+    assert!(open_forwards(name, &[]).is_empty(), "a port that went to the old host is not left listening for the new one");
+    assert_eq!(open_forwards(other, &[]), ports(&[(4872, 3000, true)]), "another computer keeps its forward");
+    assert_eq!(window_of(cx, &o, name), window, "its window was not made again by an edit");
+    assert_eq!((list_len(cx, &o), chips(cx, &o)), (2, 2));
 }

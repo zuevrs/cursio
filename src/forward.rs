@@ -495,6 +495,21 @@ fn retire_previous_host(runs: &[Arc<Run>], machine: &MachineConfig) {
     }
 }
 
+/// Ends the forwards of `machine` that were made for another host or port than it has now, and makes none: for a computer that is not open, whose forwards are left as they are while a person signs
+/// in (`Shell::sync_forwards`) but not when the file has given its name to another host, which is not where they go.
+#[cfg(any(feature = "gui", test))]
+pub fn retire_previous(machine: &MachineConfig) {
+    let runs = runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    retire_previous_host(&runs, machine);
+}
+
+/// Whether two entries of the file reach the same host at the same port, which is all that a forward goes by (`Destination`): what a computer is called, whether it is watched, where Cursio is on it and
+/// the other options of ssh (a key, a jump host) say nothing of which computer it is.
+#[cfg(any(feature = "gui", test))]
+pub(crate) fn same_destination(a: &MachineConfig, b: &MachineConfig) -> bool {
+    Destination::of(a) == Destination::of(b)
+}
+
 fn sync_with(program: &str, unit: Duration, machine: &MachineConfig, forwards: &[ForwardConfig]) {
     let wanted: Vec<&ForwardConfig> = forwards.iter().filter(|forward| forward.on && same(&forward.machine, &machine.name)).collect();
     let mut runs = runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -877,8 +892,18 @@ impl StandIn {
 
     /// The same, in the state that a test needs a forward to be in (`Lost`, `Failed`).
     pub(crate) fn standing(machine: &str, local: u16, remote: u16, auto: bool, state: State) -> StandIn {
+        StandIn::put(None, machine, local, remote, auto, state)
+    }
+
+    /// The same, made for the entry `machine` of the file as a sync of it makes a forward: it goes to that host and port, and a later sync of the same name at another host or port ends it
+    /// (`retire_previous_host`). The ones above go to no host in particular, so that a test that has no use for one is not made to name it.
+    pub(crate) fn made_for(machine: &MachineConfig, local: u16, remote: u16, auto: bool, state: State) -> StandIn {
+        StandIn::put(Some(Destination::of(machine)), &machine.name, local, remote, auto, state)
+    }
+
+    fn put(destination: Option<Destination>, machine: &str, local: u16, remote: u16, auto: bool, state: State) -> StandIn {
         let run = Arc::new(Run {
-            destination: None,
+            destination,
             machine: machine.to_string(),
             local,
             remote,
@@ -992,6 +1017,8 @@ mod end_tests;
 mod wake_tests;
 #[cfg(test)]
 mod start_tests;
+#[cfg(test)]
+mod destination_tests;
 #[cfg(all(test, windows))]
 mod job_tests;
 #[cfg(all(test, unix))]

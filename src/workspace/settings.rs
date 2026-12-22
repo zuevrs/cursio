@@ -957,13 +957,13 @@ impl Workspace {
         if new.terminal.history_file != old.terminal.history_file || new.machines != old.machines {
             self.history.set_place(history_place(new, self.machine.as_deref()));
         }
-        // A machine that was changed in the config is asked over a connection of its own again.
+        // A machine that was reached another way in the config is asked over a connection of its own again; one that was only watched, or not, keeps the one that it has.
         if new.machines != old.machines
             && let Some(name) = self.machine.clone()
         {
             let was = old.machines.iter().find(|known| known.name == name);
             let is = new.machines.iter().find(|known| known.name == name);
-            if was != is {
+            if Self::far_is_stale(was, is) {
                 self.far = far_of(new, Some(&name));
                 self.files.following = None;
                 self.files.finding = None;

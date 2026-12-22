@@ -23,6 +23,24 @@ impl Workspace {
             far.close();
         }
     }
+
+    /// Whether the file connection that was made for the entry `was` is not the one that the entry `is` asks for (none: the file has no such Computer). It is dialled with the host, the options of ssh and
+    /// the program that is on the Computer, so a change of any of them is another connection, made when the file says it (`apply_config`). Whether the Computer is watched is none of them: the settings flip it while
+    /// the window is open, and the connection that is up, or is refused and waits for a person, and the files that it showed are left as they are.
+    pub(super) fn far_is_stale(was: Option<&crate::config::MachineConfig>, is: Option<&crate::config::MachineConfig>) -> bool {
+        match (was, is) {
+            (Some(was), Some(is)) => was.host != is.host || was.command != is.command || was.ssh_args != is.ssh_args,
+            (None, None) => false,
+            _ => true,
+        }
+    }
+
+    /// The host that the file connection of this window asks, none where it asks no other Computer. It is what a shell that makes the window is checked by: the Files of a Computer that was reached
+    /// again are asked of the host that its session and its forwards go to. Reading it dials nothing.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn far_host(&self) -> Option<String> {
+        self.far.as_ref().map(|far| far.host().to_string())
+    }
 }
 
 #[cfg(all(test, feature = "offscreen"))]

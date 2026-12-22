@@ -4,6 +4,9 @@
 //!
 //! What was kept is the same computer's and no other's. A name that the file gives to another host since (a hand edited it, or `Remove` and `Add` gave it away while the window still held the old
 //! one) is not the computer that was open: its forwards would go on to the old host, and the tabs of the old host name Threads that do not run on the new one. Neither is carried over.
+//!
+//! A computer that could not be reached is tried again (`Shell::retry`) with the entry that the file has for it now, and not with the one that the window was opened with: a person who mended the host, the
+//! port, the program or a key wants that tried, and the Terminal tab that logs in by hand (`Shell::set_up_machine`) goes to that host too. The same rules of what is kept apply to it.
 
 use super::*;
 
@@ -23,15 +26,12 @@ impl Again {
     fn of(held: Option<&MachineConfig>, now: Option<&MachineConfig>) -> Again {
         match (held, now) {
             (_, None) => Again::Gone,
-            (Some(held), Some(now)) if !same_computer(held, now) => Again::Another,
+            // The same host at the same port is the same computer, as its forwards go by it (`forward::same_destination`): what it is called, whether it is watched, where Cursio is on it and a key or a
+            // jump host are what a person changes to mend a login, and the Threads and the ports that they had are still theirs.
+            (Some(held), Some(now)) if !crate::forward::same_destination(held, now) => Again::Another,
             _ => Again::Same,
         }
     }
-}
-
-/// Whether two entries of the file reach the same computer: the same host, the same program there and the same options for ssh. What it is called and whether it is watched say nothing of where it is.
-fn same_computer(a: &MachineConfig, b: &MachineConfig) -> bool {
-    a.host.trim() == b.host.trim() && a.command == b.command && a.ssh_args == b.ssh_args
 }
 
 /// The layout that the window kept for the computer called `name` is taken away: it is the tabs of the host that had the name, and none of them is a tab of the host that has it now.
@@ -58,6 +58,29 @@ impl Shell {
             forget_layout(&name);
         }
     }
+
+    /// The entry that the file has for the computer at `ix` now, and the one that the window holds when the file has none (it is all there is to go by then). None for the first window and for a stand-in
+    /// that holds no entry.
+    pub(super) fn spec_now(&self, ix: usize) -> Option<MachineConfig> {
+        let machine = self.list.get(ix)?;
+        let held = machine.spec.as_ref()?;
+        Some(self.config.machines.iter().find(|spec| spec.name == machine.name).unwrap_or(held).clone())
+    }
+
+    /// The entry that a new try at the computer at `ix` is made with (`Shell::retry`): the one that the file has now, which the window holds from then on, so that what the heading says and what the settings
+    /// are told of the end of the try (`tell_reconnect`) are of the host that was tried. When another host or port has the name now, what the computer that was held kept is not carried over to it:
+    /// its forwards are ended and its layout is let go of, as a reconnect does it.
+    pub(super) fn spec_to_try(&mut self, ix: usize) -> Option<MachineConfig> {
+        let now = self.spec_now(ix)?;
+        if let Some(held) = self.list[ix].spec.as_ref()
+            && !crate::forward::same_destination(held, &now)
+        {
+            crate::forward::stop_machine(&now.name);
+            forget_layout(&now.name);
+        }
+        self.list[ix].spec = Some(now.clone());
+        Some(now)
+    }
 }
 
 #[cfg(test)]
@@ -79,13 +102,17 @@ mod tests {
     }
 
     #[test]
-    fn another_host_a_program_or_an_option_that_has_the_name_now_is_another_computer() {
+    fn another_host_or_port_that_has_the_name_now_is_another_computer_and_a_program_or_a_key_put_right_is_not() {
         let held = entry("box", "me@one.example.org");
         assert_eq!(Again::of(Some(&held), Some(&entry("box", "me@two.example.org"))), Again::Another);
-        let other_program = MachineConfig { command: Some("/opt/cursio".to_string()), ..held.clone() };
-        assert_eq!(Again::of(Some(&held), Some(&other_program)), Again::Another, "Cursio is somewhere else there");
         let other_port = MachineConfig { ssh_args: vec!["-p".to_string(), "2222".to_string()], ..held.clone() };
         assert_eq!(Again::of(Some(&held), Some(&other_port)), Again::Another, "ssh goes to another port");
+        // Mended to what a forward goes by (the host and the port): this once held that the program there, or any option of ssh, made another computer, and a person who put Cursio on another path or
+        // added a key to get past a login lost the tabs of that computer by it.
+        let other_program = MachineConfig { command: Some("/opt/cursio".to_string()), ..held.clone() };
+        assert_eq!(Again::of(Some(&held), Some(&other_program)), Again::Same, "Cursio is somewhere else there, on the same computer");
+        let with_a_key = MachineConfig { ssh_args: vec!["-i".to_string(), "key".to_string(), "-J".to_string(), "jump".to_string()], ..held.clone() };
+        assert_eq!(Again::of(Some(&held), Some(&with_a_key)), Again::Same, "a key and a jump host are the way in, not the computer");
     }
 
     #[test]
