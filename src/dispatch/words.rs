@@ -27,7 +27,7 @@ pub fn why(name: Option<&str>, why: &Why) -> String {
         Why::Stale { seconds } => format!("{who}: what it said is {seconds} seconds old"),
         Why::Unsaid { what } => format!("{who}: did not say {what}"),
         Why::NoProject => format!("{who}: this folder is no git project, so no other computer can be shown to hold the same"),
-        Why::NoFolderListed => format!("{who}: no project folder is listed for it (`folders` of its [[orchestration.computer]])"),
+        Why::NoFolderListed => format!("{who}: no project folder is listed for it (the person adds one in Settings, or in `folders` of its [[orchestration.computer]])"),
         Why::ProjectMissing { named: Some(folder) } => format!("{who}: {} there holds another project of the same name", crate::graphemes::head(folder, 120)),
         Why::ProjectMissing { named: None } => format!("{who}: none of its listed folders holds this project"),
         Why::Revision { folder, there, here } => {
@@ -217,7 +217,7 @@ impl std::fmt::Display for Fault {
             Fault::Full => write!(out, "refused: as many assignments are open as are kept; wait for one to end, or take one back with `cursio agent dispatch cancel`"),
             Fault::NoneAllowed => write!(
                 out,
-                "refused: no computer is allowed for new work (the person lists them under [[orchestration.computer]] in config.toml); start without --anywhere to work on this one"
+                "refused: no computer is allowed for new work (the person allows one in Settings, or lists it under [[orchestration.computer]] in config.toml); start without --anywhere to work on this one"
             ),
             Fault::TooLong => write!(out, "refused: the prompt is longer than an assignment keeps; give the work in a file the worker reads"),
             Fault::Cannot { id, state: how } => write!(out, "{id} cannot be taken back: {how}"),
