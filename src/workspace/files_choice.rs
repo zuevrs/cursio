@@ -97,11 +97,11 @@ pub(super) fn gone_among(picked: Vec<PathBuf>) -> HashSet<PathBuf> {
 }
 
 /// The files among `picked` that are gone from another computer: one that sits in a folder which has just said what it has (`read`: each folder that answered, with what it said), to its end, and does not name it, and that the
-/// computer says is not on its disk (`absent`: what it said in the same asking as the folders, and not what the tree holds of an asking before, which may be older than they are). What a folder says is no proof of that alone: it
-/// leaves out what the ignore files leave out, so a file whose line was added since it was picked is not in it and is still there, and a folder that could not be opened is told as one with nothing in it. What git says is deleted is
-/// none either: a file that was only taken out of the index is still on the disk (`Told::gone` is the word of the disk). A folder that said nothing (it is shut in the tree, or it did not answer), one whose names stop short of its end
-/// (`Listing::more`: a file that is back may be past them) and one that says it could not be opened (`Listing::shut`) tell nothing either, so what is picked there stays picked. It is what `gone_among` is for a computer that cannot be
-/// asked of one file at a time: nothing here asks a disk.
+/// computer says is not on its disk (`absent`: what it said in the same asking as the folders (`Question::Gone`), and not what the tree holds of an asking before, which may be older than they are). What a folder says is no proof of
+/// that alone: it leaves out what the ignore files leave out, so a file whose line was added since it was picked is not in it and is still there, and a folder that could not be opened is told as one with nothing in it. What git says of a
+/// file is none either: it says "deleted" of one that was only taken out of the index, and says nothing of one that it never knew. A folder that said nothing (it is shut in the tree, or it did not answer), one whose names stop short
+/// of its end (`Listing::more`: a file that is back may be past them) and one that says it could not be opened (`Listing::shut`) tell nothing either, so what is picked there stays picked. It is what `gone_among` is for a computer that
+/// cannot be asked of one file at a time: nothing here asks a disk.
 pub(super) fn gone_from_far<'a, 'b>(
     picked: &[PathBuf],
     read: impl IntoIterator<Item = (&'a Path, &'b crate::disk::Listing)>,
@@ -129,14 +129,32 @@ pub(super) fn gone_from_far<'a, 'b>(
     gone
 }
 
-/// How long git may have taken the last time it was asked what has changed, for it to be asked in the same breath as the folders (`git_with_folders`): in a project where it takes longer, the folders are not made to wait for
-/// it every time they are read, and what is picked there is kept.
-const GIT_WITH_FOLDERS: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long what the other computer says of the files that are picked may be on its way, from the folders being asked to the last answer being in, for it to let a pick go: its word is of some moment in that time, and a file that was
+/// made again after it is no longer gone. A slow asking has the longest time for that, so it lets nothing go, and the next reading, which is soon, asks again.
+pub(super) const FRESH_FOR: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// Whether the other computer is asked what has changed in the project in the same breath as the folders `dirs` (it says which files are deleted, and which of those are not on its disk: `Told::gone`): when a file among `picked`
-/// sits in one of them, since only then can what they say let a pick go (`gone_from_far`), and when git was quick the last time it was asked (`took`), as a big project takes it a while and the folders wait for all that is asked with them.
-pub(super) fn git_with_folders(picked: &[PathBuf], dirs: &[PathBuf], took: std::time::Duration) -> bool {
-    took <= GIT_WITH_FOLDERS && picked.iter().any(|file| file.parent().is_some_and(|folder| dirs.iter().any(|dir| dir.as_path() == folder)))
+/// The files among `picked` that the other computer is asked to look for on its disk (`Question::Gone`) in the same breath as the folders `dirs`: those that sit in one of them, since only then can a pick be let go of
+/// (`gone_from_far`), by their paths from the root of the project as git spells them, in the order they were picked in, and no more than it looks at (`far::MOST_GONE`): what is past them stays picked. A file that is not in the project
+/// is not asked about.
+pub(super) fn names_to_look_for(root: &Path, picked: &[PathBuf], dirs: &[PathBuf]) -> Vec<String> {
+    picked
+        .iter()
+        .filter(|file| file.parent().is_some_and(|folder| dirs.iter().any(|dir| dir.as_path() == folder)))
+        .filter_map(|file| file.strip_prefix(root).ok().map(crate::os_fs::git_name))
+        .take(far::MOST_GONE)
+        .collect()
+}
+
+/// What the other computer is asked in one reading of the project at `root`: what each of the folders `dirs` has, the branch, and, last and only when a file among `picked` sits in one of those folders, which of those files are not on
+/// its disk (`Question::Gone`). The answer to that one comes after the branch's (`Workspace::far_read`).
+pub(super) fn far_questions(root: &Path, dirs: &[PathBuf], picked: &[PathBuf]) -> Vec<Question> {
+    let mut questions: Vec<Question> = dirs.iter().map(|dir| Question::List { dir: far::text_of(dir) }).collect();
+    questions.push(Question::Branch { root: far::text_of(root) });
+    let names = names_to_look_for(root, picked, dirs);
+    if !names.is_empty() {
+        questions.push(Question::Gone { root: far::text_of(root), names });
+    }
+    questions
 }
 
 /// The key that is held to pick more files: the library's secondary key (`Modifiers::secondary`, which the list reads), as the keys of the system say it: Command on a Mac and Control on a PC.

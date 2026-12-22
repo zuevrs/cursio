@@ -6,7 +6,8 @@
 //!
 //! The questions that read one folder (which project it is in, what it holds, its branch) are asked here the way the window asks its own disk (`stuck_disk`): the read is made on a thread that the disk keeps and
 //! is waited for a moment, and a folder that has a read out is not read a second time, so it holds one thread and no more. What it says after the moment is kept for the next question of the same folder, so that
-//! a folder that is slow and no more than that is read once and answered at the next try, and not read again and again without a word.
+//! a folder that is slow and no more than that is read once and answered at the next try, and not read again and again without a word. The one question that names files (`Question::Gone`) is the exception:
+//! it is read as of the moment it is asked (`answer_now`), and what a late read says is kept for no one, as the next question may name other files.
 //!
 //! The answer that goes back is the one of the question that was asked. It is given the question's own number by `serve_in`, after this has answered, and what is kept has no number at all: a late answer is told once to
 //! the next question about the same folder and the same thing, never to another folder, and never under the number of the question that was let go of.
@@ -38,6 +39,8 @@ pub(super) enum Ask {
     List,
     /// The branch of a project (`Question::Branch`).
     Branch,
+    /// Which of the files of a project that a window names are not on the disk (`Question::Gone`). It is read as the others are, but only what it says now is of use (`answer_now`).
+    Gone,
 }
 
 impl Ask {
@@ -48,6 +51,7 @@ impl Ask {
             Ask::Root => "far_root",
             Ask::List => "far_list",
             Ask::Branch => "far_branch",
+            Ask::Gone => "far_gone",
         }
     }
 }
@@ -146,6 +150,24 @@ fn in_time(ask: Ask, dir: &str, patience: Duration, read: impl FnOnce() -> Told 
         }
         None => shelf().take(&key, Instant::now()).unwrap_or_else(not_answering),
     }
+}
+
+/// What the folder `dir` says to `ask` when only what it says now is of use: which files of it are gone, which a window lets go of for good on the word. `read` is made the way `answer` makes it, on a thread that the disk keeps, waited
+/// for a moment, and turned away at once while an earlier question of the same kind is out, so a folder that does not answer holds one thread and no more. What it says after the question was let go of is kept for no one: the next
+/// question names the files that are picked then, and what was said of other files at another time is an old word. A folder that did not answer is told so, and the window keeps what it has.
+pub(super) fn answer_now(ask: Ask, dir: &str, read: impl FnOnce() -> Told + Send + 'static) -> Told {
+    #[cfg(test)]
+    {
+        if as_before_for(dir) {
+            return read();
+        }
+    }
+    now_within(ask, dir, patience(ask, dir), read)
+}
+
+/// `answer_now`, waiting `patience` for the folder.
+fn now_within(ask: Ask, dir: &str, patience: Duration, read: impl FnOnce() -> Told + Send + 'static) -> Told {
+    crate::stuck_disk::within(&place(ask, dir), patience, read).unwrap_or_else(not_answering)
 }
 
 #[cfg(test)]
@@ -325,5 +347,22 @@ mod tests {
         }
         assert_eq!(reads.load(Ordering::SeqCst), 1, "the folder was read once");
         drop(open);
+    }
+
+    #[test]
+    fn what_is_asked_as_of_now_is_read_again_and_what_a_late_read_says_is_told_to_no_one() {
+        let dir = folder("stalled-now");
+        let (open, read) = stuck(said("late"));
+        let first = now_within(Ask::Gone, &dir, BRIEF, read);
+        assert_eq!(first.error.as_deref(), Some(NOT_ANSWERING));
+        // The read is out: a question that comes while it is is turned away at once, and nothing reads the folder for it.
+        let turned_away = now_within(Ask::Gone, &dir, long(), || panic!("the folder was read while a read of it was out"));
+        assert_eq!(turned_away.error.as_deref(), Some(NOT_ANSWERING));
+        // The read comes back late. What it said is kept for no one, as the next question may name other files: it is read from the folder as it is then.
+        drop(open);
+        crate::stuck_disk::until_back(&place(Ask::Gone, &dir));
+        assert!(!shelf().kept.contains_key(&(Ask::Gone, dir.clone())), "what a late read of this kind says is not kept");
+        let next = now_within(Ask::Gone, &dir, long(), || said("fresh"));
+        assert_eq!(next, said("fresh"), "a late answer is told to no question");
     }
 }

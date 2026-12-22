@@ -1168,25 +1168,23 @@ impl Workspace {
         }
         let root = tree.root().to_path_buf();
         let dirs = tree.wanted();
-        let mut questions: Vec<Question> = dirs.iter().map(|dir| Question::List { dir: far::text_of(dir) }).collect();
-        questions.push(Question::Branch { root: far::text_of(&root) });
         // The files that are picked to be added to a prompt as the folders are asked: what the folders say is held against them when it comes, and a file that is picked after that is not judged by it. When one of them sits in
-        // a folder that is asked, and git is quick in the project, what has changed is asked in the same breath (after the branch, `far_read`): the computer says there which files are deleted and are not on its disk, which no folder's list can say, as it leaves out what an ignore file hides.
+        // a folder that is asked, the computer is asked in the same breath which of those files are not on its disk (after the branch, `far_read`), which no folder's list can say, as it leaves out what an ignore file hides.
         let picked = self.files_chosen();
-        if super::files_choice::git_with_folders(&picked, &dirs, self.files.changes_took) {
-            questions.push(Question::Status { root: far::text_of(&root) });
-        }
+        let questions = super::files_choice::far_questions(&root, &dirs, &picked);
+        let asked_at = Instant::now();
         self.files.reading_far = Some(cx.spawn(async move |this, cx| {
             let answers = cx.background_executor().spawn(async move { far.ask_all(questions) }).await;
+            let took = asked_at.elapsed();
             let _ = this.update(cx, |this, cx| {
                 this.files.reading_far = None;
-                this.far_read(&root, &dirs, &picked, answers, cx);
+                this.far_read(&root, &dirs, &picked, answers, took, cx);
             });
         }));
     }
 
-    /// The other computer said what the folders have. `picked` is what was picked in the project when they were asked.
-    fn far_read(&mut self, root: &Path, dirs: &[PathBuf], picked: &[PathBuf], answers: Vec<Result<far::Told, String>>, cx: &mut Context<Self>) {
+    /// The other computer said what the folders have. `picked` is what was picked in the project when they were asked, and `took` how long the asking took, to the last answer.
+    fn far_read(&mut self, root: &Path, dirs: &[PathBuf], picked: &[PathBuf], answers: Vec<Result<far::Told, String>>, took: Duration, cx: &mut Context<Self>) {
         let Some(tree) = self.files.tree.as_mut() else { return };
         // Another project is shown now.
         if tree.root() != root {
@@ -1202,18 +1200,21 @@ impl Workspace {
             }
         }
         // What was picked and sits in a folder that is open and said what it has, and is not among its names, and that the other computer says is not on its disk, is gone from it: it is not offered to a prompt, and the others
-        // stay picked, in the order they were picked in. What a folder says is no proof alone (it leaves out what the ignore files leave out, and one that cannot be opened looks empty), and what git says is deleted is none either
-        // (a file that was only taken out of the index is still there): the word is the computer's that it looked for the file and it is not there (`Told::gone`), in the same asking as the folders, the one after the branch's, as what the
-        // tree holds of an asking before was said at another time. With no word of it (it was not asked, it failed, it did not answer, the computer is older) nothing is let go (`gone_from_far`).
-        let off_the_disk: std::collections::HashSet<String> = answers
+        // stay picked, in the order they were picked in. What a folder says is no proof alone (it leaves out what the ignore files leave out, and one that cannot be opened looks empty), and nor is what git says of a file (it says
+        // "deleted" of one that was only taken out of the index, and nothing of one that it never knew): the word is the computer's that it looked for the file and nothing is there (`Told::gone`), in the same asking as the folders, the
+        // one after the branch's, as what the tree holds of an asking before was said at another time. Only a file that was asked about is let go, and only when the asking was not slow (`FRESH_FOR`). With no word of it (it was
+        // not asked, it failed, it did not answer, the computer is older) nothing is let go (`gone_from_far`).
+        let asked: std::collections::HashSet<String> = super::files_choice::names_to_look_for(root, picked, dirs).into_iter().collect();
+        let off_the_disk: std::collections::HashSet<&str> = answers
             .get(dirs.len() + 1)
             .and_then(|said| said.as_ref().ok())
-            .map(|told| told.gone.iter().map(|path| crate::fold::form(path).into_owned()).collect())
+            .filter(|_| took <= super::files_choice::FRESH_FOR)
+            .map(|told| told.gone.iter().map(String::as_str).filter(|name| asked.contains(*name)).collect())
             .unwrap_or_default();
         let gone = super::files_choice::gone_from_far(
             picked,
             read.iter().filter(|one| tree.is_open(one.0)).map(|one| (one.0, &one.1)),
-            |file| file.strip_prefix(root).ok().is_some_and(|inside| off_the_disk.contains(&*crate::fold::form(&crate::os_fs::git_name(inside)))),
+            |file| file.strip_prefix(root).ok().map(crate::os_fs::git_name).is_some_and(|name| off_the_disk.contains(name.as_str())),
         );
         for (dir, listing) in read {
             changed |= tree.fill(dir, listing);

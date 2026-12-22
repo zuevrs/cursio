@@ -205,14 +205,17 @@ fn the_questions_that_read_a_folder_are_each_let_go_of_when_it_does_not_answer_a
         (Ask::Root, Question::Root { dir: text.clone() }),
         (Ask::List, Question::List { dir: text.clone() }),
         (Ask::Branch, Question::Branch { root: text.clone() }),
+        (Ask::Gone, Question::Gone { root: text.clone(), names: vec!["Cargo.toml".to_string(), "nothing.rs".to_string()] }),
     ];
     // A question about a folder that has one out already is let go of at once, whatever it is: the place of each is its own.
     let held: Vec<_> = questions.iter().map(|(ask, _)| hold_out(&stalled::place(*ask, &text))).collect();
     for (at, (_, question)) in questions.iter().enumerate() {
         wire.ask(at as u64 + 1, question.clone());
     }
-    for id in 1..=4 {
-        assert_eq!(wire.answer_to(id).error.as_deref(), Some(NOT_ANSWERING), "question {id}");
+    for id in 1..=5 {
+        let told = wire.answer_to(id);
+        assert_eq!(told.error.as_deref(), Some(NOT_ANSWERING), "question {id}");
+        assert!(told.gone.is_empty(), "a folder that does not answer says no file is gone: question {id}");
     }
     // The folder comes back: the same questions, asked again with numbers of their own, are answered from the disk.
     drop(held);
@@ -222,7 +225,7 @@ fn the_questions_that_read_a_folder_are_each_let_go_of_when_it_does_not_answer_a
     for (at, (_, question)) in questions.iter().enumerate() {
         wire.ask(at as u64 + 11, question.clone());
     }
-    let (project, root, list, branch) = (wire.answer_to(11), wire.answer_to(12), wire.answer_to(13), wire.answer_to(14));
+    let (project, root, list, branch, gone) = (wire.answer_to(11), wire.answer_to(12), wire.answer_to(13), wire.answer_to(14), wire.answer_to(15));
     for told in [&project, &root, &branch] {
         assert_eq!(told.error, None);
         assert_eq!(told.branch.as_deref(), Some("dev"));
@@ -230,6 +233,8 @@ fn the_questions_that_read_a_folder_are_each_let_go_of_when_it_does_not_answer_a
     assert!(project.root.is_some() && root.root.is_some());
     assert_eq!(list.error, None);
     assert!(list.items.iter().any(|item| item.name == "Cargo.toml"), "{:?}", list.items);
+    assert_eq!(gone.error, None);
+    assert_eq!(gone.gone, ["nothing.rs"], "the file that is there is not told, and the one that is not is, as of the answer and not as of the question that was let go of");
     wire.settle();
-    assert_eq!(wire.numbers(), once_each((1..=4).chain(11..=14)));
+    assert_eq!(wire.numbers(), once_each((1..=5).chain(11..=15)));
 }

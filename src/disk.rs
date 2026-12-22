@@ -1077,18 +1077,50 @@ fn status_under(root: &Path, home: &Path) -> Result<Vec<Change>, String> {
     ask_git(root, &["status", "--porcelain=v1", "-z", untracked_asked(root, home)]).map(|bytes| parse_status(&bytes))
 }
 
-/// Of `changes`, the paths that git says are deleted and that are not on the disk under `root` either, in the order of `changes`. Each is looked for as it is (`symlink_metadata`), and only a file that is not there, or that has
-/// a file where a folder of its path should be, counts as gone: one that cannot be looked at (a folder that is not let be searched) does not. Git says "deleted" of a file that was only taken out of the index (`git rm --cached`) too,
-/// and one of those that a line of an ignore file hides is still on the disk and is in no list of its folder, so nothing that git says tells it from one that is gone, and the disk does.
-pub fn gone_from_disk(root: &Path, changes: &[Change]) -> Vec<String> {
-    changes
-        .iter()
-        .filter(|change| change.mark == Mark::Deleted)
-        // What git says is down from the root: a path that is not made of plain names is not looked for.
-        .filter(|change| Path::new(&change.path).components().all(|part| matches!(part, std::path::Component::Normal(_))))
-        .filter(|change| root.join(&change.path).symlink_metadata().is_err_and(|error| matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory)))
-        .map(|change| change.path.clone())
-        .collect()
+/// Of `names`, each the path of a file of a project from `root` (as git spells it, a `/` between the folders), those that are not on the disk now, in the order they were given. Each is looked for as it is
+/// (`symlink_metadata`: a link is what it is, and not what it leads to), and is gone only when the disk says that nothing is there, or that a file is where a folder of its path should be. What is there, what cannot be looked
+/// at (a folder that is not let be searched, a disk that fails) and what is not a name down from the root (a `..`, a path that begins at the root of a disk, a control in a name, a U+FFFD that stands for bytes of a name that were
+/// no text, which no file is looked for by) is not said to be gone. Nor is a name whose way down goes through a link, which may lead out of the project, and nor is any of them when `root` is no folder now: a disk that is not
+/// there says nothing of what was on it. Nothing that git says is asked, so a file that git does not know (a new one, the old name of a rename) is looked for like any other, and one that git calls deleted because it was only
+/// taken out of the index is on the disk and is not told.
+pub fn gone_under(root: &Path, names: &[String]) -> Vec<String> {
+    if !root.is_dir() {
+        return Vec::new();
+    }
+    names.iter().filter(|name| is_gone(root, name)).cloned().collect()
+}
+
+/// Whether the file `name`, down from `root`, is not on the disk (`gone_under`).
+fn is_gone(root: &Path, name: &str) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    // The parts are cut at a `/` and each is a plain name: a name that ends in one makes a file look like a folder to the disk, and where a `\` or a `:` is more than a letter (Windows) it is no name.
+    // A U+FFFD is what a listing puts for bytes of a name that were no text: the file by that name is not at the name that was made of it, so nothing is known of it.
+    let plain = |part: &str| !part.is_empty() && part != "." && part != ".." && !part.chars().any(|letter| letter.is_control() || letter == '\u{fffd}') && crate::far_path::Style::HERE.keeps(part);
+    if !name.split('/').all(plain) {
+        return false;
+    }
+    let nothing_there = |error: &std::io::Error| matches!(error.kind(), NotFound | NotADirectory);
+    match root.join(name).symlink_metadata() {
+        Ok(_) => return false,
+        Err(error) if !nothing_there(&error) => return false,
+        Err(_) => {}
+    }
+    // Nothing is at the end of it. That says so of the project only when the folders on the way are the project's own, so each of them, from the root down, is looked at itself.
+    let mut at = root.to_path_buf();
+    let mut parts = name.split('/').peekable();
+    while let Some(part) = parts.next() {
+        if parts.peek().is_none() {
+            break;
+        }
+        at.push(part);
+        match at.symlink_metadata() {
+            Ok(found) if found.is_dir() => {}
+            Ok(found) if found.file_type().is_symlink() => return false,
+            Ok(_) => return true,
+            Err(error) => return nothing_there(&error),
+        }
+    }
+    true
 }
 
 /// Before the first commit the index and work tree are changes from an empty tree. Keep the usual single call for an existing HEAD.
@@ -1718,29 +1750,87 @@ mod tests {
         assert!(parse_status(b"\0\0M\0 x").is_empty(), "what is not a line of it is not read");
     }
 
+    /// What `gone_under` is asked about, as the strings of a window.
+    fn picked_names(some: &[&str]) -> Vec<String> {
+        some.iter().map(|name| name.to_string()).collect()
+    }
+
+    // This pin was of the files that git calls deleted (`gone_from_disk`), and is mended to the new fact: the disk is asked about the names that a window gives, whatever git knows of them, so a file that is new to git
+    // and was deleted, and the old name of a rename, are told gone as the ones that git calls deleted were.
     #[test]
-    fn a_file_that_git_says_is_deleted_is_gone_only_when_the_disk_has_none() {
+    fn a_file_is_gone_when_the_disk_says_nothing_is_there_and_not_before() {
         let dir = folder("gone");
         fs::create_dir_all(dir.join("src")).unwrap();
+        // On the disk: one that a line of an ignore file would hide from its folder's list, and a plain file. Nothing here asks git, so what git would say of them (deleted, after `git rm --cached`) is not heard.
         fs::write(dir.join("src/kept.log"), "").unwrap();
         fs::write(dir.join("plain.txt"), "").unwrap();
-        let changes = [
-            // Taken out of the index only (`git rm --cached`): git says deleted, and it is on the disk.
-            change("src/kept.log", Mark::Deleted),
-            // Not on the disk: in a folder that is there, and in one that is not.
-            change("src/real.rs", Mark::Deleted),
-            change("old/x.rs", Mark::Deleted),
+        let asked = picked_names(&[
+            "src/kept.log",
+            // Not on the disk: one that was new to git and was deleted, the old name of a file that was renamed, in a folder that is there and in one that is not.
+            "src/scratch.rs",
+            "old_name.rs",
+            "old/x.rs",
             // A file is where a folder of its path should be.
-            change("plain.txt/under.rs", Mark::Deleted),
-            // Not said to be deleted, whatever the disk has.
-            change("never.rs", Mark::Modified),
-            change("fresh.rs", Mark::Untracked),
-            // Not down from the root: it is not looked for.
-            change("../outside.rs", Mark::Deleted),
-            change("/abs/path.rs", Mark::Deleted),
-        ];
-        assert_eq!(gone_from_disk(&dir, &changes), ["src/real.rs", "old/x.rs", "plain.txt/under.rs"], "only a deleted file that the disk has none of is gone, in the order git said them");
-        assert!(gone_from_disk(&dir, &[]).is_empty());
+            "plain.txt/under.rs",
+            "src/kept.log/under.rs",
+            // Not down from the root, or not made of plain names: not looked for, whatever the disk has.
+            "../outside.rs",
+            "/abs/path.rs",
+            "src//scratch.rs",
+            "src/scratch.rs/",
+            "./src/scratch.rs",
+            "src/./scratch.rs",
+            "",
+            "src/\u{1b}[2J.rs",
+            "src/broken\u{fffd}.rs",
+        ]);
+        assert_eq!(
+            gone_under(&dir, &asked),
+            ["src/scratch.rs", "old_name.rs", "old/x.rs", "plain.txt/under.rs", "src/kept.log/under.rs"],
+            "only a name that the disk has nothing at is gone, in the order they were asked"
+        );
+        assert!(gone_under(&dir, &[]).is_empty());
+        // A name that is back is no longer gone: each is looked for as the disk has it when it is asked.
+        fs::write(dir.join("src/scratch.rs"), "").unwrap();
+        assert_eq!(gone_under(&dir, &picked_names(&["src/scratch.rs", "old_name.rs"])), ["old_name.rs"]);
+        // A project that is no folder now says nothing of what was in it.
+        assert!(gone_under(&dir.join("nowhere"), &picked_names(&["a.rs"])).is_empty());
+        assert!(gone_under(&dir.join("plain.txt"), &picked_names(&["a.rs"])).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_whose_way_down_goes_through_a_link_is_not_said_to_be_gone() {
+        use std::os::unix::fs::symlink;
+        let (dir, outside) = (folder("gone-links"), folder("gone-links-outside"));
+        fs::write(outside.join("there.txt"), "").unwrap();
+        symlink(&outside, dir.join("link")).unwrap();
+        symlink(dir.join("nowhere"), dir.join("dangling")).unwrap();
+        assert_eq!(
+            gone_under(&dir, &picked_names(&["link", "link/there.txt", "link/missing.txt", "dangling", "dangling/x", "missing.txt"])),
+            ["missing.txt"],
+            "a link is there, so is what is at its end, and what is not at the end of one says nothing of the project: only a name that is not there by the project's own folders is gone"
+        );
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_is_not_let_be_searched_says_nothing_of_what_is_in_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = folder("gone-locked");
+        fs::create_dir_all(dir.join("locked")).unwrap();
+        fs::write(dir.join("locked/there.txt"), "").unwrap();
+        fs::set_permissions(dir.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
+        // A person who may search it all the same (the superuser) is no test of this.
+        let shut = fs::symlink_metadata(dir.join("locked/there.txt")).is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied);
+        let said = gone_under(&dir, &picked_names(&["locked/there.txt", "locked/nothing.txt"]));
+        fs::set_permissions(dir.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
+        if shut {
+            assert!(said.is_empty(), "what is in a folder that cannot be searched is not known, and not said to be gone: {said:?}");
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -170,6 +170,10 @@ pub enum Question {
     /// Whether new work could go here: how many Threads work and how many are let, how each of these project folders stands (`dispatch`), and whether the agent (by its program) is installed
     /// with the account it would run on: `fit`. Nothing is started and no agent is asked. A far end that is older does not know the word, and says so.
     Fit { dirs: Vec<String>, agent: String },
+    /// Which of these files of a project, by their paths from the root (as git spells them), are not on the far end's disk now: `gone`. Each is looked for by the far end itself, and is told only when it knows that nothing is
+    /// there: what is there, what it could not look at (a folder it may not search), what is not a path down from the root and what lies past the first `MOST_GONE` of them is not told. A window that has files picked in
+    /// a project goes by this and by no other to let go of one that was removed (`disk::gone_under`). A far end that is older does not know the word, and says so: a window then lets every file be.
+    Gone { root: String, names: Vec<String> },
 }
 
 /// A question and what it is to be answered by.
@@ -226,9 +230,8 @@ pub struct Told {
     pub words: Vec<complete::Candidate>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changes: Vec<disk::Change>,
-    /// Of the files that `changes` says are deleted (`Question::Status`), those that the far end looked for on its own disk and did not find (`disk::gone_from_disk`), by their paths from the root. Git says "deleted" of a file that
-    /// was only taken out of the index too, and one of those that a line of an ignore file hides is still there, so a window that lets go of a file for being deleted goes by this and not by git alone. A far end that is older says
-    /// none: with none nothing is known to be gone, and a window that is older lets it be.
+    /// Of the files that a `Question::Gone` named, those that the far end looked for on its own disk and found nothing at (`disk::gone_under`), by the names it was given. Only what is known not to be there is told, so silence is
+    /// no word of a file: it may be there, may be out of sight, or may not have been asked about. A far end that is older says none, and a window that is older lets every file be.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gone: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -309,6 +312,7 @@ impl Told {
     fn tidy(&mut self) {
         self.items.retain(|item| is_plain_name(&item.name));
         self.files.retain(|path| is_path_down(path));
+        self.gone.retain(|path| is_path_down(path));
         self.earlier.retain(|session| is_plain_name(&session.id) && is_full_path(&session.cwd));
         if let Some(text) = &mut self.text {
             text.tidy(is_path_down);
@@ -343,7 +347,7 @@ pub fn answer(question: &Question) -> Told {
 pub fn answer_in(question: &Question, place: &dyn Fn() -> asked::Place) -> Told {
     let mut told = Told::default();
     match question {
-        // The four questions that read one folder of the disk are answered under `stalled`: a folder that does not answer is let go of after a moment, and holds no more of this program than one thread.
+        // The questions that read one folder of the disk (and `Gone`, which looks at names under a project) are answered under `stalled`: a folder that does not answer is let go of after a moment, and holds no more of this program than one thread.
         Question::Root { dir } => {
             let asked = std::path::PathBuf::from(dir);
             let home_text = home();
@@ -384,13 +388,15 @@ pub fn answer_in(question: &Question, place: &dyn Fn() -> asked::Place) -> Told 
         }
         Question::Home => told.home = home(),
         Question::Status { root } => match disk::status(Path::new(root)) {
-            Ok(changes) => {
-                // The disk is looked at now, and said in the one answer with what git says: a window that takes them together has them as of one time.
-                told.gone = disk::gone_from_disk(Path::new(root), &changes);
-                told.changes = changes;
-            }
+            Ok(changes) => told.changes = changes,
             Err(problem) => told.error = Some(problem),
         },
+        Question::Gone { root, names } => {
+            let asked = std::path::PathBuf::from(root);
+            let names: Vec<String> = names.iter().take(MOST_GONE).cloned().collect();
+            // Read as the questions about one folder are, so that a disk that does not answer holds one thread, but not kept for the next question once it is let go of: only what the disk says now is of use (`stalled::answer_now`).
+            told = stalled::answer_now(stalled::Ask::Gone, root, move || Told { gone: disk::gone_under(&asked, &names), ..Told::default() });
+        }
         Question::Look { root, path, mark } => told.seen = Some(disk::seen(Path::new(root), path, *mark)),
         Question::Counts { root } => {
             let root = Path::new(root);
@@ -460,6 +466,10 @@ const MOST_USED: usize = 600;
 
 /// The most projects whose sessions are asked about in one question.
 const MOST_ROOTS: usize = 16;
+
+/// The most files that one `Question::Gone` is answered for: a window asks about no more than this, and a far end looks at no more, so the line of a question and the time it takes stay what they are for a few files.
+/// What a person has picked past them is not asked about, and is let be.
+pub(crate) const MOST_GONE: usize = 1000;
 
 /// Answers the questions that come, a line each, in lines of its own: not in
 /// the order they were asked, for a long one (every file of a project) should
@@ -1518,19 +1528,56 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    // This pin was of the answer to `Status`, which said which of the files that git calls deleted were not on the disk (`gone`), and is mended to the new fact: a window names the files and the far end says which of them are not on its
+    // disk (`Question::Gone`), whatever git knows of them; the answer to `Status` is what it was.
     #[test]
-    fn a_far_end_that_is_older_says_no_gone_and_none_is_sent_when_there_is_none() {
-        let deleted = disk::Change { path: "a.rs".into(), mark: disk::Mark::Deleted, from: None };
-        // An older far end says only what git says: no file is known to be gone.
-        let older: Told = serde_json::from_str(r#"{"id":4,"changes":[{"path":"a.rs","mark":"deleted"}]}"#).unwrap();
-        assert!(older.gone.is_empty() && older.changes == [deleted.clone()], "{older:?}");
-        let told = Told { id: 4, changes: vec![deleted], gone: vec!["a.rs".into()], ..Told::default() };
-        assert_eq!(serde_json::to_string(&told).unwrap(), r#"{"id":4,"changes":[{"path":"a.rs","mark":"deleted"}],"gone":["a.rs"]}"#);
-        assert_eq!(serde_json::to_string(&Told { id: 4, ..Told::default() }).unwrap(), r#"{"id":4}"#, "a far end that has none to say sends none");
+    fn a_question_of_which_files_are_gone_goes_as_a_line_and_an_older_far_end_says_none() {
+        let names = vec!["src/a.rs".to_string(), "old.rs".to_string()];
+        let asked = Asked { id: 9, question: Question::Gone { root: "/work/app".into(), names } };
+        let line = r#"{"id":9,"op":"gone","root":"/work/app","names":["src/a.rs","old.rs"]}"#;
+        assert_eq!(serde_json::to_string(&asked).unwrap(), line);
+        assert_eq!(serde_json::from_str::<Asked>(line).unwrap(), asked);
+        let told = Told { id: 9, gone: vec!["old.rs".into()], ..Told::default() };
+        assert_eq!(serde_json::to_string(&told).unwrap(), r#"{"id":9,"gone":["old.rs"]}"#);
+        assert_eq!(serde_json::to_string(&Told { id: 9, ..Told::default() }).unwrap(), r#"{"id":9}"#, "a far end that has none to say sends none");
+        // An older far end says nothing of it, and a window reads that as none.
+        let older: Told = serde_json::from_str(r#"{"id":9}"#).unwrap();
+        assert!(older.gone.is_empty());
+        // What the far end says that is not a path down from the root is not kept: a window goes by the names it asked, and a far end can say any.
+        let mut odd = Told { gone: ["src/a.rs", "../x", "/etc/passwd", "a//b", "a\nb", "", "a/./b", "old.rs"].map(String::from).to_vec(), ..Told::default() };
+        odd.tidy();
+        assert_eq!(odd.gone, ["src/a.rs", "old.rs"]);
     }
 
     #[test]
-    fn the_far_end_says_which_deleted_files_are_not_on_its_disk() {
+    fn the_far_end_says_which_of_the_files_asked_about_are_not_on_its_disk() {
+        let dir = folder("gone-asked");
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(dir.join("src/there.rs"), "").unwrap();
+        fs::write(dir.join("hidden.log"), "").unwrap();
+        let names: Vec<String> = ["src/there.rs", "src/new_then_deleted.rs", "old_name.rs", "hidden.log", "../outside.rs", "/etc/hosts", ""].map(String::from).to_vec();
+        let told = answer(&Question::Gone { root: text_of(&dir), names });
+        assert!(told.error.is_none(), "{:?}", told.error);
+        assert_eq!(
+            told.gone,
+            ["src/new_then_deleted.rs", "old_name.rs"],
+            "a file that is there is not told, nor is one that an ignore file would hide, nor a name that is not down from the root; one that is gone is told whether or not git ever knew it"
+        );
+        assert!(told.changes.is_empty() && told.items.is_empty(), "only what was asked is answered: {told:?}");
+        // No more than `MOST_GONE` are looked at: the names past them are not told, whatever the disk has.
+        let many: Vec<String> = (0..MOST_GONE + 5).map(|number| format!("none/{number}")).collect();
+        let told = answer(&Question::Gone { root: text_of(&dir), names: many });
+        assert_eq!(told.gone.len(), MOST_GONE);
+        assert_eq!(told.gone.last().map(String::as_str), Some("none/999"));
+        // A project that is no folder now says nothing of what was in it.
+        let told = answer(&Question::Gone { root: text_of(&dir.join("nowhere")), names: vec!["a.rs".to_string()] });
+        assert!(told.error.is_none() && told.gone.is_empty(), "{told:?}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // This pin was of what the answer to `Status` called gone; it asks the new question about the same files, and about two that git never said were deleted: what git says of a removed file is not what the disk says.
+    #[test]
+    fn what_git_says_of_a_removed_file_is_not_what_the_far_end_says_is_gone() {
         let dir = folder("gone");
         let Some(git) = disk::git() else {
             let _ = fs::remove_dir_all(&dir);
@@ -1558,20 +1605,34 @@ mod tests {
             return;
         }
         assert!(done(init));
-        for (name, text) in [(".gitignore", "*.log\n"), ("keep.log", "a"), ("both.log", "b"), ("real.txt", "c"), ("other.txt", "d")] {
+        for (name, text) in [(".gitignore", "*.log\n"), ("keep.log", "a"), ("both.log", "b"), ("real.txt", "c"), ("other.txt", "d"), ("moved.rs", "e"), ("same.txt", "f")] {
             fs::write(dir.join(name), text).unwrap();
         }
-        assert!(done(run(&["add", "-f", "--", ".gitignore", "keep.log", "both.log", "real.txt", "other.txt"])));
+        assert!(done(run(&["add", "-f", "--", ".gitignore", "keep.log", "both.log", "real.txt", "other.txt", "moved.rs", "same.txt"])));
         assert!(done(run(&["commit", "-q", "-m", "base"])));
-        // keep.log is taken out of the index only and a line of an ignore file hides it; both.log and real.txt are taken out of the index and off the disk; other.txt is only deleted from the disk.
+        // keep.log is taken out of the index only and a line of an ignore file hides it; both.log and real.txt are taken out of the index and off the disk; other.txt is only deleted from the disk; moved.rs is renamed; scratch.txt
+        // was new, and never known to git, and is deleted.
         assert!(done(run(&["rm", "-q", "--cached", "--", "keep.log"])));
         assert!(done(run(&["rm", "-q", "--", "both.log", "real.txt"])));
+        assert!(done(run(&["mv", "--", "moved.rs", "renamed.rs"])));
         fs::remove_file(dir.join("other.txt")).unwrap();
-        let told = answer(&Question::Status { root: text_of(&dir) });
-        assert!(told.error.is_none(), "{:?}", told.error);
-        let by_git: Vec<&str> = told.changes.iter().filter(|change| change.mark == disk::Mark::Deleted).map(|change| change.path.as_str()).collect();
+        fs::write(dir.join("scratch.txt"), "g").unwrap();
+        fs::remove_file(dir.join("scratch.txt")).unwrap();
+        let said = answer(&Question::Status { root: text_of(&dir) });
+        assert!(said.error.is_none(), "{:?}", said.error);
+        let by_git: Vec<&str> = said.changes.iter().filter(|change| change.mark == disk::Mark::Deleted).map(|change| change.path.as_str()).collect();
         assert_eq!(by_git, ["both.log", "keep.log", "other.txt", "real.txt"], "git says all four are deleted: what it says of a file taken out of the index only is what it says of one that is gone");
-        assert_eq!(told.gone, ["both.log", "other.txt", "real.txt"], "keep.log is on the disk, and is not said to be gone");
+        let renamed = said.changes.iter().find(|change| change.mark == disk::Mark::Renamed);
+        assert_eq!(renamed.map(|change| (change.path.as_str(), change.from.as_deref())), Some(("renamed.rs", Some("moved.rs"))), "git says where a renamed file was from, and nothing of the old name being gone");
+        assert!(said.gone.is_empty(), "the answer to Status says nothing of the disk");
+        let names: Vec<String> = ["both.log", "keep.log", "other.txt", "real.txt", "moved.rs", "renamed.rs", "scratch.txt", "same.txt"].map(String::from).to_vec();
+        let told = answer(&Question::Gone { root: text_of(&dir), names });
+        assert!(told.error.is_none(), "{:?}", told.error);
+        assert_eq!(
+            told.gone,
+            ["both.log", "other.txt", "real.txt", "moved.rs", "scratch.txt"],
+            "keep.log is on the disk and is not said to be gone, whatever git says; the old name of the rename and the file that git never knew are gone"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
