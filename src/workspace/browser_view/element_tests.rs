@@ -74,6 +74,57 @@ fn asks_for_bracketed_paste(cx: &mut TestAppContext, view: &Entity<Workspace>, p
 }
 
 #[gpui_kit::test]
+fn an_area_cannot_follow_a_replaced_session_into_its_draft(cx: &mut TestAppContext) {
+    let (_guard, handle, view, thread) = one_tab(cx, 7994, true);
+    let picture = shot("shot-1700000000794.png");
+    let recipient = cx.update(|cx| view.read(cx).area_recipient(view.read(cx).browser_deliver_targets(cx).first(), cx)).unwrap();
+    let area = area::picked(picture.path, picture.size, "https://example.org/", "App", None, &[], Some(recipient));
+    let original = area.text();
+    cx.update(|cx| {
+        let terminal = view.read(cx).panes[&thread].terminal.clone();
+        let told = [
+            Told::Reset,
+            Told::Hello { who: "Claude".into(), cwd: "/w/replacement".into(), ready: true, session: Some("replacement".into()) },
+            Told::Takes { image: true },
+        ];
+        terminal.update(cx, |terminal, cx| terminal.hears(&told, cx));
+    });
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.browser_deliver(area, AREA_ADDED, Some(window), cx))).unwrap();
+    cx.update(|cx| {
+        let ws = view.read(cx);
+        assert_eq!(ws.browser_deliver_targets(cx).first().unwrap().0, thread);
+        let chat = ws.panes[&thread].chat.as_ref().unwrap().read(cx);
+        assert!(chat.attached().is_empty());
+        assert_eq!(chat.draft(cx), "");
+        assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()), Some(original));
+    });
+}
+
+#[gpui_kit::test]
+fn the_selected_area_reaches_the_thread_as_pixels_with_the_page_width(cx: &mut TestAppContext) {
+    let (_guard, handle, view, thread) = one_tab(cx, 7990, true);
+    let picture = shot("shot-1700000000790.png");
+    let viewed = Some(area::Viewed { size: (390, 692), narrowed_to: Some(390) });
+    let recipient = cx.update(|cx| view.read(cx).area_recipient(view.read(cx).browser_deliver_targets(cx).first(), cx));
+    let area = area::picked(picture.path.clone(), picture.size, "https://example.org/", "App", viewed, &[], recipient);
+    assert_eq!(area.text(), area::report(&picture.path, picture.size, "https://example.org/", "App", viewed, &[]));
+    ChatView::forget_told();
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.browser_deliver(area, AREA_ADDED, Some(window), cx))).unwrap();
+    cx.update(|cx| {
+        let chat = view.read(cx).panes[&thread].chat.as_ref().unwrap().read(cx);
+        let kept = chat.attached();
+        assert_eq!(kept.len(), 2, "{kept:?}");
+        let words = std::fs::read_to_string(&kept[0]).unwrap();
+        let name = std::path::Path::new(&kept[1]).file_name().unwrap().to_string_lossy();
+        assert!(words.contains("390") && words.contains(name.as_ref()) && !words.contains(&picture.path.display().to_string()));
+        assert_eq!(std::fs::read(&kept[1]).unwrap(), std::fs::read(&picture.path).unwrap());
+        assert_eq!(chat.draft(cx), "");
+        assert!(ChatView::said_so().is_empty());
+    });
+}
+
+#[gpui_kit::test]
 fn a_picked_element_goes_to_the_thread_in_front_as_a_chip_and_a_chip_for_its_picture_and_nothing_is_written_or_said(cx: &mut TestAppContext) {
     let (_guard, handle, view, thread) = one_tab(cx, 7300, true);
     let picture = shot("shot-1700000000100.png");
@@ -241,6 +292,7 @@ fn what_the_viewer_says_beside_the_words_of_a_pick_is_what_the_chip_is_named_by(
             assert_eq!((picked.words.as_str(), picked.name.as_str(), picked.url.as_str()), (WORDS, "textarea#text", "https://ya.ru/"));
             assert!(picked.picture.is_none());
         }
+        Handed::Area { .. } => panic!("a picked element became an area"),
         Handed::Words(words) => panic!("the words of the element went and not the element: {words}"),
     }
     drop(in_stream);

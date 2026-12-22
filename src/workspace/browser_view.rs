@@ -950,19 +950,30 @@ const AREA_ADDED: &str = tr_const!("Added the area screenshot to the prompt");
 /// Its words are on the clipboard, as the others' are, and the Thread says how many files are the most.
 const ELEMENT_NO_ROOM: &str = tr_const!("No room for the element in the prompt");
 
-/// What the browser hands to an agent: words as they are (the console errors, a part of the page), or an element that was picked on a
+/// Cutting out a picture may outlast the Thread that was in front, even if its pane is reused.
+#[derive(Clone, PartialEq, Eq)]
+struct AreaRecipient {
+    pane: PaneId,
+    terminal: gpui_kit::EntityId,
+    chat: Option<gpui_kit::EntityId>,
+    session: Option<String>,
+    agent: String,
+}
+
+/// What the browser hands to an agent: words as they are (the console errors), a selected area, or an element that was picked on a
 /// page, which a Thread takes as a chip (and its picture as another) and a Terminal takes as the words.
 #[derive(Clone)]
 enum Handed {
     Words(String),
     Element(PickedElement),
+    Area { words: String, element: PickedElement, recipient: Option<AreaRecipient> },
 }
 
 impl Handed {
     /// The words as they go on the clipboard and into a Terminal.
     fn text(&self) -> String {
         match self {
-            Handed::Words(text) => text.clone(),
+            Handed::Words(text) | Handed::Area { words: text, .. } => text.clone(),
             Handed::Element(element) => element.text(),
         }
     }
@@ -1146,14 +1157,15 @@ impl Workspace {
         // The window the picture is of, as the picture says it, and the width that was chosen for it where the picture is of that: what the page looked like to the person is what the agent reads the part against,
         // and a choice that the browser has not laid the page out at yet is not told with the size of a window that has another width.
         let viewed = self.browser_viewed();
+        let recipient = self.area_recipient(self.browser_deliver_targets(cx).first(), cx);
         self.browser_say(tr!("Cutting out the part of the page\u{2026}").to_string(), Notice::Info, cx);
         cx.spawn(async move |this, cx| {
             let made = cx.background_executor().spawn(async move { area::keep(&image, crop) }).await;
             let _ = this.update(cx, |this, cx| match made {
                 // It goes the way the other things of the browser go to the agent: by the window's own task, which has the window.
                 Ok((path, size)) => {
-                    let text = area::report(&path, size, &url, &title, viewed, &errors);
-                    this.browser_deliver_to_agent(text, tr!(AREA_ADDED), None, cx);
+                    let area = area::picked(path, size, &url, &title, viewed, &errors, recipient);
+                    this.browser_deliver(area, tr!(AREA_ADDED), None, cx);
                 }
                 Err(error) => this.browser_say(tr_f!("The picture was not kept: {error}", error = error), Notice::Trouble, cx),
             });
@@ -1195,6 +1207,18 @@ impl Workspace {
         self.browser_deliver(Handed::Element(element), notice, window, cx);
     }
 
+    fn area_recipient(&self, target: Option<&(PaneId, String)>, cx: &gpui_kit::App) -> Option<AreaRecipient> {
+        let (pane, agent) = target?;
+        let held = self.panes.get(pane)?;
+        Some(AreaRecipient {
+            pane: *pane,
+            terminal: held.terminal.entity_id(),
+            chat: if held.shows_chat() { Some(held.chat.as_ref()?.entity_id()) } else { None },
+            session: held.terminal.read(cx).chat().and_then(|log| log.session.clone()),
+            agent: agent.clone(),
+        })
+    }
+
     fn browser_deliver(&mut self, handed: Handed, notice: &str, window: Option<&mut Window>, cx: &mut Context<Self>) {
         let text = handed.text();
         if text.trim().is_empty() {
@@ -1207,7 +1231,14 @@ impl Workspace {
             return;
         }
         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-        let targets = self.browser_deliver_targets(cx);
+        let mut targets = self.browser_deliver_targets(cx);
+        if let Handed::Area { recipient, .. } = &handed {
+            targets.truncate(1);
+            if !targets.is_empty() && (recipient.is_none() || self.area_recipient(targets.first(), cx) != *recipient) {
+                self.browser_say(tr!("Copied").to_string(), Notice::Info, cx);
+                return;
+            }
+        }
         for (pane_id, agent_name) in &targets {
             if let Some(held) = self.panes.get(pane_id)
                 && held.shows_chat()
@@ -1221,7 +1252,7 @@ impl Workspace {
                         chat.add_page_words(text, window, cx);
                         true
                     }
-                    Handed::Element(element) => chat.add_element(element, window, cx),
+                    Handed::Element(element) | Handed::Area { element, .. } => chat.add_element(element, window, cx),
                 });
                 if added {
                     // The words said about the page from now on are a comment for this Thread (`pick_note.rs`).

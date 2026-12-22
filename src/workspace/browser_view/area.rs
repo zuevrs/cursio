@@ -179,10 +179,32 @@ pub(super) struct Viewed {
     pub narrowed_to: Option<u32>,
 }
 
+fn screenshot(size: (u32, u32)) -> String {
+    format!("Browser screenshot of part of the page ({} x {} px)", size.0, size.1)
+}
+
 /// The message that goes to the agent: where the picture of the part is, which page it is of, the size of the page's window when it is known, and the errors the console of the
 /// page has said, when it has said any.
 pub(super) fn report(path: &Path, size: (u32, u32), url: &str, title: &str, viewed: Option<Viewed>, errors: &[String]) -> String {
-    let mut text = format!("Browser screenshot of part of the page ({} x {} px): {}", size.0, size.1, path.display());
+    let text = format!("{}: {}", screenshot(size), path.display());
+    describe(text, url, title, viewed, errors)
+}
+
+/// The Terminal and clipboard still need the path. A Thread can carry the actual pixels beside the page description.
+pub(super) fn picked(
+    path: PathBuf, size: (u32, u32), url: &str, title: &str, viewed: Option<Viewed>, errors: &[String], recipient: Option<AreaRecipient>,
+) -> Handed {
+    let words = report(&path, size, url, title, viewed, errors);
+    let element = PickedElement {
+        words: describe(screenshot(size), url, title, viewed, errors),
+        name: format!("{} × {}", size.0, size.1),
+        url: crate::browser::annotate::safe_url(url).to_string(),
+        picture: Some(ElementShot { path, size }),
+    };
+    Handed::Area { words, element, recipient }
+}
+
+fn describe(mut text: String, url: &str, title: &str, viewed: Option<Viewed>, errors: &[String]) -> String {
     let page = page_words(url, title);
     if !page.is_empty() {
         text.push_str(&format!("\nPage: {page}"));
