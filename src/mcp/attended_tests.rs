@@ -198,6 +198,25 @@ fn a_change_of_what_is_lent_is_told_once_to_the_client_of_the_same_session_and_i
     assert!(names(&server).is_empty());
 }
 
+#[test]
+fn replacing_a_grant_between_probes_requires_a_fresh_list_on_each_connection() {
+    let stand = Stand::lent();
+    stand.is_lent_under(window::Under::Named("first".into()));
+    let server = server_from(&over_given(), &stand, &Reached::none());
+    assert_eq!(names(&server), vec![window::NAME.to_string()]);
+    let mut stream = server.watch_window();
+    assert!(!server.check_window_changed());
+    stand.lend(false);
+    stand.is_lent_under(window::Under::Named("second".into()));
+    stand.lend(true);
+    assert!(server.check_window_changed());
+    assert!(server.window_moved(&mut stream));
+    assert!(!server.check_window_changed());
+    assert!(!server.window_moved(&mut stream));
+    assert_eq!(names(&server), vec![window::NAME.to_string()]);
+    assert!(!server.check_window_changed());
+}
+
 /// The usage names the option that the parser takes (`flags_tests` holds `USAGE` to every option of `parse`), and a system that cannot lend a window does not offer it: `parse_on` refuses the word
 /// there, so a help that offered it would send a person to an error.
 #[test]

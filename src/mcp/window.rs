@@ -92,6 +92,11 @@ pub trait Lent: Send + Sync + std::fmt::Debug {
     /// Whether a window is lent to this Thread now. It is asked of the window each time and never remembered, so that what the person took back is not offered again from a memory of it.
     fn is_lent(&self) -> bool;
 
+    /// Which grant is visible to a client watching the tool list. A new grant needs its own list even when the tool name stays the same.
+    fn visible_grant(&self) -> Option<Under> {
+        self.is_lent().then(|| self.lent_under())
+    }
+
     /// The yes of the person that the window is lent under now, by the name that the window's process gives it (a name made of the lease's id, and not the id), or that it names none, or that it is not
     /// known (`Under`). It is asked of the window each time. A server asks it before a call and again before it hands the answer over, and an answer that was made under one yes is not handed
     /// over when the window is lent under another, even to the same window: the person stopped and said yes again, or the agent of the Thread was switched, while the answer was on its way. A window
@@ -286,6 +291,15 @@ impl Lent for Relayed {
     fn is_lent(&self) -> bool {
         // Where nothing listens there is no window to lend, and a program is not made to knock at a door that is not there.
         self.socket.exists() && relay_system::speak_until(&self.socket, tool::PROBE, ASK_WITHIN, &AtomicBool::new(false)).is_ok_and(|answer| tool::says_lent(&answer))
+    }
+
+    fn visible_grant(&self) -> Option<Under> {
+        // Use the same probe for presence and identity on each watch tick.
+        if !self.socket.exists() {
+            return None;
+        }
+        let answer = relay_system::speak_until(&self.socket, tool::PROBE, ASK_WITHIN, &AtomicBool::new(false)).ok()?;
+        tool::says_lent(&answer).then(|| Under::of_the_answer(&answer))
     }
 
     fn lent_under(&self) -> Under {

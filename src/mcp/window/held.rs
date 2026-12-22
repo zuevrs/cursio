@@ -68,6 +68,14 @@ impl Lent for Held {
         !self.is_over() && self.window.is_lent() && !self.is_over()
     }
 
+    fn visible_grant(&self) -> Option<Under> {
+        if self.is_over() {
+            return None;
+        }
+        let grant = self.window.visible_grant();
+        if self.is_over() { None } else { grant }
+    }
+
     fn lent_under(&self) -> Under {
         // As above, an endpoint that is over asks nothing and is told nothing: it is no one that a yes is named to.
         if self.is_over() {

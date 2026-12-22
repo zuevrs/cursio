@@ -3520,18 +3520,18 @@ pub struct Server {
     /// The window that the person may lend to the Thread that this server serves (`window.rs`): the tool `screen_attended` is listed while one is lent and is no tool of this server at any other
     /// time. None where there is no window to lend or no Thread to lend it to (the tool is then not one of this server's).
     window: Option<Arc<dyn window::Lent>>,
-    /// Whether the tool of the window was in the last list that a client was sent, so that a change of it is told once (`check_window_changed`). None until a list was sent.
-    last_window: Mutex<Option<bool>>,
+    /// Which grant the last list showed, so even a quick stop and restart is reported once (`check_window_changed`). None until a list was sent.
+    last_window: Mutex<Option<Option<window::Under>>>,
     /// The yes (the name that the window's process gave it) under which the last list of the tool was composed for the client, until the answer that carries it has been written (`settle_listed`).
     listed_under: Mutex<Option<String>>,
     /// Whether this is the server of one window and nothing else (`Options::attended`): it has no group of tools, takes no asker, and refuses a call of any other name than the window's.
     attended: bool,
 }
 
-/// What a stream of the door was last told of the tool of the window: whether it was listed (`Server::watch_window`).
+/// What a stream of the door was last told of the tool of the window: which grant was listed (`Server::watch_window`).
 #[derive(Debug)]
 pub struct WindowWatch {
-    told: bool,
+    told: Option<window::Under>,
 }
 
 /// The pane the environment says this program runs in.
@@ -3688,6 +3688,10 @@ impl Server {
         !self.read_only && self.window.as_ref().is_some_and(|lent| lent.is_lent())
     }
 
+    fn visible_grant(&self) -> Option<window::Under> {
+        if self.read_only { None } else { self.window.as_ref()?.visible_grant() }
+    }
+
     /// The tool of the window was listed in the answer to the client's own `tools/list`: the yes that the window was lent under is noted for the window's process, to be told once the answer has been
     /// written to the client (`settle_listed`), so that a list that did not reach the client is no list that it was offered. `before` is what the window named when the list began, and it is noted only
     /// where the window names the same yes still, so that a Stop and a new Go that fell in between do not make this the list of the new yes. A window that names none, or cannot say, is noted for none.
@@ -3721,8 +3725,8 @@ impl Server {
         if self.window.is_none() {
             return false;
         }
-        let Some(told) = *locked(&self.last_window) else { return false };
-        let now = self.window_listed();
+        let Some(told) = locked(&self.last_window).clone() else { return false };
+        let now = self.visible_grant();
         if now == told {
             return false;
         }
@@ -3734,7 +3738,7 @@ impl Server {
     /// stream's opening is said at once, and where no list was sent yet from what is so now. Each stream keeps its own, for `check_window_changed` is the one line of the stdio server and says a change
     /// once to whoever asks first.
     pub fn watch_window(&self) -> WindowWatch {
-        WindowWatch { told: (*locked(&self.last_window)).unwrap_or_else(|| self.window_listed()) }
+        WindowWatch { told: locked(&self.last_window).clone().unwrap_or_else(|| self.visible_grant()) }
     }
 
     /// Whether the tool of the window is listed now and was not when `watch` last said so (or began), or the other way round; the watch then holds what is so now. It asks the window each time, and it
@@ -3743,8 +3747,10 @@ impl Server {
         if self.window.is_none() {
             return false;
         }
-        let now = self.window_listed();
-        std::mem::replace(&mut watch.told, now) != now
+        let now = self.visible_grant();
+        let changed = watch.told != now;
+        watch.told = now;
+        changed
     }
 
     /// The same, as if it were run in this pane (none: in no pane), whatever the environment says.
@@ -4066,7 +4072,7 @@ impl Server {
                     if self.window.is_some() {
                         let under = self.window.as_ref().map(|lent| lent.lent_under());
                         let lent = self.window_listed();
-                        *locked(&self.last_window) = Some(lent);
+                        *locked(&self.last_window) = Some(if lent { under.clone() } else { None });
                         *locked(receipt) = None;
                         if lent {
                             list.push(window::listed());
