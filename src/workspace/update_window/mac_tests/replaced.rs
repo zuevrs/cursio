@@ -156,3 +156,40 @@ fn a_program_of_the_same_name_that_the_next_line_began_is_asked_about_anew_at_th
     assert_eq!(kit.version_of(&kit.app), NEWEST);
     assert_eq!(quits.get(), 1);
 }
+
+/// The server says which program is in front of the shell of the panel, by its number (`Reply::Info::front`): another number is another program, whatever it is called.
+fn front_is(cx: &mut TestAppContext, terminal: &Entity<Terminal>, run: u32) {
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.front_is(run)));
+}
+
+/// The card asked about the program of the quick terminal and its line could be read. Then the same command was begun again under the same name, with no mark of the shell's line that was over and no look of the
+/// server finding the shell in front between the two: the name, the moment, the lines and the count are as they were, and only the number that the server gives each program that takes the front tells the two
+/// runs apart (`Item::front_swaps`). The press that would have answered is no answer to the program that runs now: nothing is moved, the card asks again, and the press after the time to read it goes on.
+#[gpui_kit::test]
+fn a_program_of_the_same_name_and_command_that_the_server_saw_another_take_the_front_for_is_asked_about_anew_at_the_press(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let kit = kit("mac-window-replaced-front", Image::Good(crate::wire::VERSION));
+    let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
+    let quits = count_quits(cx, &view);
+    assert_eq!(to_ready(cx, handle, &view), Some(Phase::Ready(Language::Same)));
+    let shell = a_shell_of_the_panel(cx, &view, "sleep");
+    began(cx, &shell, 5);
+    front_is(cx, &shell, 1);
+    press_at_once(cx, handle, &view);
+    assert_eq!(detail(cx, &view), tr!(HELD_WORDS), "the card asked about the program");
+    // The same command is begun again before the card was drawn again, under the same name: the server says the name again, and gives the program that took the front another number.
+    runs(cx, &shell, "sleep");
+    front_is(cx, &shell, 2);
+    crate::widgets::advance_clock(READ_FOR);
+    press(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the yes was for the other run: the card stays at its button");
+    assert_eq!(detail(cx, &view), tr!(HELD_WORDS), "and asks about the program that runs now");
+    assert!(nothing_moved(&kit) && quits.get() == 0, "nothing was replaced, started or ended");
+    assert!(!cx.update(|cx| view.read(cx).update_is_leaving()));
+    // The press after the line could be read is the answer: the new app is put in place, the helper is started and the window quits, once.
+    crate::widgets::advance_clock(READ_FOR);
+    press(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Leaving));
+    assert_eq!(kit.version_of(&kit.app), NEWEST);
+    assert_eq!(quits.get(), 1);
+}

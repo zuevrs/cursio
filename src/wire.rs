@@ -1654,6 +1654,13 @@ pub enum Reply {
         /// not said for `end`, so that a window from before passes over it and a server from before never says it: each is read as `end`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wake_mode: Option<WakeMode>,
+        /// Which program is in front of the pane, as a number that is another each time another program takes the front and the same for as long as one stays: the server tells one program
+        /// from another by what a name cannot say (the group it leads and the moment it began, `server_front`), so a program that took the front of one of the same name, begun at once
+        /// after it with no shell between and no mark of its line, is another to a window that compares the numbers. It is the number alone: nothing of the program is said. None before the
+        /// server has looked, and from a server from before, which never says it: a window then tells a program by its name and by the lines that the shell marks as over. A window from before
+        /// passes over it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        front: Option<u32>,
     },
     /// The Ask dialog that the program in a pane has open over the Tern Surface Protocol, or that it has none now.
     Ask { pane: u32, ask: Option<crate::tsp::Ask> },
@@ -2568,6 +2575,7 @@ mod tests {
             closed: Vec::new(),
             password: false,
             wake_mode: None,
+            front: None,
         };
         let bytes = control(&reply);
         let Outgoing::Reply(read) = read_raw(&mut &bytes[..]).unwrap().into_outgoing().unwrap() else {
@@ -2579,7 +2587,7 @@ mod tests {
         assert!(!String::from_utf8_lossy(&bytes).contains("chat"));
         assert!(String::from_utf8_lossy(&bytes).contains(r#""pid":4242"#) && String::from_utf8_lossy(&bytes).contains(r#""parent":2"#));
         // A pane that nobody began has no parent to say, and one that was told of no pid says none.
-        let bare = control(&Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed: Vec::new(), password: false, wake_mode: None });
+        let bare = control(&Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed: Vec::new(), password: false, wake_mode: None, front: None });
         assert!(!String::from_utf8_lossy(&bare).contains("pid") && !String::from_utf8_lossy(&bare).contains("parent"));
 
         // What a server of the build before this one sends: no key, and no word that it gives them, no pid and no parent.
@@ -2587,7 +2595,7 @@ mod tests {
         let read: Reply = serde_json::from_slice(old).unwrap();
         assert_eq!(
             read,
-            Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed: Vec::new(), password: false, wake_mode: None }
+            Reply::Info { pane: 3, process: "zsh".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed: Vec::new(), password: false, wake_mode: None, front: None }
         );
         let old = br#"{"Welcome":{"version":2,"server_id":7,"pid":1,"panes":[]}}"#;
         let Reply::Welcome { chat_tokens, plugins, manager, .. } = serde_json::from_slice(old).unwrap() else { panic!("not a welcome") };
@@ -2634,6 +2642,7 @@ mod tests {
             closed: Vec::new(),
             password: false,
             wake_mode: None,
+            front: None,
         });
         assert!(String::from_utf8_lossy(&said).contains(r#""chat":"00112233445566778899aabbccddeeff""#));
         let Outgoing::Reply(Reply::Info { chat, .. }) = read_raw(&mut &said[..]).unwrap().into_outgoing().unwrap() else { panic!("not an info") };

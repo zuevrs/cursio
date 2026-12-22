@@ -567,8 +567,9 @@ pub struct Front {
     pub name: String,
     /// Its folder, where the look tells one (a Windows does not: a shell says its own).
     pub cwd: Option<PathBuf>,
-    /// What `foreground_group` says of the pane, where the same look finds it: a Windows takes it out of the list that the look read, and asking again would read the list again.
-    /// A Unix says `None` here and asks its terminal when it wants the group, which is one system call.
+    /// The one number that tells the program in front from the next one that takes its place, where the same look finds it: a Windows takes it out of the list that the look read, and asking again would read the
+    /// list again. It is the pane's own program while nothing else runs under it, and otherwise the command that the pane's own program started and the program in front runs under (`job_of`; the program in front
+    /// itself changes with what the command starts and ends below it). A Unix says `None` here and asks its terminal when it wants the group (`foreground_group`), which is one system call.
     pub group: Option<i32>,
 }
 
@@ -605,10 +606,10 @@ impl Listed {
     #[cfg(any(windows, test))]
     fn front_in(&mut self, take: impl FnOnce() -> Vec<Row>, started: impl Fn(u32) -> Option<u64>, shell: i32, last: &mut Looked) -> Option<Front> {
         let root = u32::try_from(shell).ok()?;
-        let rows = self.rows.get_or_insert_with(take);
+        let rows: &[Row] = self.rows.get_or_insert_with(take);
         let front = front_of(root, rows, started)?;
         let name = last.name_of(Pid::try_from(front.pid).ok()?, &front.exe, Instant::now(), || program_name(&front.exe));
-        Some(Front { name, cwd: None, group: i32::try_from(front.pid).ok() })
+        Some(Front { name, cwd: None, group: i32::try_from(job_of(root, rows, front)).ok() })
     }
 
     /// The programs under `root` (`child_tree`), asked of this list: it is read now if nothing has read it, and is not read again for the next question.
@@ -778,6 +779,23 @@ fn front_of(root: u32, rows: &[Row], started: impl Fn(u32) -> Option<u64>) -> Op
         return deepest.pop();
     }
     deepest.into_iter().min_by_key(|row| (started(row.pid).unwrap_or(u64::MAX), row.pid))
+}
+
+/// The command that the pane's own program (`root`) was given, which `front`, the program in front of the pane, is or runs under: the program of the first generation under `root` that `front` comes down from. A
+/// Windows console has no group to tell a command by, and the program in front is the deepest one, which is another each time what the command runs below it begins or ends (a build starts and ends compilers all the
+/// while, and of two that are as deep the one that began first is in front); the command is the same program for as long as it runs. `root` itself where nothing runs under it, and `front` where the way up from it
+/// does not reach `root` within the generations that `front_of` looks at (a list that changed between two reads).
+#[cfg(any(windows, test))]
+fn job_of(root: u32, rows: &[Row], front: &Row) -> u32 {
+    let mut at = front;
+    for _ in 0..=TREE_DEEP {
+        if at.pid == root || at.parent == root {
+            return at.pid;
+        }
+        let Some(up) = rows.iter().find(|row| row.pid == at.parent) else { break };
+        at = up;
+    }
+    front.pid
 }
 
 /// What a tab and the rail call a program of Windows: the name of its file, with no folder in front (a path says it with either slash) and no
@@ -1007,6 +1025,15 @@ pub fn started_secs(pid: Pid) -> Option<u64> {
     bsd_info(pid).map(|info| info.pbi_start_tvsec)
 }
 
+/// When the process `pid` began, to the finest tick that the system keeps it in, as a number that is good for one thing: with the process's number it tells the process from every other that is
+/// given that number later (a number is handed out again when a process ends, and a Windows does it within moments). It is a time in no unit that anything may show or set beside a clock (a Mac
+/// counts microseconds since 1970), and it is only ever compared with the same number of the same process. None for a process that is gone or that this one may not ask after. The system's own
+/// record is read and nothing of what the program was started with.
+#[cfg(target_os = "macos")]
+pub fn began_exactly(pid: Pid) -> Option<u64> {
+    bsd_info(pid).map(|info| info.pbi_start_tvsec.saturating_mul(1_000_000).saturating_add(info.pbi_start_tvusec))
+}
+
 /// Whether the process `pid` has ended and its parent has not yet taken its end: it is listed still and runs nothing, so a look at whether a program was
 /// ended does not wait for it (`SZOMB` of `<sys/proc.h>` is 5).
 #[cfg(target_os = "macos")]
@@ -1070,6 +1097,14 @@ pub fn started_secs(pid: Pid) -> Option<u64> {
     Some(boot + ticks / per_second)
 }
 
+/// When the process `pid` began, as the number of ticks after the system started that `/proc/<pid>/stat` keeps (the twenty-second field), for the one use that the other systems' `began_exactly`
+/// have: telling the process from every other that is given its number later. Not the date that `started_secs` works out from it: that one is taken from the time the system started, which a
+/// clock that is put right moves, and a process must not become another because the clock was set. None for a process that is gone. Nothing of what the program was started with is read.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn began_exactly(pid: Pid) -> Option<u64> {
+    stat_fields(pid)?.get(19)?.parse().ok()
+}
+
 /// Whether the process `pid` has ended and its parent has not yet taken its end (the state `Z` in `/proc/<pid>/stat`): it is listed still and runs
 /// nothing, so a look at whether a program was ended does not wait for it.
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -1125,6 +1160,14 @@ pub fn started_secs(pid: Pid) -> Option<u64> {
 #[cfg(windows)]
 pub fn started_ticks(pid: Pid) -> Option<u64> {
     u32::try_from(pid).ok().filter(|pid| *pid > 0).and_then(windows_list::started)
+}
+
+/// When the process `pid` began, to the tick of 100 ns that Windows keeps (`started_ticks`), as a number that is good for one thing: with the process's number it tells the process from every
+/// other that is given that number later, which a Windows does within moments. It is compared only with the same number of the same process. None for a process that is gone and for one that
+/// this program may not ask after (what runs with more rights than this does). Nothing of what the program was started with is read.
+#[cfg(windows)]
+pub fn began_exactly(pid: Pid) -> Option<u64> {
+    started_ticks(pid)
 }
 
 /// When the process `pid` began, as the time since 1970 to the tick that Windows keeps (`started_ticks`), so that it can be set beside the time of a file (`std::fs::Metadata::modified`): none where `started_secs` has none, and
@@ -1964,6 +2007,32 @@ mod tests {
         // As deep as is looked: the fourth generation under the program, and no more.
         let chain: Vec<Row> = (0..10).map(|at| row(100 + at, if at == 0 { 1 } else { 99 + at }, "x.exe")).collect();
         assert_eq!(pid(front_of(100, &chain, first_is_15)), Some(104));
+    }
+
+    #[test]
+    fn the_command_of_a_pane_of_windows_is_the_first_generation_under_its_program_that_the_program_in_front_comes_down_from() {
+        let rows = [
+            row(10, 1, "cmd.exe"),
+            row(11, 10, "conhost.exe"),
+            row(12, 10, "cargo.exe"),
+            row(13, 12, "rustc.exe"),
+            row(14, 13, "link.exe"),
+            row(20, 10, "node.exe"),
+            row(21, 20, "git.exe"),
+            row(30, 2, "explorer.exe"),
+        ];
+        let job = |root: u32, front: u32| job_of(root, &rows, rows.iter().find(|row| row.pid == front).expect("a program of the list"));
+        assert_eq!(job(10, 14), 12, "the linker is below the compiler, which is below the command");
+        assert_eq!(job(10, 13), 12, "and the compiler is below the command");
+        assert_eq!(job(10, 12), 12, "a command with nothing below it is its own");
+        assert_eq!(job(10, 21), 20, "another command of the same shell has a number of its own");
+        assert_eq!(job(10, 10), 10, "nothing runs under the program of the pane: it is its own");
+        assert_eq!(job(12, 14), 13, "from the program that a launcher started, the same");
+        // The way up does not reach the pane's program (a list that changed between two reads): the program in front stands for itself.
+        assert_eq!(job(10, 30), 30);
+        // Nor does a way that goes round in a ring go on for ever.
+        let ring = [row(40, 41, "a.exe"), row(41, 40, "b.exe")];
+        assert_eq!(job_of(10, &ring, &ring[0]), 40);
     }
 
     /// A pane that has no program (a pane of the server's own tests, which no program runs in) has the number 0, which the system gives to its idle process, and the

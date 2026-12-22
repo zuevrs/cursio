@@ -3,7 +3,8 @@
 //! The press of a restart that keeps the panes asks first where something would still end (the quick terminal's program, or, in a window that holds its panes itself, every Thread and program that
 //! runs); the press of a restart that ends the panes is the answer to the card's own sentence, which says what it ends. Either way the impact is read again at the press and again at the last look
 //! before anything is moved (`update_boundary_holds`), and each is compared with what the person was shown item by item: a Thread that began since, a program or a login that took the place of the one that
-//! was shown in the same pane or in the quick terminal's shell (told by the moment it came in front, by the lines that the shell said were over since, and for a Thread by its session where it says one),
+//! was shown in the same pane or in the quick terminal's shell (told by the moment it came in front, by the lines that the shell said were over since, by the server's word that another program took the front
+//! where the shell marks no lines, and for a Thread by its session where it says one),
 //! an impact that can no longer be read, or one that can be read after the card said it could not, is asked about anew, with the count the same or not. The first list that can be read is shown once,
 //! and a press after it is the answer.
 
@@ -58,7 +59,12 @@ impl Workspace {
     pub(super) fn restart_impact(&self, end_panes: bool, cx: &gpui_kit::App) -> Impact {
         let mut items = BTreeSet::new();
         if self.update_ends_a_program(cx) {
-            items.insert(Item::new(Kind::Terminal, QUICK_TERMINAL).begun(self.quick_program_began(cx)).with_lines_over(self.quick_lines_over(cx)));
+            items.insert(
+                Item::new(Kind::Terminal, QUICK_TERMINAL)
+                    .begun(self.quick_program_began(cx))
+                    .with_lines_over(self.quick_lines_over(cx))
+                    .with_front_swaps(self.quick_front_swaps(cx)),
+            );
         }
         // A window that holds its panes itself ends them with every restart (`update_holds_its_panes`).
         let ends_panes = end_panes || self.update_holds_its_panes();
@@ -83,6 +89,12 @@ impl Workspace {
     /// How many command lines the shell of the quick terminal has said were over. The same program that the next line began has the moment of the first (`quick_program_began`), and only this tells the two runs apart.
     fn quick_lines_over(&self, cx: &gpui_kit::App) -> u32 {
         self.update.panel.as_ref().and_then(|panel| panel.upgrade()).map_or(0, |terminal| terminal.read(cx).commands_ended())
+    }
+
+    /// How many times the server said that another program took the front of the quick terminal's shell. The same program that the next line began under a shell that marks none of its lines has the moment
+    /// and the lines of the first, and only the server's record of which program is in front tells the two runs apart (`Item::front_swaps`).
+    fn quick_front_swaps(&self, cx: &gpui_kit::App) -> u32 {
+        self.update.panel.as_ref().and_then(|panel| panel.upgrade()).map_or(0, |terminal| terminal.read(cx).front_swaps())
     }
 
     /// Whether this window holds its panes itself: it is a person's own window, and no server outlives it, so every restart ends them. A test's window and a script's is no one's own (`own_run`), and its
@@ -132,8 +144,14 @@ impl Workspace {
                 None => format!("{machine}/{id}"),
             };
             // A program of the same name that the next command line began tells nothing by its pane, its moment or a session that was never said: the lines that the shell said were over do, and nothing that the
-            // program prints, titles or says of its state changes them.
-            out.push(Item::new(kind, key).begun(terminal.program_started()).with_lines_over(terminal.commands_ended()));
+            // program prints, titles or says of its state changes them. Where the shell marks none, and the command is the same too, the server's word that another program took the front does
+            // (`Terminal::front_swaps`): it tells them by the group each leads and not by what they are called or were started with, and it stands still for as long as one program runs.
+            out.push(
+                Item::new(kind, key)
+                    .begun(terminal.program_started())
+                    .with_lines_over(terminal.commands_ended())
+                    .with_front_swaps(terminal.front_swaps()),
+            );
         }
         out
     }

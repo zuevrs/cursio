@@ -222,6 +222,7 @@ fn the_windows_are_told_the_mode_in_the_word_of_the_pane_only_where_it_is_not_th
         closed: Vec::new(),
         password: false,
         wake_mode: Some(WakeMode::Stuck),
+        front: None,
     });
     assert!(String::from_utf8_lossy(&said).contains(r#""wake_mode":"stuck""#));
     let old = br#"{"Info":{"pane":2,"process":"codex","cwd":null,"parent":1}}"#;

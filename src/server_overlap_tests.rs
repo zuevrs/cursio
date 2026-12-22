@@ -332,6 +332,7 @@ fn what_an_older_window_reads_and_what_a_newer_one_reads_of_an_older_server() {
         closed: Vec::new(),
         password: false,
         wake_mode: None,
+        front: None,
     })
     .unwrap();
     assert_eq!(said["Info"]["same_file"], serde_json::json!({ "name": "tester", "path": "src/x.rs" }));
@@ -352,6 +353,7 @@ fn what_an_older_window_reads_and_what_a_newer_one_reads_of_an_older_server() {
         closed: Vec::new(),
         password: false,
         wake_mode: None,
+        front: None,
     })
     .unwrap();
     assert!(!bare.to_string().contains("same_file"), "{bare}");

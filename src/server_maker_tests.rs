@@ -1,6 +1,6 @@
 //! What the window that made a pane is told of it as the pane is seated (`Server::tell_the_maker`, b950): the pid of its shell, which the window
 //! reads what runs in the pane by (`Session::shell_pid`, the word of the pane's head). The server speaks of a pane again only when its foreground
-//! program, its folder, its ports or its password change (`watch_panes`), so a shell that stood at its prompt with programs in the background was
+//! program, its folder, its ports or its password change, or another program takes the front (`watch_panes`), so a shell that stood at its prompt with programs in the background was
 //! never told to the window that made it, and its head had no word for them while a program in front had. The panes are the server's test panes
 //! (no program, no terminal, no pty) and the window is a queue that can be read. And the name that the runs of the pane begin from (`Server::name_for_the_maker`), which it is told before the program can print a word.
 

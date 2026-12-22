@@ -548,6 +548,7 @@ impl Server {
                 start_typed_at: state.start_typed_ago.map(back),
                 shell_in_front_at: state.shell_in_front_ago.map(back),
                 password: state.password,
+                front: front::Runs::default(),
                 shell_idle_at: state.shell_idle_ago.map(back),
                 unstarted: unstarted_of_byte(state.unstarted),
                 typed_by_agent: state.typed_by_agent,

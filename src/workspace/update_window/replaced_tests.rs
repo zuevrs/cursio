@@ -301,6 +301,86 @@ fn lines_that_were_typed_inside_the_confirmed_program_or_login_are_no_new_risk_a
     assert!(goes_on(cx, &first, false));
 }
 
+/// The server says that the program in front of the shell of the pane `pane` is the one of number `run` (`Reply::Info::front`): it gives each program that takes the front a number of its own, by the group the
+/// program leads and when it began, so another number is another program whatever it is called and whatever it was started with.
+fn front_is(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId, run: u32) {
+    view.update(cx, |ws, cx| ws.panes[&pane].terminal.clone().update(cx, |terminal, _| terminal.front_is(run)));
+}
+
+/// A program or a login that was begun again under the same name and with the same command, where the shell says nothing of its lines (it marks none, or the command was over before the mark was heard) and no
+/// look of the server found the shell in front between the two: the pane's number, the count, the name, the moment and the lines that were over are all as the person was shown them. Only the number that the
+/// server gives each program that takes the front tells the two runs apart (`Item::front_swaps`). The last look stops the restart for the second run, and not for what only goes on: the same names and numbers said
+/// again at each look, and a pane that the server has said no number of, where the first number that it says after the yes is only what the next is compared with.
+#[gpui_kit::test]
+fn a_program_or_a_login_of_the_same_name_that_the_server_saw_another_take_the_front_stops_the_last_look_and_what_only_goes_on_does_not(cx: &mut TestAppContext) {
+    let _own = OwnRun::begins();
+    let (_guard, handle, first) = a_first_window(cx);
+    handle
+        .update(cx, |_, window, cx| {
+            first.update(cx, |ws, cx| {
+                tab_of(ws, &[4], "build", window, cx);
+                tab_of(ws, &[5], "login", window, cx);
+                tab_of(ws, &[6], "older", window, cx);
+            })
+        })
+        .expect("the window is open");
+    runs(cx, &first, 4, "sleep", 5);
+    runs(cx, &first, 5, "ssh", 5);
+    runs(cx, &first, 6, "make", 5);
+    // The server has said which program is in front of panes 4 and 5, and none of pane 6 (a server of the build before does not).
+    front_is(cx, &first, 4, 1);
+    front_is(cx, &first, 5, 1);
+    assert_eq!(counts(cx, &first, false), (2, 1, 0), "a window that holds its panes itself ends two programs and a login with a restart that keeps them");
+    said_yes(cx, &first, false);
+    assert!(goes_on(cx, &first, false), "all of them run as they did");
+    // What goes on is the same run: the server says the same names and numbers again at each look.
+    in_front(cx, &first, 4, "sleep");
+    in_front(cx, &first, 5, "ssh");
+    in_front(cx, &first, 6, "make");
+    front_is(cx, &first, 4, 1);
+    front_is(cx, &first, 5, 1);
+    assert!(goes_on(cx, &first, false), "the same programs, said again, are no new risk");
+    // The command of pane 4 ended and the same command was begun again between two looks of the server: the same name, no mark of the shell's line, and no look found the shell in front.
+    in_front(cx, &first, 4, "sleep");
+    front_is(cx, &first, 4, 2);
+    assert_eq!(counts(cx, &first, false), (2, 1, 0), "the count is as it was");
+    assert!(!goes_on(cx, &first, false), "the program that was begun again is not the one that was confirmed, whatever it is called");
+    assert!(goes_on(cx, &first, false), "what is shown is what ends now, so a look at what has not changed since goes on");
+    // The login was hung up and made again, to whatever computer, in the same way.
+    front_is(cx, &first, 5, 2);
+    assert_eq!(counts(cx, &first, false), (2, 1, 0), "the count is as it was");
+    assert!(!goes_on(cx, &first, false), "the login that was made again is not the one that was confirmed");
+    assert!(goes_on(cx, &first, false));
+    // Pane 6 is told by its name and its lines alone, as it was: the first number that the server says of it is what the next is compared with, and no change.
+    front_is(cx, &first, 6, 9);
+    assert!(goes_on(cx, &first, false), "the first number of a pane is no new risk");
+    front_is(cx, &first, 6, 10);
+    assert!(!goes_on(cx, &first, false), "a number that is another after it is");
+    assert!(goes_on(cx, &first, false));
+    // Less to end than was shown is no reason to stop.
+    over(cx, &first, 4);
+    assert_eq!(counts(cx, &first, false), (1, 1, 0));
+    assert!(goes_on(cx, &first, false), "a program that ended since the yes is no new risk");
+}
+
+/// The agent of a Thread that was quit and begun again under the same name, between two looks of the server, in the same pane: the count, the moment and the session that it said are as they were, and the
+/// number that the server gives the program that took the front is what tells it from the one that the person said yes to. The Thread that goes on is no reason to stop.
+#[gpui_kit::test]
+fn a_thread_whose_agent_the_server_saw_another_take_the_front_of_stops_the_last_look_and_the_one_that_went_on_does_not(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    give_a_thread(cx, handle, &first, 7, a_conversation());
+    began_ago(cx, &first, 7, 5);
+    front_is(cx, &first, 7, 1);
+    assert_eq!(counts(cx, &first, true), (0, 0, 1), "the restart ends the Thread");
+    said_yes(cx, &first, true);
+    front_is(cx, &first, 7, 1);
+    assert!(goes_on(cx, &first, true), "the Thread goes on as it did, and the server says its number again");
+    front_is(cx, &first, 7, 2);
+    assert_eq!(counts(cx, &first, true), (0, 0, 1), "the count is as it was");
+    assert!(!goes_on(cx, &first, true), "the program in front of the pane is not the one that was confirmed");
+    assert!(goes_on(cx, &first, true), "what is shown is what ends now, so a look at what has not changed since goes on");
+}
+
 #[gpui_kit::test]
 fn the_same_agent_opening_another_conversation_in_place_needs_a_new_restart_confirmation(cx: &mut TestAppContext) {
     let (_guard, handle, first) = a_first_window(cx);

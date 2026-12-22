@@ -437,6 +437,9 @@ struct PaneInner {
     /// Whether the program in the foreground waits for a password (`pty::waits_for_a_password`), as `watch_panes` last found it and told the
     /// windows (`Reply::Info::password`).
     password: bool,
+    /// Which program is in front of the pane, by what a name cannot say, as `watch_panes` last found it: a number that is another each time another program takes the front, which the windows
+    /// are told (`Reply::Info::front`, `server_front`).
+    front: front::Runs,
     /// When `watch_panes` last found the shell in front AND its terminal at rest for input (`terminal_is_at_rest`: the echo off, which a shell
     /// that edits its own line turns off when it is ready for a command), and `None` when its last look found a program in front, or a shell
     /// that is still reading its startup files, whose terminal is as the system made it (fix96, p1).
@@ -1667,6 +1670,7 @@ impl Pane {
             closed: inner.closed.clone(),
             password: inner.password,
             wake_mode: self.told_wake_mode(),
+            front: inner.front.told(),
         }
     }
 
@@ -2835,6 +2839,7 @@ impl Server {
                 start_typed_at: None,
                 shell_in_front_at: None,
                 password: false,
+                front: front::Runs::default(),
                 shell_idle_at: None,
                 unstarted: ends::Unstarted::Not,
                 typed_by_agent: None,
@@ -3285,6 +3290,7 @@ impl Server {
                 start_typed_at: None,
                 shell_in_front_at: None,
                 password: false,
+                front: front::Runs::default(),
                 shell_idle_at: None,
                 // A helper whose line names an agent is owed to its Manager if that agent never says a word and its program ends (`server_ends`); a pane that
                 // takes the place of one that ended is the same work going on, and a command in a pane is no agent.
@@ -7430,7 +7436,10 @@ fn watch_panes(watching: std::sync::Weak<Server>, rounds: Option<Housekeeping>) 
             });
             // The shell is in front again: whatever agent said how it was,
             // it is gone. A Windows has the group in what its look found (or kept), a Unix asks its terminal.
-            let at_the_prompt = group.or_else(|| procinfo::foreground_group(fd)) == Some(pane.pid as i32);
+            let in_front = group.or_else(|| procinfo::foreground_group(fd));
+            let at_the_prompt = in_front == Some(pane.pid as i32);
+            // Which program that is, by what its name cannot say (its group and the moment it began), read before the lock is taken and not at all for the pane's own program (`front`).
+            let seen = in_front.map(|leader| front::Seen::of(leader, pane.pid as i32));
             // Whether the program waits for a password: its echo is off while the line is read. One read of the pty's settings, with no lock.
             let password = pty::waits_for_a_password(&pane.master);
             // In front is not enough: a shell that still reads its startup files is in front too, with the terminal as the system made it
@@ -7469,7 +7478,16 @@ fn watch_panes(watching: std::sync::Weak<Server>, rounds: Option<Housekeeping>) 
             let cwd_changed_to =
                 if inner.taps.cwd.is_none() { plugins_told_of_cwd(&mut inner.plugin_cwd, cwd.as_deref()) } else { None };
             let cwd = inner.folder_to_tell(cwd);
-            if inner.process != process || inner.cwd != cwd || forgotten || ports_changed || inner.password != password {
+            // The number of the program in front is another: the first look gives the windows the one to compare the next with, and a program that took the front of one of the same name (between two looks,
+            // with no shell seen between and no mark of its line) makes it another, which is told as the change it is.
+            let front_moved = seen.is_some_and(|seen| inner.front.look(seen));
+            if inner.process != process
+                || inner.cwd != cwd
+                || forgotten
+                || ports_changed
+                || inner.password != password
+                || front_moved
+            {
                 let folder_moved = inner.cwd != cwd;
                 inner.process = process;
                 inner.cwd = cwd;
@@ -8055,6 +8073,10 @@ mod overlap;
 #[path = "server_pace.rs"]
 mod pace;
 
+/// Which program is in front of a pane by its group and the moment it began, so that a program that takes the front under the same name is another one to the windows (`Reply::Info::front`).
+#[path = "server_front.rs"]
+mod front;
+
 /// The stage a Thread is in and since when, for `agent explain` (fix209): the last that the programs of the pane noted and the last it was heard to say.
 #[path = "server_stage.rs"]
 mod stage;
@@ -8326,6 +8348,10 @@ mod server_manager_notes_tests;
 #[cfg(test)]
 #[path = "server_password_tests.rs"]
 mod password_tests;
+/// The number of the program in front of a pane (`Reply::Info::front`): said once the server has looked, another for each program that takes the front, and read by a window or a server of the build before.
+#[cfg(test)]
+#[path = "server_front_tests.rs"]
+mod front_tests;
 /// A helper whose shell is slow to start is at work until its line has run, and one whose line fails at once is let go of when its shell is idle (fix96, p1).
 #[cfg(test)]
 #[path = "server_slow_shell_tests.rs"]
@@ -10857,6 +10883,7 @@ sleep 6
                 start_typed_at: None,
                 shell_in_front_at: None,
                 password: false,
+                front: front::Runs::default(),
                 shell_idle_at: None,
                 unstarted: ends::Unstarted::Not,
                 typed_by_agent: None,

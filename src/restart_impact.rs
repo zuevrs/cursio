@@ -5,7 +5,9 @@
 //! pane, so that what the person was shown is compared item by item and never by how many there were: one Thread that ended and another that began leave the count as it was and the risk new.
 //! A pane keeps its number when the program in front of its shell ends and another takes its place, so what runs there is told by the moment it came in front as well (`Item::began`): a command, an
 //! editor, a login or an agent that was shown is not the one that runs in the same pane after it, and one that ended and another that took its pane leave the count as it was and the risk new too.
-//! One that the next command line began under the same name, before any look found the shell in front, is told by how many lines the shell had said were over (`Item::lines_over`).
+//! One that the next command line began under the same name, before any look found the shell in front, is told by how many lines the shell had said were over (`Item::lines_over`). Where the shell says
+//! nothing of its lines, and the command is the same too, the server's own record of which program is in front says it: it tells the programs of a pane by the group each leads and the moment it began, and
+//! never by a name or by what it was started with (`Item::front_swaps`).
 //! An impact that cannot be read (the link to the server is down, and the server may hold more than this window knows of) is `Impact::Unknown`, which is its own warning, and only of that: it names
 //! nothing. A person who was told that more may end has been told that it may, not what, so the first list that can be read and has something on it is asked about once, and is held as any list is.
 
@@ -39,11 +41,15 @@ pub struct Item {
     /// look of the server between that found the shell in front, has the moment of the first (`began`); the shell's own word that the line before was over is what tells the two runs apart, and it stands
     /// still for as long as one program runs, so nothing that the program prints or says of itself, and no line that is typed to a shell that the program runs inside itself, makes the same run another.
     pub lines_over: u32,
+    /// How many times the server said that another program took the front of the pane since the window first heard which one is there (`Terminal::front_swaps`). A program that was begun again at once, with the same
+    /// name and the same command and under a shell that marks none of its lines, leaves `began` and `lines_over` as they were; the server sees it in a group of its own and gives it another number, and this is
+    /// that count. It stands still for as long as one program runs, and never moves where the server does not say which program is in front, so such a pane is told as it always was.
+    pub front_swaps: u32,
 }
 
 impl Item {
     pub fn new(kind: Kind, key: impl Into<String>) -> Item {
-        Item { kind, key: key.into(), began: None, lines_over: 0 }
+        Item { kind, key: key.into(), began: None, lines_over: 0, front_swaps: 0 }
     }
 
     /// The same item for the program that came in front of its shell at `at`.
@@ -55,6 +61,12 @@ impl Item {
     /// The same item read after the shell of its pane had said that `over` command lines were over.
     pub fn with_lines_over(mut self, over: u32) -> Item {
         self.lines_over = over;
+        self
+    }
+
+    /// The same item read after the server had said `swaps` times that another program took the front of its pane.
+    pub fn with_front_swaps(mut self, swaps: u32) -> Item {
+        self.front_swaps = swaps;
         self
     }
 }
@@ -243,6 +255,25 @@ mod tests {
         }
         // What ended since is no new risk.
         assert!(run(Kind::Terminal, 3).covers(&Impact::nothing()));
+    }
+
+    #[test]
+    fn a_program_the_server_saw_another_take_the_front_for_is_new_risk_at_the_same_moment_lines_and_count() {
+        let at = Instant::now();
+        let run = |kind, swaps| Impact::known([Item::new(kind, "/2").begun(Some(at)).with_lines_over(3).with_front_swaps(swaps)]);
+        for kind in [Kind::Terminal, Kind::Remote, Kind::Thread] {
+            let shown = run(kind, 1);
+            assert!(shown.covers(&run(kind, 1)), "{kind:?}: the same run, going on");
+            assert_eq!(told(Some(&shown), &run(kind, 1)), Told::All, "{kind:?}");
+            assert_eq!(shown.count(kind), run(kind, 2).count(kind), "{kind:?}: the count is the same");
+            assert!(!shown.covers(&run(kind, 2)), "{kind:?}: a program that took the front since is a run that nobody was shown");
+            assert_eq!(told(Some(&shown), &run(kind, 2)), Told::More, "{kind:?}");
+        }
+        // A pane that the server never said anything of keeps no count, so it is told by the moment and the lines alone, as it was.
+        assert_eq!(Item::new(Kind::Terminal, "/2").front_swaps, 0);
+        assert!(run(Kind::Terminal, 0).covers(&run(Kind::Terminal, 0)));
+        // What ended since is no new risk.
+        assert!(run(Kind::Terminal, 1).covers(&Impact::nothing()));
     }
 
     #[test]

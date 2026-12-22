@@ -106,6 +106,9 @@ pub enum Incoming {
     Ran(Option<String>),
     /// What became of a message that the window gave to the line for this pane and asked to follow (`Session::input_marked`): said once for each try.
     Attempt(Attempt, Outcome),
+    /// The number of the program in front of the pane, that the server tells one program from another by (`Reply::Info::front`): another each time another program takes the front, though it has the same name
+    /// and no shell was seen between. Sent only when the server says one.
+    Front(u32),
 }
 
 /// What the window is told that is about no pane it shows.
@@ -3363,7 +3366,7 @@ fn listen_until_broken(shared: &Arc<Shared>, reader: &mut BufReader<UnixStream>,
                     sink.restore(cols, rows, &data);
                 }
             }
-            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file, closed, password, wake_mode }) => {
+            Outgoing::Reply(Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file, closed, password, wake_mode, front }) => {
                 let said_before = lock(&shared.wake_panes).get(&pane).copied().unwrap_or_default();
                 match wake_mode {
                     Some(mode) => lock(&shared.wake_panes).insert(pane, mode),
@@ -3409,6 +3412,9 @@ fn listen_until_broken(shared: &Arc<Shared>, reader: &mut BufReader<UnixStream>,
                         sink.hold_key(key);
                     }
                     sink.proxy.send(Incoming::Info { process, cwd, status, ports, password });
+                    if let Some(front) = front {
+                        sink.proxy.send(Incoming::Front(front));
+                    }
                 }
             }
             Outgoing::Reply(Reply::Ask { pane, ask }) => {
@@ -4497,6 +4503,7 @@ mod tests {
             closed: Vec::new(),
             password: false,
             wake_mode: None,
+            front: None,
         }
     }
 
@@ -4511,6 +4518,19 @@ mod tests {
             }
         }
         panic!("the pane was told nothing of its program");
+    }
+
+    /// Waits for the next number of the program in front that the pane was told (`Incoming::Front`).
+    fn until_front(rx: &mut UnboundedReceiver<Incoming>) -> u32 {
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
+        while Instant::now() < until {
+            match rx.try_recv() {
+                Ok(Incoming::Front(run)) => return run,
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        panic!("the pane was told no number of the program in front");
     }
 
     /// What was passed on to the window so far, from what a pane printed: the conversations it heard, and the words that the pane
@@ -4593,6 +4613,7 @@ mod tests {
             closed: Vec::new(),
             password: false,
             wake_mode: None,
+            front: None,
         });
         until_told(&mut third_rx);
         third.feed(&printed(&format!("1;{HELLO}")));
@@ -5088,6 +5109,7 @@ sleep 30
             closed: Vec::new(),
             password: false,
             wake_mode: None,
+            front: None,
         };
         let (_first, mut first_rx) = looked_at(&session, 21);
         let (_second, mut second_rx) = looked_at(&session, 22);
@@ -5141,6 +5163,7 @@ sleep 30
             closed,
             password: false,
             wake_mode: None,
+            front: None,
         };
         let (_manager, mut manager_rx) = looked_at(&session, 31);
         assert!(session.closed_helpers(31).is_empty(), "nothing is known of a pane before it is looked at");
@@ -5184,6 +5207,7 @@ sleep 30
             closed: Vec::new(),
             password: false,
             wake_mode: None,
+            front: None,
         });
         until_told(&mut rx);
         assert_eq!(session.quiet_minutes(41), Some(20));
@@ -5216,7 +5240,7 @@ sleep 30
 
     /// The word of a Manager's pane, with the helpers of it that are over.
     fn manager_says(pane: u32, closed: Vec<crate::wire::Closed>) -> Reply {
-        Reply::Info { pane, process: "claude".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed, password: false, wake_mode: None }
+        Reply::Info { pane, process: "claude".into(), cwd: None, status: None, ports: Vec::new(), chat: None, pid: None, parent: None, quiet: None, same_file: None, closed, password: false, wake_mode: None, front: None }
     }
 
     #[test]
@@ -5405,8 +5429,8 @@ sleep 30
         let mut news = session.news();
         let (_helper, mut helper_rx) = looked_at(&session, 41);
         let said = |wake_mode: Option<WakeMode>| match manager_says(41, Vec::new()) {
-            Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file, closed, password, .. } => {
-                Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file, closed, password, wake_mode }
+            Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file, closed, password, front, .. } => {
+                Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file, closed, password, wake_mode, front }
             }
             other => other,
         };
@@ -5432,6 +5456,27 @@ sleep 30
         server.say(&Reply::Manager { pane: 9, on: false });
         assert_eq!(news_within(&mut news, 3), vec![News::WakeMode(41), News::Gone(41), News::Manager { pane: 9, on: false }]);
         assert_eq!(session.wake_mode_of(41), WakeMode::End);
+    }
+
+    #[test]
+    fn the_pane_is_told_the_number_of_the_program_in_front_as_the_server_says_it_and_none_from_a_server_that_says_none() {
+        let server = fake(71);
+        let session = server.session(Duration::from_secs(2));
+        let (_pane, mut rx) = looked_at(&session, 45);
+        let said = |front: Option<u32>| match manager_says(45, Vec::new()) {
+            Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file, closed, password, wake_mode, .. } => {
+                Reply::Info { pane, process, cwd, status, ports, chat, pid, parent, quiet, same_file, closed, password, wake_mode, front }
+            }
+            other => other,
+        };
+        // A server of the build before says no number, and the pane is told none: the first number it hears is the next one that is said.
+        server.say(&said(None));
+        server.say(&said(Some(3)));
+        assert_eq!(until_front(&mut rx), 3, "what was said, and nothing for the word that said none");
+        // Each word is passed on as it was said, the same number again too: the pane counts a change, the session only carries the number.
+        server.say(&said(Some(3)));
+        server.say(&said(Some(4)));
+        assert_eq!((until_front(&mut rx), until_front(&mut rx)), (3, 4));
     }
 
     #[test]

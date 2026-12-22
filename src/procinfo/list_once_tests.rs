@@ -61,6 +61,27 @@ fn ten_panes_looked_at_on_one_tick_read_the_list_of_programs_once() {
     assert_eq!(taken.get(), 2);
 }
 
+/// What a command runs below itself comes and goes (a build starts and ends compilers all the while), and the program in front is the deepest of them: the number that the look says
+/// is the command that the shell started, which is the same for as long as it runs, and another for the same command begun again.
+#[test]
+fn the_group_of_a_pane_is_the_command_the_shell_started_whatever_that_command_runs_below_it() {
+    let shell = [row(100, 1, "cmd.exe"), row(101, 100, "conhost.exe")];
+    let look = |more: &[Row]| {
+        let rows: Vec<Row> = shell.iter().chain(more).cloned().collect();
+        Listed::default().front_in(|| rows, |_| None, 100, &mut Looked::default()).expect("the shell has a program in front")
+    };
+    let first = look(&[row(102, 100, "cargo.exe"), row(103, 102, "rustc.exe")]);
+    assert_eq!((first.name.as_str(), first.group), ("rustc", Some(102)), "the compiler is in front, and the command is cargo");
+    // The compiler ended, another began and a linker began below it: another program is in front, and the command is the same one.
+    let later = look(&[row(102, 100, "cargo.exe"), row(104, 102, "rustc.exe"), row(105, 104, "link.exe")]);
+    assert_eq!((later.name.as_str(), later.group), ("link", Some(102)), "the same command, whatever is deepest");
+    // The command ended and the shell began it again: the same names below and another command.
+    let again = look(&[row(110, 100, "cargo.exe"), row(111, 110, "rustc.exe")]);
+    assert_eq!((again.name.as_str(), again.group), ("rustc", Some(110)), "the same command begun again is another one");
+    let idle = look(&[]);
+    assert_eq!((idle.name.as_str(), idle.group), ("cmd", Some(100)), "with nothing run by the shell it is its own group, which is how a pane at its prompt is told");
+}
+
 #[test]
 fn a_look_for_a_pane_that_has_no_program_takes_no_list_or_finds_nothing_in_the_one_it_has() {
     let taken = Cell::new(0);

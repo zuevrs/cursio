@@ -606,6 +606,12 @@ pub struct Terminal {
     /// (`a; b`, `a && b`) the moment that the server first said its name, since no shell was in front to begin it and `running_since` stays as the first program began it. What a start is told by
     /// (`program_started`).
     in_front_since: Option<Instant>,
+    /// The number that the server last said the program in front of the pane is (`Reply::Info::front`): another each time another program takes the front, though it has the name of the one before it and no
+    /// shell was seen between. Zero until the server says one, and for as long as it says none (a server from before does not).
+    front_run: u32,
+    /// How many times that number was heard to become another one after the first was heard (`hear_front`): the first is only what the next is compared with. A program that is begun again at once under the
+    /// same name, with no shell seen between and no mark of its line, leaves `in_front_since` and `commands_ended` as they were, and this is what tells it from the run before it.
+    front_swaps: u32,
     /// Whether a person in this window typed the line that began the program in front: a Return went from here into the shell within `TYPED_BEFORE` before the program came in front of it
     /// (`apply_process`). A program that the window started with its own line (`Spawn::input`), that another agent started, or that was in front before this window took the pane was
     /// typed by nobody here. Gone with the program. The Terminal pane offers the agent's Thread only for a start that a person typed (`Workspace::thread_offered`).
@@ -972,6 +978,8 @@ impl Terminal {
             title_tried: None,
             running_since: None,
             in_front_since: None,
+            front_run: 0,
+            front_swaps: 0,
             typed_start: false,
             began_known: None,
             screen_at_program: None,
@@ -1192,6 +1200,7 @@ impl Terminal {
                 Incoming::Progress(said) => self.hear_progress(said, cx),
                 Incoming::Ran(level) => self.hear_ran(level),
                 Incoming::Attempt(attempt, outcome) => self.hear_attempt(attempt, outcome, cx),
+                Incoming::Front(run) => self.hear_front(run),
             }
         }
         if (!titles_only || title_news) && chat_news {
@@ -2218,6 +2227,12 @@ impl Terminal {
         self.command_done(Finished { exit: Some(0), started: Some(began), ended: now }, cx);
     }
 
+    /// The server says which program is in front of the pane, as a number (`Reply::Info::front`), for the tests of the last look of a restart.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn front_is(&mut self, run: u32) {
+        self.hear_front(run);
+    }
+
     /// The agent said, by its hooks, the session it is in (what `apply_info` keeps of a status that has one): a screen that was begun fresh knows it
     /// after the first message.
     #[cfg(all(test, feature = "offscreen"))]
@@ -2466,6 +2481,25 @@ impl Terminal {
     /// nor does a line that was typed to a shell that the program runs inside itself (`began_inside_the_program`).
     pub fn commands_ended(&self) -> u32 {
         self.commands_ended
+    }
+
+    /// How many times another program was heard to take the front since the window first heard which one is there (`front_swaps`). With `program_started` and `commands_ended` it tells a program that was begun
+    /// again at once under the same name, with no shell seen between and no mark of its line, from the one that runs on: the server sees it in a group of its own, and a name does not say so. It stands still
+    /// for as long as one program stays in front, and it never moves for a server that does not say which program is in front.
+    pub fn front_swaps(&self) -> u32 {
+        self.front_swaps
+    }
+
+    /// What the server says of which program is in front of the pane, by what a name cannot say (`Reply::Info::front`). The first number is what the next is compared with, and no change: a window that was not
+    /// told what was in front before cannot know that it was another. A number that is another from then on is a program that took the front, and is counted (`front_swaps`).
+    fn hear_front(&mut self, run: u32) {
+        if run == 0 {
+            return;
+        }
+        if self.front_run != 0 && self.front_run != run {
+            self.front_swaps = self.front_swaps.saturating_add(1);
+        }
+        self.front_run = run;
     }
 
     /// Whether a person in this window typed the line that began the program in front (`typed_start`).
@@ -4128,6 +4162,11 @@ mod info_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_ran_tests.rs"]
 mod ran_tests;
+
+/// Which program is in front of the pane by the server's number (`Reply::Info::front`, `hear_front`): the first number heard is what the next is compared with, and each other one is a program that took the front.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_front_number_tests.rs"]
+mod front_number_tests;
 
 /// When a program that is no shell has drawn (`drew_since_program_began`): the sign that an agent's own screen is up with no alternate screen and no cursor put away.
 #[cfg(all(test, feature = "offscreen"))]
