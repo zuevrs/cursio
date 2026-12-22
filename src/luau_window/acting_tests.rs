@@ -45,6 +45,15 @@ fn made(answer: &Value) -> Made {
 const CRASH: &str = "Crash when saving a file\nSteps:\n1. Open the project\n2. Edit a.rs\n3. Press Cmd+S\nExpected: the file is saved\nActual: the app freezes\nEnv: macOS 15";
 
 #[test]
+fn report_recognizes_both_typed_and_pasted_line_endings() {
+    let notes = format!("{CRASH}\n```\na\n\nb\n```");
+    let expected = report_of(&notes, json!([]));
+    for newline in ["\r", "\r\n"] {
+        assert_eq!(report_of(&notes.replace('\n', newline), json!([])), expected);
+    }
+}
+
+#[test]
 fn the_notes_of_a_bug_become_a_report_with_its_parts_in_order_and_the_plugin_says_what_it_found() {
     let answer = report_of(CRASH, json!([]));
     let made = made(&answer);

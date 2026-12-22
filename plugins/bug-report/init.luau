@@ -97,7 +97,9 @@ function transform_report(input)
 
     local summary, steps, expected, actual, place, notes, logs = nil, {}, {}, {}, {}, {}, {}
     local fenced = false
-    for raw in (text .. "\n"):gmatch("(.-)\r?\n") do
+    -- A draft can have bare carriage returns as well as pasted CRLF lines.
+    text = text:gsub("\r\n?", "\n")
+    for raw in (text .. "\n"):gmatch("(.-)\n") do
         local line = trim(raw)
         if raw:match("^%s*```") then
             -- A block of code or of a log goes through whole, fences and all.
