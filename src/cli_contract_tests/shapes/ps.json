@@ -1,7 +1,7 @@
 [
   {
-    "activity": "null",
-    "agent": "null",
+    "activity": "null|string",
+    "agent": "null|string",
     "children": [
       "number"
     ],
@@ -10,20 +10,22 @@
     "folder": "string",
     "message": "null|string",
     "name": "null|string",
+    "once": "bool",
     "pane": "number",
     "parent": "null|number",
     "program": "string",
-    "session": "null",
+    "said": "null|number",
+    "session": "null|string",
     "state": "null|string",
     "subagents": [
       {
-        "activity": "string",
+        "activity": "null|string",
         "done": "bool",
         "name": "string",
-        "task": "null"
+        "task": "null|string"
       }
     ],
     "tab": "null|number",
-    "task": "null"
+    "task": "null|string"
   }
 ]

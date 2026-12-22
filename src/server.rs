@@ -1912,8 +1912,8 @@ pub struct Server {
     /// Which agent refused at which helper's ask, at which of its statuses and when: what lets one line of why follow the refusal
     /// (`wait_kind::Refusals`). Taken for a moment and never with a pane's lock held.
     refusals: Mutex<wait_kind::Refusals>,
-    /// What was typed into each pane for the count of what its agent had said that the words were written for (`Request::SayIf`), lately: what keeps the same words from being typed twice for one
-    /// question when the word back of the first time was lost (`server_typed_once`). Locked alone, for a moment: nothing else is taken with it.
+    /// The intents of the input that was carried out lately, with the pane and the count of what its agent had said that it was written for (`Request::SayIf`, `Request::KeysIf`): what keeps the same
+    /// reply or press from being carried out twice when the word back of the first time was lost (`server_typed_once`). Locked alone, for a moment: nothing else is taken with it.
     typed_once: Mutex<typed_once::TypedOnce>,
     /// What a window typed into a pane whose start line is not typed yet, in order, until it is (`window_typed`, `type_start_line`): a pane that
     /// is started with a line has an entry from before it can be typed into to the moment its line is typed, so that a key reaches the program
@@ -5613,14 +5613,15 @@ impl Server {
     fn handle(self: &Arc<Self>, client: &Arc<Client>, request: Request) -> bool {
         // Input that is held to what the agent has said (`SayIf`, `KeysIf`) is the `Say` or `Keys` that it is to everything below (the power cap, the line that a plain shell is typed, the typing guard):
         // only the guard that decides whether it may be typed is told the status that it was written for, and it looks at it in the turn of the pane's lock in which it decides (`gate_input_checked`).
-        let (request, said_at) = match request {
-            Request::SayIf { pane, text, enter, said, from, force } => {
-                (Request::Say { pane, text, enter, from, when_idle: false, force }, Some(said))
+        // And the intent that it carries, if it does, which says which reply or press it is: carried out once for it, whatever came of the word back of the first time (`server_typed_once`).
+        let (request, said_at, intent) = match request {
+            Request::SayIf { pane, text, enter, said, from, force, intent } => {
+                (Request::Say { pane, text, enter, from, when_idle: false, force }, Some(said), intent)
             }
-            Request::KeysIf { pane, keys, said, from, force } => {
-                (Request::Keys { pane, keys, from, when_idle: false, force }, Some(said))
+            Request::KeysIf { pane, keys, said, from, force, intent } => {
+                (Request::Keys { pane, keys, from, when_idle: false, force }, Some(said), intent)
             }
-            other => (other, None),
+            other => (other, None, None),
         };
         // What an agent types into a plain shell in pieces is read as the line that the pieces make with the ones before them, and kept for the next only once it is let through
         // (`typed_line`).
@@ -5742,11 +5743,11 @@ impl Server {
                         client.reply(&Reply::Ok);
                     }
                     InputDecision::Send => {
-                        // Words that are held to a count are typed once for it, whatever came of the word back of the first time (`server_typed_once`): the same words that were typed for the same count a
-                        // little ago are told `Ok`, as then, and not typed again.
-                        let held = said_at.map(|said| (said, typed_once::digest_of(&text, enter)));
-                        if let Some((said, words)) = held
-                            && !self.claims_words(pane, said, words)
+                        // Words of an intent are typed once for it and the count that they were written for, whatever came of the word back of the first time (`server_typed_once`): the same reply that
+                        // is sent again, with its intent, is told `Ok`, as then, and not typed again. Another reply of the same words has another intent, and is typed.
+                        let once = said_at.zip(intent);
+                        if let Some((said, intent)) = once
+                            && !self.claims_intent(pane, intent, said)
                         {
                             client.reply(&Reply::Ok);
                             return true;
@@ -5759,9 +5760,9 @@ impl Server {
                             match result {
                                 Ok(()) => client.reply(&Reply::Ok),
                                 Err(message) => {
-                                    // Nothing was typed: the same words that are sent again are to be.
-                                    if let Some((said, words)) = held {
-                                        server.gives_back_words(pane, said, words);
+                                    // Nothing was typed: the same reply that is sent again is to be.
+                                    if let Some((said, intent)) = once {
+                                        server.gives_back_intent(pane, intent, said);
                                     }
                                     client.reply(&Reply::Error { pane: Some(pane), message })
                                 }
@@ -5811,8 +5812,18 @@ impl Server {
                         client.reply(&Reply::Ok);
                     }
                     InputDecision::Send => {
+                        // The keys of an intent are pressed once for it and the count that they were picked at, as the words of a `Say` are typed: a press that is sent again with the intent that it had is told
+                        // `Ok`, and not pressed a second time. A press with another intent, which is a press that the person made again, is pressed.
+                        let once = said_at.zip(intent);
+                        if let Some((said, intent)) = once
+                            && !self.claims_intent(pane, intent, said)
+                        {
+                            client.reply(&Reply::Ok);
+                            return true;
+                        }
                         let writing = typing.take().and_then(|typing| self.keep_typing(typing));
                         let client = client.clone();
+                        let server = self.clone();
                         if let Some(pane) = self.pane(pane) {
                             self.after_input(&pane);
                         }
@@ -5820,7 +5831,13 @@ impl Server {
                             drop(writing);
                             match result {
                                 Ok(()) => client.reply(&Reply::Ok),
-                                Err(message) => client.reply(&Reply::Error { pane: Some(pane), message }),
+                                Err(message) => {
+                                    // Nothing was pressed: the same press that is sent again is to be.
+                                    if let Some((said, intent)) = once {
+                                        server.gives_back_intent(pane, intent, said);
+                                    }
+                                    client.reply(&Reply::Error { pane: Some(pane), message })
+                                }
                             };
                         });
                     }

@@ -74,8 +74,14 @@ fn rows(asks: &[(u32, &str)]) -> Vec<farwatch::Row> {
     rows_said(asks, None)
 }
 
-/// The same, with how many times each of the agents had spoken when the computer was asked (`farwatch::Row::said`): none for a Cursio there from before it was told.
+/// The same, with how many times each of the agents had spoken when the computer was asked (`farwatch::Row::said`): none for a Cursio there from before it was told. Such a computer does not say that it carries
+/// input out once for an intent (`farwatch::Row::once`), as one of before this did not.
 fn rows_said(asks: &[(u32, &str)], spoke: Option<u64>) -> Vec<farwatch::Row> {
+    rows_with(asks, spoke, false)
+}
+
+/// The same, for a computer that says whether it carries input out once for an intent (`farwatch::Row::once`): a Cursio of this build says it.
+fn rows_with(asks: &[(u32, &str)], spoke: Option<u64>, once: bool) -> Vec<farwatch::Row> {
     asks.iter()
         .map(|(pane, said)| farwatch::Row {
             pane: *pane,
@@ -90,6 +96,7 @@ fn rows_said(asks: &[(u32, &str)], spoke: Option<u64>) -> Vec<farwatch::Row> {
             agent: Some("Claude Code".into()),
             subagents: Vec::new(),
             said: spoke,
+            once,
         })
         .collect()
 }
@@ -216,13 +223,43 @@ fn moves_on_said(cx: &mut TestAppContext, room: &Room, asks: &[(u32, &str)], spo
 
 /// The computer is heard from again, as `hears` does it, with how many times the agents had spoken by then. The offers of the cards stay as they were read.
 fn hears_said(cx: &mut TestAppContext, room: &Room, asks: &[(u32, &str)], spoke: u64) {
+    hears_status(cx, room, asks, spoke, false);
+}
+
+// A poll updates the count and capabilities without changing a free-text question into a choice.
+fn hears_status(cx: &mut TestAppContext, room: &Room, asks: &[(u32, &str)], spoke: u64, once: bool) {
     room.handle
         .update(cx, |_, window, cx| {
             room.shell.update(cx, |shell, cx| {
-                shell.heard("box", Ok(rows_said(asks, Some(spoke))), window, cx);
+                shell.heard("box", Ok(rows_with(asks, Some(spoke), once)), window, cx);
             })
         })
         .expect("the window is open");
+}
+
+/// The computer is heard from again as `hears` does it (the offers of the cards are read at the count that it had said), with how many times the agents had spoken by then, and says that it carries input out once
+/// for an intent: a Cursio of this build.
+fn hears_once(cx: &mut TestAppContext, room: &Room, asks: &[(u32, &str)], spoke: u64) {
+    room.handle
+        .update(cx, |_, window, cx| {
+            room.shell.update(cx, |shell, cx| {
+                offers(shell, asks);
+                shell.heard("box", Ok(rows_with(asks, Some(spoke), true)), window, cx);
+            })
+        })
+        .expect("the window is open");
+}
+
+/// The computer says that the agent in `pane` has spoken `times` times, as `said_so_far` does it, and that it carries input out once for an intent (`farwatch::Row::once`): what a press or a reply for this
+/// agent goes with an intent for.
+fn says_once(cx: &mut TestAppContext, room: &Room, pane: u32, times: u64) {
+    said_so_far(cx, room, pane, times);
+    room.shell.update(cx, |shell, _| {
+        let watch = shell.far.watches.iter_mut().find(|watch| watch.name == "box").expect("the computer is watched");
+        for row in watch.rows.iter_mut().filter(|row| row.pane == pane) {
+            row.once = true;
+        }
+    });
 }
 
 /// The computer says that the agent in `pane` has spoken `times` times, and the offers of its card are read at that count (`FarMenu::count`): what the person presses on is what was asked
@@ -302,6 +339,10 @@ fn the_news_of_an_earlier_press_on_the_board_is_not_taken_for_a_later_press_of_t
     room.peer.screen(7, "Run ls?", &["Yes", "No"]);
     room.peer.screen(8, "Run cargo test?", &["Yes", "No"]);
     begin(cx, &room, &[(7, LS), (8, CARGO)]);
+    // Mended to the NEW fact: a press of the rail whose word back was lost is kept only where it was sent with an intent (before, every one was), and a computer is sent one when it says the count and that it
+    // carries input out once. The agent in pane 8 is of such a computer, and says that it has spoken 5 times.
+    says_once(cx, &room, 8, 5);
+    room.peer.said(8, 5);
 
     // A press of the Board, and before its news a press of the rail for another agent: the shell has one place for "a card of the Board picked it", and the later press takes it.
     room.peer.mode("drop");
@@ -316,9 +357,9 @@ fn the_news_of_an_earlier_press_on_the_board_is_not_taken_for_a_later_press_of_t
 
     // The computer is back: what was kept goes, once, and the press of the Board does not.
     room.peer.mode("ok");
-    hears(cx, &room, &[(7, LS), (8, CARGO)]);
+    hears_once(cx, &room, &[(7, LS), (8, CARGO)], 5);
     cx.run_until_parked();
-    hears(cx, &room, &[(7, LS), (8, CARGO)]);
+    hears_once(cx, &room, &[(7, LS), (8, CARGO)], 5);
     cx.run_until_parked();
     assert_eq!(room.peer.calls(), 3);
     assert_eq!(room.peer.presses(), ["8|Yes|1|Run cargo test?"], "one press, of the answer that was kept, and none for pane 7");
@@ -608,7 +649,8 @@ fn an_answer_kept_for_a_computer_that_did_not_answer_is_let_go_of_when_the_agent
     room.peer.screen(7, "Run ls?", &["Yes", "No"]);
     room.peer.said(7, 41);
     begin(cx, &room, &[(7, LS)]);
-    said_so_far(cx, &room, 7, 41);
+    // Mended to the NEW fact: only a press that was sent with an intent is kept, and a computer is sent one when it says the count and that it carries input out once.
+    says_once(cx, &room, 7, 41);
 
     // The press of the rail's card is lost on the way and kept, to go when the computer is back.
     room.peer.mode("drop");
@@ -620,14 +662,14 @@ fn an_answer_kept_for_a_computer_that_did_not_answer_is_let_go_of_when_the_agent
     // The computer is back. Meanwhile the agent was answered at its own keyboard and went on to ask the very same words again, and the poll says that it has spoken since.
     room.peer.mode("ok");
     room.peer.said(7, 42);
-    hears_said(cx, &room, &[(7, LS)], 42);
+    hears_once(cx, &room, &[(7, LS)], 42);
     cx.run_until_parked();
     assert_eq!((room.peer.calls(), room.peer.presses()), (1, Vec::<String>::new()), "nothing was sent of itself: the answer was for what the agent asked before");
     assert_eq!(kept_for(cx, &room, 7), None, "and it is not kept to be sent later");
     assert!(title_of(cx, &room, 7).is_some() && !on_its_way(cx, &room, 7), "the question is asked as it was, for the person to answer on what the card shows");
 
     // Heard again, nothing goes either.
-    hears_said(cx, &room, &[(7, LS)], 42);
+    hears_once(cx, &room, &[(7, LS)], 42);
     cx.run_until_parked();
     assert_eq!((room.peer.calls(), room.peer.presses()), (1, Vec::<String>::new()));
 }
@@ -638,20 +680,21 @@ fn an_answer_kept_for_a_computer_that_did_not_answer_goes_with_its_count_when_th
     room.peer.screen(7, "Run ls?", &["Yes", "No"]);
     room.peer.said(7, 41);
     begin(cx, &room, &[(7, LS)]);
-    said_so_far(cx, &room, 7, 41);
+    // Mended to the NEW fact: only a press that was sent with an intent is kept, and a computer is sent one when it says the count and that it carries input out once.
+    says_once(cx, &room, 7, 41);
 
     room.peer.mode("drop");
     press(cx, &room, 7, false);
     cx.run_until_parked();
     assert_eq!(kept_for(cx, &room, 7).as_deref(), Some("Yes"), "the answer is kept for the ask");
 
-    // The computer is back and the agent has said nothing since: the answer goes, once, with the count that it was picked at.
+    // The computer is back and the agent has said nothing since: the answer goes, once, with the count that it was picked at and the intent that it had.
     room.peer.mode("ok");
-    hears_said(cx, &room, &[(7, LS)], 41);
+    hears_once(cx, &room, &[(7, LS)], 41);
     cx.run_until_parked();
-    hears_said(cx, &room, &[(7, LS)], 41);
+    hears_once(cx, &room, &[(7, LS)], 41);
     cx.run_until_parked();
-    assert_eq!(room.peer.asked(), ["answer --label Yes --said 41 7 1"], "one command, which carried the count that the answer was picked at");
+    assert_eq!(room.peer.asked(), ["answer --label Yes --said 41 --intent 1 7 1"], "one command, which carried the count that the answer was picked at and its intent");
     assert_eq!(room.peer.presses(), ["7|Yes|1|Run ls?"], "and one press");
     assert_eq!(kept_for(cx, &room, 7), None);
     assert!(!on_its_way(cx, &room, 7), "what went again ended as the answer of its own ask");
@@ -875,4 +918,294 @@ fn words_for_a_computer_that_does_not_say_how_often_the_agent_spoke_go_plain_and
     assert_eq!(sends(&room), ["send -- 7 use the second"], "no count, no force");
     assert_eq!(room.peer.typed(), Vec::<String>::new(), "and the far side refused it, where the agent waits");
     assert!(words_kept_for(cx, &room, 7).is_some_and(|words| words.contains("use the second")), "the person has the words back");
+}
+
+// ---- a press or a reply that goes with an intent (`cursio answer --intent`, `cursio send --intent`): sent again after a lost word back, and never made twice for one -------------------------------------------
+
+#[gpui_kit::test]
+fn a_press_of_the_rail_whose_word_back_was_lost_is_sent_again_with_the_intent_it_had_and_is_pressed_once(cx: &mut TestAppContext) {
+    let room = room(cx, "far-once-press-lost");
+    room.peer.screen(7, "Run ls?", &["Yes", "No"]);
+    room.peer.said(7, 41);
+    begin(cx, &room, &[(7, LS)]);
+    says_once(cx, &room, 7, 41);
+
+    // The press is made there and the connection falls after it: no word comes back, so it is kept, to be sent when the computer answers.
+    room.peer.mode("lose_reply");
+    press(cx, &room, 7, false);
+    cx.run_until_parked();
+    assert_eq!(room.peer.presses(), ["7|Yes|1|Run ls?"], "it was pressed there");
+    assert_eq!(room.peer.intents(), ["7|1|41"], "for the intent that it went with, at the count that it was picked at");
+    assert_eq!(kept_for(cx, &room, 7).as_deref(), Some("Yes"), "and no word came back, so it is kept");
+
+    // The computer answers again. The agent shows the same question still and has said nothing since: what was kept goes again with the intent that it had, and the computer does not press a second time.
+    room.peer.screen(7, "Run ls?", &["Yes", "No"]);
+    room.peer.mode("ok");
+    hears_once(cx, &room, &[(7, LS)], 41);
+    cx.run_until_parked();
+    let command = "answer --label Yes --said 41 --intent 1 7 1";
+    assert_eq!(room.peer.asked(), [command, command], "the same command with the same intent, the second time");
+    assert_eq!(room.peer.presses().len(), 1, "and pressed once");
+    assert_eq!(kept_for(cx, &room, 7), None);
+    assert!(!on_its_way(cx, &room, 7), "what went again ended as the answer of its own ask");
+}
+
+#[gpui_kit::test]
+fn the_intent_of_a_press_is_read_from_the_row_of_the_agent_that_is_pressed_for_and_each_press_has_one_of_its_own(cx: &mut TestAppContext) {
+    let room = room(cx, "far-once-press-own");
+    room.peer.screen(7, "Run ls?", &["Yes", "No"]);
+    room.peer.screen(8, "Run cargo test?", &["Yes", "No"]);
+    room.peer.said(7, 41);
+    room.peer.said(8, 41);
+    begin(cx, &room, &[(7, LS), (8, CARGO)]);
+    // The agent in pane 7 is of a Cursio that carries input out once; the one in pane 8 says its count and no more, as a build from before the intent did. What each press goes with is read from its own row.
+    says_once(cx, &room, 7, 41);
+    said_so_far(cx, &room, 8, 41);
+
+    press(cx, &room, 7, false);
+    cx.run_until_parked();
+    press(cx, &room, 8, false);
+    cx.run_until_parked();
+    assert_eq!(
+        room.peer.asked(),
+        ["answer --label Yes --said 41 --intent 1 7 1", "answer --label Yes --said 41 8 1"],
+        "the first press has an intent and the second none, though both are held to their count"
+    );
+    assert_eq!(room.peer.intents(), ["7|1|41"], "one press was made for an intent");
+    assert_eq!(room.peer.presses().len(), 2, "and both were pressed");
+}
+
+#[gpui_kit::test]
+fn a_press_of_the_rail_for_a_computer_that_does_not_carry_input_out_once_is_not_kept_when_no_word_came_back_and_is_never_sent_again_of_itself(cx: &mut TestAppContext) {
+    let room = room(cx, "far-once-press-old");
+    room.peer.screen(7, "Run ls?", &["Yes", "No"]);
+    room.peer.said(7, 41);
+    begin(cx, &room, &[(7, LS)]);
+    // A Cursio that says the count and not that it carries input out once, as one from before the intent did.
+    said_so_far(cx, &room, 7, 41);
+
+    // The press is made there and the connection falls after it: no word comes back, and nothing there could tell a second send of it from a new press.
+    room.peer.mode("lose_reply");
+    press(cx, &room, 7, false);
+    cx.run_until_parked();
+    assert_eq!(room.peer.asked(), ["answer --label Yes --said 41 7 1"], "it went held to the count and with no intent, which that computer would not know");
+    assert_eq!(room.peer.presses().len(), 1, "and it was pressed there");
+    assert_eq!(kept_for(cx, &room, 7), None, "it is not kept to be sent again");
+    assert!(title_of(cx, &room, 7).is_some() && !on_its_way(cx, &room, 7), "the ask is asked as it was, for the person to answer on what the card shows");
+    let line = room.shell.read_with(cx, |shell, _| shell.voice.describe());
+    assert!(line.is_some_and(|words| words.contains("may have got there")), "the person is told what is known: no word came back, and it may have got there");
+    assert!(room.shell.read_with(cx, |shell, _| shell.rail_pending.is_none()), "and the card has no note that says it was not sent");
+
+    // The computer answers again, with the agent at the same count: nothing is sent of itself.
+    room.peer.mode("ok");
+    hears_said(cx, &room, &[(7, LS)], 41);
+    cx.run_until_parked();
+    hears_said(cx, &room, &[(7, LS)], 41);
+    cx.run_until_parked();
+    assert_eq!((room.peer.calls(), room.peer.asked().len(), room.peer.presses().len()), (1, 1, 1), "no second command was made, and nothing was pressed again");
+}
+
+#[gpui_kit::test]
+fn a_press_that_was_kept_is_not_made_to_the_agent_of_another_server_that_asks_the_same_words_at_the_same_count(cx: &mut TestAppContext) {
+    // Two servers number their panes from 1 and count what their agents say from 1 as well, so the same pane can have said as many things and ask in the same words: what tells them apart is the number
+    // of the server in the count (`control::said_token`).
+    let (first, second) = ((7_u64 << 32) | 41, (9_u64 << 32) | 41);
+    let room = room(cx, "far-once-other-server");
+    room.peer.screen(7, "Run ls?", &["Yes", "No"]);
+    room.peer.said(7, first);
+    begin(cx, &room, &[(7, LS)]);
+    says_once(cx, &room, 7, first);
+
+    room.peer.mode("drop");
+    press(cx, &room, 7, false);
+    cx.run_until_parked();
+    assert_eq!(kept_for(cx, &room, 7).as_deref(), Some("Yes"), "the connection fell before the command was there, and the press is kept");
+
+    // What answers when the computer is back is another server, with the same pane at the same serial and the same words.
+    room.peer.mode("ok");
+    room.peer.said(7, second);
+    hears_once(cx, &room, &[(7, LS)], second);
+    cx.run_until_parked();
+    assert_eq!((room.peer.calls(), room.peer.presses(), room.peer.intents()), (1, Vec::<String>::new(), Vec::<String>::new()), "nothing was sent to it");
+    assert_eq!(kept_for(cx, &room, 7), None, "and the press is not kept for it");
+    assert!(title_of(cx, &room, 7).is_some() && !on_its_way(cx, &room, 7), "its question is asked as it was, for the person to answer on what the card shows");
+}
+
+#[gpui_kit::test]
+fn words_whose_word_back_was_lost_are_typed_once_when_they_are_sent_again_with_the_intent_they_had(cx: &mut TestAppContext) {
+    let room = room(cx, "far-once-words-lost");
+    room.peer.said(7, 41);
+    begin_words(cx, &room, &[(7, NAME)], 41, true);
+    says_once(cx, &room, 7, 41);
+
+    // The command is run there, and the connection falls before the word of it comes back.
+    room.peer.mode("lose_reply");
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!(sends(&room), ["send --force --said 41 --intent 1 -- 7 use the second"], "the words went held to the count, with an intent");
+    assert_eq!(room.peer.typed(), ["7|use the second"], "and they were typed there, once");
+    assert!(room.shell.read_with(cx, |shell, _| shell.rail_pending.as_ref().is_some_and(|held| matches!(&held.stage, rail::Stage::Unconfirmed(_)))),
+        "the command ran even though its acknowledgment was lost");
+    assert!(words_kept_for(cx, &room, 7).is_some_and(|words| words.contains("use the second")), "the person has them back, for no word came back to say that they got there");
+
+    // The person sends them again, as the card offered them, while the agent still asks: the same command goes, with the same intent, and the computer does not type them a second time.
+    room.peer.mode("ok");
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!(sends(&room).len(), 2, "the command was made again");
+    assert_eq!(sends(&room)[1], sends(&room)[0], "with the same count and the same intent");
+    assert_eq!(room.peer.typed().len(), 1, "and the words were typed once");
+    assert_eq!(room.peer.intents(), ["7|1|41"]);
+}
+
+#[gpui_kit::test]
+fn the_same_words_that_are_sent_again_after_the_first_got_there_are_another_reply_and_are_typed_again(cx: &mut TestAppContext) {
+    let room = room(cx, "far-once-words-twice");
+    room.peer.said(7, 41);
+    begin_words(cx, &room, &[(7, NAME)], 41, true);
+    says_once(cx, &room, 7, 41);
+
+    // The first got there, and its word came back. The person means the same words a second time, for the same count: it is a reply of its own, with an intent of its own, and it is typed.
+    reply(cx, &room, 7, "yes");
+    cx.run_until_parked();
+    reply(cx, &room, 7, "yes");
+    cx.run_until_parked();
+    assert_eq!(
+        sends(&room),
+        ["send --force --said 41 --intent 1 -- 7 yes", "send --force --said 41 --intent 2 -- 7 yes"],
+        "two replies, two intents, the same words and the same count"
+    );
+    assert_eq!(room.peer.typed(), ["7|yes", "7|yes"], "both were typed");
+    assert_eq!(room.peer.intents(), ["7|1|41", "7|2|41"]);
+}
+
+#[gpui_kit::test]
+fn words_for_a_computer_that_does_not_carry_input_out_once_go_with_the_count_and_no_intent_and_are_never_sent_again_of_itself(cx: &mut TestAppContext) {
+    let room = room(cx, "far-once-words-old");
+    room.peer.said(7, 41);
+    // The computer says the count, and not that it carries input out once.
+    begin_words(cx, &room, &[(7, NAME)], 41, true);
+
+    room.peer.mode("lose_reply");
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!(sends(&room), ["send --force --said 41 -- 7 use the second"], "held to the count, with no intent: that computer would not know the word");
+    assert_eq!(room.peer.typed().len(), 1, "typed once, over the connection that fell");
+    assert!(words_kept_for(cx, &room, 7).is_some_and(|words| words.contains("use the second")), "the person has the words back, and sends them again if they mean to");
+
+    // The computer answers again: nothing is sent of itself, for nothing there can tell a second send of the words from a new reply.
+    room.peer.mode("ok");
+    hears_said(cx, &room, &[(7, NAME)], 41);
+    cx.run_until_parked();
+    assert_eq!((sends(&room).len(), room.peer.intents()), (1, Vec::<String>::new()));
+}
+
+#[gpui_kit::test]
+fn words_with_an_intent_for_a_question_that_the_agent_has_gone_on_from_are_not_typed_and_a_reply_to_the_next_has_an_intent_of_its_own(cx: &mut TestAppContext) {
+    let room = room(cx, "far-once-words-late");
+    room.peer.said(7, 41);
+    begin_words(cx, &room, &[(7, NAME)], 41, true);
+    says_once(cx, &room, 7, 41);
+
+    room.peer.mode("lose_reply");
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!(room.peer.typed().len(), 1, "typed once, over the connection that fell");
+
+    // The words were taken: the agent goes on, asks again in the very same words, and the computer is heard from again.
+    room.peer.mode("ok");
+    room.peer.said(7, 42);
+    hears_status(cx, &room, &[(7, NAME)], 42, true);
+    cx.run_until_parked();
+    assert_eq!(sends(&room).len(), 1, "nothing is sent of itself when the computer is back");
+
+    // The person sends the words again as the card offered them: they were for the question before, and are not typed in answer to this one, nor sent a second time.
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!((sends(&room).len(), room.peer.typed().len()), (1, 1), "no second command was made, and nothing was typed a second time");
+
+    // Once the person has seen what is asked now (the card is read at what the agent has said by then) the words are a reply to this question: an intent of its own, and typed.
+    said_so_far(cx, &room, 7, 42);
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!(sends(&room).last().map(String::as_str), Some("send --force --said 42 --intent 2 -- 7 use the second"));
+    assert_eq!(room.peer.typed().len(), 2, "typed for the question that is asked now");
+    assert_eq!(room.peer.intents(), ["7|1|41", "7|2|42"]);
+}
+
+#[gpui_kit::test]
+fn the_counts_of_a_computer_that_tells_them_bare_are_another_number_after_it_was_lost_and_reached_again_and_words_for_the_one_before_are_not_typed(cx: &mut TestAppContext) {
+    let room = room(cx, "far-bare-reconnect");
+    room.peer.said(7, 41);
+    // A Cursio that tells the count bare, and does not say that it carries input out once.
+    begin_words(cx, &room, &[(7, NAME)], 41, true);
+
+    room.peer.mode("lose_reply");
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!(sends(&room), ["send --force --said 41 -- 7 use the second"], "the words went at the count as the computer said it");
+    assert!(words_kept_for(cx, &room, 7).is_some(), "and the person has them back");
+
+    // The computer cannot be reached for a poll, and then it can: a server that was started again, or another computer under the same name, has the same pane at the same count and asks in the same words.
+    room.peer.mode("ok");
+    room.shell.update(cx, |shell, _| {
+        let now = Instant::now();
+        let watch = shell.far.watches.iter_mut().find(|watch| watch.name == "box").expect("the computer is watched");
+        let _ = watch.answered(Err("Connection refused".to_string()), now);
+        let _ = watch.answered(Ok(rows_said(&[(7, NAME)], Some(41))), now);
+        watch.due = Some(now + Duration::from_secs(3600));
+    });
+    let now = room.shell.read_with(cx, |shell, _| shell.far.watches.iter().find(|watch| watch.name == "box").and_then(|watch| watch.rows.first()).and_then(|row| row.said));
+    assert!(now.is_some() && now != Some(41), "the count that the pane has now is not the one that the words were written for: {now:?}");
+
+    // The words that were sent before are not typed to what answers now: the person has them back with the reason.
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!((sends(&room).len(), room.peer.typed().len()), (1, 1), "no command was made");
+    assert!(words_kept_for(cx, &room, 7).is_some_and(|words| words.contains("use the second")), "the person has the words back");
+
+    // The card reads what is asked now, at the count that the computer says: a reply written for it goes, and Cursio there is given the count as it said it, and not the number that was made of it here.
+    room.shell.update(cx, |shell, _| {
+        if let Some(read) = shell.far.menus.get_mut(&far(7)) {
+            read.count = now;
+        }
+    });
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert_eq!(sends(&room).last().map(String::as_str), Some("send --force --said 41 -- 7 use the second"));
+    assert_eq!(room.peer.typed().len(), 2);
+}
+
+#[gpui_kit::test]
+fn what_a_computer_says_of_its_agents_is_read_from_its_own_rows_and_the_loss_of_one_computer_changes_the_counts_of_no_other(cx: &mut TestAppContext) {
+    let room = room(cx, "far-two-computers");
+    // Two computers with an agent in pane 7 that has spoken 41 times and asks in the same words: one carries input out once, and the other does not.
+    room.shell.update(cx, |shell, _| {
+        let now = Instant::now();
+        for (name, once) in [("box", true), ("mini", false)] {
+            let mut watch = Watch::new(name, now);
+            let _ = watch.answered(Ok(rows_with(&[(7, LS)], Some(41), once)), now);
+            watch.due = Some(now + Duration::from_secs(3600));
+            shell.far.watches.push(watch);
+        }
+    });
+    let key = |name: &str, pane: u32| (Some(name.to_string()), pane);
+    let once = room.shell.read_with(cx, |shell, _| {
+        [shell.far_once(&key("box", 7)), shell.far_once(&key("mini", 7)), shell.far_once(&key("box", 8)), shell.far_once(&(None, 7))]
+    });
+    assert_eq!(once, [true, false, false, false], "what a computer says of an agent is read from that computer's row of that pane, and from no other");
+
+    // One of them is lost and reached again: its bare counts are another number, and the other keeps what it said.
+    room.shell.update(cx, |shell, _| {
+        let now = Instant::now();
+        let mini = shell.far.watches.iter_mut().find(|watch| watch.name == "mini").expect("the computer is watched");
+        let _ = mini.answered(Err("Connection refused".to_string()), now);
+        let _ = mini.answered(Ok(rows_with(&[(7, LS)], Some(41), false)), now);
+    });
+    let counts = room.shell.read_with(cx, |shell, _| {
+        ["box", "mini"].map(|name| shell.far.watches.iter().find(|watch| watch.name == name).and_then(|watch| watch.rows.first()).and_then(|row| row.said))
+    });
+    assert_eq!(counts[0], Some(41), "the computer that was never lost keeps its count");
+    assert!(counts[1].is_some() && counts[1] != Some(41), "the one that was lost has another number for what it says now: {:?}", counts[1]);
+    assert_eq!(counts[1].map(farwatch::told), Some(41), "and is given back what it said");
 }

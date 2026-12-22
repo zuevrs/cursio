@@ -1756,9 +1756,11 @@ pub enum Stage {
     /// It did not get there, and it is not kept: the computer was reached and refused it (the question had changed, or was answered
     /// at the keyboard), and a "yes" that comes later to a permission that has changed is worse than one that never came.
     Failed(String),
-    /// Nothing reached the computer, and the ask is still the same one: the answer is kept with it, and goes once when the computer
+    /// No reply reached us, and the ask is still the same one: the answer is kept with it, and goes once when the computer
     /// answers again, to that ask and to none other. It is the queue that keeps it (`waiting::Kept`); the card is drawn from that.
     Kept(String),
+    /// A reply may have reached the agent. Only the person may decide to send the words again.
+    Unconfirmed(String),
 }
 
 impl Pending {
@@ -1772,7 +1774,8 @@ impl Pending {
             Stage::Held => self.held_words(here),
             Stage::Sending => format!("{}{on}\u{2026}", self.held_words(here)),
             Stage::Failed(why) => tr_f!("Not sent to {}{on}: {why}", self.title, on = on, why = why),
-            Stage::Kept(why) => tr_f!("Not sent to {}{on}: {why}. Will try again.", self.title, on = on, why = why),
+            Stage::Unconfirmed(why) => tr_f!("Delivery to {}{on} unconfirmed: {why}", self.title, on = on, why = why),
+            Stage::Kept(why) => tr_f!("Delivery to {}{on} unconfirmed. Will retry: {why}", self.title, on = on, why = why),
         };
         // The label and the why are a program's words and may hold line breaks, which the pill's `line_clamp` does not count: they are cut at the pill's lines here.
         crate::graphemes::clamp_lines(&said, HELD_LINES).0.to_string()

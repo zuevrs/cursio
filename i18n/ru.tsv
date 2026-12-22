@@ -3037,7 +3037,8 @@ Keep the order of the panes	Сохранять порядок панелей
 Put what needs you first	Сначала то, что ждёт вас
 on {machine}	на {machine}
 Not sent to {}{on}: {why}	Не отправлено в {}{on}: {why}
-Not sent to {}{on}: {why}. Will try again.	Не отправлено в {}{on}: {why}. Будет ещё одна попытка.
+Delivery to {}{on} unconfirmed: {why}	Доставка в {}{on} не подтверждена: {why}
+Delivery to {}{on} unconfirmed. Will retry: {why}	Доставка в {}{on} не подтверждена. Повторим: {why}
 Unmarking “{rest}”	Снятие отметки «{rest}»
 Unmarking “{rest}” for {title}	Снятие отметки «{rest}» для {title}
 Marking “{rest}”	Отметка «{rest}»

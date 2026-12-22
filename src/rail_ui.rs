@@ -2633,7 +2633,7 @@ impl CardView {
             // An answer said to another computer is on its way, and cannot be taken back: it says so, and when it did
             // not get there it says why, with a way to put the words away.
             Some(held) if !held.is_held() => {
-                let failed = matches!(held.stage, rail::Stage::Failed(_) | rail::Stage::Kept(_));
+                let failed = matches!(held.stage, rail::Stage::Failed(_) | rail::Stage::Kept(_) | rail::Stage::Unconfirmed(_));
                 let kept = matches!(held.stage, rail::Stage::Kept(_));
                 capsule(theme)
                     .w_full()

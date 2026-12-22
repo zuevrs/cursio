@@ -107,6 +107,10 @@ fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_
     // Mended to the NEW fact: a server of unix says `upgrade` last, for the turn into another build in place (`wire::READS_UPGRADE`; a server of Windows never says it).
     #[cfg(unix)]
     words.push("upgrade".to_string());
+    // Mended to the NEW fact: `input_if` came after `upgrade` for the typed words and the keys that are held to what the agent said (`wire/input_if_tests.rs`), and `input_once` after it for the intent that such input
+    // may carry (`server_typed_once_tests.rs`); both are said by a server of every system.
+    words.push("input_if".to_string());
+    words.push("input_once".to_string());
     assert_eq!(wire::reads(), words);
     assert_eq!(Request::Float { pane: 1, on: true }.needs_read(), Some(wire::READS_FLOAT));
     assert_eq!(Request::Park { pane: 1, on: true }.needs_read(), None, "what came before is not asked for by a word");
@@ -127,8 +131,8 @@ fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_
     };
     let said = serde_json::to_string(&welcome).unwrap();
     // Mended in build109 (t5) to the new fact: the greeting says `notify` after `restart`; and in build214 (t3): `wake_mode` after `notify`; and `plugin_remove` after it; and `away` after it (b3716); and `plugin_prompts` after it (b2918); and `read_at` after it (b1704); and `workflow` after it (b2778); and `tape_at` after it (b1703); and `events` after it, for `cursio events`; and `arrange` after it; and `keep` after it; and `automation` after it; and, mended to the NEW fact, `arrange_more` and `events_more` last.
-    // Mended to the NEW fact: a server of unix says `upgrade` after `queued_apart` (`wire::READS_UPGRADE`), so there the list ends with that word.
-    let end = if cfg!(unix) { "\"queued_apart\",\"upgrade\"]" } else { "\"queued_apart\"]" };
+    // Mended to the NEW fact: a server of unix says `upgrade` after `queued_apart` (`wire::READS_UPGRADE`), and every server says `input_if` and `input_once` after that, so the list ends with those words.
+    let end = if cfg!(unix) { "\"queued_apart\",\"upgrade\",\"input_if\",\"input_once\"]" } else { "\"queued_apart\",\"input_if\",\"input_once\"]" };
     let list = format!("\"reads\":[\"float\",\"restart\",\"notify\",\"wake_mode\",\"plugin_remove\",\"away\",\"plugin_prompts\",\"read_at\",\"workflow\",\"tape_at\",\"events\",\"arrange\",\"keep\",\"automation\",\"arrange_more\",\"events_more\",\"queued\",{end}");
     assert!(said.contains(&list), "{said}");
     assert_eq!(serde_json::from_str::<Reply>(&said).unwrap(), welcome);

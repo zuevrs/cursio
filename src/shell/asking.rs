@@ -409,7 +409,10 @@ impl Shell {
             // command is worded as the permission for the next), and what the person chose is not for it: the answer is let go of, and the ask is asked as it was, for them to answer on what
             // the card shows.
             let spoken_since = self.asks.kept_of(&key).and_then(|kept| kept.said).is_some_and(|said| self.status_serial_of(&key, cx).is_some_and(|now| now != said));
-            if spoken_since {
+            // A press was kept because it was sent with an intent, which only a computer that carries input out once can be sent again with. One that does not say so now is another server, or a build that went back,
+            // and the press is not made to it: it may have been made already, and nothing there would know.
+            let no_longer_once = self.asks.kept_of(&key).is_some_and(|kept| kept.intent.is_some()) && !self.far_once(&key);
+            if spoken_since || no_longer_once {
                 self.asks.forget_kept(&key);
                 self.voice.notice(tr!("Not sent: its question has changed").to_string(), Instant::now());
                 self.refresh_rail(window, cx);
@@ -433,8 +436,10 @@ impl Shell {
                 stage: rail::Stage::Sending,
             };
             // It goes out once, as the answer to the ask it was kept for: how it ends is told to that ask, and the Board never has one kept. It goes with the count that it was picked at, so that
-            // Cursio there checks it as the press is made: the agent may have gone on since the computer was last asked.
-            self.send_far(held, FarJob::Choose { option, label: kept.label, said: kept.said }, true, Origin { board: false, ask: Some(kept.ask), said: kept.said }, window, cx);
+            // Cursio there checks it as the press is made: the agent may have gone on since the computer was last asked. And it goes with the intent that it had the first time, so that Cursio there
+            // makes the press once if the first send did get there and only its word back was lost.
+            let origin = Origin { board: false, ask: Some(kept.ask), said: kept.said, intent: kept.intent };
+            self.send_far(held, FarJob::Choose { option, label: kept.label, said: kept.said }, true, origin, window, cx);
             return;
         }
     }

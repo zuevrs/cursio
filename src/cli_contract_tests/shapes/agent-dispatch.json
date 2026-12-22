@@ -1,0 +1,17 @@
+[
+  {
+    "computer": "null|string",
+    "id": "string",
+    "key": "null|string",
+    "manager": "number",
+    "pane": "null|number",
+    "reasons": [
+      {
+        "computer": "null|string",
+        "why": "string"
+      }
+    ],
+    "says": "string",
+    "state": "string"
+  }
+]

@@ -1,10 +1,10 @@
-//! Words that are held to a count are typed once for it (`server_typed_once`): sent again after a word back that was lost, to an agent that has said nothing since, they are told `Ok` and are not typed a
-//! second time; words that were not typed are typed when they are sent again; and what is not words held to a count is as it was.
+//! Input that has an intent is carried out once for it (`server_typed_once`): the very same reply, sent again after a word back that was lost, to an agent that has said nothing since, is told `Ok` and is not typed a
+//! second time; a second reply of the very same words that the person gives is another intent and is typed; and what has no intent is as it was.
 //!
 //! The server is a test server with one pane whose agent waits (no program, no terminal). The requests are given to `Server::handle` as a window's connection gives them, with no Return after the words so
 //! that the word back is said at once, and what is typed into the pane is read from the channel that the test pane keeps for it.
 
-use super::typed_once::{TYPED_ONCE_FOR, TypedOnce, digest_of};
+use super::typed_once::{DONE_FOR, MOST_DONE, TypedOnce};
 use super::*;
 
 /// An unusual number: a pane's number is the key of stores that every test of the binary shares.
@@ -44,9 +44,9 @@ impl Seat {
         self.server.say_test_pane(PANE, AgentState::Waiting, Some("claude"), Some("Claude needs your permission to use Bash"));
     }
 
-    /// Words held to the count `said`, as a window on another computer has them typed (the person's own, forced past the refusal that comes where the agent waits for them).
-    fn say_if(&self, text: &str, said: u64) -> Vec<Reply> {
-        let request = Request::SayIf { pane: PANE, text: text.to_string(), enter: false, said, from: None, force: true };
+    /// Words held to the count `said`, as a window on another computer has them typed (the person's own, forced past the refusal that comes where the agent waits for them), as the reply that `intent` names.
+    fn say_if(&self, text: &str, said: u64, intent: Option<u64>) -> Vec<Reply> {
+        let request = Request::SayIf { pane: PANE, text: text.to_string(), enter: false, said, from: None, force: true, intent };
         assert!(self.server.handle(&self.window, request), "the connection goes on");
         self.told()
     }
@@ -77,90 +77,120 @@ impl Seat {
 }
 
 #[test]
-fn the_same_words_for_the_same_count_are_typed_once_and_other_words_or_another_count_are_typed() {
-    let mut typed = TypedOnce::default();
+fn an_intent_is_carried_out_once_for_a_pane_and_a_count_and_any_other_is_carried_out() {
+    let mut done = TypedOnce::default();
     let start = Instant::now();
-    let (ada, bob) = (digest_of("Ada", true), digest_of("Bob", true));
-    assert!(typed.claim(7, 41, ada, start), "the first time they are typed");
-    assert!(!typed.claim(7, 41, ada, start), "and the very same words for the very same count are not, however soon");
-    assert!(!typed.claim(7, 41, ada, start + TYPED_ONCE_FOR - Duration::from_secs(1)), "nor until the time is over");
-    // Other words for the question, the same words for another count, and the same words in another pane are what they are, typed.
-    assert!(typed.claim(7, 41, bob, start), "other words are another reply to the question, and are heard");
-    assert!(typed.claim(7, 42, bob, start), "the same words for another count are for another question");
-    assert!(typed.claim(8, 42, bob, start), "the same words and count in another pane are another agent's");
-    assert!(!typed.claim(8, 42, bob, start), "and that pane has them typed");
-    // The time is over, and an agent that has not gone on has not taken them.
-    assert!(typed.claim(8, 42, bob, start + TYPED_ONCE_FOR + Duration::from_secs(1)));
+    assert!(done.claim(7, 100, 41, start), "the first time it is carried out");
+    assert!(!done.claim(7, 100, 41, start), "and the very same intent for the very same count is not, however soon");
+    assert!(!done.claim(7, 100, 41, start + DONE_FOR - Duration::from_secs(1)), "nor until the time is over");
+    // Another intent is another reply or press of the person's, though it be of the very same words: carried out. So is the same intent for another count, and in another pane.
+    assert!(done.claim(7, 101, 41, start), "another intent is another thing that the person did");
+    assert!(done.claim(7, 100, 42, start), "the same intent for another count is for another question");
+    assert!(done.claim(8, 100, 41, start), "and in another pane it is another agent's");
+    assert!(!done.claim(8, 100, 41, start), "which has it carried out now");
+    // The time is over, and an agent that has not gone on in all that time is not waiting for the very same press.
+    assert!(done.claim(7, 100, 41, start + DONE_FOR + Duration::from_secs(1)));
 }
 
 #[test]
-fn words_that_were_not_typed_are_given_back_and_only_those() {
-    let mut typed = TypedOnce::default();
+fn the_memory_of_intents_is_short_and_lets_the_oldest_go_first() {
+    let mut done = TypedOnce::default();
     let now = Instant::now();
-    let (ada, bob) = (digest_of("Ada", true), digest_of("Bob", true));
-    assert!(typed.claim(7, 41, ada, now));
-    // What was given back is for other words or another count: the words that were put down stay put down.
-    typed.give_back(7, 41, bob);
-    typed.give_back(7, 40, ada);
-    typed.give_back(8, 41, ada);
-    assert!(!typed.claim(7, 41, ada, now), "the words that were typed are still typed");
-    // The words that were not typed are typed when they are sent again.
-    typed.give_back(7, 41, ada);
-    assert!(typed.claim(7, 41, ada, now));
-    // A Return after the words is part of what they are.
-    assert_ne!(digest_of("Ada", true), digest_of("Ada", false));
-    assert_ne!(digest_of("Ada", true), digest_of("Adam", true));
-    assert_eq!(digest_of("Ada", true), digest_of("Ada", true));
+    for intent in 0..MOST_DONE as u64 {
+        assert!(done.claim(7, intent, 1, now));
+    }
+    assert!(!done.claim(7, MOST_DONE as u64 - 1, 1, now), "the latest is remembered");
+    assert!(!done.claim(7, 0, 1, now), "and so is the first, while the list holds it");
+    assert!(done.claim(7, MOST_DONE as u64, 1, now), "one more is carried out");
+    assert!(done.claim(7, 0, 1, now), "and the oldest was let go to make room for it");
+    assert!(!done.claim(7, MOST_DONE as u64, 1, now), "the newer ones are still there");
 }
 
 #[test]
-fn words_held_to_a_count_that_were_typed_are_told_typed_and_not_typed_again_while_the_agent_has_said_no_more() {
+fn an_input_that_was_not_carried_out_is_given_back_and_only_that() {
+    let mut done = TypedOnce::default();
+    let now = Instant::now();
+    assert!(done.claim(7, 100, 41, now));
+    // What was given back is another intent, another count or another pane: what was put down stays put down.
+    done.give_back(7, 101, 41);
+    done.give_back(7, 100, 40);
+    done.give_back(8, 100, 41);
+    assert!(!done.claim(7, 100, 41, now), "what was carried out is still carried out");
+    // What was not carried out is carried out when it is sent again.
+    done.give_back(7, 100, 41);
+    assert!(done.claim(7, 100, 41, now));
+}
+
+#[test]
+fn the_same_reply_sent_again_is_typed_once_and_a_second_reply_of_the_same_words_is_typed_again() {
     let seat = seat();
     let written_at = seat.said();
     assert!(written_at > 0, "an agent that said something has a count");
-    assert!(matches!(seat.say_if("use the second", written_at).as_slice(), [Reply::Ok]));
+    assert!(matches!(seat.say_if("use the second", written_at, Some(1001)).as_slice(), [Reply::Ok]));
     assert!(!seat.typed().is_empty(), "the words were typed into the pane");
-    // No word of that came back, the agent has said nothing since, and the words are sent again: told `Ok`, as the first time was, and not typed a second time.
-    assert!(matches!(seat.say_if("use the second", written_at).as_slice(), [Reply::Ok]));
-    assert!(seat.typed().is_empty(), "the words were not typed again");
-    // Other words for the same question are another reply, and are typed.
-    assert!(matches!(seat.say_if("use the third", written_at).as_slice(), [Reply::Ok]));
+    // No word of that came back, the agent has said nothing since, and the very same reply is sent again, with the intent that it had: told `Ok`, as the first time was, and not typed a second time.
+    assert!(matches!(seat.say_if("use the second", written_at, Some(1001)).as_slice(), [Reply::Ok]));
+    assert!(seat.typed().is_empty(), "the reply was not typed again");
+    // The person gives a second reply, in the very same words, to the very same question: that is another intent, and a thing that they meant. It is typed, and so is a third.
+    assert!(matches!(seat.say_if("use the second", written_at, Some(1002)).as_slice(), [Reply::Ok]));
+    assert!(!seat.typed().is_empty(), "two replies of the same words are two replies");
+    assert!(matches!(seat.say_if("use the second", written_at, Some(1003)).as_slice(), [Reply::Ok]));
     assert!(!seat.typed().is_empty());
+    // And each of them, sent again, is typed no more.
+    for intent in [1001, 1002, 1003] {
+        assert!(matches!(seat.say_if("use the second", written_at, Some(intent)).as_slice(), [Reply::Ok]));
+        assert!(seat.typed().is_empty(), "the reply of the intent {intent} was typed once");
+    }
+}
 
-    // The agent went on and asks again in the very same words: what was written for the question before is refused by the count, and is not told typed; written for this one it is typed.
+#[test]
+fn an_intent_is_held_to_the_count_it_was_sent_for_and_a_new_question_is_never_taken_for_a_reply_that_was_typed() {
+    let seat = seat();
+    let written_at = seat.said();
+    assert!(matches!(seat.say_if("use the second", written_at, Some(1001)).as_slice(), [Reply::Ok]));
+    assert!(!seat.typed().is_empty());
+    // The agent went on and asks again in the very same words: what was written for the question before is refused by the count, with the intent that it had, and is not told typed.
     seat.asks_again();
     let now = seat.said();
     assert!(now > written_at);
-    match seat.say_if("use the third", written_at).as_slice() {
+    match seat.say_if("use the second", written_at, Some(1001)).as_slice() {
         [Reply::Error { message, .. }] => assert!(message.starts_with(wire::SAID_MOVED), "{message}"),
         other => panic!("words for the question before are refused, not {other:?}"),
     }
     assert!(seat.typed().is_empty());
-    assert!(matches!(seat.say_if("use the third", now).as_slice(), [Reply::Ok]));
+    // A reply to the question that is asked now is typed, whatever its intent is: a new intent, and the same one for the count that it was not sent at before.
+    assert!(matches!(seat.say_if("use the second", now, Some(1004)).as_slice(), [Reply::Ok]));
     assert!(!seat.typed().is_empty(), "the same words for the question that is asked now are typed");
+    assert!(matches!(seat.say_if("use the second", now, Some(1001)).as_slice(), [Reply::Ok]));
+    assert!(!seat.typed().is_empty(), "an intent that was carried out for the count before is not carried out for this one");
 }
 
 #[test]
-fn words_that_were_not_typed_because_the_program_had_ended_are_typed_when_they_are_sent_again() {
+fn words_that_were_not_typed_because_the_program_had_ended_are_typed_when_they_are_sent_again_with_the_intent_they_had() {
     let seat = seat();
     let written_at = seat.said();
     lock(&seat.server.pane(PANE).expect("the pane").inner).exited = Some(0);
-    match seat.say_if("use the second", written_at).as_slice() {
+    match seat.say_if("use the second", written_at, Some(1001)).as_slice() {
         [Reply::Error { message, .. }] => assert_eq!(message, "the program in that pane has ended"),
         other => panic!("words for a program that has ended are refused in words, not {other:?}"),
     }
     assert!(seat.typed().is_empty(), "and nothing was typed");
-    // The same words sent again are not taken for words that were typed: they were not.
+    // The same reply sent again is not taken for words that were typed: they were not.
     lock(&seat.server.pane(PANE).expect("the pane").inner).exited = None;
-    assert!(matches!(seat.say_if("use the second", written_at).as_slice(), [Reply::Ok]));
+    assert!(matches!(seat.say_if("use the second", written_at, Some(1001)).as_slice(), [Reply::Ok]));
     assert!(!seat.typed().is_empty(), "they are typed now");
 }
 
 #[test]
-fn words_that_are_held_to_no_count_are_typed_each_time_they_are_sent() {
+fn words_that_have_no_intent_are_typed_each_time_they_are_sent_whether_or_not_they_are_held_to_a_count() {
     let seat = seat();
-    assert!(matches!(seat.say("use the second").as_slice(), [Reply::Ok]));
-    assert!(!seat.typed().is_empty());
-    assert!(matches!(seat.say("use the second").as_slice(), [Reply::Ok]));
-    assert!(!seat.typed().is_empty(), "the same words, held to no count, are typed again: a person typed them, and meant them");
+    let written_at = seat.said();
+    for _ in 0..2 {
+        assert!(matches!(seat.say_if("use the second", written_at, None).as_slice(), [Reply::Ok]));
+        assert!(!seat.typed().is_empty(), "held to a count and with no intent, they are typed each time: nothing says that they are the same reply");
+    }
+    for _ in 0..2 {
+        assert!(matches!(seat.say("use the second").as_slice(), [Reply::Ok]));
+        assert!(!seat.typed().is_empty(), "the same words, held to no count, are typed again: a person typed them, and meant them");
+    }
 }

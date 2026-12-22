@@ -4222,9 +4222,12 @@ impl Shell {
             asking::Took::Unknown => None,
         };
         let job = FarJob::Choose { option: held.option, label: held.label.clone(), said: bound };
+        // A press of the rail's card that is held to a count goes with an intent where the computer of that very agent says that it carries input out once for one (`farwatch::Row::once`): a number that is new
+        // for every press, and the same for the send that is made again if no word of this one comes back (`sent_far`). The Board's press has none: it is never made again of itself.
+        let intent = if !from_board && bound.is_some() && self.far_once(&held.key) { Some(self.far.fresh_intent()) } else { None };
         // The card of the rail is put away by an answer that went from it, not by one that went from the Board. What the press was goes with the send: the news of it
         // can come after another press has taken the shell's own slots.
-        self.send_far(held, job, !from_board, Origin { board: from_board, ask: asked, said: bound }, window, cx);
+        self.send_far(held, job, !from_board, Origin { board: from_board, ask: asked, said: bound, intent }, window, cx);
     }
 
     /// Sends the answer that is held, if there is one, without waiting for
@@ -4472,6 +4475,7 @@ impl Shell {
                     match &held.stage {
                         rail::Stage::Held => String::new(),
                         rail::Stage::Sending => " | sending".to_string(),
+                        rail::Stage::Unconfirmed(why) => format!(" | unconfirmed: {why}"),
                         rail::Stage::Failed(why) => format!(" | failed: {why}"),
                         rail::Stage::Kept(why) => format!(" | failed: {why} | kept to be sent again"),
                     }

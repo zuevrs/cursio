@@ -55,6 +55,10 @@ pub(super) struct Origin {
     /// How many times the agent had spoken when the press was picked, where its computer said it (`FarJob::Choose`): a press that did not get there and is kept is held to it
     /// when it goes again (`waiting::Kept::said`). For words (`FarJob::Text`), the count that they were sent at: words of which no word came back are held to it when they are sent again.
     pub(super) said: Option<u64>,
+    /// Which press or reply this was, where it was sent with an intent (`cursio answer --intent`, `cursio send --intent`): the number that Cursio there carries it out once for. It is there only where the
+    /// computer of the agent says that it can (`farwatch::Row::once`) and the press or the words are held to a count; it is new for every press and every reply that the person makes, and the same for the
+    /// one that is sent again because no word of it came back (`waiting::Kept::intent`, `Watching::unsent_words`). What has none is never sent again of itself: nothing there could tell that it was sent before.
+    pub(super) intent: Option<u64>,
 }
 
 /// What the shell keeps for the computers it watches.
@@ -69,9 +73,12 @@ pub(super) struct Watching {
     /// The last time the window or the rail was on show: nothing is asked for long after that.
     shown: Instant,
     menus: HashMap<rail::Key, FarMenu>,
-    /// The words of a reply that went to a computer and of which no word came back, for each agent they were sent to, with how many times it had spoken when they went. The command may have
-    /// got there, and then the agent has gone on: the same words sent again are held to that count, and not to what the card was read at since (`Shell::reply_far`).
-    unsent_words: HashMap<rail::Key, (String, u64)>,
+    /// The words of a reply that went to a computer and of which no word came back, for each agent they were sent to, with how many times it had spoken when they went and the intent they went with, where they
+    /// had one. The command may have got there, and then the agent has gone on: the same words sent again are held to that count, and not to what the card was read at since, and go with the same intent, so that
+    /// Cursio there types them once (`Shell::reply_far`). Words that the person sends again after the first were told to have got there are another reply, and have another intent.
+    unsent_words: HashMap<rail::Key, (String, u64, Option<u64>)>,
+    /// The number of the last press or reply that was sent with an intent (`Watching::fresh_intent`).
+    intents: u64,
     /// A pane to bring to the front when its computer is open.
     reveal: Option<(String, u32)>,
     /// A start that waits for the Computer it names to be open (`Shell::start_on`).
@@ -97,6 +104,7 @@ impl Watching {
             shown: Instant::now(),
             menus: HashMap::new(),
             unsent_words: HashMap::new(),
+            intents: intent_seed(),
             reveal: None,
             start: None,
             asks: 0,
@@ -127,6 +135,22 @@ impl Watching {
         let _ = self.take_start(machine);
         let _ = self.take_reveal(machine);
     }
+
+    /// The intent of the next press or reply that is sent with one: a number that is not any that this window made before, for the press or the reply that the person makes now. It is not made from what is
+    /// pressed or written, so that two presses or replies that are the same are still two, and it is kept to nothing but telling a send that is made again from one that is made new.
+    pub(super) fn fresh_intent(&mut self) -> u64 {
+        self.intents = self.intents.wrapping_add(1);
+        self.intents
+    }
+}
+
+/// Where the intents of this window begin: another number for each window, so that two windows that answer the same agent do not make the same one. In a test they begin at 0, so that what was sent can be told exactly.
+fn intent_seed() -> u64 {
+    if cfg!(test) {
+        return 0;
+    }
+    use std::hash::{BuildHasher, Hasher};
+    std::collections::hash_map::RandomState::new().build_hasher().finish()
 }
 
 #[cfg(test)]
@@ -255,14 +279,28 @@ fn board_says(machine: &str, failed: &NotSent) -> String {
     }
 }
 
-/// What is said to an agent, and whether it got there.
+/// What is said to an agent, and whether it got there. `intent` is the number that Cursio there carries a held reply or press out once for (`cursio send --intent`, `cursio answer --intent`).
+fn send_with(spec: &MachineConfig, pane: u32, job: &FarJob, intent: Option<u64>) -> Result<(), NotSent> {
+    send_by_with(&mut |args| far_exec(spec, args), pane, job, intent)
+}
+
+/// `send_with` for what has no intent: what the tests of the transport call.
+#[cfg(test)]
 fn send(spec: &MachineConfig, pane: u32, job: &FarJob) -> Result<(), NotSent> {
-    send_by(&mut |args| far_exec(spec, args), pane, job)
+    send_with(spec, pane, job, None)
+}
+
+/// `send_by_with` for what has no intent: what the tests of the words of a command call.
+#[cfg(test)]
+fn send_by(there: &mut dyn FnMut(&[&str]) -> Result<remote::Executed, String>, pane: u32, job: &FarJob) -> Result<(), NotSent> {
+    send_by_with(there, pane, job, None)
 }
 
 /// The same over whatever runs Cursio there, one command for each call: a test answers in the computer's place. An error of `there` is a
-/// command that was not run there (`far_exec` says so for ssh's own failures); a command that ended badly is Cursio there saying no.
-fn send_by(there: &mut dyn FnMut(&[&str]) -> Result<remote::Executed, String>, pane: u32, job: &FarJob) -> Result<(), NotSent> {
+/// command that was not run there (`far_exec` says so for ssh's own failures); a command that ended badly is Cursio there saying no. The count that goes in `--said` is what the computer said, as it said it
+/// (`farwatch::told`: the window may have made it another number for a link, and Cursio there is never given that). The `intent` goes only where a count does, in the same command: an intent is for what is
+/// held to a count, and a Cursio from before it refuses the word and does nothing, which is told as an update (`update Cursio there`) and is not asked again without.
+fn send_by_with(there: &mut dyn FnMut(&[&str]) -> Result<remote::Executed, String>, pane: u32, job: &FarJob, intent: Option<u64>) -> Result<(), NotSent> {
     let pane = pane.to_string();
     let mut ended = |args: &[&str]| {
         let done = there(args).map_err(NotSent::away)?;
@@ -275,10 +313,14 @@ fn send_by(there: &mut dyn FnMut(&[&str]) -> Result<remote::Executed, String>, p
             // instead. A call to read it and another to press were two readings, with the question free to change between them. With `said` the
             // call is held to the question as the agent had it when the press was picked as well: one that is asked in the same words after it, by
             // the time a command that was held up on the way is there, has the agent's count moved on, and is refused with the offers the same.
-            let (number, said_words) = ((option + 1).to_string(), said.map(|said| said.to_string()));
+            let (number, said_words) = ((option + 1).to_string(), said.map(|said| farwatch::told(said).to_string()));
+            let intent_words = intent.map(|intent| intent.to_string());
             let mut args = vec!["answer", "--label", label.as_str()];
             if let Some(said_words) = &said_words {
                 args.extend(["--said", said_words.as_str()]);
+                if let Some(intent_words) = &intent_words {
+                    args.extend(["--intent", intent_words.as_str()]);
+                }
             }
             args.extend([pane.as_str(), number.as_str()]);
             let done = there(&args).map_err(NotSent::away)?;
@@ -287,7 +329,10 @@ fn send_by(there: &mut dyn FnMut(&[&str]) -> Result<remote::Executed, String>, p
                 1 if done.stderr.contains("nothing is being asked") => Err(NotSent::refused(tr!("nothing is being asked there any more"))),
                 1 => Err(NotSent::refused(tr!("it asks something else now"))),
                 // A Cursio there from before `--label` (or `--said`) does not know the word, and presses nothing: it is not asked again as two calls.
-                _ if done.stderr.contains("--label") || (said.is_some() && done.stderr.contains("--said")) => {
+                _ if done.stderr.contains("--label")
+                    || (said.is_some() && done.stderr.contains("--said"))
+                    || (said.is_some() && intent.is_some() && done.stderr.contains("--intent")) =>
+                {
                     Err(NotSent::refused(tr!("update Cursio there")))
                 }
                 _ => Err(NotSent::refused(why_of(&done))),
@@ -297,10 +342,14 @@ fn send_by(there: &mut dyn FnMut(&[&str]) -> Result<remote::Executed, String>, p
             // Words that answer what the agent asks are typed as the person's own (an agent that waits refuses any others) and only while the agent has said as many times as it had when the
             // question was read: Cursio there checks it as it types, so a command that was held up on the way, or sent again after one whose word back was lost, never lands on the next
             // question or after the first was typed. Words that answer nothing go as plain words, which Cursio there refuses where the agent has come to wait.
-            let said_words = said.map(|said| said.to_string());
+            let said_words = said.map(|said| farwatch::told(said).to_string());
+            let intent_words = intent.map(|intent| intent.to_string());
             let mut args = vec!["send"];
             if let Some(said_words) = &said_words {
                 args.extend(["--force", "--said", said_words.as_str()]);
+                if let Some(intent_words) = &intent_words {
+                    args.extend(["--intent", intent_words.as_str()]);
+                }
             }
             args.extend(["--", pane.as_str(), text.as_str()]);
             let done = there(&args).map_err(NotSent::away)?;
@@ -308,7 +357,9 @@ fn send_by(there: &mut dyn FnMut(&[&str]) -> Result<remote::Executed, String>, p
                 0 => Ok(()),
                 1 if said.is_some() => Err(NotSent::refused(tr!("it asks something else now"))),
                 // A Cursio there from before `--said` does not know the word, and types nothing.
-                _ if said.is_some() && done.stderr.contains("--said") => Err(NotSent::refused(tr!("update Cursio there"))),
+                _ if said.is_some() && (done.stderr.contains("--said") || (intent.is_some() && done.stderr.contains("--intent"))) => {
+                    Err(NotSent::refused(tr!("update Cursio there")))
+                }
                 _ => Err(NotSent::refused(why_of(&done))),
             }
         }
@@ -491,6 +542,12 @@ impl Shell {
         .detach();
     }
 
+    /// Whether the computer of the agent `key` says that it carries input out once for an intent, as the row of that agent in its last poll says it (`farwatch::Row::once`). The row that is read is the one of that
+    /// computer and that pane: nothing that another computer said, or that it said of another pane, is read for it.
+    pub(super) fn far_once(&self, key: &rail::Key) -> bool {
+        self.far.watches.iter().find(|watch| key.0.as_deref() == Some(watch.name.as_str())).is_some_and(|watch| watch.once_of(key.1))
+    }
+
     /// A computer answered, or could not: the rail follows, what asks is told once, and the next ask is put off as long as
     /// it takes.
     fn heard(&mut self, name: &str, said: Result<Vec<farwatch::Row>, String>, window: &mut Window, cx: &mut Context<Self>) {
@@ -608,7 +665,7 @@ impl Shell {
     /// press was, as it is now: the send ends as that press and as that ask, whatever is picked meanwhile.
     pub(super) fn send_far(&mut self, held: rail::Pending, job: FarJob, close_card: bool, origin: Origin, window: &Window, cx: &mut Context<Self>) {
         let spec = held.key.0.as_deref().and_then(|name| self.config.machines.iter().find(|machine| machine.name == name)).cloned();
-        let (key, serial) = (held.key.clone(), held.serial);
+        let (key, serial, intent) = (held.key.clone(), held.serial, origin.intent);
         // Words are the person's own and the note on the card does not keep them: where they do not get there they are the agent's reply again (`words_back`).
         let words = match &job {
             FarJob::Text { text, .. } => Some(text.clone()),
@@ -630,7 +687,7 @@ impl Shell {
         };
         cx.spawn_in(window, async move |this, cx| {
             let pane = key.1;
-            let sent = cx.background_executor().spawn(async move { send(&spec, pane, &job) }).await;
+            let sent = cx.background_executor().spawn(async move { send_with(&spec, pane, &job, intent) }).await;
             let _ = this.update_in(cx, |this, window, cx| this.sent_far(&key, serial, close_card, origin, words, sent, window, cx));
         })
         .detach();
@@ -683,40 +740,48 @@ impl Shell {
             }
             Err(failed) => {
                 // The ask is still asked, and it is the same one: it goes back to the queue as it was, which is what keeps it from being
-                // told of again as a new one. When nothing came back from the computer the answer of the rail stays with it, and the card says that it will be
-                // sent again (it is drawn from the queue); the watcher goes on asking the computer, and the answer goes when it is back. A press of the
+                // told of again as a new one. When nothing came back from the computer and the press went with an intent, the answer of the rail stays with it, and the card says that it will be
+                // sent again (it is drawn from the queue); the watcher goes on asking the computer, and the answer goes when it is back, with the same intent. A press of the
                 // Board is not kept, and when no word came back it is not said to be unsent either: it may have got there, and then it is the person who
                 // sees the agent go on, or ask again, and presses on what is there (the computer refuses a press for a question that is not the one that is asked, `FarJob::Choose`).
                 if from_board {
                     let machine = key.0.as_deref().unwrap_or(tr!("this computer"));
                     self.told_the_board(key, &board_answer::Typed::Refused(board_says(machine, &failed)), cx);
                 }
+                let honest = board_says(key.0.as_deref().unwrap_or(tr!("this computer")), &failed);
                 let away = failed.away;
                 let why = failed.why;
-                // Words of which no word came back may have got there, and then the agent goes on: the same words sent again are held to the count that these were sent at (`reply_far`).
+                // Words of which no word came back may have got there, and then the agent goes on: the same words sent again are held to the count that these were sent at, and go with the intent that these had, so
+                // that Cursio there types them once (`reply_far`).
                 if away && let (Some(words), Some(said)) = (&words, origin.said) {
-                    self.far.unsent_words.insert(key.clone(), (words.clone(), said));
+                    self.far.unsent_words.insert(key.clone(), (words.clone(), said, origin.intent));
                 }
-                let keep = away && !from_board;
+                // A press of the rail is kept to be sent again when the computer answers only where it was sent with an intent: Cursio there makes a press once for its intent, so the second send does not press
+                // again if the first did get there and only its word back was lost. One that has none (the computer does not say that it carries input out once) may have been made, nothing there could tell, and it is
+                // never sent again of itself: the person is told what is known, as the Board is, and presses it again on the question that is there then.
+                let keep = away && !from_board && origin.intent.is_some();
                 let given_back = origin.ask.as_ref().is_some_and(|ask| self.asks.unsent(key, ask, &why, keep));
                 if given_back && keep {
-                    // What it was picked for stays with it: when the computer is back, the answer goes only if the agent has said nothing since (`send_kept`).
-                    self.asks.bind_kept(key, origin.said);
+                    // What it was picked for stays with it: when the computer is back, the answer goes only if the agent has said nothing since (`send_kept`), and with its intent.
+                    self.asks.bind_kept(key, origin.said, origin.intent);
                     if mine {
                         self.rail_pending = None;
                     }
-                } else if from_board && away {
-                    // The card of the Board has said what is known. The rail's note would say `Not sent`, and it may have been.
+                } else if away && (from_board || (words.is_none() && origin.ask.is_some() && origin.intent.is_none())) {
+                    // The card of the Board has said what is known. The rail's note would say `Not sent`, and it may have been: a press of the rail that is not kept says what is known in a line of the rail.
                     if mine {
                         self.rail_pending = None;
+                    }
+                    if !from_board {
+                        self.voice.notice(honest, Instant::now());
                     }
                 } else {
                     match self.rail_pending.as_mut().filter(|_| mine) {
+                        Some(held) if away => held.stage = rail::Stage::Unconfirmed(why),
                         Some(held) => held.stage = rail::Stage::Failed(why),
                         // Another answer was picked meanwhile, and the card has nothing to show this on: it is said anyway.
                         None => {
-                            let machine = key.0.as_deref().unwrap_or(tr!("this computer"));
-                            self.notifier.announce(tr!("Cursio"), &tr_f!("Not sent to {machine}: {why}", machine = machine, why = why), cx);
+                            self.notifier.announce(tr!("Cursio"), &honest, cx);
                         }
                     }
                 }
@@ -735,7 +800,7 @@ impl Shell {
         // The same words that were sent a moment ago and of which no word came back are for the question that they were sent to, whatever the card is read at now: the first may have got
         // there, and then the agent has gone on, and sent again they would be a line that nobody asked for, and the same line twice.
         let sent_before = match self.far.unsent_words.get(key) {
-            Some((words, said)) if words == text => Some(*said),
+            Some((words, said, intent)) if words == text => Some((*said, *intent)),
             _ => None,
         };
         // It is held to once: a person who is told that the question is another sends the words again, knowing that, and that send is for the question that is asked now.
@@ -743,7 +808,7 @@ impl Shell {
             self.far.unsent_words.remove(key);
         }
         let said = match sent_before {
-            Some(said) => Some(said),
+            Some((said, _)) => Some(said),
             None if typed == Typed::Answer => self.far_menu_count(key).or_else(|| self.status_serial_of(key, cx)),
             None => None,
         };
@@ -753,6 +818,19 @@ impl Shell {
             self.give_words_back(key, text, tr!("it asks something else now").to_string(), window, cx);
             return;
         }
+        // Words that answer a question go with an intent where the computer of that agent says that it carries input out once for one (`farwatch::Row::once`). Words that are sent again after no word came back
+        // go with the intent that they had, and so are typed once; words that the person writes or sends anew are another reply, with another intent, though they be the same words for the same count.
+        let intent = match sent_before {
+            Some((_, Some(intent))) if self.far_once(key) => Some(intent),
+            // They went with an intent to a computer that does not say now that it carries input out once: it is another server, or a build that went back, and nothing there could tell whether they were typed.
+            Some((_, Some(_))) => {
+                self.give_words_back(key, text, tr!("it asks something else now").to_string(), window, cx);
+                return;
+            }
+            Some((_, None)) => None,
+            None if said.is_some() && self.far_once(key) => Some(self.far.fresh_intent()),
+            None => None,
+        };
         self.rail_answers += 1;
         let title = self.rail.state.read(cx).agents.iter().find(|agent| &agent.key == key).map(|agent| agent.title().to_string());
         let held = rail::Pending {
@@ -764,7 +842,7 @@ impl Shell {
             serial: self.rail_answers,
             stage: rail::Stage::Sending,
         };
-        self.send_far(held, FarJob::Text { text: text.to_string(), said }, true, Origin { board: false, ask: None, said }, window, cx);
+        self.send_far(held, FarJob::Text { text: text.to_string(), said }, true, Origin { board: false, ask: None, said, intent }, window, cx);
     }
 
     /// Esc to an agent of a computer that is not open.
@@ -1007,6 +1085,82 @@ mod tests {
         let mut asked = 0;
         let sent = send_by(&mut |_| { asked += 1; Err("no answer in 50 s".to_string()) }, 7, &held);
         assert_eq!((sent, asked), (Err(NotSent { why: "no answer in 50 s".to_string(), away: true }), 1));
+    }
+
+    #[test]
+    fn a_press_or_a_reply_goes_with_its_intent_only_where_it_is_held_to_a_count() {
+        let choose = FarJob::Choose { option: 0, label: "Yes".to_string(), said: Some(12) };
+        let text = FarJob::Text { text: "go on".into(), said: Some(12) };
+        let unheld = FarJob::Text { text: "hello".into(), said: None };
+        let unheld_press = FarJob::Choose { option: 0, label: "Yes".to_string(), said: None };
+        for (job, intent, wanted) in [
+            (&choose, Some(5), vec!["answer", "--label", "Yes", "--said", "12", "--intent", "5", "7", "1"]),
+            (&choose, None, vec!["answer", "--label", "Yes", "--said", "12", "7", "1"]),
+            (&text, Some(5), vec!["send", "--force", "--said", "12", "--intent", "5", "--", "7", "go on"]),
+            (&text, None, vec!["send", "--force", "--said", "12", "--", "7", "go on"]),
+            // What is held to no count has no intent to go with: it is sent as it always was.
+            (&unheld, Some(5), vec!["send", "--", "7", "hello"]),
+            (&unheld_press, Some(5), vec!["answer", "--label", "Yes", "7", "1"]),
+        ] {
+            let mut calls = Vec::<Vec<String>>::new();
+            let sent = send_by_with(
+                &mut |args| {
+                    calls.push(args.iter().map(|arg| arg.to_string()).collect());
+                    Ok(said(0, ""))
+                },
+                7,
+                job,
+                intent,
+            );
+            assert_eq!(sent, Ok(()));
+            assert_eq!(calls, [wanted.iter().map(|word| word.to_string()).collect::<Vec<String>>()], "intent {intent:?}");
+        }
+    }
+
+    #[test]
+    fn the_computer_is_given_the_count_it_said_and_never_the_number_that_the_window_made_of_it() {
+        // The count of a computer that tells it bare is made another number for each link (`farwatch::linked`): what is compared in the window is that number, and what the computer is given is its own.
+        let made = farwatch::linked(12, 3);
+        assert_ne!(made, 12);
+        let mut calls = Vec::<Vec<String>>::new();
+        for job in [FarJob::Choose { option: 0, label: "Yes".to_string(), said: Some(made) }, FarJob::Text { text: "go on".into(), said: Some(made) }] {
+            let sent = send_by_with(
+                &mut |args| {
+                    calls.push(args.iter().map(|arg| arg.to_string()).collect());
+                    Ok(said(0, ""))
+                },
+                7,
+                &job,
+                Some(5),
+            );
+            assert_eq!(sent, Ok(()));
+        }
+        assert_eq!(calls[0], ["answer", "--label", "Yes", "--said", "12", "--intent", "5", "7", "1"]);
+        assert_eq!(calls[1], ["send", "--force", "--said", "12", "--intent", "5", "--", "7", "go on"]);
+        // A count with the number of its server above it is given as it is.
+        let token = (5_u64 << 32) | 12;
+        assert_eq!(farwatch::told(token), token);
+    }
+
+    #[test]
+    fn a_cursio_that_does_not_know_the_intent_is_told_to_be_updated_and_is_not_asked_again_without_it() {
+        let older = "cursio: --intent is not an option of this command\n";
+        let server = "cursio: the session server here was started by an older Cursio that cannot carry out input once for the reply it was sent for (--intent), so nothing was typed. Quit and open it again\n";
+        for job in [FarJob::Choose { option: 0, label: "Yes".to_string(), said: Some(12) }, FarJob::Text { text: "go on".into(), said: Some(12) }] {
+            for stderr in [older, server] {
+                let mut asked = 0;
+                let sent = send_by_with(
+                    &mut |_| {
+                        asked += 1;
+                        Ok(said(2, stderr))
+                    },
+                    7,
+                    &job,
+                    Some(5),
+                );
+                assert_eq!((sent, asked), (Err(NotSent { why: "update Cursio there".to_string(), away: false }), 1), "{stderr}");
+            }
+        }
     }
 
     #[test]

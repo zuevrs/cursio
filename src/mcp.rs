@@ -41,6 +41,9 @@ usage: cursio mcp [--read-only] [--panes] [--browser] [--project] [--screen [--s
        cursio mcp status      which agents have the tools
        cursio mcp tools       the tools, and what each is for
        cursio mcp config      the lines for an agent that is set up by hand
+       cursio mcp --attended  only the tool of the window that a person lent to a Thread
+                              (screen_attended, there while one is lent); no other tool and
+                              no other option goes with it, and --scope attended is the same
 
   Without options the tools are the panes' (pane_*, agent_*, automation_*), the
   browser's (browser_*) and the project's (worktree_*: tasks, each a git worktree; git_status
@@ -75,10 +78,20 @@ pub(crate) const SCREEN_NOT_SERVED: &str = "the screen's tools are not available
 /// The sentence that stands in the usage where the Mac's says what the screen's tools are and need.
 const SCREEN_NOT_ON_WINDOWS: &str = "The screen's tools are not on Windows yet (`cursio screen` is refused there).\n  ";
 
+/// The words that begin the row of `USAGE` for the server of one window (`Options::attended`), which is the last row of its table.
+const ATTENDED_ROW: &str = "       cursio mcp --attended";
+
 /// `usage` for the system that `windows` says. Where the screen's tools are not served (`screen_served`) the words that choose them or say what they need are not said, as `cursio --help` leaves out the
-/// verbs that Windows refuses (`win_help`): the option in the first line, the screen in the count and in the list of scopes, and the paragraph about them, which a sentence stands for.
+/// verbs that Windows refuses (`win_help`): the option in the first line, the screen in the count and in the list of scopes, and the paragraph about them, which a sentence stands for. Where no window can be
+/// lent (`window_served`) the row of the server of one window is left out too, as `parse_on` refuses its option there.
 pub fn usage_on(windows: bool) -> String {
-    let text = USAGE.replace("{agents}", &crate::completions::mcp_agents().join("|"));
+    let mut text = USAGE.replace("{agents}", &crate::completions::mcp_agents().join("|"));
+    if !window_served(windows)
+        && let Some(from) = text.find(ATTENDED_ROW)
+        && let Some(to) = text[from..].find("\n\n").map(|at| from + at + 1)
+    {
+        text.replace_range(from..to, "");
+    }
     if screen_served(windows) {
         return text;
     }

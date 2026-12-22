@@ -46,8 +46,8 @@ esac
 /// offers), and, with `--said`, only while the agent in the pane has said N times (the file `said.PANE`: none is 0), as `cursio answer` reads it after the screen; and then the question is
 /// answered (the file is emptied). It is as `cursio answer` is for a pane that asks, and for one that does not or that asks something else. And `send [--force] [--said N] -- PANE WORDS` types
 /// the words (a line of `typed.log`): with `--said` only while the agent in the pane has said N times, as `cursio send` reads it before it types, and a pane that asks (its file is not empty)
-/// refuses words that are not forced, as the server's typing guard does where the agent waits for its person. Typed words are what the agent was waiting for: the file is emptied. Where the file
-/// `old` is, it is a Cursio from before `--said`, which refuses the word and presses and types nothing.
+/// refuses words that are not forced, as the server's typing guard does where the agent waits for its person. Typed words are what the agent was waiting for: the file is emptied. With `--intent I` (after `--said`) the press or the typing is made once for the pane, the intent and the count, as the server there does it: a second send with the same three is told that it went, and
+/// does nothing (`intents.log`). Where the file `old` is, it is a Cursio from before `--said` and `--intent`, which refuses the words and presses and types nothing.
 const CURSIO: &str = r#"#!/bin/sh
 STATE='@STATE@'
 [ $# -gt 0 ] || exit 0
@@ -60,6 +60,7 @@ if [ "$1" = send ]; then
   shift
   force=
   said=
+  intent=
   while [ $# -gt 0 ]; do
     case "$1" in
       --force) force=1; shift ;;
@@ -69,6 +70,13 @@ if [ "$1" = send ]; then
           exit 2
         fi
         said=$2
+        shift 2 ;;
+      --intent)
+        if [ -f "$STATE/old" ]; then
+          echo "cursio: --intent is not an option of this command" >&2
+          exit 2
+        fi
+        intent=$2
         shift 2 ;;
       --) shift; break ;;
       *) break ;;
@@ -83,6 +91,12 @@ if [ "$1" = send ]; then
   if [ -s "$STATE/screen.$pane" ] && [ -z "$force" ]; then
     echo "cursio: refused: the agent is waiting for you; answer it first" >&2
     exit 2
+  fi
+  if [ -n "$intent" ]; then
+    if grep -qxF "$pane|$intent|$said" "$STATE/intents.log" 2>/dev/null; then
+      exit 0
+    fi
+    echo "$pane|$intent|$said" >> "$STATE/intents.log"
   fi
   echo "$pane|$*" >> "$STATE/typed.log"
   : > "$STATE/screen.$pane"
@@ -103,6 +117,15 @@ if [ "$1" = --said ]; then
   said=$2
   shift 2
 fi
+intent=
+if [ "$1" = --intent ]; then
+  if [ -f "$STATE/old" ]; then
+    echo "cursio: --intent is not an option of this command" >&2
+    exit 2
+  fi
+  intent=$2
+  shift 2
+fi
 pane=$1
 n=$2
 screen="$STATE/screen.$pane"
@@ -118,6 +141,12 @@ fi
 if [ -n "$said" ] && [ "$said" != "$(cat "$STATE/said.$pane" 2>/dev/null || echo 0)" ]; then
   echo "cursio: it asks something else now: pane $pane has said something since option $n was picked" >&2
   exit 1
+fi
+if [ -n "$intent" ]; then
+  if grep -qxF "$pane|$intent|$said" "$STATE/intents.log" 2>/dev/null; then
+    exit 0
+  fi
+  echo "$pane|$intent|$said" >> "$STATE/intents.log"
 fi
 echo "$pane|$label|$n|$(sed -n 1p "$screen")" >> "$STATE/presses.log"
 : > "$screen"
@@ -223,6 +252,11 @@ impl Peer {
     /// What was typed there as words: `pane|the words`.
     pub(super) fn typed(&self) -> Vec<String> {
         lines(&self.state().join("typed.log"))
+    }
+
+    /// The presses and typings that were made for an intent there: `pane|intent|count`, one line for each that was carried out (a send that was made again for the same is not in it twice).
+    pub(super) fn intents(&self) -> Vec<String> {
+        lines(&self.state().join("intents.log"))
     }
 }
 

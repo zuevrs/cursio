@@ -198,6 +198,27 @@ fn a_change_of_what_is_lent_is_told_once_to_the_client_of_the_same_session_and_i
     assert!(names(&server).is_empty());
 }
 
+/// The usage names the option that the parser takes (`flags_tests` holds `USAGE` to every option of `parse`), and a system that cannot lend a window does not offer it: `parse_on` refuses the word
+/// there, so a help that offered it would send a person to an error.
+#[test]
+fn the_usage_names_the_server_of_one_window_where_a_window_can_be_lent_and_leaves_the_row_out_where_it_cannot() {
+    assert!(USAGE.contains(ATTENDED_ROW), "the usage of the program has the row of `--attended`");
+    for windows in [false, true] {
+        let said = usage_on(windows);
+        assert_eq!(said.contains(ATTENDED_ROW), window_served(windows), "windows: {windows}:\n{said}");
+        assert_eq!(said.contains("--attended"), window_served(windows), "windows: {windows}: the option is named by its row and nowhere else:\n{said}");
+    }
+    // Leaving the row out takes nothing else with it: the rest of the table and the last paragraph are there on a PC.
+    let on_a_pc = usage_on(true);
+    for word in ["cursio mcp config", "--profile NAME", "CURSIO_MCP_LOG"] {
+        assert!(on_a_pc.contains(word), "the usage of a PC lost {word}");
+    }
+    // Where it is said, the row names the tool that the server serves, so that the tool is not renamed with the help left behind.
+    if window_served(false) {
+        assert!(usage_on(false).contains(window::NAME), "the row of `--attended` names `{}`", window::NAME);
+    }
+}
+
 #[test]
 fn the_server_of_one_window_is_asked_for_by_its_own_word_and_by_no_other_beside_it() {
     if !cfg!(target_os = "macos") {

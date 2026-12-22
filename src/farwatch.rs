@@ -73,6 +73,9 @@ pub struct Row {
     /// it (`control::said_token`), so that the count of a server that was started again, or of the computer that the same name reaches now, is another number: it is kept and given back
     /// as it was, and compared for being the same, and no more is read in it.
     pub said: Option<u64>,
+    /// Whether Cursio there carries out input that has an intent once for it (`cursio send --intent`, `cursio answer --intent`), as its poll says it (`once`, from `control::tell_once`): false for a
+    /// Cursio from before, which tells nothing of it. A reply or a press is sent with an intent only where this says so, and only what was sent with one is ever sent again of itself.
+    pub once: bool,
 }
 
 /// The most places in what a computer said that are tried for the beginning of its answer: a login that opens more bracketed lines than this before it answers
@@ -146,6 +149,7 @@ fn rows_at(from: &str) -> Result<Vec<Row>, String> {
                     })
                     .unwrap_or_default(),
                 said: pane.get("said").and_then(Value::as_u64),
+                once: pane.get("once").and_then(Value::as_bool).unwrap_or(false),
             })
         })
         .collect::<Result<Vec<Row>, String>>()?;
@@ -189,6 +193,24 @@ fn last_name(folder: &str) -> String {
         Some(drive) if windows && drive.ends_with(':') && names.next().is_none() => format!("{drive}\\"),
         Some(name) => name.to_string(),
     }
+}
+
+/// The mark of a count that this window made its own (`linked`): above every number that a server tells, whose own number stands in the bits from the 32nd to the 62nd (`control::said_token`).
+const LINKED: u64 = 1 << 63;
+
+/// The most links that `linked` tells apart: the bits that it has room for between the count and the mark.
+const LINKS: u32 = 0x7F_FFFF;
+
+/// The count `said` that a computer told, for the `link`th time that it was reached again (`Watch::link`). A count with the number of its server above it is left as it is: it tells two servers apart already.
+/// A bare count (a Cursio there from before it told its server) is made another number for each link, and `told` gives back what the computer said. The window keeps the number as it is made, compares it for being
+/// the same, and sends no more than what `told` gives back.
+pub fn linked(said: u64, link: u32) -> u64 {
+    if said >> 32 != 0 { said } else { LINKED | (u64::from(link & LINKS) << 32) | said }
+}
+
+/// The count that a computer is to be given (`cursio send --said`) for a count of `Row::said`: what it said, whatever `linked` made of it.
+pub fn told(said: u64) -> u64 {
+    if said & LINKED != 0 { said & 0xFFFF_FFFF } else { said }
 }
 
 /// The agents of the rail that a computer's panes make. `for_secs` says how long each has been as it is.
@@ -287,6 +309,9 @@ pub struct Watch {
     since: HashMap<u32, (AgentState, Instant)>,
     /// What the user marked as seen: the pane, in the state it was in then.
     cleared: HashMap<u32, AgentState>,
+    /// How many times it was reached again after an ask of it had failed (`linked`). It is what tells the counts that a Cursio there from before the number of its server (`control::said_token`) tells
+    /// bare: after a failed ask the very same name may reach a server that was started again, or another computer, with the same panes at the same counts.
+    link: u32,
 }
 
 impl Watch {
@@ -303,7 +328,14 @@ impl Watch {
             told: HashMap::new(),
             since: HashMap::new(),
             cleared: HashMap::new(),
+            link: 0,
         }
+    }
+
+    /// Whether Cursio there carries out input once for an intent, as its last poll said it of the agent in `pane` (`Row::once`): false where it said it does not, said nothing, or has no such agent. The row
+    /// that is read is the one of this computer and this pane, and no other.
+    pub fn once_of(&self, pane: u32) -> bool {
+        self.rows.iter().find(|row| row.pane == pane).is_some_and(|row| row.once)
     }
 
     /// Something there works or waits.
@@ -320,7 +352,7 @@ impl Watch {
     /// began to ask for something (or failed) since the last answer, once, however often it is asked after.
     pub fn answered(&mut self, result: Result<Vec<Row>, String>, now: Instant) -> Vec<Ask> {
         self.asking = false;
-        let rows = match result {
+        let mut rows = match result {
             Ok(rows) => rows,
             Err(said) => {
                 self.errors = self.errors.saturating_add(1);
@@ -329,6 +361,17 @@ impl Watch {
                 return Vec::new();
             }
         };
+        // The computer is reached again after an ask of it failed: what answers is the server that was there, or another that the name reaches now, and a bare count says which it is no more than the pane's
+        // number does. The counts that it tells from here on are made another number for this link, so that what was written for the count before (a card's words, a reply that was sent and kept, the offers that
+        // were read) is told from the one that the same pane has now, and is looked at again before it is sent (`linked`). A computer that was never lost keeps the counts as it told them.
+        if self.heard.is_some() && self.errors > 0 {
+            self.link = self.link.saturating_add(1);
+        }
+        if self.link > 0 {
+            for row in &mut rows {
+                row.said = row.said.map(|said| linked(said, self.link));
+            }
+        }
         self.errors = 0;
         self.why = None;
         self.stuck = None;
@@ -517,7 +560,44 @@ mod tests {
             agent: None,
             subagents: Vec::new(),
             said: None,
+            once: false,
         }
+    }
+
+    #[test]
+    fn a_poll_says_whether_a_computer_carries_input_out_once_for_an_intent_and_a_cursio_from_before_says_nothing_of_it() {
+        let rows = parse(r#"[{"pane": 1, "said": 5, "once": true}, {"pane": 2, "said": 5}, {"pane": 3, "said": 5, "once": "yes"}, {"pane": 4, "once": false}]"#).unwrap();
+        assert_eq!(rows.iter().map(|row| row.once).collect::<Vec<_>>(), [true, false, false, false], "only a word that is true says it");
+        let mut watch = Watch::new(DEVBOX, Instant::now());
+        let _ = watch.answered(Ok(rows), Instant::now());
+        assert_eq!([watch.once_of(1), watch.once_of(2), watch.once_of(9)], [true, false, false], "what is read is the row of that pane, and none is false");
+    }
+
+    #[test]
+    fn a_bare_count_is_another_number_once_the_computer_was_lost_and_reached_again_and_a_token_is_left_as_it_is() {
+        let start = Instant::now();
+        let mut watch = Watch::new(DEVBOX, start);
+        let token = (5_u64 << 32) | 3;
+        let told_now = |bare: u64| vec![Row { said: Some(bare), ..row(1, Some(AgentState::Working)) }, Row { said: Some(token), ..row(2, Some(AgentState::Working)) }];
+        let counts = |watch: &Watch| watch.rows.iter().map(|row| row.said).collect::<Vec<_>>();
+        let _ = watch.answered(Ok(told_now(3)), at(0, start));
+        let _ = watch.answered(Ok(told_now(3)), at(5, start));
+        assert_eq!(counts(&watch), [Some(3), Some(token)], "a computer that was never lost keeps the counts as it told them");
+        // It cannot be reached, and then it can: a server that was started again, or another computer under the same name, has the same panes at the same bare counts.
+        let _ = watch.answered(Err("Connection refused".to_string()), at(10, start));
+        let _ = watch.answered(Ok(told_now(3)), at(20, start));
+        let [Some(bare), Some(kept)] = counts(&watch)[..] else { panic!("two counts") };
+        assert_ne!(bare, 3, "what was written for the bare count before is not for the one that the pane has now");
+        assert_eq!(kept, token, "a count with its server's number above it tells the servers apart already");
+        assert_eq!(told(bare), 3, "and Cursio there is given what it said");
+        assert_eq!(told(token), token);
+        let _ = watch.answered(Err("Connection refused".to_string()), at(30, start));
+        let _ = watch.answered(Ok(told_now(3)), at(40, start));
+        let again = counts(&watch)[0].expect("a count");
+        assert!(again != bare && told(again) == 3, "every link is another number");
+        // Heard again with no failure between, it stays the same number.
+        let _ = watch.answered(Ok(told_now(3)), at(50, start));
+        assert_eq!(counts(&watch)[0], Some(again));
     }
 
     fn asking(pane: u32, what: &str) -> Row {

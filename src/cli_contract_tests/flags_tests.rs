@@ -1,6 +1,6 @@
 //! The flags of a command against its words (checks 1 and 7 of the audit): what a usage line names is what the parser takes, read from the
 //! code of the parser itself, and a command that reads its words by hand says an option it has not got instead of dropping it. The commands of
-//! the control family are read first (`parsers`); the nine files outside it that also read flags with `Args::read` are read the same way (`others`).
+//! the control family are read first (`parsers`); the ten files outside it that also read flags with `Args::read` are read the same way (`others`).
 
 use crate::control::{check_options, unknown_option};
 use crate::usage_of;
@@ -88,6 +88,8 @@ fn others() -> Vec<Parser> {
         Parser { file: "sessions/cli.rs", text: code_before_tests(sessions), verb: Verb::Always("sessions"), own_usage: Some(sessions) },
         Parser { file: "project.rs", text: code_before_tests(project), verb: Verb::Always("project"), own_usage: Some(project) },
         Parser { file: "plugin_cmd.rs", text: code_before_tests(plugin), verb: Verb::Always("plugin"), own_usage: Some(plugin) },
+        // `cursio plugin theme` reads its flags in `thread_theme/cli.rs` and says them in `plugin_cmd.rs`, as `cursio plugin` says all the others.
+        Parser { file: "thread_theme/cli.rs", text: code_before_tests(include_str!("../thread_theme/cli.rs")), verb: Verb::Always("plugin"), own_usage: Some(plugin) },
         // The usage of `cursio worktree` is `worktree::USAGE`, and the main help prints it whole.
         Parser { file: "worktree.rs", text: code_before_tests(include_str!("../worktree.rs")), verb: Verb::Always("worktree"), own_usage: None },
     ]
@@ -316,8 +318,9 @@ fn a_file_that_reads_flags_and_is_left_out_of_the_table_is_found() {
     assert_eq!(unscanned(&known), vec!["control/arrange_verb.rs".to_string()]);
 }
 
-/// The nine files outside the control family that read flags with `Args::read` were in no check at all: `cursio screen`, `plugin`, `project`, `schedule`, `server`, `sessions`,
-/// `account` and `worktree` could take a flag that their usage forgot, and nothing said so. A flag that no usage names goes into `NOT_NAMED` with the reason; no flag does now.
+/// The ten files outside the control family that read flags with `Args::read` were in no check at all: `cursio screen`, `plugin` (two files: its own and the one of `plugin theme`),
+/// `project`, `schedule`, `server`, `sessions`, `account` and `worktree` could take a flag that their usage forgot, and nothing said so. A flag that no usage names goes into
+/// `NOT_NAMED` with the reason; no flag does now.
 #[test]
 fn the_flags_that_the_other_commands_take_are_all_in_their_usage_but_the_ones_said_not_to_be() {
     let others = others();
@@ -356,7 +359,7 @@ fn the_scan_sees_the_flags_of_the_commands_outside_the_control_family() {
         ("screen", &["--hid", "--only", "--window", "-o", "--depth", "--ask"]),
         ("sessions", &["--all", "--archived", "--find", "--within"]),
         ("project", &["--pane", "--tail", "--from"]),
-        ("plugin", &["--call", "--with", "--refresh", "--release"]),
+        ("plugin", &["--call", "--with", "--refresh", "--release", "--scene", "--out", "--force"]),
         ("worktree", &["--on", "--base", "--cow", "--force", "--repo"]),
     ];
     for (verb, flags) in seen {

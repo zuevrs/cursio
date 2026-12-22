@@ -227,9 +227,9 @@ pub const VERBS: &[Verb] = &[
     verb("spawn", "start a pane", &[], &["--name", "--cwd", "--run", "--idem", "--same-folder", "--json"], More::Nothing),
     verb("run", "run a command in a pane of its own and say what it wrote", &[], &["--timeout", "--cwd", "--same-folder", "--json"], More::Nothing),
     verb("read", "what a pane shows", &[], &["-n", "--lines", "--at"], More::Nothing),
-    verb("send", "type text into a pane and press Return", &[], &["--no-enter", "--when", "--force", "--said"], More::Nothing),
+    verb("send", "type text into a pane and press Return", &[], &["--no-enter", "--when", "--force", "--said", "--intent"], More::Nothing),
     verb("keys", "press keys in a pane", &[], &["--when", "--force"], More::Nothing),
-    verb("answer", "what the agent in a pane is asking, or answer it", &[], &["--label", "--said"], More::Nothing),
+    verb("answer", "what the agent in a pane is asking, or answer it", &[], &["--label", "--said", "--intent"], More::Nothing),
     verb(
         "wait",
         "wait until the agent in a pane is done, waiting or has failed",

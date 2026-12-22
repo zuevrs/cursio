@@ -131,3 +131,35 @@ fn input_held_to_what_the_agent_said_goes_in_the_one_request_that_the_server_hol
     assert!(matches!(&asked[5], Request::KeysIf { said: 9, .. }), "{:?}", asked[5]);
     assert!(words(&asked[6], false), "not forced where the caller did not force it: {:?}", asked[6]);
 }
+
+#[test]
+fn an_intent_is_asked_of_a_server_that_says_it_carries_input_out_once_and_of_no_other_and_nothing_is_typed() {
+    // A server that says `input_if` and not `input_once` reads the request and drops the intent, and would type the words each time they came: it is sent nothing, whatever else its welcome says.
+    let (mut line, server) = line_to_a_server(&["input_if", "upgrade"], vec![vec![screen()]]);
+    let words = send_once_on(&mut line, 5, "use the second", true, Some(9), Some(77), None, false, true);
+    assert_eq!(words, Err(OLDER_SERVER_FOR_INTENT.to_string()), "an error of the command, in words that name the flag, which a window tells from the other failures");
+    assert!(OLDER_SERVER_FOR_INTENT.contains("--intent"));
+    let keys = answer_once_on(&mut line, 5, Some("2"), Some("No"), Some(9), Some(77), None);
+    assert_eq!(keys, Err(OLDER_SERVER_FOR_INTENT.to_string()), "the keys of an answer are held the same way, and not pressed without the intent");
+    drop(line);
+    assert_eq!(server.asked(), [Request::Read { pane: 5, lines: 0, marked: true }], "the screen was read, and nothing was typed or pressed");
+}
+
+#[test]
+fn an_intent_goes_in_the_one_request_that_holds_the_input_to_the_count_and_none_where_there_is_none() {
+    let rows = vec![vec![Reply::Ok], vec![screen()], vec![Reply::Ok], vec![Reply::Ok]];
+    let (mut line, server) = line_to_a_server(&["input_if", "input_once"], rows);
+    assert_eq!(send_once_on(&mut line, 5, "use the second", true, Some(9), Some(77), None, false, true), Ok(0), "typed");
+    assert_eq!(answer_once_on(&mut line, 5, Some("2"), Some("No"), Some(9), Some(78), None), Ok(0), "pressed");
+    assert_eq!(send_once_on(&mut line, 5, "use the second", true, Some(9), None, None, false, true), Ok(0), "typed, with no intent");
+    // An intent with no count is no hold: it is refused in words before a server is asked, whatever the server says.
+    assert!(send_once_on(&mut line, 5, "use the second", true, None, Some(77), None, false, true).is_err_and(|why| why.contains("--intent") && why.contains("--said")));
+    assert!(answer_once_on(&mut line, 5, Some("2"), Some("No"), None, Some(77), None).is_err_and(|why| why.contains("--intent") && why.contains("--said")));
+    drop(line);
+    let asked = server.asked();
+    assert_eq!(asked.len(), 4, "{asked:?}");
+    assert!(matches!(&asked[0], Request::SayIf { pane: 5, said: 9, intent: Some(77), .. }), "{:?}", asked[0]);
+    assert_eq!(asked[1], Request::Read { pane: 5, lines: 0, marked: true });
+    assert!(matches!(&asked[2], Request::KeysIf { pane: 5, said: 9, intent: Some(78), .. }), "{:?}", asked[2]);
+    assert!(matches!(&asked[3], Request::SayIf { said: 9, intent: None, .. }), "{:?}", asked[3]);
+}

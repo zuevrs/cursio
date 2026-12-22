@@ -135,6 +135,10 @@ fn the_greeting_says_restart_the_request_needs_that_word_and_a_pane_that_was_res
     // Mended to the NEW fact: a server of unix says `upgrade` last, for the turn into another build in place (`wire::READS_UPGRADE`; a server of Windows never says it).
     #[cfg(unix)]
     words.push("upgrade".to_string());
+    // Mended to the NEW fact: `input_if` came after `upgrade` for the typed words and the keys that are held to what the agent said (`wire/input_if_tests.rs`), and `input_once` after it for the intent that such input
+    // may carry (`server_typed_once_tests.rs`); both are said by a server of every system.
+    words.push("input_if".to_string());
+    words.push("input_once".to_string());
     assert_eq!(wire::reads(), words);
     assert_eq!(Request::Restart { pane: 1 }.needs_read(), Some(wire::READS_RESTART));
     assert_eq!(Request::Float { pane: 1, on: true }.needs_read(), Some(wire::READS_FLOAT), "the word before it is still asked for");

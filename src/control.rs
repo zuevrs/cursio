@@ -37,26 +37,30 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
        cursio read PANE [-n|--lines LINES | --at AGO]
                               what a pane shows (with -n: its last lines; with --at 10m, 90s, 2h or 1h30m: the screen as it stood
                               that long ago, from the tape that the session server keeps of a pane an agent is in, up to an hour back)
-       cursio send PANE [--no-enter] [--when idle|now] [--force] [--said N] [--] TEXT...
+       cursio send PANE [--no-enter] [--when idle|now] [--force] [--said N [--intent I]] [--] TEXT...
                               type text into a pane and press Return
                               (TEXT of - is read from standard input). --when idle waits to type it until the agent in
                               the pane is idle; --force is a person's way past the refusal that comes where the agent
                               waits for you or someone is typing in the pane (from an agent it changes nothing);
                               --said N holds it to the status the agent had when it was read: the server types it only
                               while that is so, where it types (else exit 1, nothing typed); a server of an older build
-                              cannot, and nothing is typed (exit 2)
+                              cannot, and nothing is typed (exit 2); --intent I, with --said, says which reply this is:
+                              sent again with the same I (no word came back the first time) it is typed once, another
+                              I is another reply; a server that cannot tell them apart types nothing (exit 2)
        cursio keys PANE [--when idle|now] [--force] KEY...
                               press keys: enter esc tab up down left right
                               backspace space ctrl-c alt-x f1 ... or a character
                               (--when and --force as for send)
-       cursio answer PANE [OPTION [--label TEXT] [--said N]]
+       cursio answer PANE [OPTION [--label TEXT] [--said N [--intent I]]]
                               what the agent in a pane is asking (a permission, a
                               choice), one option to a line; with the number of an
                               option (or yes, no), the keys that choose it; with
                               --label, only when that option is TEXT (else exit 1);
                               with --said, only while the agent has said N times
                               to the server (a window sends the count it saw, so
-                              a later question is not answered by an earlier press).
+                              a later question is not answered by an earlier press);
+                              with --intent, which press this is: sent again with
+                              the same I it is pressed once, another I is another press.
                               An agent may answer a worker's question or refuse
                               its ask; allowing what it asks is the user's (exit 5)
        cursio wait PANE... [--for STATE] [--state STATE] [--any] [--stalled-after SECONDS] [--timeout SECONDS] [--json]
@@ -707,6 +711,15 @@ fn tell_server(rows: &mut Value, server: u64) {
         if let Some(serial) = row.get("said").and_then(Value::as_u64) {
             row["said"] = json!(said_token(server, serial));
         }
+    }
+}
+
+/// Whether the server that told the rows of `json` carries out input that has an intent once for it (`Request::SayIf::intent`), in every row (`once`). It is what lets a window that reads the panes of a
+/// computer over ssh send again a reply or a press that no word came back for, with the intent that it had, and not have it typed or pressed twice: it sends an intent only where a row says so, and
+/// sends again only what carries one. A Cursio from before tells nothing of it, which is read as `false`.
+fn tell_once(rows: &mut Value, once: bool) {
+    for row in rows.as_array_mut().into_iter().flatten() {
+        row["once"] = json!(once);
     }
 }
 
@@ -2118,6 +2131,7 @@ fn ps(rest: &[String]) -> Done {
     if args.flag(&["--json"]) {
         let mut rows = json(&panes);
         tell_server(&mut rows, line.server_id());
+        tell_once(&mut rows, line.serves(crate::wire::READS_INPUT_ONCE));
         println!("{}", serde_json::to_string_pretty(&rows).unwrap_or_default());
     } else {
         print!("{}", table(&panes, mine()));
@@ -2346,13 +2360,14 @@ pub(crate) fn piped_text(mut from: impl std::io::Read) -> Result<String, String>
 /// typing is not typed to: where the count differs it is refused with exit 1 (nothing was typed) in the same words as `answer`'s. What is left is the moment inside the server between that decision and the
 /// write into the pane, which is the same for every typed line. A server of an older build cannot hold the words and is sent none (exit 2).
 fn send(rest: &[String]) -> Done {
-    let args = Args::read(rest, &["--no-enter", "--force"], &["--when", "--said"])?;
+    let args = Args::read(rest, &["--no-enter", "--force"], &["--when", "--said", "--intent"])?;
     let when_idle = parse_when_idle(&args)?;
     let force = args.flag(&["--force"]);
     let said = match args.option(&["--said"]) {
         None => None,
         Some(text) => Some(text.trim().parse::<u64>().map_err(|_| format!("--said wants a number, not {text}"))?),
     };
+    let intent = intent_of(&args, said.is_some(), "cursio send --said N --intent I PANE TEXT")?;
     let mut words = args.words.iter();
     let pane = words.next();
     let text: Vec<&String> = words.collect();
@@ -2370,16 +2385,47 @@ fn send(rest: &[String]) -> Done {
         eprintln!("cursio: {}: pane {pane} is of another session server than the one that said how often the agent had spoken", crate::wire::SAID_MOVED);
         return Ok(1);
     };
-    send_on(&mut line, pane, &text, !args.flag(&["--no-enter"]), said, mine(), when_idle, force)
+    send_once_on(&mut line, pane, &text, !args.flag(&["--no-enter"]), said, intent, mine(), when_idle, force)
+}
+
+/// The `--intent` of a command that holds its input to a count: which reply or press this is (`Request::SayIf::intent`), the same for every time that the very same one is sent again. It goes with
+/// `--said`: input that is held to no count is carried out each time it comes, and has no one thing that it is sent again as. `held` says that `--said` was given, and `example` is the line that says how they go together.
+fn intent_of(args: &Args, held: bool, example: &str) -> Result<Option<u64>, String> {
+    match args.option(&["--intent"]) {
+        None => Ok(None),
+        Some(_) if !held => Err(format!("--intent goes with --said: {example}")),
+        Some(text) => text.trim().parse::<u64>().map(Some).map_err(|_| format!("--intent wants a number, not {text}")),
+    }
+}
+
+/// `send_once_on` for words that carry no intent: what the tests of the count call.
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn send_on(line: &mut Line, pane: u32, text: &str, enter: bool, said: Option<u64>, from: Option<u32>, when_idle: bool, force: bool) -> Done {
+    send_once_on(line, pane, text, enter, said, None, from, when_idle, force)
 }
 
 /// What `send` does at `pane` over `line`, as the caller `from`. Apart from `send` so that a test can run it against a server. `said` is `--said`: the words go in the one request that the server holds to
 /// that status (`Request::SayIf`), and are typed only where the agent has it still, at the moment that the server decides (nothing is typed otherwise, and that is exit 1). A server that cannot hold them
 /// (one of an older build, which would hang up on the request) is not sent them, and nothing is typed (exit 2): there is no way round it that would type them to a question that may be another. Words that are
-/// held for later (`--when idle`) are no words to hold to a status, and are refused with it.
+/// held for later (`--when idle`) are no words to hold to a status, and are refused with it. `intent` is `--intent`: which reply the words are, and the server types the words of an intent once for it and the
+/// count. A server that does not say that it does (`READS_INPUT_ONCE`) reads the request and drops the intent, and would type the words each time that they came: it is sent none, and nothing is typed (exit 2).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn send_on(line: &mut Line, pane: u32, text: &str, enter: bool, said: Option<u64>, from: Option<u32>, when_idle: bool, force: bool) -> Done {
+pub(crate) fn send_once_on(
+    line: &mut Line,
+    pane: u32,
+    text: &str,
+    enter: bool,
+    said: Option<u64>,
+    intent: Option<u64>,
+    from: Option<u32>,
+    when_idle: bool,
+    force: bool,
+) -> Done {
     let Some(said) = said else {
+        if intent.is_some() {
+            return Err("--intent goes with --said: words that are held to no count have no one reply to be sent again as".into());
+        }
         say_with(line, pane, text, enter, from, when_idle, force)?;
         return Ok(0);
     };
@@ -2389,10 +2435,13 @@ pub(crate) fn send_on(line: &mut Line, pane: u32, text: &str, enter: bool, said:
     if !line.serves(crate::wire::READS_INPUT_IF) {
         return Err(OLDER_SERVER_FOR_SAID.into());
     }
+    if intent.is_some() && !line.serves(crate::wire::READS_INPUT_ONCE) {
+        return Err(OLDER_SERVER_FOR_INTENT.into());
+    }
     // On another computer the text is read here, for the Manager that this pane's agent has: that server is sent no sender (`remote_safe_parent`).
     check_machine_typing(machine(), env_pane(), || crate::server::typed_text_read(text, enter))?;
     let sent = line
-        .call(&Request::SayIf { pane, text: text.to_string(), enter, said, from: told_sender(from), force })
+        .call(&Request::SayIf { pane, text: text.to_string(), enter, said, from: told_sender(from), force, intent })
         .map_err(io)?;
     if held_input_typed(sent)? {
         Ok(0)
@@ -2405,6 +2454,11 @@ pub(crate) fn send_on(line: &mut Line, pane: u32, text: &str, enter: bool, said:
 /// What a server of a build before `--said` is told in words: it cannot hold typed words, or the keys of an answer, to the status that they were written for, and it hangs up on the request that does. The
 /// server is not broken: it is old, and nothing was typed.
 const OLDER_SERVER_FOR_SAID: &str = "the session server here was started by an older Cursio that cannot hold input to what the agent said (--said), so nothing was typed. \
+     Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again";
+
+/// What a server of a build that holds input to a count (`--said`) and has not got the intent (`READS_INPUT_ONCE`) is told in words: it would type the words, or press the keys, each time they came, which is what an
+/// intent is for not to happen when a command is sent again because no word of it came back. Nothing was typed.
+const OLDER_SERVER_FOR_INTENT: &str = "the session server here was started by an older Cursio that cannot carry out input once for the reply it was sent for (--intent), so nothing was typed. \
      Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again";
 
 /// What the server said to input that is held to what the agent has said (`Request::SayIf`, `Request::KeysIf`): whether it was typed. A refusal because the agent has said something since is no error:
@@ -2592,16 +2646,16 @@ pub(crate) fn chosen_by(menu: &menu::Menu, keys: &[String]) -> Option<usize> {
     })
 }
 
-/// `cursio answer PANE [OPTION [--label TEXT] [--said N]]`: what the agent in a pane is asking, read off its screen, and with an option the keys
+/// `cursio answer PANE [OPTION [--label TEXT] [--said N [--intent I]]]`: what the agent in a pane is asking, read off its screen, and with an option the keys
 /// that choose it. With `--label` the keys are pressed only when the option is that text, as read on the one reading of the screen
 /// that the keys are made from: a window on another computer checks and presses in one call this way, and not in two. With `--said` they are
 /// pressed only while the agent has said as many times as the window had heard when it was picked (`said_by`): a command that was held up on the
 /// way, or a card that was drawn long ago, is not the answer to the question that the agent asks by the time it is there, though that one has the
-/// very same offers.
+/// very same offers. With `--intent` as well they are pressed once for that press: one that is sent again with the same intent, because no word of the first came back, is not pressed a second time.
 fn answer(rest: &[String]) -> Done {
-    let args = Args::read(rest, &[], &["--label", "--said"])?;
+    let args = Args::read(rest, &[], &["--label", "--said", "--intent"])?;
     if args.words.len() > 2 {
-        return Err("cursio answer PANE [OPTION [--label TEXT] [--said N]]".into());
+        return Err("cursio answer PANE [OPTION [--label TEXT] [--said N [--intent I]]]".into());
     }
     let label = args.option(&["--label"]);
     if label.is_some() && args.words.len() < 2 {
@@ -2612,13 +2666,14 @@ fn answer(rest: &[String]) -> Done {
         Some(_) if args.words.len() < 2 => return Err("--said goes with an option: cursio answer PANE OPTION --said N".into()),
         Some(text) => Some(text.trim().parse::<u64>().map_err(|_| format!("--said wants a number, not {text}"))?),
     };
+    let intent = intent_of(&args, said.is_some(), "cursio answer PANE OPTION --said N --intent I")?;
     let mut line = connect(false)?;
     let pane = target(&mut line, args.words.first())?;
     let Ok(said) = said_on(&line, said) else {
         eprintln!("cursio: {}: pane {pane} is of another session server than the one that said how often the agent had spoken", crate::wire::SAID_MOVED);
         return Ok(1);
     };
-    answer_on(&mut line, pane, args.words.get(1).map(String::as_str), label, said, told_sender(mine()))
+    answer_once_on(&mut line, pane, args.words.get(1).map(String::as_str), label, said, intent, told_sender(mine()))
 }
 
 /// How many times the agent in `pane` has said anything to the server (`PaneStatus::serial`): none for an agent that has said nothing. The number is
@@ -2631,11 +2686,30 @@ fn said_by(line: &mut Line, pane: u32) -> Result<u64, String> {
     Ok(info.status.as_ref().map_or(0, |status| status.serial))
 }
 
+/// `answer_once_on` for a press that carries no intent: what the tests of the count call.
+#[cfg(test)]
+pub(crate) fn answer_on(line: &mut Line, pane: u32, option: Option<&str>, label: Option<&str>, said: Option<u64>, from: Option<u32>) -> Done {
+    answer_once_on(line, pane, option, label, said, None, from)
+}
+
 /// What `answer` does at `pane` over `line`, as the caller `from` (the number that the server is told: `told_sender`). Apart from `answer`
 /// so that a test can run it against a server and see what an agent and a person each get. `said` is `--said`: the keys are pressed only when the
 /// agent's count is that number at the last moment before they are, which is after the screen was read, so that a question that came with a
-/// word of the agent between the reading and the press is refused, and not answered with keys that were made for the one before.
-pub(crate) fn answer_on(line: &mut Line, pane: u32, option: Option<&str>, label: Option<&str>, said: Option<u64>, from: Option<u32>) -> Done {
+/// word of the agent between the reading and the press is refused, and not answered with keys that were made for the one before. `intent` is `--intent`: which press it is, and the server presses the keys of an
+/// intent once for it and the count. A server that does not say that it does (`READS_INPUT_ONCE`) reads the request and drops the intent, and would press the keys each time that they came: it is sent none, and
+/// nothing is pressed (exit 2).
+pub(crate) fn answer_once_on(
+    line: &mut Line,
+    pane: u32,
+    option: Option<&str>,
+    label: Option<&str>,
+    said: Option<u64>,
+    intent: Option<u64>,
+    from: Option<u32>,
+) -> Done {
+    if intent.is_some() && said.is_none() {
+        return Err("--intent goes with --said: a press that is held to no count has no one press to be sent again as".into());
+    }
     let screen = match line.call(&Request::Read { pane, lines: 0, marked: true }).map_err(io)? {
         Reply::Text { text, .. } => text,
         Reply::Error { message, .. } => return Err(message),
@@ -2668,7 +2742,10 @@ pub(crate) fn answer_on(line: &mut Line, pane: u32, option: Option<&str>, label:
                     if !line.serves(crate::wire::READS_INPUT_IF) {
                         return Err(OLDER_SERVER_FOR_SAID.into());
                     }
-                    let sent = line.call(&Request::KeysIf { pane, keys, said, from, force: true }).map_err(io)?;
+                    if intent.is_some() && !line.serves(crate::wire::READS_INPUT_ONCE) {
+                        return Err(OLDER_SERVER_FOR_INTENT.into());
+                    }
+                    let sent = line.call(&Request::KeysIf { pane, keys, said, from, force: true, intent }).map_err(io)?;
                     if !held_input_typed(sent)? {
                         eprintln!("cursio: it asks something else now: pane {pane} has said something since option {at} was picked");
                         return Ok(1);

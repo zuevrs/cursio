@@ -895,8 +895,9 @@ pub enum Request {
     /// `Say`, held to what the agent in the pane has said: the server types the words only while the status that the pane has is the one numbered `said` (`PaneStatus::serial`), and says
     /// so with `Reply::Error` whose words begin with `SAID_MOVED` (nothing was typed) where it is another or the pane has none. The count is looked at where the server decides whether the
     /// words may be typed, in the same turn of the pane's lock, so an agent that speaks between a command's check and its typing cannot be typed to. A request of the same sender, power and
-    /// typing rules as `Say` (a server reads it as the `Say` that it is), never held for idle. The very same words for the very same count are typed once: sent again within two minutes, after a word back that
-    /// was lost, they are answered `Ok` and not typed a second time (`server_typed_once`). Only a server that said `input_if` in `Welcome::reads` can read it, and a command asks first.
+    /// typing rules as `Say` (a server reads it as the `Say` that it is), never held for idle. With an `intent` the words are typed once for it: the very same reply that is sent again, after a word back
+    /// that was lost, is answered `Ok` and not typed a second time, and another reply of the very same words is another intent and is typed (`server_typed_once`). Only a server that said `input_if` in
+    /// `Welcome::reads` can read it (and `input_once` for the `intent`), and a command asks first.
     SayIf {
         pane: u32,
         text: String,
@@ -906,8 +907,13 @@ pub enum Request {
         from: Option<u32>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         force: bool,
+        /// Which reply this is: a number that the sender makes for each reply that a person gives, and sends again unchanged for as long as it is that same reply (a send that no word came back
+        /// for). It is made of nothing that was typed, and the server keeps it with the pane and the count, and no words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        intent: Option<u64>,
     },
-    /// `Keys`, held to what the agent in the pane has said, as `SayIf` holds a `Say`: the keys of an answer are pressed only while the status of the pane is the one that it was picked on.
+    /// `Keys`, held to what the agent in the pane has said, as `SayIf` holds a `Say`: the keys of an answer are pressed only while the status of the pane is the one that it was picked on. With an `intent` they
+    /// are pressed once for it, as the words of `SayIf` are typed.
     KeysIf {
         pane: u32,
         keys: Vec<String>,
@@ -916,6 +922,8 @@ pub enum Request {
         from: Option<u32>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         force: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        intent: Option<u64>,
     },
 }
 
@@ -1108,6 +1116,8 @@ impl Request {
             Request::Queues { .. } => Some(READS_QUEUED),
             Request::QueuesApart { .. } => Some(READS_QUEUED_APART),
             Request::UpgradeNews | Request::Upgrade { .. } => Some(READS_UPGRADE),
+            // With an intent the request is read at its own word: a server that does not say it reads the request and drops the intent, and would carry the input out each time it came.
+            Request::SayIf { intent: Some(_), .. } | Request::KeysIf { intent: Some(_), .. } => Some(READS_INPUT_ONCE),
             Request::SayIf { .. } | Request::KeysIf { .. } => Some(READS_INPUT_IF),
             _ => None,
         }
@@ -1158,6 +1168,9 @@ pub const READS_UPGRADE: &str = "upgrade";
 /// A server that says this reads `Request::SayIf` and `Request::KeysIf`: typed words and the keys of an answer that are held to the status the agent had when they were written, looked at where the
 /// server types them. One from before it hangs up on the words, so a command that holds input to a status sends them to no other, and types nothing where the server does not say it.
 pub const READS_INPUT_IF: &str = "input_if";
+/// A server that says this carries out the input of `Request::SayIf` and `Request::KeysIf` that has an `intent` once for it, and says `input_if` too. One that says only `input_if` reads the same request
+/// and does not read the intent, so it would type the words or press the keys each time they came: a window sends an intent to no other, and sends again only what carries one.
+pub const READS_INPUT_ONCE: &str = "input_once";
 /// How the words of a refusal of `SayIf` and `KeysIf` begin where the agent has said something since: nothing was typed, and what was written was for the question before.
 pub const SAID_MOVED: &str = "it asks something else now";
 
@@ -1185,6 +1198,7 @@ pub fn reads() -> Vec<String> {
         #[cfg(unix)]
         READS_UPGRADE.to_string(),
         READS_INPUT_IF.to_string(),
+        READS_INPUT_ONCE.to_string(),
     ]
 }
 

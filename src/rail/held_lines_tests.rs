@@ -21,11 +21,14 @@ fn forty() -> String {
 
 #[test]
 fn a_refusal_of_forty_lines_is_said_in_the_lines_of_the_pill_and_begins_as_it_did() {
-    for stage in [Stage::Failed(forty()), Stage::Kept(forty())] {
+    // A lost acknowledgment does not establish refusal. Keep the error visible in all three cases.
+    for (stage, prefix) in [(Stage::Failed(forty()), "Not sent to Claude Code on devbox"),
+        (Stage::Kept(forty()), "Delivery to Claude Code on devbox unconfirmed. Will retry"),
+        (Stage::Unconfirmed(forty()), "Delivery to Claude Code on devbox unconfirmed")] {
         for here in [true, false] {
             let words = pending("Yes", stage.clone()).words(here);
             assert!(lines(&words) <= HELD_LINES, "{here}: {} lines of at most {HELD_LINES}: {words:?}", lines(&words));
-            assert!(words.starts_with("Not sent to Claude Code on devbox: ssh said 1\nssh said 2"), "{here}: the words begin as they did: {words:?}");
+            assert!(words.starts_with(&format!("{prefix}: ssh said 1\nssh said 2")), "{here}: the words begin as they did: {words:?}");
         }
     }
 }
@@ -47,7 +50,7 @@ fn what_is_short_is_said_whole_as_it_was() {
     assert_eq!(sent(Stage::Held).words(true), "Sending \u{201c}Yes\u{201d}");
     assert_eq!(sent(Stage::Sending).words(false), "Sending \u{201c}Yes\u{201d} to Claude Code on devbox\u{2026}");
     assert_eq!(sent(Stage::Failed("could not reach devbox".into())).words(true), "Not sent to Claude Code on devbox: could not reach devbox");
-    assert_eq!(sent(Stage::Kept("devbox is off".into())).words(true), "Not sent to Claude Code on devbox: devbox is off. Will try again.");
+    assert_eq!(sent(Stage::Kept("devbox is off".into())).words(true), "Delivery to Claude Code on devbox unconfirmed. Will retry: devbox is off");
     let two = sent(Stage::Failed("first\nsecond".into())).words(true);
     assert_eq!(two, "Not sent to Claude Code on devbox: first\nsecond", "two lines are the two that the pill has");
 }

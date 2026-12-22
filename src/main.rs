@@ -910,8 +910,8 @@ usage: cursio                 open the window
        cursio --voice [phrases]
                               whether dictation can work: the permissions it has,
                               and the language it would listen in; `phrases` has
-                              the recognizer of this Mac hear two phrases that its
-                              own voice says into memory, with no microphone and
+                              this Mac's recognizer hear two phrases that its own
+                              voice says into memory, with no microphone and
                               nothing played, and stops where dictation could not run
        cursio checkpoint save|list|diff|undo|prune [--scope S] [--root DIR] [--machine NAME] [--json]
                               the files of a project as they were at the start and the

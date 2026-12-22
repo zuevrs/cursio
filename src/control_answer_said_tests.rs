@@ -86,6 +86,16 @@ impl Seat {
     fn reply(&mut self, said: Option<u64>) -> Done {
         send_on(&mut self.line, ASKING, "use the second", true, said, None, false, true)
     }
+
+    /// `cursio answer ASKING 1 --label Yes`, held to `said` and pressed once as the press that `intent` names (`--intent`).
+    fn press_once(&mut self, said: Option<u64>, intent: Option<u64>) -> Done {
+        answer_once_on(&mut self.line, ASKING, Some("1"), Some("Yes"), said, intent, None)
+    }
+
+    /// `cursio send --force ASKING TEXT`, held to `said` and typed once as the reply that `intent` names (`--intent`).
+    fn reply_once(&mut self, said: Option<u64>, intent: Option<u64>) -> Done {
+        send_once_on(&mut self.line, ASKING, "use the second", true, said, intent, None, false, true)
+    }
 }
 
 #[test]
@@ -199,6 +209,25 @@ fn ps_tells_the_count_of_an_agent_with_the_number_of_its_server_and_none_for_one
     assert_eq!(said_here(server, said_token(server, serial)), Some(serial));
 }
 
+/// What `ps --json` says of the pane `pane` in `rows`, under `once`.
+fn once_in(rows: &Value, pane: u32) -> Option<Value> {
+    rows.as_array().and_then(|rows| rows.iter().find(|row| row["pane"] == json!(pane))).map(|row| row["once"].clone())
+}
+
+#[test]
+fn ps_tells_in_every_row_whether_the_server_carries_input_out_once_for_an_intent() {
+    let mut seat = seat();
+    seat.says(AgentState::Waiting);
+    let mut rows = json(&panes_of(&mut seat.line).expect("the server lists its panes"));
+    assert_eq!(once_in(&rows, ASKING), Some(Value::Null), "the rows say nothing of it until the command tells it");
+    // The server of this build says the word, and the command tells it of every pane, the one that asks and the one that has said nothing.
+    tell_once(&mut rows, seat.line.serves(crate::wire::READS_INPUT_ONCE));
+    assert_eq!((once_in(&rows, ASKING), once_in(&rows, SILENT)), (Some(json!(true)), Some(json!(true))));
+    // One that does not say it is told as `false`, so a window never sends an intent to it.
+    tell_once(&mut rows, false);
+    assert_eq!((once_in(&rows, ASKING), once_in(&rows, SILENT)), (Some(json!(false)), Some(json!(false))));
+}
+
 #[test]
 fn what_asks_nothing_or_asks_something_else_is_refused_for_that_before_the_count_is_asked() {
     let mut seat = seat();
@@ -253,33 +282,92 @@ fn words_held_to_the_count_are_typed_while_the_agent_has_said_no_more_and_are_no
     assert!(!Seat::typed(&seat.asking).is_empty());
 }
 
+/// Mended to the NEW fact (it stood as `words_sent_again_for_the_same_count_are_told_typed_and_typed_once_while_the_keys_of_a_press_are_pressed_each_time`): what is carried out once is a reply or a press of an
+/// intent, which the sender makes for each thing that a person does and sends again unchanged for as long as it is that same thing. The same words for the same count are no longer taken for the same reply: two
+/// replies of the very same words that a person gives are both typed, and so are the keys of two presses.
 #[test]
-fn words_sent_again_for_the_same_count_are_told_typed_and_typed_once_while_the_keys_of_a_press_are_pressed_each_time() {
+fn a_reply_or_a_press_that_is_sent_again_with_the_intent_it_had_is_carried_out_once_and_any_other_is_carried_out() {
     let mut seat = seat();
     seat.says(AgentState::Waiting);
     let written_at = seat.said();
 
-    // The words were typed and no word of that came back, so the person sends them again, and the agent has said nothing since: they are told typed, as the first time was, and are not typed twice.
-    assert_eq!(seat.reply(Some(written_at)), Ok(0));
+    // The words were typed and no word of that came back, so they are sent again with the intent that they had, and the agent has said nothing since: they are told typed, as the first time was, and are not typed twice.
+    assert_eq!(seat.reply_once(Some(written_at), Some(11)), Ok(0));
     assert!(!Seat::typed(&seat.asking).is_empty(), "the words were typed into the pane");
-    assert_eq!(seat.reply(Some(written_at)), Ok(0), "told that they were typed");
+    assert_eq!(seat.reply_once(Some(written_at), Some(11)), Ok(0), "told that they were typed");
     assert!(Seat::typed(&seat.asking).is_empty(), "and not typed a second time");
-    // Words that are held to no count are typed as they always were, each time they are sent.
+    // The person gives the very same words again for the very same question: that is another reply, with another intent, and it is meant.
+    assert_eq!(seat.reply_once(Some(written_at), Some(12)), Ok(0));
+    assert!(!Seat::typed(&seat.asking).is_empty(), "a second reply of the same words is typed");
+    // Words that are held to no count, or to a count and no intent, are typed as they always were, each time they are sent.
     assert_eq!(seat.reply(None), Ok(0));
     assert!(!Seat::typed(&seat.asking).is_empty());
+    for _ in 0..2 {
+        assert_eq!(seat.reply(Some(written_at)), Ok(0));
+        assert!(!Seat::typed(&seat.asking).is_empty(), "no intent, no memory of them: nothing says that they are the same reply");
+    }
 
     // The agent went on and asks again in the very same words: the same words for the question that is asked now are typed.
     seat.says(AgentState::Working);
     seat.says(AgentState::Waiting);
     let now = seat.said();
-    assert_eq!(seat.reply(Some(now)), Ok(0));
+    assert_eq!(seat.reply_once(Some(now), Some(13)), Ok(0));
     assert!(!Seat::typed(&seat.asking).is_empty(), "words for another count are for another question");
 
-    // The keys of an answer are not held so: a box that is ticked and ticked again presses the same keys at the same count, and both are meant.
-    assert_eq!(seat.press(Some(now)), Ok(0));
+    // The keys of a press are carried out once for their intent: sent again with it, they are told pressed and are not pressed twice; a box that is ticked and ticked again is another press, and is pressed.
+    assert_eq!(seat.press_once(Some(now), Some(21)), Ok(0));
     assert!(!Seat::typed(&seat.asking).is_empty());
-    assert_eq!(seat.press(Some(now)), Ok(0));
-    assert!(!Seat::typed(&seat.asking).is_empty(), "the same press for the same count is pressed again");
+    assert_eq!(seat.press_once(Some(now), Some(21)), Ok(0), "told that it was pressed");
+    assert!(Seat::typed(&seat.asking).is_empty(), "and not pressed a second time: no word of the first came back");
+    assert_eq!(seat.press_once(Some(now), Some(22)), Ok(0));
+    assert!(!Seat::typed(&seat.asking).is_empty(), "the same press for the same count, made again by the person, is pressed");
+    // A press that carries no intent is pressed each time, as it always was.
+    for _ in 0..2 {
+        assert_eq!(seat.press(Some(now)), Ok(0));
+        assert!(!Seat::typed(&seat.asking).is_empty());
+    }
+}
+
+#[test]
+fn an_intent_is_held_to_the_count_so_what_is_sent_again_for_the_question_before_is_refused_and_the_next_question_is_free_of_it() {
+    let mut seat = seat();
+    seat.says(AgentState::Waiting);
+    let picked_at = seat.said();
+    assert_eq!(seat.press_once(Some(picked_at), Some(31)), Ok(0));
+    assert!(!Seat::typed(&seat.asking).is_empty());
+    assert_eq!(seat.reply_once(Some(picked_at), Some(32)), Ok(0));
+    assert!(!Seat::typed(&seat.asking).is_empty());
+
+    // The agent was answered, went on, and asks the very same question again, with the same offers on its screen. What is sent again with its intent is for the question before: refused for the count, and not told done.
+    seat.says(AgentState::Working);
+    show(&seat.server, ASKING);
+    seat.says(AgentState::Waiting);
+    let now = seat.said();
+    assert!(now > picked_at);
+    assert_eq!(seat.press_once(Some(picked_at), Some(31)), Ok(1), "refused for the count: exit 1, and nothing was pressed");
+    assert_eq!(seat.reply_once(Some(picked_at), Some(32)), Ok(1), "refused for the count: exit 1, and nothing was typed");
+    assert!(Seat::typed(&seat.asking).is_empty());
+
+    // The same intents for the question that is asked now are pressed and typed: an intent was carried out for a count, and another count is another question.
+    assert_eq!(seat.press_once(Some(now), Some(31)), Ok(0));
+    assert!(!Seat::typed(&seat.asking).is_empty());
+    assert_eq!(seat.reply_once(Some(now), Some(32)), Ok(0));
+    assert!(!Seat::typed(&seat.asking).is_empty());
+}
+
+#[test]
+fn an_intent_that_was_not_carried_out_because_the_pane_asks_nothing_is_not_used_up() {
+    let mut seat = seat();
+    seat.says(AgentState::Waiting);
+    let picked_at = seat.said();
+    // The screen asks nothing any more: refused before the server is asked, so the intent is not put down.
+    seat.server.feed_test_pane(ASKING, "\x1b[2J\x1b[H$ ");
+    assert_eq!(seat.press_once(Some(picked_at), Some(41)), Ok(1));
+    assert!(Seat::typed(&seat.asking).is_empty());
+    // The same press, sent again with the same intent once it asks again, is pressed: it was not.
+    show(&seat.server, ASKING);
+    assert_eq!(seat.press_once(Some(picked_at), Some(41)), Ok(0));
+    assert!(!Seat::typed(&seat.asking).is_empty(), "it is pressed the first time that it can be");
 }
 
 #[test]
@@ -312,6 +400,26 @@ fn the_count_of_a_reply_is_read_where_the_other_words_are_and_what_is_wrong_with
 }
 
 #[test]
+fn the_intent_of_a_reply_or_a_press_is_read_where_the_other_words_are_goes_with_the_count_and_what_is_wrong_with_it_is_said_before_a_server_is_asked() {
+    let words = |items: &[&str]| items.iter().map(|item| item.to_string()).collect::<Vec<String>>();
+    let parsed = Args::read(&words(&["--force", "--said", "12", "--intent", "99", "--", "7", "--intent", "yes"]), &["--no-enter", "--force"], &["--when", "--said", "--intent"]).unwrap();
+    assert_eq!(
+        (parsed.option(&["--intent"]), parsed.words.as_slice()),
+        (Some("99"), ["7".to_string(), "--intent".to_string(), "yes".to_string()].as_slice()),
+        "after the `--` everything is text, `--intent` too"
+    );
+    // A Cursio from before the word refuses it, and types nothing: what a window that sends a reply again with the intent that it had relies on.
+    assert_eq!(Args::read(&words(&["--said", "12", "--intent", "99", "7", "hi"]), &["--no-enter", "--force"], &["--when", "--said"]).err().as_deref(), Some("--intent is not an option of this command"));
+    // What is wrong with it is said before any server is asked, and nothing is typed or pressed anywhere.
+    assert_eq!(send(&words(&["--said", "12", "--intent", "x", "7", "hi"])), Err("--intent wants a number, not x".to_string()));
+    assert_eq!(send(&words(&["--said", "12", "--intent", "-1", "7", "hi"])), Err("--intent wants a number, not -1".to_string()));
+    assert_eq!(send(&words(&["--said", "12", "7", "hi", "--intent"])), Err("--intent wants a value".to_string()));
+    assert_eq!(send(&words(&["--intent", "5", "7", "hi"])), Err("--intent goes with --said: cursio send --said N --intent I PANE TEXT".to_string()));
+    assert_eq!(answer(&words(&["7", "1", "--said", "3", "--intent", "x"])), Err("--intent wants a number, not x".to_string()));
+    assert_eq!(answer(&words(&["7", "1", "--intent", "5"])), Err("--intent goes with --said: cursio answer PANE OPTION --said N --intent I".to_string()));
+}
+
+#[test]
 fn input_held_to_a_count_is_refused_by_the_server_that_types_it_whatever_the_command_read_before() {
     let mut seat = seat();
     seat.says(AgentState::Waiting);
@@ -321,8 +429,8 @@ fn input_held_to_a_count_is_refused_by_the_server_that_types_it_whatever_the_com
     seat.says(AgentState::Working);
     seat.says(AgentState::Waiting);
     for request in [
-        Request::SayIf { pane: ASKING, text: "use the second".into(), enter: true, said: written_at, from: None, force: true },
-        Request::KeysIf { pane: ASKING, keys: vec!["1".into(), "enter".into()], said: written_at, from: None, force: true },
+        Request::SayIf { pane: ASKING, text: "use the second".into(), enter: true, said: written_at, from: None, force: true, intent: None },
+        Request::KeysIf { pane: ASKING, keys: vec!["1".into(), "enter".into()], said: written_at, from: None, force: true, intent: None },
     ] {
         match seat.line.call(&request).expect("the server answers") {
             Reply::Error { message, .. } => assert!(message.starts_with(crate::wire::SAID_MOVED), "{message}"),
@@ -334,7 +442,7 @@ fn input_held_to_a_count_is_refused_by_the_server_that_types_it_whatever_the_com
     let now = seat.said();
     let typed = seat
         .line
-        .call(&Request::SayIf { pane: ASKING, text: "use the second".into(), enter: true, said: now, from: None, force: true })
+        .call(&Request::SayIf { pane: ASKING, text: "use the second".into(), enter: true, said: now, from: None, force: true, intent: None })
         .expect("the server answers");
     assert!(matches!(typed, Reply::Ok), "{typed:?}");
     assert!(!Seat::typed(&seat.asking).is_empty(), "the words were typed into the pane");

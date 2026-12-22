@@ -1,70 +1,78 @@
-//! Words that answer a question are typed once for the question that they were written for (`Request::SayIf`).
+//! Input that has an intent is carried out once for it (`Request::SayIf`, `Request::KeysIf`).
 //!
-//! A window that answers an agent of another computer over ssh is told nothing when the word back of its command is lost, and the command may have run: the words were typed, and the connection fell before
-//! the command could say so. The person has the words back on the card and sends them again. The check of the count (`gate_input_checked`) lets them through where the agent has said nothing since, which is
-//! so for a program that tells nothing of what it does with a line and for one that is busy and keeps the line for later, and they would be typed a second time. So the server remembers the words that it
-//! typed for a count, and to the very same words for the very same count a little after it says `Ok`, as the first time did, and types nothing: they were typed, and that is what the sender asks.
+//! A window that answers an agent of another computer over ssh is told nothing when the word back of its command is lost, and the command may have run: the words were typed, or the keys pressed, and the
+//! connection fell before the command could say so. The window sends it again (a press that was kept for the computer, words that the person sends once more from the card), and the check of the count
+//! (`gate_input_checked`) lets it through where the agent has said nothing since, which is so for a program that tells nothing of what it does with a line and for one that has not got to it yet: it would
+//! be typed or pressed a second time. So the window names each reply and each press that a person makes with a number of its own (`intent`), the same for every time that the very same one is sent again
+//! and another for the next that the person makes, and the server remembers the intents that it carried out, with the pane and the count that they were for. An input of an intent that was carried out for
+//! that count a little before is answered `Ok`, as the first time was, and nothing is done: it was done, and that is what the sender asks.
 //!
-//! What it does not do: hold other words (a person who writes something else for the same question is heard), hold the keys of an answer (`Request::KeysIf`: a box that is ticked and ticked again presses the
-//! same keys at the same count, and both are meant), or send anything again. A server that was replaced by another build of itself (`server_swap`) has forgotten what it typed.
+//! What this is not: a hold on words. The number is made by the window out of nothing that the person wrote, and the server keeps no words and nothing made of them, so two replies of the very same words and
+//! two presses of the very same keys, which are two things that the person did, are two intents and both are carried out. Input with no intent is carried out each time, as it always was. A server that
+//! was replaced by another build of itself (`server_swap`) has forgotten what it did, and the count that a window holds an input to is the count of the server that told it (`control::said_token`), so what
+//! is sent again to a server that was started anew is refused as the count of another.
+//!
+//! Nothing is locked while anything is written or waited for: the memory is a short list under a lock of its own, taken for a moment where the typing guard has let an input through and again where it
+//! ended badly.
 
 use super::*;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::collections::VecDeque;
 
-/// How long the words that were typed are remembered: past the time that a command waits for its word back over ssh, and for a command that was held up on the way and is let go late, as well as for the person
-/// who looks at the card, reads that no word came back, and sends the words again. An agent that has not gone on by then has not taken them, and the same words are typed again.
-pub(super) const TYPED_ONCE_FOR: Duration = Duration::from_secs(120);
+/// How long an intent that was carried out is remembered: past the time that a command waits for its word back over ssh, past a command that was held up on the way and is let go late, and past the time
+/// that a computer that could not be reached is out of reach before the window sends again what it kept. An agent that has said nothing for longer than that, of an input that went in, is not one that waits
+/// for the very same thing, so the intent is let go.
+pub(super) const DONE_FOR: Duration = Duration::from_secs(30 * 60);
 
-/// What the words are, to tell the same words from others: a hash of them, so that a long line is not kept in memory.
-pub(super) fn digest_of(text: &str, enter: bool) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    (text, enter).hash(&mut hasher);
-    hasher.finish()
-}
+/// The most intents that are remembered, the oldest going first: a server that is answered a great many replies in `DONE_FOR` keeps a short list and not a growing one.
+pub(super) const MOST_DONE: usize = 512;
 
-/// The words that were last typed into a pane for a count: the count that they were written for (`PaneStatus::serial`), what they are (`digest_of`) and when.
+/// One input that was carried out: into which pane, as which intent, for which count of what the agent had said (`PaneStatus::serial`), and when.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct TypedFor {
+struct Done {
+    pane: u32,
+    intent: u64,
     said: u64,
-    words: u64,
     at: Instant,
 }
 
-/// What was typed into each pane for a count, lately: one entry for each pane, the latest, and none that is older than `TYPED_ONCE_FOR`.
+/// The inputs that were carried out lately, oldest first, none that is older than `DONE_FOR`, and no more than `MOST_DONE`.
 #[derive(Debug, Default)]
 pub(super) struct TypedOnce {
-    panes: HashMap<u32, TypedFor>,
+    done: VecDeque<Done>,
 }
 
 impl TypedOnce {
-    /// Whether the words `words` (`digest_of`) are to be typed into `pane` for the count `said`: not where the very same words were typed into it for that very count less than `TYPED_ONCE_FOR` ago. Where they
-    /// are to be, they are put down as typed in the same turn, so that two of them that come together are typed once, and `give_back` takes that away where they were not typed after all.
-    pub(super) fn claim(&mut self, pane: u32, said: u64, words: u64, now: Instant) -> bool {
-        self.panes.retain(|_, typed| now.saturating_duration_since(typed.at) < TYPED_ONCE_FOR);
-        if self.panes.get(&pane).is_some_and(|typed| typed.said == said && typed.words == words) {
+    /// Whether the input of `intent` is to be carried out in `pane` for the count `said`: not where it was carried out for that very count less than `DONE_FOR` ago. Where it is to be, it is put down as done in
+    /// the same turn, so that two of it that come together are carried out once, and `give_back` takes that away where it was not carried out after all.
+    pub(super) fn claim(&mut self, pane: u32, intent: u64, said: u64, now: Instant) -> bool {
+        while self.done.front().is_some_and(|front| now.saturating_duration_since(front.at) >= DONE_FOR) {
+            self.done.pop_front();
+        }
+        if self.done.iter().any(|done| done.pane == pane && done.intent == intent && done.said == said) {
             return false;
         }
-        self.panes.insert(pane, TypedFor { said, words, at: now });
+        if self.done.len() >= MOST_DONE {
+            self.done.pop_front();
+        }
+        self.done.push_back(Done { pane, intent, said, at: now });
         true
     }
 
-    /// The words that `claim` put down were not typed (the pane is gone, or its program ended): the same words that are sent again are to be typed.
-    pub(super) fn give_back(&mut self, pane: u32, said: u64, words: u64) {
-        if self.panes.get(&pane).is_some_and(|typed| typed.said == said && typed.words == words) {
-            self.panes.remove(&pane);
-        }
+    /// What `claim` put down was not carried out (the pane is gone, or its program ended): the very same input, sent again, is to be.
+    pub(super) fn give_back(&mut self, pane: u32, intent: u64, said: u64) {
+        self.done.retain(|done| !(done.pane == pane && done.intent == intent && done.said == said));
     }
 }
 
 impl Server {
-    /// Whether the words `words` (`digest_of`) are to be typed into `pane` for the count `said` now (`TypedOnce::claim`): asked where the typing guard has let them through, and answered with `Ok` and nothing
-    /// typed where they are not.
-    pub(super) fn claims_words(&self, pane: u32, said: u64, words: u64) -> bool {
-        lock(&self.typed_once).claim(pane, said, words, Instant::now())
+    /// Whether the input of `intent` is to be carried out in `pane` for the count `said` now (`TypedOnce::claim`): asked where the typing guard has let it through, and answered with `Ok` and nothing
+    /// done where it is not.
+    pub(super) fn claims_intent(&self, pane: u32, intent: u64, said: u64) -> bool {
+        lock(&self.typed_once).claim(pane, intent, said, Instant::now())
     }
 
-    /// The words that `claims_words` let through were not typed after all (`TypedOnce::give_back`).
-    pub(super) fn gives_back_words(&self, pane: u32, said: u64, words: u64) {
-        lock(&self.typed_once).give_back(pane, said, words);
+    /// The input that `claims_intent` let through was not carried out after all (`TypedOnce::give_back`).
+    pub(super) fn gives_back_intent(&self, pane: u32, intent: u64, said: u64) {
+        lock(&self.typed_once).give_back(pane, intent, said);
     }
 }

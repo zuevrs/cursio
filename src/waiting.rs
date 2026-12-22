@@ -447,6 +447,9 @@ pub struct Kept {
     /// How many times the agent had spoken when the answer was picked, where its computer says it (`farwatch::Row::said`): the words of an ask cannot tell it from the same ask
     /// made again, for a permission for one command is worded as the permission for the next, and the count can. None for a computer that does not say it (`Queue::bind_kept`).
     pub said: Option<u64>,
+    /// The intent that the press was sent with (`cursio answer --intent`), which it is sent again with: Cursio there carries a press out once for its intent, so a press that did get there the first time is
+    /// not made again by the second send. Only a press that has one is kept, for a computer that cannot do it would make the press twice (`Queue::bind_kept`).
+    pub intent: Option<u64>,
     /// Why it did not get there, in a line.
     pub why: String,
 }
@@ -630,16 +633,19 @@ impl Queue {
             asked: entry.waiting.title.clone(),
             ask: entry.waiting.id.clone(),
             said: None,
+            intent: None,
             why: why.to_string(),
         });
         self.entries.insert(key.clone(), entry);
         true
     }
 
-    /// The answer that `unsent` kept for the ask of a pane was picked while the agent had spoken `said` times: it is sent again only while that is still so (`Kept::said`).
-    pub fn bind_kept(&mut self, key: &Key, said: Option<u64>) {
+    /// The answer that `unsent` kept for the ask of a pane was picked while the agent had spoken `said` times: it is sent again only while that is still so (`Kept::said`), and with the `intent` that it
+    /// was sent with (`Kept::intent`).
+    pub fn bind_kept(&mut self, key: &Key, said: Option<u64>, intent: Option<u64>) {
         if let Some(kept) = self.entries.get_mut(key).and_then(|entry| entry.kept.as_mut()) {
             kept.said = said;
+            kept.intent = intent;
         }
     }
 

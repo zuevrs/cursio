@@ -69,8 +69,11 @@ fn later() -> Vec<(Request, &'static str)> {
         (Request::UpgradeNews, "upgrade"),
         (Request::Upgrade { binary: "/Applications/Cursio.app/Contents/MacOS/cursio".into() }, "upgrade"),
         // A command that holds typed words, or the keys of an answer, to the status that the agent had (`cursio send --said`, `cursio answer --said`) sends them only to a server that said `input_if`, which an older one would hang up on.
-        (Request::SayIf { pane: 1, text: "yes".into(), enter: true, said: 1, from: None, force: false }, "input_if"),
-        (Request::KeysIf { pane: 1, keys: vec!["1".into()], said: 1, from: None, force: false }, "input_if"),
+        (Request::SayIf { pane: 1, text: "yes".into(), enter: true, said: 1, from: None, force: false, intent: None }, "input_if"),
+        (Request::KeysIf { pane: 1, keys: vec!["1".into()], said: 1, from: None, force: false, intent: None }, "input_if"),
+        // The same two with an intent that the server is to carry them out once for (`cursio send --intent`, `cursio answer --intent`): a server that says only `input_if` reads the request and drops the intent, so they wait at a word of their own.
+        (Request::SayIf { pane: 1, text: "yes".into(), enter: true, said: 1, from: None, force: false, intent: Some(7) }, "input_once"),
+        (Request::KeysIf { pane: 1, keys: vec!["1".into()], said: 1, from: None, force: false, intent: Some(7) }, "input_once"),
     ]);
     later
 }
