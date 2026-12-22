@@ -1944,8 +1944,14 @@ impl SettingsView {
         let voice_before = (self.config.voice.language.clone(), self.config.voice.on_device);
         let speech_before = (self.config.voice.speech_voice.clone(), self.config.voice.speech_rate);
         let machines_before = if agent_changed { self.config.machines.clone() } else { Vec::new() };
+        let look_changed = self.config.check_updates() != config.check_updates();
         self.config = config.clone();
         self.changes_seen();
+        if look_changed {
+            // The window lets go of what it found when the look is turned off and asks nothing when it is turned on again (`Workspace::update_switched`): the versions that this page held
+            // from before are not the file's word any more, so the number on `Updates` and its rows are read again and not brought back.
+            self.about = self.about.read_again(&self.config);
+        }
         // What the test of Dictation hears in is what the file says now: a test that went on in the old one is over.
         if voice_before != (config.voice.language.clone(), config.voice.on_device) {
             self.test_leave(dictation_test::Leave::Setting, cx);

@@ -1191,6 +1191,8 @@ impl Workspace {
                     TerminalEvent::CommandEnded => {
                         cx.emit(WorkspaceEvent::CommandEnded);
                         this.set_up_ended(id, cx);
+                        // A person may have updated an agent in this pane: the versions are read again, so that the mark of an update that was made here goes without the window leaving the front.
+                        this.update_reread(cx);
                     }
                     // What the agent said of its tool servers is a notice of the window and no row of the Thread (`notices_list.rs`).
                     TerminalEvent::Aside(aside) => this.aside_told(id, aside.clone(), cx),

@@ -99,3 +99,16 @@ fn a_narrow_window_says_the_count_of_a_shut_fold_on_its_chip(cx: &mut TestAppCon
     let (chip, badge) = (boxes.at("page-advanced"), boxes.at("page-advanced-badge"));
     assert!(badge.x >= chip.x - 0.5 && badge.right() <= chip.right() + 0.5 && badge.y >= chip.y - 0.5 && badge.bottom() <= chip.bottom() + 0.5, "the badge {badge:?} is in the chip of the fold {chip:?}");
 }
+
+#[gpui_kit::test]
+fn the_number_on_updates_does_not_come_back_with_the_look_that_was_turned_off_and_on_again(cx: &mut TestAppContext) {
+    let (_guard, _handle, view) = settings_window(cx, Page::General, &Config::default());
+    told(cx, &view, false, 2, 0);
+    assert_eq!(looks(cx, &view), want(&[("updates", 2)]), "two agents have a newer version out");
+    // The window let go of what it found when the look was turned off, and asks nothing when it is turned on again: the page does not keep the two agents for that time.
+    let off = Config { check_updates: Some(false), ..Config::default() };
+    cx.update(|cx| view.update(cx, |view, cx| view.show(&off, crate::config::ThemeChoice::Auto, cx)));
+    assert!(looks(cx, &view).is_empty(), "the look is off: nothing is counted");
+    cx.update(|cx| view.update(cx, |view, cx| view.show(&Config::default(), crate::config::ThemeChoice::Auto, cx)));
+    assert!(looks(cx, &view).is_empty(), "turned on again, the page counts what the file says now and not what it knew before the look was turned off");
+}

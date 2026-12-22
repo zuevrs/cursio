@@ -858,6 +858,9 @@ impl SettingsView {
     pub fn look_again_if_here(&mut self, cx: &mut Context<Self>) {
         if self.page == Page::Updates {
             self.look_again_on_open(update_check::release_repo().is_some(), cx);
+        } else if self.config.check_updates() {
+            // The number that the list of pages says on `Updates` is made of the versions of the files as they are now, on whichever page the window comes back to.
+            cx.emit(SettingsEvent::ReadVersionsAgain);
         }
     }
 

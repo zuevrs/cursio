@@ -96,3 +96,33 @@ fn a_look_that_is_out_keeps_the_page_looking_through_a_press_until_its_answer_co
     assert!(!now(cx));
     assert_eq!(cx.update(|cx| view.read(cx).about.checked.clone()).as_deref(), Some(NO_NETWORK));
 }
+
+/// How many times the window is asked to read the versions again when the settings come back to the front on `page`.
+fn reads_on_return(cx: &mut TestAppContext, page: Page, config: &Config) -> usize {
+    let (_guard, _handle, view) = settings_window(cx, page, config);
+    let asked = Rc::new(RefCell::new(0));
+    let heard = asked.clone();
+    cx.update(|cx| {
+        cx.subscribe(&view, move |_, event: &SettingsEvent, _| {
+            if matches!(event, SettingsEvent::ReadVersionsAgain) {
+                *heard.borrow_mut() += 1;
+            }
+        })
+        .detach();
+    });
+    cx.update(|cx| view.update(cx, |view, cx| view.look_again_if_here(cx)));
+    let count = *asked.borrow();
+    count
+}
+
+#[gpui_kit::test]
+fn coming_back_to_the_settings_reads_the_versions_again_on_a_page_that_is_not_updates_too(cx: &mut TestAppContext) {
+    // The number on `Updates` in the list of pages is drawn on every page, so a return that reads the versions only on that page left it as it was.
+    assert_eq!(reads_on_return(cx, Page::General, &Config::default()), 1, "the window is asked to read the versions of the files again");
+}
+
+#[gpui_kit::test]
+fn coming_back_to_the_settings_reads_nothing_while_the_look_is_off(cx: &mut TestAppContext) {
+    let off = Config { check_updates: Some(false), ..Config::default() };
+    assert_eq!(reads_on_return(cx, Page::General, &off), 0, "updates are off: there is nothing to read");
+}

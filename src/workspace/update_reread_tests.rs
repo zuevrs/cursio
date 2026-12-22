@@ -9,6 +9,8 @@ use super::agent_update_window_tests::Scene;
 #[cfg(unix)]
 use crate::testkit::stage;
 #[cfg(unix)]
+use crate::terminal::TerminalEvent;
+#[cfg(unix)]
 use crate::update_check::Record;
 #[cfg(unix)]
 use gpui_kit::TestAppContext;
@@ -125,4 +127,30 @@ fn a_window_that_was_given_no_places_reads_nothing(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(scene.2.read_with(cx, |ws, _| ws.update.reread.is_none()), "a window that was given no places starts no program");
     assert_eq!(starts(&scene), 0);
+}
+
+/// The shell of the pane in front says that its command is over (`OSC 133;D`), as it does at the end of each command that a person runs there.
+#[cfg(unix)]
+fn command_ends(cx: &mut TestAppContext, scene: &Scene) {
+    let pane = scene.2.read_with(cx, |ws, _| ws.active_pane_of_test()).expect("a tab is open");
+    let terminal = scene.2.read_with(cx, |ws, _| ws.terminal_of(pane)).expect("it has its terminal");
+    terminal.update(cx, |_, cx| cx.emit(TerminalEvent::CommandEnded));
+    settled(cx, scene);
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn an_agent_updated_by_hand_in_a_pane_of_the_open_window_loses_its_mark_when_the_command_ends(cx: &mut TestAppContext) {
+    let scene = open_agents(cx, "reread-command", &[CLAUDE]);
+    assert_eq!(marks(cx, &scene), 1, "2.1.2 runs and 2.1.9 is out: the window was opened with the mark");
+    // The window is away for a moment, then the person updates the agent in one of its panes and the pane's shell says that the command is over. Nothing else is done: the window does not leave the
+    // front for a minute and the Updates page is not opened.
+    scene.1.update(cx, |_, _, cx| scene.2.update(cx, |ws, cx| ws.window_front(false, cx))).expect("the window is open");
+    changed(&scene, "2.1.9");
+    command_ends(cx, &scene);
+    assert_eq!(starts(&scene), 1, "the program was asked its version once");
+    assert_eq!(marks(cx, &scene), 0, "the program is on the newest: no row and no mark, though the window was never back in front");
+    // A command that ends with the programs as they were reads no version again.
+    command_ends(cx, &scene);
+    assert_eq!(starts(&scene), 1, "a program whose file did not change is not asked again");
 }
