@@ -10,6 +10,10 @@ use crate::plugin_list::document;
 use crate::plugin_list::provider::Provider;
 use crate::plugin_proto::{PLACE_PANE_CHIP, PLACE_PANE_MENU, PlaceChip};
 
+// An add-on or the plugin of the list that fails or is turned off while a press is already on its way, and the scroll and the Thread in front of the list through it.
+#[path = "plugin_list_dead_add_on_window_tests.rs"]
+mod dead_add_on;
+
 /// The plugin that owns the list `mine`, with the room that it leaves in each row.
 pub(super) fn owner(status: PluginStatus, room: &[&str]) -> PluginSummary {
     let mut plugin = lister(status);
@@ -34,6 +38,18 @@ fn gift(text: &str, icon: &str, command: &str) -> PlaceChip {
     PlaceChip { text: text.into(), icon: icon.into(), command: Some(command.into()), ..PlaceChip::default() }
 }
 
+/// Keep the same group and note on recovery. A flat answer would change which rows fit at the same scroll offset.
+fn grouped_rows(threads: impl Iterator<Item = String>) -> serde_json::Value {
+    let lines: Vec<_> = threads.enumerate().map(|(at, thread)| {
+        if at == 0 {
+            serde_json::json!({ "thread": thread, "badge": "3m", "note": "its own words", "tone": "warn" })
+        } else {
+            serde_json::json!({ "thread": thread })
+        }
+    }).collect();
+    serde_json::json!({ "items": [{ "group": "all", "title": "All", "items": lines }] })
+}
+
 /// The window as a person leaves it once they chose the list `mine` of `lister`, put `opted` into the lists (the key that Settings writes), and `b` and `c` filled their places; the list's answer stands,
 /// made for the picture that the window shows now. Gives the tabs in the order that the answer has them, which is not the window's own.
 pub(super) fn arrange(cx: &mut TestAppContext, (_, handle, view, _): &Opened, plugins: Vec<PluginSummary>, opted: &[&str]) -> Vec<usize> {
@@ -52,12 +68,8 @@ pub(super) fn arrange(cx: &mut TestAppContext, (_, handle, view, _): &Opened, pl
                 let frame = ws.plugin_frame(cx);
                 let snapshot = ws.plugin_snapshot(&frame);
                 let reversed: Vec<u64> = frame.in_list.iter().rev().copied().collect();
-                let lines: Vec<serde_json::Value> = reversed
-                    .iter()
-                    .enumerate()
-                    .map(|(at, tab)| if at == 0 { serde_json::json!({ "thread": plugin_list::thread_id(*tab), "badge": "3m", "note": "its own words", "tone": "warn" }) } else { serde_json::json!({ "thread": plugin_list::thread_id(*tab) }) })
-                    .collect();
-                let doc = document::parse(&serde_json::json!({ "items": [{ "group": "all", "title": "All", "items": lines }] }), &snapshot.known()).expect("a document as the guide says it");
+                let body = grouped_rows(reversed.iter().map(|tab| plugin_list::thread_id(*tab)));
+                let doc = document::parse(&body, &snapshot.known()).expect("a document as the guide says it");
                 let mut provider = Provider::new();
                 provider.sent(1, snapshot.fingerprint(), snapshot.known(), Instant::now());
                 assert!(provider.answered(1, Ok(doc)), "the answer is to the question that is out");

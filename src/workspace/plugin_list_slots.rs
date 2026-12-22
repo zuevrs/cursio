@@ -122,14 +122,24 @@ impl Workspace {
                     .when_some(command.zip(pane), |mark, (command, pane)| {
                         mark.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
-                            this.run_plugin_command_in(&plugin, &command, Some(pane));
-                            cx.notify();
+                            this.plugin_slot_icon_pressed(&plugin, &command, pane, cx);
                         }))
                     })
                     .child(glyph(icon, controls::ICON_SMALL, ink));
                 Some(probe::named(mark, move || name.clone()).into_any_element())
             })
             .collect()
+    }
+
+    /// An icon that an add-on left in a row was pressed: the add-on is asked to run its command for `pane`. The press lands on what the last frame drew, and between that frame and the press a plugin can
+    /// fail, be turned off or take its chip away, or the list can stop being drawn. So the icon is looked for again among those that the add-ons give now, by its plugin and its command, and when it is
+    /// not there nobody is asked: not the plugin that went, and not a plugin for a row of a list that is not drawn any more.
+    fn plugin_slot_icon_pressed(&mut self, plugin: &str, command: &str, pane: PaneId, cx: &mut Context<Self>) {
+        let stands = self.plugin_list_slots(cx).icons.iter().any(|view| view.plugin == plugin && view.command.as_deref() == Some(command));
+        if stands {
+            self.run_plugin_command_in(plugin, command, Some(pane));
+        }
+        cx.notify();
     }
 
     /// A line of an add-on in the menu of a row was picked: the menu goes and the keyboard comes back to where it was, as for any line of that menu, and the add-on is asked to run its command for the
