@@ -101,6 +101,12 @@ fn asking_as(pane: u32, question: &str, options: &[&str], ask: &crate::waiting::
     card
 }
 
+/// `card` of an agent of a computer that is not open, as that computer's last answer says that the agent had spoken `times` times (`rail::Stack::said`).
+fn counted(mut card: Card, times: u64) -> Card {
+    card.stack.said = Some(times);
+    card
+}
+
 /// The panes whose cards were asked for by a press on a row, in order.
 fn picks(heard: &Heard) -> Vec<Key> {
     heard
@@ -312,6 +318,63 @@ fn words_written_for_a_question_that_takes_words_only_are_not_sent_to_the_one_as
     send(cx, &scene);
     assert_eq!(replies_sent(&heard), vec![((None, 1), "Ada".to_string())]);
     assert_eq!(said(cx, &scene), "", "the field is emptied as it sends");
+}
+
+#[gpui_kit::test]
+fn words_written_for_a_question_are_not_sent_to_the_same_ask_once_its_agent_has_said_more(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    let (ask, _) = two_asks();
+    // The queue has one name for the ask: the agent was answered at its keyboard and asked the very same words before any look at its computer saw it go on, so the name, the words and the
+    // choices (none) are all as they were. Only how many times the agent has spoken is another.
+    let (first, second) = (counted(asking_in_words(1, "Which name?", &ask), 41), counted(asking_in_words(1, "Which name?", &ask), 42));
+    let scene = scene(cx, &first.agent, vec![first.agent.clone()]);
+    let heard = listen(cx, &scene);
+    show(cx, &scene, Some(first));
+    type_in(cx, &scene, "Ada");
+
+    // The card is drawn again for the count that its computer says now: the first press is let go of, and the words stay in the field for the person to read what is asked beside them.
+    show(cx, &scene, Some(second));
+    send(cx, &scene);
+    assert!(replies_sent(&heard).is_empty(), "the words were for the question before: {:?}", heard.borrow());
+    assert_eq!(said(cx, &scene), "Ada", "and they are still in the field");
+
+    // The next press is the person's, who has seen what is asked now.
+    send(cx, &scene);
+    assert_eq!(replies_sent(&heard), vec![((None, 1), "Ada".to_string())]);
+    assert_eq!(said(cx, &scene), "", "the field is emptied as it sends");
+}
+
+#[gpui_kit::test]
+fn words_for_a_question_whose_agent_has_said_no_more_are_sent_by_the_first_press_even_after_the_card_went_away_and_came_back(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    let (one, two) = two_asks();
+    let first = |times: u64| counted(asking_in_words(1, "Which name?", &one), times);
+    let other = asking_in_words(2, "Which colour?", &two);
+    let scene = scene(cx, &first(41).agent, vec![first(41).agent.clone(), other.agent.clone()]);
+    let heard = listen(cx, &scene);
+
+    // Words are begun at the count 41, the card goes to another agent's and comes back with the agent at the same count: nothing that they depend on has changed.
+    show(cx, &scene, Some(first(41)));
+    type_in(cx, &scene, "Ada");
+    show(cx, &scene, Some(other.clone()));
+    show(cx, &scene, Some(first(41)));
+    assert_eq!(said(cx, &scene), "Ada", "the words came back with the card");
+    send(cx, &scene);
+    assert_eq!(replies_sent(&heard), vec![((None, 1), "Ada".to_string())], "sent by the first press");
+
+    // Begun again at 41 and left; the agent says more and asks the very same words while the card is elsewhere: the words that come back with it were written for the question before.
+    show(cx, &scene, Some(first(41)));
+    type_in(cx, &scene, "blue");
+    show(cx, &scene, Some(other));
+    show(cx, &scene, Some(first(42)));
+    assert_eq!(said(cx, &scene), "blue", "the words came back with the card");
+    send(cx, &scene);
+    assert_eq!(replies_sent(&heard).len(), 1, "the first press after they came back was let go of: {:?}", heard.borrow());
+    assert_eq!(said(cx, &scene), "blue", "and they are still in the field");
+    send(cx, &scene);
+    assert_eq!(replies_sent(&heard).last(), Some(&((None, 1), "blue".to_string())), "the next press is the person's, who has seen what is asked now");
 }
 
 #[gpui_kit::test]

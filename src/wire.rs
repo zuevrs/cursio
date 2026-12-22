@@ -895,7 +895,8 @@ pub enum Request {
     /// `Say`, held to what the agent in the pane has said: the server types the words only while the status that the pane has is the one numbered `said` (`PaneStatus::serial`), and says
     /// so with `Reply::Error` whose words begin with `SAID_MOVED` (nothing was typed) where it is another or the pane has none. The count is looked at where the server decides whether the
     /// words may be typed, in the same turn of the pane's lock, so an agent that speaks between a command's check and its typing cannot be typed to. A request of the same sender, power and
-    /// typing rules as `Say` (a server reads it as the `Say` that it is), never held for idle. Only a server that said `input_if` in `Welcome::reads` can read it, and a command asks first.
+    /// typing rules as `Say` (a server reads it as the `Say` that it is), never held for idle. The very same words for the very same count are typed once: sent again within two minutes, after a word back that
+    /// was lost, they are answered `Ok` and not typed a second time (`server_typed_once`). Only a server that said `input_if` in `Welcome::reads` can read it, and a command asks first.
     SayIf {
         pane: u32,
         text: String,

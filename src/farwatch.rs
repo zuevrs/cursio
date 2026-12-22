@@ -69,7 +69,9 @@ pub struct Row {
     pub agent: Option<String>,
     pub subagents: Vec<Subagent>,
     /// How many times the agent had said anything to the server there when it was asked (`PaneStatus::serial`), which a press that is held to its question is checked by
-    /// (`cursio answer --said`): none for an agent that has said nothing, and for a Cursio there from before the count was told.
+    /// (`cursio answer --said`): none for an agent that has said nothing, and for a Cursio there from before the count was told. It is the count as that server tells it, with its own number above
+    /// it (`control::said_token`), so that the count of a server that was started again, or of the computer that the same name reaches now, is another number: it is kept and given back
+    /// as it was, and compared for being the same, and no more is read in it.
     pub said: Option<u64>,
 }
 
@@ -583,6 +585,13 @@ mod tests {
         let said = "[{\"pane\": 1, \"program\": \"claude\", \"state\": \"waiting\", \"said\": 41},\n {\"pane\": 2, \"program\": \"claude\", \"said\": null},\n {\"pane\": 3, \"program\": \"claude\", \"state\": \"waiting\"}]";
         let rows = parse(said).unwrap();
         assert_eq!(rows.iter().map(|row| row.said).collect::<Vec<_>>(), [Some(41), None, None]);
+    }
+
+    #[test]
+    fn how_often_an_agent_has_spoken_is_read_whole_with_the_number_of_its_server_above_it() {
+        // The count as a server tells it (`control::said_token`) is far past what a double holds exactly: one digit read wrong would be a count of another server.
+        let said = "[{\"pane\": 1, \"program\": \"claude\", \"state\": \"waiting\", \"said\": 3470333579265015809}]";
+        assert_eq!(parse(said).unwrap()[0].said, Some(3_470_333_579_265_015_809));
     }
 
     #[test]

@@ -139,6 +139,67 @@ fn an_agent_that_has_said_nothing_has_said_it_no_times_and_a_press_for_another_c
 }
 
 #[test]
+fn a_count_that_a_server_tells_is_the_count_of_that_server_and_of_no_other() {
+    let (one, other) = (0x1111_2222_3333_4444, 0x5555_6666_7777_8888);
+    // The same count, as two servers tell it, is not the same number, and each takes back the one that it told.
+    assert_ne!(said_token(one, 7), said_token(other, 7));
+    assert_eq!(said_here(one, said_token(one, 7)), Some(7));
+    assert_eq!(said_here(other, said_token(other, 7)), Some(7));
+    // What one server told is not the count of the other, whatever the number: nothing is typed for a question of another server.
+    assert_eq!(said_here(other, said_token(one, 7)), None);
+    // A bare count is what a Cursio that told none, or a person with one from an older build, says: held as it always was.
+    assert_eq!(said_here(one, 7), Some(7));
+    // A server that says none of its own tells the bare count and takes only that, and one that is told by a server takes it only from that.
+    assert_eq!((said_token(0, 7), said_here(0, 7), said_here(0, said_token(one, 7))), (7, Some(7), None));
+    // The count 0 is told as well, and read back as it was.
+    assert_eq!(said_here(one, said_token(one, 0)), Some(0));
+}
+
+#[test]
+fn a_count_told_by_the_server_that_was_before_is_not_held_by_the_server_that_took_its_place_in_the_same_pane_at_the_same_count() {
+    // A computer's server was started again, or the same name reaches another computer now: the pane has the same number, and its agent has said as many things.
+    let mut before = seat();
+    before.says(AgentState::Waiting);
+    let (told_by, was) = (before.line.server_id(), before.said());
+    let told = said_token(told_by, was);
+    // The servers are made of the clock, one after the other.
+    std::thread::sleep(Duration::from_millis(2));
+    let mut after = seat();
+    after.says(AgentState::Waiting);
+    let is = after.said();
+    assert_eq!(is, was, "the pane and its count are the same on both");
+    assert_ne!(after.line.server_id(), told_by, "and the servers are two");
+
+    // What the one told is not the count of the other: the command is told so, and types nothing.
+    assert_eq!(said_on(&after.line, Some(told)), Err(()));
+    assert!(Seat::typed(&after.asking).is_empty());
+    // The one that told it takes it back, as it was; the other takes its own; and a bare count, or none, is held as it always was.
+    let own = said_token(after.line.server_id(), is);
+    assert_eq!(said_on(&before.line, Some(told)), Ok(Some(was)));
+    assert_eq!(said_on(&after.line, Some(own)), Ok(Some(is)));
+    assert_eq!(said_on(&after.line, Some(is)), Ok(Some(is)));
+    assert_eq!(said_on(&after.line, None), Ok(None));
+    // Held to its own count, the press goes through the server as it did.
+    let held = said_on(&after.line, Some(own)).expect("the server's own count is its own");
+    assert_eq!(after.press(held), Ok(0));
+    assert!(!Seat::typed(&after.asking).is_empty());
+}
+
+#[test]
+fn ps_tells_the_count_of_an_agent_with_the_number_of_its_server_and_none_for_one_that_has_said_nothing() {
+    let mut seat = seat();
+    seat.says(AgentState::Waiting);
+    let (server, serial) = (seat.line.server_id(), seat.said());
+    let mut rows = json(&panes_of(&mut seat.line).expect("the server lists its panes"));
+    tell_server(&mut rows, server);
+    let said = |pane: u32| rows.as_array().and_then(|rows| rows.iter().find(|row| row["pane"] == json!(pane))).map(|row| row["said"].clone());
+    assert_eq!(said(ASKING), Some(json!(said_token(server, serial))));
+    assert_eq!(said(SILENT), Some(Value::Null), "an agent that has said nothing has no count to tell");
+    // What a window gives back for it is the count that the agent had said, for this server.
+    assert_eq!(said_here(server, said_token(server, serial)), Some(serial));
+}
+
+#[test]
 fn what_asks_nothing_or_asks_something_else_is_refused_for_that_before_the_count_is_asked() {
     let mut seat = seat();
     seat.says(AgentState::Waiting);
@@ -190,6 +251,35 @@ fn words_held_to_the_count_are_typed_while_the_agent_has_said_no_more_and_are_no
     assert!(!Seat::typed(&seat.asking).is_empty());
     assert_eq!(seat.reply(None), Ok(0));
     assert!(!Seat::typed(&seat.asking).is_empty());
+}
+
+#[test]
+fn words_sent_again_for_the_same_count_are_told_typed_and_typed_once_while_the_keys_of_a_press_are_pressed_each_time() {
+    let mut seat = seat();
+    seat.says(AgentState::Waiting);
+    let written_at = seat.said();
+
+    // The words were typed and no word of that came back, so the person sends them again, and the agent has said nothing since: they are told typed, as the first time was, and are not typed twice.
+    assert_eq!(seat.reply(Some(written_at)), Ok(0));
+    assert!(!Seat::typed(&seat.asking).is_empty(), "the words were typed into the pane");
+    assert_eq!(seat.reply(Some(written_at)), Ok(0), "told that they were typed");
+    assert!(Seat::typed(&seat.asking).is_empty(), "and not typed a second time");
+    // Words that are held to no count are typed as they always were, each time they are sent.
+    assert_eq!(seat.reply(None), Ok(0));
+    assert!(!Seat::typed(&seat.asking).is_empty());
+
+    // The agent went on and asks again in the very same words: the same words for the question that is asked now are typed.
+    seat.says(AgentState::Working);
+    seat.says(AgentState::Waiting);
+    let now = seat.said();
+    assert_eq!(seat.reply(Some(now)), Ok(0));
+    assert!(!Seat::typed(&seat.asking).is_empty(), "words for another count are for another question");
+
+    // The keys of an answer are not held so: a box that is ticked and ticked again presses the same keys at the same count, and both are meant.
+    assert_eq!(seat.press(Some(now)), Ok(0));
+    assert!(!Seat::typed(&seat.asking).is_empty());
+    assert_eq!(seat.press(Some(now)), Ok(0));
+    assert!(!Seat::typed(&seat.asking).is_empty(), "the same press for the same count is pressed again");
 }
 
 #[test]

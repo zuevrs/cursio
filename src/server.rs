@@ -1912,6 +1912,9 @@ pub struct Server {
     /// Which agent refused at which helper's ask, at which of its statuses and when: what lets one line of why follow the refusal
     /// (`wait_kind::Refusals`). Taken for a moment and never with a pane's lock held.
     refusals: Mutex<wait_kind::Refusals>,
+    /// What was typed into each pane for the count of what its agent had said that the words were written for (`Request::SayIf`), lately: what keeps the same words from being typed twice for one
+    /// question when the word back of the first time was lost (`server_typed_once`). Locked alone, for a moment: nothing else is taken with it.
+    typed_once: Mutex<typed_once::TypedOnce>,
     /// What a window typed into a pane whose start line is not typed yet, in order, until it is (`window_typed`, `type_start_line`): a pane that
     /// is started with a line has an entry from before it can be typed into to the moment its line is typed, so that a key reaches the program
     /// of the line and not the shell that waits for it (`fix213`).
@@ -2254,6 +2257,7 @@ impl Server {
             overlap: Mutex::new(overlap::Watch::default()),
             held_inputs: Mutex::new(HashMap::new()),
             refusals: Mutex::new(wait_kind::Refusals::default()),
+            typed_once: Mutex::new(typed_once::TypedOnce::default()),
             early: Mutex::new(HashMap::new()),
             live_waits: Mutex::new(HashMap::new()),
             unwaited_wakes: Mutex::new(std::collections::HashSet::new()),
@@ -5738,13 +5742,29 @@ impl Server {
                         client.reply(&Reply::Ok);
                     }
                     InputDecision::Send => {
+                        // Words that are held to a count are typed once for it, whatever came of the word back of the first time (`server_typed_once`): the same words that were typed for the same count a
+                        // little ago are told `Ok`, as then, and not typed again.
+                        let held = said_at.map(|said| (said, typed_once::digest_of(&text, enter)));
+                        if let Some((said, words)) = held
+                            && !self.claims_words(pane, said, words)
+                        {
+                            client.reply(&Reply::Ok);
+                            return true;
+                        }
                         let writing = typing.take().and_then(|typing| self.keep_typing(typing));
                         let client = client.clone();
+                        let server = self.clone();
                         self.say(pane, &text, enter, move |result| {
                             drop(writing);
                             match result {
                                 Ok(()) => client.reply(&Reply::Ok),
-                                Err(message) => client.reply(&Reply::Error { pane: Some(pane), message }),
+                                Err(message) => {
+                                    // Nothing was typed: the same words that are sent again are to be.
+                                    if let Some((said, words)) = held {
+                                        server.gives_back_words(pane, said, words);
+                                    }
+                                    client.reply(&Reply::Error { pane: Some(pane), message })
+                                }
                             };
                         });
                     }
@@ -8186,6 +8206,14 @@ mod held;
 #[cfg(test)]
 #[path = "server_held_tests.rs"]
 mod held_tests;
+
+/// Words that answer a question are typed once for the count of what the agent had said that they were written for: sent again after a word back that was lost, they are told `Ok` and not typed twice.
+#[path = "server_typed_once.rs"]
+mod typed_once;
+
+#[cfg(test)]
+#[path = "server_typed_once_tests.rs"]
+mod typed_once_tests;
 
 /// How the server ends without waiting for anything for ever: the three words to a program, the times that bound what is written and read first, the ceiling of a standalone server, and a second ask that waits for the first.
 #[path = "server_hard_end.rs"]

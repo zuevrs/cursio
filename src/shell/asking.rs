@@ -439,9 +439,21 @@ impl Shell {
         }
     }
 
-    /// The card of an agent: what else waits for the user, in the order of the queue.
+    /// The card of an agent: what else waits for the user, in the order of the queue. The card of an agent of a computer that is not open also has how many times that agent had said anything when its
+    /// computer was last asked (`rail::Stack::said`): the queue keeps its name for an ask while the agent still waits, and an agent that was answered at its keyboard and asks the very same words again
+    /// between two looks at its computer is the same ask by that name, so the words that were being written for the one are told from the other by the count.
     pub(super) fn stack_of(&self, key: &rail::Key) -> rail::Stack {
-        rail::stack_of(&self.asks, key)
+        let mut stack = rail::stack_of(&self.asks, key);
+        if self.asks.of_pane(key).is_some_and(|waiting| matches!(waiting.route, Route::Remote { .. })) {
+            stack.said = self
+                .far
+                .watches
+                .iter()
+                .find(|watch| key.0.as_deref() == Some(watch.name.as_str()))
+                .and_then(|watch| watch.rows.iter().find(|row| row.pane == key.1))
+                .and_then(|row| row.said);
+        }
+        stack
     }
 
     /// The agent after the one of the card, or before it, in the order of the queue: where j and k go while the card is of an agent

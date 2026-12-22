@@ -1290,8 +1290,13 @@ impl CardView {
         match turn {
             Turn::Stay => {}
             Turn::Set(reply) => {
-                // A failed answer can outlive the card that showed its question. Keep the question through the restore so the first press after it changes only refreshes the field.
-                self.written_against = reply.question.clone().map(|ask| Asked { ask: Some(ask), menu: self.question_now(cx).menu });
+                // A failed answer can outlive the card that showed its question. Keep the question through the restore so the first press after it changes only refreshes the field. The count of
+                // what the agent had said goes with it: words that were begun before it said more are not sent by the first press either, whatever the card shows when they come back.
+                self.written_against = (reply.question.is_some() || reply.said.is_some()).then(|| Asked {
+                    ask: reply.question.clone(),
+                    menu: self.question_now(cx).menu,
+                    said: reply.said,
+                });
                 self.field.update(cx, |field, cx| field.restore(reply.text(), reply.caret(), window, cx));
                 self.keep_reply(cx);
             }
@@ -1347,6 +1352,7 @@ impl CardView {
     fn bound_reply(&self, text: &str, caret: usize) -> Reply {
         let mut reply = Reply::new(text, caret);
         reply.question = self.written_against.as_ref().and_then(|asked| asked.ask.clone());
+        reply.said = self.written_against.as_ref().and_then(|asked| asked.said);
         reply
     }
 
@@ -1898,24 +1904,30 @@ fn same_ask(drawn: &crate::menu::Menu, now: Option<&crate::menu::Menu>) -> bool 
     })
 }
 
-/// What a card asks, as far as words that are written on it can be held to it: the choices it draws, and the queue's name for the ask (`rail::Stack::ask`). A question that takes words only
-/// draws no choices, and the one that comes after it may be asked in the same words, so the choices alone cannot tell the two apart.
+/// What a card asks, as far as words that are written on it can be held to it: the choices it draws, the queue's name for the ask (`rail::Stack::ask`), and for the agent of a computer that is not open
+/// how many times it had said anything (`rail::Stack::said`). A question that takes words only draws no choices, and the one that comes after it may be asked in the same words, so the choices alone
+/// cannot tell the two apart; the queue's name cannot either where the agent was answered and asked again between two looks at its computer, and its count can.
 #[derive(Clone, Debug, PartialEq)]
 struct Asked {
     menu: Option<crate::menu::Menu>,
     ask: Option<crate::waiting::Id>,
+    said: Option<u64>,
 }
 
 impl Asked {
-    /// What `card` asks: the choices it draws and the queue's name for its ask. A shut card asks nothing.
+    /// What `card` asks: the choices it draws, the queue's name for its ask and the count of what its agent has said. A shut card asks nothing.
     fn of(card: Option<&Card>) -> Asked {
-        Asked { menu: card.and_then(|card| card.menu.clone()), ask: card.and_then(|card| card.stack.ask.clone()) }
+        Asked {
+            menu: card.and_then(|card| card.menu.clone()),
+            ask: card.and_then(|card| card.stack.ask.clone()),
+            said: card.and_then(|card| card.stack.said),
+        }
     }
 
-    /// Whether the card asks now what it asked then: the same ask of the queue, drawing the same choices (`same_question`). Where the queue knows no ask of the card, as it does not for a
-    /// question that is only read off a screen, the choices are all there is to tell by.
+    /// Whether the card asks now what it asked then: the same ask of the queue, drawing the same choices (`same_question`), and the agent has said no more where its computer says how often it has.
+    /// Where the queue knows no ask of the card, as it does not for a question that is only read off a screen, the choices are all there is to tell by.
     fn is_still(&self, now: &Asked) -> bool {
-        self.ask == now.ask && same_question(self.menu.as_ref(), now.menu.as_ref())
+        self.ask == now.ask && self.said == now.said && same_question(self.menu.as_ref(), now.menu.as_ref())
     }
 }
 

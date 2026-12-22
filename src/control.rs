@@ -672,6 +672,52 @@ pub fn json(panes: &[PaneInfo]) -> Value {
     )
 }
 
+/// The number that a session server tells itself apart by, as it goes above the 32 bits of a status count (`said_token`): the same on every connection to that server, another for a server that was
+/// started again and for the server of another computer, and none (0) where a server says none. It is a hash of the number that the server made for itself out of the clock and its process, so that
+/// the bits that are kept tell two servers apart as well as the whole of it does.
+fn generation(server: u64) -> u64 {
+    if server == 0 {
+        return 0;
+    }
+    ((server.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 33) & 0x7FFF_FFFF) | 1
+}
+
+/// How many times an agent has said anything (`PaneStatus::serial`), as `ps --json` tells it to a window that reads the panes of a computer over ssh (`said`). A server counts from 1 whenever it is
+/// started, and numbers its panes from 1 as well, so the agent in the same pane of another server (one that was started again, or the one of another computer that the same name reaches now) can
+/// have said as many things and have the very same count, and a question that it asks in the very same words would be taken for the one that was read. With the number of the server above the count,
+/// a count that was read from one server is not the count of another (`said_here`). The window keeps what it was told and gives it back as it was (`--said`), and reads nothing in it.
+fn said_token(server: u64, serial: u64) -> u64 {
+    (generation(server) << 32) | (serial & 0xFFFF_FFFF)
+}
+
+/// The count that `said` (`--said`) is for, where the server `server` is the one that told it. A bare count (nothing above its 32 bits) is what a Cursio that did not tell its server says, and what a
+/// person says who took one from an older build: there is nothing to tell the server by, and it is held as it always was. None where another server told the count: what was written for it is
+/// for a question of that server, and the pane of the same number here is another agent's.
+fn said_here(server: u64, said: u64) -> Option<u64> {
+    match said >> 32 {
+        0 => Some(said),
+        told if told == generation(server) => Some(said & 0xFFFF_FFFF),
+        _ => None,
+    }
+}
+
+/// The counts in the rows of `json`, as the server `server` tells them (`said_token`). An agent that has said nothing has none, and is left so.
+fn tell_server(rows: &mut Value, server: u64) {
+    for row in rows.as_array_mut().into_iter().flatten() {
+        if let Some(serial) = row.get("said").and_then(Value::as_u64) {
+            row["said"] = json!(said_token(server, serial));
+        }
+    }
+}
+
+/// The count of a `--said` for the server that `line` is a conversation with (`said_here`); none where another server told it, and then nothing is to be typed.
+fn said_on(line: &Line, said: Option<u64>) -> Result<Option<u64>, ()> {
+    match said {
+        None => Ok(None),
+        Some(said) => said_here(line.server_id(), said).map(Some).ok_or(()),
+    }
+}
+
 // ---- reading the command line --------------------------------------------------------------
 
 /// The options and the words of a command, told apart. An option is read only
@@ -2070,7 +2116,9 @@ fn ps(rest: &[String]) -> Done {
     };
     let panes = panes_of(&mut line)?;
     if args.flag(&["--json"]) {
-        println!("{}", serde_json::to_string_pretty(&json(&panes)).unwrap_or_default());
+        let mut rows = json(&panes);
+        tell_server(&mut rows, line.server_id());
+        println!("{}", serde_json::to_string_pretty(&rows).unwrap_or_default());
     } else {
         print!("{}", table(&panes, mine()));
     }
@@ -2318,6 +2366,10 @@ fn send(rest: &[String]) -> Done {
     }
     let mut line = connect(false)?;
     let pane = target(&mut line, pane)?;
+    let Ok(said) = said_on(&line, said) else {
+        eprintln!("cursio: {}: pane {pane} is of another session server than the one that said how often the agent had spoken", crate::wire::SAID_MOVED);
+        return Ok(1);
+    };
     send_on(&mut line, pane, &text, !args.flag(&["--no-enter"]), said, mine(), when_idle, force)
 }
 
@@ -2562,6 +2614,10 @@ fn answer(rest: &[String]) -> Done {
     };
     let mut line = connect(false)?;
     let pane = target(&mut line, args.words.first())?;
+    let Ok(said) = said_on(&line, said) else {
+        eprintln!("cursio: {}: pane {pane} is of another session server than the one that said how often the agent had spoken", crate::wire::SAID_MOVED);
+        return Ok(1);
+    };
     answer_on(&mut line, pane, args.words.get(1).map(String::as_str), label, said, told_sender(mine()))
 }
 

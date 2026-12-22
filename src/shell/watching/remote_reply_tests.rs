@@ -686,6 +686,36 @@ fn the_offers_of_a_card_are_read_again_when_the_agent_asks_the_same_words_again_
     assert_eq!(room.peer.presses(), ["7|Yes|1|Run ls?"]);
 }
 
+#[gpui_kit::test]
+fn the_card_of_an_agent_of_a_computer_that_is_not_open_has_how_often_it_had_spoken_when_its_computer_was_last_asked(cx: &mut TestAppContext) {
+    let room = room(cx, "far-card-count");
+    room.peer.screen(7, "Run ls?", &["Yes", "No"]);
+    begin(cx, &room, &[(7, LS)]);
+    said_so_far(cx, &room, 7, 41);
+    let first = ask_of(cx, &room, 7).expect("the agent in pane 7 asks");
+
+    // What the card says of the agent is how often it had spoken when its computer was last asked: it is what words that are begun on the card are held to.
+    show_card(cx, &room, 7);
+    assert_eq!(card_of_rail(cx, &room).map(|card| card.stack.said), Some(Some(41)));
+
+    // The agent was answered at its keyboard and asks the very same words before its computer is looked at again. The queue has it under the name that it had, and the card has the count that its computer
+    // says now, so that words that were begun on it for the question before are told from this one (`rail_ui::Asked`).
+    moves_on_said(cx, &room, &[(7, LS)], 42);
+    assert_eq!(ask_of(cx, &room, 7), Some(first), "it is the same ask, named as it was");
+    assert_eq!(card_of_rail(cx, &room).map(|card| card.stack.said), Some(Some(42)));
+}
+
+#[gpui_kit::test]
+fn the_card_of_an_agent_of_a_computer_that_does_not_say_how_often_it_spoke_has_no_count_to_hold_words_to(cx: &mut TestAppContext) {
+    let room = room(cx, "far-card-old");
+    // A Cursio there from before the count was told: its poll has none.
+    room.peer.is_old();
+    room.peer.screen(7, "Run ls?", &["Yes", "No"]);
+    begin(cx, &room, &[(7, LS)]);
+    show_card(cx, &room, 7);
+    assert_eq!(card_of_rail(cx, &room).map(|card| card.stack.said), Some(None), "no count was told, so the card has none, and words on it are held as they always were");
+}
+
 // ---- words typed on the card of an agent that asks in words (`Shell::reply_far`) --------------------------------------------------------------------------------------------------------------------
 
 const NAME: &str = "Question: Which name should I use?";

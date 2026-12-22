@@ -1675,6 +1675,10 @@ pub struct Stack {
     /// The answer goes to a Thread question even if its agent has no model label.
     pub thread_question: bool,
     pub ask: Option<crate::waiting::Id>,
+    /// For the card of an agent of a computer that is not open: how many times the agent had said anything when that computer was last asked (`farwatch::Row::said`), none for any other agent and for
+    /// a computer that does not say it. The queue keeps its name for an ask while the agent still waits, so an agent that was answered at its keyboard and asks again in the very same words, between
+    /// two looks at its computer, is the same ask by that name; its count is another, and words that were written for the one are not sent as the answer to the other (`rail_ui::Asked`).
+    pub said: Option<u64>,
 }
 
 /// How many of the other asks the card lists, and how tall a line of them is: the one height of a row of a list in a card (`KID_ROW`, `anatomy::ROW`).
@@ -1698,7 +1702,7 @@ pub fn stack_of(queue: &crate::waiting::Queue, own: &Key) -> Stack {
     let thread_question = queue.of_pane(own).is_some_and(|waiting| {
         waiting.kind == crate::waiting::Kind::Question && matches!(waiting.route, crate::waiting::Route::Acp { .. })
     });
-    Stack { others, place, ask, thread_question }
+    Stack { others, place, ask, thread_question, said: None }
 }
 
 /// How tall what the card says of the queue is: a title, and a line for each ask it lists and for the ones it does not.

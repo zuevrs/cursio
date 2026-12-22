@@ -87,6 +87,9 @@ impl Target {
 pub struct Reply {
     /// A retry must not turn an answer into a new message when the card is rebuilt after its question was settled.
     pub(crate) question: Option<crate::waiting::Id>,
+    /// How many times the agent of a computer that is not open had said anything when the words were begun (`rail::Stack::said`): the words are for that, and not for the question that the same
+    /// agent asks in the same words after it has said more.
+    pub(crate) said: Option<u64>,
     text: String,
     caret: usize,
 }
@@ -96,7 +99,7 @@ impl Reply {
     pub fn new(text: impl Into<String>, caret: usize) -> Reply {
         let text = text.into();
         let caret = graphemes::head_bytes(&text, caret.min(text.len())).len();
-        Reply { text, caret, question: None }
+        Reply { text, caret, question: None, said: None }
     }
 
     pub fn text(&self) -> &str {
