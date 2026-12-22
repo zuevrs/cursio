@@ -107,6 +107,7 @@ impl Book {
             linked: false,
             asks: Vec::new(),
             report: None,
+            tree: None,
             delivery: Delivery::Owed,
             follows: Vec::new(),
             round: 0,

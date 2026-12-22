@@ -96,9 +96,15 @@ impl Reach for crate::assistants::store::Store {
 /// Whether the folder of the Worktree came into being after the result of the task was reported. A Worktree is made before its task begins, so a folder that is younger than the result is another task's,
 /// made under the name that the first one left free when it was taken away, and what stands in it is not what this task did. Where the system does not say when a folder was made, nothing is claimed. This
 /// only ever refuses: a time in whole seconds cannot show that a folder is the task's, since another folder made in the same second or before the report passes it. Which folder it is, as the disk tells it, is
-/// what `WorktreeId` keeps from the first look, and `assess` holds a later look to it.
+/// what `WorktreeId` keeps, in the record of the task from the moment that it ended and else from the first look, and `assess` holds a later look to it.
 fn replaced(task: &Operation, place: &Place) -> bool {
     let Some(report) = &task.report else { return false };
+    // Refuse the replacement before asking Git for any contents. The later check still catches a change during the read.
+    if let Some(expected) = task.tree
+        && WorktreeId::of(std::path::Path::new(&place.path)) != Some(expected)
+    {
+        return true;
+    }
     let born = std::fs::metadata(&place.path).and_then(|meta| meta.created()).ok().and_then(|born| born.duration_since(std::time::UNIX_EPOCH).ok());
     born.is_some_and(|born| born.as_secs() > report.at)
 }

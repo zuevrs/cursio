@@ -113,8 +113,9 @@ pub struct Stamp {
 
 /// Which folder a Worktree is, as the disk says it: what the system calls the folder (the device and the number of it, as the allowances of a Project keep it) and the moment that it came into being to the
 /// finest that the disk keeps. A folder that was taken away and made again at the same path is told from the one before it by this and by nothing else: its path is the same, its number may be given again
-/// to the new one, and a time in whole seconds is the same for two folders that were made in the same second. A disk that says none of it gives none, and nothing is then claimed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// to the new one, and a time in whole seconds is the same for two folders that were made in the same second. A disk that says none of it gives none, and nothing is then claimed. It is kept in the record
+/// of the task when the task ends (`Operation::tree`), so that a result is held to the folder it was written in, however long after, and in whichever run of Cursio, it is looked at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorktreeId {
     /// The device (a Unix) or the volume (a Windows) and the number on it; both 0 where the system gives none.
     pub device: u64,
@@ -134,5 +135,11 @@ impl WorktreeId {
         let named = crate::os_query::file_identity(path);
         let (device, number) = named.unwrap_or((0, 0));
         (number != 0 || born != 0).then_some(WorktreeId { device, number, born })
+    }
+
+    /// The folder of the Worktree of `task` as it stands now: none for a task with no Worktree, for one that another Computer runs (its folders are not here), and where the folder cannot be asked.
+    pub fn of_task(task: &Operation) -> Option<WorktreeId> {
+        let place = task.place.as_ref().filter(|_| task.host.is_empty())?;
+        WorktreeId::of(std::path::Path::new(&place.path))
     }
 }

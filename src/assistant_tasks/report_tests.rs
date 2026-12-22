@@ -190,7 +190,7 @@ fn a_telling_that_a_restart_cut_short_is_not_told_again_by_itself() {
     rig.world
         .tasks
         .change(|book, now| {
-            book.finish(&id, Ending::Done, "all of it is checked", now)?;
+            book.finish(&id, Ending::Done, "all of it is checked", now, None)?;
             book.claim_delivery(&id, "run-lost", now)?;
             Ok(())
         })

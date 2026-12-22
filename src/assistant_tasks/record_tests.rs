@@ -1,5 +1,6 @@
 //! The id of a task, the row that is kept of it, and what a yes is bound to.
 
+use super::evidence::WorktreeId;
 use super::fixtures::{draft, empty_book, someone};
 use super::id::OperationId;
 use super::limits::Limits;
@@ -49,9 +50,26 @@ fn a_task_is_written_to_the_file_and_read_back_whole() {
     assert_eq!(written["access"], "read");
     assert_eq!(written["origin"], json!({ "kind": "on_demand" }));
     assert_eq!(written["delivery"], json!({ "state": "owed" }));
-    for left_out in ["outcome", "reason", "note", "start", "grant", "place", "child", "report", "asks"] {
+    for left_out in ["outcome", "reason", "note", "start", "grant", "place", "child", "report", "tree", "asks"] {
         assert!(written.get(left_out).is_none(), "{left_out}: what is empty is not written");
     }
+}
+
+#[test]
+fn the_folder_that_a_task_ended_in_is_kept_in_its_row_and_a_row_from_before_it_was_kept_is_read_and_written_back_as_it_was() {
+    // A row that names the folder keeps it whole in the file, and reads it back as it was.
+    let mut one = row();
+    one.tree = Some(WorktreeId { device: 7, number: 42, born: 1_790_000_000_123_456_789 });
+    let written = serde_json::to_value(&one).unwrap();
+    assert_eq!(written["tree"], json!({ "device": 7, "number": 42, "born": 1_790_000_000_123_456_789_u64 }), "the device, the number and the moment, to the finest that the disk keeps");
+    assert_eq!(serde_json::from_value::<Operation>(written).unwrap(), one);
+
+    // A row that was written before the folder was kept has no such key: it is read as one that names none, and is written back without one, so that an older file is no different for being read.
+    let older = serde_json::to_value(row()).unwrap();
+    assert!(older.get("tree").is_none());
+    let read = serde_json::from_value::<Operation>(older.clone()).unwrap();
+    assert_eq!(read.tree, None);
+    assert_eq!(serde_json::to_value(&read).unwrap(), older);
 }
 
 #[test]

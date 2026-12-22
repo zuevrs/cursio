@@ -89,8 +89,8 @@ pub enum Why {
     Elsewhere { host: String },
     /// The task changes no files (it only reads), so it has no Worktree. What a person changes in the project meanwhile is not its work.
     NoWorktree,
-    /// The Worktree is not there any more: it was removed, or never made, or the folder at its place is younger than the result of the task, or is another folder than the one that the result was first
-    /// looked at in (another task was given the name that it left free).
+    /// The Worktree is not there any more: it was removed, or never made, or the folder at its place is younger than the result of the task, or is another folder than the one that the task ended in, or
+    /// that the result was first looked at in (another task was given the name that it left free).
     Gone,
     /// The Worktree was made from a commit that was not recorded whole (an older record holds nine characters of its name, which can name two objects), so what is the task's cannot be told from what was there.
     NoBase,

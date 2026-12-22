@@ -2,6 +2,7 @@
 //! itself, and a task that had ended is taken up again where it was.
 
 use super::Fault;
+use super::evidence::WorktreeId;
 use super::fakes::{Reply, Rig, Standing};
 use super::fixtures::parent;
 use super::id::OperationId;
@@ -14,7 +15,7 @@ fn say<'a>(id: &'a OperationId, press: &'a str, text: &'a str) -> FollowUp<'a> {
     FollowUp { id, by: Actor::Person, press, text }
 }
 
-/// What the Thread `native` said when it was done: a result that is owed or has been delivered.
+/// What the Thread `native` said when it was done: a result that is owed or has been delivered, and the folder that its Worktree was then.
 fn with_result(rig: &Rig, id: &OperationId, native: &str, delivery: Delivery) {
     let report = Report { kind: Kind::Result, text: "all of it is checked".to_string(), at: 5, link: Link { host: String::new(), agent: "codex".to_string(), thread: native.to_string() }, cut: false };
     rig.world
@@ -23,6 +24,7 @@ fn with_result(rig: &Rig, id: &OperationId, native: &str, delivery: Delivery) {
             let at = book.slot(id)?;
             let one = book.op_mut(at);
             one.report = Some(report);
+            one.tree = Some(WorktreeId { device: 1, number: 2, born: 3 });
             one.delivery = delivery;
             one.changed = now;
             Ok(())
@@ -92,7 +94,7 @@ fn a_follow_up_takes_up_a_task_that_had_ended_in_the_thread_it_had() {
     assert_eq!(got, Followed::Sent { seq: 1 });
     let task = rig.op(&id);
     assert_eq!((task.phase, task.round, task.outcome), (Phase::Running, 1, None));
-    assert!(task.report.is_none() && task.delivery == Delivery::Owed, "the next result is the next round's, and is owed once more");
+    assert!(task.report.is_none() && task.tree.is_none() && task.delivery == Delivery::Owed, "the next result is the next round's: no result and no folder of the round before it stand, and it is owed once more");
     assert_eq!(rig.agents.standing(&native), Some(Standing::Live));
     assert_eq!((rig.agents.sessions(), rig.agents.messages().len()), (1, 1));
 }

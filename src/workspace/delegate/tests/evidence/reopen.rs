@@ -193,6 +193,70 @@ fn after_a_restart_a_result_that_is_told_is_looked_at_from_the_record_the_worktr
 }
 
 #[gpui_kit::test]
+fn a_worktree_made_again_at_its_path_in_the_second_of_the_result_is_gone_for_a_result_that_is_first_looked_at_after_a_restart(cx: &mut TestAppContext) {
+    let (world, file) = lab(cx, "evidence-kept-folder");
+    if repo(&world).is_none() {
+        return println!("SKIPPED: git is not here");
+    }
+    // The way a person does it: the card of an Edit task is pressed, and the dispatcher makes the Worktree from the commit of the project. What the helper did is a change in it.
+    let op = begin_edit(cx, &world, "Fix the parser");
+    let tree = tree_of(&world, &op);
+    let Some(first) = WorktreeId::of(&tree) else { return println!("SKIPPED: this disk does not tell one folder from another") };
+    assert_eq!(task_of(&world, &op).tree, None, "nothing of the folder is kept while the work goes on");
+    change_line(&tree, "src/lib.rs", 9, "changed");
+
+    // The Thread of the helper works, says what it found and rests, as its session would tell it: the window sees it rest, and the records keep the end, with the folder that the Worktree was.
+    hears(cx, &world, CHILD, &[Event::User { text: "go".into(), queued: false, files: Vec::new() }, Event::Started]);
+    settle(cx, world.handle);
+    settle(cx, world.handle);
+    hears(cx, &world, CHILD, &[Event::Said { text: "One file changed.".into(), fresh: true }, Event::Done { how: How::Fine, words: String::new(), secs: 2 }]);
+    for _ in 0..8 {
+        settle(cx, world.handle);
+        if task_of(&world, &op).phase == Phase::Ended {
+            break;
+        }
+    }
+    let ended = task_of(&world, &op);
+    assert_eq!((ended.phase, ended.tree), (Phase::Ended, Some(first)), "the end is kept, and with it which folder the Worktree was as the disk names it");
+    assert_eq!(world.wires.told().len(), 1, "and it was told to the Thread that handed the task out, once");
+
+    // The result is shown in the Thread of the assistant from the record, as the door of the window shows it, and its line names the file that the helper changed.
+    with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_row_for_test(&op, cx)).expect("the Thread of the assistant is open");
+    for _ in 0..4 {
+        settle(cx, world.handle);
+    }
+    let before = told_of(cx, &world, CHILD).expect("a line");
+    assert_eq!(paths_of(&before), ["src/lib.rs"], "the file of the Worktree that the task worked in");
+    assert!(!matches!(before.result.summary.standing, Standing::Unavailable { .. }), "{:?}", before.result.summary.standing);
+
+    // The Worktree is taken away and another is made at its place at once, with a file of its own. The record says that the result was written in the very second that the new folder was made in, so that
+    // its age cannot say that the folder is another one: which folder it is, as the disk names it, is all there is to go by.
+    assert!(git(&world.root, &["worktree", "remove", "--force", &tree.to_string_lossy()]).is_some(), "git took the Worktree away");
+    assert!(git(&world.root, &["worktree", "add", "-q", "-b", "cursio/made-again", &tree.to_string_lossy(), "HEAD"]).is_some(), "and made another in its place");
+    change_line(&tree, "src/lib.rs", 9, "of the task that came later");
+    let born = std::fs::metadata(&tree).and_then(|meta| meta.created()).ok().and_then(|born| born.duration_since(std::time::UNIX_EPOCH).ok()).map(|born| born.as_secs());
+    let Some(second) = born else { return println!("SKIPPED: this disk does not say when a folder was made") };
+    if WorktreeId::of(&tree).is_none_or(|now| now == first) {
+        return println!("SKIPPED: this disk does not tell a folder that was made again from the one before it");
+    }
+    write_task(&file, &op, |task| task["report"]["at"] = serde_json::json!(second));
+
+    // Cursio starts again, and the result is shown from the record once more: this window never looked at the first folder, so only the record can say which folder the result is of.
+    restart(cx, &world);
+    assert!(told_of(cx, &world, CHILD).is_none(), "no line is held for a result that was told before the restart");
+    with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_row_for_test(&op, cx)).expect("the Thread of the assistant is open");
+    for _ in 0..4 {
+        settle(cx, world.handle);
+    }
+    let after = told_of(cx, &world, CHILD).expect("a line");
+    assert_eq!(after.result.summary.standing, Standing::Unavailable { why: Why::Gone }, "the folder that stands at the place is not the one that the task ended in, whatever the time of the result says");
+    assert!(paths_of(&after).is_empty(), "nothing of the other task's work is shown under the result of this one: {:?}", paths_of(&after));
+
+    // The file that the line named before is not opened from the folder that stands there now.
+    assert_eq!(opened(cx, &world, CHILD, &before, "src/lib.rs"), None, "a press for it opens nothing");
+}
+
+#[gpui_kit::test]
 fn two_projects_that_name_the_same_file_call_and_round_keep_each_result_to_its_own_worktree_and_thread(cx: &mut TestAppContext) {
     let (world, file) = lab(cx, "evidence-roots");
     let Some((base_a, trees)) = worktrees(&world, &["first"]) else { return println!("SKIPPED: git is not here") };

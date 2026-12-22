@@ -138,6 +138,7 @@ impl Book {
             one.round += 1;
             one.outcome = None;
             one.report = None;
+            one.tree = None;
             one.delivery = Delivery::Owed;
         }
         let follow = &mut one.follows[slot];

@@ -23,8 +23,8 @@ pub struct Facts<'a> {
     pub agreed: Option<&'a Agreed>,
     /// What was kept of an earlier look at the same task, to tell it from this one.
     pub kept: Option<&'a Stamp>,
-    /// Which folder the Worktree of the task was when its result was first looked at. A folder at the same path that is another one now was taken away and made again, and what is in it is another task's:
-    /// it is not read for this result. None where the first look could not tell, and nothing is then claimed.
+    /// Which folder the Worktree of the task was when its result was first looked at, for a record that kept none of its own (`Operation::tree`, which is asked first). A folder at the same path that is
+    /// another one now was taken away and made again, and what is in it is another task's: it is not read for this result. None where the first look could not tell, and nothing is then claimed.
     pub folder: Option<WorktreeId>,
 }
 
@@ -121,8 +121,9 @@ impl Assessment {
     }
 }
 
-/// A look that read a folder that is another one than the one that the result was first looked at in (`was`) did not look at the Worktree of the task: that folder was taken away and made again at the
-/// same path, and what is in it is another task's. It is said to be gone, with nothing of what was read. Where the first look kept no folder, or the disk does not tell this one, nothing is claimed.
+/// A look that read a folder that is another one than the one that the result is of (`was`: the folder the task ended in, or the one that was first looked at) did not look at the Worktree of the task: that
+/// folder was taken away and made again at the same path, and what is in it is another task's. It is said to be gone, with nothing of what was read. Where no folder was kept, or the disk does not tell this
+/// one, nothing is claimed.
 fn remade(looked: Look, task: &Operation, was: Option<WorktreeId>) -> Look {
     let now = match (&looked, was, &task.place) {
         (Look::Seen(_), Some(_), Some(place)) => WorktreeId::of(std::path::Path::new(&place.path)),
@@ -138,7 +139,10 @@ fn remade(looked: Look, task: &Operation, was: Option<WorktreeId>) -> Look {
 /// It waits for the disk for the time that the witness is given at most, so it belongs in a background task and never on the thread that draws.
 pub fn assess(task: &Operation, now: u64, reach: &dyn Reach, witness: &dyn Witness, facts: &Facts) -> Assessment {
     let binding = Binding::of(task);
-    let looked = remade(look(task, now, reach, witness), task, facts.folder);
+    // The folder that the Worktree was when the task ended is the one that the result is of, where the record kept it: a first look that is made after that (a window that began after Cursio started
+    // again) is held to it, and not to whatever stands at the path by then. The folder that a first look found is what is left for a record that kept none.
+    let was = task.tree.filter(|_| task.report.is_some()).or(facts.folder);
+    let looked = remade(look(task, now, reach, witness), task, was);
     let withheld = matches!(&looked, Look::Unavailable(Why::Revoked { .. }));
     let mut gaps = Vec::new();
     let mut observed = Vec::new();

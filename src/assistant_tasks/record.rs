@@ -3,6 +3,7 @@
 //! A task holds the brief that it was given and who it is for, never a secret and never what an agent keeps of its own: no token, no login and no history of a Thread. The Thread that does
 //! the work keeps its own history; the task keeps the id of that Thread (`Child::native`) and what the parent was told.
 
+use super::evidence::WorktreeId;
 use super::id::OperationId;
 use super::phase::{Outcome, Phase, Reason};
 use crate::assistants::id::{AssistantId, BindingId, ProjectId};
@@ -317,6 +318,11 @@ pub struct Operation {
     pub asks: Vec<Asked>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<Report>,
+    /// Which folder the Worktree was when the task ended, as the disk names it (`WorktreeId`), kept with the result: a folder that was taken away and made again at the same path, even in the same second
+    /// and after Cursio started again, is another folder, and what is in it is not what this task did. None for a task with no Worktree, for one that another Computer runs, where the disk says nothing
+    /// that tells one folder from another, and for a result that was written before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree: Option<WorktreeId>,
     #[serde(default)]
     pub delivery: Delivery,
     /// The messages that were sent to its Thread after it started, oldest first.

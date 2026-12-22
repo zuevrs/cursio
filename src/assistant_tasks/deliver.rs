@@ -9,6 +9,7 @@
 use super::Fault;
 use super::ask::plain;
 use super::book::Book;
+use super::evidence::WorktreeId;
 use super::id::OperationId;
 use super::phase::{Outcome, Phase, Reason};
 use super::record::{Caller, Delivery, Kind, Link, Report};
@@ -69,8 +70,9 @@ fn bounded(how: Ending, words: &str) -> (String, bool) {
 
 impl Book {
     /// The Thread of the task `id` ended as `how`, saying `words`. A task that runs or waits for an answer ends, with what its Thread said and the link to the rest, and the result is owed to the
-    /// parent. The same news again (a duplicate event) changes nothing, and says so with `false`.
-    pub(super) fn finish(&mut self, id: &OperationId, how: Ending, words: &str, now: u64) -> Result<bool, Fault> {
+    /// parent. `tree` is which folder the Worktree of the task is as the disk names it at this moment, asked by whoever knows it and kept with the result (`Operation::tree`); a book reads no disk. The
+    /// same news again (a duplicate event) changes nothing, and says so with `false`.
+    pub(super) fn finish(&mut self, id: &OperationId, how: Ending, words: &str, now: u64, tree: Option<WorktreeId>) -> Result<bool, Fault> {
         let at = self.slot(id)?;
         let one = &self.operations[at];
         let Some(child) = &one.child else { return Err(Fault::Phase { id: id.clone(), phase: one.phase, doing: "ended" }) };
@@ -93,6 +95,7 @@ impl Book {
         one.note = None;
         one.stopping = None;
         one.report = Some(Report { kind, text, at: now, link, cut });
+        one.tree = tree;
         one.delivery = Delivery::Owed;
         self.withdraw_asks(at, now);
         Ok(true)

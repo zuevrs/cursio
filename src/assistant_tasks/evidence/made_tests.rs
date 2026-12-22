@@ -3,9 +3,11 @@
 
 use super::scene::{Open, git, write};
 use super::*;
+use crate::assistant_tasks::deliver::Ending;
 use crate::assistant_tasks::dispatch::Dispatched;
 use crate::assistant_tasks::fakes::{Rig, commit_repo};
-use crate::assistant_tasks::fixtures::edits;
+use crate::assistant_tasks::fixtures::{child, edits};
+use crate::assistant_tasks::report::End;
 use crate::gitops::Kind;
 use std::path::Path;
 
@@ -28,6 +30,27 @@ fn started_task(rig: &Rig) -> Option<(Operation, String)> {
     let id = rig.waiting_as(&edits(&rig.world, "press-1"));
     assert!(matches!(rig.dispatcher("run-a").dispatch(&id, &rig.here()).unwrap(), Dispatched::Started { .. }));
     Some((rig.op(&id), head))
+}
+
+/// The second (since 1970) that the folder at `path` was made in, or none where the disk does not say.
+fn born_in(path: &Path) -> Option<u64> {
+    let born = std::fs::metadata(path).and_then(|meta| meta.created()).ok()?;
+    Some(born.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs())
+}
+
+/// The moment that the result of the task `id` says it was written at is `at`, as the file holds it: the clock of these tests stands at a moment before every folder of the disk, so a test that is about
+/// which folder it is, and not how old it is, says the moment of the very second that its folder was made in.
+fn report_written_at(rig: &Rig, id: &OperationId, at: u64) {
+    rig.world
+        .tasks
+        .change(|book, _| {
+            let slot = book.slot(id)?;
+            if let Some(report) = book.op_mut(slot).report.as_mut() {
+                report.at = at;
+            }
+            Ok(())
+        })
+        .expect("the moment of the result is changed");
 }
 
 fn seen(task: &Operation, now: u64) -> Seen {
@@ -121,6 +144,55 @@ fn a_worktree_that_was_made_again_at_the_same_path_is_not_the_folder_that_a_resu
 
     // Where the first look kept no folder nothing is claimed: a folder cannot be told from one that was never looked at.
     assert!(!matches!(look_at(&task, None).summary.standing, Standing::Unavailable { .. }));
+}
+
+#[test]
+fn a_task_that_ends_keeps_which_folder_its_worktree_was_and_a_folder_made_again_at_its_path_is_gone_in_the_same_second_and_after_a_restart() {
+    let rig = Rig::new("made-kept");
+    let Some((task, head)) = started_task(&rig) else { return };
+    let place = task.place.clone().expect("the Worktree is written in the task");
+    let worktree = Path::new(&place.path);
+    let Some(first) = WorktreeId::of(worktree) else { return println!("SKIPPED: this disk does not tell one folder from another") };
+    let Some(made_in) = born_in(worktree) else { return println!("SKIPPED: this disk does not say when a folder was made") };
+    assert_eq!(task.tree, None, "nothing of the folder is kept while the task runs");
+    write(worktree, "src/lib.rs", &LIB.replace("trim() {}", "trim() -> u8 { 1 }"));
+
+    // The Thread of the task says it is done, as the Thread of a helper does: the record keeps the result and, with it, which folder the Worktree is as the disk names it at that moment.
+    let native = task.child.as_ref().expect("a Thread was started").native.clone();
+    let ended = rig.dispatcher("run-a").finished(&child(&native), &End { how: Ending::Done, words: "One file changed." }).expect("the end is taken");
+    assert!(ended.fresh, "the end is the first");
+    assert_eq!(rig.op(&task.id).tree, Some(first), "the folder that the Worktree was is kept in the record, from the disk and not from anything that was told");
+    let look_at = |task: &Operation| assess(task, 60, &Open::default(), &GitWitness::default(), &Facts::default());
+    report_written_at(&rig, &task.id, made_in);
+    let before = look_at(&rig.op(&task.id));
+    assert!(!matches!(before.summary.standing, Standing::Unavailable { .. }), "the folder that the task ended in is read: {:?}", before.summary.standing);
+    assert_eq!(before.details.files.rows.len(), 1);
+
+    // The Worktree is taken away and another is made at its place at once, from the same commit, with a file of its own. The result says it was written in the very second that the new folder was made in,
+    // so that its age cannot say that the folder is another one: which folder it is, as the disk names it, is all there is to go by.
+    git(&rig.world.root, &["worktree", "remove", "--force", &place.path]);
+    git(&rig.world.root, &["worktree", "add", "-q", "-b", "task/made-again", &place.path, &head]);
+    write(worktree, "src/other.rs", "pub fn other() {}\n");
+    match WorktreeId::of(worktree) {
+        Some(now) if now != first => {}
+        _ => return println!("SKIPPED: this disk gave the folder that was made again the same number and time"),
+    }
+    let Some(made_again_in) = born_in(worktree) else { return println!("SKIPPED: this disk does not say when a folder was made") };
+    report_written_at(&rig, &task.id, made_again_in);
+
+    // Cursio starts again: the record is read from its file and nothing is known of any look. The folder at the path is not the one that the task ended in, so nothing of it is shown for the result.
+    let reopened = rig.op(&task.id);
+    assert_eq!((reopened.tree, reopened.report.as_ref().map(|report| report.at)), (Some(first), Some(made_again_in)), "the record still names the folder that the task ended in, and the second of the new one");
+    // If the reader were called it would give NoWitness, not Gone.
+    assert!(matches!(look(&reopened, 40, &Open::default(), &NoWitness), Look::Unavailable(Why::Gone)));
+    let after = look_at(&reopened);
+    assert_eq!(after.summary.standing, Standing::Unavailable { why: Why::Gone }, "another folder at the same path is not the Worktree of the task, even in the same second as its result");
+    assert!(after.details.files.rows.is_empty() && after.stamp.is_none(), "nothing of what stands there is shown, and nothing of it is kept to tell a later look from");
+
+    // A record that was written before the folder was kept has nothing to hold the look to, and nothing is claimed: this is what the same second let through.
+    let mut older = reopened.clone();
+    older.tree = None;
+    assert!(!matches!(look_at(&older).summary.standing, Standing::Unavailable { .. }), "without the folder of the record the same second says nothing");
 }
 
 #[test]

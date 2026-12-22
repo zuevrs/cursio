@@ -10,17 +10,19 @@
 //! and what it said. The Thread of the helper is taken in only where it is the conversation that the task was begun in (`Binding::owns_thread`), so rows of another Thread are no checks of this
 //! task; a look that comes back late, or after another look was asked for the same row, is let go of; and the line stands under that row only (`chat_ui::EvidenceAct`). What a press on a line asks
 //! for is done only for a link that the result of that very row holds, only while the assistant may still be used in the folder of the task (asked again at the press, for a file and for a command), and a
-//! file is opened only inside the Worktree of the task, and only while the folder at its place is the one that the result was first looked at in (`WorktreeId`: a Worktree that was taken away and made
-//! again at the same path is another folder, whatever its path says).
+//! file is opened only inside the Worktree of the task, and only while the folder at its place is the one that the result is of: the folder that the task ended in where its record kept it, and else the
+//! one that the result was first looked at in (`WorktreeId`: a Worktree that was taken away and made again at the same path is another folder, whatever its path says).
 //!
 //! WHEN THE ALLOWANCE CHANGES. An assistant that is put away, or a Project that is taken back from it, has the lines under its results held back there and then (`delegate_hold_lines`): the line is
 //! made again from the record of the task with the answer of the allowances, and no disk is read for it. When the assistant may be used again each line that was held back is looked at anew. Neither
 //! touches what the first look kept of the result (`base`, `folders`, `reported`, `roots`): the result is its own, and an allowance only says whether it may be shown.
 //!
-//! WHAT A RESTART KEEPS. The disk holds the record of the task (its Worktree, its Thread, and what the helper reported with the moment it did) and the helper's own Thread. Nothing that was looked at is
-//! kept: not the line, not the result, not where the task stood when its result first came. A Cursio that starts again draws no line under a result that was told before, and a result that is told to it
-//! then is looked at anew from the record, the Worktree and the Thread as they are now. It stands only as far as the moment of the report says (a file written after it makes it out of date, `Standing`);
-//! a change that left no file behind, such as a file taken back to what it was, is not seen.
+//! WHAT A RESTART KEEPS. The disk holds the record of the task (its Worktree, its Thread, what the helper reported with the moment it did, and which folder the Worktree was then, `Operation::tree`) and
+//! the helper's own Thread. Nothing that was looked at is kept: not the line, not the result, not where the task stood when its result first came. A Cursio that starts again draws no line under a result
+//! that was told before, and a result that is told to it then is looked at anew from the record, the Worktree and the Thread as they are now. It stands only as far as the moment of the report says (a
+//! file written after it makes it out of date, `Standing`); a change that left no file behind, such as a file taken back to what it was, is not seen. Which folder the Worktree was is the one thing that
+//! is held to from the record and not from the first look: a folder that was made again at the path of the Worktree, even in the same second as the report, is gone for a result that ended in the one
+//! before it, in this run and in the next. A record that kept none (a result from before it was kept, or a disk that tells no folder from another) is held to the first look as before.
 
 use super::*;
 use crate::assistant_tasks::evidence::{Assessment, Facts as Told, Gap, GitWitness, Ledger, Link as Spot, Reach, Stamp, Taken, WorktreeId, assess};
@@ -56,8 +58,9 @@ pub(super) struct Looked {
     /// Where the Worktree of each task really was at its last look, with every link in its path followed: a press on a file is done only while that is still the folder, so that a Worktree that was
     /// taken away and put back as a link to another folder between the look and the press is not read as if nothing had changed.
     roots: BTreeMap<String, PathBuf>,
-    /// Which folder the Worktree of each task was when the result that is told now was first looked at, as the disk tells it: a later look and a press on a file are held to it, so that a Worktree that was
-    /// taken away and made again at the same path, for another task, is not read for this result. Kept once, and not for a look that could not tell (`WorktreeId`). Another result begins it anew, as `base`.
+    /// Which folder the Worktree of each task was when the result that is told now came, as the disk tells it: the folder that the task ended in where its record kept it (`Operation::tree`), and else the
+    /// one that was found at the first look. A later look and a press on a file are held to it, so that a Worktree that was taken away and made again at the same path, for another task, is not read for
+    /// this result. Kept once, and not for a look that could not tell (`WorktreeId`). Another result begins it anew, as `base`.
     folders: BTreeMap<String, WorktreeId>,
     /// The look that was asked for last for a row: an older one that comes back after it is let go of.
     asked: BTreeMap<(PaneId, PaneId), u64>,
@@ -164,8 +167,8 @@ impl Workspace {
     /// The result of the task `task` was told in the Thread `parent` as the row that said `said`, and the helper that did it has the Thread `child`: the task is looked at, off the thread that draws.
     /// A helper that has no pane here is looked at by no one: its Thread is where the checks are read, and a Worktree alone does not say which task it was for.
     pub(super) fn delegate_note_result(&mut self, parent: PaneId, child: PaneId, task: &OperationId, said: &str, cx: &mut Context<Self>) {
-        let held = self.delegate.stores.tasks.read().get(task).map(|held| held.report.clone());
-        let Some(report) = held else { return };
+        let held = self.delegate.stores.tasks.read().get(task).map(|held| (held.report.clone(), held.tree));
+        let Some((report, tree)) = held else { return };
         if child == 0 {
             return;
         }
@@ -179,6 +182,11 @@ impl Workspace {
         if looked.reported.get(task.as_str()) != report.as_ref() {
             looked.base.remove(task.as_str());
             looked.folders.remove(task.as_str());
+            // The folder that the Worktree was when the task ended, where its record kept it, is the one that every look and every press is held to from the start: a result that this window gets to
+            // only after Cursio started again, or long after it was written, is not read from whatever was made at the place of the Worktree meanwhile.
+            if let (Some(tree), Some(_)) = (tree, &report) {
+                looked.folders.insert(task.as_str().to_string(), tree);
+            }
             match report {
                 Some(report) => looked.reported.insert(task.as_str().to_string(), report),
                 None => looked.reported.remove(task.as_str()),

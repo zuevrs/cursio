@@ -9,6 +9,7 @@
 use super::Fault;
 use super::deliver::{DeliveryClaim, Ending};
 use super::dispatch::Dispatcher;
+use super::evidence::WorktreeId;
 use super::id::OperationId;
 use super::phase::Phase;
 use super::ports::{Failed, Notice};
@@ -62,10 +63,12 @@ pub struct Sweep {
 impl Dispatcher<'_> {
     /// The Thread `from` of a task ended as `end` says. The task ends and its result is owed; it is told to the conversation that handed the task out right away, and where that cannot be done
     /// it stays owed. The same event again is the same end: an end is the Thread's, not a turn's, so one that comes after a follow-up took the task up again is that round's end, and the source of
-    /// the events says each end once.
+    /// the events says each end once. Which folder the Worktree of the task is, as the disk names it, is asked as the Thread ends and kept with the result: it is the folder that the result is of, whatever
+    /// is made at its path later (`WorktreeId`).
     pub fn finished(&self, from: &Link, end: &End<'_>) -> Result<Finished, Refused> {
         let id = self.task_of(from)?;
-        let fresh = self.tasks.change(|book, now| book.finish(&id, end.how, end.words, now))?;
+        let tree = self.task(&id).ok().as_ref().and_then(WorktreeId::of_task);
+        let fresh = self.tasks.change(|book, now| book.finish(&id, end.how, end.words, now, tree))?;
         let told = self.deliver(&id)?;
         Ok(Finished { id, fresh, told })
     }

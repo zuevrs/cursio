@@ -68,6 +68,7 @@ fn task(n: u128, owner: &AssistantId, project: &ProjectId, title: &str, phase: P
         linked: false,
         asks: Vec::new(),
         report: None,
+        tree: None,
         delivery: Delivery::Owed,
         follows: Vec::new(),
         round: 0,
