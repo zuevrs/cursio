@@ -290,7 +290,20 @@ fn a_pressed_file_is_looked_at_where_the_panel_stands_on_its_folder_and_never_on
         workspace.update(cx, |ws, _| ws.files.card.pile.as_ref().map(|pile| (pile.root.clone(), pile.entries.iter().map(|entry| entry.key().path).collect::<Vec<_>>())))
     };
     let stand_on = |cx: &mut TestAppContext, folder: &str| workspace.update(cx, |ws, _| ws.files.tree = Some(files::Tree::new_with(PathBuf::from(folder), false)));
-    let look = |cx: &mut TestAppContext| handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.repo_look_step(window, cx))).expect("the window is open");
+    // Press and observe before yielding to the window. A frame between the two may already have turned the real panel to the second repository.
+    let turn = |cx: &mut TestAppContext, revoke: bool| {
+        handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| {
+            let api = PathBuf::from("/w/api");
+            ws.repo_look(Some(api.clone()), api.clone(), a_new_folder(), window, cx);
+            assert_eq!(ws.repo_look_step(window, cx), Look::Wait, "the panel is still on the web");
+            if revoke {
+                let terminal = ws.panes[&thread].terminal.clone();
+                terminal.update(cx, |terminal, cx| terminal.hears(&[told(&["/w/web"], &[])], cx));
+            }
+            ws.files.tree = Some(files::Tree::new_with(api, false));
+            ws.repo_look_step(window, cx)
+        })).expect("the window is open")
+    };
 
     // The panel stands on the folder when the file is pressed: its change is looked at at once, as the one card of that folder.
     stand_on(cx, "/w/web");
@@ -299,19 +312,13 @@ fn a_pressed_file_is_looked_at_where_the_panel_stands_on_its_folder_and_never_on
     assert!(workspace.update(cx, |ws, _| ws.files.repos.waiting_for().is_none()), "and nothing waits any more");
 
     // The same file name in another repository: once the panel stands on it, the change that is looked at is that repository's and the other's is put away.
-    press(cx, handle, &workspace, "/w/api");
-    assert_eq!(look(cx), Look::Wait, "the panel is still on the web");
-    stand_on(cx, "/w/api");
-    assert_eq!(look(cx), Look::Open, "the panel has come to the api");
+    assert_eq!(turn(cx, false), Look::Open, "the panel has come to the api");
     assert_eq!(looked_at(cx), Some((PathBuf::from("/w/api"), vec!["notes/".to_string()])), "it is the api's file, not the web's of the same name");
 
     // A folder that the agent has lost while the press waited is not looked at, even where the panel stands on it.
     workspace.update(cx, |ws, _| ws.files.card.put_pile_away());
     stand_on(cx, "/w/web");
-    press(cx, handle, &workspace, "/w/api");
-    hears(cx, &workspace, thread, vec![told(&["/w/web"], &[])]);
-    stand_on(cx, "/w/api");
-    assert_eq!(look(cx), Look::Drop, "the agent no longer has the api");
+    assert_eq!(turn(cx, true), Look::Drop, "the agent no longer has the api");
     assert_eq!(looked_at(cx), None, "nothing of it is looked at");
     assert!(workspace.update(cx, |ws, _| ws.files.repos.waiting_for().is_none()), "and the press is let go of");
 }

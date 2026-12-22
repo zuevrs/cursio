@@ -337,7 +337,7 @@ impl Workspace {
             Mark::Modified => theme.warn,
         };
         let (folders, name) = super::ship::shown_name("", &change.path);
-        let room = ((width - 120.0 - name.chars().count() as f32 * 6.6) / 5.6).max(8.0) as usize;
+        let room = ((width - 120.0 - name.chars().count() as f32 * 6.6) / 6.6).max(8.0) as usize;
         let aside = crate::graphemes::tail(&folders, room).to_string();
         let stop = format!("repos-change-{repo_ix}-{ix}");
         // The Thread's own folder is no turn of the panel (none): it is the folder that the panel follows when none is chosen.
@@ -361,10 +361,10 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .flex()
-                    .items_baseline()
+                    .items_center()
                     .gap(px(crate::design::XS))
                     .child(div().flex_none().max_w_full().truncate().text_size(px(13.0)).text_color(theme.text).child(SharedString::from(name)))
-                    .when(!aside.is_empty(), |line| line.child(div().min_w_0().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(aside)))),
+                    .when(!aside.is_empty(), |line| line.child(div().min_w_0().truncate().text_size(px(13.0)).text_color(theme.text_faint).child(SharedString::from(aside)))),
             )
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 let (place, root, change) = clicked.clone();

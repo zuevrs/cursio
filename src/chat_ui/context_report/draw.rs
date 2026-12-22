@@ -227,15 +227,15 @@ fn totals_summary(f: &Frame<'_>) -> Div {
         .w_full()
         .flex()
         .flex_wrap()
-        .items_baseline()
+        .items_center()
         .justify_between()
         .gap_x(px(S3))
         .child(named(
-            div().font_features(crate::chat_ui::motion::tabular()).text_size(px(20.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(used)),
+            div().font_features(crate::chat_ui::motion::tabular()).text_size(px(15.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(used)),
             || "chat-report-used".to_string(),
         ))
         .when_some(full, |this, full| {
-            this.child(named(div().font_features(crate::chat_ui::motion::tabular()).text_size(px(13.0)).text_color(dim(theme)).child(SharedString::from(full)), || "chat-report-full".to_string()))
+            this.child(named(div().font_features(crate::chat_ui::motion::tabular()).text_size(px(15.0)).text_color(dim(theme)).child(SharedString::from(full)), || "chat-report-full".to_string()))
         });
     let mut block = div().w_full().flex().flex_col().gap(px(S2)).child(figures);
     if let Some(window) = shape.window {
@@ -499,11 +499,11 @@ fn part_rows(f: &Frame<'_>, part: &Part, colour: Hsla, lit: Option<&str>) -> Div
 
 /// One thing that a part lists: its name, where it is from, and its count.
 fn line_row(line: &model::Line, theme: Theme) -> Div {
-    let mut name = div().flex_1().min_w_0().flex().items_baseline().gap(px(S2)).child(div().flex_none().max_w_full().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(line.name.clone())));
+    let mut name = div().flex_1().min_w_0().flex().items_center().gap(px(S2)).child(div().flex_none().max_w_full().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(line.name.clone())));
     if let Some(detail) = &line.detail {
-        name = name.child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(detail.clone())));
+        name = name.child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text_faint).child(SharedString::from(detail.clone())));
     }
-    div().w_full().flex().items_baseline().gap(px(S2)).child(name).when_some(line.value.clone(), |this, value| {
+    div().w_full().flex().items_center().gap(px(S2)).child(name).when_some(line.value.clone(), |this, value| {
         this.child(div().flex_none().font_features(crate::chat_ui::motion::tabular()).text_size(px(12.5)).text_color(dim(theme)).child(SharedString::from(value)))
     })
 }
@@ -623,7 +623,7 @@ fn turn_row(f: &Frame<'_>, line: &TurnLine) -> Div {
                 div()
                     .w_full()
                     .flex()
-                    .items_baseline()
+                    .items_center()
                     .gap(px(S2))
                     .child(div().flex_none().w(px(64.0)).text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(piece.who.clone())))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text).child(SharedString::from(piece.text.clone())))
