@@ -96,6 +96,8 @@ struct Seat {
     /// The message that the Thread was handed, until the line has said what became of it.
     followed: Option<Followed>,
     focus: Option<bool>,
+    /// Whether the conversation was last told that the person is in the app that the screen was handed to (`call_attend`).
+    attended: bool,
     dictating: bool,
     closed: bool,
     looked: Option<Instant>,
@@ -249,6 +251,7 @@ impl Shell {
             hands_free,
             followed: None,
             focus: None,
+            attended: false,
             dictating: false,
             closed: false,
             looked: None,
@@ -846,6 +849,7 @@ impl Shell {
         }
         self.call_watch_sleep(now);
         self.call_focus(window, cx);
+        self.call_attend(cx);
         // A press of the strip's microphone that the conversation was listened to by is over with the hand-over it stood on, and the strip goes dark with it.
         self.strip_voice_follows();
         let dictating = self.voice.has_the_microphone();

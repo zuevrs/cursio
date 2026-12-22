@@ -291,6 +291,11 @@ impl Turns {
         self.run([Input::Focus(active)], now)
     }
 
+    /// The person is, or is not, in the app that the screen was handed to, with the strip that says so up. It is no focus: it lets a call that stands still read a reply to them, and opens nothing.
+    pub fn attend(&mut self, on: bool, now: Instant) -> Option<Submission> {
+        self.run([Input::Attend(on)], now)
+    }
+
     pub fn sleep(&mut self, now: Instant) -> Option<Submission> {
         self.run([Input::Sleep], now)
     }

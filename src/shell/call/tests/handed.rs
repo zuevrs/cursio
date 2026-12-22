@@ -3,7 +3,8 @@
 //! press are the test's own and the microphone is a stand-in: no screen, app or device is touched.
 //!
 //! An order that the agent already has goes through the hand-over once (`order_at_work`): the call stands still with it where it was and sends nothing again; an answer that comes while the person is in the
-//! other app waits for the press and is said once from it, with the microphone shut while it is said; a press that comes first opens nothing until there is an answer to hear and an answer to give; a press
+//! other app by their own hand-over is said to them there at once, once, with the microphone shut (an answer that comes where the screen was not handed over, with the strip gone, or after the person's own pause
+//! waits for them; one that is being said when the hand-over ends is stopped and waits whole); a press that comes first opens nothing until there is an answer to hear and an answer to give; a press
 //! for a Thread that is not in front is refused with all of it where it was; and a click that the window refused for a lost keyboard is not made by the hand-over, the answer or the press, only the person's
 //! spoken go on from the strip lets the window go, and the agent has to look again. Not here: the press of "Switch to" itself (`screen/attended_host/bridge/front_tests.rs`), a real Mac, voice or
 //! recognizer, and an answer that is being said at the very moment the screen is handed.
@@ -192,7 +193,7 @@ fn order_at_work(cx: &mut TestAppContext) -> (Scene, String) {
 }
 
 #[gpui_kit::test]
-fn an_order_the_agent_has_when_the_person_goes_to_the_shared_app_is_not_sent_again_and_its_answer_is_said_once_at_the_press_of_the_strips_microphone(cx: &mut TestAppContext) {
+fn an_order_the_agent_has_when_the_person_goes_to_the_shared_app_is_not_sent_again_and_its_answer_is_said_to_them_there_once_with_the_microphone_shut(cx: &mut TestAppContext) {
     let (s, thread) = order_at_work(cx);
     handed(&thread);
     let _away = Away::new();
@@ -204,34 +205,32 @@ fn an_order_the_agent_has_when_the_person_goes_to_the_shared_app_is_not_sent_aga
     assert_eq!((spoken(), s.stops_told()), (vec![WORDS.to_string()], 0), "the order went once and nothing stopped the agent");
     assert!(s.snapshot(cx).kept.is_none(), "an order that the agent has is no words that did not go");
 
-    // 2. The answer comes while they are away: it is put aside, nothing is said to them, and nothing is listened to however long they stay.
+    // 2. The answer comes while they are in the app that they handed the screen to, which is their own "Switch to" and is live: it is said to them there at once, once, all of it, and the microphone stays shut
+    // while it is said. (Mended to the new fact: it used to wait, put aside, for the press of the strip's microphone, which left a person who had asked for the click to hear nothing until they resumed.)
     s.a_turn(cx, Agent::Codex, WORDS, REPLY);
     s.at(cx, 5600);
-    s.at(cx, 30_000);
-    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive));
-    assert!(s.heard_aloud().is_empty(), "nothing is said to a person who is in another app: {:?}", s.heard_aloud());
-    assert!(s.snapshot(cx).reply_held, "the answer waits for them");
-    assert_eq!(s.mic.borrow().opened.len(), opened, "and nothing is opened for it");
+    assert_eq!(s.phase(cx), Phase::Speaking);
+    assert_eq!(s.heard_aloud(), vec![REPLY.to_string()], "the answer of the agent is said once, all of it");
+    assert!(!s.snapshot(cx).reply_held, "and it is not put aside");
+    assert_eq!(s.mic.borrow().opened.len(), opened, "the microphone is shut while the voice speaks");
 
-    // 3. The press of the strip's microphone is their yes: the answer is said from it, once, and the microphone stays shut while it is said.
+    // 3. When it has been said the call stands still as it was: nothing is listened to however long they stay, and nothing is said again or sent again by itself.
+    s.voice_ends(cx, 10_000);
+    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive));
+    s.at(cx, 30_000);
+    assert_eq!((s.phase(cx), s.mic.borrow().opened.len(), s.heard_aloud().len(), spoken().len()), (Phase::Paused(Pause::Inactive), opened, 1, 1));
+
+    // 4. The press of the strip's microphone is their yes: there is nothing left to say, and the call listens, for as long as the press and the hand-over stand.
     let press = press_the_strip(&s, cx, &thread);
     s.at(cx, 30_100);
     assert_eq!(press.stage(), Stage::Open);
-    assert_eq!(s.phase(cx), Phase::Speaking);
-    assert_eq!(s.heard_aloud(), vec![REPLY.to_string()], "the answer of the agent is said once, all of it");
-    assert!(!s.snapshot(cx).reply_held, "and it is no longer put aside");
-    assert_eq!(s.mic.borrow().opened.len(), opened, "the microphone is shut while the voice speaks");
-
-    // 4. When it has been said the room has its moment, and then the call listens, for as long as the press and the hand-over stand.
-    s.voice_ends(cx, 35_000);
-    assert_eq!(s.mic.borrow().opened.len(), opened, "for a moment after the voice the room still rings");
-    s.at(cx, 35_900);
     assert_eq!((s.phase(cx), s.mic.borrow().opened.len()), (Phase::Listening, opened + 1));
+    assert_eq!(s.heard_aloud().len(), 1, "the answer is not said a second time");
 
     // 5. The hand-over ends: the microphone is let go of, the call stands still, and nothing is said again, sent again or opened again by itself.
     let id = s.mic.borrow().last();
     share::with(|strip| strip.apply(share::Event::Handed(false)));
-    s.at(cx, 36_100);
+    s.at(cx, 30_300);
     assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive));
     assert!(s.mic.borrow().cancelled.contains(&id), "the microphone was let go of");
     assert_eq!(press.stage(), Stage::Over);
@@ -299,14 +298,17 @@ fn a_press_of_the_strips_microphone_while_another_thread_is_in_front_is_refused_
     assert!(s.heard_aloud().is_empty() && s.snapshot(cx).reply_held, "the answer is still put aside and nothing was said");
     assert_eq!(spoken(), vec![WORDS.to_string()], "the order is not sent again");
 
-    // The person goes back to the Thread of the call and presses again: that is the yes, and the answer is said once.
+    // The person goes back to the Thread of the call, still in the app that the screen was handed to: the answer is said to them there at once, once, with the microphone shut (mended to the new fact: it used to
+    // wait for the press). The press that is the call's now is the yes: the answer is not said again, and the call listens once it is said.
     s.go_to(cx, PANE);
     s.at(cx, 6000);
+    assert_eq!(s.heard_aloud(), vec![REPLY.to_string()], "the answer is said once, when the Thread of the call is in front again");
+    assert_eq!(s.mic.borrow().opened.len(), opened, "the microphone is shut while it is said");
     let press = press_the_strip(&s, cx, &thread);
     s.at(cx, 6100);
     assert_eq!(press.stage(), Stage::Open);
-    assert_eq!(s.heard_aloud(), vec![REPLY.to_string()], "the answer is said once, from the press that was the call's");
-    assert_eq!(s.mic.borrow().opened.len(), opened, "the microphone is shut while it is said");
+    assert_eq!(s.heard_aloud().len(), 1, "the answer is not said a second time");
+    assert_eq!(s.mic.borrow().opened.len(), opened, "the microphone is still shut while it is said");
 }
 
 #[gpui_kit::test]
@@ -332,26 +334,25 @@ fn a_click_that_was_refused_for_a_lost_keyboard_is_not_made_by_the_hand_over_the
     assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive));
     assert_eq!(screen.look(&thread, &grant)["code"], "paused", "the hand-over lets nothing go");
 
-    // 3. The answer comes while they are away: it is put aside and is no go on either.
+    // 3. The answer comes while they are in the app that they handed the screen to: it is said to them there at once (mended to the new fact: it used to wait for the press), and it is no go on either.
     s.a_turn(cx, Agent::Codex, WORDS, REPLY);
     s.at(cx, 5600);
-    assert!(s.heard_aloud().is_empty() && s.snapshot(cx).reply_held, "the answer waits for the press");
+    assert_eq!(s.heard_aloud(), vec![REPLY.to_string()], "the answer is said at once");
     assert_eq!(screen.look(&thread, &grant)["code"], "paused", "an answer lets nothing go");
+    s.voice_ends(cx, 9000);
+    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive), "and the call stands still after it");
 
-    // 4. The press of the strip's microphone is the call's yes and not the window's: the answer is said once, and the window is held back still.
+    // 4. The press of the strip's microphone is the call's yes and not the window's: the call listens, the answer is not said again, and the window is held back still.
     screen.wait(10);
-    s.at(cx, 9000);
+    s.at(cx, 14_000);
     let press = press_the_strip(&s, cx, &thread);
-    s.at(cx, 9100);
-    assert_eq!((press.stage(), s.phase(cx)), (Stage::Open, Phase::Speaking));
+    s.at(cx, 14_100);
+    assert_eq!((press.stage(), s.phase(cx)), (Stage::Open, Phase::Listening));
     assert_eq!(s.heard_aloud(), vec![REPLY.to_string()]);
     assert_eq!(screen.look(&thread, &grant)["code"], "paused", "the press lets nothing go");
     assert_eq!(screen.fake.resumes(), 0, "the window's backend was not told to go on");
 
-    // 5. The answer has been said and the call listens. What the person says now is the window's: "continue" is its go on and no message for the agent. The agent has to look again, and then works the window once.
-    s.voice_ends(cx, 14_000);
-    s.at(cx, 14_900);
-    assert_eq!(s.phase(cx), Phase::Listening);
+    // 5. The call listens. What the person says now is the window's: "continue" is its go on and no message for the agent. The agent has to look again, and then works the window once.
     s.speaks_free(cx, 15_000, &[(200, "continue")], "continue", 23_000);
     assert_eq!(spoken(), vec![WORDS.to_string()], "the go on was no message for the agent");
     assert!(screen.told().iter().any(|event| matches!(event, crate::screen::attended::Event::Resumed { .. })), "{:?}", screen.told());
@@ -364,4 +365,84 @@ fn a_click_that_was_refused_for_a_lost_keyboard_is_not_made_by_the_hand_over_the
     let made = screen.click(&thread, &grant, &fresh["frame"], "Save");
     assert_eq!(made["ok"], true, "{made}");
     assert_eq!(screen.fake.clicks(), ["Save"], "the click was made once, after the go on and a new look");
+}
+
+#[gpui_kit::test]
+fn an_answer_that_waited_because_the_window_was_left_for_another_reason_is_said_once_when_the_screen_is_handed_to_the_app(cx: &mut TestAppContext) {
+    let (s, thread) = order_at_work(cx);
+    let _away = Away::new();
+
+    // 1. The person is in some other app and has handed nothing over: the call stands still, and the answer that comes is put aside and not said, however long it waits.
+    s.at(cx, 5400);
+    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive));
+    let opened = s.mic.borrow().opened.len();
+    s.a_turn(cx, Agent::Codex, WORDS, REPLY);
+    s.at(cx, 5600);
+    s.at(cx, 30_000);
+    assert!(s.heard_aloud().is_empty(), "nothing is said to a person who is in an app that the screen was not handed to: {:?}", s.heard_aloud());
+    assert!(s.snapshot(cx).reply_held, "the answer waits for them");
+
+    // 2. They hand the screen to the app of the shared window: at the next beat the answer is said to them there, once, and nothing is opened for it.
+    handed(&thread);
+    s.at(cx, 30_200);
+    assert_eq!(s.phase(cx), Phase::Speaking);
+    assert_eq!(s.heard_aloud(), vec![REPLY.to_string()]);
+    assert!(!s.snapshot(cx).reply_held, "it is no longer put aside");
+    assert_eq!(s.mic.borrow().opened.len(), opened, "the hand-over is no focus: the microphone is shut");
+
+    // 3. When it is said the call stands still, and goes on standing still for as long as they stay.
+    s.voice_ends(cx, 35_000);
+    s.at(cx, 60_000);
+    assert_eq!((s.phase(cx), s.mic.borrow().opened.len(), s.heard_aloud().len(), spoken().len()), (Phase::Paused(Pause::Inactive), opened, 1, 1));
+}
+
+#[gpui_kit::test]
+fn a_hand_over_that_is_over_before_the_answer_comes_says_nothing_and_one_that_ends_while_it_is_said_stops_the_voice_and_leaves_the_whole_answer_for_the_next_time(cx: &mut TestAppContext) {
+    let (s, thread) = order_at_work(cx);
+    handed(&thread);
+    let _away = Away::new();
+    s.at(cx, 5400);
+    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive));
+    let opened = s.mic.borrow().opened.len();
+
+    // 1. Before: the strip is gone at the beat before the answer comes, so the hand-over is not live: nothing is said, and the answer is put aside.
+    share::with(|strip| strip.strip_is(false));
+    s.at(cx, 5500);
+    s.a_turn(cx, Agent::Codex, WORDS, REPLY);
+    s.at(cx, 5700);
+    assert!(s.heard_aloud().is_empty(), "no hand-over, no saying: {:?}", s.heard_aloud());
+    assert!(s.snapshot(cx).reply_held);
+
+    // 2. The person hands the screen over again: the answer is said.
+    handed(&thread);
+    s.at(cx, 6000);
+    assert_eq!((s.phase(cx), s.heard_aloud()), (Phase::Speaking, vec![REPLY.to_string()]));
+
+    // 3. During: the hand-over ends while it is said. The voice is stopped with it, nothing is opened, and the whole answer is put aside again for the person's own go on, and is not said by itself.
+    share::with(|strip| strip.apply(share::Event::Handed(false)));
+    s.at(cx, 6200);
+    assert_eq!(s.phase(cx), Phase::Paused(Pause::Inactive));
+    assert_eq!(s.voice.borrow().stopped.len(), 1, "the voice was stopped");
+    assert!(s.snapshot(cx).reply_held, "all of the answer waits");
+    s.at(cx, 40_000);
+    assert_eq!((s.heard_aloud().len(), s.mic.borrow().opened.len(), spoken().len()), (1, opened, 1), "nothing is said, opened or sent again by itself");
+}
+
+#[gpui_kit::test]
+fn a_pause_of_the_persons_own_is_kept_in_the_shared_app_and_the_answer_waits_for_their_go_on(cx: &mut TestAppContext) {
+    let (s, thread) = order_at_work(cx);
+
+    // They paused the call themselves and then went to the app of the shared window: the hand-over does not take that back, and the answer is put aside as for any pause of their own.
+    s.press(cx, 5300, CallPanelEvent::Pause);
+    assert_eq!(s.phase(cx), Phase::Paused(Pause::Person));
+    handed(&thread);
+    let _away = Away::new();
+    s.at(cx, 5500);
+    assert_eq!(s.phase(cx), Phase::Paused(Pause::Person));
+    s.a_turn(cx, Agent::Codex, WORDS, REPLY);
+    s.at(cx, 5700);
+    s.at(cx, 30_000);
+    assert!(s.heard_aloud().is_empty(), "they asked for the stop: {:?}", s.heard_aloud());
+    assert!(s.snapshot(cx).reply_held);
+    assert_eq!(s.phase(cx), Phase::Paused(Pause::Person));
 }

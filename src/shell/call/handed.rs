@@ -5,6 +5,9 @@
 //! press is the yes, and it stands only while all of this does: the screen is handed to the app (`Live::handed`), the strip that says so is up, the conversation is tied to the Thread in front of the window,
 //! and the press is still open. Where any of it stops, the conversation is where it was left (paused if it listens by itself, with nothing open), and it is never gone on with by itself: the next listening is
 //! the person's next press. Nothing here opens a microphone but the conversation's own, at the person's press, and nothing is heard for the agent from an app that the person has not handed the screen to.
+//!
+//! What the agent answers while the screen is handed over and the strip is up is said to the person who is there, once, with no press and no microphone (`call_attend`): they asked for the app by their own
+//! "Switch to", and an answer that waited for a resume was never heard. The conversation stands as still after it as before, and the voice stops where the hand-over ends.
 
 use super::*;
 use crate::screen::attended_host::bridge::{Ending, Press, Stage};
@@ -32,6 +35,28 @@ impl Shell {
     pub(in crate::shell) fn call_is_handed(&self) -> bool {
         let Some(press) = self.strip_call_press() else { return false };
         self.talk.seat.as_ref().is_some_and(|seat| seat.intro.is_none()) && press.stage() == Stage::Open && share::with(|ui| ui.handed_to(press.thread()))
+    }
+
+    /// Whether the person is in the app that the screen was handed to, with the strip that says so up, for the Thread in front of this window that the conversation is tied to: their own "Switch to" is live and
+    /// the strip is theirs. It is no press and no focus (`call_in_front`): nothing is listened to for it. It is asked at every beat, so that what depends on it follows the hand-over where it ends.
+    fn call_is_attended(&self, cx: &App) -> bool {
+        let Some(thread) = self.workspace().and_then(|workspace| workspace.read(cx).focused_thread_name()) else { return false };
+        self.call_can_be_handed_to(&thread, cx)
+    }
+
+    /// Tells the conversation, when it changes, whether the person is in the app that the screen was handed to (`call_is_attended`). A conversation that stands still because the window was left reads the reply
+    /// to a person who is there, once, with the microphone shut, and stops reading it where the hand-over ends (`Machine::attend`); everything else about the pause is as it was.
+    pub(in crate::shell) fn call_attend(&mut self, cx: &mut Context<Self>) {
+        let attended = self.call_is_attended(cx);
+        let Some(seat) = self.talk.seat.as_mut() else { return };
+        if seat.attended == attended {
+            return;
+        }
+        seat.attended = attended;
+        let now = self.call_clock();
+        let Some(turns) = self.talk.turns.as_mut() else { return };
+        let submission = turns.attend(attended, now);
+        self.call_after(submission, now, cx);
     }
 
     /// Whether the conversation is one that is spoken to by holding or pressing a key and not by itself (`Mode::PushToTalk`).

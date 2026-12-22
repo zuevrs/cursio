@@ -125,6 +125,11 @@ pub enum Input {
     /// longer be what is true: a pause, a mute, the end of the conversation, another Thread, a Mac that slept, or `NEWS_STALE` of waiting. Nothing that it says is answered by voice: a question is
     /// answered where it stands, on the screen, and what is said here allows nothing.
     Announce { key: u64, text: String },
+
+    // The hand-over of the screen.
+    /// The person handed the screen to the app of the share that this Thread holds, with the strip that says so up (`true`), or that is over (`false`). It is no focus and opens nothing: a conversation that
+    /// stands still because the window was left (`Pause::Inactive`) reads the reply to a person who is there, once, and goes on standing still; it is cut where this ends.
+    Attend(bool),
 }
 
 /// What the conversation asks for.
@@ -326,6 +331,10 @@ pub struct Machine {
     spoken: Option<Spoken>,
     /// What came as a reply while the conversation stood still: said when it goes on.
     held: Option<clean::Speakable>,
+    /// The person is in the app that the screen was handed to, with the strip up (`Input::Attend`): not in front, so no listening, but where a reply is said to them.
+    attended: bool,
+    /// While a reply is read to a person who is in that app, the pause that the conversation goes back to once it is over (`read_where_attended`).
+    read_over: Option<Pause>,
     notice: Option<(Notice, Option<Instant>)>,
     kept: Option<Kept>,
     /// The kept words that go by themselves, once, when the client of the agent has the window tool under the yes that they were held under (`ToolWait`).
@@ -390,6 +399,8 @@ impl Machine {
             early: None,
             spoken: None,
             held: None,
+            attended: false,
+            read_over: None,
             notice: None,
             kept: None,
             tool_wait: None,
@@ -553,6 +564,7 @@ impl Machine {
             Input::Unheard { capture } => self.unheard(capture, now, &mut fx),
             Input::Sample { text } => self.sample(text, now, &mut fx),
             Input::Announce { key, text } => self.announce(key, text, now),
+            Input::Attend(on) => self.attend(on, now, &mut fx),
         }
         self.settle(now, &mut fx);
         self.sync_watch(now, &mut fx);
@@ -706,6 +718,8 @@ impl Machine {
         if matches!(self.phase, Phase::Paused(Pause::Uncertain)) && why != Pause::Uncertain {
             return;
         }
+        // A reply that is read to a person in the app that the screen was handed to is no longer read for them where the call stands still for another reason: that stop takes its place (below).
+        self.read_over = None;
         // Words that were to go by themselves inside the Go that they were said in wait for the person's press from now on: a call that stands still sends nothing, whatever the client does.
         self.tool_wait = None;
         // A conversation that stands still says nothing of its helpers, and what waited to be said is not said when it goes on: it is no longer news.
@@ -736,6 +750,17 @@ impl Machine {
     }
 
     fn resume(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        // A person who asks the call to go on while a reply is read to them in the other app (the press of the strip's microphone) has it read to its end all the same, and the call listens after it as any that
+        // goes on does (`rest`).
+        if self.read_over.is_some() && self.phase == Phase::Speaking {
+            if self.focus {
+                self.read_over = None;
+                if self.mode == Mode::HandsFree {
+                    self.armed = true;
+                }
+            }
+            return;
+        }
         let Phase::Paused(why) = self.phase else { return };
         match why {
             // The person decides what becomes of the words (`Resend`, `Discard`).
@@ -1221,6 +1246,43 @@ impl Machine {
         }
     }
 
+    /// The person is in the app that the screen was handed to, with its strip up, or is not (`Input::Attend`). It is no focus: nothing is listened to for it, and a call that stands still goes on standing still.
+    /// What it changes is that the reply that waits for them is read to them now, and the one that comes is read when it does (`read_where_attended`). Where it is over before such a reply was read to its end,
+    /// the voice stops with it and the reply waits whole for the person's resume, as it did before.
+    fn attend(&mut self, on: bool, now: Instant, fx: &mut Vec<Effect>) {
+        if self.attended == on {
+            return;
+        }
+        self.attended = on;
+        if on {
+            self.read_where_attended(now, fx);
+            return;
+        }
+        let Some(why) = self.read_over.take() else { return };
+        if self.phase == Phase::Speaking && self.talk.as_ref().is_some_and(|talk| talk.kind == Saying::Reply) {
+            if let Some(talk) = self.talk.as_ref() {
+                self.held = Some(clean::Speakable { text: talk.text.clone(), cut: false, left_out: clean::LeftOut::default(), shown: None });
+            }
+            self.silence_quietly(now, fx);
+        }
+        if self.phase == Phase::Speaking {
+            self.phase = Phase::Paused(why);
+        }
+    }
+
+    /// Reads the reply that waits to a person who is in the app that the screen was handed to, once, with the call standing still where it is (the window was left, `Pause::Inactive`, and no other stop) and nothing
+    /// opened: only the voice is started, and when it is over (`rest`) the call is as still as it was, to be gone on with by the person's press alone. Where anything is said, listened to or put together, or the
+    /// Thread is another, nothing is read, and the reply waits for the resume as it always did.
+    fn read_where_attended(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        let ready = self.attended && self.phase == Phase::Paused(Pause::Inactive) && self.cap.is_none() && self.talk.is_none() && self.edit.is_none() && !self.elsewhere();
+        if !ready {
+            return;
+        }
+        let Some(reply) = self.held.take() else { return };
+        self.read_over = Some(Pause::Inactive);
+        self.read(reply, now, fx);
+    }
+
     // The Thread.
 
     fn looked(&mut self, look: Look, now: Instant, fx: &mut Vec<Effect>) {
@@ -1385,8 +1447,9 @@ impl Machine {
                 }
                 if matches!(self.phase, Phase::Paused(why) if why != Pause::Uncertain) || self.cap.is_some() || self.talk.is_some() {
                     // It is said when the person resumes, when the person has finished talking, or when what is being said is over (a sentence that they asked to hear the voice by, or what a helper
-                    // had to tell), and not before: the voice never talks over the microphone, and never over itself.
+                    // had to tell), and not before: the voice never talks over the microphone, and never over itself. To a person who is in the app that the screen was handed to it is said now (`attend`).
                     self.held = Some(speakable);
+                    self.read_where_attended(now, fx);
                 } else {
                     self.read(speakable, now, fx);
                 }
@@ -1998,6 +2061,17 @@ impl Machine {
 
     /// Where the conversation stands when nothing is going on. Hands-free listens again after `wait`, if it is on.
     fn rest(&mut self, now: Instant, wait: Duration) {
+        // A reply that was read to a person in the app that the screen was handed to leaves the call standing still as it was: nothing is listened to after it and it is not gone on with by itself. A person
+        // who asked it to go on meanwhile (`armed`) has it listen as any call does.
+        if let Some(why) = self.read_over.take()
+            && self.mode == Mode::HandsFree
+            && !self.armed
+        {
+            self.phase = Phase::Paused(why);
+            self.listening_since = None;
+            self.reopen_at = None;
+            return;
+        }
         // A sentence of the voice that is still said keeps the stage of speaking until it is over: the microphone stays shut (`sample`).
         if self.sampling() && !matches!(self.phase, Phase::Paused(_)) {
             self.phase = Phase::Speaking;

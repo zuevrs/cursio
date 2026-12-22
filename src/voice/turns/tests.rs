@@ -17,6 +17,7 @@
 
 mod acoustic;
 mod adapters;
+mod attended;
 mod barge;
 mod boundaries;
 mod capture;
