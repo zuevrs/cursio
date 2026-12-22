@@ -1290,7 +1290,7 @@ impl Workspace {
         let titles = self.tab_titles(&self.agents(cx), cx);
         for (ix, tab) in self.tabs.iter().enumerate() {
             for leaf in self.float.panes(tab) {
-                if leaf == for_pane {
+                if leaf == for_pane || self.assistant_waits_for_tie(leaf) {
                     continue;
                 }
                 if self.panes.get(&leaf).is_some_and(|pane| Self::session_at_work(pane.terminal.read(cx)) == Some(wanted)) {

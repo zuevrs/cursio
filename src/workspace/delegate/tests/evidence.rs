@@ -278,12 +278,13 @@ fn mira_now(world: &World) -> (crate::assistants::id::AssistantId, u64) {
     (one.id.clone(), one.revision)
 }
 
-/// The window has looked at the file of the assistants and keeps that look: a change that the test then writes into the file from outside is not found by a frame while the test runs, as in a window that has
-/// not looked at it again yet (the look is kept for a second, and a slow build can take longer). What a window that does find it out does is the test of `other_window`.
+/// Keep the last snapshot despite an external write, as on a disk that cannot tell the writes apart. The case where the stamp changes is in `other_window`.
 fn hold_the_look(cx: &mut TestAppContext, world: &World) {
     with(cx, world.handle, &world.ws, |ws, _, _| {
         let _ = ws.assistants_seen();
-        ws.assistants.hold_the_look();
+        let (mira, seen) = mira_now(world);
+        world.stores.people.archive(&mira, seen).expect("Mira is put away");
+        ws.assistants.same_stamp();
     });
 }
 
@@ -676,8 +677,6 @@ fn an_assistant_that_is_put_away_between_the_details_and_the_press_reads_no_file
     // Mira is put away while the details stand open, by a window that this one has not heard of yet (MENDED TO THE NEW FACT: a window that finds the file written holds the line back before any press, and
     // this one is held at the look that it has, `hold_the_look`; the other case is the test of `other_window`): the look was made under the answer of its own moment, and the press asks again before it reads the disk.
     hold_the_look(cx, &world);
-    let (mira, seen) = mira_now(&world);
-    world.stores.people.archive(&mira, seen).expect("Mira is put away");
     press(cx);
     assert_eq!(opened(cx, &world), None, "no file is read while the assistant may not be used in the folder of its task");
     assert_eq!(said_in(cx, &world, MINE), Some(true), "the pane says so, as a trouble");
@@ -706,8 +705,6 @@ fn an_assistant_that_is_put_away_between_the_details_and_the_press_brings_no_thr
     // Mira is put away while the line stands, by a window that this one has not heard of yet (MENDED TO THE NEW FACT, as the test of the file above: the look is held, `hold_the_look`): the press asks again
     // before it brings the Thread that ran the command forward, as it asks before it reads a file.
     hold_the_look(cx, &world);
-    let (mira, seen) = mira_now(&world);
-    world.stores.people.archive(&mira, seen).expect("Mira is put away");
     press(cx);
     assert_eq!(front(cx, &world), (0, MINE), "no Thread is brought forward for a command of a task that the assistant may not be used for");
     assert_eq!(said_in(cx, &world, MINE), Some(true), "the pane says so, as a trouble");

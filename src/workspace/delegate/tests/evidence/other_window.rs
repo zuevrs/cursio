@@ -5,11 +5,11 @@
 
 use super::*;
 
-/// A second has gone by since the window last looked at the file of the assistants, and a frame draws the list of the assistants: the list is asked here as the sidebar asks it (so that this does not depend on
+/// The first frame after the write draws the list of the assistants: the list is asked here as the sidebar asks it (so that this does not depend on
 /// whether this window's list is on the screen), which finds the file written, and the frames that come after it are drawn.
 fn noticed(cx: &mut TestAppContext, world: &World) {
     with(cx, world.handle, &world.ws, |ws, _, cx| {
-        ws.assistants.a_second_passes();
+        // A newer stamp overrides even a fresh snapshot. Do not advance the clock.
         let lines = ws.assistant_lines(cx);
         let _ = ws.assistant_strip(&lines, cx);
     });

@@ -1,0 +1,37 @@
+use super::*;
+use super::super::assistants_tests::{pane_says, project_folder, scene, tie, with};
+use crate::testkit::assistants::of_project;
+use gpui_kit::TestAppContext;
+
+#[gpui_kit::test]
+fn a_repeated_session_cannot_lend_another_assistants_memory_or_end_its_conversation(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "repeated-session", &[(9001, "Bo"), (9002, "Ada")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let root = project_folder("repeated-session");
+    let ada = store.create(of_project("Ada", &root.to_string_lossy())).expect("Ada");
+    let bo = store.create(of_project("Bo", &root.to_string_lossy())).expect("Bo");
+    let snapshot = store.read();
+    let one = snapshot.get(&bo).expect("Bo");
+    let cleared = one.check_use("", &root).expect("allowed");
+    let who = Identity { host: String::new(), agent: one.seat_for(Part::Talks).agent.clone(), account: String::new() };
+    tie(&store, &ada, &root, &who.agent, "sess-1");
+    pane_says(cx, &ws, 9002, "sess-1", AgentState::Working);
+    with(cx, handle, &ws, |ws, _, _| {
+        ws.assistants.pending.push(Pending { pane: 9001, id: bo.clone(), cleared, who, retry: None });
+    });
+    pane_says(cx, &ws, 9001, "sess-1", AgentState::Working);
+    with(cx, handle, &ws, |ws, _, cx| {
+        ws.assistant_thread_told(9001, cx);
+        assert!(ws.tie_of_pane(9001, &store.read(), cx).is_none());
+        assert_eq!(ws.own_holder_of_session(PaneId::MAX, "sess-1", cx).map(|holder| holder.pane), Some(9002));
+        ws.assistant_thread_left(9001, cx);
+        assert_eq!(ws.assistant_of_pane(9002, &store.read(), cx), Some(ada.clone()));
+    });
+    pane_says(cx, &ws, 9001, "sess-2", AgentState::Working);
+    with(cx, handle, &ws, |ws, _, cx| {
+        ws.assistant_thread_told(9001, cx);
+        assert_eq!(ws.assistant_of_pane(9001, &store.read(), cx), Some(bo));
+        assert_eq!(ws.assistant_of_pane(9002, &store.read(), cx), Some(ada));
+        assert!(!ws.assistant_waits_for_tie(9001));
+    });
+}

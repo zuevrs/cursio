@@ -1,6 +1,6 @@
 //! The window's side of the assistants a person keeps (`crate::assistants`): what it holds of them, the lines that the sidebar and the list of the palette say, and what a press on one does.
 //!
-//! WHAT IT HOLDS is a reading of the file and the lines made from it, kept for a second: a draw asks at every frame and a frame is no reason to read the disk, to look at an agent or to start
+//! WHAT IT HOLDS is a reading of the file and the lines made from it, kept for up to a second while the file is unchanged: a draw asks at every frame and a frame is no reason to read the disk, to look at an agent or to start
 //! one. The file is looked at from the outside (`Store::stamp`) and read again only when another window wrote it or this one did. How each Thread is doing is read from the panes, which are
 //! already there, at every frame: nothing is polled and nothing is started for a person who is only looking at the list. Each time the file is read again the window counts it (`Here::rereads`), and what
 //! stands on the allowances (the lines under the results of helpers) follows that count after the frame (`delegate_follow_people`): the file gives no event of its own, so a write of another window or of the
@@ -38,7 +38,7 @@ const LOOK: Duration = Duration::from_secs(1);
 
 /// A Thread that was begun for an assistant and whose agent has not said its conversation yet.
 struct Pending {
-    retry: bool,
+    retry: Option<String>,
     pane: PaneId,
     id: AssistantId,
     cleared: Cleared,
@@ -188,17 +188,10 @@ impl Here {
         self.rereads.get()
     }
 
-    /// A second has gone by since the last look, for a test that does not wait for one: the next look asks the file whether it was written (`LOOK`).
+    /// Model a disk on which a write from another window left the same timestamp and length. A press must still check the actual permissions.
     #[cfg(test)]
-    pub(super) fn a_second_passes(&self) {
-        self.seen.borrow_mut().at = Instant::now().checked_sub(LOOK);
-    }
-
-    /// The look that stands is good for an hour, for a test that writes the file from outside and wants the window not to have found it out yet: a slow build can take more than the second that a look is kept
-    /// for, and a frame that is drawn then would find it.
-    #[cfg(test)]
-    pub(super) fn hold_the_look(&self) {
-        self.seen.borrow_mut().at = Some(Instant::now() + Duration::from_secs(3600));
+    pub(super) fn same_stamp(&self) {
+        self.seen.borrow_mut().stamp = self.store.stamp();
     }
 }
 
@@ -296,7 +289,7 @@ impl Workspace {
         let kept = {
             let seen = here.seen.borrow();
             match (&seen.look, seen.at) {
-                (Some(look), Some(at)) if at.elapsed() < LOOK => return look.clone(),
+                (Some(look), Some(at)) if seen.stamp == stamp && at.elapsed() < LOOK => return look.clone(),
                 (Some(look), Some(_)) if seen.stamp == stamp => Some(look.snapshot.clone()),
                 _ => None,
             }
@@ -382,6 +375,9 @@ impl Workspace {
         let mut said: HashMap<AssistantId, Pulse> = HashMap::new();
         for (pane_id, pane) in &self.panes {
             let terminal = pane.terminal.read(cx);
+            if terminal.session().is_some() && self.assistant_waits_for_tie(*pane_id) {
+                continue;
+            }
             let whose = terminal
                 .session()
                 .and_then(|session| by_conversation.get(session).copied())
@@ -438,11 +434,17 @@ impl Workspace {
         self.tie_of_pane(pane, snapshot, cx).map(|of| of.assistant)
     }
 
+    /// The agent has not yet given this pane a conversation of its own.
+    pub(super) fn assistant_waits_for_tie(&self, pane: PaneId) -> bool {
+        self.assistants.pending.iter().any(|waiting| waiting.pane == pane)
+    }
+
     /// Whose work the Thread `pane` is, where it is an assistant's: from the tie that names the conversation that the pane's agent said, or from what the Thread that was begun for an assistant and has
     /// not said its conversation yet waits for. The one place that says which assistant a Thread is, and for which Project, agent and account.
     pub(super) fn tie_of_pane(&self, pane: PaneId, snapshot: &Snapshot, cx: &gpui_kit::App) -> Option<Of> {
         let session = self.panes.get(&pane)?.terminal.read(cx).session().map(str::to_string);
         // A conversation that two assistants both say is theirs is the Thread of neither: it is not chosen for the person (`Snapshot::sole_holder_of`).
+        let waiting = self.assistants.pending.iter().find(|waiting| waiting.pane == pane);
         let tied = session.and_then(|session| {
             let (one, binding) = snapshot.sole_holder_of(&session)?;
             Some(Of {
@@ -454,8 +456,12 @@ impl Workspace {
                 binding: Some(binding.id.clone()),
             })
         });
+        if waiting.is_some() && tied.is_some() {
+            // The agent named a conversation before we could attach it. No borrowed identity, draft or memory.
+            return None;
+        }
         tied.or_else(|| {
-            let waiting = self.assistants.pending.iter().find(|waiting| waiting.pane == pane)?;
+            let waiting = waiting?;
             let one = snapshot.get(&waiting.id).filter(|one| waiting.still_holds(one))?;
             Some(Of {
                 assistant: one.id.clone(),
@@ -643,7 +649,7 @@ impl Workspace {
                 let said = self.go_to_pane(pane, window, cx);
                 if matches!(said, Said::Went) {
                     if let Some(waiting) = self.assistants.pending.iter_mut().find(|waiting| waiting.pane == pane) {
-                        waiting.retry = false;
+                        waiting.retry = None;
                         self.assistant_thread_told(pane, cx);
                     } else if let Some(Of { assistant, binding: Some(binding), .. }) = self.tie_of_pane(pane, &self.assistants.store.read(), cx) {
                         self.assistant_visited(&assistant, &binding, cx);
@@ -711,7 +717,7 @@ impl Workspace {
                 match started {
                     Some(pane) => {
                         let who = Identity { host: String::new(), agent: talks.agent.clone(), account: String::new() };
-                        self.assistants.pending.push(Pending { retry: false, pane, id, cleared, who });
+                        self.assistants.pending.push(Pending { retry: None, pane, id, cleared, who });
                         self.space_show(pane, cx);
                         self.let_blank_tab_go(blank, window, cx);
                         Said::Opened
@@ -766,13 +772,13 @@ impl Workspace {
         let Some(at) = self.assistants.pending.iter().position(|waiting| waiting.pane == pane) else { return };
         let Some(session) = self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).session().map(str::to_string)) else { return };
         let waiting = &self.assistants.pending[at];
-        if waiting.retry {
+        if waiting.retry.as_deref() == Some(session.as_str()) {
             return;
         }
         let saved = opening::remember(&self.assistants.store, &waiting.id, &waiting.cleared, &waiting.who, &session);
-        // Retry a disk failure on an explicit return, never on every change in a streaming Thread.
-        if matches!(saved, Err(crate::assistants::Fault::Disk(_))) {
-            self.assistants.pending[at].retry = true;
+        // A failed attachment must not turn this pane into the other assistant's Thread. Retry on an explicit return or a different conversation, never on every streamed update.
+        if saved.is_err() {
+            self.assistants.pending[at].retry = Some(session);
         } else {
             self.assistants.pending.remove(at);
         }
@@ -788,6 +794,9 @@ impl Workspace {
     /// A Thread of an assistant was asked to begin a new conversation (`ChatEvent::NewChat`: the agent could not go back to the one it had): the tie to the old one ends, so that the next
     /// opening begins a new conversation and ties to it. The old conversation is not touched, and nothing of it is carried over.
     pub(super) fn assistant_thread_left(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        if self.assistant_waits_for_tie(pane) {
+            return;
+        }
         let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) else { return };
         let (session, folder) = {
             let terminal = terminal.read(cx);
@@ -807,7 +816,7 @@ impl Workspace {
             && let Ok(cleared) = one.check_use("", &folder)
         {
             let who = Identity { host: String::new(), agent: one.seat_for(Part::Talks).agent.clone(), account: String::new() };
-            self.assistants.pending.push(Pending { retry: false, pane, id: one.id.clone(), cleared, who });
+            self.assistants.pending.push(Pending { retry: None, pane, id: one.id.clone(), cleared, who });
         }
         self.assistants.forget();
         cx.notify();
@@ -853,3 +862,7 @@ impl Workspace {
         cx.notify();
     }
 }
+
+#[cfg(test)]
+#[path = "assistant_repeated_session_tests.rs"]
+mod repeated_session_tests;
