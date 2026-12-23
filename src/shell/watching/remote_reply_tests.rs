@@ -899,6 +899,23 @@ fn words_for_a_card_that_was_read_before_the_poll_moved_are_not_sent_at_all(cx: 
 }
 
 #[gpui_kit::test]
+fn a_reply_bound_to_a_count_stays_on_the_card_when_the_next_poll_has_no_count(cx: &mut TestAppContext) {
+    let room = room(cx, "far-words-count-lost");
+    room.peer.said(7, 41);
+    begin_words(cx, &room, &[(7, NAME)], 41, true);
+    // The card is still open, but the computer answering under that name no longer identifies the question.
+    room.shell.update(cx, |shell, _| {
+        let watch = shell.far.watches.iter_mut().find(|watch| watch.name == "box").expect("the computer is watched");
+        watch.rows.iter_mut().find(|row| row.pane == 7).expect("the same pane").said = None;
+    });
+    reply(cx, &room, 7, "use the second");
+    cx.run_until_parked();
+    assert!(sends(&room).is_empty());
+    assert!(room.peer.typed().is_empty());
+    assert!(words_kept_for(cx, &room, 7).is_some_and(|words| words.contains("use the second")));
+}
+
+#[gpui_kit::test]
 fn words_for_a_computer_that_does_not_say_how_often_the_agent_spoke_go_plain_and_are_never_forced(cx: &mut TestAppContext) {
     let room = room(cx, "far-words-unbound");
     room.peer.screen(7, NAME, &[]);

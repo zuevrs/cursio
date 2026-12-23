@@ -814,7 +814,7 @@ impl Shell {
             None => None,
         };
         if let Some(said) = said
-            && self.status_serial_of(key, cx).is_some_and(|now| now != said)
+            && self.status_serial_of(key, cx) != Some(said)
         {
             self.give_words_back(key, text, tr!("it asks something else now").to_string(), window, cx);
             return;
