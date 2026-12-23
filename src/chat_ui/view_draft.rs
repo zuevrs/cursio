@@ -1886,9 +1886,10 @@ impl ChatView {
                 if put_back.is_some() {
                     put_words = outbound.clone();
                 }
-                let said = self.tell_followed(&self.say_input(outbound, files), attempt, cx);
-                if said && !waits && told.files.is_empty() && self.edit_session.is_none() {
-                    self.assistant_prompt(&text, cx);
+                let input = self.say_input(outbound, files);
+                let said = self.tell_followed(&input, attempt, cx);
+                if said && !waits && self.edit_session.is_none() {
+                    self.assistant_prompt(&input, cx);
                 }
                 if !said {
                     self.let_go_of_request(attempt, cx);

@@ -55,7 +55,7 @@ impl Turn {
 }
 
 impl Workspace {
-    pub(super) fn watch_assistant_reply(&mut self, pane: PaneId, at: usize, replays: u32, fingerprint: &str, cx: &mut Context<Self>) {
+    pub(super) fn watch_assistant_reply(&mut self, pane: PaneId, at: usize, replays: u32, session: &str, fingerprint: &str, cx: &mut Context<Self>) {
         self.assistants.notes.turns.remove(&pane);
         if self.machine.is_some() {
             return;
@@ -64,24 +64,20 @@ impl Workspace {
         let Some(of) = self.tie_of_pane(pane, &look.snapshot, cx) else { return };
         let Some(one) = look.snapshot.get(&of.assistant) else { return };
         let Some(log) = self.panes.get(&pane).and_then(|p| p.terminal.read(cx).chat()) else { return };
-        let Some(session) = log.session.clone() else { return };
+        if log.session.as_deref() != Some(session) { return; }
         if of.binding.is_none() || !of.host.is_empty() || one.talks.agent != of.agent || log.replays != replays {
             return;
         }
-        self.assistants.notes.turns.insert(pane, Turn { of, session, revision: one.revision, at, replays, fingerprint: fingerprint.to_owned() });
+        self.assistants.notes.turns.insert(pane, Turn { of, session: session.to_owned(), revision: one.revision, at, replays, fingerprint: fingerprint.to_owned() });
     }
 
     pub(super) fn assistant_reply(&mut self, pane: PaneId, cx: &mut Context<Self>) {
-        let Some(turn) = self.assistants.notes.turns.get(&pane) else { return };
-        let log = self.panes.get(&pane).and_then(|p| p.terminal.read(cx).chat());
-        let Some(log) = log.filter(|log| !log.over && log.replays == turn.replays && log.history <= turn.at && log.session.as_ref() == Some(&turn.session)) else {
-            self.assistants.notes.turns.remove(&pane);
-            return;
-        };
-        if log.items.len() <= turn.at || log.working.is_some() || !matches!(log.items.last(), Some(Item::Footer { .. } | Item::Checkpoint { .. } | Item::Git(_))) {
+        // A failed or interrupted turn consumes the watch too. No later event can reuse it.
+        let Some(turn) = self.assistants.notes.turns.remove(&pane) else { return };
+        let Some(log) = self.panes.get(&pane).and_then(|p| p.terminal.read(cx).chat()) else { return };
+        if log.over || log.replays != turn.replays || log.history > turn.at || log.session.as_ref() != Some(&turn.session) {
             return;
         }
-        let Some(turn) = self.assistants.notes.turns.remove(&pane) else { return };
         let Some((words, message)) = turn.answer(log) else { return };
         let base = self.assistants.store.read();
         if self.machine.is_some() || self.tie_of_pane(pane, &base, cx).as_ref() != Some(&turn.of) {

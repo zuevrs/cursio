@@ -1747,7 +1747,7 @@ pub enum ChatEvent {
     /// over only after a press on that card (`Workspace::show_handover_pair`). The two are in the order that their words stand in the field. Nothing in the field was changed or sent.
     HandOverPair(Box<[Handing; 2]>),
     /// A plain message just went to this assistant. A replay, a tool and a queued command cannot start this watch.
-    AssistantPrompt { at: usize, replays: u32, fingerprint: String },
+    AssistantPrompt { at: usize, replays: u32, session: String, fingerprint: String },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

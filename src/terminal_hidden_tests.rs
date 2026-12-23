@@ -61,6 +61,7 @@ fn name_of(event: &TerminalEvent) -> &'static str {
         TerminalEvent::Status { .. } => "status",
         TerminalEvent::Subagents => "subagents",
         TerminalEvent::Chat => "chat",
+        TerminalEvent::TurnEnded => "turn ended",
         TerminalEvent::CommandDone { .. } => "command done",
         TerminalEvent::Asked => "asked",
         TerminalEvent::Surface => "surface",

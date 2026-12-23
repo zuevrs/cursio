@@ -39,8 +39,12 @@ pub(super) fn resume_words(name: &str, again: bool, class: narrow::Class) -> Str
 
 impl ChatView {
     /// Only a live send from this field can start a proposal. Keep neither the prompt nor any attachments.
-    pub(super) fn assistant_prompt(&self, words: &str, cx: &mut Context<Self>) {
+    pub(super) fn assistant_prompt(&self, input: &chat::Input, cx: &mut Context<Self>) {
+        let chat::Input::Say { text, files } = input else { return };
         let Some(log) = self.terminal.read(cx).chat() else { return };
+        let Some(session) = log.session.as_ref().filter(|_| files.is_empty()) else { return };
+        // Use the same removal of standing notes and restart preludes as ChatLog::apply on Event::User.
+        let words = crate::chat_restart::displayed_user_text(text);
         if log.working.is_some() || self.addressee(cx).is_none() || words.trim().is_empty()
             || words.trim_start().starts_with(['/', '!', '$', '`']) || words.contains("```") || crate::typeahead::looks_secret(words)
         {
@@ -48,7 +52,8 @@ impl ChatView {
         }
         let at = log.early_row().unwrap_or(log.items.len());
         let replays = log.replays;
-        cx.emit(ChatEvent::AssistantPrompt { at, replays, fingerprint: crate::chat_restart::fork_at::fingerprint(words) });
+        let session = session.clone();
+        cx.emit(ChatEvent::AssistantPrompt { at, replays, session, fingerprint: crate::chat_restart::fork_at::fingerprint(words) });
     }
 
     /// Gives the Thread the window's answer to whose Thread it is. A Thread with none is nobody's.

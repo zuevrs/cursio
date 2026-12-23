@@ -143,6 +143,8 @@ pub enum TerminalEvent {
     /// The agent said of its tool servers what the window keeps as a notice and the Thread does not show (`chat::asides`, build240): the servers that are
     /// there, or one that was left out.
     Aside(chat::asides::Aside),
+    /// A turn ended in the existing Thread. Its identity and readiness usually stay the same.
+    TurnEnded,
 }
 
 /// How long a command has to run to be news when it is over, until the window says otherwise (it gives the number of the
@@ -1364,7 +1366,11 @@ impl Terminal {
         } else if let Some(log) = self.chat.as_mut() {
             #[cfg(test)]
             let _in = crate::testkit::alloc::phase(crate::testkit::alloc::Phase::Apply);
+            let ended = matches!(event, chat::Event::Done { .. });
             log.apply(event);
+            if ended {
+                cx.emit(TerminalEvent::TurnEnded);
+            }
         }
         // A start that begins again (a sign-in that was gone through, a switch of the agent, a Thread begun anew in the pane) is a start with a quiet of its own.
         if !was_starting && self.chat.as_ref().is_some_and(|chat| chat.is_starting()) {

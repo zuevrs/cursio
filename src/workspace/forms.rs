@@ -371,7 +371,7 @@ impl Workspace {
                 ChatEvent::ImplementPlanWith { agent, draft } => this.implement_plan_with_agent(id, agent.clone(), draft.clone(), window, cx),
                 // `Done anyway` under the hold that a plugin that checks turns put on the end of the turn: the server says the Done it kept.
                 ChatEvent::TurnRelease => this.turn_release_pressed(id),
-                ChatEvent::AssistantPrompt { at, replays, fingerprint } => this.watch_assistant_reply(id, *at, *replays, fingerprint, cx),
+                ChatEvent::AssistantPrompt { at, replays, session, fingerprint } => this.watch_assistant_reply(id, *at, *replays, session, fingerprint, cx),
                 // The Run button of a block of shell: a new Terminal tab in this Thread's folder with the block typed into it, each line ended by Return.
                 ChatEvent::RunInTerminal(typed) => this.run_block_in_terminal(id, typed.clone(), window, cx),
                 // The chip with the folder, or the chip that says where it runs, of the new tab's page or of the row over the field of an empty Thread: its list opens under it

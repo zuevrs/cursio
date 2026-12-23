@@ -1164,10 +1164,10 @@ impl Workspace {
                     // Something to show, and the rail and the header are
                     // told that it changed.
                     TerminalEvent::Subagents => cx.notify(),
+                    TerminalEvent::TurnEnded => this.assistant_reply(id, cx),
                     TerminalEvent::Chat => {
                         this.chat_told(id, window, cx);
                         this.assistant_thread_told(id, cx);
-                        this.assistant_reply(id, cx);
                         this.delegate_thread_told(id, window, cx);
                         // A turn that ended and changed files is the one the first group of the changes is of.
                         this.turn_noted(id, cx);
