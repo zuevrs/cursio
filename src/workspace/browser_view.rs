@@ -1099,11 +1099,11 @@ impl Workspace {
         self.browser.inspect_hover = None;
         self.browser.annotate.end();
         self.browser.pick = Pick::Armed;
-        #[cfg(target_os = "macos")]
-        if self.native_person() { self.freeze_page(cx); }
         let focus = self.browser.focus.clone();
         window.focus(&focus, cx);
         self.browser_say(tr!("Drag over the page to pick the part to add to the prompt").to_string(), Notice::Info, cx);
+        #[cfg(target_os = "macos")]
+        if self.native_person() { self.freeze_page(cx); }
     }
 
     /// The Area button is let go of, and the rectangle with it.

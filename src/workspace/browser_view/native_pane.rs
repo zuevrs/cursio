@@ -228,7 +228,7 @@ pub(super) struct Native {
     clear_asked: bool,
     /// The word of this window's picks: a message of a page that does not carry it is not one of ours.
     nonce: String,
-    freeze_id: u64,
+    freezing: Option<Rc<()>>,
     frozen: Option<(Picture, Option<AreaRecipient>)>,
     visited: Visited,
     finding: Finding,
@@ -712,7 +712,7 @@ impl Workspace {
             sheet: None,
             clear_asked: false,
             nonce: fresh_nonce(),
-            freeze_id: 0,
+            freezing: None,
             frozen: None,
             visited,
             finding: Finding::default(),
@@ -861,7 +861,8 @@ impl Workspace {
         if native.source == source {
             return;
         }
-        native.freeze_id += 1;
+        native.freezing = None;
+        self.browser.pick = Pick::Off;
         if let Some((old, _)) = native.frozen.take() {
             self.browser.pick = Pick::Off;
             cx.drop_image(old.image, None);
@@ -1615,7 +1616,7 @@ impl Workspace {
 
     pub(super) fn clear_frozen_page(&mut self, cx: &mut Context<Self>) {
         if let Some(native) = self.browser.native.as_mut() {
-            native.freeze_id += 1;
+            if native.freezing.take().is_some() { self.browser.pick = Pick::Off; }
             if let Some((picture, _)) = native.frozen.take() {
                 self.browser.pick = Pick::Off;
                 cx.drop_image(picture.image, None);
@@ -1627,11 +1628,14 @@ impl Workspace {
     pub(super) fn freeze_page(&mut self, cx: &mut Context<Self>) {
         let target = self.area_recipient(self.browser_deliver_targets(cx).first(), cx);
         let Some(native) = self.browser.native.as_mut() else { return };
-        let Some(snapshot) = native.host.freeze(native.current) else { return };
-        native.freeze_id += 1;
-        let id = native.freeze_id;
+        let Some(snapshot) = native.host.freeze(native.current) else {
+            self.browser_area_cancel(cx);
+            self.browser_say(tr!("The picture was not kept").to_string(), Notice::Trouble, cx);
+            return;
+        };
+        let id = Rc::new(());
+        native.freezing = Some(id.clone());
         let tab = native.current;
-        let host = Rc::downgrade(&native.host);
         cx.spawn(async move |this, cx| {
             let received = snapshot.await.ok();
             let picture = cx.background_executor().spawn(async move {
@@ -1645,7 +1649,8 @@ impl Workspace {
             let _ = this.update(cx, |ws, cx| {
                 if !ws.browser_shown() || !ws.browser.pick.is_on() || !ws.native_person() { return }
                 let Some(native) = ws.browser.native.as_mut() else { return };
-                if native.current != tab || native.freeze_id != id || !host.ptr_eq(&Rc::downgrade(&native.host)) { return }
+                if native.current != tab || !native.freezing.as_ref().is_some_and(|held| Rc::ptr_eq(held, &id)) { return }
+                native.freezing = None;
                 if let Some(picture) = picture {
                     native.frozen = Some((picture, target));
                     cx.notify();

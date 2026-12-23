@@ -1343,6 +1343,7 @@ impl Heard {
 
 /// The pages of a window on a Mac: the container that the composition gives, a web view in it for each tab, and the store that they keep their logins in.
 pub struct Page {
+    freezing: RefCell<std::rc::Weak<()>>,
     surface: surface::Surface,
     container: Retained<AnyObject>,
     /// The window's own view, which the keyboard is given back to when a page that has it is hidden or taken out. Nothing when the window's handle did not give it; the container's
@@ -1393,6 +1394,7 @@ impl Page {
             events,
             store,
             world,
+            freezing: RefCell::default(),
             tabs: RefCell::new(Vec::new()),
             shown: Cell::new(None),
             fitted: Cell::new((None, 0.0, 0.0)),
@@ -1783,13 +1785,19 @@ impl Host for Page {
         let world = self.world.clone();
         let (tx, rx) = futures::channel::oneshot::channel();
         let sender = Rc::new(RefCell::new(Some(tx)));
+        // A second snapshot must not restore the page while the first one is still masked.
+        if self.freezing.borrow().upgrade().is_some() { return None }
+        let guard = Rc::new(());
+        self.freezing.replace(Rc::downgrade(&guard));
         let held = web.clone();
-        let source = format!("{}\\nwindow.__cursioShotMask?.ok ? JSON.stringify([innerWidth, innerHeight]) : ''", super::pick::SHOT_MASK);
+        let source = format!("{}\nwindow.__cursioShotMask?.ok ? JSON.stringify([innerWidth, innerHeight]) : ''", super::pick::SHOT_MASK);
         // Both WebKit callbacks run on the main thread. The verdict is a string from our isolated world.
         let ready = RcBlock::new(move |value: *mut AnyObject, error: *mut AnyObject| {
             let web = held.clone();
             let layer = world.clone();
+            let guard = guard.clone();
             let restore = move || unsafe {
+                let _hold = &guard;
                 let _: () = msg_send![&*web, evaluateJavaScript: &*ns(super::pick::SHOT_UNMASK), inFrame: None::<&AnyObject>, inContentWorld: &*layer,
                     completionHandler: None::<&DynBlock<dyn Fn(*mut AnyObject, *mut AnyObject)>>];
             };
