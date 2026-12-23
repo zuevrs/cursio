@@ -352,6 +352,8 @@ pub(super) fn size_in_room(wanted: (f32, f32), at: (f32, f32), room: (f32, f32, 
         return wanted;
     }
     // A window can still report the origin of a disconnected display. Space outside the current screen is never usable.
+    // Beyond the right or bottom edge the whole window is off screen. Let the system relocate it without shrinking it to the minimum.
+    let at = if at.0 >= room.0 + room.2 || at.1 >= room.1 + room.3 { (room.0, room.1) } else { at };
     let width = room.2 - (at.0 - room.0).max(0.0);
     let height = room.3 - (at.1 - room.1).max(0.0);
     (wanted.0.min(width).max(least.0), wanted.1.min(height).max(least.1))

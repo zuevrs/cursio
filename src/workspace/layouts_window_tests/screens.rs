@@ -31,6 +31,10 @@ fn a_window_is_made_no_bigger_than_what_is_left_of_its_screen_from_its_corner_an
     assert_eq!(size_in_room((1200.0, 800.0), (1400.0, 900.0), room, least), least, "near the edge there is less than the window works at: it is never made smaller than that");
     assert_eq!(size_in_room((1512.0, 944.0), (-40.0, 0.0), room, least), (1512.0, 944.0), "a corner above or to the left of the screen leaves the whole of it");
     // The saved layout may fit another, larger screen while this window still reports the lost display's corner.
+    let wanted = (1200.0, 800.0);
+    for corner in [(room.0 + room.2, 720.0), (1300.0, room.1 + room.3)] {
+        assert_eq!(size_in_room(wanted, corner, room, least), wanted, "a window entirely beyond the remaining screen has no usable anchor");
+    }
     let lost = size_in_room((2600.0, 1700.0), (-1920.0, -1080.0), room, least);
     assert_eq!(lost, (room.2, room.3), "the missing display cannot contribute room to the current screen");
     assert_eq!(size_in_room((900.0, 600.0), (f32::NAN, 60.0), room, least), (900.0, 600.0), "a corner that is not a number sets no limit");
