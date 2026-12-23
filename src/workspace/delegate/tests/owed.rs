@@ -242,6 +242,24 @@ fn what_the_door_was_asked_to_tell_is_one_row_in_the_thread_that_holds_the_conve
     gate.hold(&session, false);
     close(cx, &world, MINE);
     finishes(cx, &world, CHILD, "Three inputs fail.");
+    // Bo's agent repeats Mira's session while her own tab is closed. Bo may neither act as Mira nor receive her result.
+    let bo = world.stores.people.create(Draft { talks: seat("claude"), ..of_project("Bo", &world.root.to_string_lossy()) }).expect("Bo");
+    with(cx, world.handle, &world.ws, |ws, _, _| ws.wait_for_test_assistant(OTHER, bo, &world.root));
+    let hello = |name: &str| Event::Hello { who: "Claude Code".into(), cwd: world.root.to_string_lossy().into_owned(), ready: true, session: Some(name.to_string()) };
+    hears(cx, &world, OTHER, &[Event::Reset, hello(&session)]);
+    let owed = lock(&gate.tries).first().expect("the result waits for Mira").job();
+    with(cx, world.handle, &world.ws, |ws, _, cx| {
+        ws.assistant_thread_told(OTHER, cx);
+        assert!(ws.assistant_waits_for_tie(OTHER));
+        assert!(ws.delegate_caller(OTHER, cx).is_err());
+        assert!(matches!(ws.delegate_tell_here(&owed, cx), Err(Failed::Nothing(_))));
+    });
+    assert_eq!(reports_in(cx, &world, OTHER), 0);
+    hears(cx, &world, OTHER, &[Event::Reset, hello("bo-only")]);
+    with(cx, world.handle, &world.ws, |ws, _, cx| {
+        ws.assistant_thread_told(OTHER, cx);
+        assert_eq!(ws.delegate_caller(OTHER, cx).expect("Bo now has a conversation").1.thread, "bo-only");
+    });
     gate.hold(&session, true);
     open_again(cx, &world, HOLDER, "Claude Code", &session);
     let job = gate.taken().expect("the result was told to the conversation that is open again").job();

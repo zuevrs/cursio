@@ -3,6 +3,16 @@ use super::super::assistants_tests::{pane_says, project_folder, scene, tie, with
 use crate::testkit::assistants::of_project;
 use gpui_kit::TestAppContext;
 
+impl Workspace {
+    pub(in crate::workspace) fn wait_for_test_assistant(&mut self, pane: PaneId, id: AssistantId, folder: &std::path::Path) {
+        let snapshot = self.assistants.store.read();
+        let one = snapshot.get(&id).expect("the assistant was created");
+        let cleared = one.check_use("", folder).expect("allowed");
+        let who = Identity { host: String::new(), agent: one.seat_for(Part::Talks).agent.clone(), account: String::new() };
+        self.assistants.pending.push(Pending { pane, id, cleared, who, retry: None });
+    }
+}
+
 #[gpui_kit::test]
 fn a_repeated_session_cannot_lend_another_assistants_memory_or_end_its_conversation(cx: &mut TestAppContext) {
     let (opened, store) = scene(cx, "repeated-session", &[(9001, "Bo"), (9002, "Ada")]);
@@ -12,12 +22,11 @@ fn a_repeated_session_cannot_lend_another_assistants_memory_or_end_its_conversat
     let bo = store.create(of_project("Bo", &root.to_string_lossy())).expect("Bo");
     let snapshot = store.read();
     let one = snapshot.get(&bo).expect("Bo");
-    let cleared = one.check_use("", &root).expect("allowed");
     let who = Identity { host: String::new(), agent: one.seat_for(Part::Talks).agent.clone(), account: String::new() };
     tie(&store, &ada, &root, &who.agent, "sess-1");
     pane_says(cx, &ws, 9002, "sess-1", AgentState::Working);
     with(cx, handle, &ws, |ws, _, _| {
-        ws.assistants.pending.push(Pending { pane: 9001, id: bo.clone(), cleared, who, retry: None });
+        ws.wait_for_test_assistant(9001, bo.clone(), &root);
     });
     pane_says(cx, &ws, 9001, "sess-1", AgentState::Working);
     with(cx, handle, &ws, |ws, _, cx| {

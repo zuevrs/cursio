@@ -653,10 +653,10 @@ impl Workspace {
         let terminal = self.panes.get(&pane).map(|pane| pane.terminal.clone()).ok_or_else(|| tr!("That Thread is not here any more").to_string())?;
         let session = terminal.read(cx).session().map(str::to_string).ok_or_else(|| tr!("This Thread has not begun yet, so nothing can be handed over from it").to_string())?;
         let snapshot = self.delegate.stores.people.read();
-        // A conversation that two assistants both say is theirs is the Thread of neither, so it hands nothing over for either (`Snapshot::sole_holder_of`).
-        let tie = snapshot.sole_holder_of(&session).map(|(one, binding)| (one.id.clone(), binding.who.clone(), binding.id.clone()));
-        let (owner, who, binding) = tie.ok_or_else(|| tr!("This Thread is not an assistant's, so it hands nothing over").to_string())?;
-        Ok((owner, Caller { host: who.host, agent: who.agent, thread: session, binding: Some(binding) }))
+        // An agent may repeat another assistant's session before its own tie is made. A session alone is not a caller.
+        let tie = self.tie_of_pane(pane, &snapshot, cx).filter(|of| of.binding.is_some());
+        let of = tie.ok_or_else(|| tr!("This Thread is not an assistant's, so it hands nothing over").to_string())?;
+        Ok((of.assistant, Caller { host: of.host, agent: of.agent, thread: session, binding: of.binding }))
     }
 
     /// The assistant whose Thread has the conversation `session`, as the records tie it.
@@ -667,7 +667,7 @@ impl Workspace {
 
     /// The pane that holds the conversation `thread` of an assistant, if one is here.
     pub(super) fn delegate_pane_of(&self, thread: &str, cx: &gpui_kit::App) -> Option<PaneId> {
-        self.panes.iter().find(|(_, pane)| pane.terminal.read(cx).session() == Some(thread)).map(|(id, _)| *id)
+        self.panes.iter().find(|(id, pane)| pane.terminal.read(cx).session() == Some(thread) && !self.assistant_waits_for_tie(**id)).map(|(id, _)| *id)
     }
 
     /// Whether the pane `pane` holds the Thread of a task that an assistant's Thread handed out, ended or not: work that no person sat down to begin.
@@ -677,6 +677,7 @@ impl Workspace {
 
     /// What the Thread in `pane` is told of the work that its assistant would hand over, as a copy: made again from the records once a second and at once after a change.
     pub(super) fn delegation_of(&self, pane: PaneId, cx: &gpui_kit::App) -> Rc<Delegation> {
+        if self.assistant_waits_for_tie(pane) { return Rc::default() }
         let fresh = {
             let seen = self.delegate.seen.borrow();
             seen.at.is_some_and(|at| at.elapsed() < Duration::from_secs(1))
@@ -714,6 +715,7 @@ impl Workspace {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
         if grants.rules().iter().any(Rule::is_active) {
             for (pane, held) in &self.panes {
+                if self.assistant_waits_for_tie(*pane) { continue }
                 let Some(owner) = held.terminal.read(cx).session().and_then(|session| self.delegate_owner_of(session)) else { continue };
                 let mine: Vec<DelegateRule> = grants.rules().iter().filter(|rule| rule.is_active() && rule.owner == owner).filter_map(|rule| self.delegate_rule_of(&grants, rule, now)).collect();
                 if !mine.is_empty() {
@@ -976,6 +978,7 @@ impl Workspace {
 
     /// A press on the card of the Thread in `pane`.
     pub(super) fn delegate_event(&mut self, pane: PaneId, act: DelegateAct, window: &mut Window, cx: &mut Context<Self>) {
+        if self.assistant_waits_for_tie(pane) { return }
         match act {
             DelegateAct::Approve { op, digest, .. } => self.delegate_approve(pane, &op, &digest, window, cx),
             DelegateAct::Decline { op, .. } => self.delegate_decline(&op, cx),
@@ -1588,6 +1591,7 @@ impl Workspace {
     /// left the window knowing none of it), the first look at the tasks of this window is made, and a result that was owed to this conversation, because it was not open when the work ended, is told
     /// now that it is.
     pub(super) fn delegate_thread_told(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.assistant_waits_for_tie(pane) { return }
         let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) else { return };
         let entity = terminal.entity_id();
         let (said, replays) = {
