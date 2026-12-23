@@ -338,6 +338,44 @@ fn a_screen_that_goes_while_two_stacks_are_compared_changes_nothing_and_the_end_
     gaps.end();
 }
 
+#[gpui_kit::test]
+fn closing_a_neighbour_during_comparison_returns_both_readers_to_their_stacks(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = scene(cx, &[("solo", &[1, 2, 3], None), ("pair", &[4, 5], None)], 0, false);
+    let ids = tab_ids(cx, &view);
+    let mut places = Vec::new();
+    for (tab, pane, item) in [(0, 1, FIRST_READ), (1, 4, SECOND_READ)] {
+        act(cx, handle, &view, |ws, window, cx| ws.select_tab_at(tab, window, cx));
+        make_thread(cx, handle, &view, pane, pane);
+        tell(cx, &view, pane, &turns(0, TURNS));
+        type_in(cx, handle, &view, pane, &format!("draft {pane}"));
+        read_at(cx, handle, &view, pane, item);
+        places.push(at_top(cx, &view, pane).expect("the reader is away from the end"));
+    }
+    let mut panes = identity(cx, &view);
+    panes.retain(|(id, _)| *id != 2);
+    act(cx, handle, &view, |ws, window, cx| {
+        ws.select_tab_at(0, window, cx);
+        ws.begin_compare(1, 4, window, cx);
+    });
+    settle(cx, handle);
+    assert!(compare_on(cx, &view));
+    act(cx, handle, &view, |ws, window, cx| ws.request_close_pane(2, false, window, cx));
+    settle(cx, handle);
+    assert_eq!(identity(cx, &view), panes);
+    act(cx, handle, &view, |ws, window, cx| assert!(ws.end_compare(window, cx)));
+    settle(cx, handle);
+    assert_eq!(tabs(cx, &view), named_tabs(&[("solo", &[1, 3]), ("pair", &[4, 5])]));
+    assert_eq!(tab_ids(cx, &view), ids);
+    assert_eq!(identity(cx, &view), panes);
+    assert!(no_session_twice(cx, &view) && each_pane_in_one_tab(cx, &view));
+    assert_eq!(words_in(cx, &view, &[1, 4]), ["draft 1", "draft 4"]);
+    assert_eq!(front(cx, &view), (0, 1));
+    assert_eq!(at_top(cx, &view, 1), Some(places[0]));
+    act(cx, handle, &view, |ws, window, cx| ws.select_tab_at(1, window, cx));
+    settle(cx, handle);
+    assert_eq!(at_top(cx, &view, 4), Some(places[1]));
+}
+
 // A comparison has no project of its own: its tab is of the project of the pane that stands first in it, and the tab that is in front again when it ends is the one that was in front when it began,
 // which can be another project's. The page of the layouts is of the first, so what it lists is what is picked or kept, and not what is found under the other.
 #[gpui_kit::test]

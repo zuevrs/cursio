@@ -185,6 +185,20 @@ pub fn begin(rows: &mut Vec<Row>, active: &mut usize, next_id: &mut u64, a: Pane
     Ok(Compare { tab: id, origins, front, named: None, floated: Vec::new() })
 }
 
+/// Keep the original splits around the returning pane when the only other change was that neighbours left.
+/// A different split, a new pane or a divider moved by hand still takes precedence.
+fn home_shape(origin: &Origin, current: &Node) -> Option<Node> {
+    let mut home = origin.tab.root.clone();
+    let remaining: BTreeSet<_> = current.leaves().into_iter().collect();
+    for pane in home.leaves() {
+        if pane != origin.pane && !remaining.contains(&pane) {
+            home = home.remove(pane)?;
+        }
+    }
+    let without = home.clone().remove(origin.pane)?;
+    same_shape(&without, current).then_some(home)
+}
+
 /// Puts the panes of the comparison back and ends it. A pane that is in the comparison's tab goes back to the tab it came from: the same shape when that tab is as it was left, else beside the pane it stood
 /// against (or the first it has); a tab that is not in the row any more is made again with the pane in it, after the tab that stood before it, else at its old place. A pane that is no longer in the
 /// comparison's tab was closed or moved by hand, and is left where it is. The comparison's tab goes unless something else is in it. The tab that was in front when it began is in front again.
@@ -226,12 +240,15 @@ pub fn end(rows: &mut Vec<Row>, active: &mut usize, next_id: &mut u64, compare: 
         match row_of(rows, origin.tab.id) {
             Some(ix) => {
                 let row = &mut rows[ix];
-                let without = origin.tab.root.clone().remove(origin.pane);
-                if without.as_ref().is_some_and(|without| same_shape(without, &row.root)) {
-                    // The tab is as the pane left it: it has its shape back, and the keyboard and the zoom that it had.
-                    row.root = origin.tab.root.clone();
-                    row.focused = origin.tab.focused;
-                    row.zoomed = keep_zoom(origin.tab.zoomed, &row.root);
+                if let Some(home) = home_shape(origin, &row.root) {
+                    let unchanged = same_shape(&home, &origin.tab.root);
+                    row.root = home;
+                    if unchanged || origin.tab.focused == origin.pane {
+                        row.focused = origin.tab.focused;
+                    }
+                    if unchanged {
+                        row.zoomed = keep_zoom(origin.tab.zoomed, &row.root);
+                    }
                 } else {
                     let (target, side, share) = origin
                         .beside

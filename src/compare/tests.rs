@@ -142,6 +142,21 @@ fn what_was_changed_in_a_tab_while_a_pane_was_away_is_kept_when_the_pane_comes_b
 }
 
 #[test]
+fn closing_the_neighbour_of_an_absent_pane_keeps_the_surviving_split() {
+    let home = rows_split(leaf(1), cols(leaf(2), leaf(3), 0.6), 0.4);
+    let mut rows = vec![row(10, home), row(11, leaf(4))];
+    let (mut active, mut next) = (0, 100);
+    let compare = begin(&mut rows, &mut active, &mut next, 1, 4).unwrap();
+    rows[0].root = rows[0].root.clone().remove(2).unwrap();
+    rows[0].focused = 3;
+    end(&mut rows, &mut active, &mut next, &compare);
+    assert!(same_shape(&rows[0].root, &rows_split(leaf(1), leaf(3), 0.4)));
+    assert_eq!(rows[0].focused, 1);
+    assert_eq!(ids(&rows), [10, 11]);
+    assert_eq!(all_panes(&rows), [1, 3, 4]);
+}
+
+#[test]
 fn a_pane_that_was_closed_while_comparing_is_not_brought_back_and_the_other_goes_home() {
     let (mut rows, mut active, mut next) = three();
     let compare = begin(&mut rows, &mut active, &mut next, 1, 3).unwrap();
