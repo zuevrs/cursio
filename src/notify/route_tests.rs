@@ -101,6 +101,20 @@ fn a_thread_that_went_on_from_another_session_is_not_this_one() {
 
 #[cfg(windows)]
 #[test]
+fn a_local_banner_recognises_the_same_windows_folder_and_returns_its_current_spelling() {
+    use super::address::arrive_local;
+    let now = r"C:\Work\Папка";
+    let before = anchor(Some("c:/work/папка"), Some(THREAD));
+    let seats = [seat(2, Some(r"D:\Work\Папка"), Some(THREAD)), seat(5, Some(now), Some(THREAD))];
+    assert_eq!(arrive_local(17, Some(&before), &seats), Arrival::Pane(5));
+    let project_only = anchor(Some("c:/work/папка"), None);
+    assert_eq!(arrive_local(17, Some(&project_only), &seats), Arrival::Project(now.into()));
+    let remote = [seat(2, Some("/repo/API"), Some(THREAD)), seat(5, Some("/repo/api"), Some(THREAD))];
+    assert_eq!(arrive(17, Some(&anchor(Some("/repo/api"), Some(THREAD))), &remote), Arrival::Pane(5));
+}
+
+#[cfg(windows)]
+#[test]
 fn on_windows_the_drive_and_the_folder_of_the_project_tell_the_twins_apart() {
     let (work, oss) = (r"C:\work\api", r"D:\oss\api");
     let seats = [seat(3, Some(work), Some(THREAD)), seat(9, Some(oss), Some(THREAD))];

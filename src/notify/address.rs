@@ -181,34 +181,43 @@ pub enum Arrival {
 /// holds another Thread by now is still the tab the banner named, unless its tab is in another project, where the number has been given to something
 /// else; and when the Thread is gone, the project's tab is better than a window that shows nothing of it.
 pub fn arrive(told: u32, anchor: Option<&Anchor>, seats: &[Seat]) -> Arrival {
+    arrive_by(told, anchor, seats, |a, b| a == b)
+}
+
+/// Follow changes in the spelling of a local folder (drive letter, case or an extended Windows path).
+/// The paths of a remote computer keep their own spelling even when this window is on Windows.
+pub fn arrive_local(told: u32, anchor: Option<&Anchor>, seats: &[Seat]) -> Arrival {
+    arrive_by(told, anchor, seats, crate::os_fs::same_place)
+}
+
+fn arrive_by(told: u32, anchor: Option<&Anchor>, seats: &[Seat], same: fn(&std::path::Path, &std::path::Path) -> bool) -> Arrival {
     let Some(anchor) = anchor else { return Arrival::Pane(told) };
+    let in_project = |seat: &Seat| matches!((&anchor.project, &seat.project), (Some(was), Some(now)) if same(was, now));
     if let Some(thread) = anchor.thread.as_deref() {
         let holding: Vec<&Seat> = seats.iter().filter(|seat| seat.thread.as_deref() == Some(thread)).collect();
         let heirs: Vec<&Seat> = seats.iter().filter(|seat| seat.carried.iter().any(|before| before == thread)).collect();
-        if let Some(pane) = nearest(told, anchor.project.as_ref(), &holding).or_else(|| nearest(told, anchor.project.as_ref(), &heirs)) {
+        if let Some(pane) = nearest(told, &holding, in_project).or_else(|| nearest(told, &heirs, in_project)) {
             return Arrival::Pane(pane);
         }
     }
     if let Some(seat) = seats.iter().find(|seat| seat.pane == told) {
-        let given_away = matches!((&anchor.project, &seat.project), (Some(was), Some(now)) if was != now);
+        let given_away = matches!((&anchor.project, &seat.project), (Some(was), Some(now)) if !same(was, now));
         if !given_away {
             return Arrival::Pane(told);
         }
     }
-    match &anchor.project {
-        Some(project) if seats.iter().any(|seat| seat.project.as_ref() == Some(project)) => Arrival::Project(project.clone()),
-        _ => Arrival::Gone,
-    }
+    // The tab lookup uses the path as it appears in the current window.
+    seats.iter().find(|seat| in_project(seat)).and_then(|seat| seat.project.clone()).map_or(Arrival::Gone, Arrival::Project)
 }
 
 /// The pane of `panes` that a press on a banner told for `told` comes to: the one that was `told`, else the lowest number of those in the banner's own `project` (a project of
 /// the same name being another one), else the lowest number.
-fn nearest(told: u32, project: Option<&PathBuf>, panes: &[&Seat]) -> Option<u32> {
+fn nearest(told: u32, panes: &[&Seat], in_project: impl Fn(&Seat) -> bool) -> Option<u32> {
     panes
         .iter()
         .copied()
         .find(|seat| seat.pane == told)
-        .or_else(|| panes.iter().copied().filter(|seat| project.is_some() && seat.project.as_ref() == project).min_by_key(|seat| seat.pane))
+        .or_else(|| panes.iter().copied().filter(|seat| in_project(seat)).min_by_key(|seat| seat.pane))
         .or_else(|| panes.iter().copied().min_by_key(|seat| seat.pane))
         .map(|seat| seat.pane)
 }

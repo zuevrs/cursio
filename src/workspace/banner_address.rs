@@ -180,7 +180,8 @@ impl Workspace {
         if anchor.is_none() {
             return Arrival::Pane(told);
         }
-        address::arrive(told, anchor, &self.banner_seats(cx))
+        let seats = self.banner_seats(cx);
+        if self.machine.is_none() { address::arrive_local(told, anchor, &seats) } else { address::arrive(told, anchor, &seats) }
     }
 
     /// The pane in front of the first tab of this window that is grouped under the project at `root`.
