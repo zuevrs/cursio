@@ -235,6 +235,30 @@ fn a_permission_profile_that_is_worded_otherwise_holds_what_waits_and_one_that_i
     assert_eq!(prompts_sent(&same), ["go"]);
 }
 
+#[test]
+fn a_permission_change_at_the_end_of_a_long_profile_holds_the_restored_queue() {
+    let details = "Scope includes the current project and its test fixtures. ".repeat(10);
+    let profile = |rule: &str| worded(said_in(REVIEW.0, &[REVIEW]), REVIEW.0, &format!("{details}{rule}"));
+    let folder = std::env::temp_dir();
+    let state = Scratch::new("long-profile-changed");
+    closed(&state, codex_in(&folder), profile("Read only."), &["review"]);
+    let mut talk = reopened(&state, codex_in(&folder), profile("Write allowed."));
+    let notes = access_notes(&talk.heard());
+    assert_eq!(notes.len(), 1);
+    assert!(notes[0].1 && notes[0].0.contains("Read only.") && notes[0].0.contains("Write allowed."));
+    assert!(prompts_sent(&talk).is_empty());
+    assert_eq!(talk.engine.queued_words(), ["review"]);
+    talk.says(chat::Input::SendNow { at: 0, text: "review".into() });
+    assert_eq!(prompts_sent(&talk), ["review"]);
+
+    let same = Scratch::new("long-profile-unchanged");
+    closed(&same, codex_in(&folder), profile("Read only."), &[]);
+    let mut talk = reopened(&same, codex_in(&folder), profile("Read only."));
+    assert!(access_notes(&talk.heard()).is_empty());
+    say(&mut talk, "review");
+    assert_eq!(prompts_sent(&talk), ["review"]);
+}
+
 // ---- a Thread that goes on in another folder
 
 #[test]

@@ -58,7 +58,7 @@ pub(super) struct Scope {
     words: String,
 }
 
-/// The most of a line that a record keeps and compares: a row of an agent may carry a long text.
+/// Limit the name and value read from the separate omp approval command.
 const MOST_WORDS: usize = 400;
 
 /// Whether the same value was worded differently: both sayings have a line, and it is not the same line. A line that is missing on either side says nothing of what changed.
@@ -138,9 +138,10 @@ fn words_of(choice: &chat::Choose) -> String {
     if choice.name.trim().is_empty() { choice.value.clone() } else { choice.name.clone() }
 }
 
-/// The line that the agent gave a value, as a record keeps it.
+/// Keep the same description that the adapter supplied to the menu. A shorter
+/// prefix can omit the only permission that changed when a Thread reopened.
 fn line_of(choice: &chat::Choose) -> String {
-    crate::graphemes::head(choice.note.trim(), MOST_WORDS).to_string()
+    crate::graphemes::head(choice.note.trim(), MOST_CHOICE_NOTE).to_string()
 }
 
 /// Where the record of the access of a session is kept in the state folder `home`: by the agent, the place of the folder and the session. The place is the folder as the system names it (`os_fs::place_text`): on Windows
