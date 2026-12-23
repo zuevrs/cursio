@@ -505,6 +505,28 @@ fn a_loss_that_the_host_tells_of_between_the_choosing_of_rows_and_the_press_that
 }
 
 #[gpui_kit::test]
+fn switching_to_another_workspace_tab_ends_the_attempt_even_before_the_next_frame(cx: &mut TestAppContext) {
+    let (_guard, handle, ws, host) = scene(cx);
+    let tab = front(cx, &ws);
+    loaded(cx, &ws, tab, PAGE, "Launch");
+    do_page(cx, handle, &ws, PageDo::Record);
+    let nonce = nonce_of(cx, &ws).expect("a record was made");
+    assert!(hear(cx, &ws, tab, &hello(&nonce)));
+    assert!(hear(cx, &ws, tab, &begins(&nonce, 1, "GET", "https://api.test/one")));
+    assert!(hear(cx, &ws, tab, &ends(&nonce, 1, 404, 18)));
+    browser_in_front(cx, &ws, false);
+    assert!(hear(cx, &ws, tab, &begins(&nonce, 2, "GET", "https://other.test/two")));
+    assert_eq!(host.records_of(tab).last(), Some(&None));
+    assert!(record_lines(cx, &ws).is_empty());
+    browser_in_front(cx, &ws, true);
+    assert_eq!(chosen(cx, &ws), Some(vec![false]));
+    tick_rows(cx, &ws, &[0]);
+    add(cx, handle, &ws);
+    let added = draft(cx, &ws);
+    assert!(added.contains("api.test") && !added.contains("other.test"), "{added}");
+}
+
+#[gpui_kit::test]
 fn rows_that_are_added_while_another_tab_is_in_front_go_to_no_prompt_and_wait_for_the_press_that_comes_in_the_tab_of_the_browser(cx: &mut TestAppContext) {
     let (_guard, handle, ws, _host) = scene(cx);
     let tab = front(cx, &ws);
@@ -537,6 +559,9 @@ fn rows_that_are_added_while_another_tab_is_in_front_go_to_no_prompt_and_wait_fo
     cx.run_until_parked();
     let other = cx.update(|cx| ws.read(cx).panes[&SHELL].chat.clone().expect("the other tab has its own Thread"));
     let original = cx.update(|cx| other.read(cx).draft(cx));
+    let nonce = nonce_of(cx, &ws);
+    do_page(cx, handle, &ws, PageDo::Record);
+    assert_eq!(nonce_of(cx, &ws), nonce, "the other tab cannot start over on the same page");
     tick_rows(cx, &ws, &[0]);
     add(cx, handle, &ws);
     assert_eq!(cx.update(|cx| other.read(cx).draft(cx)), original);

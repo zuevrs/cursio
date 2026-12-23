@@ -14,7 +14,7 @@ use gpui_kit::component::Disableable as _;
 pub(super) struct Recording {
     pub(super) tab: TabId,
     /// The window keeps one Browser across workspace tabs. A late press must not use the Thread of the tab that replaced the one that asked.
-    workspace_tab: Option<u64>,
+    workspace_tab: u64,
     pub(super) capture: Capture,
     /// The page the record was asked on, as an address made small (`capture::minimize`), for the message that the rows go in.
     page: String,
@@ -79,7 +79,7 @@ impl Workspace {
     /// The record that is for the tab in front, if there is one: the lines of the menu and the sheet are of it, and of no other tab's.
     fn native_recording_here(&self) -> Option<&Recording> {
         let native = self.browser.native.as_ref()?;
-        let owner = self.tabs.get(self.active).map(|tab| tab.id);
+        let owner = self.tabs.get(self.active)?.id;
         native.recording.as_ref().filter(|recording| {
             recording.tab == native.current && recording.workspace_tab == owner && native.source == Source::Person
         })
@@ -92,9 +92,17 @@ impl Workspace {
         self.browser.native.as_mut()?.recording.as_mut()
     }
 
+    /// The Browser is shared by several tabs of the window, each with its own Threads. Neither a late press nor
+    /// a second menu on another tab can replace a record while the first tab still has its Browser.
+    fn native_record_elsewhere(&self) -> bool {
+        let Some(recording) = self.browser.native.as_ref().and_then(|native| native.recording.as_ref()) else { return false };
+        self.tabs.get(self.active).is_none_or(|tab| tab.id != recording.workspace_tab)
+    }
+
     /// The lines of the head's `...` for the record, of the person's own pages (the agent's pictures have none): ask for one, stop the one that goes on, or look at what it found and ask again.
     /// Where the host cannot see requests the line is there and grey with its reason, so that "cannot" is told and is never mistaken for "nothing failed".
     pub(in crate::workspace) fn record_lines(&self) -> Vec<MenuLine> {
+        if self.native_record_elsewhere() { return Vec::new() }
         let line = |what: PageDo, key: &str, label: &str, enabled: bool, why: Option<&'static str>| MenuLine {
             enabled,
             why_not: why.filter(|_| !enabled),
@@ -118,6 +126,8 @@ impl Workspace {
     /// The person asked for a record of the page in front. One that was held is let go of; the host puts the script in; the clock that ends it by itself starts. A page that is not a page of the web,
     /// a host that cannot see, and a host that could not put the script in are each said, and no record is made.
     pub(super) fn native_record_arm(&mut self, cx: &mut Context<Self>) {
+        if self.native_record_elsewhere() { return }
+        let Some(workspace_tab) = self.tabs.get(self.active).map(|tab| tab.id) else { return };
         if self.native_sees() == Sees::Nothing {
             self.browser_say(tr!("This page view cannot record requests").to_string(), Notice::Info, cx);
             return;
@@ -144,7 +154,7 @@ impl Workspace {
         });
         native.recording = Some(Recording {
             tab,
-            workspace_tab: self.tabs.get(self.active).map(|tab| tab.id),
+            workspace_tab,
             capture: Capture::new(nonce),
             page: capture::minimize(&url),
             armed_at: without_tail(&url).to_string(),
@@ -216,6 +226,12 @@ impl Workspace {
     pub(super) fn native_record_follow(&mut self, cx: &mut Context<Self>) {
         let Some(native) = self.browser.native.as_ref() else { return };
         let Some(recording) = native.recording.as_ref() else { return };
+        let owner = self.tabs.iter().find(|tab| tab.id == recording.workspace_tab);
+        if owner.is_none_or(|tab| !self.float.panes(tab).into_iter().any(|id| self.is_browser_pane(id))) {
+            self.native_record_drop();
+            cx.notify();
+            return;
+        }
         let Some(tab) = native.tabs.iter().find(|tab| tab.id == recording.tab) else {
             self.native_record_drop();
             cx.notify();
@@ -224,7 +240,7 @@ impl Workspace {
         if recording.capture.state() != State::Armed {
             return;
         }
-        let away = native.current != recording.tab || native.source != Source::Person || !recording.is_on(&tab.page.url);
+        let away = self.native_record_elsewhere() || native.current != recording.tab || native.source != Source::Person || !recording.is_on(&tab.page.url);
         if away {
             self.native_record_stop(Stop::Left, cx);
         }
@@ -245,10 +261,11 @@ impl Workspace {
     /// page is not the one that it was asked on, and ends as it does for a page that was left, so that nothing another page did is in the attempt.
     #[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
     pub(super) fn native_record_hears(&mut self, tab: TabId, json: &str, cx: &mut Context<Self>) -> bool {
+        let away = self.native_recording_here().is_none();
         let Some(native) = self.browser.native.as_mut() else { return false };
         let Some(recording) = native.recording.as_mut().filter(|recording| recording.tab == tab) else { return false };
         let Some(seen) = capture::decode(json, recording.capture.nonce()) else { return false };
-        let moved = recording.capture.state() == State::Armed && native.tabs.iter().any(|entry| entry.id == tab && !recording.is_on(&entry.page.url));
+        let moved = recording.capture.state() == State::Armed && (away || native.tabs.iter().any(|entry| entry.id == tab && !recording.is_on(&entry.page.url)));
         if moved {
             self.native_record_stop(Stop::Left, cx);
             return true;
@@ -299,6 +316,7 @@ impl Workspace {
 
     /// The record and what it found are let go of, and the sheet closes.
     pub(super) fn native_record_discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.native_recording_here().is_none() { return }
         self.native_record_drop();
         self.native_close_sheet(window, cx);
     }
