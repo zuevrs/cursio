@@ -928,7 +928,8 @@ pub(super) fn leaving(pc: &Machine, root: &str) -> Leaving {
         .into_iter()
         .map(|name| {
             let build = win_install::is_version(&name) && pc.has(&format!(r"{root}\{name}\{EXE}"));
-            Entry { name, build }
+            let plain = pc.has(&format!(r"{root}\{name}"));
+            Entry { name, build, plain }
         })
         .collect();
     uninstall_pc::leaving(Some(Path::new(root)), &entries)
