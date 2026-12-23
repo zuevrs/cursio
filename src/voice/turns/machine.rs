@@ -1019,6 +1019,10 @@ impl Machine {
                 let window = if cap.lent_moved { None } else { cap.lent_from.clone() };
                 self.commit_heard(text, cap.heard_without_tool, cap.heard_under, window, now, fx)
             }
+            None if cap.stopped.is_some() && self.quiet_in_shared_window(&cap, now) => {
+                // A healthy, empty recognizer reached its normal duration. A fresh capture still goes through can_listen.
+                self.rest(now, Duration::ZERO);
+            }
             None if cap.crossed_handoff && cap.words.is_empty() && cap.stopped.is_some() => {
                 self.rest(now, Duration::ZERO);
             }
@@ -1160,7 +1164,10 @@ impl Machine {
         let nothing_said = words_empty && kind == Trouble::NoSpeech;
         // A recognizer that gave up on silence, or whose service was interrupted, says so as a failure. Hands-free, with nothing heard in a stretch that was long enough to be a wait and not a fault,
         // that is only the quiet that it listens through: it begins again. Any other failure is told: the call is not made to listen again behind the person's back.
-        let quiet = self.mode == Mode::HandsFree && words_empty && matches!(kind, Trouble::NoSpeech | Trouble::Interrupted) && open >= Duration::from_secs(2);
+        // The usual silence deadline bounds retries. In a handed-over window allow at most one unexpected restart per stretch.
+        let quiet = self.mode == Mode::HandsFree && words_empty && matches!(kind, Trouble::NoSpeech | Trouble::Interrupted) && open >= Duration::from_secs(2)
+            && (!self.attended || self.listening_since == Some(cap.opened));
+        let expired_quietly = nothing_said && cap.stopped.is_some() && self.quiet_in_shared_window(cap, now);
         let drained = cap.crossed_handoff && cap.stopped.is_some() && nothing_said && cap.before.is_empty();
         if self.failed_under_the_key(nothing_said, &why, now, fx) {
             return;
@@ -1173,7 +1180,7 @@ impl Machine {
         self.keep_what_was_said_under_the_key(&why);
         self.put_what_was_heard_in_the_message();
         self.drop_capture(fx);
-        if drained && self.phase == Phase::Finalizing {
+        if (drained || expired_quietly) && self.phase == Phase::Finalizing {
             return self.rest(now, Duration::ZERO);
         }
         if quiet && self.phase == Phase::Listening {
@@ -2059,6 +2066,10 @@ impl Machine {
                     }
                     self.phase = Phase::Pending;
                 } else if !spoke && self.listening_since.is_some_and(|since| now.saturating_duration_since(since) >= t.silence_limit) {
+                    // Leave the running recognizer alone between spoken orders. It still has its ordinary longest duration.
+                    if self.cap.as_ref().is_some_and(|cap| self.quiet_in_shared_window(cap, now)) {
+                        return;
+                    }
                     let open = self.listening_since.map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
                     let notice = self.stretch.without_speech(open);
                     self.drop_capture(fx);

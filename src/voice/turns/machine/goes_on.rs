@@ -101,6 +101,21 @@ impl Cap {
 }
 
 impl Machine {
+    /// The person handed the call to this window and its strip still listens. Ordinary silence between orders is expected there.
+    /// No missing input, changed grant, earlier words or unready Thread qualifies. A recognizer that restarted gets time for its first level.
+    pub(super) fn quiet_in_shared_window(&self, cap: &Cap, now: Instant) -> bool {
+        use super::super::evidence::SETTLE;
+        let at = cap.stopped.unwrap_or(now);
+        // Even a very quiet room gives changing levels. A missing stream, pure zeros or a full meter frozen at a single value is not evidence of live input.
+        let fresh = cap.sound.beat_at.is_some_and(|last| at.saturating_duration_since(last) < SETTLE);
+        let live = fresh && self.levels.iter().any(|level| level.is_finite() && *level > 0.0)
+            && (self.levels.len() < LEVELS || self.levels.iter().any(|level| *level != self.levels[0]));
+        self.mode == Mode::HandsFree && self.attended && self.can_listen() && self.edit.is_none() && self.kept.is_none()
+            && !cap.held && !cap.lent_moved && !cap.heard_without_tool && cap.before.is_empty() && cap.words.is_empty() && !cap.evidence.had_words()
+            && cap.lent_from.as_ref().is_some_and(|mark| self.look.as_ref().is_some_and(|look| look.facts.lent_under.as_ref() == Some(mark) && !look.facts.awaits_tool))
+            && (live || at.saturating_duration_since(cap.opened) < SETTLE)
+    }
+
     /// Whether the end of what was said is not to be taken now, because a person is speaking: their sound is in the levels, and the last words are not so old that the sound is more likely to be no
     /// one's. What the recognizer said in full is what goes, and a recognizer that was asked for its last words is given the time that it was promised, so neither is waited for by the sound. A short order
     /// is a few words, so a sound that has made none in `Timing::order_sound_wait` is no more of it.

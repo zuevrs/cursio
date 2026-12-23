@@ -490,3 +490,104 @@ fn an_earlier_cut_phrase_does_not_bind_the_next_order_to_the_view_only_capture()
         }
     }
 }
+
+#[test]
+fn quiet_in_shared_window_keeps_listening_after_the_spoken_result() {
+    let mut rig = Rig::new(Agent::Claude, hands_free_config());
+    rig.facts.lent_under = Some(MARK.into());
+    rig.turns.observe(rig.look(), rig.at(0));
+    rig.turns.listen(rig.at(0));
+    rig.turns.attend(true, rig.at(0));
+    let first = phrase(&mut rig, 0, "press button save", "Press button Save.");
+    assert!(first.press.is_some());
+    rig.turns.pressed(first.turn, Some("Clicked Save".into()), rig.at(4000));
+    rig.voice_done(6000, Spoke::Finished);
+    rig.turns.tick(rig.at(6800));
+    let open = rig.mic.borrow().last();
+    for at in (6900..=39_000).step_by(100) {
+        let quiet = if at % 200 == 0 { 0.001 } else { 0.002 };
+        assert!(rig.hear(at, Heard::Level(quiet)).is_none());
+    }
+    assert_eq!(rig.mic.borrow().last(), open, "no microphone gap at thirty seconds");
+    assert_eq!(rig.snap(39_000).notice, None);
+    assert_eq!(rig.snap(39_000).phase, Phase::Listening);
+    let next = phrase(&mut rig, 39_000, "press button settings", "Press button Settings.");
+    assert_eq!(next.press.unwrap().title, "Settings");
+}
+
+#[test]
+fn quiet_in_shared_window_drains_at_the_normal_recognizer_limit() {
+    for no_speech in [true, false] {
+        let mut b = call();
+        b.at(0, Input::Attend(true));
+        let old = b.id();
+        b.at(29_900, level(old, 0.01));
+        assert!(b.at(30_000, Input::Tick).is_empty());
+        b.at(54_900, level(old, 0.01));
+        assert_eq!(b.at(55_000, Input::Tick), vec![Effect::Stop(old)]);
+        let last = if no_speech {
+            Input::Heard { capture: old, heard: Heard::Failed(Trouble::NoSpeech.words().unwrap()) }
+        } else {
+            said(old, "")
+        };
+        b.at(55_400, last);
+        b.at(55_500, Input::Tick);
+        assert_ne!(b.id(), old);
+        assert_eq!(b.snap(55_500).notice, None);
+        b.at(55_600, said(old, "Press button Save."));
+        assert!(!goes_to_the_thread(&b.log));
+        assert!(!b.log.iter().any(|effect| matches!(effect, Effect::Press { .. })));
+    }
+}
+
+#[test]
+fn quiet_in_shared_window_never_loops_on_early_recognizer_failures() {
+    let mut b = call();
+    b.at(0, Input::Attend(true));
+    let first = b.id();
+    let no_speech = |capture| Input::Heard { capture, heard: Heard::Failed(Trouble::NoSpeech.words().unwrap()) };
+    b.at(29_800, level(first, 0.01));
+    b.at(29_900, no_speech(first));
+    b.at(29_900, Input::Tick);
+    let retry = b.id();
+    assert_ne!(retry, first);
+    b.at(30_000, level(retry, 0.01));
+    b.at(30_000, Input::Tick);
+    assert_eq!(b.phase(), Phase::Listening);
+    b.at(34_000, no_speech(retry));
+    b.at(34_100, Input::Tick);
+    assert!(!b.snap(34_100).armed);
+    assert_eq!(b.phase(), Phase::Idle);
+    assert_eq!(b.log.iter().filter(|effect| matches!(effect, Effect::Open { .. })).count(), 2);
+}
+
+#[test]
+fn quiet_in_shared_window_requires_live_sound_and_the_same_active_handoff() {
+    for case in ["zero input", "stale input", "frozen input", "handed back", "pause", "focus lost", "mute", "end", "fault"] {
+        let mut b = call();
+        b.at(0, Input::Attend(true));
+        let id = b.id();
+        if case == "frozen input" {
+            for at in (20_000..=29_800).step_by(100) {
+                b.at(at, level(id, 0.01));
+            }
+        } else {
+            b.at(if case == "stale input" { 100 } else { 29_800 }, level(id, if case == "zero input" { 0.0 } else { 0.01 }));
+        }
+        let stop = match case {
+            "handed back" => Input::Attend(false),
+            "pause" => Input::Pause,
+            "focus lost" => Input::Focus(false),
+            "mute" => Input::Mute(true),
+            "end" => Input::End,
+            "fault" => Input::Heard { capture: id, heard: Heard::Failed("Recognizer unavailable".into()) },
+            _ => Input::Tick,
+        };
+        b.at(29_900, stop);
+        b.at(30_000, Input::Tick);
+        b.at(60_000, Input::Tick);
+        assert!(b.m.open_capture().is_none(), "{case}");
+        assert_eq!(b.log.iter().filter(|effect| matches!(effect, Effect::Open { .. })).count(), 1, "{case}");
+        assert!(!goes_to_the_thread(&b.log));
+    }
+}
