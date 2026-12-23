@@ -175,10 +175,9 @@ impl Workspace {
         seats
     }
 
-    /// Where a press on a banner that was told for the pane `told` comes to: a banner that kept nothing goes to the pane it names, as it always did, and so does a pane that is in a
-    /// window of its own; any other finds what it kept among the panes of this window and of the windows of its agents (`address::arrive`).
+    /// A pane number alone is enough only when the banner kept no address. A pane in a separate window may now hold a different Thread too.
     fn banner_arrival(&self, told: PaneId, anchor: Option<&Anchor>, cx: &gpui_kit::App) -> Arrival {
-        if anchor.is_none() || self.is_out_in_a_window(told, cx) {
+        if anchor.is_none() {
             return Arrival::Pane(told);
         }
         address::arrive(told, anchor, &self.banner_seats(cx))
@@ -206,8 +205,7 @@ impl Workspace {
 
     /// `reveal_or_say` for a press on a banner that was told for the pane `told` and kept what it was about: the pane that holds that Thread comes in front wherever
     /// it is now; failing that the project's own tab does (in this window, or in the window of an agent that was taken out of it), with the quiet line that the tab was closed in the window
-    /// that came forward; and where nothing of it is left only the line is said. A banner that kept nothing goes to the pane it names, as it always did, and so does a pane that is in a
-    /// window of its own. Whether a pane was brought in front.
+    /// that came forward; and where nothing of it is left only the line is said. A banner that kept nothing goes to the pane it names, as it always did. Whether a pane was brought in front.
     pub(crate) fn reveal_banner(&mut self, told: PaneId, anchor: Option<&Anchor>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match self.banner_arrival(told, anchor, cx) {
             Arrival::Pane(id) => self.reveal_or_say(id, window, cx),

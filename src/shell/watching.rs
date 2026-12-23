@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::farwatch::{self, Watch};
+use crate::notify::address::Anchor;
 use crate::rail::words::Typed;
 use crate::remote;
 use crate::waiting;
@@ -79,8 +80,8 @@ pub(super) struct Watching {
     unsent_words: HashMap<rail::Key, (String, u64, Option<u64>)>,
     /// The number of the last press or reply that was sent with an intent (`Watching::fresh_intent`).
     intents: u64,
-    /// A pane to bring to the front when its computer is open.
-    reveal: Option<(String, u32)>,
+    /// A press waiting for a connection keeps the Thread as well as its last pane number.
+    reveal: Option<(String, u32, Option<Anchor>)>,
     /// A start that waits for the Computer it names to be open (`Shell::start_on`).
     start: Option<(String, PageStart)>,
     /// How many asks were made, for tests.
@@ -121,12 +122,12 @@ impl Watching {
     }
 
     /// The pane that was waiting for its computer to be open, if it is on that one.
-    pub(super) fn take_reveal(&mut self, machine: &str) -> Option<u32> {
-        self.reveal.take_if(|pending| pending.0 == machine).map(|(_, pane)| pane)
+    pub(super) fn take_reveal(&mut self, machine: &str) -> Option<(u32, Option<Anchor>)> {
+        self.reveal.take_if(|pending| pending.0 == machine).map(|(_, pane, anchor)| (pane, anchor))
     }
 
-    pub(super) fn wait_to_reveal(&mut self, machine: &str, pane: u32) {
-        self.reveal = Some((machine.to_string(), pane));
+    pub(super) fn wait_to_reveal(&mut self, machine: &str, pane: u32, anchor: Option<&Anchor>) {
+        self.reveal = Some((machine.to_string(), pane, anchor.cloned()));
     }
 
     /// What waited for the Computer called `machine` to be open is given up: it could not be reached, or the person closed it first. A choice or a press that is kept for the next time it is
@@ -865,13 +866,13 @@ impl Shell {
 
     /// Brings a pane of a computer to the front when the computer is not open: it is opened (the window connects, as it does
     /// for a chip) and the pane is shown once it is there.
-    pub(super) fn reveal_when_open(&mut self, name: &str, pane: u32, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reveal_when_open(&mut self, name: &str, pane: u32, anchor: Option<&Anchor>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.config.machines.iter().any(|machine| machine.name == name) {
             return;
         }
         // The entry of a computer that cannot be reached is no pane: it is only opened.
         if pane != rail::UNREACHABLE {
-            self.far.wait_to_reveal(name, pane);
+            self.far.wait_to_reveal(name, pane, anchor);
         }
         self.open_machine(name, true, window, cx);
         self.show(window, cx);

@@ -116,7 +116,7 @@ fn start(cx: &mut TestAppContext, o: &Opened, name: &str, id: &str) {
 
 /// A press on an agent of the Computer called `name` on the rail, while it is not open: the pane waits for it (`Shell::reveal_when_open`).
 fn press_on_agent(cx: &mut TestAppContext, o: &Opened, name: &str, pane: u32) {
-    o.shell.update(cx, |shell, _| shell.far.wait_to_reveal(name, pane));
+    o.shell.update(cx, |shell, _| shell.far.wait_to_reveal(name, pane, None));
 }
 
 /// How many tabs the window of the Computer at `ix` has.
@@ -226,4 +226,22 @@ fn a_press_on_an_agent_that_waited_for_a_computer_that_failed_is_not_kept_for_wh
     // It is reached later, by a retry of the person's: the press of before is no word of this one.
     answered(cx, &o, "alpha", true);
     assert_eq!(front(cx, &o), 0, "the Computer opens behind the window that the person is in");
+}
+
+#[gpui_kit::test]
+fn a_banner_pressed_while_connecting_keeps_its_thread_for_that_computer_only(cx: &mut TestAppContext) {
+    let o = opened(cx, None);
+    asked(cx, &o, "alpha");
+    let anchor = notify::address::Anchor { project: Some("/w/api".into()), thread: Some("build-thread".into()) };
+    o.handle.update(cx, |_, window, cx| {
+        o.shell.update(cx, |shell, cx| {
+            shell.config.machines.push(MachineConfig {
+                name: "alpha".into(), host: "alpha.example.org".into(), command: None, ssh_args: Vec::new(), watch: false,
+            });
+            shell.reveal_pane_as(&Some("alpha".to_string()), 7, Some(&anchor), window, cx);
+            assert_eq!(shell.far.take_reveal("beta"), None);
+            assert_eq!(shell.far.take_reveal("alpha"), Some((7, Some(anchor.clone()))));
+            assert_eq!(shell.far.take_reveal("alpha"), None);
+        })
+    }).expect("the window is open");
 }

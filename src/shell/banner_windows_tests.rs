@@ -265,3 +265,18 @@ fn the_same_banner_pressed_twice_comes_to_the_same_window_both_times(cx: &mut Te
     assert!(!shown(cx, &o), "a banner that is pressed again, late, changes no more than it did");
     assert_eq!(front_pane(cx, &o), was_in_front, "and the tab in front of the first window is the one that was there");
 }
+
+#[gpui_kit::test]
+fn a_banner_for_a_thread_that_moved_does_not_raise_the_other_agent_in_its_old_pane(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    two_threads(cx, &o);
+    let _ = taken_out(cx, &o, OSS);
+    let local = o.shell.read_with(cx, |shell, _| shell.local());
+    finishes_in(cx, o.handle, &local, WORK);
+    let (_, _, anchor) = last_banner(cx, &o);
+    away(cx, &o);
+    // The Thread now lives in WORK. Its former pane number belongs to an agent in a different project and window.
+    presses(cx, &o, OSS, anchor.as_ref());
+    assert!(shown(cx, &o));
+    assert_eq!(front_pane(cx, &o), Some(WORK));
+}

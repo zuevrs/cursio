@@ -1147,10 +1147,10 @@ impl Shell {
                 if let Some(start) = self.far.take_start(name) {
                     self.select(ix, window, cx);
                     workspace.update(cx, |workspace, cx| workspace.start_choice(&start.id, start.folder, &start.words, window, cx));
-                } else if let Some(pane) = self.far.take_reveal(name) {
-                    // A pane that was asked for while the computer was being reached (a click on its agent on the rail).
+                } else if let Some((pane, anchor)) = self.far.take_reveal(name) {
+                    // The Thread may have moved since the banner was sent. Rail presses without an address still name the pane itself.
                     self.select(ix, window, cx);
-                    workspace.update(cx, |workspace, cx| workspace.reveal_or_say(pane, window, cx));
+                    workspace.update(cx, |workspace, cx| workspace.reveal_banner(pane, anchor.as_ref(), window, cx));
                 } else if self.restore_front.as_deref() == Some(name) {
                     self.select(ix, window, cx);
                 } else if in_front {
@@ -4901,7 +4901,7 @@ impl Shell {
             // A computer that is not open (one that is watched, whose agents are on the rail, or whose notification was
             // clicked): it is opened, and the pane is shown when it is there.
             if let Some(name) = machine {
-                self.reveal_when_open(name, pane, window, cx);
+                self.reveal_when_open(name, pane, anchor, window, cx);
             }
             return;
         };
@@ -4925,7 +4925,7 @@ impl Shell {
             // Still being reached, or not reached: it is the one in front, and the pane is shown once it is connected.
             _ => {
                 let name = self.list[ix].name.clone();
-                self.reveal_when_open(&name, pane, window, cx);
+                self.reveal_when_open(&name, pane, anchor, window, cx);
             }
         }
     }
