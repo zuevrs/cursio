@@ -9,12 +9,15 @@ use std::ffi::OsString;
 
 /// Something in the folder that is no folder of a build, whatever its name looks like.
 fn other(name: &str) -> Entry {
-    Entry { name: name.to_string(), build: false }
+    Entry { name: name.to_string(), build: false, plain: true }
 }
 
-/// What a folder holds, by the names of its entries: a name that begins with a digit is the folder of a build (`0.1.0-alpha.2`), any other is not one.
+/// Model complete builds and stages alongside ordinary files.
 fn entries(list: &[&str]) -> Vec<Entry> {
-    list.iter().map(|name| Entry { name: (*name).to_string(), build: name.starts_with(|first: char| first.is_ascii_digit()) }).collect()
+    list.iter().map(|name| {
+        let build = name.starts_with(|first: char| first.is_ascii_digit()) || name.to_ascii_lowercase().starts_with(install::STAGE);
+        Entry { name: (*name).to_string(), build, plain: !build }
+    }).collect()
 }
 
 /// What the zip of a release holds at its top, beside the folder of the build.
@@ -122,7 +125,7 @@ fn the_names_of_a_folder_are_read_from_the_disk_and_a_folder_that_is_not_there_h
     let folder = zip_folder(&scratch);
     let mut found = entries_in(&folder);
     found.sort_by(|a, b| a.name.cmp(&b.name));
-    assert_eq!(found, [Entry { name: "0.1.0".to_string(), build: true }, other("current"), other("cursio.cmd")]);
+    assert_eq!(found, [Entry { name: "0.1.0".to_string(), build: true, plain: false }, other("current"), other("cursio.cmd")]);
     assert_eq!(leaving(Some(&folder), &entries_in(&folder)), Leaving::Folder(folder.clone()), "a folder as the zip leaves it is the one that goes to the bin");
     assert!(entries_in(&scratch.join("nowhere")).is_empty());
 }
@@ -140,6 +143,23 @@ fn a_name_that_a_build_could_have_is_a_build_only_where_the_folder_holds_the_pro
     assert_eq!(build("2024-taxes.pdf"), Some(false));
     assert_eq!(build("Downloads"), Some(false));
     assert_eq!(leaving(Some(&folder), &found), Leaving::Shared(folder.clone()), "with them in it the folder is no folder of an install");
+}
+
+#[test]
+fn the_zip_helper_checks_the_contents_of_stages_and_the_kind_of_known_files() {
+    for name in [".stage-notes", ".STAGE-0.1.1", "Read me first.txt", "unins000.exe"] {
+        let scratch = Scratch::new("pc-stage-personal");
+        let folder = zip_folder(&scratch);
+        let extra = folder.join(name);
+        std::fs::create_dir(&extra).unwrap();
+        if name == ".STAGE-0.1.1" {
+            std::fs::write(extra.join(install::EXE), "x").unwrap();
+            assert!(is_still_alone(&folder));
+        }
+        std::fs::write(extra.join("notes.txt"), "keep").unwrap();
+        assert_eq!(leaving(Some(&folder), &entries_in(&folder)), Leaving::Shared(folder.clone()), "{name}");
+        assert!(!is_still_alone(&folder));
+    }
 }
 
 #[test]
@@ -423,7 +443,7 @@ fn a_build_that_is_a_link_to_a_folder_of_the_person_is_no_build_of_this_install_
     std::fs::remove_dir_all(folder.join("0.1.0")).unwrap();
     lead_to(&elsewhere, &folder.join("0.1.0"));
     // The name is a build's and the program is where a build's is, through the link: it is the person's folder all the same.
-    assert_eq!(entries_in(&folder).iter().find(|entry| entry.name == "0.1.0"), Some(&other("0.1.0")), "a link is no build");
+    assert_eq!(entries_in(&folder).iter().find(|entry| entry.name == "0.1.0"), Some(&Entry { plain: false, ..other("0.1.0") }), "a link is no build");
     assert_eq!(leaving(Some(&folder), &entries_in(&folder)), Leaving::Shared(folder.clone()));
     let never_moves = |_: &Path| -> Result<(), Refused> { panic!("a folder with a link to the person's own folder in it was moved") };
     let never_waits = |_: Pid| -> bool { panic!("the helper waited for a folder that it will not move") };

@@ -34,6 +34,7 @@ pub fn install_root(exe: &Path) -> Option<PathBuf> {
 pub struct Entry {
     pub name: String,
     pub build: bool,
+    pub plain: bool,
 }
 
 /// Whether `path` is a link: a symbolic link, or on Windows a junction, which `std` reads as one. The link is not followed, and a place that cannot be looked at is not taken for one.
@@ -86,8 +87,11 @@ fn read_entries(root: &Path) -> std::io::Result<Vec<Entry>> {
         .map(|entry| {
             let entry = entry?;
             let name = entry.file_name().to_string_lossy().into_owned();
-            let build = entry.file_type()?.is_dir() && install::is_version(&name) && only_build_files(&entry.path());
-            Ok(Entry { name, build })
+            let kind = entry.file_type()?;
+            let lower = name.to_ascii_lowercase();
+            let version = lower.strip_prefix(install::STAGE).unwrap_or(&lower);
+            let build = kind.is_dir() && install::is_version(version) && only_build_files(&entry.path());
+            Ok(Entry { name, build, plain: kind.is_file() })
         })
         .collect()
 }
@@ -103,7 +107,7 @@ fn is_ours(entry: &Entry) -> bool {
         .and_then(|rest| rest.split_once('.'))
         .is_some_and(|(number, kind)| number.len() == 3 && number.bytes().all(|digit| digit.is_ascii_digit()) && matches!(kind, "exe" | "dat" | "msg"));
     let beside_the_builds = [install::CURRENT, install::PREVIOUS, install::LAUNCHER, install::STUB, READ_ME].iter().any(|ours| name.eq_ignore_ascii_case(ours));
-    entry.build || beside_the_builds || name.to_lowercase().starts_with(install::STAGE) || setup
+    entry.build || (entry.plain && (beside_the_builds || setup))
 }
 
 /// What the one button at the foot of the sheet does on a PC.
@@ -123,7 +127,7 @@ pub enum Leaving {
 /// names that are read through a link are the names of what it leads to, which is not known to be Cursio's to take away, and a list of names does not say that it was read through one.
 pub fn leaving(root: Option<&Path>, entries: &[Entry]) -> Leaving {
     let Some(root) = root else { return Leaving::Nothing };
-    let has = |wanted: &str| entries.iter().any(|entry| entry.name.eq_ignore_ascii_case(wanted));
+    let has = |wanted: &str| entries.iter().any(|entry| entry.plain && entry.name.eq_ignore_ascii_case(wanted));
     // The pointer and the launcher are what an install has first, and what a folder of builds that was made by hand does not: an uninstaller beside none of them is another program's.
     if !has(install::CURRENT) && !has(install::LAUNCHER) {
         return Leaving::Nothing;
@@ -132,6 +136,9 @@ pub fn leaving(root: Option<&Path>, entries: &[Entry]) -> Leaving {
         return Leaving::Shared(root.to_path_buf());
     }
     if let Some(uninstaller) = entries.iter().find(|entry| entry.name.eq_ignore_ascii_case(UNINSTALLER)) {
+        if !uninstaller.plain {
+            return Leaving::Shared(root.to_path_buf());
+        }
         let uninstaller = root.join(&uninstaller.name);
         if is_a_link(&uninstaller) {
             return Leaving::Shared(root.to_path_buf());
