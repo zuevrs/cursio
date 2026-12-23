@@ -4,7 +4,7 @@
 
 use super::fixtures::*;
 use super::super::*;
-use crate::speech::Heard;
+use crate::speech::{Heard, Trouble};
 use std::sync::atomic::Ordering;
 
 /// The mark of the yes that the window is lent to the Thread under, as the look of the Thread tells it.
@@ -355,4 +355,88 @@ fn changing_the_window_grant_before_the_recognizer_restarts_cannot_redirect_a_pr
         assert!(!b.log.iter().any(|effect| matches!(effect, Effect::Press { .. })));
         assert_eq!(b.submitted().len(), 1, "the ordinary Thread route still applies");
     }
+}
+
+#[test]
+fn an_empty_capture_before_switch_to_gives_the_first_new_order_to_the_host() {
+    for no_speech in [false, true] {
+        let mut b = call_in(open_look(Agent::Claude));
+        let old = b.id();
+        b.at(10_000, level(old, 0.0));
+        b.at(20_000, Input::Look(lent(MARK)));
+        b.at(21_000, Input::Tick);
+        assert_eq!(b.phase(), Phase::Listening, "a grant alone does not restart the microphone");
+        b.at(25_000, Input::Attend(true));
+        assert_eq!(b.at(25_010, Input::Tick), vec![Effect::Stop(old)]);
+        let last = if no_speech {
+            Input::Heard { capture: old, heard: Heard::Failed(Trouble::NoSpeech.words().unwrap()) }
+        } else {
+            said(old, "")
+        };
+        b.at(25_500, last);
+        b.at(25_510, Input::Tick);
+        let fresh = b.id();
+        assert_ne!(fresh, old);
+        b.at(25_600, said(old, "Press button Save."));
+        b.at(26_000, words(fresh, "Нажми кнопку Настройки"));
+        b.at(27_200, Input::Tick);
+        b.at(29_200, Input::Tick);
+        b.at(29_300, said(fresh, "Нажми кнопку Настройки."));
+        let (_, press) = the_press(&b.log);
+        assert_eq!(press.title, "Настройки");
+        assert_eq!(press.mark, MARK);
+        assert!(!goes_to_the_thread(&b.log));
+    }
+}
+
+#[test]
+fn switching_windows_mid_speech_keeps_the_order_for_the_person() {
+    let mut b = call();
+    let first = b.id();
+    b.at(500, words(first, "Press button"));
+    b.at(700, Input::Attend(true));
+    b.at(750, Input::Look(lent("lease-2")));
+    b.at(800, Input::Tick);
+    assert_eq!(b.phase(), Phase::Listening);
+    assert_eq!(first, b.id());
+    b.at(1000, words(first, "Press button Save"));
+    b.at(1500, said(first, "Press button Save."));
+    b.at(4000, Input::Tick);
+    assert_eq!(b.snap(4000).kept.unwrap().text, "Press button Save.");
+    assert!(!goes_to_the_thread(&b.log));
+    assert!(!b.log.iter().any(|effect| matches!(effect, Effect::Press { .. })));
+}
+
+#[test]
+fn words_arriving_as_the_old_recognizer_closes_never_reach_the_new_window() {
+    let mut b = call_in(open_look(Agent::Claude));
+    let old = b.id();
+    b.at(2000, Input::Look(lent(MARK)));
+    b.at(2500, Input::Attend(true));
+    assert_eq!(b.at(2600, Input::Tick), vec![Effect::Stop(old)]);
+    b.at(2700, said(old, "Press button Save."));
+    b.at(3000, Input::Tick);
+    assert_eq!(b.snap(3000).kept.unwrap().text, "Press button Save.");
+    assert!(!goes_to_the_thread(&b.log));
+    assert!(!b.log.iter().any(|effect| matches!(effect, Effect::Press { .. })));
+}
+
+#[test]
+fn switch_to_neither_cuts_speech_before_the_first_words_nor_resumes_a_pause() {
+    let mut b = call_in(open_look(Agent::Claude));
+    let old = b.id();
+    b.at(1000, Input::Look(lent(MARK)));
+    b.at(1500, Input::Attend(true));
+    // The driver polls the microphone after learning about the hand-over and before Tick.
+    b.at(1500, level(old, 0.6));
+    b.at(1500, level(old, 0.7));
+    b.at(1500, Input::Tick);
+    assert_eq!(b.phase(), Phase::Listening);
+    assert_eq!(b.id(), old);
+    b.at(1600, Input::Pause);
+    b.at(1700, Input::Attend(false));
+    b.at(1800, Input::Attend(true));
+    b.at(2000, Input::Tick);
+    assert_eq!(b.phase(), Phase::Paused(Pause::Person));
+    assert_eq!(b.log.iter().filter(|effect| matches!(effect, Effect::Open { .. })).count(), 1);
 }

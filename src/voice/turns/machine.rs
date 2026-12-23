@@ -208,6 +208,8 @@ struct Cap {
     /// talk that was held under one yes from its first sound to its last words (`pressing`).
     lent_from: Option<String>,
     lent_moved: bool,
+    /// The person handed focus to a window under a different grant during this capture. Its words cannot go to that window.
+    crossed_handoff: bool,
 }
 
 impl Cap {
@@ -949,7 +951,7 @@ impl Machine {
     fn begin_capture(&mut self, held: bool, now: Instant) -> CaptureId {
         self.captures += 1;
         let id = CaptureId::new(self.call, self.captures);
-        self.cap = Some(Cap { id, heard_without_tool: false, heard_under: None, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None, evidence: Evidence::default(), unopened: false, since: now, before: String::new(), sound: Sounding::default(), lent_from: self.look.as_ref().and_then(|look| look.facts.lent_under.clone()), lent_moved: false });
+        self.cap = Some(Cap { id, heard_without_tool: false, heard_under: None, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None, evidence: Evidence::default(), unopened: false, since: now, before: String::new(), sound: Sounding::default(), lent_from: self.look.as_ref().and_then(|look| look.facts.lent_under.clone()), lent_moved: false, crossed_handoff: false });
         self.levels.clear();
         self.reopen_at = None;
         if matches!(self.notice, Some((Notice::NoSound | Notice::Faint, _))) {
@@ -1009,8 +1011,16 @@ impl Machine {
                     return self.end(End::Person, fx);
                 }
                 self.cut_talk_ended(cap.id, &text, now);
+                if cap.crossed_handoff {
+                    self.keep_a_phrase(text, Refusal::Target, now);
+                    self.armed = false;
+                    return self.rest(now, Duration::ZERO);
+                }
                 let window = if cap.lent_moved { None } else { cap.lent_from.clone() };
                 self.commit_heard(text, cap.heard_without_tool, cap.heard_under, window, now, fx)
+            }
+            None if cap.crossed_handoff && cap.words.is_empty() && cap.stopped.is_some() => {
+                self.rest(now, Duration::ZERO);
             }
             None => {
                 // The recognizer ended with nothing to say, and what it had heard before is no phrase and is never sent. It is the person's still, and it is kept as text to write over by hand
@@ -1151,6 +1161,7 @@ impl Machine {
         // A recognizer that gave up on silence, or whose service was interrupted, says so as a failure. Hands-free, with nothing heard in a stretch that was long enough to be a wait and not a fault,
         // that is only the quiet that it listens through: it begins again. Any other failure is told: the call is not made to listen again behind the person's back.
         let quiet = self.mode == Mode::HandsFree && words_empty && matches!(kind, Trouble::NoSpeech | Trouble::Interrupted) && open >= Duration::from_secs(2);
+        let drained = cap.crossed_handoff && cap.stopped.is_some() && nothing_said && cap.before.is_empty();
         if self.failed_under_the_key(nothing_said, &why, now, fx) {
             return;
         }
@@ -1162,6 +1173,9 @@ impl Machine {
         self.keep_what_was_said_under_the_key(&why);
         self.put_what_was_heard_in_the_message();
         self.drop_capture(fx);
+        if drained && self.phase == Phase::Finalizing {
+            return self.rest(now, Duration::ZERO);
+        }
         if quiet && self.phase == Phase::Listening {
             self.phase = Phase::Idle;
             self.reopen_at = Some(now);
@@ -1290,6 +1304,9 @@ impl Machine {
         }
         self.attended = on;
         if on {
+            if let Some(cap) = &mut self.cap {
+                cap.crossed_handoff |= cap.lent_moved && self.mode == Mode::HandsFree;
+            }
             self.read_where_attended(now, fx);
             return;
         }
@@ -2019,6 +2036,10 @@ impl Machine {
                 }
             }
             Phase::Listening => {
+                // A tick follows the microphone poll. Drain even an apparently empty recognizer so its late words stay with the old capture.
+                if self.drain_for_handoff(now) {
+                    return self.finalize(now, fx);
+                }
                 let Some(cap) = &self.cap else { return };
                 let age = now.saturating_duration_since(cap.opened);
                 let quiet = now.saturating_duration_since(cap.words_at);

@@ -37,6 +37,11 @@ impl Evidence {
         self.words = true;
     }
 
+    /// Even a retracted partial means the recognizer was not empty at hand-over.
+    pub(super) fn had_words(&self) -> bool {
+        self.words
+    }
+
     /// How many readings came.
     pub fn readings(&self) -> u32 {
         self.readings

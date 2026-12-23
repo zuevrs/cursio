@@ -71,11 +71,25 @@ impl Machine {
             && cap.lent_from != under
         {
             cap.lent_moved = true;
+            cap.crossed_handoff |= self.attended && self.mode == Mode::HandsFree;
         }
         let out_of_place = self.sent.as_ref().and_then(|sent| sent.press.as_ref()).is_some_and(|press| !here || under.as_deref() != Some(press.mark.as_str()));
         if out_of_place && self.cancel_press() && self.phase == Phase::Waiting {
             self.rest(now, Duration::ZERO);
         }
+    }
+
+    /// Only a new recognizer may hear a new order after Switch to. Never cut a phrase, even before its first transcript.
+    pub(super) fn drain_for_handoff(&mut self, now: Instant) -> bool {
+        if !self.attended || self.mode != Mode::HandsFree || !self.can_listen() || self.kept.is_some()
+            || !self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some() && !look.facts.awaits_tool)
+        {
+            return false;
+        }
+        self.cap.as_mut().is_some_and(|cap| {
+            cap.crossed_handoff && !cap.held && !cap.over && cap.stopped.is_none() && cap.before.is_empty()
+                && cap.words.is_empty() && !cap.evidence.had_words() && !cap.sound.holds(now)
+        })
     }
 
     /// Whether the press that is waited for has been out for `PRESS_WITHIN`.

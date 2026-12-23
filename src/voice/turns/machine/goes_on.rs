@@ -196,6 +196,7 @@ impl Machine {
             // The same utterance still needs one uninterrupted window grant.
             cap.lent_from = old.lent_from;
             cap.lent_moved = old.lent_moved;
+            cap.crossed_handoff = old.crossed_handoff;
             cap.evidence = old.evidence;
             cap.before = text;
             cap.grace = old.grace.map(|(at, _)| (if quick { at.min(order_at) } else { at }, String::new()));
@@ -277,7 +278,7 @@ impl Machine {
 
     /// Keeps a phrase that was said in full as words that did not go for `why`, and says so. What is said after kept words takes their place, so that a phrase that is said again is not sent twice,
     /// as at `commit`; words that wait for an agent at work stay in front of it as one text, since they were never said again, and words that may have gone (`KeptWhy::Uncertain`) are not taken away.
-    fn keep_a_phrase(&mut self, text: String, why: Refusal, now: Instant) {
+    pub(super) fn keep_a_phrase(&mut self, text: String, why: Refusal, now: Instant) {
         let text = match &self.kept {
             Some(Kept { why: KeptWhy::Uncertain, .. }) => return,
             Some(Kept { text: before, why: KeptWhy::NotSent(Refusal::Busy) }) => joined(before, &text),
@@ -299,7 +300,7 @@ impl Machine {
             return;
         }
         let Some(text) = self.said_in_full() else { return };
-        let under = self.cap.as_ref().and_then(|cap| cap.heard_under.clone());
+        let under = self.cap.as_ref().filter(|cap| !cap.crossed_handoff).and_then(|cap| cap.heard_under.clone());
         let armed = self.armed;
         self.drop_capture(fx);
         self.keep(text.clone(), KeptWhy::NotSent(Refusal::NotReady), Notice::NotSent(Refusal::NotReady), now);
