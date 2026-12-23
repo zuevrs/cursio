@@ -97,7 +97,8 @@ pub(super) fn notes_of(carried: &[Carried], offered: &[Record]) -> Vec<DelegateN
     let stand_of = |one: &Carried| if one.rule && notes_go { DelegateStand::Rule } else { DelegateStand::Chosen };
     let mut rows: Vec<DelegateNote> = Vec::new();
     for record in offered {
-        let from = record.origin.as_ref().map(|origin| origin.title.clone()).filter(|title| !title.is_empty());
+        // An untitled Thread is still a source, just as on the Decisions card. Its session ID stays private.
+        let from = record.origin.as_ref().map(|origin| if origin.title.trim().is_empty() { tr!("a Thread").to_string() } else { origin.title.clone() });
         rows.push(match carried.iter().find(|one| one.id == record.id) {
             Some(one) => DelegateNote { id: one.id.clone(), rule: one.rule, revision: one.revision, text: one.text.clone(), from, stand: stand_of(one) },
             None => DelegateNote { id: record.id.clone(), rule: record.kind == Kind::Constraint, revision: record.revision, text: record.text.clone(), from, stand: DelegateStand::Out },
@@ -276,6 +277,28 @@ mod tests {
         let rows = notes_of(&[], &[one]);
         assert_eq!(rows[0].from.as_deref(), Some("Tabs or spaces"));
         assert_eq!(rows[0].text, "Use tabs.");
+    }
+
+    #[test]
+    fn an_untitled_source_stays_on_the_card_when_a_second_note_is_left_out() {
+        let mut records = offered();
+        records[2].origin = Some(Origin {
+            agent: "claude".into(),
+            session: "private-session".into(),
+            title: String::new(),
+            spot: Spot { marks: Vec::new(), nth: 0, of: 0, before: 0 },
+            link: crate::handoff::recall::Link::Stale,
+        });
+        let mut picked = choice(&["note-a", "note-b"], false);
+        picked.apply(&here(), false, "note-b", 1, false);
+        let sent = carried(&records, &here(), &picked);
+        let rows = notes_of(&sent, &records);
+        let source = rows[2].from.as_deref().expect("the chosen note still has a source");
+        assert!(!source.is_empty() && !source.contains("private-session"));
+        assert!(rows[3].from.is_none() && rows[3].stand == DelegateStand::Out);
+        assert!(rows[..2].iter().all(|row| row.stand == DelegateStand::Rule));
+        assert_eq!(ids(&sent), ["rule-a", "rule-b", "note-a"]);
+        assert_eq!(sent[2].text, records[2].text, "only the decision itself goes into the brief");
     }
 
     #[test]
