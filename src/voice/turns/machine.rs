@@ -1335,6 +1335,8 @@ impl Machine {
             }
             self.side = None;
             self.doubted = None;
+            // The disarmed turn cannot finish and clear its first phrase. It must not delay the next reply.
+            self.early = None;
             // What was said and answered belongs to the Thread that it was said in.
             self.latest = None;
             self.pause(Pause::Target, now, fx);
@@ -1505,8 +1507,12 @@ impl Machine {
                 self.early = None;
             }
             Seen::Early { text, .. } => self.say_first_phrase(turn, text, now, fx),
-            // What was said of the reply was a step of the agent's work: it stops, and what comes as the reply is read in full once the turn is over.
-            Seen::Withdrawn { .. } => self.drop_early(now, fx),
+            // A tool can replace a provisional answer. Keep a stop or a voice timeout in effect until this turn ends.
+            Seen::Withdrawn { .. } => {
+                if !self.early.as_ref().is_some_and(|early| early.cut) {
+                    self.drop_early(now, fx);
+                }
+            }
         }
     }
 

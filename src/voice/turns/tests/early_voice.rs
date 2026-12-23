@@ -159,6 +159,43 @@ fn a_person_who_stops_the_voice_over_the_first_phrase_is_not_read_the_rest_by_it
 }
 
 #[test]
+fn stopping_the_first_phrase_survives_a_tool_call_until_the_turn_ends() {
+    let (mut rig, voice) = said_ahead(Agent::Claude, Config::default());
+    assert!(rig.turns.interrupt(rig.at(1500)).is_none());
+    tell(&mut rig, 1600, &tool("cargo"));
+    tell(&mut rig, 1800, &streamed(NARRATION, 10));
+    tell(&mut rig, 2000, &[done(Ended::Fine)]);
+    assert_eq!(rig.voice.borrow().stopped, [voice]);
+    assert_eq!(spoken(&rig), [FIRST]);
+    assert_eq!(rig.snap(2100).last.unwrap().reply.as_deref(), Some(NARRATION));
+    assert_eq!(rig.snap(2100).phase, Phase::Idle);
+
+    let sent = talk(&mut rig, 3000);
+    rig.turns.submitted(sent.turn, Submitted::Accepted, rig.at(4050));
+    tell(&mut rig, 4100, &echo_and_start());
+    tell(&mut rig, 4200, &streamed(TOLD, 12));
+    assert_eq!(spoken(&rig), [FIRST, FIRST]);
+}
+
+#[test]
+fn leaving_the_thread_after_a_stop_does_not_delay_the_next_turn_on_return() {
+    let (mut rig, _) = said_ahead(Agent::Claude, Config::default());
+    assert!(rig.turns.interrupt(rig.at(1500)).is_none());
+    let mut away = rig.look();
+    away.binding = None;
+    assert!(rig.turns.observe(away, rig.at(1600)).is_none());
+    assert_eq!(rig.snap(1600).phase, Phase::Paused(Pause::Target));
+    assert!(rig.turns.observe(open_look(Agent::Claude), rig.at(1800)).is_none());
+    assert!(rig.turns.resume(rig.at(2000)).is_none());
+    assert_eq!(rig.snap(2100).phase, Phase::Idle);
+    let sent = talk(&mut rig, 3000);
+    rig.turns.submitted(sent.turn, Submitted::Accepted, rig.at(4050));
+    tell(&mut rig, 4100, &echo_and_start());
+    tell(&mut rig, 4200, &streamed(TOLD, 12));
+    assert_eq!(spoken(&rig), [FIRST, FIRST]);
+}
+
+#[test]
 fn stopping_the_first_phrase_after_the_turn_ended_does_not_start_the_rest() {
     let (mut rig, voice) = said_ahead(Agent::Claude, Config::default());
     tell(&mut rig, 1400, &[done(Ended::Fine)]);
