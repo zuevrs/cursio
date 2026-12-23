@@ -250,7 +250,7 @@ fn a_yes_to_a_step_given_under_one_lease_is_not_kept_for_the_next() {
 fn a_new_choice_while_a_share_goes_on_ends_it_and_brings_the_card_and_the_old_ends_word_does_not_end_the_card() {
     let mut ui = going(notes());
     ui.apply(Event::Seen(frame("f1", standing())));
-    let asked = ui.command(THREAD, Command::Select { agent: "Codex".to_string(), scope: mail(), listed: None });
+    let asked = ui.command(THREAD, Command::Select { agent: "Codex".to_string(), scope: mail(), listed: None, call: None });
     assert_eq!(asked, Ok(Some(Request::Stop(EndWhy::Person))), "the lease that goes on is taken back first");
     let card = voice_of(&ui);
     assert_eq!((card.phase, card.scope, card.frame), (Phase::Choosing, Some(mail()), None), "the card of the new choice, with nothing of the old share");
@@ -269,12 +269,12 @@ fn a_new_choice_while_a_share_goes_on_ends_it_and_brings_the_card_and_the_old_en
 #[test]
 fn a_choice_is_refused_where_nobody_is_to_get_it_or_another_thread_holds_the_share() {
     let mut ui = going(notes());
-    assert_eq!(ui.command(THREAD, Command::Select { agent: "  ".to_string(), scope: mail(), listed: None }), Err(Cannot::NoAgent));
+    assert_eq!(ui.command(THREAD, Command::Select { agent: "  ".to_string(), scope: mail(), listed: None, call: None }), Err(Cannot::NoAgent));
     assert!(ui.live().is_some(), "a choice that was refused ends nothing");
-    assert_eq!(ui.command("pane-2", Command::Select { agent: "Codex".to_string(), scope: mail(), listed: None }), Err(Cannot::Busy));
+    assert_eq!(ui.command("pane-2", Command::Select { agent: "Codex".to_string(), scope: mail(), listed: None, call: None }), Err(Cannot::Busy));
     assert!(ui.live().is_some(), "nor does one of another Thread");
     let mut idle = Ui::new();
-    assert_eq!(idle.command(THREAD, Command::Select { agent: "Codex".to_string(), scope: mail(), listed: None }), Ok(None), "nothing goes on, so nothing is stopped");
+    assert_eq!(idle.command(THREAD, Command::Select { agent: "Codex".to_string(), scope: mail(), listed: None, call: None }), Ok(None), "nothing goes on, so nothing is stopped");
     assert!(matches!(idle.step(), Step::Preview(_)));
 }
 
@@ -317,12 +317,36 @@ fn a_command_goes_to_the_controller_that_is_connected_and_a_choice_is_told_as_it
         ui.apply(Event::Granted { frame: None });
     });
     let behind = Some(Program { pid: 4101, started: Some(1_700_000_000_000_000) });
-    command(THREAD, Command::Select { agent: "Codex".to_string(), scope: mail(), listed: behind }).expect("the choice is taken");
+    command(THREAD, Command::Select { agent: "Codex".to_string(), scope: mail(), listed: behind, call: None }).expect("the choice is taken");
     assert_eq!(*told.asked.lock().unwrap(), vec![Request::Stop(EndWhy::Person)], "the share that went on is taken back");
     assert_eq!(*told.chosen.lock().unwrap(), vec![(THREAD.to_string(), mail(), behind)], "the window as it was chosen, with the program that the list showed behind it");
     assert_eq!(voice(THREAD).map(|shown| shown.phase), Some(Phase::Choosing));
 
-    assert_eq!(command("pane-2", Command::Select { agent: "Codex".to_string(), scope: notes(), listed: None }), Err(Cannot::Busy));
+    assert_eq!(command("pane-2", Command::Select { agent: "Codex".to_string(), scope: notes(), listed: None, call: None }), Err(Cannot::Busy));
     assert_eq!(told.asked.lock().unwrap().len(), 1, "a choice that was refused asks nothing");
     disconnect();
+}
+
+#[test]
+fn a_call_takes_back_only_its_own_choice_even_when_the_window_has_changed_or_the_grant_is_late() {
+    let mut ui = going(notes());
+    let select = |call| Command::Select { agent: "Codex".to_string(), scope: mail(), listed: None, call };
+    assert_eq!(ui.finish_call_share(THREAD, 3), None);
+    assert!(matches!(ui.step(), Step::Live(_)));
+    assert_eq!(ui.command(THREAD, select(Some(3))), Ok(Some(Request::Stop(EndWhy::Person))));
+    assert_eq!(ui.finish_call_share("another", 3), None);
+    assert_eq!(ui.finish_call_share(THREAD, 2), None);
+    assert!(matches!(ui.step(), Step::Preview(_)));
+    assert_eq!(ui.finish_call_share(THREAD, 3), None);
+    assert_eq!(ui.step(), &Step::Idle);
+    ui.command(THREAD, select(Some(4))).unwrap();
+    ui.intend(Intent::Share).unwrap();
+    assert_eq!(ui.finish_call_share(THREAD, 4), Some(Request::Stop(EndWhy::Person)));
+    ui.apply(Event::Granted { frame: None });
+    assert!(matches!(ui.step(), Step::Ended(_)));
+    assert_eq!(ui.finish_call_share(THREAD, 4), None);
+    ui.command(THREAD, select(Some(5))).unwrap();
+    ui.command(THREAD, select(None)).unwrap();
+    assert_eq!(ui.finish_call_share(THREAD, 5), None);
+    assert!(matches!(ui.step(), Step::Preview(_)));
 }

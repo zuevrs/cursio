@@ -206,3 +206,31 @@ fn another_window_chosen_in_the_head_ends_what_was_lent_and_asks_for_a_new_go(cx
     let asking = draw_thread(cx, handle);
     assert!(voice_names(&asking).is_empty(), "the card asks now, and the screen with the old picture is gone: {:?}", voice_names(&asking));
 }
+
+#[gpui_kit::test]
+fn a_window_shown_from_the_call_strip_is_taken_back_when_that_call_ends(cx: &mut TestAppContext) {
+    let held = Connected::held();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
+    show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
+    cx.update_window(handle, |_, window, cx| {
+        drawn_in(window, cx, 860.0);
+        click_on(window, cx, "call-screen");
+        drawn_again(window, cx);
+        click_on(window, cx, "chat-screen-window");
+    })
+    .unwrap();
+    cx.run_until_parked();
+    redraw(cx);
+    cx.update_window(handle, |_, window, cx| {
+        drawn_in(window, cx, 860.0);
+        click_on(window, cx, "chat-screen-go");
+    })
+    .unwrap();
+    cx.run_until_parked();
+    say(cx, share::Event::Granted { frame: None });
+    show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Waiting))));
+    assert!(matches!(step(), share::Step::Live(_)));
+    show(cx, handle, &view, None);
+    assert_eq!(held.asked().last(), Some(&share::Request::Stop(share::EndWhy::Person)));
+    assert!(matches!(step(), share::Step::Ended(_)));
+}

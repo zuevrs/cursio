@@ -528,7 +528,11 @@ impl ChatView {
         }
         let begun = |model: Option<&Model>| matches!(model.map(|model| &model.what), Some(What::Call { .. }));
         let begins = begun(model.as_ref()) && !begun(self.call.as_ref());
+        let previous = self.screen_call();
         self.call = model;
+        if let Some(call) = previous.filter(|old| Some(*old) != self.screen_call()) {
+            self.release_call_screen(call, cx);
+        }
         // A conversation that begins from the field under the page of an assistant is this Thread's own: what is said in it is rows of the Thread, so the page gives way to them (`assistant_space.rs`).
         if begins {
             self.leave_space(cx);

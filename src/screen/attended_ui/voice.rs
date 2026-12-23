@@ -105,7 +105,7 @@ fn ring_in(frame: &Frame, mark: &Highlight) -> Option<Ring> {
 pub enum Command {
     /// What to show. A share of this Thread that goes on is ended first, as the person's own stop, and the card of the new choice comes in its place: the old lease is taken back and nothing of it
     /// is lent to the new one.
-    Select { agent: String, scope: Scope, listed: Option<Program> },
+    Select { agent: String, scope: Scope, listed: Option<Program>, call: Option<u64> },
     /// How far the agent reaches in the window that is shown: the person's own press on the screen's permission control. Words never send it to give the right to work: words that ask for it are
     /// asked on the screen (`Ui::needs`), where the person answers by hand. Taking the right back to a look is the person's, by hand or by words.
     Access(Reach),
@@ -148,7 +148,7 @@ impl Ui {
     /// What a command of `thread` means now, as a request for the controller, or none where it needs none. A command of a Thread that holds no share asks for nothing.
     pub fn command(&mut self, thread: &str, command: Command) -> Result<Option<Request>, Cannot> {
         let intent = match command {
-            Command::Select { agent, scope, .. } => return self.select(thread, agent, scope),
+            Command::Select { agent, scope, call, .. } => return self.select(thread, agent, scope, call),
             Command::Access(reach) => Intent::Access(reach),
             Command::Pause => Intent::Pause,
             Command::Resume => Intent::Resume,
@@ -163,7 +163,7 @@ impl Ui {
 
     /// The choice of what to show, for a Thread whose share goes on or not. The card of the choice comes at once; what goes on is ended first (the request that comes back is that stop), so that nothing
     /// of the old lease is lent to the new one, and a word of the controller that the old share is over, which arrives after the card is shown, does not end the card (`apply`).
-    fn select(&mut self, thread: &str, agent: String, scope: Scope) -> Result<Option<Request>, Cannot> {
+    fn select(&mut self, thread: &str, agent: String, scope: Scope, call: Option<u64>) -> Result<Option<Request>, Cannot> {
         let recipient = Recipient { agent, computer: None };
         if recipient.agent.trim().is_empty() {
             return Err(Cannot::NoAgent);
@@ -174,7 +174,10 @@ impl Ui {
         }
         let stop = (ours && matches!(self.step, Step::Live(_) | Step::Starting(_))).then(|| self.end(EndWhy::Person));
         match self.choose(thread, recipient, scope, Asked::Person) {
-            Ok(()) => Ok(stop),
+            Ok(()) => {
+                self.call = call;
+                Ok(stop)
+            }
             // Not reached for what was checked above; a stop that was made is still asked for.
             Err(_) if stop.is_some() => Ok(stop),
             Err(why) => Err(why),

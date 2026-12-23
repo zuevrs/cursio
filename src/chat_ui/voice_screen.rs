@@ -261,9 +261,11 @@ impl ChatView {
             cx,
         );
         let agent = voice.agent.clone();
+        let owner = self.share_owner(cx);
+        let call = share::with(|ui| ui.call_of(&owner));
         let list = {
             let view = view.clone();
-            move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| screen_choose::rows(menu, &view, &agent, theme, window, cx).min_w(px(LIST_LEAST))
+            move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| screen_choose::rows(menu, &view, &agent, call, theme, window, cx).min_w(px(LIST_LEAST))
         };
         let tip = widgets::tip_of(tr_f!("Show another window to {agent}", agent = voice.agent), None, theme);
         let target = named(widgets::list_button("voice-target-list", target, Anchor::TopLeft, list, tip), || "voice-target".to_string());

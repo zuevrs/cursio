@@ -525,6 +525,8 @@ struct Pinned {
 /// The screen's side of one share. One at a time: there is one lease on the desktop.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ui {
+    /// Only a choice made in a call belongs to it. A share opened from the Thread can outlive any call.
+    call: Option<u64>,
     step: Step,
     owner: Option<String>,
     revision: u64,
@@ -566,7 +568,7 @@ impl Default for Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { step: Step::Idle, owner: None, revision: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume_wanted: false, seen: None, ring: None, done: None, strip_open: false, fronts: 0, fronting: false }
+        Ui { call: None, step: Step::Idle, owner: None, revision: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume_wanted: false, seen: None, ring: None, done: None, strip_open: false, fronts: 0, fronting: false }
     }
 
     pub fn step(&self) -> &Step {
@@ -576,6 +578,20 @@ impl Ui {
     /// The Thread that holds the share, as the Thread called itself when it began one.
     pub fn owner(&self) -> Option<&str> {
         self.owner.as_deref()
+    }
+
+    /// The call that opened this choice. A different Thread never inherits it.
+    pub fn call_of(&self, owner: &str) -> Option<u64> {
+        self.call.filter(|_| self.is_of(owner))
+    }
+
+    /// A conversation ends while the person is choosing, waiting for the controller, or already sharing.
+    pub fn finish_call_share(&mut self, owner: &str, call: u64) -> Option<Request> {
+        if self.call_of(owner) != Some(call) {
+            return None;
+        }
+        let intent = if matches!(&self.step, Step::Preview(_)) { Intent::Cancel } else { Intent::Stop };
+        self.intend(intent)
     }
 
     /// A number that grows with every change, for a window that draws from this to see that it must draw again.
@@ -629,6 +645,9 @@ impl Ui {
     }
 
     fn set(&mut self, step: Step) {
+        if matches!(step, Step::Idle | Step::Ended(_)) {
+            self.call = None;
+        }
         self.step = step;
         // A press of "Switch to" is for the share that it was made in.
         self.fronting = false;
@@ -653,6 +672,7 @@ impl Ui {
             Step::Preview(_) if self.is_of(owner) => {}
             _ => return Err(Cannot::Busy),
         }
+        self.call = None;
         self.owner = Some(owner.to_string());
         self.set(Step::Preview(Preview::new(recipient, scope, Reach::Look, by)));
         Ok(())

@@ -39,6 +39,22 @@ pub(super) fn press_of(stand: Stand, asking: bool) -> Press {
 }
 
 impl ChatView {
+    pub(super) fn screen_call(&self) -> Option<u64> {
+        match self.call.as_ref().map(|model| &model.what) {
+            Some(What::Call { snapshot }) if !matches!(snapshot.phase, Phase::Ended(_)) => Some(snapshot.call.0),
+            _ => None,
+        }
+    }
+
+    /// The call's picker lends the screen for that call only. An independent share is left alone.
+    pub(super) fn release_call_screen(&self, call: u64, cx: &mut Context<Self>) {
+        let owner = self.share_owner(cx);
+        if let Some(request) = share::with(|ui| ui.finish_call_share(&owner, call)) {
+            share::send(request);
+        }
+        super::screen_share::changed(cx);
+    }
+
     /// The screen as a way of the strip, a picture beside the microphone, while a conversation goes on: where the bar has its button (a Thread of this computer, a controller that holds the lease on the
     /// desktop, an agent that is known by name) and nowhere else. It is a stop of the Tab key like the gear beside it.
     pub(super) fn call_screen_way(&self, cx: &mut Context<Self>) -> Option<Way> {
@@ -70,13 +86,14 @@ impl ChatView {
     /// The list of what to show opens at the way, over the strip where the strip stands in the lower half of the window and under it where it stands in the upper, as the gear's menu does. The keyboard is
     /// where it was before the press and comes back there when the list goes (`open_popup_with`).
     fn call_screen_open(&mut self, agent: String, how: Stand, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(call) = self.screen_call() else { return };
         let high = f32::from(window.viewport_size().height);
         let (corner, at) = if f32::from(at.y) > high / 2.0 {
             (gpui_kit::Anchor::BottomRight, gpui_kit::point(at.x + px(GAP), at.y - px(GAP)))
         } else {
             (gpui_kit::Anchor::TopRight, gpui_kit::point(at.x + px(GAP), at.y + px(GAP)))
         };
-        self.open_popup_with(MENU, at, corner, move |menu, view, theme, window, cx| screen_choose::list(view, agent, theme, how)(menu, window, cx), window, cx);
+        self.open_popup_with(MENU, at, corner, move |menu, view, theme, window, cx| screen_choose::list(view, agent, theme, how, Some(call))(menu, window, cx), window, cx);
     }
 }
 

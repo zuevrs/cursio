@@ -137,7 +137,7 @@ impl ChatView {
             let none = gpui_kit::transparent_black();
             let look = ButtonCustomVariant::new(cx).color(none).foreground(ink).hover(design::hover(&theme, Tone::Raised)).active(design::pressed(&theme, Tone::Raised));
             let tip = widgets::tip_of(tr_f!("Show a window to {agent}", agent = agent), None, theme);
-            let list = screen_choose::list(view, agent, theme, stand);
+            let list = screen_choose::list(view, agent, theme, stand, None);
             named(widgets::list_button("chat-screen-list", screen_base().custom(look), Anchor::BottomRight, list, tip), name).into_any_element()
         };
         Some(Entry::new(Slot::Screen, button).listed(rows))
@@ -241,12 +241,16 @@ impl ChatView {
     /// The person chose what to show: the card that says who gets what comes next, and nothing is given until they say yes there. Where the share cannot begin the Thread says why in a line. A window
     /// that is chosen is told to the controller as it is at that moment, with the program that the list showed behind it and when it began, as the list noted them when it was made (`listed`),
     /// so that the yes is to that window and to none that has come to have its number, or its pid, by then.
-    pub(super) fn pick_to_show(&mut self, scope: share::Scope, listed: Option<crate::screen::Program>, cx: &mut Context<Self>) {
+    pub(super) fn pick_to_show(&mut self, scope: share::Scope, listed: Option<crate::screen::Program>, call: Option<u64>, cx: &mut Context<Self>) {
+        // A picker can outlive its call, including while the system is still listing windows.
+        if call.is_some() && self.screen_call() != call {
+            return;
+        }
         let Some(agent) = self.share_agent(cx) else { return };
         super::screen_strip::follow(self.theme, cx);
         let owner = self.share_owner(cx);
         // A share of this Thread that goes on is ended first and the card of the new choice takes its place (`Command::Select`): nothing of the old lease is lent to the new window.
-        if let Err(why) = share::command(&owner, share::Command::Select { agent, scope, listed }) {
+        if let Err(why) = share::command(&owner, share::Command::Select { agent, scope, listed, call }) {
             self.terminal.update(cx, |terminal, cx| terminal.note(&cannot_words(&why), cx));
         }
         changed(cx);
