@@ -116,6 +116,8 @@ fn the_window_of_another_computer_makes_no_folder_here(cx: &mut TestAppContext) 
 fn closing_the_tab_takes_an_empty_folder_away_and_keeps_one_with_a_file_in_it_and_reopening_makes_it_again(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
     let (_guard, handle, workspace) = window_with(cx, Some(true));
+    // A recent ancestor of the profile must not protect every empty scratch folder as a project.
+    workspace.update(cx, |ws, _| ws.projects.recents.touch(&crate::config::data_dir()));
     let empty = thread_in(cx, handle, &workspace, Some(home()));
     let empty_folder = folder_of(cx, &workspace, empty).unwrap();
     let written = thread_in(cx, handle, &workspace, Some(home()));

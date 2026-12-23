@@ -100,7 +100,7 @@ impl Workspace {
             return false;
         }
         let used = self.panes.keys().any(|id| self.folder_of_pane(*id, cx).is_some_and(|other| other.starts_with(folder)));
-        if used || self.find_project(folder, crate::procinfo::home().as_deref()).is_some() {
+        if used || !self.without_scratch_project(folder, crate::procinfo::home().as_deref()) {
             return false;
         }
         !scratch::tidy(&scratch::root(), folder) && scratch::left_empty(&scratch::root(), folder)
