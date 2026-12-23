@@ -52,3 +52,28 @@ fn two_pastes_reject_an_invalid_length_or_incomplete_record() {
     body.extend_from_slice(b"{}");
     assert!(read_long_chat(&body).is_none());
 }
+
+#[test]
+fn two_pastes_keep_the_v1_text_files_and_front_for_a_rollback() {
+    let state = scratch::fresh("two-pastes-rollback");
+    let keys = vec!["large".to_owned()];
+    let first = "a".repeat(600_000);
+    let text = format!("{first}\n\n{}", "b".repeat(600_000));
+    let files = vec!["first.txt".to_owned()];
+    let front = Some(Front { text: first, files: files.clone() });
+    let draft = ChatDraft { text, files, front, ..Default::default() };
+    write_chat_draft_in(&state, &keys, &draft).unwrap();
+    let raw = fs::read(draft_path(&state, &keys[0])).unwrap();
+    let old: ChatDraft = serde_json::from_slice(raw.strip_prefix(CHAT_DRAFT_HEADER).unwrap()).unwrap();
+    assert!(old == draft);
+    assert_eq!(cap_draft_str(&old.text, DRAFT_MAX_BYTES).len(), DRAFT_MAX_BYTES);
+    assert!(read_chat_draft_in(&state, &keys).unwrap() == draft);
+
+    // An unmarked V1 file, even one containing more text than the writer allowed, keeps its old limit.
+    let mut unmarked = CHAT_DRAFT_HEADER.to_vec();
+    serde_json::to_writer(&mut unmarked, &old).unwrap();
+    crate::atomic_file::write_quick(&draft_path(&state, &keys[0]), &unmarked, crate::atomic_file::PRIVATE).unwrap();
+    let back = read_chat_draft_in(&state, &keys).unwrap();
+    assert!(back.text == cap_draft_str(&draft.text, DRAFT_MAX_BYTES));
+    assert!(back.files == draft.files && back.front == draft.front);
+}

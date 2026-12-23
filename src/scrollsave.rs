@@ -472,8 +472,8 @@ pub fn cap_draft_str(text: &str, most: usize) -> &str {
 /// The header prefix that marks a structured `ChatDraft` file inside `drafts/`.
 const CHAT_DRAFT_HEADER: &[u8] = b"\0CURSIO_DRAFT_V1\n";
 /// A paste as text is bounded per press. Two such pastes, or a put-aside draft and a reply,
-/// can share the same saved Thread. Store their UTF-8 bytes before the JSON so escaping the
-/// words cannot exhaust the file budget. Plain drafts and V1 retain their original bounds.
+/// can share the same saved Thread. Only use V2 when escaping the words in V1 would
+/// exhaust the file budget. Its UTF-8 bytes precede the JSON.
 const LONG_CHAT_HEADER: &[u8] = b"\0CURSIO_DRAFT_V2\n";
 const LONG_CHAT_MAX: usize = 2 * DRAFT_MAX_BYTES + 2;
 /// How every version of that header begins, so that one this build does not know is told from a plain text draft.
@@ -531,6 +531,20 @@ impl ChatDraft {
     pub fn is_empty(&self) -> bool {
         self.text.trim().is_empty() && self.files.is_empty() && self.edits.is_empty() && self.open_edit.is_none()
     }
+}
+
+/// Keep the usual V1 text, files and front so an older reader still restores the first paste.
+/// Only a record explicitly written with its full length can use the larger, bounded budget.
+#[derive(serde::Serialize)]
+struct LongV1<'a> {
+    long_bytes: usize,
+    #[serde(flatten)]
+    draft: &'a ChatDraft,
+}
+
+#[derive(serde::Deserialize)]
+struct LongSize {
+    long_bytes: usize,
 }
 
 /// How many bytes `value` is in JSON.
@@ -608,23 +622,29 @@ fn write_chat_draft_now(state: &Path, keys: &[String], draft: &ChatDraft) -> std
     if draft.text.len() <= DRAFT_MAX_BYTES && draft.files.is_empty() && draft.edits.is_empty() && draft.open_edit.is_none() && draft.chips.is_empty() {
         return write_draft_now(state, keys, &draft.text);
     }
-    let mut bytes = Vec::new();
-    let capped = if draft.text.len() > DRAFT_MAX_BYTES {
+    let mut bytes = CHAT_DRAFT_HEADER.to_vec();
+    if draft.text.len() > DRAFT_MAX_BYTES {
         let words = cap_draft_str(&draft.text, LONG_CHAT_MAX);
-        bytes.extend_from_slice(LONG_CHAT_HEADER);
-        bytes.extend_from_slice(&(words.len() as u32).to_le_bytes());
-        bytes.extend_from_slice(words.as_bytes());
-        fit_with_prefix(draft, Some(bytes.len()))?
+        let mut capped = fit_with_prefix(draft, Some(LONG_CHAT_HEADER.len() + 4 + words.len()))?;
+        capped.text = words.to_owned();
+        let record = LongV1 { long_bytes: words.len(), draft: &capped };
+        serde_json::to_writer(&mut bytes, &record).map_err(std::io::Error::other)?;
+        if bytes.len() > DRAFT_FILE_MAX_BYTES {
+            bytes.clear();
+            bytes.extend_from_slice(LONG_CHAT_HEADER);
+            bytes.extend_from_slice(&(words.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(words.as_bytes());
+            capped.text.clear();
+            serde_json::to_writer(&mut bytes, &capped).map_err(std::io::Error::other)?;
+        }
     } else {
         let capped = fitted_draft(draft)?;
         if capped.is_empty() {
             clear_draft_now(state, keys);
             return Ok(());
         }
-        bytes.extend_from_slice(CHAT_DRAFT_HEADER);
-        capped
-    };
-    serde_json::to_writer(&mut bytes, &capped).map_err(std::io::Error::other)?;
+        serde_json::to_writer(&mut bytes, &capped).map_err(std::io::Error::other)?;
+    }
     let mut last_kept = None;
     for key in keys {
         if key.is_empty() {
@@ -717,11 +737,14 @@ pub fn read_chat_draft_in(state: &Path, keys: &[String]) -> Option<ChatDraft> {
             }
             continue;
         }
-        if bytes.starts_with(CHAT_DRAFT_HEADER) {
+        if let Some(json) = bytes.strip_prefix(CHAT_DRAFT_HEADER) {
             // What cannot be read stays: a draft of a newer build is the person's words, and the next draft written for the key
             // takes its place.
-            if let Ok(mut draft) = serde_json::from_slice::<ChatDraft>(&bytes[CHAT_DRAFT_HEADER.len()..]) {
-                draft.text = cap_draft_str(&draft.text, DRAFT_MAX_BYTES).to_string();
+            if let Ok(mut draft) = serde_json::from_slice::<ChatDraft>(json) {
+                let len = draft.text.len();
+                if len > DRAFT_MAX_BYTES && !(len <= LONG_CHAT_MAX && serde_json::from_slice::<LongSize>(json).is_ok_and(|size| size.long_bytes == len)) {
+                    draft.text.truncate(cap_draft_str(&draft.text, DRAFT_MAX_BYTES).len());
+                }
                 if !draft.is_empty() {
                     return Some(draft);
                 }
