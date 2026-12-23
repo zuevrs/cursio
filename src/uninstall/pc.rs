@@ -41,17 +41,53 @@ fn is_a_link(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
 }
 
+/// The zip helper moves the entire tree. A build may also contain someone's files
+/// beside the program or inside remote. Check both levels of release/windows/package.ps1
+/// on every look, without following links or treating an incomplete listing as proof.
+fn only_build_files(folder: &Path) -> bool {
+    let Ok(mut entries) = std::fs::read_dir(folder) else { return false };
+    let mut program = false;
+    let known = entries.all(|entry| {
+        let Ok(entry) = entry else { return false };
+        let Ok(kind) = entry.file_type() else { return false };
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { return false };
+        if kind.is_dir() && name.eq_ignore_ascii_case("remote") {
+            let Ok(mut helpers) = std::fs::read_dir(entry.path()) else { return false };
+            return helpers.all(|helper| {
+                let Ok(helper) = helper else { return false };
+                let name = helper.file_name();
+                let Some(name) = name.to_str() else { return false };
+                helper.file_type().is_ok_and(|kind| kind.is_file())
+                    && ["cursio-linux-x86_64", "cursio-linux-aarch64"].iter().any(|known| name.eq_ignore_ascii_case(known))
+            });
+        }
+        if !kind.is_file() {
+            return false;
+        }
+        if name.eq_ignore_ascii_case(install::EXE) {
+            program = true;
+            return true;
+        }
+        [install::STAMP, "LICENSE", "NOTICES.md", "THIRD-PARTY-LICENSES.txt"].iter().any(|known| name.eq_ignore_ascii_case(known))
+    });
+    known && program
+}
+
 /// What is in `root`, as the folder shows it: none where it cannot be read. A link in it is no folder of a build, though it leads to a folder that holds a program of a build's name: where it leads is not this
 /// folder's own, so the folder that has one is no folder of Cursio's alone (`leaving`).
 pub fn entries_in(root: &Path) -> Vec<Entry> {
-    let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
-    entries
-        .flatten()
+    read_entries(root).unwrap_or_default()
+}
+
+/// A partial listing cannot prove the remaining folder is safe to recycle.
+fn read_entries(root: &Path) -> std::io::Result<Vec<Entry>> {
+    std::fs::read_dir(root)?
         .map(|entry| {
+            let entry = entry?;
             let name = entry.file_name().to_string_lossy().into_owned();
-            let link = entry.file_type().is_ok_and(|kind| kind.is_symlink());
-            let build = !link && install::is_version(&name) && entry.path().join(install::EXE).is_file();
-            Entry { name, build }
+            let build = entry.file_type()?.is_dir() && install::is_version(&name) && only_build_files(&entry.path());
+            Ok(Entry { name, build })
         })
         .collect()
 }
@@ -136,7 +172,7 @@ fn is_alone(folder: &Path) -> bool {
 /// pointer and the launcher that `is_alone` asks for: the shell goes item by item where it cannot take a folder whole, so a try that was held may have taken them to the bin already, and what is left of an
 /// install is still the install's to finish. A folder that cannot be read is not seen, so it is not moved.
 fn is_still_alone(folder: &Path) -> bool {
-    folder.parent().is_some() && !is_a_link(folder) && std::fs::read_dir(folder).is_ok() && entries_in(folder).iter().all(is_ours)
+    folder.parent().is_some() && !is_a_link(folder) && read_entries(folder).is_ok_and(|entries| entries.iter().all(is_ours))
 }
 
 /// Whether `uninstaller` is, as the disk shows it now, the uninstaller that the sheet showed (`leaving`): the one that Setup left in its folder, and not a link or a name that the folder does not hold.

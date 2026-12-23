@@ -142,6 +142,48 @@ fn a_name_that_a_build_could_have_is_a_build_only_where_the_folder_holds_the_pro
     assert_eq!(leaving(Some(&folder), &found), Leaving::Shared(folder.clone()), "with them in it the folder is no folder of an install");
 }
 
+#[test]
+fn the_zip_helper_leaves_personal_files_inside_a_build_or_its_remote_folder() {
+    let scratch = Scratch::new("pc-nested-personal");
+    let folder = zip_folder(&scratch);
+    let build = folder.join("0.1.0");
+    let remote = build.join("remote");
+    std::fs::create_dir(&remote).unwrap();
+    for file in ["LICENSE", "NOTICES.md", "THIRD-PARTY-LICENSES.txt", install::STAMP] {
+        std::fs::File::create(build.join(file)).unwrap();
+    }
+    for file in ["cursio-linux-x86_64", "cursio-linux-aarch64"] {
+        std::fs::File::create(remote.join(file)).unwrap();
+    }
+    assert!(is_alone(&folder));
+    for path in [build.join("notes.txt"), remote.join("notes.txt")] {
+        let attempts = Cell::new(0);
+        let held = |_: &Path| -> Result<(), Refused> {
+            attempts.set(attempts.get() + 1);
+            std::fs::File::create(&path).unwrap();
+            Err(Refused::Stopped("busy".into()))
+        };
+        assert_eq!(recycle_with(&asked("1", &folder), &|_: Pid| false, &held, quick()), 3);
+        assert_eq!(attempts.get(), 1);
+        assert_eq!(leaving(Some(&folder), &entries_in(&folder)), Leaving::Shared(folder.clone()));
+        assert!(path.is_file());
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[test]
+fn a_link_in_place_of_the_remote_folder_keeps_the_build_out_of_the_bin() {
+    let scratch = Scratch::new("pc-remote-link");
+    let folder = zip_folder(&scratch);
+    let outside = scratch.join("other");
+    std::fs::create_dir(&outside).unwrap();
+    let link = folder.join("0.1.0").join("remote");
+    lead_to(&outside, &link);
+    assert!(!is_alone(&folder));
+    assert!(!is_still_alone(&folder));
+    crate::os_fs::remove_link(&link).unwrap();
+}
+
 // ---- the helper --------------------------------------------------------------------------------------------------------------------------
 
 #[test]
