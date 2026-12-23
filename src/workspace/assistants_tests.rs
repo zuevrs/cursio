@@ -94,7 +94,8 @@ pub(super) fn three_agents(ws: &Workspace) -> Vec<&'static str> {
 /// A Project folder of a test's own, as the disk names it. The temporary folder may stand behind a link (`/tmp` and `/var` are links on a Mac), and what an assistant keeps of a
 /// Project is the place that the disk names (`boundary::grant`), so a test that writes an allowance by hand writes that one.
 pub(super) fn project_folder(tag: &str) -> std::path::PathBuf {
-    std::fs::canonicalize(fresh_project(tag)).expect("the folder is there")
+    // A grant without a folder ID must match the exact spelling used by real_folder, including on Windows.
+    crate::os_fs::canonical(fresh_project(tag)).expect("the folder is there")
 }
 
 /// The agents with these keys are found on the person's path (as the shell of the window told), and no other is: nothing is run to find out, and nothing is started.
