@@ -22,7 +22,10 @@ impl Machine {
     /// is none where the talk was heard under none or under two) and still is. None for anything else: a call that is not hands-free, not in front, another Thread, words that were heard while the client
     /// of the agent had not the window tool, a Thread whose window is lent under another yes, words that are put after others that were kept (they are then not what was said), and words that are not that order.
     pub(super) fn press_in(&self, text: &str, look: &Look, window: Option<&String>, heard_without_tool: bool) -> Option<Press> {
-        if self.mode != Mode::HandsFree || !self.focus || heard_without_tool || self.kept.is_some() || look.binding.as_ref() != Some(&self.binding) {
+        // A previous recognizer's partial stays editable until the next complete phrase replaces it. It is never joined to that phrase
+        // (commit_heard), so it cannot supply any part of an order spoken under the new grant after Switch to.
+        let kept = self.kept.as_ref().is_some_and(|kept| !self.attended || kept.why != KeptWhy::Partial);
+        if self.mode != Mode::HandsFree || !self.focus || heard_without_tool || kept || look.binding.as_ref() != Some(&self.binding) {
             return None;
         }
         let mark = look.facts.lent_under.as_ref().filter(|mark| window == Some(*mark))?;
@@ -81,7 +84,8 @@ impl Machine {
 
     /// Only a new recognizer may hear a new order after Switch to. Never cut a phrase, even before its first transcript.
     pub(super) fn drain_for_handoff(&mut self, now: Instant) -> bool {
-        if !self.attended || self.mode != Mode::HandsFree || !self.can_listen() || self.kept.is_some()
+        // can_listen already blocks every retained message except a previous capture's unsendable partial.
+        if !self.attended || self.mode != Mode::HandsFree || !self.can_listen()
             || !self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some() && !look.facts.awaits_tool)
         {
             return false;

@@ -440,3 +440,53 @@ fn switch_to_neither_cuts_speech_before_the_first_words_nor_resumes_a_pause() {
     assert_eq!(b.phase(), Phase::Paused(Pause::Person));
     assert_eq!(b.log.iter().filter(|effect| matches!(effect, Effect::Open { .. })).count(), 1);
 }
+
+#[test]
+fn an_earlier_cut_phrase_does_not_bind_the_next_order_to_the_view_only_capture() {
+    for case in ["complete", "empty final", "another grant", "another thread", "pause"] {
+        let mut b = call_in(open_look(Agent::Claude));
+        let initial = b.id();
+        let partial = "Нажми кнопку Удалить";
+        b.at(3000, words(initial, partial));
+        b.at(4200, Input::Tick);
+        b.at(9000, Input::Look(lent("view")));
+        b.at(9900, Input::Tick);
+        b.at(10_000, said(initial, ""));
+        b.at(10_010, Input::Tick);
+        let view = b.id();
+        assert_ne!(view, initial);
+        assert_eq!(b.snap(10_010).kept, Some(Kept { text: partial.into(), why: KeptWhy::Partial }));
+        b.at(14_900, level(view, 0.0));
+        b.at(15_000, Input::Look(lent(MARK)));
+        b.at(15_010, Input::Attend(true));
+        assert_eq!(b.at(15_020, Input::Tick), vec![Effect::Stop(view)]);
+        b.at(15_500, said(view, ""));
+        b.at(15_510, Input::Tick);
+        let fresh = b.id();
+        assert_ne!(fresh, view);
+        assert_eq!(b.snap(15_510).kept.unwrap().text, partial, "the old words remain editable");
+        b.at(16_000, said(view, partial));
+        let phrase = "Нажми кнопку настройки";
+        b.at(22_000, words(fresh, phrase));
+        match case {
+            "another grant" => { b.at(22_100, Input::Look(lent("replacement"))); }
+            "another thread" => {
+                let other = Binding { thread: 8, ..binding(Agent::Claude) };
+                b.at(22_100, Input::Look(Look { binding: Some(other), facts: Facts { lent_under: Some(MARK.into()), ..Facts::open() } }));
+            }
+            "pause" => { b.at(22_100, Input::Pause); }
+            _ => {}
+        }
+        b.at(23_200, Input::Tick);
+        b.at(25_200, Input::Tick);
+        b.at(25_300, said(fresh, if case == "empty final" { "" } else { phrase }));
+        assert!(!goes_to_the_thread(&b.log), "{case}");
+        if case == "complete" {
+            let (_, press) = the_press(&b.log);
+            assert_eq!(press.title, "настройки");
+            assert_eq!(press.mark, MARK);
+        } else {
+            assert!(!b.log.iter().any(|effect| matches!(effect, Effect::Press { .. })), "{case}");
+        }
+    }
+}
