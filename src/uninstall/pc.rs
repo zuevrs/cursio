@@ -96,18 +96,12 @@ fn read_entries(root: &Path) -> std::io::Result<Vec<Entry>> {
         .collect()
 }
 
-/// Whether `entry` is something that an install of Cursio puts in its folder: the folder of a build, the pointers and the launchers that stand beside the builds (`win_install`), the text of
-/// the zip, what Windows Setup keeps (`unins000.exe` and `unins000.dat`, and `unins000.msg` where a setup had a message), and the folder that an update opens a zip in. Names are read as
-/// Windows reads them, with no regard to case.
-fn is_ours(entry: &Entry) -> bool {
+/// A ZIP never supplies Setup files. Even a partial Setup arriving between attempts
+/// must stop the helper from recycling the folder. Setup has its own removal path.
+fn is_zip_entry(entry: &Entry) -> bool {
     let name = entry.name.as_str();
-    let setup = name
-        .to_lowercase()
-        .strip_prefix("unins")
-        .and_then(|rest| rest.split_once('.'))
-        .is_some_and(|(number, kind)| number.len() == 3 && number.bytes().all(|digit| digit.is_ascii_digit()) && matches!(kind, "exe" | "dat" | "msg"));
     let beside_the_builds = [install::CURRENT, install::PREVIOUS, install::LAUNCHER, install::STUB, READ_ME].iter().any(|ours| name.eq_ignore_ascii_case(ours));
-    entry.build || (entry.plain && (beside_the_builds || setup))
+    entry.build || (entry.plain && beside_the_builds)
 }
 
 /// What the one button at the foot of the sheet does on a PC.
@@ -146,7 +140,7 @@ pub fn leaving(root: Option<&Path>, entries: &[Entry]) -> Leaving {
         return Leaving::Setup(uninstaller);
     }
     // The root of a drive is never the folder of a program, and a folder that holds anything else is one that someone else uses too.
-    if root.parent().is_none() || !entries.iter().all(is_ours) {
+    if root.parent().is_none() || !entries.iter().all(is_zip_entry) {
         return Leaving::Shared(root.to_path_buf());
     }
     Leaving::Folder(root.to_path_buf())
@@ -179,7 +173,7 @@ fn is_alone(folder: &Path) -> bool {
 /// pointer and the launcher that `is_alone` asks for: the shell goes item by item where it cannot take a folder whole, so a try that was held may have taken them to the bin already, and what is left of an
 /// install is still the install's to finish. A folder that cannot be read is not seen, so it is not moved.
 fn is_still_alone(folder: &Path) -> bool {
-    folder.parent().is_some() && !is_a_link(folder) && read_entries(folder).is_ok_and(|entries| entries.iter().all(is_ours))
+    folder.parent().is_some() && !is_a_link(folder) && read_entries(folder).is_ok_and(|entries| entries.iter().all(is_zip_entry))
 }
 
 /// Whether `uninstaller` is, as the disk shows it now, the uninstaller that the sheet showed (`leaving`): the one that Setup left in its folder, and not a link or a name that the folder does not hold.

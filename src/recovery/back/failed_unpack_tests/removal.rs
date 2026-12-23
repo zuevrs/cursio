@@ -181,7 +181,7 @@ fn host_of(w: &World, install: &Install) -> Host {
 }
 
 #[test]
-fn the_card_after_a_way_back_says_what_is_on_and_what_stays_to_the_byte_and_the_install_goes_whole_and_nothing_is_written() {
+fn the_card_after_a_way_back_says_what_is_on_and_what_stays_to_the_byte_and_the_incomplete_install_is_left_untouched() {
     let (w, install) = recovered("removal-card");
     let host = host_of(&w, &install);
     let machine = Machine::new();
@@ -203,9 +203,9 @@ fn the_card_after_a_way_back_says_what_is_on_and_what_stays_to_the_byte_and_the_
     let there = install.root().display().to_string();
     assert!(card.iter().all(|place| !place.away.contains(&there)), "the install goes with the take-out and is no row that stays: {card:?}");
 
-    // The folder of the install holds what an install holds: the builds (the one that failed too), the pointers, the small program and the folder of a try that was cut off. It goes whole.
+    // The interrupted extraction left an unverified partial file. A stage name alone no longer proves ownership.
     let entries = pc::entries_in(install.root());
-    assert_eq!(pc::leaving(Some(install.root()), &entries), Leaving::Folder(install.root().to_path_buf()), "{entries:?}");
+    assert_eq!(pc::leaving(Some(install.root()), &entries), Leaving::Shared(install.root().to_path_buf()), "{entries:?}");
 
     assert_eq!(snapshot(&w.base), files, "looking at what a take-out would do writes nothing");
 }

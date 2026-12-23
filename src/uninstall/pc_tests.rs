@@ -349,6 +349,35 @@ fn a_file_that_comes_into_the_folder_after_a_try_that_was_held_is_not_moved_by_t
 }
 
 #[test]
+fn setup_files_that_appear_after_a_failed_zip_move_stop_the_retry() {
+    for name in ["UNINS000.EXE", "unins000.dat", "unins001.msg"] {
+        let scratch = Scratch::new("pc-setup-during-retry");
+        let folder = zip_folder(&scratch);
+        let attempts = Cell::new(0);
+        let held = |root: &Path| -> Result<(), Refused> {
+            attempts.set(attempts.get() + 1);
+            std::fs::File::create(root.join(name)).unwrap();
+            Err(Refused::Stopped("busy".into()))
+        };
+        assert_eq!(recycle_with(&asked("1", &folder), &|_: Pid| false, &held, quick()), 3, "{name}");
+        assert_eq!(attempts.get(), 1);
+        assert!(folder.join(name).is_file());
+        assert!(!is_alone(&folder));
+    }
+}
+
+#[test]
+fn an_interrupted_unpack_with_an_unverified_partial_program_keeps_the_folder_in_place() {
+    let scratch = Scratch::new("pc-incomplete-stage");
+    let folder = zip_folder(&scratch);
+    let partial = folder.join(".stage-0.1.1").join("0.1.1");
+    std::fs::create_dir_all(&partial).unwrap();
+    std::fs::File::create(partial.join("cursio.exe.part")).unwrap();
+    assert_eq!(leaving(Some(&folder), &entries_in(&folder)), Leaving::Shared(folder.clone()));
+    assert!(!is_still_alone(&folder));
+}
+
+#[test]
 fn a_try_that_moved_part_of_the_folder_is_finished_by_the_next_and_not_given_up() {
     let scratch = Scratch::new("pc-helper-part-moved");
     let folder = zip_folder(&scratch);
