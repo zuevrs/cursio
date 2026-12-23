@@ -2664,6 +2664,15 @@ impl CardView {
                             .text_size(px(agent_row::PLACE_SIZE))
                             .line_height(px(rail::LABEL as f32))
                             .text_color(if failed { theme.warn } else { theme.text_dim })
+                            .id("rail-delivery")
+                            .when(held.interrupted(), |line| {
+                                line.tooltip(widgets::tip(
+                                    tr!("May not have arrived"),
+                                    Some(tr!("The connection broke before the agent was heard to have it. Sending it again could do the work twice.")),
+                                    None,
+                                    theme,
+                                ))
+                            })
                             .child(SharedString::from(held.words(held.key == key))),
                     )
             }

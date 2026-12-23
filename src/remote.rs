@@ -808,6 +808,11 @@ fn own_file_advice(said: &str, host: &str, windows: bool) -> Option<String> {
     })
 }
 
+/// The ssh diagnostics for a connection that broke while in use. As in way_advice, match the lower-case line.
+pub(crate) fn connection_broke(lower: &str) -> bool {
+    lower.contains("broken pipe") || lower.contains("not responding")
+}
+
 /// What is wrong with the way to the computer, by the words that ssh says of it. They are tried in the order of what ssh does: a forward
 /// that is told to open only fails after a login, a name must be known before a connection is made, and a refused connection says more
 /// than a late one.
@@ -846,7 +851,7 @@ fn way_advice(said: &str, host: &str) -> Option<String> {
         format!("{host} cannot be reached: it is down, or switched off. Is it on?")
     } else if has(&["connection closed by", "connection reset by", "closed by remote host", "kex_exchange_identification"]) {
         closed_advice(host)
-    } else if has(&["broken pipe", "not responding"]) {
+    } else if connection_broke(&lower) {
         format!(
             "The connection to {host} broke while it was in use (the network changed, or the computer slept). A window connects again \
              by itself; a command is run again by hand."

@@ -77,3 +77,20 @@ fn the_boxes_of_the_card_that_cut_by_lines_of_their_own_count_the_line_breaks() 
     assert_eq!(lines_of("one\ntwo", SAID_LINES), 2);
     assert_eq!(lines_of(&"\n".repeat(40), SAID_LINES), SAID_LINES, "forty blank lines are lines too, and the box's is the most");
 }
+
+#[test]
+fn lost_acknowledgment_keeps_ssh_details_out_of_the_card() {
+    let said = "client_loop: send disconnect: Broken pipe (private-route)";
+    let reply = pending("private-answer", Stage::Unconfirmed(said.into()));
+    assert!(reply.interrupted());
+    for here in [true, false] {
+        let words = reply.words(here);
+        assert!(!words.contains("client_loop") && !words.contains("private-"));
+        assert_eq!(words.contains("devbox"), !here);
+        assert!(!words.is_empty() && lines(&words) <= HELD_LINES);
+    }
+    assert_eq!(reply.stage, Stage::Unconfirmed(said.into()));
+    for stage in [Stage::Kept(said.into()), Stage::Failed(said.into()), Stage::Unconfirmed("Permission denied".into())] {
+        assert!(!pending("Yes", stage).interrupted());
+    }
+}

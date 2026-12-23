@@ -1764,6 +1764,11 @@ pub enum Stage {
 }
 
 impl Pending {
+    /// A lost acknowledgment is different from a refusal and from a reply kept for automatic retry.
+    pub fn interrupted(&self) -> bool {
+        self.key.0.is_some() && matches!(&self.stage, Stage::Unconfirmed(why) if crate::remote::connection_broke(&why.to_lowercase()))
+    }
+
     /// What the footer says while the answer is held: what is being done, and to whom when that is not the agent the card
     /// is of (`here` says whether it is). A row that ticks something is marked, not sent, and the rows that end a form
     /// send what was ticked. On its way to another computer it says so, and when it did not get there it says that.
@@ -1774,6 +1779,14 @@ impl Pending {
             Stage::Held => self.held_words(here),
             Stage::Sending => format!("{}{on}\u{2026}", self.held_words(here)),
             Stage::Failed(why) => tr_f!("Not sent to {}{on}: {why}", self.title, on = on, why = why),
+            Stage::Unconfirmed(_) if self.interrupted() => {
+                // The card already names its own recipient. Keep both the uncertainty and the reason in view without exposing ssh output.
+                if here {
+                    format!("{}\n{}", tr!("May not have arrived"), tr!("The connection was lost"))
+                } else {
+                    tr_f!("Delivery to {}{on} unconfirmed: {why}", self.title, on = on, why = tr!("the connection was lost"))
+                }
+            }
             Stage::Unconfirmed(why) => tr_f!("Delivery to {}{on} unconfirmed: {why}", self.title, on = on, why = why),
             Stage::Kept(why) => tr_f!("Delivery to {}{on} unconfirmed. Will retry: {why}", self.title, on = on, why = why),
         };
