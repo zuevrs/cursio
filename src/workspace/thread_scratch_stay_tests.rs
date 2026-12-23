@@ -43,6 +43,25 @@ fn tab_of_pane(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: Pan
 }
 
 #[gpui_kit::test]
+fn starting_above_the_data_folder_keeps_threads_separate_until_their_own_folder_is_promoted(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (_guard, handle, workspace) = window_with(cx, Some(true));
+    let (pane, folder, _stand_in) = talked_over(cx, handle, &workspace);
+    let tab = tab_of_pane(cx, &workspace, pane);
+    let data = crate::config::data_dir();
+    workspace.update(cx, |ws, _| {
+        ws.projects.recents.touch(&data);
+    });
+    workspace.update(cx, |ws, cx| {
+        assert!(ws.scratch_wanted_for(Some(&folder)));
+        assert!(ws.can_continue_in_a_project(tab, cx));
+        ws.turn_into_project(tab, cx);
+        assert!(!ws.scratch_wanted_for(Some(&folder)));
+        assert!(!ws.can_continue_in_a_project(tab, cx));
+    });
+}
+
+#[gpui_kit::test]
 fn putting_the_tab_among_the_tabs_of_a_project_leaves_the_agent_in_the_folder_it_began_in(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
     let (_guard, handle, workspace) = window_with(cx, Some(true));

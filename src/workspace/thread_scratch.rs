@@ -19,7 +19,27 @@ impl Workspace {
         }
         let home = crate::procinfo::home();
         scratch::at_home(cwd, home.as_deref())
-            || cwd.is_some_and(|dir| scratch::folder_of(&scratch::root(), dir).is_some() && self.find_project(dir, home.as_deref()).is_none())
+            || cwd.is_some_and(|dir| scratch::folder_of(&scratch::root(), dir).is_some() && self.without_scratch_project(dir, home.as_deref()))
+    }
+
+    /// Opening a parent of the data directory does not turn every temporary Thread into a project.
+    /// Keep a real repository or an explicitly promoted folder, even when it is below that parent.
+    fn without_scratch_project(&self, dir: &Path, home: Option<&Path>) -> bool {
+        let Some(found) = self.find_project(dir, home) else { return true };
+        if found.kind != projects::Kind::Folder {
+            return false;
+        }
+        let root = scratch::root();
+        if crate::os_fs::is_within(&root, &found.root) {
+            return true;
+        }
+        if crate::os_fs::is_within(&found.root, &root) {
+            return false;
+        }
+        let alias = root.clone();
+        crate::stuck_disk::looked_in("project_of", &root, move || {
+            crate::os_fs::canonical(&alias).is_ok_and(|real| crate::os_fs::is_within(&real, &found.root))
+        }).unwrap_or(false)
     }
 
     /// The folder that a Thread started in `cwd` runs in: a new folder under the scratch root where `scratch_wanted_for` says so, else `cwd` as it is. A folder that cannot be made
@@ -41,7 +61,7 @@ impl Workspace {
         }
         let dir = self.folder_of_pane(tab.focused, cx)?;
         let folder = scratch::folder_of(&scratch::root(), &dir)?;
-        self.find_project(&folder, crate::procinfo::home().as_deref()).is_none().then_some(folder)
+        self.without_scratch_project(&folder, crate::procinfo::home().as_deref()).then_some(folder)
     }
 
     /// `Turn into project`: the folder of the tab's Thread is a project from now on, where it is. Nothing moves and the agent goes on in the same place; the tab stands with the
