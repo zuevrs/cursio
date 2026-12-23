@@ -335,7 +335,8 @@ impl Workspace {
         let wanted = (f32::from(bounds.size.width), f32::from(bounds.size.height));
         let (width, height) = room.map_or(wanted, |room| {
             let room = (f32::from(room.origin.x), f32::from(room.origin.y), f32::from(room.size.width), f32::from(room.size.height));
-            size_in_room(wanted, (f32::from(here.origin.x), f32::from(here.origin.y)), room, LEAST_SIZE)
+            let current = (f32::from(here.origin.x), f32::from(here.origin.y), f32::from(here.size.width), f32::from(here.size.height));
+            size_in_room(wanted, current, room, LEAST_SIZE)
         });
         if (f32::from(here.size.width) - width).abs() > 2.0 || (f32::from(here.size.height) - height).abs() > 2.0 {
             window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)));
@@ -343,17 +344,19 @@ impl Workspace {
     }
 }
 
-/// How big the window is made when it is asked to be `wanted` (wide, high), its top left corner stands at `at` and its screen leaves `room` (left, top, wide, high) for windows; the window and the screen are
+/// How big the window is made when it is asked to be `wanted` (wide, high), it stands at `current` (left, top, wide, high) and its screen leaves `room` (left, top, wide, high) for windows; the window and the screen are
 /// counted from the same corner (`Window::bounds`, `PlatformDisplay::visible_bounds`). A window that is made bigger grows to the right and down from where it stands, so one that was kept on a bigger screen, or
 /// on a monitor that was unplugged since, would reach past the right edge or the foot of this one, with the field of its Thread out of sight. It is made no bigger than what is left from its corner, and never
 /// smaller than `least`, which is where it stops working. A place that is not a number sets no limit.
-pub(super) fn size_in_room(wanted: (f32, f32), at: (f32, f32), room: (f32, f32, f32, f32), least: (f32, f32)) -> (f32, f32) {
-    if ![wanted.0, wanted.1, at.0, at.1, room.0, room.1, room.2, room.3].iter().all(|value| value.is_finite()) {
+pub(super) fn size_in_room(wanted: (f32, f32), current: (f32, f32, f32, f32), room: (f32, f32, f32, f32), least: (f32, f32)) -> (f32, f32) {
+    if ![wanted.0, wanted.1, current.0, current.1, current.2, current.3, room.0, room.1, room.2, room.3].iter().all(|value| value.is_finite()) {
         return wanted;
     }
-    // A window can still report the origin of a disconnected display. Space outside the current screen is never usable.
-    // Beyond the right or bottom edge the whole window is off screen. Let the system relocate it without shrinking it to the minimum.
-    let at = if at.0 >= room.0 + room.2 || at.1 >= room.1 + room.3 { (room.0, room.1) } else { at };
+    // A window wholly on a disconnected display has no usable anchor on either axis. Check its current extent
+    // before growing it to the saved size, which could reach onto this screen even when the window does not.
+    let (x, y, width, height) = current;
+    let outside = x + width <= room.0 || y + height <= room.1 || x >= room.0 + room.2 || y >= room.1 + room.3;
+    let at = if outside { (room.0, room.1) } else { (x, y) };
     let width = room.2 - (at.0 - room.0).max(0.0);
     let height = room.3 - (at.1 - room.1).max(0.0);
     (wanted.0.min(width).max(least.0), wanted.1.min(height).max(least.1))

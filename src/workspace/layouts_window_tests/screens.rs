@@ -26,18 +26,33 @@ pub(super) fn window_size(cx: &mut TestAppContext, handle: AnyWindowHandle) -> (
 fn a_window_is_made_no_bigger_than_what_is_left_of_its_screen_from_its_corner_and_not_below_the_least() {
     let room = (0.0, 38.0, 1512.0, 944.0);
     let least = (560.0, 360.0);
-    assert_eq!(size_in_room((1200.0, 800.0), (150.0, 60.0), room, least), (1200.0, 800.0), "what fits is as it was asked");
-    assert_eq!(size_in_room((1512.0, 944.0), (150.0, 60.0), room, least), (1362.0, 922.0), "the size of the whole screen, from a corner that is not the screen's, is cut at its right edge and its foot");
-    assert_eq!(size_in_room((1200.0, 800.0), (1400.0, 900.0), room, least), least, "near the edge there is less than the window works at: it is never made smaller than that");
-    assert_eq!(size_in_room((1512.0, 944.0), (-40.0, 0.0), room, least), (1512.0, 944.0), "a corner above or to the left of the screen leaves the whole of it");
+    let fit = |wanted, (x, y)| size_in_room(wanted, (x, y, 900.0, 600.0), room, least);
+    assert_eq!(fit((1200.0, 800.0), (150.0, 60.0)), (1200.0, 800.0), "what fits is as it was asked");
+    assert_eq!(fit((1512.0, 944.0), (150.0, 60.0)), (1362.0, 922.0), "the size of the whole screen, from a corner that is not the screen's, is cut at its right edge and its foot");
+    assert_eq!(fit((1200.0, 800.0), (1400.0, 900.0)), least, "near the edge there is less than the window works at: it is never made smaller than that");
+    assert_eq!(fit((1512.0, 944.0), (-40.0, 0.0)), (1512.0, 944.0), "a corner above or to the left of the screen leaves the whole of it");
     // The saved layout may fit another, larger screen while this window still reports the lost display's corner.
     let wanted = (1200.0, 800.0);
     for corner in [(room.0 + room.2, 720.0), (1300.0, room.1 + room.3)] {
-        assert_eq!(size_in_room(wanted, corner, room, least), wanted, "a window entirely beyond the remaining screen has no usable anchor");
+        assert_eq!(fit(wanted, corner), wanted, "a window entirely beyond the remaining screen has no usable anchor");
     }
-    let lost = size_in_room((2600.0, 1700.0), (-1920.0, -1080.0), room, least);
+    let lost = fit((2600.0, 1700.0), (-1920.0, -1080.0));
     assert_eq!(lost, (room.2, room.3), "the missing display cannot contribute room to the current screen");
-    assert_eq!(size_in_room((900.0, 600.0), (f32::NAN, 60.0), room, least), (900.0, 600.0), "a corner that is not a number sets no limit");
+    assert_eq!(fit((900.0, 600.0), (f32::NAN, 60.0)), (900.0, 600.0), "a corner that is not a number sets no limit");
+}
+
+#[test]
+fn a_window_wholly_left_or_above_the_remaining_display_keeps_both_dimensions() {
+    let room = (-200.0, 38.0, 1512.0, 944.0);
+    let least = (560.0, 360.0);
+    let wanted = (1200.0, 800.0);
+    // The smaller window touches the edge of the remaining screen. Growing it first would suggest an overlap.
+    for current in [(-1100.0, 720.0, 900.0, 600.0), (1100.0, -562.0, 900.0, 600.0)] {
+        assert_eq!(size_in_room(wanted, current, room, least), wanted);
+    }
+    // A window straddling the edge still has an anchor. Its lower edge must fit on this display.
+    let across = size_in_room(wanted, (-1000.0, 520.0, 900.0, 600.0), room, least);
+    assert_eq!(across, (wanted.0, room.1 + room.3 - 520.0));
 }
 
 #[gpui_kit::test]
