@@ -413,6 +413,41 @@ fn a_message_that_another_window_cancelled_is_not_said_by_the_window_that_still_
 }
 
 #[gpui_kit::test]
+fn a_stale_card_after_sleep_cannot_send_edit_or_cancel_a_replaced_message(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("later-stale-card");
+    forget_told();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![settings("sonnet", "default")]);
+    cx.update_window(handle, |_, window, cx| {
+        set_for(&view, "original", "in 30m", NOW, window, cx).unwrap();
+        let keys = view.read(cx).draft_keys_all(cx);
+        view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value("my draft", window, cx)));
+        for action in ["send", "edit", "cancel"] {
+            let mut next = view.read(cx).later_item().unwrap().clone();
+            let id = next.id.clone();
+            if action == "send" {
+                look(&view, next.due + 3600, cx);
+                assert_eq!(held(&view, cx), Some(Held::Overdue));
+            }
+            // Another window replaces the message after this one has drawn the card.
+            next.id = crate::send_policy::new_id();
+            next.words = format!("replacement after {action}");
+            next.due += 7200;
+            later_kept::write_in(drafts.path(), &keys, Some(&next)).unwrap();
+            view.update(cx, |view, cx| match action {
+                "send" => view.later_say_now(&id, cx),
+                "edit" => view.later_edit(&id, window, cx),
+                _ => view.later_cancel(&id, cx),
+            });
+            assert_eq!(said_count(), 0);
+            assert_eq!(view.read(cx).draft(cx), "my draft");
+            assert_eq!(view.read(cx).later_item().unwrap().id, next.id);
+            assert_eq!(later_kept::read_in(drafts.path(), &keys)[0].id, next.id);
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn edit_and_cancel_keep_what_else_is_written_and_a_cancel_that_comes_after_the_moment_finds_it_gone(cx: &mut TestAppContext) {
     let (_drafts, _guard, handle, _terminal, view) = thread(cx, "later-edit");
     cx.update_window(handle, |_, window, cx| {

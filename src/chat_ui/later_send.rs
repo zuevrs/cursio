@@ -323,8 +323,24 @@ impl ChatView {
         Ok(chosen.note)
     }
 
+    /// The other window can replace a message even while its card is held here. Check before changing
+    /// the field, clearing the file or releasing a claim, just as the clock does before a scheduled send.
+    fn later_current(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        if self.at_time.book.item().is_none_or(|later| later.id != id) {
+            return false;
+        }
+        if self.later_overtaken(cx) {
+            self.later_let_go_of_copy(cx);
+            return false;
+        }
+        true
+    }
+
     /// `Cancel`: the message is let go of (its words stay in the arrow's history). Where it was being handed to the line a moment before, it is too late, and the Thread says so.
     pub(super) fn later_cancel(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.later_current(id, cx) {
+            return;
+        }
         match self.at_time.book.cancel(id) {
             Ok(_) => {
                 self.later_save_now(cx);
@@ -339,6 +355,9 @@ impl ChatView {
     /// once the field has it (`put_words_in_field`): where a file's folder does not answer, or the files of the field leave no room for the message's, the Thread says so, the field is not touched, and the
     /// message stays as it was with every file, to be edited again when the folder is back or room is made.
     pub(super) fn later_edit(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.later_current(id, cx) {
+            return;
+        }
         let Some(later) = self.at_time.book.item().filter(|later| later.id == id).cloned() else { return };
         if later.is_sending() {
             self.terminal.update(cx, |terminal, cx| terminal.note(tr!(TOO_LATE), cx));
@@ -364,6 +383,9 @@ impl ChatView {
     /// `Send now` on a held message: it goes if the Thread is the one it was written for and can be spoken to, as the person's own press, and not otherwise. What an earlier run left of its claim is the
     /// person's to settle, and this press settles it.
     pub(super) fn later_say_now(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.later_current(id, cx) {
+            return;
+        }
         let now = crate::limits::now();
         let Some(later) = self.at_time.book.item().filter(|later| later.id == id).cloned() else { return };
         // The files are asked again at the press, and a press waits longer than a frame does (`stuck_disk::patience_asked`). A file whose folder does not answer then is not known to be there as it was, so the
@@ -379,10 +401,10 @@ impl ChatView {
             cx.notify();
             return;
         }
-        if let Some(state) = crate::scrollsave::draft_state_dir() {
-            later_kept::release(&state, id);
-        }
         if let Some(later) = self.at_time.book.say_now(id, now) {
+            if let Some(state) = crate::scrollsave::draft_state_dir() {
+                later_kept::release(&state, id);
+            }
             self.later_dispatch(later, now, cx);
         }
     }
@@ -448,6 +470,10 @@ impl ChatView {
         self.at_time.read.clear();
         self.at_time.keyed = None;
         self.later_adopt(cx);
+        // A replacement still waiting on disk is already saved. A second press must check it too.
+        if self.at_time.book.item().is_some_and(Later::is_waiting) {
+            self.at_time.saved = self.at_time.book.rev();
+        }
         cx.notify();
     }
 
