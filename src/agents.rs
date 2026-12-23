@@ -1094,8 +1094,10 @@ pub fn find_all(binary: &str, dirs: &[PathBuf]) -> Vec<PathBuf> {
     if let Some(runs) = copies::pick(binary, dirs)
         && let Some(at) = all.iter().position(|copy| copies::same_file(copy, &runs))
     {
-        let first = all.remove(at);
-        all.insert(0, first);
+        // A link in an earlier folder may have taken this file's place. Keep the path the shell
+        // selected so the launch, the Agents page and the update record name the same program.
+        all.remove(at);
+        all.insert(0, runs);
     }
     all
 }

@@ -484,6 +484,28 @@ mod on_disk {
     }
 
     #[test]
+    fn an_earlier_link_to_the_selected_omp_keeps_one_copy_and_the_update_for_the_path_that_runs() {
+        let scratch = Scratch::new("health-omp-link");
+        let home = scratch.create();
+        let mut place = Where::under(home);
+        let card = VendorId::Omp.spec();
+        let alias = home.join("other bin");
+        let chosen = home.join("Мой путь");
+        std::fs::create_dir_all(&alias).unwrap();
+        std::fs::create_dir_all(&chosen).unwrap();
+        let program = stage::executable(&chosen.join("omp"), "#!/bin/sh\nexit 1\n");
+        std::os::unix::fs::symlink(&program, alias.join("omp")).unwrap();
+        place.dirs = vec![alias, chosen.clone()];
+        let _shell = crate::agents::copies::say(&[("omp", &program)]);
+        assert_eq!(crate::agents::find("omp", &place.dirs).as_ref(), Some(&program));
+        place.looks.push(AgentLook { key: card.key.into(), installed: "1.0.0".into(), newest: "1.1.0".into() });
+        place.record.keep_file(card.key, crate::update_check::reread::Stamp::of(&program).unwrap().word());
+        let current = found::read(card, &place);
+        assert_eq!(current.place, Some(Place { folder: chosen, others: Vec::new() }));
+        assert!(current.update.is_some());
+    }
+
+    #[test]
     fn a_copy_whose_place_says_no_version_is_told_by_what_was_read_out_of_this_very_file_where_the_other_copy_says_another() {
         let scratch = Scratch::new("health-ran");
         let (home, mark) = claude_home(&scratch);
