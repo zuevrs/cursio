@@ -275,8 +275,8 @@ impl Workspace {
             return self.space_says(tr!("That task is not this assistant's in this Project").to_string(), cx);
         }
         // The conversation that handed it over, where this Computer holds it open, and the Thread of the work, where there is one.
-        let caller = if task.caller.host.is_empty() && !task.caller.thread.is_empty() { self.delegate_pane_of(&task.caller.thread, cx) } else { None };
-        let helper = task.child.as_ref().filter(|_| task.host.is_empty()).and_then(|child| self.delegate_pane_of(&child.native, cx));
+        let caller = self.delegate_parent_of(&task.caller, cx);
+        let helper = task.child.as_ref().filter(|_| task.host.is_empty()).and_then(|child| self.delegate_pane_of(&child.native, &task.executor.agent, cx));
         match Stand::of(&task) {
             Stand::NeedsYou(Need::Answer) => match helper {
                 Some(helper) => self.space_go_to(helper, window, cx),

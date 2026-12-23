@@ -62,6 +62,62 @@ fn save_projects(cx: &mut TestAppContext, world: &World, who: &AssistantId, chan
 }
 
 #[gpui_kit::test]
+fn a_reused_conversation_cannot_borrow_a_preview_or_a_result_across_agents_and_projects(cx: &mut TestAppContext) {
+    let world = world(cx, "recheck-address");
+    propose(cx, &world, proposal("Check the parser", &[])).expect("Mira may ask");
+    settle(cx, world.handle);
+    let offered = card(cx, &world).expect("a preview in Mira's Thread");
+    let task = task_of(&world, &offered.op);
+    let job = TellJob {
+        to: task.caller.clone(), task: task.id.clone(), title: task.title.clone(), key: task.id.report_key(0),
+        kind: ReportKind::Result, text: "Mira's result".into(), cut: false,
+        link: Link { host: String::new(), agent: "codex".into(), thread: "child-1".into() },
+    };
+    let other = crate::os_fs::canonical(&crate::testkit::scratch::fresh("recheck-address-second")).expect("another folder");
+    let hello = |session: &str| Event::Hello { who: "Codex".into(), cwd: other.to_string_lossy().into_owned(), ready: true, session: Some(session.into()) };
+
+    // An ordinary Codex Thread in another Project repeats the id that Claude Code gave Mira.
+    hears(cx, &world, OTHER, &[Event::Reset, hello(&world.session())]);
+    with(cx, world.handle, &world.ws, |ws, _, cx| {
+        assert!(ws.delegate_caller(OTHER, cx).is_err());
+        assert_eq!(ws.delegate_parent_of(&job.to, cx), Some(MINE));
+        assert_eq!(ws.delegate_pane_of(&world.session(), "codex", cx), Some(OTHER));
+    });
+    said(cx, &world, OTHER, approve_of(&offered));
+    assert!(world.wires.begun().is_empty(), "the card belongs to a different pane");
+
+    // The second assistant actually holds the same id under another provider. The previous preview is no longer actionable.
+    let bo = world.stores.people.create(Draft { talks: seat("codex"), ..of_project("Bo", &other.to_string_lossy()) }).expect("Bo");
+    tie(&world.stores.people, &bo, &other, "codex", &world.session());
+    with(cx, world.handle, &world.ws, |ws, _, cx| {
+        ws.delegate.forget();
+        assert!(ws.delegate_caller(OTHER, cx).is_err() && ws.delegate_caller(MINE, cx).is_err());
+        assert!(matches!(ws.delegate_tell_here(&job, cx), Err(Failed::Nothing(_))));
+    });
+    assert!(offers_of(cx, &world, MINE).is_empty() && offers_of(cx, &world, OTHER).is_empty());
+    said(cx, &world, MINE, approve_of(&offered));
+    assert!(world.wires.begun().is_empty(), "a late press cannot start the task");
+
+    // Bo moves to a conversation of his own. The same task belongs to Mira again, including the reply.
+    let prior = world.stores.people.read().get(&bo).unwrap().bindings[0].id.clone();
+    world.stores.people.close_binding(&bo, &prior).unwrap();
+    tie(&world.stores.people, &bo, &other, "codex", "bo-here");
+    hears(cx, &world, OTHER, &[Event::Reset, hello("bo-here")]);
+    with(cx, world.handle, &world.ws, |ws, _, cx| {
+        ws.delegate.forget();
+        let (who, caller) = ws.delegate_caller(OTHER, cx).expect("Bo can hand work over");
+        assert_eq!(who, bo);
+        let wrong = Caller { binding: caller.binding, ..job.to.clone() };
+        assert!(ws.delegate_parent_of(&wrong, cx).is_none());
+        assert!(ws.delegate_tell_here(&job, cx).is_ok());
+    });
+    assert!(items_of(cx, &world, MINE).iter().any(|item| matches!(item, Item::Report { said, .. } if said.contains("Mira's result"))));
+    assert!(!items_of(cx, &world, OTHER).iter().any(|item| matches!(item, Item::Report { .. })));
+    assert_eq!(yes(cx, &world).op, offered.op);
+    assert_eq!(world.wires.begun().len(), 1);
+}
+
+#[gpui_kit::test]
 fn a_project_taken_back_and_allowed_again_in_the_sheet_leaves_the_old_ask_withdrawn_and_a_fresh_one_hands_over_once(cx: &mut TestAppContext) {
     let world = world(cx, "recheck-reallow");
     let (wren, _there) = wren(&world);

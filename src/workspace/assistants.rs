@@ -447,6 +447,10 @@ impl Workspace {
         let waiting = self.assistants.pending.iter().find(|waiting| waiting.pane == pane);
         let tied = session.and_then(|session| {
             let (one, binding) = snapshot.sole_holder_of(&session)?;
+            let terminal = self.panes.get(&pane)?.terminal.read(cx);
+            if terminal.chat().and_then(|log| vendors::by_name(&log.who)).is_some_and(|vendor| vendor.spec().key != binding.who.agent) {
+                return None;
+            }
             Some(Of {
                 assistant: one.id.clone(),
                 project: binding.project.clone(),

@@ -659,15 +659,31 @@ impl Workspace {
         Ok((of.assistant, Caller { host: of.host, agent: of.agent, thread: session, binding: of.binding }))
     }
 
-    /// The assistant whose Thread has the conversation `session`, as the records tie it.
-    fn delegate_owner_of(&self, session: &str) -> Option<AssistantId> {
-        let snapshot = self.delegate.stores.people.read();
-        snapshot.sole_holder_of(session).map(|(one, _)| one.id.clone())
+    /// The conversation id belongs to its agent. An agent in another pane may use exactly the same id.
+    pub(super) fn delegate_pane_of(&self, thread: &str, agent: &str, cx: &gpui_kit::App) -> Option<PaneId> {
+        self.panes.iter().find_map(|(id, pane)| {
+            let terminal = pane.terminal.read(cx);
+            if terminal.session() != Some(thread) || self.assistant_waits_for_tie(*id) {
+                return None;
+            }
+            let vendor = terminal.chat().and_then(|log| crate::vendors::by_name(&log.who));
+            vendor.is_none_or(|vendor| vendor.spec().key == agent).then_some(*id)
+        })
     }
 
-    /// The pane that holds the conversation `thread` of an assistant, if one is here.
-    pub(super) fn delegate_pane_of(&self, thread: &str, cx: &gpui_kit::App) -> Option<PaneId> {
-        self.panes.iter().find(|(id, pane)| pane.terminal.read(cx).session() == Some(thread) && !self.assistant_waits_for_tie(**id)).map(|(id, _)| *id)
+    /// Only the original binding may receive a task's questions, preview and result. When two assistants claim
+    /// the conversation, neither can act for it until the ambiguity is resolved.
+    pub(super) fn delegate_parent_of(&self, caller: &Caller, cx: &gpui_kit::App) -> Option<PaneId> {
+        self.delegate_parent_from(caller, &self.delegate.stores.people.read(), cx)
+    }
+
+    fn delegate_parent_from(&self, caller: &Caller, people: &crate::assistants::snapshot::Snapshot, cx: &gpui_kit::App) -> Option<PaneId> {
+        if !caller.host.is_empty() || caller.thread.is_empty() {
+            return None;
+        }
+        let pane = self.delegate_pane_of(&caller.thread, &caller.agent, cx)?;
+        let (_, binding) = people.sole_holder_of(&caller.thread)?;
+        (binding.who.host == caller.host && binding.who.agent == caller.agent && caller.binding.as_ref().is_none_or(|id| id == &binding.id)).then_some(pane)
     }
 
     /// Whether the pane `pane` holds the Thread of a task that an assistant's Thread handed out, ended or not: work that no person sat down to begin.
@@ -691,6 +707,7 @@ impl Workspace {
 
     /// The offers and the yes that may become a rule, for every Thread that has any.
     fn delegate_look(&self, cx: &gpui_kit::App) -> HashMap<PaneId, Rc<Delegation>> {
+        let people = std::cell::LazyCell::new(|| self.delegate.stores.people.read());
         let grants = self.delegate.stores.grants.read();
         let tasks = self.delegate.stores.tasks.read();
         let mut made: HashMap<PaneId, Delegation> = HashMap::new();
@@ -702,21 +719,24 @@ impl Workspace {
             if !matches!(task.phase, Phase::Proposed | Phase::Waiting) || task.is_active() {
                 continue;
             }
-            let Some(pane) = self.delegate_pane_of(&task.caller.thread, cx) else { continue };
+            let Some(pane) = self.delegate_parent_from(&task.caller, &people, cx) else { continue };
             let Some(offer) = self.delegate_offer_of(grant, task.note.clone()) else { continue };
             made.entry(pane).or_default().offers.push(offer);
         }
         for (pane, id) in &self.delegate.keeps {
-            if let Some(keep) = self.delegate_keep_of(&grants, id) {
+            if let Some(grant) = grants.grant(id)
+                && let Some(task) = tasks.get(&grant.operation)
+                && self.delegate_parent_from(&task.caller, &people, cx) == Some(*pane)
+                && let Some(keep) = self.delegate_keep_of(&grants, id)
+            {
                 made.entry(*pane).or_default().keep = Some(keep);
             }
         }
         // The rules that stand are the assistant's, whichever of its Threads is open.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
         if grants.rules().iter().any(Rule::is_active) {
-            for (pane, held) in &self.panes {
-                if self.assistant_waits_for_tie(*pane) { continue }
-                let Some(owner) = held.terminal.read(cx).session().and_then(|session| self.delegate_owner_of(session)) else { continue };
+            for pane in self.panes.keys() {
+                let Some(owner) = self.tie_of_pane(*pane, &people, cx).filter(|of| of.binding.is_some()).map(|of| of.assistant) else { continue };
                 let mine: Vec<DelegateRule> = grants.rules().iter().filter(|rule| rule.is_active() && rule.owner == owner).filter_map(|rule| self.delegate_rule_of(&grants, rule, now)).collect();
                 if !mine.is_empty() {
                     made.entry(*pane).or_default().rules = mine;
@@ -726,7 +746,7 @@ impl Workspace {
         // The question that the Thread of a task waits for a person to answer is news of the Thread that handed the work out, the exact conversation and no other with the same name: a spoken conversation
         // with it says it once (`Workspace::voice_helper_news`). It is said and never answered or allowed by the voice: the answer is given in the Thread of the task.
         for task in tasks.all().iter().filter(|task| task.phase == Phase::NeedsAnswer) {
-            let Some(pane) = self.delegate_pane_of(&task.caller.thread, cx) else { continue };
+            let Some(pane) = self.delegate_parent_from(&task.caller, &people, cx) else { continue };
             for ask in task.asks.iter().filter(|ask| matches!(ask.state, crate::assistant_tasks::record::AskState::Open)) {
                 // The words of the question are the Thread's own, and a voice says nothing that a row of the Thread would not show with its secrets taken out (`delegate_tell_here`).
                 let said = crate::report::redact(&ask.text);
@@ -978,7 +998,17 @@ impl Workspace {
 
     /// A press on the card of the Thread in `pane`.
     pub(super) fn delegate_event(&mut self, pane: PaneId, act: DelegateAct, window: &mut Window, cx: &mut Context<Self>) {
-        if self.assistant_waits_for_tie(pane) { return }
+        // A press can arrive after the conversation or its owner changed in another window.
+        let Some(here) = self.delegate_look(cx).remove(&pane) else { return };
+        let current = match &act {
+            DelegateAct::Approve { op, .. } | DelegateAct::Decline { op, .. } => here.offers.iter().any(|offer| &offer.op == op),
+            DelegateAct::Choose { key, .. } | DelegateAct::Note { key, .. } => here.offers.iter().any(|offer| &offer.key == key),
+            DelegateAct::Keep { grant } => here.keep.as_ref().is_some_and(|keep| &keep.grant == grant),
+            DelegateAct::Revoke { rule } => here.rules.iter().any(|one| &one.id == rule),
+        };
+        if !current {
+            return;
+        }
         match act {
             DelegateAct::Approve { op, digest, .. } => self.delegate_approve(pane, &op, &digest, window, cx),
             DelegateAct::Decline { op, .. } => self.delegate_decline(&op, cx),
@@ -1265,8 +1295,8 @@ impl Workspace {
         if self.delegate.live.iter().any(|one| one.op == *id) {
             return;
         }
-        let Some(pane) = self.delegate_pane_of(native, cx) else { return };
-        if let Some(parent) = self.delegate_pane_of(&task.caller.thread, cx) {
+        let Some(pane) = self.delegate_pane_of(native, &link.agent, cx) else { return };
+        if let Some(parent) = self.delegate_parent_of(&task.caller, cx) {
             self.session.note_parent_pane(pane, parent);
         }
         self.delegate.live.push(Live { op: id.clone(), pane, link, worked: false, asked: None, ended: false });
@@ -1397,7 +1427,7 @@ impl Workspace {
         if self.delegate.live.iter().any(|one| one.op == job.id && (one.link.thread != job.native || one.link.agent != job.agent)) {
             return Err(Failed::Nothing(tr!("That is not the Thread that the task began").to_string()));
         }
-        let Some(pane) = self.delegate_pane_of(&job.native, cx) else {
+        let Some(pane) = self.delegate_pane_of(&job.native, &job.agent, cx) else {
             return Err(Failed::Nothing(tr!("That Thread is not open here").to_string()));
         };
         let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) else {
@@ -1414,10 +1444,10 @@ impl Workspace {
         if let Some(receipt) = self.delegate.shown.get(&job.key) {
             return Ok(receipt.clone());
         }
-        let Some(parent) = self.delegate_pane_of(&job.to.thread, cx) else {
+        let Some(parent) = self.delegate_parent_of(&job.to, cx) else {
             return Err(Failed::Nothing(tr!("The Thread that handed it over is not open here").to_string()));
         };
-        let child = self.delegate.live.iter().find(|one| one.op == job.task).map(|one| one.pane).or_else(|| self.delegate_pane_of(&job.link.thread, cx)).unwrap_or_default();
+        let child = self.delegate_pane_of(&job.link.thread, &job.link.agent, cx).unwrap_or_default();
         let Some(terminal) = self.panes.get(&parent).map(|pane| pane.terminal.clone()) else {
             return Err(Failed::Nothing(tr!("The Thread that handed it over is not open here").to_string()));
         };
@@ -1448,7 +1478,7 @@ impl Workspace {
             },
             (None, None) => return Found::Unknown,
         };
-        let Some(pane) = self.delegate_pane_of(&native, cx) else { return Found::Unknown };
+        let Some(pane) = self.delegate_pane_of(&native, &job.agent, cx) else { return Found::Unknown };
         let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) else { return Found::Unknown };
         let working = terminal.read(cx).chat().is_some_and(|log| log.working.is_some());
         if working { Found::Live { native } } else { Found::Resting { native, last: None } }
@@ -1493,12 +1523,14 @@ impl Workspace {
         }
         let mut events: Vec<(Link, DelegateEvent)> = Vec::new();
         for one in self.delegate.live.iter_mut().filter(|one| !one.ended) {
-            let Some(terminal) = self.panes.get(&one.pane).map(|pane| pane.terminal.clone()) else {
+            let Some(terminal) = self.panes.get(&one.pane).map(|pane| pane.terminal.read(cx)).filter(|terminal| {
+                terminal.session().is_none_or(|session| session == one.link.thread)
+                    && terminal.chat().and_then(|log| crate::vendors::by_name(&log.who)).is_none_or(|vendor| vendor.spec().key == one.link.agent)
+            }) else {
                 one.ended = true;
                 events.push((one.link.clone(), DelegateEvent::Ended { how: Ending::Failed, words: tr!("The Thread was closed before it finished").to_string() }));
                 continue;
             };
-            let terminal = terminal.read(cx);
             let Some(log) = terminal.chat() else { continue };
             // The last turn of the Thread, as its own footer says how it came out: a turn that was too short to be seen at work is seen by it. The footer of a turn before it is not its end.
             let turn = last_turn::last_turn(&log.items, log.history);
@@ -1651,14 +1683,15 @@ impl Workspace {
     /// them, and a second Thread that holds the same conversation has none (the results are told in the first, `delegate_pane_of`). Nothing is written here: the records are only read.
     fn delegate_held(&self, pane: PaneId, cx: &gpui_kit::App) -> Vec<TellJob> {
         let Ok((owner, caller)) = self.delegate_caller(pane, cx) else { return Vec::new() };
-        if self.delegate_pane_of(&caller.thread, cx) != Some(pane) {
+        if self.delegate_parent_of(&caller, cx) != Some(pane) {
             return Vec::new();
         }
         let book = self.delegate.stores.tasks.read();
         let mut held: Vec<(u64, TellJob)> = book
             .all()
             .iter()
-            .filter(|task| task.owner == owner && task.caller.host == caller.host && task.caller.thread == caller.thread)
+            .filter(|task| task.owner == owner && task.caller.host == caller.host && task.caller.agent == caller.agent && task.caller.thread == caller.thread
+                && (task.caller.binding.is_none() || task.caller.binding == caller.binding))
             .filter(|task| task.phase == Phase::Ended && matches!(task.delivery, Delivery::Delivered { .. }))
             .filter_map(|task| {
                 let report = task.report.as_ref()?;
@@ -1754,8 +1787,8 @@ impl Workspace {
     /// either the one that handed work out, and the Threads that did it are its helpers, or the one that did it, and it is a helper of the Thread that handed it out where that is open: whichever of
     /// the two says its conversation first, the other is found when it does. Says whether there are any to look after.
     fn delegate_relink(&mut self, session: &str, pane: PaneId, cx: &mut Context<Self>) -> bool {
-        // Each task that the conversation is a part of: its Thread, whether it is at work, whether `session` is the one that handed it out, and the conversation that did.
-        let mine: Vec<(OperationId, Link, bool, bool, String)> = self
+        // Either side may have opened first. Their agents may even have given the two sides the same id.
+        let mine: Vec<(OperationId, Link, bool, Caller)> = self
             .delegate
             .stores
             .tasks
@@ -1764,19 +1797,22 @@ impl Workspace {
             .iter()
             .filter_map(|task| {
                 let child = task.child.as_ref()?;
-                let handed = task.caller.thread == session;
-                // A Thread that this window holds is of this Computer: a task of another one has a Thread that no pane here is.
-                if !handed && !(child.native == session && task.host.is_empty()) {
+                if !task.host.is_empty() || (task.caller.thread != session && child.native != session) {
                     return None;
                 }
                 let link = Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread: child.native.clone() };
-                Some((task.id.clone(), link, matches!(task.phase, Phase::Running | Phase::NeedsAnswer), handed, task.caller.thread.clone()))
+                Some((task.id.clone(), link, matches!(task.phase, Phase::Running | Phase::NeedsAnswer), task.caller.clone()))
             })
             .collect();
         let mut watch = false;
-        for (id, link, live, handed, caller) in mine {
-            let (parent, helper) = if handed { (Some(pane), self.delegate_pane_of(&link.thread, cx)) } else { (self.delegate_pane_of(&caller, cx), Some(pane)) };
-            let Some(helper) = helper else { continue };
+        let stores = &self.delegate.stores;
+        let people = std::cell::LazyCell::new(|| stores.people.read());
+        for (id, link, live, caller) in mine {
+            let parent = self.delegate_parent_from(&caller, &people, cx);
+            let Some(helper) = self.delegate_pane_of(&link.thread, &link.agent, cx) else { continue };
+            if parent != Some(pane) && helper != pane {
+                continue;
+            }
             if let Some(parent) = parent {
                 self.session.note_parent_pane(helper, parent);
             }
