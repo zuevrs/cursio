@@ -447,3 +447,47 @@ fn a_file_goes_with_the_reply_to_every_thread_as_it_was_added_and_a_file_that_is
         .collect();
     assert_eq!(files, vec![vec![path.to_string_lossy().into_owned()]; 2], "each Thread gets the file that the sheet holds");
 }
+
+#[gpui_kit::test]
+fn a_picker_belongs_to_one_reply_and_only_the_remaining_threads_get_its_file_once(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let dir = crate::testkit::scratch::dir("reply-sheet-late-picker");
+    let old = dir.join("private.txt");
+    let file = dir.join("notes.txt");
+    std::fs::write(&old, "for the first group only").unwrap();
+    std::fs::write(&file, "the notes").unwrap();
+    let opened = open(cx, &[alpha(), beta(), gamma()]);
+    open_for_tabs(cx, &opened, &[701, 702]);
+    key(cx, &opened, "tab");
+    key(cx, &opened, "space");
+    assert!(cx.did_prompt_for_paths());
+    key(cx, &opened, "escape");
+    open_for_tabs(cx, &opened, &[701, 702, 703]);
+    write(cx, &opened, WORDS);
+    cx.simulate_path_prompt_response(|_| Some(vec![old]));
+    cx.run_until_parked();
+    assert!(seen(cx, &opened).files.is_empty(), "the next group must not inherit the previous file");
+
+    key(cx, &opened, "tab");
+    key(cx, &opened, "space");
+    assert!(cx.did_prompt_for_paths());
+    let at = cx.update(|cx| opened.2.read(cx).tabs.iter().position(|tab| opened.2.read(cx).float.holds(tab, 703))).unwrap();
+    opened.1.update(cx, |_, window, cx| opened.2.update(cx, |ws, cx| ws.close_tab_at(at, window, cx))).unwrap();
+    cx.simulate_path_prompt_response(|_| Some(vec![file.clone()]));
+    cx.run_until_parked();
+    assert_eq!(seen(cx, &opened).files, ["notes.txt"]);
+    send(cx, &opened);
+    line_says(cx, &opened, 701, Outcome::Heard);
+    line_says(cx, &opened, 702, Outcome::Heard);
+    assert_eq!(seen(cx, &opened).rows[2].3, Delivery::Refused(Why::Block(Block::Gone)));
+    press_again(cx, &opened);
+    assert_eq!(said(), [("s-alpha".to_string(), WORDS.to_string()), ("s-beta".to_string(), WORDS.to_string())]);
+    let files: Vec<_> = ChatView::said_by_threads()
+        .into_iter()
+        .filter_map(|(_, input)| match input {
+            Input::Say { files, .. } => Some(files),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(files, vec![vec![file.to_string_lossy().into_owned()]; 2]);
+}

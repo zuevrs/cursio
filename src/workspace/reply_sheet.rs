@@ -525,14 +525,19 @@ impl Workspace {
 
     /// `Add files...`: asks which files go with the reply.
     fn reply_pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.reply.as_ref().is_some_and(Sheet::writing) {
-            return;
-        }
+        let Some(sheet) = self.reply.as_ref().filter(|sheet| sheet.writing()) else { return };
+        let number = sheet.group.number();
         self.reply_go_to(Stop::Add, window, cx);
         let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some(tr!("Add").into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = asked.await {
-                this.update(cx, |this, cx| this.reply_add_files(&paths, cx)).ok();
+                // The chooser can finish after this sheet was closed and another group opened.
+                this.update(cx, |this, cx| {
+                    if this.reply.as_ref().is_some_and(|sheet| sheet.group.number() == number) {
+                        this.reply_add_files(&paths, cx);
+                    }
+                })
+                .ok();
             }
         })
         .detach();
