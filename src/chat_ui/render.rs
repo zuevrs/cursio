@@ -1517,6 +1517,7 @@ impl ChatView {
         // The question that a window or a screen shown to this Thread's agent asks before anything is given, and the line that holds its place while the share starts (`screen_card.rs`): the person's own yes.
         // While a conversation stands too, the share's card is a section of the conversation's own frame under its rows: one panel, and no band drawn twice.
         let sharing = self.screen_card(window, cx);
+        let screen_over_row = sharing.is_some();
         let (calling, sharing) = match (calling, sharing) {
             (Some(call), Some(share)) => (Some(call.then(share)), None),
             other => other,
@@ -1648,7 +1649,7 @@ impl ChatView {
         // that no state covers is `open`.
         let sheet = self.omp_sheet.is_some() || self.picker_sheet.is_some();
         let backdrop = glyph_field::paint::room(self, super::backdrops::Room { empty: alive, open: !covered, sheet }, &who, window, cx);
-        let placed = self.field_placed(middle, composer, hang, lift, window, cx);
+        let placed = self.field_placed(middle, composer, hang, lift, screen_over_row, window, cx);
         // Where a window is shown to the agent, the Thread's head is the Voice screen's: the window and the agent's reach, to pause, stop or change it from. Where a conversation is held as
         // well, the middle is its too: what the agent saw, in place of the list (`voice_screen.rs`).
         let (voice_head, voice_middle) = match self.voice_screen(margin, window, cx) {

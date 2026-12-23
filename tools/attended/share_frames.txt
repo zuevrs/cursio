@@ -20,6 +20,15 @@ render @OUT@/02_list.png
 ctl chat-screen-window
 waitctl chat-screen-go 5000
 render @OUT@/03_card.png
+# The preview owns the folder and computer row until Cancel returns it. Reopen before granting.
+ctl chat-screen-cancel
+waitctl chat-new-folder 5000
+waitctl chat-new-where 5000
+render @OUT@/03_cancelled.png
+ctl chat-screen
+waitctl chat-screen-window 5000
+ctl chat-screen-window
+waitctl chat-screen-go 5000
 ctl chat-screen-go
 wait 600
 render @OUT@/04_thread_sharing.png

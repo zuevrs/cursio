@@ -803,11 +803,11 @@ impl ChatView {
     /// What the root holds for the field in this frame, where it stands in the middle (`middle`) or at the foot: the block of the room with
     /// its spacer, or the composer alone. Where motion is wanted the field comes drawn from where it was drawn last (`slide`), with the
     /// list of offers or the menu that is open over it kept under the head while it moves; where it is not, the field is where it stands.
-    pub(super) fn field_placed(&self, middle: bool, composer: Div, hang: Option<AnyElement>, lift: f32, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn field_placed(&self, middle: bool, composer: Div, hang: Option<AnyElement>, lift: f32, screen_over_row: bool, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         if !middle {
             self.placing.marks.row_top.set(None);
         }
-        let mut placed = if middle { self.in_the_middle(composer, hang, lift, window, cx) } else { vec![composer.into_any_element()] };
+        let mut placed = if middle { self.in_the_middle(composer, hang, lift, screen_over_row, window, cx) } else { vec![composer.into_any_element()] };
         if !widgets::moves() {
             self.placing.slide.borrow_mut().forget();
             self.placing.marks.slid.set(0.0);
@@ -965,7 +965,7 @@ impl ChatView {
     /// that stand cut their words to the line they are on (`plain_words`, `agent_door`) all the same, as they do in a pane as narrow as the phone's.
     /// The chip of `isolation` is in a Small pane only where a worktree is chosen or being made, and where it does not fit beside the agent the row wraps
     /// and it stands on a line of its own: a person has to see where the work will run before the first message.
-    fn room_row(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn room_row(&self, screen_over_row: bool, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let facts = self.room_facts(cx);
         let theme = self.theme;
         let (ink, faint) = (dim(theme), theme.text_faint);
@@ -1035,9 +1035,9 @@ impl ChatView {
         .flex_shrink(GIVES_LAST)
         .min_h_0()
         .px(px(self.column_margin()))
-        // While the listening strip, or the strip of a spoken conversation, stands over the card it is the one owner of this place: the row keeps its room (the card does not move) and is not drawn,
+        // While a screen question, dictation or conversation stands over the field it is the one owner of this place: the row keeps its room (the card does not move) and is not drawn,
         // so nothing shows through the strip.
-        .when(self.dictation_over_the_row() || self.call_over_the_row(), |row| row.invisible())
+        .when(screen_over_row || self.dictation_over_the_row() || self.call_over_the_row(), |row| row.invisible())
         .into_any_element()
     }
 
@@ -1050,7 +1050,7 @@ impl ChatView {
     /// (`hang`: the starters, or the line of the start), all one block in the middle of the pane, and as much room under it as over it (to a
     /// point, which is the one that `pad_for` says). What hangs takes no room of its own, so that the field does not move when the starters
     /// come or go (a list is open, or one was sent).
-    pub(super) fn in_the_middle(&self, composer: Div, hang: Option<AnyElement>, lift: f32, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn in_the_middle(&self, composer: Div, hang: Option<AnyElement>, lift: f32, screen_over_row: bool, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let marks = &self.placing.marks;
         let margin = self.column_margin();
         let gap = crate::scale::lens(S2 + lift);
@@ -1082,7 +1082,7 @@ impl ChatView {
                 .relative()
                 .flex()
                 .flex_col()
-                .children(draws_row.then(|| self.room_row(window, cx)))
+                .children(draws_row.then(|| self.room_row(screen_over_row, window, cx)))
                 .child(gap_over)
                 .child(composer.pb(px(0.0)).child(height_mark))
                 .child(gap_under)

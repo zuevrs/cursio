@@ -56,7 +56,7 @@ else
   no "the run left no asked.txt"
 fi
 
-for frame in 01_thread_button 02_list 03_card 04_thread_sharing 04_strip_looking 05_strip_hands_on 06_strip_paused 07_strip_marking 07_marks 08_strip_asking 08_thread_asking \
+for frame in 01_thread_button 02_list 03_card 03_cancelled 04_thread_sharing 04_strip_looking 05_strip_hands_on 06_strip_paused 07_strip_marking 07_marks 08_strip_asking 08_thread_asking \
   09_strip_answered 10_thread_ended 11_thread_dismissed 12_thread_stopped 13_voice_head_before_a_conversation 14_voice_waiting 15_voice_seen 16_voice_pointed 17_voice_clicked \
   18_voice_next_picture 19_voice_access_list; do
   if [ -s "$OUT/$frame.png" ]; then ok "frame $frame"; else no "frame $frame was not drawn"; fi
