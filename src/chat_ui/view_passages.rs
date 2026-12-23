@@ -222,8 +222,10 @@ impl ChatView {
             self.terminal.update(cx, |terminal, cx| terminal.note(&said, cx));
             return;
         }
-        // The message and its paragraphs: what the new mark says is already said by the marks that stand beside it.
-        passaging.marked.retain(|other| source.passages.get(*other).is_none_or(|other| other.message != passage.message));
+        // Only a whole message overlaps its paragraphs. Two separate paragraphs can both be quoted.
+        passaging.marked.retain(|other| {
+            source.passages.get(*other).is_none_or(|other| other.message != passage.message || (other.part.is_some() && passage.part.is_some()))
+        });
         if passaging.marked.len() >= room {
             let said = format!("{}: {}", context::Kind::Quote.lead(), tr_f!("a message can carry up to {most} files", most = MOST_FILES));
             self.terminal.update(cx, |terminal, cx| terminal.note(&said, cx));
