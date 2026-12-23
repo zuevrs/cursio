@@ -592,6 +592,13 @@ impl Controller {
                 desk.outbox.push(Event::Resumed { thread: lease.thread.clone() });
                 Response::yes("going on: look again before anything is done")
             }
+            Some(live) if live.id == lease.id && live.pause.is_some() => {
+                // A fresh pause can reach the platform just before it accepts the older resume. Restore the hold on the same lease.
+                // Keep the turn until the platform has heard it, but let the platform call back into the desk.
+                drop(guard);
+                self.tell_adapter("pause", asker);
+                Refusal::new(Code::Stale, "the lease changed while this was being done").into()
+            }
             _ => Refusal::new(Code::Stale, "the lease changed while this was being done").into(),
         }
     }
