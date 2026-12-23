@@ -90,10 +90,10 @@ macOS asks you, the first time Cursio needs each of these, and Cursio cannot giv
 
 | What | When macOS asks | Why |
 |---|---|---|
-| Microphone and Speech Recognition | The first time you use dictation: hold Control-Option-V (dictation is on by default). | To turn what you say into text, which is typed into the terminal you are in. It listens while you hold the key. A short tap listens until you stop talking. |
+| Microphone and Speech Recognition | When you first use dictation or start a voice call. | Dictation enters text in the current field. In a voice call, hands-free mode listens without a held key and can send your words to the agent or act on a spoken command. Use the call controls to mute or end the call. |
 | Notifications | The first time Cursio shows one. It shows them only while its window is behind others. | An agent is done or waiting for you, a command that ran for 10 seconds or more has ended, or a program rang the bell. |
-| Screen Recording | The first time a picture is taken of another app's window, or of a frame that you draw with **Point at the screen** (Control-Option-P). | A picture of one window or one frame, never of the whole screen. |
-| Accessibility | Only when an agent uses `cursio screen` to click or type. | The mouse and the keyboard, for real. What is done is written to `screen.log` in `~/Library/Application Support/Cursio`, without the words that were typed. |
+| Screen Recording | When you capture or share a window, a selected area or a display. | **Point at the screen** (Control-Option-P) captures a selection. Sharing a whole display can include other apps and notifications. Review the preview before confirming. |
+| Accessibility | When Cursio needs to inspect or operate controls in another app. | Window control requires separate approval in Cursio. You can stop sharing at any time. The `cursio screen` command also uses this permission for clicks and typing. |
 | Files and Folders (Desktop, Documents, Downloads) | When a program that you run in a pane first reads them. | macOS names Cursio because the program runs inside it. |
 | Local Network | Maybe, when a program that you run in a pane, or Cursio itself, first uses your own network. | A program in a pane (ssh to a computer at home, a dev server), and Cursio itself when it connects to a Computer of yours (ssh) or wakes one (wake-on-LAN). |
 

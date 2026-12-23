@@ -242,8 +242,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
-    <key>NSMicrophoneUsageDescription</key><string>Cursio listens while you hold the dictation key, and only then, to type what you say into the terminal you are in.</string>
-    <key>NSSpeechRecognitionUsageDescription</key><string>Cursio has the system turn what you say into text, to type it into the terminal you are in.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Cursio uses the microphone for dictation and voice calls. In hands-free mode, you can speak without holding a key.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>Cursio uses speech recognition for dictation, messages to your agent and spoken commands during calls.</string>
     <key>NSLocalNetworkUsageDescription</key><string>A program running in a Cursio terminal wants to use the local network. That may be ssh to a computer at home or a dev server. Cursio itself uses it to wake a computer and to connect to one of yours.</string>
     <key>NSFocusStatusUsageDescription</key><string>Cursio holds its own sounds back while a Focus is on. It asks the Mac only whether one is on, and nothing else about it.</string>
     <key>CFBundleDocumentTypes</key>
