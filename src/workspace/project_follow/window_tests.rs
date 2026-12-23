@@ -129,6 +129,7 @@ fn a_ready_folder_shows_its_project_at_once_while_a_stalled_one_keeps_what_it_ha
     until(cx, "the ready folder's project came", |cx| branch_of(cx, &scene, 0).as_deref() == Some("main"));
     assert_eq!(branch_of(cx, &scene, 1).as_deref(), Some("old"), "the stalled folder keeps the branch it had");
     assert!(waiting(cx, &scene), "the window knows that a folder has not answered");
+    let refreshing = |cx: &mut TestAppContext, place| cx.update(|cx| scene.2.read(cx).branch_refreshing(place, cx));
     // The looks that follow while the folder is still out do not ask it again.
     for _ in 0..3 {
         clock_look(cx, &scene);
@@ -136,8 +137,11 @@ fn a_ready_folder_shows_its_project_at_once_while_a_stalled_one_keeps_what_it_ha
     }
     assert_eq!(computer.times_asked(SLOW), 1, "a folder with a question out is not asked again");
     assert_eq!(branch_of(cx, &scene, 1).as_deref(), Some("old"));
+    assert!(refreshing(cx, 1), "the previous branch is marked as still being refreshed");
+    assert!(!refreshing(cx, 0), "a slow neighbour never marks the ready branch");
     computer.release(SLOW);
     until(cx, "the stalled folder's answer came", |cx| branch_of(cx, &scene, 1).as_deref() == Some("dev"));
+    assert!(!refreshing(cx, 1), "the mark ends with the read");
     assert_eq!(branch_of(cx, &scene, 0).as_deref(), Some("main"), "the late answer changed no other project");
     until(cx, "the window stopped waiting", |cx| !waiting(cx, &scene));
 }

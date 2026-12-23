@@ -145,6 +145,20 @@ impl Workspace {
         }));
     }
 
+    /// Look up the same pane whose branch is shown by the tab, in front first as in tab_facts_of. The folder requested is its working directory, not the root of the project.
+    pub(super) fn branch_refreshing(&self, ix: usize, cx: &gpui_kit::App) -> bool {
+        let pass = &self.projects.far_pass;
+        if self.projects.reading.is_none() || !self.far.as_ref().is_some_and(|far| pass.is_of(far)) {
+            return false;
+        }
+        let Some(tab) = self.tabs.get(ix) else { return false };
+        let others = self.float.panes(tab).into_iter().filter(|id| *id != tab.focused);
+        let mut panes = std::iter::once(tab.focused).chain(others).filter_map(|id| self.panes.get(&id));
+        let Some(pane) = panes.find(|pane| pane.project.as_ref().is_some_and(|project| project.branch.is_some())) else { return false };
+        let terminal = pane.terminal.read(cx);
+        terminal.exited.is_none() && terminal.cwd.as_deref().is_some_and(|cwd| pass.asks.slow(&far::text_of(cwd)))
+    }
+
     /// A look at the folders of the panes of a Computer's window. Each folder is asked once, however many panes are in it, and each answer is put on its panes as it comes
     /// (`far_arrived`): a branch is ready when its own folder has answered, not when the slowest has. A pane whose folder has not answered keeps the project it had, and
     /// the window is waiting for folders (`reading`, which the strip and the tabs already read) until every question is over. See `asks.rs`.
@@ -208,6 +222,10 @@ impl Workspace {
             return false;
         };
         let dir = arrived.dir.clone();
+        // Clear a slow folder's mark even if its branch did not change or the read failed.
+        if self.projects.far_pass.asks.slow(&dir) {
+            cx.notify();
+        }
         if let asks::Taken::Said(said) = self.projects.far_pass.asks.take_in(arrived) {
             if let Some(home) = said.home {
                 self.projects.far_home = Some(PathBuf::from(home));

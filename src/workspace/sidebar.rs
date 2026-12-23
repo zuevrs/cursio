@@ -2074,7 +2074,18 @@ impl Workspace {
             // The second line of a row of a person who asked the list for facts. Where the list is the eye's, what the tab knows of itself is in the card
             // that opens when the row is rested on (`facts_card`).
             .when(with_facts && parts.detail == Detail::Facts, |this| {
-                this.child(probe::named(opening(super::tab_facts::facts_line(facts_pieces, theme, 11.0)), move || format!("side-second-{ix}")))
+                let line = super::tab_facts::facts_line(facts_pieces, theme, 11.0);
+                // Keep the same room for the name while the previous branch is shown, while the pointer rests here and when the answer arrives.
+                let line = if self.far.is_some() && row.facts.branch.is_some() && self.config.list_facts().branch {
+                    let refreshing = self.branch_refreshing(ix, cx);
+                    let mark = div().flex_none().size(px(controls::ICON_SMALL)).when(refreshing, |slot| {
+                        slot.child(probe::named(div().child(glyph(assets::RELOAD, controls::ICON_SMALL, theme.text_faint)), move || format!("side-branch-refresh-{ix}")))
+                    });
+                    div().flex().items_center().min_w_0().gap(px(controls::XS)).child(line.flex_1()).child(mark)
+                } else {
+                    line
+                };
+                this.child(probe::named(opening(line), move || format!("side-second-{ix}")))
             })
             // The second line of a Thread's row for `list_rows = "with_model"`: the agent's word and the model, in the ink of the eye's second line.
             .when(!renaming, |this| {

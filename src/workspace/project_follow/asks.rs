@@ -63,6 +63,8 @@ pub(super) struct FarAsks {
     last_asked: HashMap<String, u64>,
     /// The number of the last question. It only grows, so that no two questions ever have one number.
     last: u64,
+    /// The last question before this look. A folder still waiting from a previous look is slow.
+    previous: u64,
     /// The folders that a look which was asked for found with a question out. That question may have been asked before what the look is for had happened, so each is asked once
     /// more when it is over; the folders that were not out were asked by the look itself, and are not asked again for it.
     owed: HashSet<String>,
@@ -74,6 +76,7 @@ impl FarAsks {
     /// A look at `wanted`, the folders of the panes (each once: `distinct`), with the one in front first. What is out is left alone; the rest is asked as far as `most`
     /// allows and waits for room otherwise (`top_up`).
     pub(super) fn look(&mut self, front: Option<&str>, wanted: &[String], most: usize) -> Plan {
+        self.previous = self.last;
         self.last_asked.retain(|dir, _| wanted.contains(dir) || self.out.contains_key(dir));
         let mut next: Vec<&String> = wanted.iter().filter(|dir| !self.out.contains_key(*dir)).collect();
         let busy = next.len() < wanted.len();
@@ -129,6 +132,10 @@ impl FarAsks {
     /// asks, once its folder has been asked about.
     pub(super) fn asked_since(&self, dir: &str, since: Instant) -> bool {
         self.out.contains_key(dir) || self.ended.get(dir).is_some_and(|ended| *ended >= since)
+    }
+
+    pub(super) fn slow(&self, dir: &str) -> bool {
+        self.out.get(dir).is_some_and(|request| *request <= self.previous)
     }
 
     /// Whether a question is out or waits for room: the window is waiting for folders.
