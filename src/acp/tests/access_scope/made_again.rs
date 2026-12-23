@@ -181,6 +181,28 @@ fn a_line_that_one_side_does_not_say_is_no_difference_in_what_the_access_allows(
 }
 
 #[test]
+fn two_agents_reusing_a_session_id_in_one_folder_keep_both_access_checks() {
+    let state = Scratch::new("made-again-shared-session");
+    let folder = Scratch::new("shared-session-project");
+    let cwd = folder.create();
+    for agent in AGENTS {
+        let options = Options { cwd: cwd.to_path_buf(), ..agent.options() };
+        closed(&state, options, agent.said(agent.ids()[0]), &[]);
+    }
+    for agent in AGENTS {
+        let options = Options { cwd: cwd.to_path_buf(), ..agent.options() };
+        let mut talk = reopened(&state, options, agent.said(agent.ids()[1]));
+        let notes = access_notes(&talk.heard());
+        assert!(notes.len() == 1 && notes[0].1, "{agent:?}: {notes:?}");
+        say(&mut talk, "review");
+        assert!(prompts_sent(&talk).is_empty(), "{agent:?}");
+        assert_eq!(talk.engine.queued_words(), ["review"]);
+        talk.says(chat::Input::SendNow { at: 0, text: "review".into() });
+        assert_eq!(prompts_sent(&talk), ["review"]);
+    }
+}
+
+#[test]
 fn a_record_that_was_kept_before_lines_were_kept_still_reads_and_says_no_difference() {
     let state = Scratch::new("made-again-old-record");
     closed(&state, codex_in(&std::env::temp_dir()), said_in("workspace-write", &[]), &[]);

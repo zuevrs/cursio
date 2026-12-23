@@ -143,15 +143,17 @@ fn line_of(choice: &chat::Choose) -> String {
     crate::graphemes::head(choice.note.trim(), MOST_WORDS).to_string()
 }
 
-/// Where the record of the access of a session is kept in the state folder `home`: by the place of the folder and the session. The place is the folder as the system names it (`os_fs::place_text`): on Windows
+/// Where the record of the access of a session is kept in the state folder `home`: by the agent, the place of the folder and the session. The place is the folder as the system names it (`os_fs::place_text`): on Windows
 /// `C:\Users\Анна\проект`, `c:/users/анна/проект/` and `\\?\C:\Users\Анна\проект` are one folder, and a Thread that goes back to its session in the folder spelled otherwise than it was left in is the same
 /// Thread, held to what it had there. Found by the spelling alone, it would be taken for a new Thread, and would take whatever access its agent gave it. On a Unix the place is the folder as it is written. The
 /// messages that wait are the other way (`Engine::queue_key`): a message that is kept for a folder goes only to the folder that it was said in, as it was spelled, and a record of access never sends anything.
-fn scope_file(home: &Path, cwd: &Path, session: &str) -> PathBuf {
-    scope_file_keyed(home, &format!("scope-session:{}:{session}", crate::os_fs::place_text(cwd)))
+fn scope_file(home: &Path, cwd: &Path, session: &str, agent: &str) -> PathBuf {
+    // Session ids belong to one adapter. A second adapter can issue the same id in the same folder.
+    let place = crate::os_fs::place_text(cwd);
+    scope_file_keyed(home, &format!("scope-agent:{}:{agent}:{}:{place}:{session}", agent.len(), place.len()))
 }
 
-/// Where a record was kept before the place of the folder was the key: by the folder as it was spelled (`scope_file` where a system has one spelling). It is read, so that a Thread that was left under an
+/// Where a record was kept before the place of the folder was the key: by the folder as it was spelled (the old place key on systems with one spelling). It is read, so that a Thread that was left under an
 /// earlier build is held to what it had, and never written again.
 fn spelled_file(home: &Path, cwd: &Path, session: &str) -> PathBuf {
     scope_file_keyed(home, &format!("scope-session:{}:{session}", cwd.display()))
@@ -168,9 +170,13 @@ fn read_scope(path: &Path, agent: &str) -> Option<Scope> {
     (record.agent == agent && !record.value.is_empty()).then_some(record)
 }
 
-/// The record that `agent` kept for the session `session` in the folder `cwd`: the one under the place of the folder, else the one that an earlier build kept under the folder as it was spelled.
+/// Older builds keyed records by place or spelling alone. The agent inside such a record must still match.
 fn read_kept(home: &Path, cwd: &Path, session: &str, agent: &str) -> Option<Scope> {
-    let (place, spelled) = (scope_file(home, cwd, session), spelled_file(home, cwd, session));
+    if let Some(record) = read_scope(&scope_file(home, cwd, session, agent), agent) {
+        return Some(record);
+    }
+    let place = scope_file_keyed(home, &format!("scope-session:{}:{session}", crate::os_fs::place_text(cwd)));
+    let spelled = spelled_file(home, cwd, session);
     read_scope(&place, agent).or_else(|| if spelled == place { None } else { read_scope(&spelled, agent) })
 }
 
@@ -206,7 +212,7 @@ pub(crate) fn carry_access_in(home: &Path, from: &Path, to: &Path, session: &str
     let mut kept = false;
     let mut written: Vec<PathBuf> = Vec::new();
     for folder in spelled(to) {
-        let path = scope_file(home, &folder, session);
+        let path = scope_file(home, &folder, session, agent);
         // Two spellings of a folder that are one place (Windows) are one file.
         if written.contains(&path) {
             continue;
@@ -217,7 +223,7 @@ pub(crate) fn carry_access_in(home: &Path, from: &Path, to: &Path, session: &str
         }
         written.push(path);
     }
-    if let Some(folder) = scope_file(home, to, session).parent() {
+    if let Some(folder) = scope_file(home, to, session, agent).parent() {
         prune(folder);
     }
     kept
@@ -627,9 +633,9 @@ impl Engine {
         None
     }
 
-    /// Where the record of the access of a session is kept: by the folder and the session, in the state folder (a test's own, for a test).
+    /// Where the record of the access of a session is kept: by the agent, folder and session, in the state folder (a test's own, for a test).
     fn scope_path(&self, session: &str) -> PathBuf {
-        scope_file(&self.queue_home(), &self.opts.cwd, session)
+        scope_file(&self.queue_home(), &self.opts.cwd, session, &self.who)
     }
 
     /// What the access of the session `session` was when it was last said, kept on disk: none where nothing was kept, where it cannot be read, or where another agent said it.
