@@ -1169,7 +1169,7 @@ impl Workspace {
             narrowed_to: crate::browser::native::width::narrowing_told((p.vw, p.vh), self.browser_width()),
         }).or_else(|| self.browser_viewed());
         let recipient = self.area_recipient(self.browser_deliver_targets(cx).first(), cx);
-        if self.frozen_target().is_some_and(|held| *held != recipient) {
+        if !area::same_destination(self.frozen_target(), &recipient) {
             self.browser_area_cancel(cx);
             return;
         }
@@ -3270,7 +3270,7 @@ impl Workspace {
                     ))
                 })
                 .when(self.browser.annotate.is_on(), |page| page.child(self.browser_annotate_hint()))
-                .when(self.browser.pick.is_on(), |page| {
+                .when(self.browser.pick.is_on() && self.frozen_page().is_none(), |page| {
                     page.child(browser_banner(
                         "browser-area-banner",
                         tr!("Drag over the page to add that part to the prompt (Esc cancels)"),

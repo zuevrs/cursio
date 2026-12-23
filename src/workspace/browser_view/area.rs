@@ -7,6 +7,12 @@ use super::*;
 use crate::browser::stream;
 use std::path::{Path, PathBuf};
 
+/// A live stream chooses its recipient on release. A frozen page keeps the choice from the initial press,
+/// including the absence of a Thread, even if a different Thread becomes active before the drag ends.
+pub(super) fn same_destination<T: Eq>(frozen: Option<&Option<T>>, current: &Option<T>) -> bool {
+    frozen.is_none_or(|held| held == current)
+}
+
 /// The least part of the picture, in pixels each way, that is worth sending: a click that moved a little is not a pick.
 const LEAST: u32 = 8;
 
@@ -223,6 +229,15 @@ fn describe(mut text: String, url: &str, title: &str, viewed: Option<Viewed>, er
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frozen_page_cannot_be_redirected_to_a_new_thread() {
+        assert!(same_destination(None, &Some(2)));
+        assert!(same_destination(Some(&Some(1)), &Some(1)));
+        assert!(!same_destination(Some(&Some(1)), &Some(2)));
+        assert!(!same_destination(Some(&None), &Some(2)));
+        assert!(!same_destination(Some(&Some(1)), &None));
+    }
 
     #[test]
     fn the_rectangle_follows_the_pointer_whichever_way_it_is_dragged() {
