@@ -207,6 +207,90 @@ fn a_press_on_send_in_each_thread_sends_its_message_to_its_own_agent_once_and_ea
     assert_eq!((ties_of(&store, &mira), ties_of(&store, &kit)), ties, "no conversation was tied to the other assistant, and none was let go of");
 }
 
+/// The two adapters replay their own histories on request. The new window knows only the assistants file,
+/// so the choice of which history to load must come from the conversation that Cursio asks to resume.
+#[gpui_kit::test]
+fn two_mentions_reopen_with_one_reply_each_in_reverse_order_without_another_send(cx: &mut TestAppContext) {
+    use crate::workspace::{popover_kit::click, tab_list_rows_tests::open, thread_attach_kit_tests::word_after};
+
+    let _no_path = NoProgramsOnPath::new();
+    let _link = crate::terminal::pretend_link_up();
+    let mut histories = std::collections::BTreeMap::new();
+    let (store, mira, kit) = {
+        let (opened, store, mira, kit) = world(cx, "send-restart");
+        let (_guard, handle, ws, _clock) = opened;
+        rules_kept(cx, &ws, &store, "send-restart", [(&mira, MIRA_RULE), (&kit, KIT_RULE)]);
+        ChatView::forget_told();
+        write_in_source(cx, handle, &ws, &format!("@Mira {WORDS} @Kit"));
+        steps::settle(cx, handle);
+        let chat = ws.read_with(cx, |ws, _| ws.panes[&SOURCE].chat.clone().unwrap());
+        let (rows, _) = cx.update(|cx| chat.read(cx).offers()).expect("the list at @Kit");
+        let at = rows.iter().position(|name| name == "Kit").expect("Kit is offered");
+        click(cx, handle, "offer-", &format!("offer-{at}"));
+        assert!(card_is_open(cx, &ws));
+        with(cx, handle, &ws, |ws, window, cx| ws.confirm_handover(window, cx));
+        steps::settle(cx, handle);
+        assert!(said_all().is_empty());
+        assert_eq!(draft_of(cx, &ws, SOURCE).trim(), WORDS);
+        for (pane, voice, own, other) in [(MIRA, "Mira", MIRA_RULE, KIT_RULE), (KIT, "Kit", KIT_RULE, MIRA_RULE)] {
+            let press = press_send(cx, handle, &ws, pane);
+            assert!(press.went);
+            let [(Some(session), message)] = press.told.as_slice() else { panic!("one delivery per specialist") };
+            assert!(message.contains(own) && !message.contains(other));
+            assert!(!message.contains("@Mira") && !message.contains("@Kit"));
+            let mut adapter = Adapter::new(pane, voice);
+            adapter.answers(cx, &ws, message);
+            let rows = rows_of(cx, &ws, pane);
+            assert_eq!(rows.person, [WORDS]);
+            assert_eq!(rows.agent.len(), 1);
+            assert!(histories.insert(session.clone(), rows).is_none());
+        }
+        assert_eq!(said_all().len(), 2);
+        assert!(rows_of(cx, &ws, SOURCE).agent.is_empty());
+        (store, mira, kit)
+    };
+
+    // The test server is closed. No process starts when the new workspace requests its two panes.
+    let (_guard, handle, ws, _clock) = open(cx, &[(SOURCE, "home")], false);
+    cx.update(|cx| ws.update(cx, |ws, _| ws.assistants.store = store.clone()));
+    found_agents(cx, &ws, &["claude", "codex"]);
+    changed(cx, &ws);
+    ChatView::forget_told();
+    let mut restored = Vec::new();
+    for (id, who, voice) in [(&kit, "Codex", "Kit"), (&mira, "Claude Code", "Mira")] {
+        let pane = with(cx, handle, &ws, |ws, window, cx| {
+            assert!(matches!(ws.talk_to_assistant(id.as_str(), window, cx), crate::open_door::Said::Opened));
+            ws.front_pane_for_test().unwrap()
+        });
+        let terminal = ws.read_with(cx, |ws, _| ws.panes[&pane].terminal.clone());
+        let (session, cwd) = cx.update(|cx| {
+            let terminal = terminal.read(cx);
+            let session = word_after(terminal.initial_command().unwrap(), "--resume").expect("resume a saved conversation");
+            (session.to_string(), terminal.asked_in.clone().unwrap().to_string_lossy().into_owned())
+        });
+        let history = histories.remove(&session).expect("a different saved session for each request");
+        assert!(history.agent[0].starts_with(voice));
+        let replay = [
+            Event::Reset,
+            Event::Hello { who: who.into(), cwd: cwd.clone(), ready: false, session: None },
+            Event::User { text: history.person[0].clone(), queued: false, files: Vec::new() },
+            Event::Said { text: history.agent[0].clone(), fresh: false },
+            Event::Hello { who: who.into(), cwd, ready: true, session: Some(session) },
+        ];
+        cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&replay, cx)));
+        steps::settle(cx, handle);
+        restored.push((pane, id, history));
+    }
+    for (pane, id, expected) in restored {
+        assert_eq!(ws.read_with(cx, |ws, cx| ws.assistant_of_pane(pane, &store.read(), cx)), Some(id.clone()));
+        let rows = rows_of(cx, &ws, pane);
+        assert_eq!(rows.person, expected.person);
+        assert_eq!(rows.agent, expected.agent);
+        assert!(draft_of(cx, &ws, pane).trim().is_empty());
+    }
+    assert!(histories.is_empty() && said_all().is_empty() && !answered_a_question());
+}
+
 #[gpui_kit::test]
 fn a_send_that_the_link_refuses_in_the_second_thread_stays_in_its_field_and_an_explicit_retry_there_does_not_send_the_first_again(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
