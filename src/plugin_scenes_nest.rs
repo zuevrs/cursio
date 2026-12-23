@@ -126,10 +126,15 @@ pub fn carried(follows: &[Option<usize>], locals: &[Affine], opacities: &[f32]) 
 
 /// The frame that a layer's picture lies in on the canvas, as `[x, y, width, height]` in shares of its width and height: the layer's own where it is a part, else the whole canvas with the layer's bleed on every side.
 pub fn frame_of(layer: &SceneLayer) -> [f32; 4] {
-    match layer.frame {
+    picture_frame(layer.frame, layer.bleed)
+}
+
+/// The Scene card also lays out a theme before it has files or a running plugin.
+pub(crate) fn picture_frame(frame: Option<crate::plugin_proto::LayerFrame>, bleed: f32) -> [f32; 4] {
+    match frame {
         Some(frame) => frame.rect(),
         None => {
-            let bleed = if layer.bleed.is_finite() { layer.bleed.clamp(0.0, crate::plugin_proto::MAX_BLEED) } else { 0.0 };
+            let bleed = if bleed.is_finite() { bleed.clamp(0.0, crate::plugin_proto::MAX_BLEED) } else { 0.0 };
             [-bleed, -bleed, 1.0 + 2.0 * bleed, 1.0 + 2.0 * bleed]
         }
     }

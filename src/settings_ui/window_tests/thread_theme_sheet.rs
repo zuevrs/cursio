@@ -105,7 +105,7 @@ fn a_thread_theme_is_shown_with_what_is_not_in_it_and_nothing_is_written_while_t
     }
     assert!(!seen.contains("\n  problem: "), "the file was not read for colours, so there is nothing to complain of: {seen}");
     let boxes = drawn(cx, room.handle);
-    for name in ["thread-theme-sheet", "thread-theme-add", "thread-theme-cancel", "thread-theme-lost", "thread-theme-lost-0", "thread-theme-lost-1"] {
+    for name in ["thread-theme-sheet", "thread-theme-preview", "thread-theme-add", "thread-theme-cancel", "thread-theme-lost", "thread-theme-lost-0", "thread-theme-lost-1"] {
         assert!(boxes.has(name), "{name}: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
     assert!(picked.borrow().is_empty(), "no look is picked by a file that has none");

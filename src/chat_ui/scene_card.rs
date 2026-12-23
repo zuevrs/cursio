@@ -36,6 +36,7 @@ use crate::design::{Form, Shaped};
 
 mod small;
 mod thumb;
+pub(crate) use thumb::file_preview;
 
 /// What the tests that say which pictures a card keeps ask: the files that it holds and the size each is kept at, whether it has anything of a file, and how many bytes of pixels it holds (`small`).
 #[cfg(test)]

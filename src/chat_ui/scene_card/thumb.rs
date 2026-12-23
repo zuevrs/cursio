@@ -52,6 +52,37 @@ pub fn lies(canvas: [f32; 4], frame: [f32; 4]) -> [f32; 4] {
     [canvas[0] + frame[0] * canvas[2], canvas[1] + frame[1] * canvas[3], frame[2] * canvas[2], frame[3] * canvas[3]]
 }
 
+/// The first scene with a still picture, before the theme has files. Only the decoded, checked resources of the import plan are used.
+/// Sample one layer at a time into a tile of fixed size. Even a very wide canvas cannot make us allocate the offscreen parts.
+pub(crate) fn file_preview(plan: &crate::thread_theme::import::Plan, points: (f32, f32)) -> Option<std::sync::Arc<gpui_kit::Image>> {
+    use image::{Pixel, RgbaImage, imageops};
+    let scene = plan.checked.scenes.iter().find(|scene| scene.layers.iter().any(|layer| !layer.picture.is_empty() && layer.opacity.unwrap_or(1.0) > 0.0))?;
+    let (w, h) = small::room_in_pixels(points, 2.0);
+    let mut tile = RgbaImage::new(w, h);
+    for layer in &scene.layers {
+        let opacity = layer.opacity.unwrap_or(1.0);
+        if layer.picture.is_empty() || opacity <= 0.0 {
+            continue;
+        }
+        let picture = plan.checked.pictures.iter().find(|picture| picture.name == layer.picture)?;
+        let rgba = image::load_from_memory(&picture.bytes).ok()?.into_rgba8();
+        let [x, y, width, height] = match scene.canvas {
+            Some(aspect) => lies(cover(w as f32, h as f32, aspect), crate::plugin_scenes::nest::picture_frame(layer.frame, layer.bleed.unwrap_or_default())),
+            None => cover(w as f32, h as f32, rgba.width() as f32 / rgba.height() as f32),
+        };
+        for (col, row, pixel) in tile.enumerate_pixels_mut() {
+            let (u, v) = ((col as f32 + 0.5 - x) / width, (row as f32 + 0.5 - y) / height);
+            if let Some(mut over) = imageops::sample_bilinear(&rgba, u, v) {
+                over[3] = (f32::from(over[3]) * opacity).round() as u8;
+                pixel.blend(&over);
+            }
+        }
+    }
+    let mut png = std::io::Cursor::new(Vec::new());
+    tile.write_to(&mut png, image::ImageFormat::Png).ok()?;
+    Some(std::sync::Arc::new(gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png.into_inner())))
+}
+
 /// The elements of the tile for a scene with parts, one for each layer that shows at rest: each its own opacity, and a canvas that lays the picture in its frame once the picture is read.
 pub fn layers(scene: &SceneData) -> Vec<AnyElement> {
     let aspect = scene.canvas.unwrap_or(DEFAULT_ASPECT);

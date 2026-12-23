@@ -11,6 +11,9 @@
 //! has in Plugins.
 
 use super::transfer_sheet::name_of;
+use crate::design::{Form, Shaped};
+use gpui_kit::{Image, ImageSource, ObjectFit, StyledImage as _, img};
+use std::sync::Arc;
 use super::*;
 use std::path::Path;
 use crate::design::card as anatomy;
@@ -32,7 +35,7 @@ enum Stage {
     /// The file is being read and looked over, off the window's thread.
     Reading,
     /// What adding the theme comes to is said, and nothing is written until `Add`.
-    Asking { plan: Box<Plan>, preview: Preview },
+    Asking { plan: Box<Plan>, preview: Preview, picture: Option<Arc<Image>> },
     /// The theme is being written, off the window's thread.
     Adding,
     /// The theme is in, switched off, under the id it was given.
@@ -130,7 +133,13 @@ impl SettingsView {
         let file = name_of(path);
         let (path, shown, places) = (path.to_path_buf(), file.clone(), self.thread_theme_places());
         let task = cx.spawn(async move |this, cx| {
-            let looked = cx.background_executor().spawn(async move { import::look_into(&path, &shown, &places).map(|plan| (import::preview(&plan), Box::new(plan))) }).await;
+            let looked = cx.background_executor().spawn(async move {
+                import::look_into(&path, &shown, &places).map(|plan| Stage::Asking {
+                    picture: crate::chat_ui::scene_card::file_preview(&plan, presets::PICTURE),
+                    preview: import::preview(&plan),
+                    plan: Box::new(plan),
+                })
+            }).await;
             let _ = this.update(cx, |this, cx| this.thread_theme_looked(looked, cx));
         });
         self.thread_theme.sheet = Some(Sheet { focus: cx.focus_handle(), file, stage: Stage::Reading, task: Some(task), wants_focus: true });
@@ -138,11 +147,11 @@ impl SettingsView {
     }
 
     /// The file was looked at: the sheet says what adding it comes to, or why the file was not taken.
-    fn thread_theme_looked(&mut self, looked: Result<(Preview, Box<Plan>), Why>, cx: &mut Context<Self>) {
+    fn thread_theme_looked(&mut self, looked: Result<Stage, Why>, cx: &mut Context<Self>) {
         let Some(sheet) = self.thread_theme.sheet.as_mut().filter(|sheet| matches!(sheet.stage, Stage::Reading)) else { return };
         sheet.task = None;
         sheet.stage = match looked {
-            Ok((preview, plan)) => Stage::Asking { plan, preview },
+            Ok(stage) => stage,
             Err(why) => Stage::Refused(why.to_string()),
         };
         cx.notify();
@@ -256,12 +265,22 @@ impl SettingsView {
                 subs.push(say(theme.text_dim, tr!(READING).to_string()));
                 buttons.push(self.thread_theme_button("thread-theme-cancel", tr!("Cancel"), Kind::Quiet, cx, |this, window, cx| this.thread_theme_close(window, cx)));
             }
-            Stage::Asking { preview, .. } => {
+            Stage::Asking { preview, picture, .. } => {
                 subs.push(say(theme.text_dim, tr!(NOTHING_YET).to_string()));
-                for (at, line) in preview.lines.iter().enumerate() {
+                let mut lines = preview.lines.iter().enumerate().map(|(at, line)| {
                     let ink = if at == 0 { theme.text } else { theme.text_dim };
-                    middle.push(named(say(ink, line.clone()), move || format!("thread-theme-line-{at}")).into_any_element());
+                    named(say(ink, line.clone()), move || format!("thread-theme-line-{at}")).into_any_element()
+                });
+                if let Some(picture) = picture {
+                    let (width, height) = presets::PICTURE;
+                    let tile = div().flex_none().w(px(width)).h(px(height)).shaped(Form::Mark).overflow_hidden()
+                        .bg(crate::chat_ui::backdrops::ground(&theme))
+                        .child(img(ImageSource::Image(picture.clone())).size_full().object_fit(ObjectFit::Cover).shaped(Form::Mark));
+                    let summary = div().flex_1().min_w_0().flex().flex_col().gap(px(anatomy::GAP)).children(lines.by_ref().take(3));
+                    middle.push(div().flex_none().flex().items_center().gap(px(controls::MD))
+                        .child(named(tile, || "thread-theme-preview".to_string())).child(summary).into_any_element());
                 }
+                middle.extend(lines);
                 // What is not in the file is said apart from the rest, as the command says it under its own line, so that a theme that needs code is never taken for one that is whole.
                 if let Some((heading, items)) = &preview.lost {
                     middle.push(named(say(theme.warn, heading.clone()), || "thread-theme-lost".to_string()).into_any_element());

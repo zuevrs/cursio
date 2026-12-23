@@ -40,7 +40,7 @@ pub(crate) struct Plan {
     pub left_out: Vec<String>,
     /// Whether the id is not the one that the name makes, because something stands under that one.
     pub renamed: bool,
-    checked: Checked,
+    pub(crate) checked: Checked,
 }
 
 /// A theme that was added.
