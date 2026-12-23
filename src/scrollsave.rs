@@ -471,6 +471,11 @@ pub fn cap_draft_str(text: &str, most: usize) -> &str {
 
 /// The header prefix that marks a structured `ChatDraft` file inside `drafts/`.
 const CHAT_DRAFT_HEADER: &[u8] = b"\0CURSIO_DRAFT_V1\n";
+/// A paste as text is bounded per press. Two such pastes, or a put-aside draft and a reply,
+/// can share the same saved Thread. Store their UTF-8 bytes before the JSON so escaping the
+/// words cannot exhaust the file budget. Plain drafts and V1 retain their original bounds.
+const LONG_CHAT_HEADER: &[u8] = b"\0CURSIO_DRAFT_V2\n";
+const LONG_CHAT_MAX: usize = 2 * DRAFT_MAX_BYTES + 2;
 /// How every version of that header begins, so that one this build does not know is told from a plain text draft.
 const CHAT_DRAFT_HEADER_OF_ANY_VERSION: &[u8] = b"\0CURSIO_DRAFT_";
 
@@ -538,12 +543,17 @@ fn json_len(value: &impl serde::Serialize) -> std::io::Result<usize> {
 /// what is named beside them are more by themselves, the mark of where the words in front end goes first (`Front`), then the chips (their words stay in the text) and then the attached files, from the last.
 /// What stays is whole, and what is left in order is the order it came in.
 fn fitted_draft(draft: &ChatDraft) -> std::io::Result<ChatDraft> {
+    fit_with_prefix(draft, None)
+}
+
+fn fit_with_prefix(draft: &ChatDraft, prefix: Option<usize>) -> std::io::Result<ChatDraft> {
     let cut = |text: &str| cap_draft_str(text, DRAFT_MAX_BYTES).to_string();
     let front = draft.front.clone().filter(|front| front.text.len() <= DRAFT_MAX_BYTES);
-    let mut fit = ChatDraft { text: cut(&draft.text), files: draft.files.clone(), edits: Vec::new(), open_edit: draft.open_edit, chips: draft.chips.clone(), front };
+    let text = if prefix.is_some() { String::new() } else { cut(&draft.text) };
+    let mut fit = ChatDraft { text, files: draft.files.clone(), edits: Vec::new(), open_edit: draft.open_edit, chips: draft.chips.clone(), front };
     // What is left of the file's room once the draft is written without its edits. 16 bytes are kept back for the `"edits":[` and the `]` that a draft with edits has more than one with none, and each edit
     // is counted with its comma.
-    let room_left = |fit: &ChatDraft| json_len(fit).map(|json| DRAFT_FILE_MAX_BYTES as i64 - (CHAT_DRAFT_HEADER.len() + json + 16) as i64);
+    let room_left = |fit: &ChatDraft| json_len(fit).map(|json| DRAFT_FILE_MAX_BYTES as i64 - (prefix.unwrap_or(CHAT_DRAFT_HEADER.len()) + json + 16) as i64);
     let mut room = room_left(&fit)?;
     if room < 0 {
         // Where the words in front end is a help to the reader and nothing that the draft is without (its `text` and `files` are the whole of it): it is the first to go.
@@ -595,18 +605,26 @@ fn write_chat_draft_now(state: &Path, keys: &[String], draft: &ChatDraft) -> std
         clear_draft_now(state, keys);
         return Ok(());
     }
-    if draft.files.is_empty() && draft.edits.is_empty() && draft.open_edit.is_none() && draft.chips.is_empty() {
+    if draft.text.len() <= DRAFT_MAX_BYTES && draft.files.is_empty() && draft.edits.is_empty() && draft.open_edit.is_none() && draft.chips.is_empty() {
         return write_draft_now(state, keys, &draft.text);
     }
-    let capped = fitted_draft(draft)?;
-    if capped.is_empty() {
-        clear_draft_now(state, keys);
-        return Ok(());
-    }
-    let json = serde_json::to_vec(&capped).map_err(std::io::Error::other)?;
-    let mut bytes = Vec::with_capacity(CHAT_DRAFT_HEADER.len() + json.len());
-    bytes.extend_from_slice(CHAT_DRAFT_HEADER);
-    bytes.extend_from_slice(&json);
+    let mut bytes = Vec::new();
+    let capped = if draft.text.len() > DRAFT_MAX_BYTES {
+        let words = cap_draft_str(&draft.text, LONG_CHAT_MAX);
+        bytes.extend_from_slice(LONG_CHAT_HEADER);
+        bytes.extend_from_slice(&(words.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(words.as_bytes());
+        fit_with_prefix(draft, Some(bytes.len()))?
+    } else {
+        let capped = fitted_draft(draft)?;
+        if capped.is_empty() {
+            clear_draft_now(state, keys);
+            return Ok(());
+        }
+        bytes.extend_from_slice(CHAT_DRAFT_HEADER);
+        capped
+    };
+    serde_json::to_writer(&mut bytes, &capped).map_err(std::io::Error::other)?;
     let mut last_kept = None;
     for key in keys {
         if key.is_empty() {
@@ -629,7 +647,7 @@ pub enum NotKept {
     Failed(std::io::Error),
 }
 
-/// Whether `write_chat_draft_in` writes `draft` as it is, with none of its words, chips, files or edits cut to fit (`fitted_draft`). The mark of what stood in front (`Front`) is a help to a reader and is
+/// Whether a queue transfer fits its original single-draft budget, including chips, files and edits. The mark of what stood in front (`Front`) is a help to a reader and is
 /// not counted: a draft that has lost only that has lost nothing.
 pub fn is_kept_whole(draft: &ChatDraft) -> bool {
     fitted_draft(draft).is_ok_and(|fit| fit.text == draft.text && fit.files == draft.files && fit.chips == draft.chips && fit.edits == draft.edits && fit.open_edit == draft.open_edit)
@@ -693,6 +711,12 @@ pub fn read_chat_draft_in(state: &Path, keys: &[String]) -> Option<ChatDraft> {
         let Ok(bytes) = fs::read(&target) else {
             continue;
         };
+        if let Some(body) = bytes.strip_prefix(LONG_CHAT_HEADER) {
+            if let Some(draft) = read_long_chat(body) {
+                return Some(draft);
+            }
+            continue;
+        }
         if bytes.starts_with(CHAT_DRAFT_HEADER) {
             // What cannot be read stays: a draft of a newer build is the person's words, and the next draft written for the key
             // takes its place.
@@ -704,7 +728,7 @@ pub fn read_chat_draft_in(state: &Path, keys: &[String]) -> Option<ChatDraft> {
             }
             continue;
         }
-        // Another version of the header (`\0CURSIO_DRAFT_V2`, a newer build's) is not text to show in the field.
+        // Another version of the header (`\0CURSIO_DRAFT_V3`, a newer build's) is not text to show in the field.
         if bytes.starts_with(CHAT_DRAFT_HEADER_OF_ANY_VERSION) {
             continue;
         }
@@ -719,6 +743,21 @@ pub fn read_chat_draft_in(state: &Path, keys: &[String]) -> Option<ChatDraft> {
         }
     }
     None
+}
+
+fn read_long_chat(body: &[u8]) -> Option<ChatDraft> {
+    let (size, rest) = body.split_at_checked(4)?;
+    let len = u32::from_le_bytes(size.try_into().ok()?) as usize;
+    if len > LONG_CHAT_MAX || body.len() > DRAFT_FILE_MAX_BYTES - LONG_CHAT_HEADER.len() {
+        return None;
+    }
+    let (words, json) = rest.split_at_checked(len)?;
+    let mut draft = serde_json::from_slice::<ChatDraft>(json).ok()?;
+    if !draft.text.is_empty() {
+        return None;
+    }
+    draft.text = std::str::from_utf8(words).ok()?.to_owned();
+    (!draft.is_empty()).then_some(draft)
 }
 
 /// Writes a composer draft for each key in `keys`, or removes the files when `text` is empty or whitespace.

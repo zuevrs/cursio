@@ -756,3 +756,53 @@ fn files_of_odd_names_go_aside_and_come_back_after_a_reply_and_after_each_restar
         assert_eq!(aside(cx, &view), None, "restart {restart}: nothing is in the field and in the slot at once");
     }
 }
+
+/// Both pastes are within the byte and line limits of Paste as Text. Together they exceed one paste.
+fn two_pastes(cx: &mut TestAppContext, put_aside: bool) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("two-pastes");
+    let (link, _link) = link_you_can_break();
+    let (_guard, handle, terminal, view) = on_a_link(cx, "Claude Code", false);
+    let first = format!("{}first end", format!("{}\n", "a".repeat(199)).repeat(5000));
+    let second = format!("{}second end", format!("{}\n", "b".repeat(199)).repeat(300));
+    for (index, text) in [&first, &second].into_iter().enumerate() {
+        cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone())));
+        key(cx, handle, "cmd-shift-v");
+        if index == 0 && put_aside {
+            key(cx, handle, "ctrl-s");
+            assert!(field(cx, &view).is_empty());
+        }
+    }
+    let expected = if put_aside {
+        link.set(false);
+        forget_told();
+        key(cx, handle, "enter");
+        assert_eq!(said_so().len(), 1);
+        assert!(field(cx, &view) == second);
+        assert!(aside(cx, &view).as_ref() == Some(&first));
+        format!("{first}\n\n{second}")
+    } else {
+        forget_told();
+        key(cx, handle, "enter");
+        assert!(said_so().is_empty());
+        let reason = crate::reasons::Reason::NotSentTooLong.at(crate::reasons::Spot::Note);
+        assert!(cx.update(|cx| notes(&terminal, cx)).iter().any(|note| note == reason));
+        format!("{first}{second}")
+    };
+    let keys = cx.update(|cx| {
+        let view = view.read(cx);
+        view.draft_save_now(cx);
+        view.draft_keys_all(cx)
+    });
+    let back = crate::scrollsave::read_chat_draft_in(drafts.path(), &keys).unwrap();
+    assert!(back.text == expected, "restored {} of {} bytes", back.text.len(), expected.len());
+}
+
+#[gpui_kit::test]
+fn two_pastes_in_one_field_survive_a_save(cx: &mut TestAppContext) {
+    two_pastes(cx, false);
+}
+
+#[gpui_kit::test]
+fn two_pastes_with_a_draft_put_aside_survive_a_refused_send_and_save(cx: &mut TestAppContext) {
+    two_pastes(cx, true);
+}

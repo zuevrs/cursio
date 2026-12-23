@@ -27,3 +27,28 @@ fn a_draft_of_as_many_bytes_as_the_field_takes_as_words_is_read_back_whole() {
         assert!(back == with_a_file, "{} of {} bytes came back with a file beside them", back.text.len(), words.len());
     }
 }
+
+#[test]
+fn two_pastes_fit_even_when_json_would_expand_every_byte() {
+    let state = scratch::fresh("two-pastes");
+    let keys = vec!["large".to_owned()];
+    let first = "\x1b".repeat(DRAFT_MAX_BYTES);
+    let text = format!("{first}\n\n{first}");
+    let draft = ChatDraft { text, files: vec!["shot.png".into()], front: Some(Front { text: first, files: vec![] }), ..Default::default() };
+    write_chat_draft_in(&state, &keys, &draft).unwrap();
+    assert!(fs::metadata(draft_path(&state, &keys[0])).unwrap().len() <= DRAFT_FILE_MAX_BYTES as u64);
+    let back = read_chat_draft_in(&state, &keys).unwrap();
+    assert!(back.text == draft.text);
+    assert_eq!(back.files, draft.files);
+}
+
+#[test]
+fn two_pastes_reject_an_invalid_length_or_incomplete_record() {
+    for size in [0_u32, 1, (LONG_CHAT_MAX + 1) as u32, u32::MAX] {
+        assert!(read_long_chat(&size.to_le_bytes()).is_none());
+    }
+    let mut body = ((LONG_CHAT_MAX + 1) as u32).to_le_bytes().to_vec();
+    body.resize(4 + LONG_CHAT_MAX + 1, b'x');
+    body.extend_from_slice(b"{}");
+    assert!(read_long_chat(&body).is_none());
+}
