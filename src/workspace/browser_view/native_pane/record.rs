@@ -299,6 +299,11 @@ impl Workspace {
     /// The rows that were ticked go to the prompt of this tab's Thread, as words, and nothing is sent: where the tab has no Thread nothing goes anywhere (nothing is put on the clipboard either) and
     /// the foot says so. Another tab's Thread is never the place for them.
     pub(super) fn native_record_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A queued press can outlive the page. Only a live selection can need a destination.
+        let Some(native) = self.browser.native.as_ref() else { return };
+        if native.source != Source::Person || !native.recording.as_ref().is_some_and(|r| r.tab == native.current && r.chosen.contains(&true)) {
+            return;
+        }
         let Some((pane, chat)) = self.annotate_thread() else {
             self.browser_say(tr!("There is no Thread in this tab to add them to").to_string(), Notice::Trouble, cx);
             return;
