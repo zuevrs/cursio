@@ -64,6 +64,20 @@ impl ChatView {
         cx.notify();
     }
 
+    /// The draft displaced by an edit is the last part of the saved prefix, after any stashed or waiting words.
+    pub(super) fn save_apart_chips(&self, prefix: &str, chips: &mut Vec<SavedChip>) {
+        let Some(apart) = self.edit_session.as_ref().and_then(|session| session.apart.as_ref()) else { return };
+        if !apart.text.trim().is_empty()
+            && let Some(before) = prefix.strip_suffix(&apart.text)
+        {
+            chips.extend(apart.chips.iter().map(|chip| SavedChip {
+                start: before.len() + chip.start,
+                end: before.len() + chip.end,
+                ..chip.clone()
+            }));
+        }
+    }
+
     /// The words and the files that the draft of this Thread is saved with while a message is being changed: what stood in the field before it came is in front of the message's own, in a paragraph of its
     /// own (`with_stash` does the same for a draft that is put aside), so that a window that closes in the middle of the change finds both in the field again and loses neither.
     pub(super) fn with_apart(&self, text: String, files: Vec<String>) -> (String, Vec<String>) {

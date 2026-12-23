@@ -1077,6 +1077,9 @@ impl ChatView {
         // The words of a draft that is put aside come first (`with_stash`), so its chips keep the places they have in the slot; what goes in front of the words of the field moves the chips of
         // the field as far on as the words went.
         let mut chips = self.stash.as_ref().filter(|stash| !stash.text.trim().is_empty()).map(|stash| stash.chips.clone()).unwrap_or_default();
+        if let Some(prefix) = &front {
+            self.save_apart_chips(&prefix.text, &mut chips);
+        }
         chips.extend(prompt_chips::kept(self.composer.read(cx).tokens(), text.len().saturating_sub(words)));
         let mut edits_map = self.edit_drafts.clone();
         let mut open_edit = None;

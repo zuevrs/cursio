@@ -606,6 +606,29 @@ fn a_window_that_ends_in_the_middle_of_a_change(cx: &mut TestAppContext, held: u
 }
 
 #[gpui_kit::test]
+fn saving_a_queue_edit_keeps_the_displaced_drafts_chip_after_a_multibyte_stash(cx: &mut TestAppContext) {
+    use crate::scrollsave::SavedChip;
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("apart-chips");
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, three_wait(&[]));
+    let chip = SavedChip { start: 0, end: 6, id: "file:alpha".into(), label: "alpha".into() };
+    cx.update_window(handle, |_, window, cx| {
+        let _ = drawn_at(window, cx, 900.0);
+        view.update(cx, |view, cx| {
+            view.stash = Some(crate::chat_ui::draft_stash::Stash { text: "ещё".into(), ..Default::default() });
+            let content = crate::chat_ui::prompt_chips::restored("@alpha here", std::slice::from_ref(&chip));
+            view.composer.update(cx, |input, cx| input.set_value(content, window, cx));
+            view.empty = false;
+            view.queue_edit(1, "two".into(), Vec::new(), window, cx);
+        });
+        let saved = view.read(cx).draft_now(cx);
+        assert_eq!(saved.text, "ещё\n\n@alpha here\n\ntwo");
+        let offset = "ещё\n\n".len();
+        assert_eq!(saved.chips, vec![SavedChip { start: offset, end: offset + 6, ..chip }]);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn a_restart_keeps_all_eight_files_aside_and_the_queued_messages_file_in_the_field(cx: &mut TestAppContext) {
     a_window_that_ends_in_the_middle_of_a_change(cx, MOST_FILES, "apart-restart-nine");
 }
