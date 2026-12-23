@@ -42,11 +42,13 @@ impl Workspace {
     /// Whether the palette has a row for the list: a pane that rang while nobody looked, an agent that waits where the person is not looking, or another computer that is open and may
     /// have either (as for the runs of the automations, the row stays where it cannot tell). With none of them the row is left out, and the list says so if it is asked for anyway.
     pub(crate) fn may_have_news_while_away(&self, cx: &gpui_kit::App) -> bool {
-        let rang = self.panes.iter().any(|(id, pane)| pane.attention && pane.in_front_since.is_none() && !self.pane_muted(*id));
-        rang || self.machines.read(cx).chips.len() > 1
-            || self.agents(cx).iter().any(|agent| {
-                agent.look == rail::Look::Waiting && !self.pane_muted(agent.key.1) && self.panes.get(&agent.key.1).is_some_and(|pane| pane.in_front_since.is_none())
-            })
+        // A live question can be queued while the agent still says idle. Use the same queue as the card, including its acknowledgement.
+        if self.machines.read(cx).chips.len() > 1 {
+            return true;
+        }
+        self.panes.iter().any(|(id, pane)| {
+            pane.in_front_since.is_none() && !self.pane_muted(*id) && (pane.attention || self.queue_view.get(id).is_some_and(crate::waiting::Standing::needs_you))
+        })
     }
 
     /// A project for a pane, as the folder it is in is found (a test says where the project is without a disk).

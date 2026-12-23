@@ -71,6 +71,15 @@ fn the_palette_has_a_row_for_the_list_only_where_something_may_have_been_missed(
     let offered = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).may_have_news_while_away(cx));
     assert!(!offered(cx), "nothing rang, nothing waits and there is no other computer: the row would only say that there is nothing");
 
+    cx.update(|cx| workspace.update(cx, |ws, _| {
+        ws.queue_view.insert(thread, crate::waiting::Standing::Asks("Name?".into()));
+    }));
+    assert!(offered(cx), "a queued question can precede the agent's waiting status");
+    cx.update(|cx| workspace.update(cx, |ws, _| {
+        ws.queue_view.insert(thread, crate::waiting::Standing::Answered);
+    }));
+    assert!(!offered(cx), "an acknowledged question alone is no longer news");
+
     cx.update(|cx| workspace.update(cx, |ws, _| ws.ring_for_test(thread)));
     assert!(offered(cx), "a pane rang while nobody looked");
 
