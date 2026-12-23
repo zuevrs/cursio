@@ -322,6 +322,7 @@ fn an_earlier_claim_that_is_opened_after_the_worktree_moved_on_and_the_thread_wa
     hears(cx, &world, CHILD, &[Event::Reset, hello]);
     ran(cx, &world, CHILD, "call-z", "cargo test --release", Some(0));
 
+    assert_eq!(task_of(&world, &op).report.as_ref().map(|report| report.text.as_str()), Some("All tests pass."), "recycling the pane cannot replace its saved result");
     // The earlier claim is opened now: the line is of the answer that was told, and what stands is what is true now.
     asks(cx, &world, MINE, EvidenceAct::Look(CHILD));
     let now = told_of(cx, &world, CHILD).expect("a line");

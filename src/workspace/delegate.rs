@@ -1529,6 +1529,12 @@ impl Workspace {
                     && Self::assistant_provider(terminal).is_none_or(|agent| agent == one.link.agent)
             }) else {
                 one.ended = true;
+                // A pane can be reused after a result was saved but before this watcher observed it.
+                // Closing the old view must not overwrite that result with a synthetic failure.
+                let saved = self.delegate.stores.tasks.read();
+                if saved.get(&one.op).and_then(|task| task.report.as_ref()).is_some_and(|report| report.link == one.link) {
+                    continue;
+                }
                 events.push((one.link.clone(), DelegateEvent::Ended { how: Ending::Failed, words: tr!("The Thread was closed before it finished").to_string() }));
                 continue;
             };
