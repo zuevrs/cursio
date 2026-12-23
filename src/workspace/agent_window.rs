@@ -354,6 +354,7 @@ impl Workspace {
             .with_past(!chrome.list_past_off);
         workspace.screen_first = chrome.screen_first;
         workspace.agent = Some(Home { own: Some(cx.entity_id()), ..home });
+        workspace._subscriptions.extend(layouts::watch_display(window, cx));
         workspace.start_looking_for_quiet(window, cx);
         workspace
     }

@@ -10,6 +10,50 @@ use std::collections::{BTreeMap, BTreeSet};
 /// What the least size is that the window is fitted to, as the window that was saved is opened at (`app::saved_place`).
 const LEAST_SIZE: (f32, f32) = (560.0, 360.0);
 
+/// The platform moves a window off a disconnected display. It can leave the window larger than the
+/// remaining work area. Fit it without selecting a layout, activating the window or moving its panes.
+pub(super) fn watch_display(window: &Window, cx: &gpui_kit::App) -> [Subscription; 2] {
+    let handle = window.window_handle();
+    let last = Rc::new(Cell::new(window.display(cx).map(|display| display.id())));
+    let moved = window.observe_window_display({
+        let last = last.clone();
+        move |window, cx| {
+            // The window can move before the platform reports the removal. Keep the old id until that
+            // report if it has already disappeared from the list of connected screens.
+            if let Some(display) = window.display(cx)
+                && last.get().is_none_or(|id| cx.displays().iter().any(|screen| screen.id() == id))
+            {
+                last.set(Some(display.id()));
+            }
+        }
+    });
+    let removed = cx.observe_displays(move |event, cx| {
+        let gpui_kit::DisplayEvent::Removed(id) = event else { return };
+        if last.get() != Some(id) {
+            return;
+        }
+        let last = last.clone();
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                let display = window.display(cx).or_else(|| cx.primary_display());
+                last.set(display.as_ref().map(|screen| screen.id()));
+                let Some(display) = display else { return };
+                if window.is_fullscreen() || window.is_maximized() {
+                    return;
+                }
+                let here = window.bounds();
+                let room = display.visible_bounds();
+                let wanted = (f32::from(here.size.width), f32::from(here.size.height));
+                let (width, height) = size_in_room(wanted, frame_of(here), frame_of(room), LEAST_SIZE);
+                if width < wanted.0 || height < wanted.1 {
+                    window.resize(gpui_kit::size(gpui_kit::px(width.min(wanted.0)), gpui_kit::px(height.min(wanted.1))));
+                }
+            });
+        });
+    });
+    [moved, removed]
+}
+
 /// What the window keeps for the layouts and for the comparison that may be going on (`compare_panes.rs`).
 #[derive(Default)]
 pub(super) struct Kept {
@@ -333,15 +377,15 @@ impl Workspace {
         // The screen the window is on; a window that names a screen that is gone (the system has not said yet where it went) is counted on the main one, as the window of an agent is.
         let room = window.display(cx).or_else(|| cx.primary_display()).map(|display| display.visible_bounds());
         let wanted = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-        let (width, height) = room.map_or(wanted, |room| {
-            let room = (f32::from(room.origin.x), f32::from(room.origin.y), f32::from(room.size.width), f32::from(room.size.height));
-            let current = (f32::from(here.origin.x), f32::from(here.origin.y), f32::from(here.size.width), f32::from(here.size.height));
-            size_in_room(wanted, current, room, LEAST_SIZE)
-        });
+        let (width, height) = room.map_or(wanted, |room| size_in_room(wanted, frame_of(here), frame_of(room), LEAST_SIZE));
         if (f32::from(here.size.width) - width).abs() > 2.0 || (f32::from(here.size.height) - height).abs() > 2.0 {
             window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)));
         }
     }
+}
+
+fn frame_of(bounds: gpui_kit::Bounds<gpui_kit::Pixels>) -> (f32, f32, f32, f32) {
+    (f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height))
 }
 
 /// How big the window is made when it is asked to be `wanted` (wide, high), it stands at `current` (left, top, wide, high) and its screen leaves `room` (left, top, wide, high) for windows; the window and the screen are

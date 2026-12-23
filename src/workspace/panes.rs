@@ -39,6 +39,10 @@ impl Workspace {
         // that Computer's and not this Mac's (`programs_there`). A window that has some other connection (a test's) reaches nothing.
         let over_ssh = session.machine_name().is_some();
         let mut workspace = Self::build(scheme, config, session, &state, persist, machine, machines, window, cx);
+        // Remote workspaces share the local window and its display subscriptions.
+        if workspace.machine.is_none() {
+            workspace._subscriptions.extend(layouts::watch_display(window, cx));
+        }
         if workspace.machine.is_none() && !over_ssh {
             workspace.keep_decisions_for_hand_offs();
             workspace.keep_triggers_stepped(window, cx);

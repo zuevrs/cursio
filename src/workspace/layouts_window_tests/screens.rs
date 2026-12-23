@@ -56,6 +56,35 @@ fn a_window_wholly_left_or_above_the_remaining_display_keeps_both_dimensions() {
 }
 
 #[gpui_kit::test]
+fn removing_the_windows_display_fits_it_without_picking_a_layout_or_changing_focus(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = scene(cx, &[("one", &[1, 2], None), ("two", &[3], None)], 0, false);
+    make_thread(cx, handle, &view, 1, 1);
+    type_in(cx, handle, &view, 1, "words in progress");
+    act(cx, handle, &view, |ws, window, cx| ws.focus_current(window, cx));
+    settle(cx, handle);
+    let panes = identity(cx, &view);
+    let keyboard = front(cx, &view);
+    let own = handle.update(cx, |_, window, cx| window.display(cx).unwrap().id()).unwrap();
+    let other = gpui_kit::DisplayId::new(7);
+    cx.simulate_display_added(other, None);
+    cx.simulate_window_resize(handle, gpui_kit::size(gpui_kit::px(2600.0), gpui_kit::px(1500.0)));
+    settle(cx, handle);
+    let large = window_size(cx, handle);
+    cx.simulate_display_removed(other);
+    settle(cx, handle);
+    assert_eq!(window_size(cx, handle), large, "the monitor that went away did not hold this window");
+    cx.simulate_display_added(other, None);
+    cx.simulate_display_removed(own);
+    settle(cx, handle);
+    let (right, bottom) = reach_past(cx, handle);
+    assert!(right <= 0.5 && bottom <= 0.5, "the remaining screen was exceeded by {right}, {bottom}");
+    assert_eq!(front(cx, &view), keyboard);
+    assert!(act(cx, handle, &view, |ws, window, cx| ws.panes[&1].holds_keyboard(window, cx)));
+    assert_eq!(identity(cx, &view), panes);
+    assert_eq!(draft_of(cx, &view, 1), "words in progress");
+}
+
+#[gpui_kit::test]
 fn a_layout_kept_on_a_bigger_screen_is_put_back_whole_on_the_screen_that_is_left_with_every_thread_as_it_was(cx: &mut TestAppContext) {
     let ((_guard, handle, view), first) = two_floats(cx);
     // A Thread in a tile, one in the float that has the keyboard, and one in the other tab, each with words in its field that were not sent.
