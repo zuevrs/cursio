@@ -351,6 +351,8 @@ pub(super) fn size_in_room(wanted: (f32, f32), at: (f32, f32), room: (f32, f32, 
     if ![wanted.0, wanted.1, at.0, at.1, room.0, room.1, room.2, room.3].iter().all(|value| value.is_finite()) {
         return wanted;
     }
-    let (right, foot) = (room.0 + room.2, room.1 + room.3);
-    (wanted.0.min(right - at.0).max(least.0), wanted.1.min(foot - at.1).max(least.1))
+    // A window can still report the origin of a disconnected display. Space outside the current screen is never usable.
+    let width = room.2 - (at.0 - room.0).max(0.0);
+    let height = room.3 - (at.1 - room.1).max(0.0);
+    (wanted.0.min(width).max(least.0), wanted.1.min(height).max(least.1))
 }
