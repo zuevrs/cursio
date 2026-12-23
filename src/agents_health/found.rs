@@ -166,12 +166,20 @@ pub fn read(card: &VendorSpec, w: &Where) -> Found {
             cached: w.npm_cache.as_deref().and_then(|cache| in_npm_cache(cache, &adapter.package)),
         }),
         sessions: sessions_of(card, w),
-        update: w.looks.iter().find(|look| look.key == card.key && !look.installed.is_empty() && !look.newest.is_empty()).map(|look| {
-            let (way, reach) = w.record.way_of(card.key);
-            Newest { installed: look.installed.clone(), newest: look.newest.clone(), give: can_give(card, way, &look.installed, &look.newest, reach) }
-        }),
+        update: program.and_then(|program| update_for(card, w, program)),
         folder: Some(folder),
     }
+}
+
+/// A stored offer is for the copy that was checked. The selected file can change before the next
+/// version check, even when the name stays the same. Older records have no file stamp.
+fn update_for(card: &VendorSpec, w: &Where, program: &Path) -> Option<Newest> {
+    let look = w.looks.iter().find(|look| look.key == card.key && !look.installed.is_empty() && !look.newest.is_empty())?;
+    if w.record.file_of(card.key).is_some() && !w.record.keeps(card.key, &crate::update_check::reread::Stamp::of(program)?) {
+        return None;
+    }
+    let (way, reach) = w.record.way_of(card.key);
+    Some(Newest { installed: look.installed.clone(), newest: look.newest.clone(), give: can_give(card, way, &look.installed, &look.newest, reach) })
 }
 
 /// The version that the look at the updates read out of the copy that is read, for a copy whose own place says none, so that the page can tell which of two copies runs: nothing is run here, and the

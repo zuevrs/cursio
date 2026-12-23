@@ -334,6 +334,50 @@ fn two_copies_are_told_as_which_runs_and_which_stands_only_where_their_two_versi
     assert_eq!(fact_of(claude, bare, Kind::Installed).details(), "Found in /a; another copy: /b, 0.9.0", "a copy that is read with no version has none to set against the other");
 }
 
+#[test]
+fn an_omp_update_follows_the_checked_copy_across_a_path_change_replacement_and_removal() {
+    use crate::atomic_file::{Mode, write};
+    use crate::update_check::reread::Stamp;
+
+    let scratch = Scratch::new("health-omp-copies");
+    let home = scratch.create();
+    let mut place = found::Where::under(home);
+    let card = VendorId::Omp.spec();
+    let first = home.join("Старая копия");
+    let second = home.join("Другой путь");
+    let name = if cfg!(windows) { "omp.exe" } else { "omp" };
+    let (old, next) = (first.join(name), second.join(name));
+    for program in [&old, &next] {
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        write(program, b"stand-in", Mode::Exact(0o755)).unwrap();
+    }
+    place.dirs = vec![first.clone(), second.clone()];
+    place.looks.push(crate::update_check::agents::AgentLook { key: card.key.into(), installed: "1.0.0".into(), newest: "1.1.0".into() });
+    place.record.keep_file(card.key, Stamp::of(&old).unwrap().word());
+    let before = found::read(card, &place);
+    assert_eq!(before.place.unwrap().folder, first);
+    assert!(before.update.is_some());
+
+    place.dirs.reverse();
+    let moved = found::read(card, &place);
+    assert_eq!(moved.place.unwrap().folder, second);
+    assert!(moved.here && moved.update.is_none());
+    place.dirs.reverse();
+    assert!(found::read(card, &place).update.is_some());
+
+    write(&old, b"replacement stand-in", Mode::Exact(0o755)).unwrap();
+    assert!(found::read(card, &place).update.is_none());
+    std::fs::remove_file(&old).unwrap();
+    let remaining = found::read(card, &place);
+    assert_eq!(remaining.place.unwrap().folder, second);
+    assert!(remaining.here && remaining.update.is_none());
+    place.record.keep_file(card.key, Stamp::of(&next).unwrap().word());
+    assert!(found::read(card, &place).update.is_some());
+    std::fs::remove_file(&next).unwrap();
+    let gone = found::read(card, &place);
+    assert!(!gone.here && gone.place.is_none() && gone.update.is_none());
+}
+
 #[cfg(unix)]
 mod on_disk {
     use super::*;
