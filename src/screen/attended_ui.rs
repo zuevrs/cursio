@@ -355,6 +355,8 @@ pub enum Request {
     Front,
     /// The screen is handed back: the microphone that the strip opened is shut, the hand-over ends, and the lease is held back as the person's own pause. Added at the end.
     Back,
+    /// One press from a call's view-only menu. Only the matching successful upgrade can finish this hand-over.
+    WorkAndFront { owner: String, scope: Scope, epoch: u64 },
 }
 
 /// What the controller tells the screen.
@@ -530,6 +532,8 @@ pub struct Ui {
     step: Step,
     owner: Option<String>,
     revision: u64,
+    /// Changes to control invalidate an open menu or an outstanding hand-over. New pictures alone do not.
+    access_epoch: u64,
     observed: Option<Observed>,
     approvals: Vec<Approval>,
     next_ask: u64,
@@ -568,7 +572,7 @@ impl Default for Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { call: None, step: Step::Idle, owner: None, revision: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume_wanted: false, seen: None, ring: None, done: None, strip_open: false, fronts: 0, fronting: false }
+        Ui { call: None, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume_wanted: false, seen: None, ring: None, done: None, strip_open: false, fronts: 0, fronting: false }
     }
 
     pub fn step(&self) -> &Step {
@@ -614,6 +618,9 @@ impl Ui {
     /// The strip over the screen is up, or is not, as the app that draws it says. It is the app's word and is asked of nobody: what is heard from the strip while a window is handed over is heard only while
     /// it is up, and a strip that is gone while one is handed over hands it back (`handed_without_strip`).
     pub fn strip_is(&mut self, up: bool) {
+        if self.strip_open && !up {
+            self.access_epoch += 1;
+        }
         self.strip_open = up;
     }
 
@@ -648,6 +655,7 @@ impl Ui {
         if matches!(step, Step::Idle | Step::Ended(_)) {
             self.call = None;
         }
+        self.access_epoch += 1;
         self.step = step;
         // A press of "Switch to" is for the share that it was made in.
         self.fronting = false;
@@ -681,6 +689,9 @@ impl Ui {
     /// What a press of the person means now, as a request for the controller, or none where it means nothing. A stop takes effect here at once and is
     /// then asked for: the screen never shows a share as going on that the person has ended.
     pub fn intend(&mut self, intent: Intent) -> Option<Request> {
+        if matches!(intent, Intent::Access(_) | Intent::Front | Intent::Back | Intent::Pause | Intent::Resume) {
+            self.access_epoch += 1;
+        }
         // What the last press was turned away for is told until the next press, whatever it is.
         if matches!(&self.step, Step::Live(live) if live.turned.is_some()) {
             self.with_live(|live| live.turned = None);
@@ -825,6 +836,9 @@ impl Ui {
 
     /// What the controller said. A share that is not going on takes nothing but its end: a late word of one that was stopped changes nothing.
     pub fn apply(&mut self, event: Event) {
+        if matches!(event, Event::Reach(_) | Event::Paused(_) | Event::Resumed | Event::Turned(_) | Event::Handed(_)) {
+            self.access_epoch += 1;
+        }
         if let Event::Ended(why) = event {
             // A card has no lease to end: the person's stop that is heard while one is shown is the word of the share that the card took the place of (`Command::Select`), and it comes after the card does.
             let echo = matches!((&why, &self.step), (EndWhy::Person, Step::Preview(_)));

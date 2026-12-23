@@ -94,6 +94,25 @@ wait 300
 sharepress stop
 wait 400
 render @OUT@/12_thread_stopped.png
+# Only the share opened from this call offers the single handoff.
+waitctl chat-screen-dismiss 5000
+ctl chat-screen-dismiss
+callgear ready nogear
+waitctl call-screen 5000
+ctl call-screen
+waitctl chat-screen-window 5000
+ctl chat-screen-window
+waitctl chat-screen-go 5000
+ctl chat-screen-go
+waitctl voice-access 5000
+ctl voice-access
+waitctl voice-access-work-front 5000
+render @OUT@/20_call_handoff.png
+ctl voice-access-work-front
+wait 400
+render @OUT@/21_call_control.png
+callgear off
+wait 400
 sharelog @OUT@/asked.txt
 share off
 quit

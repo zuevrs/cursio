@@ -49,6 +49,17 @@ impl share::Controller for Desk {
                 Some(share::Event::Pictured(share::Picture { id: "p1.0000".to_string(), width: 16, height: 10, png: Arc::new(MADE_UP.to_vec()) }))
             }
             share::Request::Grant { .. } => Some(share::Event::Granted { frame: None }),
+            share::Request::WorkAndFront { owner, scope, epoch } => {
+                share::with(|ui| {
+                    if ui.access_matches(&owner, &scope, epoch, share::Reach::Look) {
+                        ui.apply(share::Event::Reach(share::Reach::Work));
+                        if ui.intend(share::Intent::Front).is_some() {
+                            ui.apply(share::Event::Handed(true));
+                        }
+                    }
+                });
+                None
+            }
             share::Request::Work { .. } => Some(share::Event::Reach(share::Reach::Work)),
             share::Request::Look { .. } => Some(share::Event::Reach(share::Reach::Look)),
             share::Request::Resume => Some(share::Event::Resumed),
@@ -67,6 +78,7 @@ fn describe(request: &share::Request) -> String {
             let shown = picture.as_ref().map(|id| format!(" for picture {id}")).unwrap_or_default();
             format!("grant {} to {}{shown}", scope_words(scope), recipient.agent)
         }
+        share::Request::WorkAndFront { scope, .. } => format!("work and front {}", scope_words(scope)),
         share::Request::Work { scope } => format!("work {}", scope_words(scope)),
         share::Request::Look { scope } => format!("look {}", scope_words(scope)),
         share::Request::Pause => "pause".to_string(),

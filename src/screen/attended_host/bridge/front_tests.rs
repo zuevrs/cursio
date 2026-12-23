@@ -352,3 +352,88 @@ fn the_end_of_the_share_ends_the_hand_over_with_its_microphone() {
     assert_eq!(*mouth.ended.locked(), vec![Ending::Cancel]);
     assert!(!scene.live.is_handed(THREAD), "a stop takes the hand-over with the lease");
 }
+
+fn call_view(scene: &Scene) -> ui::Command {
+    let ask = {
+        let mut strip = scene.strip.0.locked();
+        let select = ui::Command::Select { agent: "Claude".into(), scope: window(), listed: None, call: Some(23) };
+        assert_eq!(strip.command(THREAD, select), Ok(None));
+        strip.intend(ui::Intent::Share).unwrap()
+    };
+    scene.bridge.request(ask);
+    run_all(&scene.queue);
+    let mut strip = scene.strip.0.locked();
+    strip.strip_is(true);
+    strip.work_and_front(THREAD).unwrap()
+}
+
+fn queue_work_and_front(scene: &Scene) {
+    let command = call_view(scene);
+    let request = scene.strip.0.locked().command(THREAD, command).unwrap().unwrap();
+    scene.bridge.request(request);
+}
+
+#[test]
+fn work_and_front_waits_for_the_platform_to_arm_the_same_window() {
+    let scene = scene(false);
+    queue_work_and_front(&scene);
+    let strip = scene.strip.clone();
+    *scene.machine.during_arm.locked() = Some(Arc::new(move || {
+        let strip = strip.0.locked();
+        assert_eq!(strip.live().unwrap().reach, ui::Reach::Work);
+        assert_eq!(strip.fronts(), 0, "the controller's Reach alone cannot hand over the window");
+    }));
+    run_all(&scene.queue);
+    let log = scene.machine.said();
+    let arm = log.iter().position(|line| line.contains("acts=true")).unwrap();
+    assert_eq!(log.iter().filter(|line| *line == "bring_forward").count(), 1);
+    assert_eq!(log.last().unwrap(), "bring_forward");
+    assert!(arm + 1 < log.len());
+    assert!(scene.handed());
+    assert!(!log.iter().any(|line| line.contains("resume")));
+}
+
+#[test]
+fn work_and_front_is_never_implied_by_ordinary_work_or_a_late_event() {
+    let scene = scene(false);
+    let stale = call_view(&scene);
+    assert_eq!(scene.strip.0.locked().command("another", stale.clone()), Ok(None));
+    assert!(scene.press(ui::Intent::Access(ui::Reach::Work)));
+    run_all(&scene.queue);
+    assert!(scene.press(ui::Intent::Access(ui::Reach::Look)));
+    run_all(&scene.queue);
+    assert_eq!(scene.strip.0.locked().command(THREAD, stale), Ok(None));
+    scene.strip.0.locked().apply(ui::Event::Reach(ui::Reach::Work));
+    assert!(!scene.machine.said().iter().any(|line| line == "bring_forward"));
+    assert!(!scene.handed());
+}
+
+#[test]
+fn work_and_front_never_follows_a_refusal_pause_or_replacement() {
+    for case in ["rejected", "paused", "stopped", "changed", "late", "closed", "lost strip"] {
+        let scene = scene(false);
+        queue_work_and_front(&scene);
+        let strip = scene.strip.clone();
+        match case {
+            "rejected" => *scene.machine.arms.locked() = Err("denied".into()),
+            "changed" => scene.machine.picks.locked().as_mut().unwrap().generation = "other".into(),
+            "stopped" => assert!(scene.press(ui::Intent::Stop)),
+            "paused" => *scene.machine.during_arm.locked() = Some(Arc::new(move || {
+                strip.0.locked().intend(ui::Intent::Pause);
+            })),
+            "closed" => *scene.machine.during_arm.locked() = Some(Arc::new(move || {
+                strip.0.locked().finish_call_share(THREAD, 23);
+            })),
+            "lost strip" => strip.0.locked().strip_is(false),
+            "late" => strip.0.locked().apply(ui::Event::Reach(ui::Reach::Work)),
+            _ => unreachable!(),
+        }
+        run_all(&scene.queue);
+        let log = scene.machine.said();
+        assert!(!log.iter().any(|line| line == "bring_forward" || line.contains("resume")), "{case}: {log:?}");
+        if matches!(case, "stopped" | "changed" | "lost strip" | "late") {
+            assert!(!log.iter().any(|line| line.contains("acts=true")), "{case}: {log:?}");
+        }
+        assert!(!scene.live.is_handed(THREAD), "{case}");
+    }
+}

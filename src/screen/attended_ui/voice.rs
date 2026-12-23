@@ -114,9 +114,34 @@ pub enum Command {
     Stop,
     /// The app of the window that is shown is asked to come in front: the person's own press of "Switch to", which leaves the share as it stands. Added at the end.
     Front,
+    /// Bound to the share that was shown when the person opened the call's access menu.
+    WorkAndFront { owner: String, scope: Scope, epoch: u64 },
 }
 
 impl Ui {
+    /// One explicit action for an ongoing call's own unpaused window. The ordinary access action never switches apps.
+    pub fn work_and_front(&self, thread: &str) -> Option<Command> {
+        let scope = &self.live()?.scope;
+        self.access_matches(thread, scope, self.access_epoch, Reach::Look).then(|| Command::WorkAndFront {
+            owner: thread.to_string(), scope: scope.clone(), epoch: self.access_epoch,
+        })
+    }
+
+    pub(crate) fn access_matches(&self, thread: &str, scope: &Scope, epoch: u64, reach: Reach) -> bool {
+        self.access_epoch == epoch && self.call_of(thread).is_some() && self.strip_up() && !scope.is_display() && !self.fronting()
+            && self.live().is_some_and(|live| &live.scope == scope && live.reach == reach && live.paused.is_none() && !live.handed
+                && live.asking.as_ref().is_none_or(|ask| ask.kind == AskKind::Work))
+    }
+
+    /// One reach confirmation and one explicit Front must be the only changes to control since the request.
+    pub(crate) fn finish_work_front(&mut self, thread: &str, epoch: u64, event: Event) -> bool {
+        if self.is_of(thread) && self.fronting && self.access_epoch == epoch + 2 {
+            self.apply(event);
+            return true;
+        }
+        false
+    }
+
     /// What the Voice screen shows for `thread`: none where the Thread holds no share. A picture, a ring and a result are only of a share that goes on, and a share that is over shows none.
     pub fn voice(&self, thread: &str) -> Option<Voice> {
         if !self.is_of(thread) {
@@ -154,6 +179,13 @@ impl Ui {
             Command::Resume => Intent::Resume,
             Command::Stop => Intent::Stop,
             Command::Front => Intent::Front,
+            Command::WorkAndFront { owner, scope, epoch } => {
+                if owner != thread || !self.access_matches(thread, &scope, epoch, Reach::Look) {
+                    return Ok(None);
+                }
+                let Some(Request::Work { .. }) = self.intend(Intent::Access(Reach::Work)) else { return Ok(None) };
+                return Ok(Some(Request::WorkAndFront { owner, scope, epoch: self.access_epoch }));
+            }
         };
         if !self.is_of(thread) {
             return Ok(None);

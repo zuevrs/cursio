@@ -220,8 +220,13 @@ impl ChatView {
 
     /// A press of the person on the screen's controls, which is the same as a conversation's word for it: the command goes to the share, and the screen follows how it stands.
     pub(super) fn voice_command(&mut self, command: share::Command, window: &mut Window, cx: &mut Context<Self>) {
-        super::screen_strip::follow(self.theme, cx);
         let owner = self.share_owner(cx);
+        if matches!(&command, share::Command::WorkAndFront { .. })
+            && !self.screen_call().is_some_and(|call| share::with(|ui| ui.call_of(&owner) == Some(call)))
+        {
+            return;
+        }
+        super::screen_strip::follow(self.theme, cx);
         if let Err(why) = share::command(&owner, command) {
             self.terminal.update(cx, |terminal, cx| terminal.note(&cannot_words(&why), cx));
         }
@@ -289,7 +294,10 @@ impl ChatView {
             cx,
         );
         let tip = widgets::tip_of(tr_f!("What {agent} may do", agent = voice.agent), None, theme);
-        let rows = access_rows(view, voice, theme);
+        // Reopening the menu after granting control counts as taking over the mouse.
+        // Offer one explicit handoff only for the window this call is showing.
+        let handoff = if call.is_some() && call == self.screen_call() { share::with(|ui| ui.work_and_front(&owner)) } else { None };
+        let rows = access_rows(view, voice, handoff, theme);
         let access_button = named(widgets::list_button("voice-access-list", access_button, Anchor::TopRight, rows, tip), || "voice-access".to_string());
 
         let line = div()
@@ -405,12 +413,16 @@ pub(super) fn front_words(voice: &share::Voice) -> Option<String> {
 
 /// The list that the access control opens: to work or to look alone (the person's own press is the right to work), to switch to the app of the window that is shown, to pause or go on, and to stop
 /// showing. A whole screen is never given the right to work, and has no app to switch to.
-fn access_rows(view: WeakEntity<ChatView>, voice: &share::Voice, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+fn access_rows(view: WeakEntity<ChatView>, voice: &share::Voice, handoff: Option<share::Command>, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let (reach, paused) = (voice.access, voice.paused.is_some());
     let can_work = !voice.scope.as_ref().is_some_and(|scope| scope.is_display());
     let front = front_words(voice);
     move |menu, _, _| {
         let (pause_words, pause) = if paused { (tr!("Resume"), share::Command::Resume) } else { (tr!("Pause"), share::Command::Pause) };
+        let menu = match handoff.clone() {
+            Some(command) => menu.item(access_row(&view, "voice-access-work-front", tr!("Allow control and switch").to_string(), false, true, command, theme)),
+            None => menu,
+        };
         let mut menu = menu
             .item(access_row(&view, "voice-access-work", tr!("Control allowed").to_string(), reach == share::Reach::Work, can_work, share::Command::Access(share::Reach::Work), theme))
             .item(access_row(&view, "voice-access-look", tr!("View only").to_string(), reach == share::Reach::Look, true, share::Command::Access(share::Reach::Look), theme))

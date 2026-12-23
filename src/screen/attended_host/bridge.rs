@@ -614,6 +614,41 @@ impl ui::Controller for Bridge {
         }
         match request {
             ui::Request::Grant { owner, scope, picture, .. } => self.lend(owner, scope, Authority::View, picture),
+            ui::Request::WorkAndFront { owner, scope, epoch } => {
+                let began = self.stops.load(Ordering::SeqCst);
+                self.job(move |bridge| {
+                    let ui::Scope::Window { id, app, .. } = &scope else { return };
+                    let current = |authority| {
+                        if began != bridge.stops.load(Ordering::SeqCst) {
+                            return false;
+                        }
+                        let mut valid = false;
+                        bridge.face.with(&mut |strip| {
+                            // Only the Reach(Work) of this exact grant may intervene. Never switch in response to a generic Reach event.
+                            valid = match authority {
+                                Authority::View => strip.access_matches(&owner, &scope, epoch, ui::Reach::Look),
+                                Authority::Do => strip.access_matches(&owner, &scope, epoch + 1, ui::Reach::Work)
+                                    && strip.intend(ui::Intent::Front) == Some(ui::Request::Front),
+                            };
+                        });
+                        valid
+                    };
+                    bridge.live.work_and_front(&owner, *id, app, LEASE_MS, current, |outcome| {
+                        let mut delivered = false;
+                        bridge.face.with(&mut |strip| {
+                            let event = match &outcome {
+                                Ok(()) => ui::Event::Handed(bridge.live.is_handed(&owner)),
+                                Err(why) => ui::Event::Turned(ui::Turned::Front(why.reason.clone())),
+                            };
+                            delivered = strip.finish_work_front(&owner, epoch, event);
+                        });
+                        if !delivered && outcome.is_ok() {
+                            bridge.live.hand_back(&owner);
+                        }
+                    });
+                    bridge.keep_the_pause(&owner);
+                });
+            }
             ui::Request::Work { scope } => {
                 let Some(owner) = self.owner() else { return };
                 self.lend(owner, scope, Authority::Do, None);

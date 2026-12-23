@@ -456,6 +456,41 @@ impl Live {
     /// which the yes to a screen names and the yes to a window does not (`share_display`).
     fn share_of(&self, thread: &str, pick: Pick, chosen: Option<&str>, authority: Authority, ttl_ms: u64, picture: Option<&str>) -> Result<Grant, Refusal> {
         let _making = self.making.locked();
+        self.share_locked(thread, pick, chosen, authority, ttl_ms, picture, None)
+    }
+
+    /// Keep the previous view, its replacement and the hand-over under one lock. A later grant cannot become the target of an earlier press.
+    /// The controller announces a grant before the platform arms it. Only a successful arm may ask the caller to confirm the switch.
+    pub(crate) fn work_and_front(
+        &self, thread: &str, window: u32, app: &str, ttl_ms: u64,
+        current: impl Fn(Authority) -> bool, finish: impl FnOnce(Result<(), Refusal>),
+    ) {
+        let _making = self.making.locked();
+        let Some(view) = self.controller.lease_facts(thread) else { return };
+        if view.scope != Scope::Window || view.authority != Authority::View || view.paused || self.platform.standing() != Standing::Running
+            || !self.stood.locked().as_ref().is_some_and(|stood| stood.lease == view.id && stood.window == window)
+            || !current(Authority::View)
+        {
+            return;
+        }
+        let Ok(grant) = self.share_locked(thread, Pick::Window(window), Some(app), Authority::Do, ttl_ms, None, Some(&view)) else { return };
+        let running = || self.platform.standing() == Standing::Running && self.controller.lease_facts(thread).is_some_and(|work| {
+            work.id == grant.lease && work.authority == Authority::Do && work.scope == Scope::Window && !work.paused
+                && work.window == view.window && work.generation == view.generation
+        });
+        if running() && current(Authority::Do) {
+            // Ordinary Switch to can also be used for recovery while paused. This combined action cannot.
+            let result = if running() { self.hand_over(thread) } else { Err(Refusal::new(Code::Paused, "window control paused")) };
+            if result.is_ok() && !running() {
+                self.hand_back(thread);
+            }
+            finish(result);
+        }
+    }
+
+    fn share_locked(
+        &self, thread: &str, pick: Pick, chosen: Option<&str>, authority: Authority, ttl_ms: u64, picture: Option<&str>, view: Option<&super::LeaseFacts>,
+    ) -> Result<Grant, Refusal> {
         if self.is_closed() {
             return Err(switched_off());
         }
@@ -474,7 +509,7 @@ impl Live {
             self.platform.withdraw_screen();
             self.mac.forget();
         }
-        let lent = self.lend(thread, pick, chosen, authority, ttl_ms, picture);
+        let lent = self.lend(thread, pick, chosen, authority, ttl_ms, picture, view);
         if let Err(refusal) = &lent
             && replacing
         {
@@ -491,7 +526,7 @@ impl Live {
 
     /// A yes, step by step: a pick, the agent seated with it, then a lease, then the platform armed with the lease's own id, for a screen the person's yes to the picture that they were shown, and last, for
     /// a window, where it stands (`Stood`): the place is read after the yes and the arm, and no step that refuses reads it.
-    fn lend(&self, thread: &str, pick: Pick, chosen: Option<&str>, authority: Authority, ttl_ms: u64, picture: Option<&str>) -> Result<Grant, Refusal> {
+    fn lend(&self, thread: &str, pick: Pick, chosen: Option<&str>, authority: Authority, ttl_ms: u64, picture: Option<&str>, view: Option<&super::LeaseFacts>) -> Result<Grant, Refusal> {
         // The agent that is at this Thread, by the key of its card: the one that the Mac's link is told is at it, and that a yes to a screen is made for. A Thread that this has not bound has none.
         let Some(agent) = self.agents.locked().get(thread).cloned() else {
             return Err(Refusal::new(Code::NotConnected, "no agent is bound to this Thread"));
@@ -514,6 +549,12 @@ impl Live {
             && !is_the_app(app, &picked.app)
         {
             return Err(Refusal::new(Code::WindowGone, "the window that you chose was replaced by another one: choose it again"));
+        }
+        if let Some(view) = view
+            && (view.window != picked.window || view.generation != picked.generation
+                || !self.controller.lease_facts(thread).is_some_and(|now| now.id == view.id && !now.paused))
+        {
+            return Err(Refusal::new(Code::WindowGone, "the shared window is no longer available"));
         }
         self.mac.pick(picked.clone());
         self.mac.seat(thread, &agent);

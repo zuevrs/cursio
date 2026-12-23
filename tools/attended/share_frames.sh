@@ -47,10 +47,11 @@ else
   ok "no step of the share was refused"
 fi
 
-# What the presses asked of the controller: a Go, a Pause, a Resume, the yes to the question, then a second Go and a Stop.
+# What the presses asked of the controller: a Go, a Pause, a Resume, the yes to the question, then a second Go and a Stop, then one handoff scoped to a call.
 if [ -f "$OUT/asked.txt" ]; then
   got=$(sed -E 's/^(grant|pause|resume|answer|stop|work|listen).*/\1/' "$OUT/asked.txt" | tr '\n' ' ')
-  if [ "$got" = "grant pause resume answer grant stop " ]; then ok "the presses reached the controller in order"; else no "the presses asked: $got"; fi
+  if [ "$got" = "grant pause resume answer grant stop grant work stop " ]; then ok "the presses reached the controller in order"; else no "the presses asked: $got"; fi
+  if grep -q '^work and front ' "$OUT/asked.txt"; then ok "the call asked to work and switch together"; else no "the handoff was missing"; fi
   if grep -q '^answer 7 allow$' "$OUT/asked.txt" && grep -q '^stop Person$' "$OUT/asked.txt"; then ok "the yes to the one question and the Stop are the person's"; else no "the answer or the Stop is missing in asked.txt"; fi
 else
   no "the run left no asked.txt"
@@ -58,7 +59,7 @@ fi
 
 for frame in 01_thread_button 02_list 03_card 03_cancelled 04_thread_sharing 04_strip_looking 05_strip_hands_on 06_strip_paused 07_strip_marking 07_marks 08_strip_asking 08_thread_asking \
   09_strip_answered 10_thread_ended 11_thread_dismissed 12_thread_stopped 13_voice_head_before_a_conversation 14_voice_waiting 15_voice_seen 16_voice_pointed 17_voice_clicked \
-  18_voice_next_picture 19_voice_access_list; do
+  18_voice_next_picture 19_voice_access_list 20_call_handoff 21_call_control; do
   if [ -s "$OUT/$frame.png" ]; then ok "frame $frame"; else no "frame $frame was not drawn"; fi
 done
 native=0

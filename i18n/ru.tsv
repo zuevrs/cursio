@@ -7972,6 +7972,7 @@ Already on in Settings?	Уже включено в настройках?
 macOS keeps the switch for the build from before an update. Remove Cursio from the list, add it again, then reopen Cursio	macOS хранит переключатель для сборки, что была до обновления. Удалите Cursio из списка, добавьте его снова и перезапустите Cursio
 # src/chat_ui/voice_screen.rs
 Control allowed	Управление разрешено
+Allow control and switch	Разрешить управление и перейти
 View only	Только просмотр
 an element	элемент
 the window	окно

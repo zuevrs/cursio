@@ -166,6 +166,8 @@ fn the_controls_of_the_head_are_the_persons_presses_and_give_nothing_before_the_
         assert!(open.contains_key(row), "{row} is in the list: {:?}", names_with(&open, "voice-"));
     }
 
+    assert!(!open.contains_key("voice-access-work-front"), "a share that predates the call cannot be handed over as part of it");
+
     // The right to work is the person's press and is asked of the controller; the screen says what is so until the controller answers.
     pressed(cx, handle, "voice-access-work");
     assert!(matches!(held.asked().last(), Some(share::Request::Work { .. })), "the controller was asked: {:?}", held.asked());
@@ -230,6 +232,11 @@ fn a_window_shown_from_the_call_strip_is_taken_back_when_that_call_ends(cx: &mut
     say(cx, share::Event::Granted { frame: None });
     show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Waiting))));
     assert!(matches!(step(), share::Step::Live(_)));
+    let menu = opened(cx, handle, "voice-access");
+    assert!(menu.contains_key("voice-access-work-front"), "a call can hand its own window over in one press");
+    pressed(cx, handle, "voice-access-work-front");
+    assert!(matches!(held.asked().last(), Some(share::Request::WorkAndFront { .. })));
+    assert_eq!(voice_of(&view).access, share::Reach::Look, "no control before the controller says yes");
     show(cx, handle, &view, None);
     assert_eq!(held.asked().last(), Some(&share::Request::Stop(share::EndWhy::Person)));
     assert!(matches!(step(), share::Step::Ended(_)));
