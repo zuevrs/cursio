@@ -228,6 +228,8 @@ pub(super) struct Native {
     clear_asked: bool,
     /// The word of this window's picks: a message of a page that does not carry it is not one of ours.
     nonce: String,
+    freeze_id: u64,
+    frozen: Option<(Picture, Option<AreaRecipient>)>,
     visited: Visited,
     finding: Finding,
     /// Whether the page's place was drawn in the frame that is being made (`native_sentinel` hides the view when it was not).
@@ -552,6 +554,7 @@ impl Workspace {
     pub(in crate::workspace) fn native_page_drawn(&self) -> bool {
         let Some(native) = self.browser.native.as_ref() else { return false };
         native.source == Source::Person
+            && native.frozen.is_none()
             && native.sheet.is_none()
             && self.browser_shown()
             && self.native_tab().is_some_and(|tab| !is_blank(&tab.page) && tab.page.failed.is_none())
@@ -709,6 +712,8 @@ impl Workspace {
             sheet: None,
             clear_asked: false,
             nonce: fresh_nonce(),
+            freeze_id: 0,
+            frozen: None,
             visited,
             finding: Finding::default(),
             placed: Rc::default(),
@@ -777,6 +782,9 @@ impl Workspace {
 
     /// What the window knows, put into the web view for this frame.
     fn native_reconcile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.browser.pick.is_on() || !self.browser_shown() {
+            self.clear_frozen_page(cx);
+        }
         self.native_suggest_follow(window, cx);
         // An agent's browser that is not there is not shown: the person's own pages are.
         if self.browser.native.as_ref().is_some_and(|native| native.source == Source::Agent)
@@ -798,7 +806,7 @@ impl Workspace {
         let Some(native) = self.browser.native.as_mut() else { return };
         // What a view shows where its page has not painted yet is the pane's own ground, as the place of a page that is not drawn is (`native_page`).
         native.host.ground(ground_bytes(theme.card));
-        let drawn = shown && native.source == Source::Person && native.sheet.is_none() && !blank && !failed;
+        let drawn = shown && native.frozen.is_none() && native.source == Source::Person && native.sheet.is_none() && !blank && !failed;
         let want = drawn && page_has;
         // Who has the keyboard is asked, not only whether the page has it: a page that was hidden or taken out while it had the keyboard left it with the window itself, which
         // hears no letter, and that is put right whether the page is wanted or not.
@@ -852,6 +860,11 @@ impl Workspace {
         };
         if native.source == source {
             return;
+        }
+        native.freeze_id += 1;
+        if let Some((old, _)) = native.frozen.take() {
+            self.browser.pick = Pick::Off;
+            cx.drop_image(old.image, None);
         }
         native.source = source;
         self.browser.annotate.forget();
@@ -964,6 +977,7 @@ impl Workspace {
     /// still is (none when it was closed): what the window put into it is taken off it there (a pick that was on, the outlines of the elements picked, the marks of a search), because the window lets
     /// go of all of it here and the next frame speaks only to the page that is in front now. The page that comes to the front has none of it, and is asked nothing.
     fn native_in_front_changed(&mut self, left: Option<TabId>, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_frozen_page(cx);
         self.browser.annotate.forget();
         if let Some(native) = self.browser.native.as_mut() {
             // The last tab that is closed is replaced by a blank one, and that tab is `left` there: a page that is gone is told nothing.
@@ -1222,6 +1236,9 @@ impl Workspace {
         }
         let front = native.current == tab && native.source == Source::Person;
         if front {
+            if url_changed || loading || failed {
+                self.clear_frozen_page(cx);
+            }
             self.native_mirror_at();
             if url_changed {
                 self.annotate_followed(cx);
@@ -1588,6 +1605,58 @@ impl Workspace {
     // ---- what is drawn --------------------------------------------------------------------------------------------------------------
 
     /// The pane while the person's own pages are in front: their tabs, the page's place and the line at the foot. None while the agent's browser is.
+    pub(super) fn frozen_page(&self) -> Option<&Picture> {
+        self.browser.native.as_ref()?.frozen.as_ref().map(|(picture, _)| picture)
+    }
+
+    pub(super) fn frozen_target(&self) -> Option<&Option<AreaRecipient>> {
+        self.browser.native.as_ref()?.frozen.as_ref().map(|(_, target)| target)
+    }
+
+    pub(super) fn clear_frozen_page(&mut self, cx: &mut Context<Self>) {
+        if let Some(native) = self.browser.native.as_mut() {
+            native.freeze_id += 1;
+            if let Some((picture, _)) = native.frozen.take() {
+                self.browser.pick = Pick::Off;
+                cx.drop_image(picture.image, None);
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn freeze_page(&mut self, cx: &mut Context<Self>) {
+        let target = self.area_recipient(self.browser_deliver_targets(cx).first(), cx);
+        let Some(native) = self.browser.native.as_mut() else { return };
+        let Some(snapshot) = native.host.freeze(native.current) else { return };
+        native.freeze_id += 1;
+        let id = native.freeze_id;
+        let tab = native.current;
+        let host = Rc::downgrade(&native.host);
+        cx.spawn(async move |this, cx| {
+            let received = snapshot.await.ok();
+            let picture = cx.background_executor().spawn(async move {
+                let (png, (vw, vh)) = received?;
+                let mut pixels = image::load_from_memory_with_format(&png, image::ImageFormat::Png).ok()?.into_rgba8();
+                let (w, h) = pixels.dimensions();
+                for pixel in pixels.pixels_mut() { pixel.0.swap(0, 2); }
+                let image = Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]));
+                Some(Picture { image, seq: 0, w, h, vw, vh })
+            }).await;
+            let _ = this.update(cx, |ws, cx| {
+                if !ws.browser_shown() || !ws.browser.pick.is_on() || !ws.native_person() { return }
+                let Some(native) = ws.browser.native.as_mut() else { return };
+                if native.current != tab || native.freeze_id != id || !host.ptr_eq(&Rc::downgrade(&native.host)) { return }
+                if let Some(picture) = picture {
+                    native.frozen = Some((picture, target));
+                    cx.notify();
+                } else {
+                    ws.browser_area_cancel(cx);
+                    ws.browser_say(tr!("The picture was not kept").to_string(), Notice::Trouble, cx);
+                }
+            });
+        }).detach();
+    }
+
     pub(super) fn native_body(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         if !self.native_person() {
             return None;
@@ -1600,7 +1669,7 @@ impl Workspace {
                 .flex_col()
                 .children(self.native_taken_strip(cx))
                 .children(self.native_tabs(cx))
-                .child(self.native_page(cx))
+                .child(if self.frozen_page().is_some() { self.browser_page(cx).into_any_element() } else { self.native_page(cx).into_any_element() })
                 .child(self.browser_status(cx))
                 .into_any_element(),
         )

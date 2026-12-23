@@ -27,7 +27,7 @@ pub(crate) mod html;
 #[cfg(target_os = "macos")]
 pub(crate) mod inline;
 #[cfg(target_os = "macos")]
-mod web_view;
+pub(crate) mod web_view;
 // A comment on an element of the live page is the page's too: it reads what the page's view says.
 #[cfg(target_os = "macos")]
 mod comment;

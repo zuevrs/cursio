@@ -246,6 +246,10 @@ pub trait Host {
     fn find(&self, tab: TabId, text: &str, backwards: bool);
     /// Runs `source` in the world of the pick (the page's own scripts do not see it).
     fn script(&self, tab: TabId, source: &str);
+
+    /// Freeze the visible page for an explicit Area selection. Only a cropped part leaves the window.
+    #[cfg(target_os = "macos")]
+    fn freeze(&self, _tab: TabId) -> Option<futures::channel::oneshot::Receiver<(Vec<u8>, (u32, u32))>> { None }
     /// Opens the page's inspector. False where there is none.
     fn inspect(&self, tab: TabId) -> bool;
     /// The keyboard goes to the page (`on`), or comes back to the window's own view. Coming back is done wherever the keyboard is that is not the window's own view: a page that

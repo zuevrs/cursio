@@ -1099,6 +1099,8 @@ impl Workspace {
         self.browser.inspect_hover = None;
         self.browser.annotate.end();
         self.browser.pick = Pick::Armed;
+        #[cfg(target_os = "macos")]
+        if self.native_person() { self.freeze_page(cx); }
         let focus = self.browser.focus.clone();
         window.focus(&focus, cx);
         self.browser_say(tr!("Drag over the page to pick the part to add to the prompt").to_string(), Notice::Info, cx);
@@ -1107,6 +1109,7 @@ impl Workspace {
     /// The Area button is let go of, and the rectangle with it.
     fn browser_area_cancel(&mut self, cx: &mut Context<Self>) {
         self.browser.pick = Pick::Off;
+        self.clear_frozen_page(cx);
         self.browser.said = None;
         cx.notify();
     }
@@ -1139,7 +1142,8 @@ impl Workspace {
         let Some(rect) = self.browser.pick.rect() else { return };
         let (_, _, width, height) = self.browser.area.get();
         // A page with nothing drawn keeps the picture of the page before it, which is not on show and is not what was dragged over.
-        let Some(image) = self.browser.picture.as_ref().filter(|_| !area::blank(&self.browser.at)).map(|picture| picture.image.clone()) else {
+        let picture = if self.native_person() { self.frozen_page() } else { self.browser.picture.as_ref() };
+        let Some(image) = picture.filter(|_| !area::blank(&self.browser.at)).map(|picture| picture.image.clone()) else {
             self.browser.pick = Pick::Off;
             return;
         };
@@ -1154,13 +1158,22 @@ impl Workspace {
         self.browser.handing.ask();
         // The part is of the page that the picture was taken of, and not of the address that the window holds: that can be a page whose first picture has not come (the page was navigated to, gone back from,
         // or another tab came to the front), and the pixels are the page before it. The console is the held page's, so it is told only when the two are one page.
-        let source = area::source(self.browser.shown_at.as_ref(), &self.browser.at);
-        let errors = if source.console { self.browser.errors.clone() } else { Vec::new() };
+        let frozen = self.frozen_page();
+        let source = area::source(if frozen.is_some() { None } else { self.browser.shown_at.as_ref() }, &self.browser.at);
+        let errors = if frozen.is_none() && source.console { self.browser.errors.clone() } else { Vec::new() };
         let (url, title) = (source.url, source.title);
         // The window the picture is of, as the picture says it, and the width that was chosen for it where the picture is of that: what the page looked like to the person is what the agent reads the part against,
         // and a choice that the browser has not laid the page out at yet is not told with the size of a window that has another width.
-        let viewed = self.browser_viewed();
+        let viewed = frozen.map(|p| area::Viewed {
+            size: (p.vw, p.vh),
+            narrowed_to: crate::browser::native::width::narrowing_told((p.vw, p.vh), self.browser_width()),
+        }).or_else(|| self.browser_viewed());
         let recipient = self.area_recipient(self.browser_deliver_targets(cx).first(), cx);
+        if self.frozen_target().is_some_and(|held| *held != recipient) {
+            self.browser_area_cancel(cx);
+            return;
+        }
+        self.clear_frozen_page(cx);
         self.browser_say(tr!("Cutting out the part of the page\u{2026}").to_string(), Notice::Info, cx);
         cx.spawn(async move |this, cx| {
             let made = cx.background_executor().spawn(async move { area::keep(&image, crop) }).await;
@@ -2837,7 +2850,7 @@ impl Workspace {
                     cx,
                 )
             }))
-            .children(pictures.then(|| {
+            .children((pictures || cfg!(target_os = "macos")).then(|| {
                 self.browser_mode_button(
                     "browser-area-shot",
                     assets::MAXIMIZE,
@@ -3054,7 +3067,7 @@ impl Workspace {
         let blank = area::blank(&self.browser.at);
         let area = self.browser.area.clone();
         let this = cx.weak_entity();
-        let (viewport, shot) = match &self.browser.picture {
+        let (viewport, shot) = match self.frozen_page().or(self.browser.picture.as_ref()) {
             Some(picture) => (Some((picture.vw, picture.vh)), (!blank).then(|| picture.image.clone())),
             None => (None, None),
         };
@@ -3227,7 +3240,7 @@ impl Workspace {
                 .children(shot.map(|image| {
                     img(ImageSource::Render(image)).absolute().top_0().left_0().size_full().object_fit(ObjectFit::Contain)
                 }))
-                .when(self.browser.picture.is_none() || blank, |page| {
+                .when(!pictured, |page| {
                     if blank {
                         page.child(self.browser_start(cx).unwrap_or_else(|| {
                             div()

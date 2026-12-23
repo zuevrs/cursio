@@ -582,7 +582,7 @@ impl Host for Views {
         let queue = self.queue.clone();
         // WebKit calls this on the main thread, once: the picture is turned into a PNG there and put in the queue, which wakes the window.
         let done = RcBlock::new(move |image: *mut AnyObject, _error: *mut AnyObject| {
-            queue.push(key, Event::Shot(png_of(image)));
+            queue.push(key, Event::Shot(unsafe { image.as_ref() }.and_then(png_of)));
         });
         let asked = (|| -> Result<(), String> {
             // SAFETY: `WKSnapshotConfiguration` is made with `new` and given a rect (in the view's own points, from its top left corner, as the header says); with no width given the picture is as
@@ -601,11 +601,10 @@ impl Host for Views {
 }
 
 /// The PNG of what a snapshot gave (an `NSImage`), or nothing for no image or one that cannot be made into one.
-fn png_of(image: *mut AnyObject) -> Option<Vec<u8>> {
+pub(crate) fn png_of(image: &AnyObject) -> Option<Vec<u8>> {
     // SAFETY: the image is an `NSImage` or null (`as_ref` tells which); `TIFFRepresentation`, `imageRepWithData:`, `representationUsingType:properties:` (4 is `NSBitmapImageFileTypePNG`)
     // and `length` and `bytes` of the `NSData` are each the class's own, and each answer is checked before it is used; the bytes are copied before the data is let go of.
     unsafe {
-        let image = image.as_ref()?;
         let tiff: Option<Retained<AnyObject>> = msg_send![image, TIFFRepresentation];
         let reps = class_named(class_name!(NSBitmapImageRep)).ok()?;
         let rep: Option<Retained<AnyObject>> = msg_send![reps, imageRepWithData: &*tiff?];

@@ -1778,6 +1778,46 @@ impl Host for Page {
         };
     }
 
+    fn freeze(&self, tab: TabId) -> Option<futures::channel::oneshot::Receiver<(Vec<u8>, (u32, u32))>> {
+        let web = self.web_of(tab)?;
+        let world = self.world.clone();
+        let (tx, rx) = futures::channel::oneshot::channel();
+        let sender = Rc::new(RefCell::new(Some(tx)));
+        let held = web.clone();
+        let source = format!("{}\\nwindow.__cursioShotMask?.ok ? JSON.stringify([innerWidth, innerHeight]) : ''", super::pick::SHOT_MASK);
+        // Both WebKit callbacks run on the main thread. The verdict is a string from our isolated world.
+        let ready = RcBlock::new(move |value: *mut AnyObject, error: *mut AnyObject| {
+            let web = held.clone();
+            let layer = world.clone();
+            let restore = move || unsafe {
+                let _: () = msg_send![&*web, evaluateJavaScript: &*ns(super::pick::SHOT_UNMASK), inFrame: None::<&AnyObject>, inContentWorld: &*layer,
+                    completionHandler: None::<&DynBlock<dyn Fn(*mut AnyObject, *mut AnyObject)>>];
+            };
+            let size = unsafe { value.as_ref() }.filter(|_| error.is_null())
+                .and_then(|value| serde_json::from_str::<(u32, u32)>(&text_of(value)).ok());
+            let Some(size) = size.filter(|&(w, h)| w > 0 && h > 0 && w <= 16384 && h <= 16384) else {
+                restore();
+                return;
+            };
+            let sender = sender.clone();
+            let done = RcBlock::new(move |image: *mut AnyObject, error: *mut AnyObject| {
+                restore();
+                if error.is_null() && let Some(tx) = sender.borrow_mut().take()
+                    && !tx.is_canceled() && let Some(bytes) = unsafe { image.as_ref() }.and_then(crate::chat_ui::visual::web_view::png_of) {
+                    let _ = tx.send((bytes, size));
+                }
+            });
+            // WebKit copies the block. A nil configuration captures only this view's visible bounds.
+            unsafe {
+                let _: () = msg_send![&*held, takeSnapshotWithConfiguration: None::<&AnyObject>, completionHandler: &*done];
+            }
+        });
+        unsafe {
+            let _: () = msg_send![&*web, evaluateJavaScript: &*ns(&source), inFrame: None::<&AnyObject>, inContentWorld: &*self.world, completionHandler: &*ready];
+        }
+        Some(rx)
+    }
+
     fn inspect(&self, tab: TabId) -> bool {
         let Some(web) = self.web_of(tab) else { return false };
         if !responds(&web, sel!(_inspector)) {
