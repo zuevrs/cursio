@@ -1954,6 +1954,7 @@ No room for the element in the prompt	В промпте нет места для
 Click an element to add it to the prompt	Нажмите на элемент, чтобы добавить его в промпт
 Drag over the page to add that part to the prompt	Проведите мышью по странице, чтобы добавить эту часть в промпт
 That part is too small: drag over a larger part of the page	Эта область слишком мала: выделите область побольше
+The picture was not kept	Картинка не сохранена
 The picture was not kept: {error}	Картинка не сохранена: {error}
 {delivered} (copied to clipboard)	{delivered} (скопировано в буфер обмена)
 A file with that name cannot be given to a page	Файл с таким именем нельзя передать странице
