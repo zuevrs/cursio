@@ -1049,6 +1049,49 @@ fn a_press_that_was_kept_is_not_made_to_the_agent_of_another_server_that_asks_th
 }
 
 #[gpui_kit::test]
+fn a_lost_reply_is_not_replayed_to_a_replacement_server_and_the_refreshed_card_can_answer(cx: &mut TestAppContext) {
+    let room = room(cx, "far-words-server-return");
+    let (first, next) = ((7_u64 << 32) | 41, (9_u64 << 32) | 41);
+    room.peer.said(7, first);
+    begin_words(cx, &room, &[(7, NAME)], first, true);
+    says_once(cx, &room, 7, first);
+    room.peer.mode("lose_reply");
+    reply(cx, &room, 7, "old reply");
+    cx.run_until_parked();
+    assert_eq!(room.peer.typed(), ["7|old reply"]);
+    assert!(words_kept_for(cx, &room, 7).is_some_and(|text| text.contains("old reply")));
+
+    // A poll really fails before the same computer name brings back a different server. The pane,
+    // message and low half of the count are identical. Only the server part of the token changed.
+    room.handle
+        .update(cx, |_, window, cx| {
+            room.shell.update(cx, |shell, cx| shell.heard("box", Err("Connection refused".into()), window, cx));
+        })
+        .expect("the window is open");
+    room.peer.mode("ok");
+    room.peer.screen(7, NAME, &[]);
+    room.peer.said(7, next);
+    hears_status(cx, &room, &[(7, NAME)], next, true);
+    cx.run_until_parked();
+    assert_eq!(sends(&room).len(), 1, "reconnecting must not send a reply");
+
+    // Read through the card, without assigning the new token to the menu in the test.
+    show_card(cx, &room, 7);
+    cx.run_until_parked();
+    assert_eq!(room.shell.read_with(cx, |shell, _| shell.far_menu_count(&far(7))), Some(next));
+    reply(cx, &room, 7, "old reply");
+    cx.run_until_parked();
+    assert_eq!(sends(&room).len(), 1, "the uncertain reply still belongs to the first server");
+    assert_eq!(room.peer.typed(), ["7|old reply"]);
+    assert!(words_kept_for(cx, &room, 7).is_some_and(|text| text.contains("old reply")));
+
+    reply(cx, &room, 7, "new reply");
+    cx.run_until_parked();
+    assert_eq!(room.peer.typed(), ["7|old reply", "7|new reply"]);
+    assert_eq!(room.peer.intents(), [format!("7|1|{first}"), format!("7|2|{next}")]);
+}
+
+#[gpui_kit::test]
 fn words_whose_word_back_was_lost_are_typed_once_when_they_are_sent_again_with_the_intent_they_had(cx: &mut TestAppContext) {
     let room = room(cx, "far-once-words-lost");
     room.peer.said(7, 41);
