@@ -83,7 +83,7 @@ pub enum Domain {
 }
 
 /// The longest family name a file may carry, in letters.
-const MOST_FAMILY_LETTERS: usize = 64;
+pub(super) const MOST_FAMILY_LETTERS: usize = 64;
 
 impl Domain {
     /// The value as the file may carry it, or why not.

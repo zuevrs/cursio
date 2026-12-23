@@ -240,7 +240,9 @@ fn read_section(section: Section, entries: &toml::Table, seen: &mut usize, doc: 
             }
         }
         if let Value::String(text) = value {
-            if text.len() > MOST_TEXT_BYTES {
+            // A family that the exporter accepted may use four UTF-8 bytes per letter.
+            let limit = if section == Section::Terminal && id == "font_family" { 4 * allow::MOST_FAMILY_LETTERS } else { MOST_TEXT_BYTES };
+            if text.len() > limit {
                 doc.unsupported.push(Left { place: Place::Named(tidy(id)), why: Why::OutOfRange });
                 continue;
             }

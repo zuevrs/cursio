@@ -111,6 +111,20 @@ fn the_same_settings_make_the_same_file_and_it_reads_back_whole() {
 }
 
 #[test]
+fn a_font_family_at_the_character_limit_survives_the_exchange_in_utf8() {
+    let family = "\u{20000}".repeat(super::allow::MOST_FAMILY_LETTERS);
+    let config = format!("[font]\nfamily = \"{family}\"\n");
+    for from in [Platform::Mac, Platform::Windows] {
+        let made = export_all(&config, from);
+        let doc = file::read(&made.text).unwrap();
+        assert_eq!(carried(&doc), [("font_family", text(&family))]);
+        assert!(doc.unsupported.is_empty());
+    }
+    let too_long = headed(&format!("[terminal]\nfont_family = \"{family}x\"\n"));
+    assert_eq!(unsupported(&file::read(&too_long).unwrap()), [("font_family".to_string(), Why::OutOfRange)]);
+}
+
+#[test]
 fn the_file_of_a_pc_says_so_and_carries_what_a_pc_has() {
     let made = export_all(fixtures::WINDOWS, Platform::Windows);
     assert!(made.text.contains("from = \"windows\""));
