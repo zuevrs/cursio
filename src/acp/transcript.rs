@@ -62,7 +62,7 @@ pub enum Detail {
     More(usize),
     /// Lines of what a tool printed, between the first of them and the last, that are left out.
     Left(usize),
-    /// A command ended with this code, which is not 0 (zero is not told). It is the last of the details, after what it printed.
+    /// A command ended with this code. Checks also keep an explicit zero for task evidence. The code follows the output.
     Exit(i32),
     /// Lines of a change that are left out where a stretch of lines is longer than the card keeps of it: how many of them were put in and how many
     /// were taken away (`change_cut`). Where `More` says only how many entries were left out at the end, this keeps the size of the change true
@@ -1727,7 +1727,7 @@ pub(super) fn glance(details: &[Detail]) -> Vec<Detail> {
         shown.push(Detail::More(hidden));
     }
     // How a command ended is the last line, whatever of what it printed is not shown.
-    shown.extend(details.iter().filter(|detail| matches!(detail, Detail::Exit(_))).cloned());
+    shown.extend(details.iter().filter(|detail| matches!(detail, Detail::Exit(code) if *code != 0)).cloned());
     shown
 }
 
@@ -2469,8 +2469,11 @@ impl Transcript {
                     .and_then(|_| crate::chat::filed_output::file_away(seen));
                 (whole, filed)
             };
-            // How a command ended, when not with 0: after what it printed, which is cut in its middle and not at its end.
-            let exit: Vec<Detail> = shown.exit.filter(|code| *code != 0).map(Detail::Exit).into_iter().collect();
+            // A task must distinguish a check that exited successfully from one that merely stopped reporting.
+            // A known zero stays out of the printed lines and the card. Never manufacture one from completed.
+            let passed = shown.exit == Some(0) && parent_ok && !tool.stopped && tool.kind == "execute"
+                && crate::assistant_tasks::evidence::check_command(&tool.title, tool.args.as_deref()).is_some();
+            let exit: Vec<Detail> = shown.exit.filter(|code| *code != 0 || passed).map(Detail::Exit).into_iter().collect();
             // A command that the agent called done and told no code of, whose last lines are the words of a shell that could not run it (`activity::says_it_failed`), did not go well: the call ends as failed, as one
             // that the agent said failed does. A code that the agent told wins over any word (a 0 is known here, though it is not drawn), and a call that is no command is not read.
             let ended_ok = parent_ok && !(tool.kind == "execute" && tool.agent.is_none() && shown.exit.is_none() && crate::activity::says_it_failed(&on_screen));
@@ -2489,7 +2492,7 @@ impl Transcript {
             let inked = tool.inked_in(&details, whole.as_deref());
             // The end stays open to what comes after it while it has said nothing, or only what the call streamed.
             let told_before = tool.ended_with.take();
-            tool.ended_with = (details.is_empty() || from_stream).then(|| details.clone());
+            tool.ended_with = (details.is_empty() || matches!(details.as_slice(), [Detail::Exit(0)]) || from_stream).then(|| details.clone());
             // An end that is told again and has nothing more to say than the one before is not told.
             if !(retell && told_before.as_ref() == Some(&details)) {
                 draws.push(Draw::Ended { id: id.to_string(), title: tool.title.clone(), ok: ended_ok, details, printed });

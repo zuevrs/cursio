@@ -82,3 +82,29 @@ fn a_placeholder_execute_title_upgrades_when_its_command_arrives_and_raw_command
         "failed Terminal should upgrade title from echoed JSON and omit raw command JSON from details: {term_end:?}"
     );
 }
+
+#[test]
+fn a_check_keeps_an_explicit_zero_for_task_results_without_printing_it_or_guessing_a_missing_code() {
+    let mut talk = Talk::new(Options { chat: true, ..options(false) });
+    talk.up();
+    talk.says(chat::Input::Say { text: "check".into(), files: vec![] });
+    talk.heard();
+    for (id, status, output, expected) in [
+        ("pass", "completed", json!({"exitCode": 0}), Some(0)),
+        ("missing", "completed", json!({"stdout": "done"}), None),
+        ("failure", "failed", json!({"exitCode": 1}), Some(1)),
+        ("contradiction", "failed", json!({"exitCode": 0}), None),
+    ] {
+        talk.update(json!({"sessionUpdate":"tool_call", "toolCallId":id, "status":"in_progress", "kind":"execute", "title":"python3 -m unittest test_color"}));
+        talk.heard();
+        talk.update(json!({"sessionUpdate":"tool_call_update", "toolCallId":id, "status":status, "rawOutput":output}));
+        let events = talk.heard();
+        let details = events.iter().find_map(|event| match event {
+            chat::Event::ToolEnded { id: call, details, .. } if call == id => Some(details),
+            _ => None,
+        }).expect("a completed command");
+        let code = details.iter().find_map(|detail| match detail { chat::Detail::Exit(code) => Some(*code), _ => None });
+        assert_eq!(code, expected, "{id}");
+        assert!(!crate::acp::transcript::glance(details).contains(&chat::Detail::Exit(0)));
+    }
+}

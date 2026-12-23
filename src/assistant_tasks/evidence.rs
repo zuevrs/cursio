@@ -57,7 +57,7 @@ mod stand;
 
 pub use anchor::{Anchor, Binding, Dirty, Mismatch, Stamp, WorktreeId};
 pub use changes::{Change, Changes, Held, Totals};
-pub use check::{Check, Currency, Outcome, RunRecord, Source, Tally, from_pull, from_runs, from_thread, settle, tally};
+pub use check::{Check, Currency, Outcome, RunRecord, Source, Tally, check_command, from_pull, from_runs, from_thread, settle, tally};
 pub use claim::{Claim, Verdict, claims};
 pub use look::{Found, Look, Patch, Reach, Seen, Witness, look};
 

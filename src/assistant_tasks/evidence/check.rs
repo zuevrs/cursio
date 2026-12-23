@@ -1,7 +1,7 @@
 //! The checks that were seen to end, and the five things each can have come to.
 //!
 //! A check here is never what an assistant says it ran. It is a command of the task's Thread that Cursio saw finish, a check of a pull request that GitHub reported, or a record of a run that Cursio
-//! itself made and kept. Whether a check PASSED is not read from the absence of an error: a Thread tells a command's exit code only when it is not zero, so a command that ended with no code told
+//! itself made and kept. Whether a check PASSED is not read from the absence of an error: a command that ended with no code told
 //! has come to `unknown`, and only a zero that was told (or a service that said it passed) is a pass.
 
 use super::*;
@@ -43,7 +43,7 @@ pub enum Ended {
     Stopped,
     /// It has not ended.
     Running,
-    /// It ended, and no code was told: a Thread tells a code only when it is not zero, so this is not a pass.
+    /// It ended without a reported code. That is not proof of a pass.
     NoCode,
     /// A runner left it out.
     Skipped,
@@ -292,15 +292,19 @@ const COMMAND_VERBS: &[&str] = &["run", "running", "ran", "bash", "shell", "exec
 
 /// The lines of a call of the `execute` kind that may be its command: the title without the verb that may stand before it and without the backticks that an adapter puts round it, and the
 /// command that some agents give beside a title that says only what the call is for. The Thread reads the same title where an engine may not look, so this is a small copy of that reading.
-fn command_lines(tool: &crate::chat::Tool) -> [&str; 2] {
-    let title = tool.title.trim();
+pub fn check_command<'a>(title: &'a str, args: Option<&'a str>) -> Option<&'a str> {
+    let title = title.trim();
     let lead = title.split_whitespace().next().map(|word| word.trim_end_matches(':').to_ascii_lowercase());
     let command = match lead {
         Some(word) if COMMAND_VERBS.contains(&word.as_str()) => title[title.find(char::is_whitespace).unwrap_or(title.len())..].trim(),
         _ => title,
     };
-    let given = tool.args.as_deref().unwrap_or("").trim();
-    [crate::activity::without_wrapping_ticks(command).trim(), crate::activity::without_wrapping_ticks(given).trim()]
+    let given = args.unwrap_or("").trim();
+    [command, given].into_iter().find_map(|line| {
+        let line = crate::activity::without_wrapping_ticks(line).trim();
+        let words = crate::activity::command_words(line);
+        (is_check(words) || is_check(line)).then_some(words)
+    })
 }
 
 /// What a command printed that can be shown. Lines that a tool left out are counted among the lines it printed, and what is shown is cut to a width and taken through the privacy rules of a report.
@@ -331,7 +335,7 @@ fn ended_of(tool: &crate::chat::Tool) -> Ended {
     match (tool.state, code) {
         (ToolState::Running, _) => Ended::Running,
         (ToolState::Stopped, _) => Ended::Stopped,
-        // A zero is never told by a Thread, but a code that is told is what it is.
+        // Only a code explicitly supplied with the command proves a zero.
         (_, Some(0)) => Ended::Zero,
         (_, Some(code)) => Ended::Code(code),
         (ToolState::Failed, None) => Ended::Failed,
@@ -357,10 +361,7 @@ pub fn from_thread(items: &[Item], thread: &str, binding: &Binding) -> Result<To
             continue;
         }
         // What the command does stands inside a shell that is started to run it (`bash -lc "cd app && npm test"`): the line is read as it was written and as it is once unwrapped.
-        let Some(words) = command_lines(tool).into_iter().find_map(|line| {
-            let words = crate::activity::command_words(line);
-            (is_check(words) || is_check(line)).then_some(words)
-        }) else {
+        let Some(words) = check_command(&tool.title, tool.args.as_deref()) else {
             continue;
         };
         let name = super::shown(words, MOST_NAME);
