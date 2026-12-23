@@ -523,6 +523,26 @@ fn rows_that_are_added_while_another_tab_is_in_front_go_to_no_prompt_and_wait_fo
     assert_eq!(chosen(cx, &ws), Some(vec![false, true]), "the rows that were ticked are still ticked");
     assert!(sheet_is_open(cx, &ws), "and what the record found is still there to be looked at");
 
+    // The other tab might also have a Thread. It must not inherit the selection or receive a report meant for the Browser's own tab.
+    cx.update(|cx| {
+        let terminal = ws.read(cx).panes[&SHELL].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[
+                Told::Reset,
+                Told::Hello { who: "Claude".into(), cwd: "/w/other".into(), ready: true, session: Some("other".into()) },
+                Told::Takes { image: true },
+            ], cx)
+        });
+    });
+    cx.run_until_parked();
+    let other = cx.update(|cx| ws.read(cx).panes[&SHELL].chat.clone().expect("the other tab has its own Thread"));
+    let original = cx.update(|cx| other.read(cx).draft(cx));
+    tick_rows(cx, &ws, &[0]);
+    add(cx, handle, &ws);
+    assert_eq!(cx.update(|cx| other.read(cx).draft(cx)), original);
+    assert_eq!(chosen(cx, &ws), Some(vec![false, true]));
+    assert_eq!(draft(cx, &ws), written);
+
     // Back in the Browser's tab the same press adds them, once.
     browser_in_front(cx, &ws, true);
     add(cx, handle, &ws);

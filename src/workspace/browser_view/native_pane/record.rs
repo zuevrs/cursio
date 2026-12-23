@@ -13,6 +13,8 @@ use gpui_kit::component::Disableable as _;
 /// What the window keeps of a record that was asked for.
 pub(super) struct Recording {
     pub(super) tab: TabId,
+    /// The window keeps one Browser across workspace tabs. A late press must not use the Thread of the tab that replaced the one that asked.
+    workspace_tab: Option<u64>,
     pub(super) capture: Capture,
     /// The page the record was asked on, as an address made small (`capture::minimize`), for the message that the rows go in.
     page: String,
@@ -77,15 +79,17 @@ impl Workspace {
     /// The record that is for the tab in front, if there is one: the lines of the menu and the sheet are of it, and of no other tab's.
     fn native_recording_here(&self) -> Option<&Recording> {
         let native = self.browser.native.as_ref()?;
-        native.recording.as_ref().filter(|recording| recording.tab == native.current)
+        let owner = self.tabs.get(self.active).map(|tab| tab.id);
+        native.recording.as_ref().filter(|recording| {
+            recording.tab == native.current && recording.workspace_tab == owner && native.source == Source::Person
+        })
     }
 
     /// The same record, to be changed: what the person does with the rows (ticking them, adding them to the prompt) is done to the record of the page in front and to no other page's, so that a press
     /// that reaches the model while another page is in front cannot tick, or send to a Thread, the rows of a page that is not the one being looked at.
     fn native_recording_here_mut(&mut self) -> Option<&mut Recording> {
-        let native = self.browser.native.as_mut()?;
-        let current = native.current;
-        native.recording.as_mut().filter(|recording| recording.tab == current)
+        self.native_recording_here()?;
+        self.browser.native.as_mut()?.recording.as_mut()
     }
 
     /// The lines of the head's `...` for the record, of the person's own pages (the agent's pictures have none): ask for one, stop the one that goes on, or look at what it found and ask again.
@@ -140,6 +144,7 @@ impl Workspace {
         });
         native.recording = Some(Recording {
             tab,
+            workspace_tab: self.tabs.get(self.active).map(|tab| tab.id),
             capture: Capture::new(nonce),
             page: capture::minimize(&url),
             armed_at: without_tail(&url).to_string(),
@@ -277,16 +282,16 @@ impl Workspace {
     /// The rows that were ticked go to the prompt of this tab's Thread, as words, and nothing is sent: where the tab has no Thread nothing goes anywhere (nothing is put on the clipboard either) and
     /// the foot says so. Another tab's Thread is never the place for them.
     pub(super) fn native_record_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((pane, chat)) = self.annotate_thread() else {
+            self.browser_say(tr!("There is no Thread in this tab to add them to").to_string(), Notice::Trouble, cx);
+            return;
+        };
         let Some(recording) = self.native_recording_here() else { return };
         let rows: Vec<&capture::Row> = recording.capture.rows().iter().zip(&recording.chosen).filter(|(_, on)| **on).map(|(row, _)| row).collect();
         if rows.is_empty() {
             return;
         }
         let (added, text) = (rows.len(), capture::report(&rows, &recording.page, recording.capture.seen()));
-        let Some((pane, chat)) = self.annotate_thread() else {
-            self.browser_say(tr!("There is no Thread in this tab to add them to").to_string(), Notice::Trouble, cx);
-            return;
-        };
         self.reveal(pane, window, cx);
         chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
         self.browser_say(tr_n!(added, "Added {n} failed request to the prompt", "Added {n} failed requests to the prompt"), Notice::Info, cx);
