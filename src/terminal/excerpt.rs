@@ -136,7 +136,7 @@ fn output_of<T: EventListener>(term: &Term<T>, block: &Block) -> Option<u64> {
 
 /// Whether `block` printed other lines than the run of a quote did, where both are known (`Run::output`).
 fn printed_other_lines<T: EventListener>(term: &Term<T>, run: &Run, block: &Block) -> bool {
-    run.output.zip(output_of(term, block)).is_some_and(|(mine, theirs)| mine != theirs)
+    run.output.is_some_and(|mine| output_of(term, block).is_some_and(|theirs| mine != theirs))
 }
 
 /// The selection of `term` as a quote: its words, and the place of them where the shell marks tell one. `blocks` are the blocks of `term`'s rows as they are now.
@@ -252,9 +252,10 @@ pub(super) fn standing_by<T: EventListener>(term: &Term<T>, blocks: &Blocks, rec
     if !excerpt::fits(&rows, text) {
         return Standing::Changed;
     }
-    // A block that was found by a moment near the quote's and not by the quote's own (`block_of`) says the quoted words, and so would the repeat of a command whose run was erased: where it printed other
-    // lines than the quoted run did, it is that repeat. The quote's own moment is the run, whatever its lines are now.
-    if block.started != Some(run.started) && printed_other_lines(term, run, block) {
+    // On reconnect, an unnamed repeat can have the exact time of the erased run when the clocks differ by the interval between runs.
+    // Compare completed output in that case too. A quote taken while the command was printing has no final output to compare.
+    let unnamed_picture = apart != 0 && block.serial.is_none();
+    if (unnamed_picture || block.started != Some(run.started)) && printed_other_lines(term, run, block) {
         return Standing::Gone;
     }
     Standing::Here { top: top.0, bottom: bottom.0 }

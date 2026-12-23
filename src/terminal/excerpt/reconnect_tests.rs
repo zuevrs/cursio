@@ -1109,7 +1109,8 @@ fn a_quote_comes_back_after_a_reconnect_where_the_lines_that_its_run_printed_are
 /// clear. A record that says nothing of the lines (one that an earlier build kept) is found at it by its moment, as it was; the run that is there has a quote of its own, which is found.
 #[test]
 fn a_quote_of_a_run_that_a_clear_erased_is_gone_where_the_one_run_left_of_its_command_printed_other_lines_and_no_run_is_named() {
-    for skew in [-40, 0, 40, 120, 249] {
+    // The command and clear each advance the clock by 100 ms. With 200 ms of skew the two runs have matching timestamps.
+    for skew in [-40, 0, 40, 120, 200, 249] {
         for missed in [true, false] {
             let mut world = World::new(40, 30, 400, false, skew);
             world.pause = 100;
@@ -1124,6 +1125,9 @@ fn a_quote_of_a_run_that_a_clear_erased_is_gone_where_the_one_run_left_of_its_co
             }
             world.clear(CLEAR_ERASING_HISTORY);
             let near = world.run("make", &["Compiling app", "error: mismatched types", "Finished in 3.4s"], 0);
+            if skew == 200 {
+                assert_eq!(near.server, first.window, "{what}");
+            }
             assert!(near.server.abs_diff(first.window) <= HEARD_APART_MS, "{what}: the one run that is left is within the reach of the quote's moment");
             if !missed {
                 world.cut();
@@ -1138,6 +1142,21 @@ fn a_quote_of_a_run_that_a_clear_erased_is_gone_where_the_one_run_left_of_its_co
             world.window.assert_here(&new, &near.both(), 0, &what);
         }
     }
+}
+
+#[test]
+fn an_unnamed_run_at_the_exact_time_keeps_its_quote_when_more_output_arrives_during_a_cut() {
+    let mut world = World::new(40, 30, 400, false, 0);
+    let run = world.begin("make");
+    world.print(&["Compiling app"]);
+    let early = world.window.quote(&[run.window], 0, 0, now_ms());
+    let kept = early.record.run.as_ref().unwrap();
+    assert_eq!((kept.serial, kept.output), (Some(excerpt::UNNAMED), None));
+    world.cut();
+    world.print(&["Finished"]);
+    world.end(0);
+    world.mend();
+    world.window.assert_here(&early, &run.both(), 0, "a command that was still printing at the cut");
 }
 
 /// The same where no clear erased the quoted run but the history let go of its rows (a pane that keeps few of them), before the command ran again within the reach of two clocks of the quote's moment: the run that is
