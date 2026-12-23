@@ -253,7 +253,7 @@ fn words_said_while_inspect_or_area_waits_for_its_click_are_kept_for_the_thread_
 }
 
 #[gpui_kit::test]
-fn a_comment_said_after_a_part_of_the_page_was_picked_with_area_has_a_line_of_its_own_below_the_part(cx: &mut TestAppContext) {
+fn a_comment_said_after_an_area_pick_goes_beside_the_two_attachments(cx: &mut TestAppContext) {
     let _store = no_accounts("pick-note-8050");
     let (_guard, handle, view, _rx, _peer) = open_page(cx, 8050, true);
     let (shell, thread, browser) = (8050, 8051, 8052);
@@ -264,14 +264,17 @@ fn a_comment_said_after_a_part_of_the_page_was_picked_with_area_has_a_line_of_it
     drag_a_part(cx, handle, &view);
     // The part is cut out away from the window's thread, and what comes of it is handed over by the window's task.
     cx.run_until_parked();
-    let words = hand_over(cx, handle, &view, &mut queue);
+    // Area now gives a Thread the description and image as attachments, leaving room for the comment.
+    hand_over(cx, handle, &view, &mut queue);
+    let files = held(cx, &view, thread);
+    assert_eq!(files.len(), 2);
     assert_eq!(front(cx, &view), thread, "the Thread has the keyboard once the part is in it");
-    assert_eq!(draft(cx, &view, thread), format!("{words}\n"), "the words of the part end their line, so that a comment is not the tail of its last one");
+    assert_eq!(draft(cx, &view, thread), String::new(), "the description stays out of the text field");
     let before = bytes(cx, &view, &[shell, thread, browser]);
     let seat = begin(cx, handle, &view, 1);
     assert_eq!(arrive(cx, handle, &view, &seat, &say("make it smaller")), Arrival::Typed);
-    assert_eq!(draft(cx, &view, thread), format!("{words}\nmake it smaller "), "the comment has a line of its own below the part of the page");
-    assert!(held(cx, &view, thread).is_empty(), "the part of the page is words and no chip");
+    assert_eq!(draft(cx, &view, thread), "make it smaller ", "the comment has a line of its own below the part of the page");
+    assert_eq!(held(cx, &view, thread), files);
     assert_eq!(bytes(cx, &view, &[shell, thread, browser]), before, "no byte reached any program");
     assert!(ChatView::said_so().is_empty(), "nothing was sent: {:?}", ChatView::said_so());
 }
@@ -291,14 +294,17 @@ fn a_comment_said_with_the_page_in_front_again_goes_to_the_thread_that_took_the_
     let bystander = if holder == thread { other } else { thread };
     drag_a_part(cx, handle, &view);
     cx.run_until_parked();
-    let words = hand_over(cx, handle, &view, &mut queue);
-    assert_eq!((draft(cx, &view, holder), draft(cx, &view, bystander)), (format!("{words}\n"), String::new()));
+    // Area now gives a Thread the description and image as attachments, leaving room for the comment.
+    hand_over(cx, handle, &view, &mut queue);
+    let files = held(cx, &view, holder);
+    assert_eq!(files.len(), 2);
+    assert_eq!((draft(cx, &view, holder), draft(cx, &view, bystander)), (String::new(), String::new()));
     // The page has the keyboard again, and the person talks: the words are for the draft that holds the part.
     keyboard_to(cx, handle, &view, browser);
     let before = bytes(cx, &view, &[other, thread, browser]);
     let seat = begin(cx, handle, &view, 1);
     assert_eq!(arrive(cx, handle, &view, &seat, &say("make it smaller")), Arrival::Typed);
-    assert_eq!(draft(cx, &view, holder), format!("{words}\nmake it smaller "));
+    assert_eq!(draft(cx, &view, holder), "make it smaller ");
     assert_eq!((draft(cx, &view, bystander), kept(cx, &view, bystander)), (String::new(), None), "the other Thread was given nothing");
     assert_eq!(bytes(cx, &view, &[other, thread, browser]), before, "no byte reached any program");
     assert!(ChatView::said_so().is_empty());
@@ -319,12 +325,15 @@ fn words_said_just_after_the_drag_of_area_are_kept_for_the_thread_and_put_in_bel
     let before = bytes(cx, &view, &[shell, thread, browser]);
     let seat = begin(cx, handle, &view, 1);
     cx.run_until_parked();
-    let words = hand_over(cx, handle, &view, &mut queue);
+    // Area now gives a Thread the description and image as attachments, leaving room for the comment.
+    hand_over(cx, handle, &view, &mut queue);
+    let files = held(cx, &view, thread);
+    assert_eq!(files.len(), 2);
     assert_eq!(arrive(cx, handle, &view, &seat, &say("make it smaller")), Arrival::Kept, "the part was not in the draft when the talk began, and the words are not written on a guess");
     assert_eq!(kept(cx, &view, thread).as_deref(), Some("make it smaller"));
-    assert_eq!(draft(cx, &view, thread), format!("{words}\n"), "the draft is as the part left it");
+    assert_eq!(draft(cx, &view, thread), String::new(), "the draft is as the part left it");
     put_in_by_hand(cx, handle, &view, thread);
-    assert_eq!(draft(cx, &view, thread), format!("{words}\nmake it smaller "), "below the part, on a line of its own");
+    assert_eq!(draft(cx, &view, thread), "make it smaller ", "below the part, on a line of its own");
     assert_eq!(kept(cx, &view, thread), None);
     assert_eq!(bytes(cx, &view, &[shell, thread, browser]), before, "no byte reached any program");
     assert!(ChatView::said_so().is_empty());

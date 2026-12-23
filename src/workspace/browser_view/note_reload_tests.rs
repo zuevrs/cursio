@@ -192,10 +192,21 @@ fn the_note_of_a_part_of_the_page_tells_the_window_it_was_cut_at_and_stays_once_
     assert!(words.contains(&viewport_line(READ_BEFORE, None)), "the note says the window of the picture that the part was cut from: {words}");
     let chat = chat_of(cx, &view, second);
     let draft = cx.update(|cx| chat.read(cx).draft(cx));
-    assert_eq!(draft.matches(&words).count(), 1, "the part is in the draft once: {draft:?}");
+    // Area now gives a Thread a note and a PNG. Only the Terminal and clipboard get a path in plain text.
+    let kept = held(cx, &view, second);
+    assert!(draft.is_empty());
+    assert_eq!(kept.len(), 2);
+    let note = kept.iter().find(|f| f.ends_with(".md")).unwrap();
+    let shot = kept.iter().find(|f| f.ends_with(".png")).unwrap();
+    let content = std::fs::read_to_string(note).unwrap();
+    assert_eq!(content.matches(&viewport_line(READ_BEFORE, None)).count(), 1);
+    assert_eq!(first_pixel(shot), [0, 255, 0]);
+    assert!(held(cx, &view, first).is_empty());
     let bystander = chat_of(cx, &view, first);
-    assert_eq!(cx.update(|cx| bystander.read(cx).draft(cx)), "", "the other Thread has nothing");
-    assert_eq!(on_disk(cx, &view, second, drafts.path()).map(|saved| saved.text), Some(draft.clone()), "the disk has the draft as it stands");
+    assert_eq!(cx.update(|cx| bystander.read(cx).draft(cx)), "");
+    let saved = on_disk(cx, &view, second, drafts.path()).unwrap();
+    assert_eq!(saved.text, draft);
+    assert_eq!(saved.files, kept);
 
     // The page is loaded again, and a picture of the window before the one that was asked for comes late: it is not shown, and the window the note tells stays the one that was cut.
     the_page_says(cx, &view, PAGE, "App", true);
@@ -204,12 +215,16 @@ fn the_note_of_a_part_of_the_page_tells_the_window_it_was_cut_at_and_stays_once_
     assert_eq!(cx.update(|cx| view.read(cx).browser_viewed().map(|viewed| viewed.size)), Some(READ_BEFORE), "the late picture is not on show");
     assert_eq!(cx.update(|cx| chat.read(cx).draft(cx)), draft, "and the draft is as it was");
 
-    // The window is opened again over the same programs: the words are in the Thread that took the part, once, as they were.
+    assert_eq!(held(cx, &view, second), kept);
+    // Reopen both Threads over the same programs and read the attachments again.
     let again = made_anew(cx, handle, &view, second);
     let other = made_anew(cx, handle, &view, first);
     cx.update(|cx| {
         assert_eq!(again.read(cx).draft(cx), draft, "the restart brings the words back as they were");
-        assert_eq!(again.read(cx).draft(cx).matches(&words).count(), 1, "once");
+        assert_eq!(again.read(cx).attached(), kept);
+        assert!(other.read(cx).attached().is_empty());
+        assert_eq!(std::fs::read_to_string(note).unwrap(), content);
+        assert_eq!(first_pixel(shot), [0, 255, 0]);
         assert_eq!(other.read(cx).draft(cx), "", "the other Thread has nothing after it either");
     });
     assert!(ChatView::said_so().is_empty(), "nothing was sent");
