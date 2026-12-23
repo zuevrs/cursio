@@ -456,7 +456,8 @@ fn open_strip(theme: Theme, asking: bool, cx: &mut App) -> Option<Opened> {
     match panel::open_quick(options, &[], is_dark(&theme), true, cx, move |_, cx| cx.new(|_| Strip::new(theme))) {
         Ok((handle, _)) => {
             if let Ok(Some(native)) = handle.update(cx, |_, window, _| Native::of(window)) {
-                native.show(&Look { frame, shapes: Vec::new(), parts: None });
+                // AppKit reports the resize synchronously. Let GPUI finish opening the panel before it receives that callback.
+                cx.spawn(async move |_| native.show(&Look { frame, shapes: Vec::new(), parts: None })).detach();
             }
             Some(Opened { handle, over: None })
         }
@@ -476,8 +477,8 @@ fn open_marks(theme: Theme, whole: Frame, ceiling: f64, cx: &mut App) -> Option<
     match panel::open_quick(options, &[], is_dark(&theme), true, cx, move |_, cx| cx.new(|_| Marks::new(theme, whole, ceiling))) {
         Ok((handle, _)) => {
             if let Ok(Some(native)) = handle.update(cx, |_, window, _| Native::of(window)) {
-                native.show(&Look { frame: whole, shapes: Vec::new(), parts: None });
                 native.click_through(true);
+                cx.spawn(async move |_| native.show(&Look { frame: whole, shapes: Vec::new(), parts: None })).detach();
             }
             Some(Opened { handle, over: Some((whole, ceiling)) })
         }
