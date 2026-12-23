@@ -251,8 +251,11 @@ fn a_late_answer_for_words_that_a_newer_message_has_followed_leaves_the_reader_w
     read_in(cx, handle, &view, answers[8], 40.0);
     assert!(is_out("chip", &dir), "the share was asked about the files of the rows that were drawn, and has not said");
     let (before, asked) = (standing(cx, handle, &view), asked_late());
-    // A newer message comes while the share is out. What it names is turned away, to go with the next question, and he is reading the answer that he was.
-    tell(cx, handle, &terminal, &view, vec![user("and the notes"), said_whole("The notes are in `README.md` and `docs/more.md`, which is not there.")]);
+    // A direct send now takes the reader to the end (motion::goes_to_end). A fresh answer from the
+    // agent must leave the reader in place, both on arrival and when the share eventually responds.
+    let notes = Event::Said { text: "The notes are in `README.md` and `docs/more.md`, which is not there.".into(), fresh: true };
+    tell(cx, handle, &terminal, &view, vec![notes]);
+    assert!(answers_of(cx, &terminal).len() > answers.len(), "a separate answer arrived");
     pass(cx, handle, &view, 1_000);
     assert_eq!(asked_late(), asked, "a share that is out is asked nothing more: what the newer message names waits for the next question");
     assert_where_he_was(&before, &standing(cx, handle, &view), "when the newer message came");
