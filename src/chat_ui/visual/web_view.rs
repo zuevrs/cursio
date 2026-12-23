@@ -31,7 +31,7 @@ use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send, sel};
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, c_char};
 use std::sync::{Arc, OnceLock};
 
 /// What the decision handlers of WebKit are given: `WKNavigationActionPolicy` and `WKNavigationResponsePolicy` are both these.
@@ -582,7 +582,7 @@ impl Host for Views {
         let queue = self.queue.clone();
         // WebKit calls this on the main thread, once: the picture is turned into a PNG there and put in the queue, which wakes the window.
         let done = RcBlock::new(move |image: *mut AnyObject, _error: *mut AnyObject| {
-            queue.push(key, Event::Shot(unsafe { image.as_ref() }.and_then(png_of)));
+            queue.push(key, Event::Shot(unsafe { image.as_ref() }.and_then(crate::browser::native::png_of)));
         });
         let asked = (|| -> Result<(), String> {
             // SAFETY: `WKSnapshotConfiguration` is made with `new` and given a rect (in the view's own points, from its top left corner, as the header says); with no width given the picture is as
@@ -597,26 +597,6 @@ impl Host for Views {
         if asked.is_err() {
             self.queue.push(key, Event::Shot(None));
         }
-    }
-}
-
-/// The PNG of what a snapshot gave (an `NSImage`), or nothing for no image or one that cannot be made into one.
-pub(crate) fn png_of(image: &AnyObject) -> Option<Vec<u8>> {
-    // SAFETY: the image is an `NSImage` or null (`as_ref` tells which); `TIFFRepresentation`, `imageRepWithData:`, `representationUsingType:properties:` (4 is `NSBitmapImageFileTypePNG`)
-    // and `length` and `bytes` of the `NSData` are each the class's own, and each answer is checked before it is used; the bytes are copied before the data is let go of.
-    unsafe {
-        let tiff: Option<Retained<AnyObject>> = msg_send![image, TIFFRepresentation];
-        let reps = class_named(class_name!(NSBitmapImageRep)).ok()?;
-        let rep: Option<Retained<AnyObject>> = msg_send![reps, imageRepWithData: &*tiff?];
-        let none: Retained<AnyObject> = msg_send![class_named(class_name!(NSDictionary)).ok()?, new];
-        let data: Option<Retained<AnyObject>> = msg_send![&*rep?, representationUsingType: 4usize, properties: &*none];
-        let data = data?;
-        let length: usize = msg_send![&*data, length];
-        let bytes: *const c_void = msg_send![&*data, bytes];
-        if bytes.is_null() || length == 0 {
-            return None;
-        }
-        Some(std::slice::from_raw_parts(bytes.cast::<u8>(), length).to_vec())
     }
 }
 

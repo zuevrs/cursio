@@ -1811,7 +1811,7 @@ impl Host for Page {
             let done = RcBlock::new(move |image: *mut AnyObject, error: *mut AnyObject| {
                 restore();
                 if error.is_null() && let Some(tx) = sender.borrow_mut().take()
-                    && !tx.is_canceled() && let Some(bytes) = unsafe { image.as_ref() }.and_then(crate::chat_ui::visual::web_view::png_of) {
+                    && !tx.is_canceled() && let Some(bytes) = unsafe { image.as_ref() }.and_then(png_of) {
                     let _ = tx.send((bytes, size));
                 }
             });
@@ -2042,3 +2042,23 @@ mod blank_tests;
 mod challenge_real_tests;
 #[cfg(test)]
 mod record_real_tests;
+
+/// The PNG of what a snapshot gave (an `NSImage`), or nothing for no image or one that cannot be made into one.
+pub(crate) fn png_of(image: &AnyObject) -> Option<Vec<u8>> {
+    // SAFETY: the image is an `NSImage`; `TIFFRepresentation`, `imageRepWithData:`, `representationUsingType:properties:` (4 is `NSBitmapImageFileTypePNG`)
+    // and `length` and `bytes` of the `NSData` are each the class's own, and each answer is checked before it is used; the bytes are copied before the data is let go of.
+    unsafe {
+        let tiff: Option<Retained<AnyObject>> = msg_send![image, TIFFRepresentation];
+        let reps = class(c"NSBitmapImageRep").ok()?;
+        let rep: Option<Retained<AnyObject>> = msg_send![reps, imageRepWithData: &*tiff?];
+        let none: Retained<AnyObject> = msg_send![class(c"NSDictionary").ok()?, new];
+        let data: Option<Retained<AnyObject>> = msg_send![&*rep?, representationUsingType: 4usize, properties: &*none];
+        let data = data?;
+        let length: usize = msg_send![&*data, length];
+        let bytes: *const c_void = msg_send![&*data, bytes];
+        if bytes.is_null() || length == 0 {
+            return None;
+        }
+        Some(std::slice::from_raw_parts(bytes.cast::<u8>(), length).to_vec())
+    }
+}

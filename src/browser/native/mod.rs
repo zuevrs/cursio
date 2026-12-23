@@ -23,6 +23,8 @@ pub mod width;
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+pub(crate) use macos::png_of;
 /// The page on Windows, in a build that has the layers in the window (the feature `native-browser`: GPUI Fast, which is the Windows build that can stand a native view in the window's
 /// composition). Any other Windows build carries none of it, and its window keeps the pictures.
 #[cfg(all(windows, feature = "native-browser"))]
