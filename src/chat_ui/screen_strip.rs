@@ -442,10 +442,6 @@ fn listen(cx: &mut App) {
     .detach();
 }
 
-fn is_dark(theme: &Theme) -> bool {
-    theme.appearance == crate::theme::Appearance::Dark
-}
-
 fn open_strip(theme: Theme, asking: bool, cx: &mut App) -> Option<Opened> {
     let (area, ceiling) = panel::area(crate::flavour::scripted());
     let frame = first_frame(&area, strip_height(asking));
@@ -453,14 +449,8 @@ fn open_strip(theme: Theme, asking: bool, cx: &mut App) -> Option<Opened> {
     options.is_movable = true;
     // The quick terminal's kind of panel: over ordinary windows, on every Space and beside a full-screen window, so that what says an agent is looking is in sight wherever the person goes; and
     // left out of what the system shares of the screen, so that the agent is not shown its own strip.
-    match panel::open_quick(options, &[], is_dark(&theme), true, cx, move |_, cx| cx.new(|_| Strip::new(theme))) {
-        Ok((handle, _)) => {
-            if let Ok(Some(native)) = handle.update(cx, |_, window, _| Native::of(window)) {
-                // AppKit reports the resize synchronously. Let GPUI finish opening the panel before it receives that callback.
-                cx.spawn(async move |_| native.show(&Look { frame, shapes: Vec::new(), parts: None })).detach();
-            }
-            Some(Opened { handle, over: None })
-        }
+    match panel::open_share(options, theme.appearance, frame, false, cx, move |_, cx| cx.new(|_| Strip::new(theme))) {
+        Ok((handle, _)) => Some(Opened { handle, over: None }),
         Err(error) => {
             eprintln!("cursio: could not open the strip of the screen share: {error:#}");
             None
@@ -474,14 +464,8 @@ fn open_marks(theme: Theme, whole: Frame, ceiling: f64, cx: &mut App) -> Option<
         return None;
     }
     let options = panel::options(whole, ceiling, false);
-    match panel::open_quick(options, &[], is_dark(&theme), true, cx, move |_, cx| cx.new(|_| Marks::new(theme, whole, ceiling))) {
-        Ok((handle, _)) => {
-            if let Ok(Some(native)) = handle.update(cx, |_, window, _| Native::of(window)) {
-                native.click_through(true);
-                cx.spawn(async move |_| native.show(&Look { frame: whole, shapes: Vec::new(), parts: None })).detach();
-            }
-            Some(Opened { handle, over: Some((whole, ceiling)) })
-        }
+    match panel::open_share(options, theme.appearance, whole, true, cx, move |_, cx| cx.new(|_| Marks::new(theme, whole, ceiling))) {
+        Ok((handle, _)) => Some(Opened { handle, over: Some((whole, ceiling)) }),
         Err(error) => {
             eprintln!("cursio: could not draw the marks over the screen: {error:#}");
             None

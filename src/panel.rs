@@ -295,6 +295,44 @@ pub fn open_quick<V: Render>(
     })
 }
 
+/// Keep the share strip and the marks private from the first draw. On macOS both the
+/// style mask and the frame can call GPUI's resize handler immediately. A deferred app
+/// update still holds the app borrow, so finish the native work outside the update.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub fn open_share<V: Render>(
+    options: WindowOptions,
+    appearance: crate::theme::Appearance,
+    frame: Frame,
+    through: bool,
+    cx: &mut App,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
+) -> Result<(AnyWindowHandle, Entity<V>)> {
+    let opened = crate::theme::open_window(options, cx, move |window, cx| {
+        if let Some(native) = Native::of(window) {
+            native.set_sharing(true);
+            if through {
+                native.click_through(true);
+            }
+        }
+        build(window, cx)
+    })?;
+    #[cfg(target_os = "macos")]
+    after_share_open(opened.0, cx, Native::of, move |native| {
+        crate::macos::finish_share_panel(&native.window, appearance, frame);
+    });
+    Ok(opened)
+}
+
+#[cfg(any(target_os = "macos", all(test, feature = "offscreen")))]
+fn after_share_open<T: 'static>(handle: AnyWindowHandle, cx: &App, read: fn(&Window) -> Option<T>, finish: impl FnOnce(T) + 'static) {
+    cx.spawn(async move |cx| {
+        // Stop may already have removed this panel. Resolve it only while it is still live.
+        let Ok(Some(panel)) = handle.update(cx, |_, window, _| read(window)) else { return };
+        finish(panel);
+    })
+    .detach();
+}
+
 /// A panel's system window, to be moved from between two updates of the app
 /// (see `macos::native` for why).
 pub struct Native {
@@ -415,6 +453,25 @@ impl Native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn a_share_panel_can_report_a_synchronous_resize_when_its_style_changes(cx: &mut gpui_kit::TestAppContext) {
+        let handle: AnyWindowHandle = cx.add_window(|_, _| gpui_kit::Empty).into();
+        let mut app = cx.to_async();
+        let resized = std::rc::Rc::new(std::cell::Cell::new(false));
+        let seen = resized.clone();
+        cx.update(|cx| {
+            after_share_open(handle, cx, |window| Some(window.window_handle()), move |panel| {
+                // AppKit calls GPUI back from setStyleMask, before the native call returns.
+                panel.update(&mut app, |_, window, cx| window.bounds_changed(cx)).expect("the app borrow was released");
+                seen.set(true);
+            });
+            assert!(!resized.get());
+        });
+        cx.run_until_parked();
+        assert!(resized.get());
+    }
 
     fn look(x: f64, h: f64, radius: f64) -> Look {
         Look {

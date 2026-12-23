@@ -715,14 +715,7 @@ fn prepare_panel_with(window: &Window, shapes: &[Shape], appearance: Appearance,
     // runs on the main thread, while the window is being opened.
     let gpui_view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
 
-    panel.setHasShadow(false);
-    // GPUI makes a window without a title bar a titled one with the title
-    // hidden, and the system still draws the hairline along its top edge.
-    panel.setStyleMask(NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel);
-    // How high it sits, which Spaces it is on and that it stays when another app is in front: `railplan` says, from
-    // `rail_everywhere` and from the kind of app Cursio is. It is given after the style, which would undo some of it.
-    apply_plan(&panel, plan);
-    apply_appearance(&panel, appearance);
+    style_panel(&panel, appearance, plan);
 
     let height = content.bounds().size.height;
     let mut views = Vec::new();
@@ -751,6 +744,30 @@ fn prepare_panel_with(window: &Window, shapes: &[Shape], appearance: Appearance,
     // Changing the style took the keyboard from GPUI's view, which is what
     // typing goes through: it is given back.
     panel.makeFirstResponder(Some(gpui_view));
+}
+
+fn style_panel(panel: &NSWindow, appearance: Appearance, plan: &PanelPlan) {
+    panel.setHasShadow(false);
+    // GPUI makes a window without a title bar a titled one with the title
+    // hidden, and the system still draws the hairline along its top edge.
+    panel.setStyleMask(NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel);
+    // How high it sits, which Spaces it is on and that it stays when another app is in front: `railplan` says, from
+    // `rail_everywhere` and from the kind of app Cursio is. It is given after the style, which would undo some of it.
+    apply_plan(panel, plan);
+    apply_appearance(panel, appearance);
+}
+
+/// Share panels have no glass. A style change can resize the GPUI view synchronously, so
+/// this runs between app updates. Keep the panel's own responder without activating it.
+pub fn finish_share_panel(panel: &NSWindow, appearance: Appearance, frame: Frame) {
+    let responder = panel.firstResponder();
+    style_panel(panel, appearance, &quick_plan());
+    panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
+    set_sharing(panel, true);
+    if let Some(responder) = responder {
+        panel.makeFirstResponder(Some(&responder));
+    }
+    reshape_panel(panel, frame, &[]);
 }
 
 /// Puts a panel in a frame, with its glass in the shapes given: the same
