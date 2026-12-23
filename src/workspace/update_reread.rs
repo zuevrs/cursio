@@ -16,17 +16,27 @@ impl Workspace {
     /// Reads, in the background, the versions of the agents whose program is another file than the one that their kept version was read from (`reread::reread`), and puts what it read into the record and the
     /// rows. One read at a time is on its way; a window that was given no places reads none, and the switch of the look off reads none.
     pub(super) fn update_reread(&mut self, cx: &mut Context<Self>) {
-        if self.machine.is_some() || !self.config.check_updates() || self.update.dirs.is_empty() || self.update.reread.is_some() || self.update.record.agents.is_empty() {
+        if self.machine.is_some() || !self.config.check_updates() || self.update.dirs.is_empty() || self.update.record.agents.is_empty() {
+            return;
+        }
+        if self.update.reread.is_some() {
+            // The first pass may already have looked at the agent that just changed. Keep one more pass, however many events arrive together.
+            self.update.reread_pending = true;
             return;
         }
         let (record, dirs, busy) = (self.update.record.clone(), self.update.places(), self.update_going());
         self.update.reread = Some(cx.spawn(async move |this, cx| {
             let found = cx.background_executor().spawn(async move { reread::reread(&record, &dirs, &busy) }).await;
-            let _ = this.update(cx, |this, cx| {
-                this.update.reread = None;
-                this.update_reread_done(found, cx);
-            });
+            let _ = this.update(cx, |this, cx| this.update_reread_finished(found, cx));
         }));
+    }
+
+    pub(super) fn update_reread_finished(&mut self, found: Vec<reread::Reread>, cx: &mut Context<Self>) {
+        self.update.reread = None;
+        self.update_reread_done(found, cx);
+        if std::mem::take(&mut self.update.reread_pending) {
+            self.update_reread(cx);
+        }
     }
 
     /// The keys of the agents whose update goes now or whose end is still shown: their rows say what the update came to, and their version is read at the end of it.

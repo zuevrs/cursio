@@ -129,6 +129,27 @@ fn a_window_that_was_given_no_places_reads_nothing(cx: &mut TestAppContext) {
     assert_eq!(starts(&scene), 0);
 }
 
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_change_after_the_pass_read_the_file_gets_one_more_look_when_that_pass_returns(cx: &mut TestAppContext) {
+    let scene = open_agents(cx, "reread-overlap", &[CLAUDE]);
+    assert_eq!(marks(cx, &scene), 1);
+    // The first pass saw the original file and has an empty result waiting on the window thread.
+    scene.2.update(cx, |ws, _| ws.update.reread = Some(gpui_kit::Task::ready(())));
+    changed(&scene, "2.1.9");
+    scene.2.update(cx, |ws, cx| {
+        ws.read_versions_again(cx);
+        ws.read_versions_again(cx);
+        assert!(ws.update.reread_pending);
+        ws.update_reread_finished(Vec::new(), cx);
+        assert!(!ws.update.reread_pending);
+        assert!(ws.update.reread.is_some());
+    });
+    settled(cx, &scene);
+    assert_eq!(starts(&scene), 1);
+    assert_eq!(marks(cx, &scene), 0);
+}
+
 /// The shell of the pane in front says that its command is over (`OSC 133;D`), as it does at the end of each command that a person runs there.
 #[cfg(unix)]
 fn command_ends(cx: &mut TestAppContext, scene: &Scene) {
