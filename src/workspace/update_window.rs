@@ -566,7 +566,7 @@ impl Workspace {
         } else if ends_panes {
             let impact = self.restart_impact(true, cx);
             if let Some(inside) = self.update.inside.as_mut() {
-                inside.shown = Some(impact);
+                impact::refresh_shown(&mut inside.shown, impact);
             }
         }
     }

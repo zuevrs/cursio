@@ -44,6 +44,17 @@ pub(super) fn press_step(phase: Option<&Phase>, end_panes: bool, shown: Option<&
     Step { leave, asked: if end_panes { None } else { after }, shown, kept: asked }
 }
 
+/// The card lists counts by kind. A redraw with the same counts cannot tell the person
+/// that a different program would end. Keep the identities for the next press to check.
+pub(super) fn refresh_shown(shown: &mut Option<Impact>, now: Impact) {
+    if let (Some(previous @ Impact::Known(_)), Impact::Known(_)) = (shown.as_ref(), &now)
+        && [Kind::Thread, Kind::Terminal, Kind::Remote].into_iter().all(|kind| previous.count(kind) == now.count(kind))
+    {
+        return;
+    }
+    *shown = Some(now);
+}
+
 /// What the card says while it asks about a restart that keeps the panes: the words that it has always had for a program of the quick terminal where that is all that ends, and what ends where it is more.
 pub(super) fn held_words(shown: Option<&Impact>) -> String {
     match shown {

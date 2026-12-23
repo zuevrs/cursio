@@ -23,6 +23,27 @@ fn impact(items: &[(Kind, &str)]) -> Impact {
 }
 
 #[test]
+fn redrawing_the_same_counts_does_not_confirm_a_replacement_program() {
+    let program = |swaps| Impact::known([Item::new(Kind::Terminal, "/1").with_front_swaps(swaps)]);
+    let mut shown = None;
+    impact::refresh_shown(&mut shown, program(0));
+    impact::refresh_shown(&mut shown, program(1));
+    let first = press_step(Some(&ends()), true, shown.as_ref(), None, at(10), program(1));
+    assert_eq!(first.leave, Leave::Ask);
+    let mut shown = first.shown;
+    impact::refresh_shown(&mut shown, program(1));
+    assert_eq!(press_step(Some(&ends()), true, shown.as_ref(), None, at(11), program(1)).leave, Leave::Go);
+
+    let login = impact(&[(Kind::Remote, "/1")]);
+    impact::refresh_shown(&mut shown, login.clone());
+    assert_eq!(shown, Some(login));
+    impact::refresh_shown(&mut shown, Impact::Unknown);
+    assert_eq!(shown, Some(Impact::Unknown));
+    impact::refresh_shown(&mut shown, Impact::nothing());
+    assert_eq!(shown, Some(Impact::nothing()));
+}
+
+#[test]
 fn a_restart_that_ends_nothing_goes_on_at_once_on_either_route() {
     for (phase, end_panes) in [(ready(), false), (ends(), true)] {
         let step = press_step(Some(&phase), end_panes, None, None, at(10), Impact::nothing());
