@@ -46,6 +46,14 @@ struct Pending {
 }
 
 impl Pending {
+    /// The empty pane belongs to the launch. Once it reports a conversation its provider has to agree too.
+    fn accepts(&self, terminal: &crate::terminal::Terminal) -> bool {
+        match Workspace::assistant_provider(terminal) {
+            Some(agent) => agent == self.who.agent,
+            None => terminal.session().is_none(),
+        }
+    }
+
     /// Whether the tie that the Thread waits for could still be made, as `Store::bind` asks it: the assistant is in use, talks with the agent that the Thread was begun with and is allowed in its
     /// Project. A Thread that was begun before the assistant was changed to another agent, or before a Project was taken back from it, is a Thread like any other: it is not said to be the
     /// assistant's, and a press on the assistant does not go to it.
@@ -384,7 +392,7 @@ impl Workspace {
                 .and_then(|(id, agent)| Self::assistant_agent_matches(terminal, agent).then_some(id))
                 .or_else(|| {
                     let waiting = self.assistants.pending.iter().find(|waiting| waiting.pane == *pane_id)?;
-                    snapshot.get(&waiting.id).filter(|one| waiting.still_holds(one)).map(|_| &waiting.id)
+                    snapshot.get(&waiting.id).filter(|one| waiting.still_holds(one) && waiting.accepts(terminal)).map(|_| &waiting.id)
                 });
             let Some(whose) = whose else { continue };
             let pulse = pulse_of(pane, terminal);
@@ -526,6 +534,7 @@ impl Workspace {
         }
         tied.or_else(|| {
             let waiting = waiting?;
+            if !waiting.accepts(self.panes.get(&pane)?.terminal.read(cx)) { return None }
             let one = snapshot.get(&waiting.id).filter(|one| waiting.still_holds(one))?;
             Some(Of {
                 assistant: one.id.clone(),
@@ -635,6 +644,9 @@ impl Workspace {
             waiting.id == id && Some(&waiting.cleared.project) == project && waiting.still_holds(&one) && self.panes.contains_key(&waiting.pane)
         });
         if let Some(waiting) = waiting {
+            if !waiting.accepts(self.panes[&waiting.pane].terminal.read(cx)) {
+                return Act::Refuse(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name));
+            }
             return Act::Front(waiting.pane);
         }
         let key = one.seat_for(Part::Talks).agent.clone();
@@ -837,9 +849,10 @@ impl Workspace {
     /// Thread that was not begun for an assistant is not looked at beyond this one question.
     pub(super) fn assistant_thread_told(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         let Some(at) = self.assistants.pending.iter().position(|waiting| waiting.pane == pane) else { return };
-        let Some(session) = self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).session().map(str::to_string)) else { return };
+        let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.read(cx)) else { return };
+        let Some(session) = terminal.session().map(str::to_string) else { return };
         let waiting = &self.assistants.pending[at];
-        if waiting.retry.as_deref() == Some(session.as_str()) {
+        if !waiting.accepts(terminal) || waiting.retry.as_deref() == Some(session.as_str()) {
             return;
         }
         let saved = opening::remember(&self.assistants.store, &waiting.id, &waiting.cleared, &waiting.who, &session);

@@ -253,7 +253,19 @@ fn what_the_door_was_asked_to_tell_is_one_row_in_the_thread_that_holds_the_conve
     });
     // Bo's agent repeats Mira's session while her own tab is closed. Bo may neither act as Mira nor receive her result.
     let bo = world.stores.people.create(Draft { talks: seat("claude"), ..of_project("Bo", &world.root.to_string_lossy()) }).expect("Bo");
-    with(cx, world.handle, &world.ws, |ws, _, _| ws.wait_for_test_assistant(OTHER, bo, &world.root));
+    with(cx, world.handle, &world.ws, |ws, _, _| ws.wait_for_test_assistant(OTHER, bo.clone(), &world.root));
+    // Until the expected agent speaks, even a fresh id must not be saved under Bo or expose his memory.
+    for who in ["UnknownProvider1762", "Codex"] {
+        let unexpected = Event::Hello { who: who.into(), cwd: world.root.to_string_lossy().into_owned(), ready: true, session: Some("wrong-agent".into()) };
+        hears(cx, &world, OTHER, &[Event::Reset, unexpected]);
+        with(cx, world.handle, &world.ws, |ws, _, cx| {
+            ws.assistant_thread_told(OTHER, cx);
+            let people = world.stores.people.read();
+            assert!(people.get(&bo).unwrap().bindings.is_empty());
+            assert!(ws.assistant_waits_for_tie(OTHER));
+            assert!(ws.tie_of_pane(OTHER, &people, cx).is_none());
+        });
+    }
     let hello = |name: &str| Event::Hello { who: "Claude Code".into(), cwd: world.root.to_string_lossy().into_owned(), ready: true, session: Some(name.to_string()) };
     hears(cx, &world, OTHER, &[Event::Reset, hello(&session)]);
     with(cx, world.handle, &world.ws, |ws, _, cx| {
