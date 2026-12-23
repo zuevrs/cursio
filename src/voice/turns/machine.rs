@@ -309,7 +309,8 @@ struct Spoken {
     text: String,
     /// Until when what is heard is looked at for it: `None` while it is still said.
     until: Option<Instant>,
-    /// It is the sentence that the person asked to hear the voice by (`Saying::Sample`) and the voice said it: the one speech that a short phrase is looked at for too (`is_a_sentence_heard_back`).
+    /// Short button results require an exact echo. Voice samples allow partial echoes.
+    press_result: bool,
     sample: bool,
 }
 
@@ -1290,7 +1291,7 @@ impl Machine {
         let Some(why) = self.read_over.take() else { return };
         if self.phase == Phase::Speaking && self.talk.as_ref().is_some_and(|talk| talk.kind == Saying::Reply) {
             if let Some(talk) = self.talk.as_ref() {
-                self.held = Some(clean::Speakable { text: talk.text.clone(), cut: false, left_out: clean::LeftOut::default(), shown: None });
+                self.held = Some(self.replay(talk));
             }
             self.silence_quietly(now, fx);
         }
@@ -1568,6 +1569,12 @@ impl Machine {
 
     // Speaking.
 
+    /// Keep the echo rule when a preview or a change of focus interrupts playback.
+    fn replay(&self, talk: &Talk) -> clean::Speakable {
+        let press_result = self.spoken.as_ref().is_some_and(|spoken| spoken.press_result);
+        clean::Speakable { text: talk.text.clone(), cut: false, left_out: clean::LeftOut::default(), shown: None, press_result }
+    }
+
     /// Says a reply, or says nothing of one that has nothing to read.
     fn read(&mut self, reply: clean::Speakable, now: Instant, fx: &mut Vec<Effect>) {
         if reply.text.is_empty() {
@@ -1578,23 +1585,23 @@ impl Machine {
         if reply.cut {
             self.tell(Notice::CutShort, now);
         }
-        self.say_shown(reply.text, reply.shown, Saying::Reply, now, fx);
+        self.say_shown(reply.text, reply.shown, Saying::Reply, reply.press_result, now, fx);
     }
 
     /// Says `text` aloud, which is the voice's alone from here: the microphone is not opened over it and stays shut for a moment after, what it then hears of it is no one's words
     /// (`is_the_replys_own`, and `is_a_sentence_heard_back` for a sentence), and a reply that comes while it is said waits. `kind` is what it is. A sentence said over a pause
     /// (`Saying::Sample`) leaves the pause as it was.
     fn say(&mut self, text: String, kind: Saying, now: Instant, fx: &mut Vec<Effect>) {
-        self.say_shown(text, None, kind, now, fx);
+        self.say_shown(text, None, kind, false, now, fx);
     }
 
     /// `say`, for the end of a reply whose first phrase was said before: the strip shows `shown`, the whole of the reply, and not only what is said now.
-    fn say_shown(&mut self, text: String, shown: Option<String>, kind: Saying, now: Instant, fx: &mut Vec<Effect>) {
+    fn say_shown(&mut self, text: String, shown: Option<String>, kind: Saying, press_result: bool, now: Instant, fx: &mut Vec<Effect>) {
         self.speeches += 1;
         let id = SpeechId::new(self.call, self.speeches);
         let t = &self.cfg.timing;
         let until = now + t.per_char * text.chars().count() as u32 + t.speech_slack;
-        self.spoken = Some(Spoken { text: text.clone(), until: None, sample: kind == Saying::Sample });
+        self.spoken = Some(Spoken { text: text.clone(), until: None, press_result, sample: kind == Saying::Sample });
         if kind == Saying::Reply
             && let Some(latest) = self.latest.as_mut()
         {
@@ -1743,7 +1750,7 @@ impl Machine {
                     if self.early.as_ref().is_some_and(|early| early.speech == talk.id) {
                         self.early = None;
                     } else {
-                        self.held = Some(clean::Speakable { text: talk.text.clone(), cut: false, left_out: clean::LeftOut::default(), shown: None });
+                        self.held = Some(self.replay(talk));
                     }
                 }
                 self.silence_quietly(now, fx);
@@ -1762,12 +1769,14 @@ impl Machine {
         }
     }
 
-    /// Whether what was heard is the sentence that the person asked to hear the voice by, given back by the room soon after the voice said it. It is asked of a microphone that is open by
-    /// itself (hands-free) and of no other, because a key is held by a person who means what they say. The sentence is short, which `is_the_replys_own` cannot tell, so it is looked at
-    /// here, for as long as a reply's own words are and for that one sentence's words only: no phrase is named, and the same words said after that time are the person's.
+    /// Only hands-free capture can mistake a short sample or a button result for a new message.
     fn is_a_sentence_heard_back(&self, text: &str, now: Instant) -> bool {
-        self.mode == Mode::HandsFree
-            && matches!(&self.spoken, Some(Spoken { text: sentence, until, sample: true }) if until.is_none_or(|until| now <= until) && echo::is_sentence_echo(text, sentence))
+        let Some(spoken) = &self.spoken else { return false };
+        if self.mode != Mode::HandsFree || spoken.until.is_some_and(|until| now > until) {
+            return false;
+        }
+        (spoken.sample && echo::is_sentence_echo(text, &spoken.text))
+            || (spoken.press_result && echo::is_press_echo(text, &spoken.text))
     }
 
     /// The voice is stopped by the person: it stops and the microphone waits a moment less than after a reply that was said to its end.

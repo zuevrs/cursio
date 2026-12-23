@@ -13,6 +13,8 @@ pub struct Speakable {
     pub left_out: LeftOut,
     /// The whole of the reply, where `text` is only what follows a first phrase that was said before the turn was over: what the strip shows of the reply while the rest of it is said.
     pub shown: Option<String>,
+    /// The host's short answer to a button press, even when held for later playback.
+    pub press_result: bool,
 }
 
 /// What was not read.
@@ -76,7 +78,7 @@ pub fn speakable(reply: &str, most: usize) -> Speakable {
 
     let whole = segments.join(" ");
     let (text, cut) = cut_to(&whole, most);
-    Speakable { text, cut, left_out, shown: None }
+    Speakable { text, cut, left_out, shown: None, press_result: false }
 }
 
 /// How many characters the first phrase of a reply that is still told has at the least: a bare "Sure." or a heading is no phrase to say alone, and the sentence after it goes with it.

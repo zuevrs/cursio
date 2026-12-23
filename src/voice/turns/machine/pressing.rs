@@ -45,7 +45,7 @@ impl Machine {
             }
             return;
         }
-        let speakable = clean::Speakable { text: words, cut: false, left_out: clean::LeftOut::default(), shown: None };
+        let speakable = clean::Speakable { text: words, cut: false, left_out: clean::LeftOut::default(), shown: None, press_result: true };
         // The same places that an answer of the agent has: it waits for a talk that is open, for what is being said and for a call that stands still, and is said where the call is waiting for it.
         if matches!(self.phase, Phase::Paused(why) if why != Pause::Uncertain) || self.cap.is_some() || self.talk.is_some() {
             self.held = Some(speakable);

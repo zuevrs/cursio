@@ -49,6 +49,7 @@ fn lent_call(cx: &mut TestAppContext) -> Lent {
 /// The person speaks to a call that listens, from `from` on, as `speaks_free` has it, until the voice is asked to say something (or `until`). The instant it stopped at.
 fn speaks_until_the_voice_answers(s: &Scene, cx: &mut TestAppContext, from: u64, pieces: &[(u64, &str)], last: &str, until: u64) -> u64 {
     let Some(capture) = s.mic.borrow().opened.last().copied() else { return from };
+    let before = s.heard_aloud().len();
     let (mut told, mut given, mut at) = (0, false, from);
     while at <= until {
         while told < pieces.len() && from + pieces[told].0 <= at {
@@ -60,7 +61,7 @@ fn speaks_until_the_voice_answers(s: &Scene, cx: &mut TestAppContext, from: u64,
             given = true;
             s.said(last);
         }
-        if !s.heard_aloud().is_empty() {
+        if s.heard_aloud().len() > before {
             return at;
         }
         at += 100;
@@ -164,4 +165,28 @@ fn the_confirmation_uses_the_call_language_even_with_an_english_window() {
         assert_ne!(en, ru);
         assert_eq!(en, super::super::pressed::words("en", "Save", outcome));
     }
+}
+
+#[gpui_kit::test]
+fn a_spoken_button_result_heard_back_is_skipped_before_the_next_command_without_resume(cx: &mut TestAppContext) {
+    let host = stand_in::says(Some(true));
+    let h = lent_call(cx);
+    let s = &h.s;
+    let mark = lent_under(s, cx).unwrap();
+    let first = speaks_until_the_voice_answers(s, cx, 500, &[(200, "press button"), (700, "press button save")], "Press button Save.", SAID_BY);
+    let saved = super::super::pressed::words("en", "Save", Some(true));
+    assert_eq!(s.heard_aloud(), [saved.clone()]);
+    s.voice_ends(cx, first + 1000);
+    s.beats_until(cx, first + 1100, first + 2000);
+    assert_eq!(s.phase(cx), Phase::Listening);
+    s.speaks_free(cx, first + 2100, &[(200, &saved)], &saved, first + 6200);
+    assert!(spoken().is_empty() && messages_told().is_empty());
+    assert_eq!(s.phase(cx), Phase::Listening);
+    let next = speaks_until_the_voice_answers(s, cx, first + 6300, &[(200, "press button"), (700, "press button open")], "Press button Open.", first + 15000);
+    assert_eq!(host.asked(), vec![(h.thread.clone(), mark.clone(), "Save".to_string()), (h.thread.clone(), mark, "Open".to_string())]);
+    assert_eq!(s.heard_aloud(), [saved, super::super::pressed::words("en", "Open", Some(true))]);
+    s.voice_ends(cx, next + 1000);
+    s.beats_until(cx, next + 1100, next + 2000);
+    assert_eq!(s.phase(cx), Phase::Listening);
+    assert!(spoken().is_empty() && messages_told().is_empty());
 }

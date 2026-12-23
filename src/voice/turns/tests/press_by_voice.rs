@@ -292,3 +292,30 @@ fn the_driver_hands_over_what_is_no_press_to_the_thread_as_before() {
     assert!(message.press.is_none(), "a compound order is the Thread's");
     assert_eq!(message.text, "Press button Save and close it.");
 }
+
+#[test]
+fn the_short_host_result_is_not_a_new_request_and_the_next_press_still_goes() {
+    for result in ["Clicked Save", "Not clicked: Save", "Not confirmed: Save", "Нажата Сохранить"] {
+        let mut rig = Rig::new(Agent::Claude, hands_free_config());
+        rig.facts.lent_under = Some(MARK.into());
+        assert!(rig.turns.observe(rig.look(), rig.at(0)).is_none());
+        assert!(rig.turns.listen(rig.at(0)).is_none());
+        let first = phrase(&mut rig, 0, "press button save", "Press button Save.");
+        assert!(first.press.is_some());
+        assert!(rig.turns.pressed(first.turn, Some(result.into()), rig.at(4000)).is_none());
+        rig.voice_done(6000, Spoke::Finished);
+        assert!(rig.turns.tick(rig.at(6800)).is_none());
+
+        let echo = result.to_lowercase().replace(':', "");
+        assert!(rig.hear(7300, Heard::Words(echo.clone())).is_none());
+        assert!(rig.turns.tick(rig.at(8500)).is_none());
+        assert!(rig.turns.tick(rig.at(10500)).is_none());
+        assert!(rig.hear(10600, Heard::Said(format!("{echo}."))).is_none(), "{result}");
+        assert_eq!(rig.snap(10600).notice, Some(Notice::Echo), "{result}");
+        assert!(rig.turns.tick(rig.at(10800)).is_none());
+        assert_eq!(rig.snap(10800).phase, Phase::Listening);
+        let next = phrase(&mut rig, 10800, "press button save", "Press button Save.");
+        assert_ne!(first.turn, next.turn);
+        assert_eq!(next.press.expect("a new order for the same button").title, "Save");
+    }
+}

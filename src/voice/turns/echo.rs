@@ -19,6 +19,13 @@ const LEAST_RUN: usize = 4;
 /// The fewest words of a sentence of the voice that count as copied (all of it, where it has fewer).
 const LEAST_COPY: usize = 3;
 
+/// Button confirmations can be just two words. Require the whole confirmation so a
+/// new order using the same button name is still heard.
+pub fn is_press_echo(heard: &str, spoken: &str) -> bool {
+    let heard = words(heard);
+    !heard.is_empty() && heard == words(spoken)
+}
+
 /// Whether `heard` is, nearly all of it, a copy of `spoken`.
 pub fn is_echo(heard: &str, spoken: &str) -> bool {
     let heard = words(heard);
