@@ -1,0 +1,83 @@
+//! Send through the composer, then let the stand-in tell the window the actual turn, including its end.
+use super::*;
+use crate::assistant_memory::record::State;
+use crate::assistant_memory::source::{Way, way};
+use crate::chat::How;
+
+const QUESTION: &str = "Which rule should we remember for this folder?";
+const ANSWER: &str = "I suggest saving a project rule: Use short labels for every garden path.";
+
+fn answer(cx: &mut TestAppContext, ws: &Entity<Workspace>, helper: &Helper, events: Vec<Event>) {
+    let terminal = cx.update(|cx| ws.read(cx).panes[&helper.pane].terminal.clone());
+    let frames = events.iter().map(|event| serde_json::to_string(event).unwrap()).collect();
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears_batch(frames, cx)));
+    cx.run_until_parked();
+}
+
+fn asked(text: &str) -> Event {
+    Event::User { text: text.into(), queued: false, files: Vec::new() }
+}
+
+fn said(text: &str) -> Event {
+    Event::Said { text: text.into(), fresh: true }
+}
+
+fn done(how: How) -> Event {
+    Event::Done { how, words: String::new(), secs: 1 }
+}
+
+#[gpui_kit::test]
+fn an_answer_in_the_assistants_own_folder_proposes_once_with_a_source_and_waits_for_keep(cx: &mut TestAppContext) {
+    let Stage { _holds, handle, ws, store, memory } = stage(cx, "suggest", &[(TAB, "one")]);
+    let vera = begun(cx, handle, &ws, &store, "Vera");
+    let bo = begun(cx, handle, &ws, &store, "Bo");
+    names_the_conversation(cx, &ws, &vera, "conv-vera");
+    names_the_conversation(cx, &ws, &bo, "conv-bo");
+    changed(cx, &ws);
+    let first = says(cx, handle, &ws, &vera, QUESTION);
+    assert_eq!(first.len(), 1);
+    answer(cx, &ws, &vera, vec![asked(&first[0]), said(ANSWER)]);
+    assert!(memory.read().all().is_empty(), "a partial reply is not a decision");
+    in_front(cx, handle, &ws, &bo);
+    answer(cx, &ws, &vera, vec![done(How::Fine)]);
+    let book = memory.read();
+    assert_eq!(book.all().len(), 1);
+    let one = &book.all()[0];
+    assert_eq!((&one.owner, &one.project, one.state), (&vera.id, &vera.project, State::Proposed));
+    assert_eq!(one.text, "Use short labels for every garden path.");
+    assert!(matches!(way(&store.read(), one, ""), Way::Open { session, message: Some(1), .. } if session == "conv-vera"));
+    assert!(words_for(&store, &memory, &vera, "another").items.is_empty());
+    assert!(words_for(&store, &memory, &bo, "another").items.is_empty());
+
+    assert_eq!(says(cx, handle, &ws, &vera, QUESTION).len(), 1);
+    answer(cx, &ws, &vera, vec![asked(QUESTION), said(ANSWER), done(How::Fine)]);
+    assert_eq!(memory.read().all(), book.all(), "the original source survives the same proposal");
+    memory.change(|book, _| book.remove(&one.id, one.revision)).unwrap();
+    answer(cx, &ws, &vera, vec![Event::Reset, asked(QUESTION), said(ANSWER), done(How::Fine)]);
+    assert!(memory.read().all().is_empty(), "a replay cannot recreate a dismissed decision");
+}
+
+#[gpui_kit::test]
+fn a_failed_turn_a_different_session_and_revoked_access_cannot_propose(cx: &mut TestAppContext) {
+    let Stage { _holds, handle, ws, store, memory } = stage(cx, "suggest-denied", &[(TAB, "one")]);
+    let vera = begun(cx, handle, &ws, &store, "Vera");
+    names_the_conversation(cx, &ws, &vera, "conv-vera");
+    changed(cx, &ws);
+    let first = says(cx, handle, &ws, &vera, QUESTION);
+    answer(cx, &ws, &vera, vec![asked(&first[0]), said(ANSWER), done(How::Failed)]);
+    assert!(memory.read().all().is_empty());
+    assert_eq!(says(cx, handle, &ws, &vera, QUESTION).len(), 1);
+    answer(cx, &ws, &vera, vec![asked(QUESTION), said(ANSWER)]);
+    let seen = store.read().get(&vera.id).unwrap().revision;
+    store.revoke_project(&vera.id, seen, &vera.project).unwrap();
+    answer(cx, &ws, &vera, vec![done(How::Fine)]);
+    assert!(memory.read().all().is_empty());
+
+    let bo = begun(cx, handle, &ws, &store, "Bo");
+    names_the_conversation(cx, &ws, &bo, "conv-bo");
+    changed(cx, &ws);
+    let next = says(cx, handle, &ws, &bo, QUESTION);
+    let switched = Event::Hello { who: "Claude Code".into(), cwd: bo.root.clone(), ready: true, session: Some("different".into()) };
+    answer(cx, &ws, &bo, vec![switched, asked(&next[0]), said(ANSWER), done(How::Fine)]);
+    assert!(memory.read().all().is_empty());
+}

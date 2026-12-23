@@ -243,6 +243,7 @@ impl Unsaved {
 pub(super) struct Notes {
     /// Where the decisions are kept: a test says another place.
     pub(super) memory: Memory,
+    pub(super) turns: std::collections::HashMap<PaneId, super::assistant_proposal::Turn>,
     /// Where the card asks what wakes the assistant and what became of it: the files of the triggers and the tasks of this computer (`delegate/wake.rs`); a test says another.
     pub(super) wake: Rc<dyn Wake>,
     /// What the window tells `wake` of the agent that does the assistant's work, before the card asks.
@@ -267,6 +268,7 @@ impl Notes {
         let look = Rc::new(Look::default());
         Notes {
             memory: Memory::here(),
+            turns: Default::default(),
             wake: Rc::new(Engine::here(look.clone())),
             look,
             card: None,

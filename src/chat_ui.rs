@@ -1746,6 +1746,8 @@ pub enum ChatEvent {
     /// Two assistants are named in the field: one chosen from the list of `@` and one that stands written in full. The window shows one card of what EACH would be handed and to whom, and hands
     /// over only after a press on that card (`Workspace::show_handover_pair`). The two are in the order that their words stand in the field. Nothing in the field was changed or sent.
     HandOverPair(Box<[Handing; 2]>),
+    /// A plain message just went to this assistant. A replay, a tool and a queued command cannot start this watch.
+    AssistantPrompt { at: usize, replays: u32, fingerprint: String },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

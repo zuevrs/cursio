@@ -38,6 +38,19 @@ pub(super) fn resume_words(name: &str, again: bool, class: narrow::Class) -> Str
 }
 
 impl ChatView {
+    /// Only a live send from this field can start a proposal. Keep neither the prompt nor any attachments.
+    pub(super) fn assistant_prompt(&self, words: &str, cx: &mut Context<Self>) {
+        let Some(log) = self.terminal.read(cx).chat() else { return };
+        if log.working.is_some() || self.addressee(cx).is_none() || words.trim().is_empty()
+            || words.trim_start().starts_with(['/', '!', '$', '`']) || words.contains("```") || crate::typeahead::looks_secret(words)
+        {
+            return;
+        }
+        let at = log.early_row().unwrap_or(log.items.len());
+        let replays = log.replays;
+        cx.emit(ChatEvent::AssistantPrompt { at, replays, fingerprint: crate::chat_restart::fork_at::fingerprint(words) });
+    }
+
     /// Gives the Thread the window's answer to whose Thread it is. A Thread with none is nobody's.
     pub fn set_addressee_source(&mut self, source: Source) {
         self.addressee_source = Some(source);

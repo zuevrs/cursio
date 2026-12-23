@@ -22,6 +22,7 @@ use crate::testkit::assistants::{of_project, personal};
 use crate::testkit::steps::settle;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
+mod proposals;
 mod twice_held;
 
 // Numbers that no other test gives a pane: what the window knows of what an agent does is kept for each pane number for the whole run.

@@ -208,6 +208,9 @@ impl ChatView {
                 self.restart_prelude = saved;
                 break;
             }
+            if went == 0 && held.files.is_empty() {
+                self.assistant_prompt(&held.words, cx);
+            }
             went += 1;
         }
         self.held = waiting.into_iter().skip(went).collect();

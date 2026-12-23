@@ -1167,6 +1167,7 @@ impl Workspace {
                     TerminalEvent::Chat => {
                         this.chat_told(id, window, cx);
                         this.assistant_thread_told(id, cx);
+                        this.assistant_reply(id, cx);
                         this.delegate_thread_told(id, window, cx);
                         // A turn that ended and changed files is the one the first group of the changes is of.
                         this.turn_noted(id, cx);
@@ -1373,6 +1374,7 @@ impl Workspace {
         let scratch = if letting == Letting::End { self.scratch_of_silent_pane(id, cx) } else { None };
         // The window remembers that the agent of this Thread asked to sign in, when it did and has said nothing since: the next new Thread need not meet the card again.
         self.look_for_sign_in(id, cx);
+        self.assistants.notes.turns.remove(&id);
         if let Some(pane) = self.panes.remove(&id) {
             if let Some(chat) = &pane.chat {
                 chat.read(cx).draft_save_now(cx);
