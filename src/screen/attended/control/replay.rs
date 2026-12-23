@@ -5,7 +5,7 @@
 //! place), and works it through the same checks as any `act`: the lease, the policy, a risky step's question to the person, the person's hands. So a step that the
 //! screen no longer has, or finds twice, stops the replay where it is, and so does a hand on the mouse. What was done and what was not is said.
 
-use super::{Asker, Caller, Code, Controller, Event, Op, Refusal, Request, Response, Step, not_connected};
+use super::{Asker, Caller, Code, Controller, Event, Op, Refusal, Request, Response, Step, WorkSource, not_connected};
 use crate::unpoisoned::Locked as _;
 use serde_json::json;
 
@@ -25,7 +25,7 @@ impl Controller {
 
     /// One request of a replay, counted and told as the agent's own would be.
     fn step_of(&self, asker: &Asker, request: &Request) -> Response {
-        self.worked_as(asker, request, false)
+        self.worked_as(asker, request, WorkSource::Replay)
     }
 
     /// `replay`: the given steps, or the ones this Thread has worked, one after the other. It stops at the first that is not done, and says how far it got
@@ -82,13 +82,12 @@ impl Controller {
 
     /// A look, a point or an act, counted, and told as a refusal to the person's window when it is one.
     pub(super) fn worked(&self, asker: &Asker, request: &Request) -> Response {
-        self.worked_as(asker, request, true)
+        self.worked_as(asker, request, WorkSource::Live)
     }
 
-    /// The same, and whether a step that was done is looked at again for what it came to (see `work`).
-    fn worked_as(&self, asker: &Asker, request: &Request, verify: bool) -> Response {
+    fn worked_as(&self, asker: &Asker, request: &Request, source: WorkSource) -> Response {
         self.desk.locked().stats.entry(asker.thread.clone()).or_default().requests += 1;
-        let reply = self.work(asker, request, verify);
+        let reply = self.work(asker, request, source);
         if !reply.ok {
             let mut desk = self.desk.locked();
             desk.stats.entry(asker.thread.clone()).or_default().refused += 1;

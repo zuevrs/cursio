@@ -57,6 +57,34 @@ fn what_was_worked_is_done_again_in_the_fresh_build_step_by_step() {
 }
 
 #[test]
+fn neither_a_complete_nor_a_partial_replay_adds_steps_to_the_next_build() {
+    for missing in [false, true] {
+        let rig = Rig::new();
+        let grant = after_a_fresh_build(&rig);
+        if missing {
+            rig.fake.without("Name");
+        }
+        let first = replay(&rig, &grant, None);
+        if missing {
+            assert_eq!(code(&first), "not_found", "{first}");
+            assert_eq!(first["evidence"]["replayed"], 1);
+            rig.fake.add(Element::new("textfield", "Name"));
+        } else {
+            assert_eq!(first["ok"], true, "{first}");
+        }
+        rig.fake.recreate();
+        assert_eq!(code(&rig.look(THREAD, &grant)), "window_gone");
+        rig.fake.reverse();
+        let fresh = rig.grant_for(THREAD, Authority::Do, 600_000);
+        let again = replay(&rig, &fresh, None);
+        assert_eq!(again["ok"], true, "{again}");
+        assert_eq!(again["evidence"]["of"], 2, "{again}");
+        assert_eq!(rig.fake.clicks(), ["Save", "Save", "Save"]);
+        assert_eq!(rig.fake.typed(), vec![("Name".to_string(), "hello".to_string()); if missing { 2 } else { 3 }]);
+    }
+}
+
+#[test]
 fn the_old_identity_is_no_use_in_the_fresh_build() {
     let rig = Rig::new();
     let old = rig.grant_for(THREAD, Authority::Do, 600_000);

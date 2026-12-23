@@ -27,6 +27,12 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorkSource {
+    Live,
+    Replay,
+}
+
 /// The longest a lease holds: a yes is for a task, not for a day.
 pub const MOST_LEASE_MS: u64 = 30 * 60 * 1000;
 
@@ -817,9 +823,8 @@ impl Controller {
         Ok(())
     }
 
-    /// A look, a point or a step of work. `verify` is whether a step that was done is looked at again for what it came to (a replay's steps are not: each one is
-    /// followed by the look that finds the next).
-    fn work(&self, asker: &Asker, request: &Request, verify: bool) -> Response {
+    /// Only a live action extends the recipe. A replay looks again when it finds the next step.
+    fn work(&self, asker: &Asker, request: &Request, source: WorkSource) -> Response {
         let Some(adapter) = self.adapter.clone() else { return not_connected("the window backend").into() };
         if asker.caller == Caller::Bot {
             return Refusal::new(Code::BotPrepares, "a bot prepares and does not look at a window or work one").into();
@@ -926,7 +931,7 @@ impl Controller {
             Ok(()) => {
                 // A step that was done is looked at once more, so that the agent is told what it came to and not only that it was sent. A lease that lapsed while the
                 // step was under way leaves nothing to look under, and is told as that: nothing is kept of the step, and no word of success is given for it.
-                let after = if verify && done.ok && matches!(intent, Intent::Work(_)) {
+                let after = if source == WorkSource::Live && done.ok && matches!(intent, Intent::Work(_)) {
                     match self.look_after(&adapter, asker, &lease, request, epoch) {
                         Ok(after) => after,
                         Err(lapsed) => {
@@ -940,7 +945,7 @@ impl Controller {
                     None
                 };
                 if done.ok {
-                    if let (Intent::Work(action), Some(selector)) = (&intent, &request.selector) {
+                    if let (WorkSource::Live, Intent::Work(action), Some(selector)) = (source, &intent, &request.selector) {
                         self.keep_step(&asker.thread, selector, &target, action);
                     }
                     let thread = asker.thread.clone();
