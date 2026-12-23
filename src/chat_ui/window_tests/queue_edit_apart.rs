@@ -554,9 +554,7 @@ fn the_draft_that_is_saved_while_a_message_is_changed_holds_the_draft_and_the_me
 
 // ---- a window that ends in the middle of a change, at the most that a message carries -----------------------------------------------------------------------
 
-/// A window that ends while a message is changed, and the window that comes after it. The draft that stood in the field when the message was taken back had `held` files, and the message has one: what is
-/// saved has the words and the files of both, the draft's first (`with_apart`), and the field of the new window is given them up to the most that a message carries, in that order. A file that has no room
-/// is left out without a word (`draft_restore`), and it is the message's, which is last.
+/// A saved draft now keeps the boundary with the message being edited. When the two no longer fit together, the entire draft comes back aside and the message keeps its own file.
 fn a_window_that_ends_in_the_middle_of_a_change(cx: &mut TestAppContext, held: usize, label: &str) {
     let _drafts = crate::testkit::scrollsave::use_test_draft_dir(label);
     let draft: Vec<PathBuf> = (0..held).map(|n| a_file(&format!("{label}-{n}.txt"))).collect();
@@ -578,10 +576,19 @@ fn a_window_that_ends_in_the_middle_of_a_change(cx: &mut TestAppContext, held: u
     })
     .unwrap();
     let saved: Vec<&PathBuf> = draft.iter().chain(std::iter::once(&b)).collect();
-    let room = saved.len().min(MOST_FILES);
     cx.update_window(handle, |_, _, cx| {
-        assert_eq!(view.read(cx).draft(cx), "half a thought\n\ntwo", "the words of both, the draft first");
-        assert_eq!(view.read(cx).attached(), names(&saved[..room]), "the files up to the most that a message holds, the draft's first");
+        let field = view.read(cx);
+        if saved.len() > MOST_FILES {
+            let aside = field.stash.as_ref().expect("the draft is kept separately when the two would overflow");
+            assert_eq!(aside.text, "half a thought");
+            assert_eq!(aside.files.iter().map(|file| file.path.clone()).collect::<Vec<_>>(), names(&draft_files));
+            assert_eq!(field.draft(cx), "two");
+            assert_eq!(field.attached(), names(&[&b]));
+        } else {
+            assert!(field.stash.is_none());
+            assert_eq!(field.draft(cx), "half a thought\n\ntwo", "the words of both, the draft first");
+            assert_eq!(field.attached(), names(&saved), "all files, the draft's first");
+        }
         let told: Vec<String> = terminal
             .read(cx)
             .chat()
@@ -599,7 +606,7 @@ fn a_window_that_ends_in_the_middle_of_a_change(cx: &mut TestAppContext, held: u
 }
 
 #[gpui_kit::test]
-fn eight_files_of_the_draft_and_the_file_of_the_message_are_eight_in_the_field_after_a_restart_and_the_file_of_the_message_is_left_out(cx: &mut TestAppContext) {
+fn a_restart_keeps_all_eight_files_aside_and_the_queued_messages_file_in_the_field(cx: &mut TestAppContext) {
     a_window_that_ends_in_the_middle_of_a_change(cx, MOST_FILES, "apart-restart-nine");
 }
 
