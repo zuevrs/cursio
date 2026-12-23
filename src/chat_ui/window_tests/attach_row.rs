@@ -170,6 +170,21 @@ fn a_press_on_the_chip_opens_the_complete_list_in_order_and_escape_puts_it_away(
 }
 
 #[gpui_kit::test]
+fn a_narrow_window_keeps_the_remove_button_reachable_in_the_full_list(cx: &mut TestAppContext) {
+    let (_guard, handle, view, files) = field_with(cx, 8, 0);
+    let width = 318.0;
+    size_to(cx, handle, width, 760.0);
+    let (x, y) = middle(at(&settled(cx, handle), "chat-file-more"));
+    press(cx, handle, x, y, MouseButton::Left, 1);
+    let (x, y) = middle(at(&settled(cx, handle), "chat-file-list-0-remove"));
+    assert!(x >= 0.0 && x < width, "the pointer must be able to reach Remove");
+    press(cx, handle, x, y, MouseButton::Left, 1);
+    let mut wanted = paths_of(&files);
+    wanted.remove(0);
+    assert_eq!(attached(cx, handle, &view), wanted);
+}
+
+#[gpui_kit::test]
 fn the_keyboard_opens_the_list_walks_down_it_and_takes_off_the_file_it_is_on(cx: &mut TestAppContext) {
     let (_guard, handle, view, files) = field_with(cx, 8, 0);
     size_to(cx, handle, 380.0, 760.0);

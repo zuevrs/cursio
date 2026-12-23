@@ -827,8 +827,10 @@ impl ChatView {
                 move || format!("{prefix}-lines")
             },
         );
+        // Anchoring moves the panel but cannot shrink it. Keep the trailing actions reachable in a narrow window.
+        let room = (f32::from(window.viewport_size().width) - 2.0 * design::SM).max(0.0);
         let panel = div()
-            .w(px(LIST_WIDTH))
+            .w(px(LIST_WIDTH.min(room)))
             .max_w_full()
             .flex()
             .flex_col()
