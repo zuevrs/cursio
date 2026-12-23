@@ -201,6 +201,33 @@ fn the_same_files_make_the_same_rows_after_a_restart_and_a_run_keeps_its_row_wha
 }
 
 #[test]
+fn a_scheduled_run_never_collects_another_assistants_reply_after_a_restart() {
+    let rig = Rig::new("history-wrong-owner");
+    let id = armed(&rig, "every 1h");
+    assert_eq!(started(&stepped(&rig, T0 + HOUR)), vec![2]);
+    let task = rig.task_of(&id, 2);
+    rig.end(&task, How::Done("private result"));
+    rig.edit_task(&task, |op| op.owner = someone());
+
+    stepped(&rig, T0 + HOUR + 10);
+    let list = history(&rig);
+    let run = row_of(&list, &id, 2);
+    assert_eq!(run.outcome, Outcome::Unsure);
+    assert!(!run.because.contains("private result"));
+    assert!(run.source.is_none());
+
+    // The matching task can still be recovered without starting it again.
+    rig.edit_task(&task, |op| op.owner = rig.world.owner.clone());
+    stepped(&rig, T0 + HOUR + 20);
+    let list = history(&rig);
+    let run = row_of(&list, &id, 2);
+    assert_eq!(run.outcome, Outcome::Finished);
+    assert_eq!(run.because, "private result");
+    assert!(run.source.is_some());
+    assert_eq!(rig.agents.asked(), 2);
+}
+
+#[test]
 fn a_row_goes_to_a_thread_only_where_the_task_is_the_assistants_own_and_was_started() {
     let rig = Rig::new("history-source");
     let id = armed(&rig, "every 1h");

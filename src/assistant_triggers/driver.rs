@@ -27,7 +27,7 @@ use super::limits::{Active, Caps, Held};
 use super::make::zone_of;
 use super::notice::Notice;
 use super::preview::Preview;
-use super::record::{Cause, Pause, Quota, Spent, Stage, Stand, State, Trigger, TriggerId, press_of};
+use super::record::{Cause, Pause, Quota, Spent, Stage, Stand, State, Trigger, TriggerId};
 use super::settle::{Update, Watched, follow};
 use super::status::{Looked, Status};
 use super::store::Triggers;
@@ -561,7 +561,7 @@ impl<'a> Driver<'a> {
         let mut updates: Vec<Update> = Vec::new();
         for (line, (awake, launching)) in following.iter().zip(facts) {
             let minutes = book.get(&line.trigger).map_or(Quota::default().minutes, |one| one.quota.minutes);
-            let task = line.task.as_ref().and_then(|id| tasks.get(id)).or_else(|| tasks.by_press(&press_of(&line.trigger, line.n)));
+            let task = line.task_in(tasks.all());
             if let Some(mut update) = follow(line, task, &Watched { awake, minutes, launching }, now) {
                 if !update.stage.is_open()
                     && let Some(task) = task

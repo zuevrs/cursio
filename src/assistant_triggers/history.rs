@@ -8,7 +8,7 @@
 //! a trigger made is its run's row and no second one.
 
 use super::book::Book;
-use super::record::{Receipt, Skip, Stage, Trigger, press_of};
+use super::record::{Receipt, Skip, Stage, Trigger};
 use crate::assistant_memory::history::{Outcome, Row, Spend, Why};
 use crate::assistant_memory::record::Source;
 use crate::assistant_tasks::phase::{Outcome as Ended, Phase};
@@ -128,8 +128,7 @@ pub fn newest(mut rows: Vec<Row>, most: usize) -> Vec<Row> {
 pub fn rows(book: &Book, tasks: &[Operation], people: &Snapshot, assistant: &AssistantId) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     for receipt in book.receipts().iter().filter(|receipt| &receipt.assistant == assistant) {
-        let press = press_of(&receipt.trigger, receipt.n);
-        let task = tasks.iter().find(|task| receipt.task.as_ref() == Some(&task.id) || task.press == press);
+        let task = receipt.task_in(tasks);
         rows.push(row_of_receipt(receipt, book.get(&receipt.trigger), task, people));
     }
     let replaced = superseded(tasks);
