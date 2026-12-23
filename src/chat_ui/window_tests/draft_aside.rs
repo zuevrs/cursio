@@ -781,12 +781,17 @@ fn two_pastes(cx: &mut TestAppContext, put_aside: bool) {
         assert!(aside(cx, &view).as_ref() == Some(&first));
         format!("{first}\n\n{second}")
     } else {
+        let combined = format!("{first}{second}");
+        assert!(field(cx, &view) == combined);
         forget_told();
         key(cx, handle, "enter");
-        assert!(said_so().is_empty());
+        // The input probe records the press before the size check. Only the transport tracks accepted attempts.
+        assert_eq!(said_count(), 1);
+        assert!(followed(&terminal, cx).is_empty());
+        assert!(field(cx, &view) == combined);
         let reason = crate::reasons::Reason::NotSentTooLong.at(crate::reasons::Spot::Note);
         assert!(cx.update(|cx| notes(&terminal, cx)).iter().any(|note| note == reason));
-        format!("{first}{second}")
+        combined
     };
     let keys = cx.update(|cx| {
         let view = view.read(cx);
