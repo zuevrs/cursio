@@ -35,6 +35,23 @@ fn go_on(rig: &mut Rig) -> Value {
 }
 
 #[test]
+fn a_preview_does_not_hand_over_focus_and_a_refused_press_reports_only_the_kind_of_focus() {
+    for (pid, reason) in [
+        (None, "attended: focus: Cursio"),
+        (Some(ELSEWHERE_PID), "attended: focus: another app"),
+        (Some(FIXTURE_PID), "attended: focus: shared app, window focus unconfirmed"),
+    ] {
+        let mut rig = Rig::armed(true);
+        rig.fixture.front = in_front(pid.unwrap_or(rig.fixture.own_pid));
+        rig.fixture.sibling_focused = pid == Some(FIXTURE_PID);
+        held_back_for_focus(&mut rig);
+        assert!(rig.fixture.forwarded.is_empty());
+        assert!(rig.fixture.log.iter().any(|line| line == reason), "{:?}", rig.fixture.log);
+        assert!(!rig.fixture.log.iter().any(|line| line.contains("Made-up App")));
+    }
+}
+
+#[test]
 fn the_person_brings_only_the_lent_app_in_front_and_nothing_is_pressed_or_gone_on_with() {
     let mut rig = Rig::armed(true);
     the_person_is_elsewhere(&mut rig);

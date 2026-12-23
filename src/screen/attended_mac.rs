@@ -2789,6 +2789,15 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
         if matches!(why, Refusal::Occluded | Refusal::OffScreen) {
             let own = mac.own_pid();
             mac.note(&cover_of(&window, entry, &now, own));
+        } else if matches!(why, Refusal::Paused(Why::Focus)) {
+            // Use the very reading that blocked the press. The right app alone does not prove which window has the keyboard.
+            let reason = match now.front.as_ref().and_then(|front| front.pid) {
+                Some(pid) if pid == window.pid => "attended: focus: shared app, window focus unconfirmed",
+                Some(pid) if pid == mac.own_pid() => "attended: focus: Cursio",
+                Some(_) => "attended: focus: another app",
+                None => "attended: focus: unknown",
+            };
+            mac.note(reason);
         }
         return Err(why);
     }
