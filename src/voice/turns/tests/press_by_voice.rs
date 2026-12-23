@@ -319,3 +319,40 @@ fn the_short_host_result_is_not_a_new_request_and_the_next_press_still_goes() {
         assert_eq!(next.press.expect("a new order for the same button").title, "Save");
     }
 }
+
+#[test]
+fn an_empty_final_during_the_countdown_keeps_the_qualifier_and_never_presses_the_button() {
+    let mut b = call();
+    let first = b.id();
+    b.at(500, words(first, "press button save"));
+    b.at(1500, said(first, "Press button Save."));
+    let next = b.id();
+    assert_ne!(first, next);
+    b.at(1800, words(next, "only after review"));
+    b.at(3000, Input::Tick);
+    assert_eq!(b.phase(), Phase::Pending);
+    b.at(3100, said(next, ""));
+    b.at(4200, Input::Tick);
+    assert_eq!(b.snap(4200).kept, Some(Kept { text: "Press button Save. only after review".into(), why: KeptWhy::Partial }));
+    assert_eq!(b.phase(), Phase::Listening);
+    assert!(!goes_to_the_thread(&b.log));
+    assert!(!b.log.iter().any(|effect| matches!(effect, Effect::Press { .. })));
+}
+
+#[test]
+fn changing_the_window_grant_before_the_recognizer_restarts_cannot_redirect_a_press() {
+    for restore in [false, true] {
+        let mut b = call();
+        let first = b.id();
+        b.at(500, words(first, "press button save"));
+        b.at(700, Input::Look(lent("lease-2")));
+        if restore {
+            b.at(900, Input::Look(lent(MARK)));
+        }
+        b.at(1500, said(first, "Press button Save."));
+        assert_ne!(first, b.id());
+        b.at(4000, Input::Tick);
+        assert!(!b.log.iter().any(|effect| matches!(effect, Effect::Press { .. })));
+        assert_eq!(b.submitted().len(), 1, "the ordinary Thread route still applies");
+    }
+}

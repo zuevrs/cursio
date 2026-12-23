@@ -1095,10 +1095,15 @@ impl Machine {
         cap.last = Some(text).filter(|text| !text.is_empty());
         // A last that comes empty after words that the recognizer showed, behind a part that was said in full, does not make the part the whole: it is not sent alone, and all that was heard is kept (`finished`).
         // It ends the talk where it was asked for, and where a recognizer ends by itself hands-free or under the key, which leave nothing for a grace period or a next recognizer to go on over.
-        let ends = self.phase == Phase::Finalizing || (self.phase == Phase::Listening && (self.mode == Mode::HandsFree || held));
+        let ends = matches!(self.phase, Phase::Finalizing | Phase::Pending) || (self.phase == Phase::Listening && (self.mode == Mode::HandsFree || held));
         if ends && own.is_empty() && !cap.words.is_empty() {
             cap.words = joined(&cap.before, &cap.words);
             cap.last = None;
+            // Silence started the countdown before this empty final arrived. The earlier
+            // words alone might be an actionable command. Keep the whole draft instead.
+            if self.phase == Phase::Pending {
+                return self.finished(now, fx);
+            }
         }
         match self.phase {
             // The person asked for them, or the grace period is over: they go.

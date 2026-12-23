@@ -193,6 +193,9 @@ impl Machine {
             cap.opened = old.opened;
             cap.heard_without_tool = old.heard_without_tool;
             cap.heard_under = old.heard_under;
+            // The same utterance still needs one uninterrupted window grant.
+            cap.lent_from = old.lent_from;
+            cap.lent_moved = old.lent_moved;
             cap.evidence = old.evidence;
             cap.before = text;
             cap.grace = old.grace.map(|(at, _)| (if quick { at.min(order_at) } else { at }, String::new()));
