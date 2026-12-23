@@ -31,6 +31,7 @@ use std::time::Duration;
 enum WorkSource {
     Live,
     Replay,
+    LastReplayStep,
 }
 
 /// The longest a lease holds: a yes is for a task, not for a day.
@@ -931,7 +932,7 @@ impl Controller {
             Ok(()) => {
                 // A step that was done is looked at once more, so that the agent is told what it came to and not only that it was sent. A lease that lapsed while the
                 // step was under way leaves nothing to look under, and is told as that: nothing is kept of the step, and no word of success is given for it.
-                let after = if source == WorkSource::Live && done.ok && matches!(intent, Intent::Work(_)) {
+                let after = if source != WorkSource::Replay && done.ok && matches!(intent, Intent::Work(_)) {
                     match self.look_after(&adapter, asker, &lease, request, epoch) {
                         Ok(after) => after,
                         Err(lapsed) => {

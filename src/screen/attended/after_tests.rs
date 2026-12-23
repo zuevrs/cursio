@@ -200,17 +200,58 @@ fn a_step_the_person_said_yes_to_is_answered_with_what_it_came_to_in_the_thread_
     assert_eq!(rig.fake.clicks(), ["Remove"]);
 }
 
+fn replay_saved(rig: &Rig, grant: &Grant) -> Value {
+    let request = json!({ "v": 1, "op": "replay", "lease": grant.lease, "window": grant.window, "generation": grant.generation });
+    rig.ask(&Rig::agent(THREAD), request)
+}
+
 #[test]
-fn a_replay_looks_for_each_step_and_not_again_after_it() {
+fn the_last_step_of_a_replay_gets_one_look_after_it_and_the_tree_stays_local() {
     let (rig, grant, frame) = lent(Fake::new("Fixture"));
     let clicked = rig.click(THREAD, &grant, &frame, "Save");
-    assert_ne!(status(&clicked), "none", "a step of the agent's own is told what it came to: {clicked}");
+    assert_ne!(status(&clicked), "none", "{clicked}");
+    let frame = rig.look(THREAD, &grant)["frame"].clone();
+    assert_eq!(rig.click(THREAD, &grant, &frame, "Save")["ok"], true);
+    rig.fake.recreate();
+    assert_eq!(code(&rig.look(THREAD, &grant)), "window_gone");
+    let fresh = rig.grant_for(THREAD, Authority::Do, 600_000);
+    saying_saved_after_a_press(&rig);
     let before = rig.fake.ops().len();
-    let request = json!({ "v": 1, "op": "replay", "lease": grant.lease, "window": grant.window, "generation": grant.generation });
-    let replayed = rig.ask(&Rig::agent(THREAD), request);
+    let replayed = replay_saved(&rig, &fresh);
     assert_eq!(replayed["ok"], true, "{replayed}");
-    assert_eq!(rig.fake.ops().split_off(before), ["preview", "preview", "act"], "the step is looked for and found, and done: the next step's look is the one after it");
-    assert!(replayed["evidence"]["result"].is_null(), "{replayed}");
+    // The next step already starts with a look. The final step now has its own check too.
+    assert_eq!(rig.fake.ops().split_off(before), ["preview", "preview", "act", "preview", "preview", "act", "preview"]);
+    assert_eq!(status(&replayed), "changed", "{replayed}");
+    assert_eq!(replayed["evidence"]["replayed"], 2);
+    assert!(replayed["tree"].is_null());
+    assert_eq!(came_of(&rig).last(), Some(&Some(Came::Changed)));
+}
+
+#[test]
+fn a_window_replaced_on_the_last_press_of_a_replay_ends_the_lease() {
+    let (rig, grant, frame) = lent(Fake::new("Fixture"));
+    assert_eq!(rig.click(THREAD, &grant, &frame, "Save")["ok"], true);
+    let fake = rig.fake.clone();
+    rig.fake.after("act", move || fake.recreate());
+    let replayed = replay_saved(&rig, &grant);
+    assert_eq!(status(&replayed), "gone", "{replayed}");
+    assert_eq!(came_of(&rig).last(), Some(&Some(Came::Gone)));
+    assert!(replayed["tree"].is_null());
+    assert_eq!(code(&rig.look(THREAD, &grant)), "window_gone");
+    assert_eq!(rig.fake.clicks(), ["Save", "Save"]);
+}
+
+#[test]
+fn a_stop_while_the_last_replay_press_goes_out_keeps_the_sent_warning() {
+    let (rig, grant, frame) = lent(Fake::new("Fixture"));
+    assert_eq!(rig.click(THREAD, &grant, &frame, "Save")["ok"], true);
+    hand_after(&rig, "act", 0, "stop", &grant.lease);
+    let before = rig.fake.ops().len();
+    let replayed = replay_saved(&rig, &grant);
+    assert_eq!(code(&replayed), "revoked", "{replayed}");
+    assert_eq!(replayed["evidence"], json!({ "sent": true, "replayed": 0, "of": 1 }));
+    assert_eq!(rig.fake.clicks(), ["Save", "Save"]);
+    the_press_did_not_go_on(&rig, before);
 }
 
 #[test]

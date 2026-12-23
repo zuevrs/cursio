@@ -131,6 +131,23 @@ fn the_element_is_found_again_by_what_it_is_and_not_by_the_handle_it_had_in_the_
 }
 
 #[test]
+fn the_result_never_uses_an_old_handle_or_a_remaining_double_to_verify_the_target() {
+    let doubled = then(|children| {
+        children[0]["enabled"] = json!(false);
+        children.insert(1, json!({ "id": "new", "role": "button", "name": "Save" }));
+    });
+    let single = then(|children| children.retain(|child| child["id"] != "b5"));
+    for (tree, selector) in [(doubled, save()), (single, json!({ "role": "button", "name": "Cancel", "index": 1 }))] {
+        let done = worked(tree, "changed", selector);
+        assert_eq!(done["ok"], true, "{done}");
+        let result = &done["evidence"]["result"];
+        assert_eq!(result["status"], "changed", "{done}");
+        assert_eq!(result["target"]["found"], false, "{done}");
+        assert!(result["target"]["enabled"].is_null() && result["target"]["value"].is_null(), "{done}");
+    }
+}
+
+#[test]
 fn the_second_of_two_that_are_alike_is_the_one_that_is_told_of() {
     // Cancel is there twice (b3, b5); the second is pressed, and after the step the second is the one that is disabled.
     let after = then(|children| children[3]["enabled"] = json!(false));

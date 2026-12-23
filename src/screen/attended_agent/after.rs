@@ -76,7 +76,7 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
     let (after, shown) = scope(raw, request.window.as_deref(), generation, request.scope)
         .map_err(|refused| format!("what the window showed after the step could not be read: {}", refused.reason))?;
     let mut out = Map::new();
-    out.insert("target".into(), target(&after, &shown, node, alike));
+    out.insert("target".into(), target(&after, &shown, before, node, alike));
     if let Some(before) = before {
         let (came, went) = (newer(&after, before), newer(before, &after));
         let omitted = came.len().saturating_sub(MOST_NAMED) + went.len().saturating_sub(MOST_NAMED);
@@ -131,22 +131,27 @@ fn newer<'a>(of: &'a Frame, against: &Frame) -> Vec<&'a Node> {
 
 /// The element that was worked, as the window shows it now: found again by what it is (the id of one frame is no handle in another), told where it cannot be told from its likes,
 /// and with what the tree gives of it that is not protected.
-fn target(after: &Frame, shown: &Value, node: &Node, alike: Option<usize>) -> Value {
-    let likes: Vec<&Node> = after.nodes.iter().filter(|other| same(&other.role, &node.role) && same(&other.name, &node.name)).collect();
-    let found = if node.name.trim().is_empty() {
-        // One with no name has nothing to be found by but its place in the tree: the same handle of the same kind is taken for it.
-        after.nodes.iter().find(|other| other.id == node.id && same(&other.role, &node.role))
+fn target(after: &Frame, shown: &Value, before: Option<&Frame>, node: &Node, alike: Option<usize>) -> Value {
+    let matches = |other: &&Node| same(&other.role, &node.role) && same(&other.name, &node.name);
+    let likes: Vec<&Node> = after.nodes.iter().filter(matches).collect();
+    // A redraw can give the same id to a different control. An ordinal also stops identifying the selected
+    // element when another match appears or disappears, even when only one of two remains.
+    let count_changed = before.is_some_and(|frame| frame.nodes.iter().filter(matches).count() != likes.len());
+    let found = if node.name.trim().is_empty() || count_changed {
+        None
     } else {
         match likes.len() {
             0 => None,
             1 => Some(likes[0]),
-            _ => alike.and_then(|at| likes.get(at).copied()).or_else(|| likes.iter().copied().find(|other| other.id == node.id)),
+            _ => alike.and_then(|at| likes.get(at).copied()),
         }
     };
     let Some(found) = found else {
         // Said without a guess: a window that was drawn again may hold the element twice or not at all, and the agent that looks again can tell which of them it is.
         let why = if likes.len() > 1 {
             "more than one element is like it now, and none can be told for it: look again and say which"
+        } else if !likes.is_empty() || node.name.trim().is_empty() {
+            "the original element cannot be identified now: look again before continuing"
         } else {
             "no element is like it now: look again to see what became of it"
         };

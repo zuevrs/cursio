@@ -42,8 +42,8 @@
 //! the next build of a program (another window, another generation) a step is found again by role and name, where two are alike nothing is done until the agent says which, and the
 //! answer is for the window as it is then. A lease that is held back or ends while the step is under way, or before the
 //! look after it, is no success: the answer is not `ok`, has the code of what lapsed and `evidence.sent: true` (the step went out: do not make it twice, look at the window), and
-//! nothing is kept of the step for a recipe. A step that was refused or failed is not looked at after, and a replay's steps are not either: each one is followed by the look that finds
-//! the next.
+//! nothing is kept of the step for a recipe. A refused or failed step gets no further look. In a replay each look finds the next step, and one final look checks the last action.
+//! The replay reports its result alongside the step counts, without sending the tree.
 //!
 //! ## What the host adds, and the agent cannot
 //!

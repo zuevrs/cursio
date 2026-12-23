@@ -23,11 +23,6 @@ impl Controller {
         }
     }
 
-    /// One request of a replay, counted and told as the agent's own would be.
-    fn step_of(&self, asker: &Asker, request: &Request) -> Response {
-        self.worked_as(asker, request, WorkSource::Replay)
-    }
-
     /// `replay`: the given steps, or the ones this Thread has worked, one after the other. It stops at the first that is not done, and says how far it got
     /// (`evidence.replayed` of `evidence.of`), so that the agent can go on from there with the steps that are left once the cause is mended or answered.
     pub(super) fn replay_by(&self, asker: &Asker, request: &Request) -> Response {
@@ -57,7 +52,7 @@ impl Controller {
         let mut last = None;
         for (done, step) in steps.iter().enumerate() {
             // Every step starts from what is on the screen now: a new look, and the element found again in it.
-            let seen = self.step_of(asker, &held(Op::Preview));
+            let seen = self.worked_as(asker, &held(Op::Preview), WorkSource::Replay);
             if !seen.ok {
                 return stopped(seen, progress(done));
             }
@@ -67,16 +62,21 @@ impl Controller {
                 action: Some(step.action.clone()),
                 ..held(Op::Act)
             };
-            let said = self.step_of(asker, &act);
+            let source = if done + 1 == steps.len() { WorkSource::LastReplayStep } else { WorkSource::Replay };
+            let said = self.worked_as(asker, &act, source);
             if !said.ok {
                 return stopped(said, progress(done));
             }
             last = Some(said);
         }
         let mut reply = last.unwrap_or_default();
-        reply.reason = format!("{} steps done: look again before more", steps.len());
+        let mut evidence = progress(steps.len());
+        if let Some(result) = reply.evidence.as_ref().and_then(|value| value.get("result")) {
+            evidence["result"] = result.clone();
+        }
+        reply.reason = format!("{} steps sent: look again before more", steps.len());
         reply.tree = None;
-        reply.evidence = Some(progress(steps.len()));
+        reply.evidence = Some(evidence);
         reply
     }
 
@@ -102,9 +102,13 @@ impl Controller {
 }
 
 /// A replay that was stopped by `reply`: its own words, and how far it got.
-fn stopped(reply: Response, progress: serde_json::Value) -> Response {
+fn stopped(reply: Response, mut progress: serde_json::Value) -> Response {
     let (done, of) = (progress["replayed"].as_u64().unwrap_or(0), progress["of"].as_u64().unwrap_or(0));
     let mut stopped = Response::no(reply.code.unwrap_or(Code::Failed), format!("{} (stopped after {done} of {of} steps)", reply.reason));
+    // A stop during verification leaves the last action sent but unconfirmed. Do not invite a second press.
+    if reply.evidence.as_ref().and_then(|value| value.get("sent")) == Some(&json!(true)) {
+        progress["sent"] = json!(true);
+    }
     stopped.evidence = Some(progress);
     stopped
 }
