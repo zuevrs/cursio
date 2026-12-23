@@ -159,6 +159,20 @@ fn a_person_who_stops_the_voice_over_the_first_phrase_is_not_read_the_rest_by_it
 }
 
 #[test]
+fn stopping_the_first_phrase_after_the_turn_ended_does_not_start_the_rest() {
+    let (mut rig, voice) = said_ahead(Agent::Claude, Config::default());
+    tell(&mut rig, 1400, &[done(Ended::Fine)]);
+    assert!(rig.snap(1400).reply_held);
+    assert!(rig.turns.interrupt(rig.at(1500)).is_none());
+    assert!(rig.voice.borrow().stopped.contains(&voice));
+    assert_eq!(rig.snap(1500).phase, Phase::Idle);
+    assert!(!rig.snap(1500).reply_held);
+    assert_eq!(rig.snap(1500).last.unwrap().reply.as_deref(), Some(TOLD));
+    assert!(rig.turns.tick(rig.at(9000)).is_none());
+    assert_eq!(spoken(&rig), [FIRST]);
+}
+
+#[test]
 fn a_talk_that_is_open_is_never_spoken_over_by_a_phrase_and_the_reply_is_said_in_full_after_it() {
     let mut rig = Rig::new(Agent::Claude, Config::default());
     let sent = talk(&mut rig, 0);

@@ -125,7 +125,7 @@ impl Machine {
         let Some(watch) = self.watch.take() else { return };
         self.onsets += 1;
         let preroll = watch.onset.preroll(began, now);
-        self.silence_quietly(now, fx);
+        self.cut_voice(now, fx);
         let id = self.begin_capture(false, now);
         // The quiet that ends a hands-free listening is counted from the cut and not from a talk that was over long ago.
         self.listening_since = Some(now);

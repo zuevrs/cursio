@@ -1771,8 +1771,17 @@ impl Machine {
         if self.talk.as_ref().is_some_and(|talk| talk.kind != Saying::Reply) {
             self.news.clear();
         }
-        self.silence_quietly(now, fx);
+        self.cut_voice(now, fx);
         self.rest(now, self.cfg.timing.after_cut);
+    }
+
+    /// The person stopped the first phrase. If the turn ended before the sound did, the rest is already waiting in held instead of early.
+    /// Drop only that continuation. A separate reply that arrived during an announcement still belongs to the person.
+    fn cut_voice(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.talk.as_ref().is_some_and(|talk| talk.kind == Saying::Reply) && self.held.as_ref().is_some_and(|reply| reply.shown.is_some()) {
+            self.held = None;
+        }
+        self.silence_quietly(now, fx);
     }
 
     fn silence_quietly(&mut self, now: Instant, fx: &mut Vec<Effect>) {

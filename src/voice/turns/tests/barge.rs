@@ -512,3 +512,27 @@ fn the_microphone_going_away_under_a_watch_is_told_to_the_conversation_by_the_wi
     assert_eq!(stage.rig.snap(5000).cut_in, CutIn::Held(Limit::Mic("the headset was unplugged".into())));
     assert_eq!(stage.rig.snap(5000).phase, Phase::Speaking);
 }
+
+#[test]
+fn speaking_over_the_first_phrase_after_the_turn_ended_drops_the_rest_even_if_the_new_phrase_is_cancelled() {
+    use super::cut_in::{SPEECH, feed, quiet};
+
+    let mut b = Bench::new(asked());
+    b.at(0, Input::Sound(on(Route::Headphones)));
+    let turn = hands_free_turn(&mut b);
+    b.at(4000, Input::Sent { turn, outcome: Submitted::Accepted });
+    b.at(4100, Input::Saw(Seen::Took { turn, queued: false }));
+    let fx = b.at(5000, Input::Saw(Seen::Early { turn, text: "The build is green.".into() }));
+    let watch = watch_in(&fx).expect("a watch over the first phrase");
+    b.at(5050, Input::Saw(Seen::Replied { turn, text: "The build is green. Two tests were slow.".into() }));
+    assert!(b.snap(5050).reply_held);
+    let (_, at) = feed(&mut b, watch, 5000, &quiet(1000));
+    let (fx, at) = feed(&mut b, watch, at, &SPEECH);
+    let [Effect::Silence(_), Effect::Adopt { id, .. }] = &fx[..] else { panic!("{fx:?}") };
+    assert!(!b.snap(at).reply_held);
+    b.at(at + 100, words(*id, "wait run the tests first"));
+    b.at(at + 1400, Input::Tick);
+    assert_eq!(b.at(at + 1600, Input::Cancel), vec![Effect::Cancel(*id)]);
+    assert_eq!(b.phase(), Phase::Idle);
+    assert_eq!(b.submitted().len(), 1);
+}
