@@ -973,8 +973,15 @@ fn a_command_leads_to_the_thread_that_ran_it_and_never_to_the_one_that_has_the_s
         assert_eq!(draft_in(cx, &world, MINE), "which of the two is right", "and what was typed in it");
     }
 
-    // The pane of the first helper holds another conversation now, which ran a command with the same call id: it is not where the command of the result ran, and nothing comes forward for it.
+    // A new provider can repeat both the conversation and call ids. A saved command must not open there.
     let (_, spot) = command_of(cx, &world, CHILD);
+    let hello = Event::Hello { who: "Claude Code".into(), cwd: world.root.to_string_lossy().into_owned(), ready: true, session: Some("child-1".into()) };
+    hears(cx, &world, CHILD, &[Event::Reset, hello]);
+    ran(cx, &world, CHILD, "call-a", "cargo fmt", Some(0));
+    asks(cx, &world, MINE, EvidenceAct::Go { pane: CHILD, spot: spot.clone() });
+    assert_eq!(front(cx, &world), (0, MINE));
+
+    // The pane of the first helper holds another conversation now, which ran a command with the same call id: it is not where the command of the result ran, and nothing comes forward for it.
     let hello = Event::Hello { who: "Codex".into(), cwd: world.root.to_string_lossy().into_owned(), ready: true, session: Some("another-conversation".into()) };
     hears(cx, &world, CHILD, &[Event::Reset, hello]);
     ran(cx, &world, CHILD, "call-a", "cargo fmt", Some(0));

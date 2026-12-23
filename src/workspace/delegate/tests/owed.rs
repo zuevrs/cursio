@@ -196,7 +196,8 @@ fn a_result_owed_to_a_thread_that_was_closed_is_told_once_when_that_conversation
     let world = world(cx, "delegate-owed-again");
     let gate = gate(cx, &world);
     let session = world.session();
-    assert!(cx.update(|cx| world.ws.read(cx).delegate.told.values().any(|one| *one == session)), "the conversation was looked at when its Thread first said it");
+    // Session ids can repeat across agents. The lookup must record both parts of the address.
+    assert!(cx.update(|cx| world.ws.read(cx).delegate.told.values().any(|(one, provider)| *one == session && *provider == "claude")), "the conversation was looked at when its Thread first said it");
     let op = begin_by_press(cx, &world, "Check the parser");
     let key = OperationId::try_from(op.clone()).expect("the id of a task").report_key(0);
     assert_eq!(parent_of(cx, &world, CHILD), Some(MINE), "the Thread of the work is a helper of the Thread that handed it over");
@@ -242,12 +243,19 @@ fn what_the_door_was_asked_to_tell_is_one_row_in_the_thread_that_holds_the_conve
     gate.hold(&session, false);
     close(cx, &world, MINE);
     finishes(cx, &world, CHILD, "Three inputs fail.");
+    let owed = lock(&gate.tries).first().expect("the result waits for Mira").job();
+    let unknown = Event::Hello { who: "UnknownProvider1762".into(), cwd: world.root.to_string_lossy().into_owned(), ready: true, session: Some(session.clone()) };
+    hears(cx, &world, OTHER, &[Event::Reset, unknown]);
+    with(cx, world.handle, &world.ws, |ws, _, cx| {
+        assert_eq!(ws.delegate_pane_of(&session, "claude", cx), None);
+        assert_eq!(ws.assistant_holder(&session, "claude", cx), Err(()));
+        assert!(matches!(ws.delegate_tell_here(&owed, cx), Err(Failed::Nothing(_))));
+    });
     // Bo's agent repeats Mira's session while her own tab is closed. Bo may neither act as Mira nor receive her result.
     let bo = world.stores.people.create(Draft { talks: seat("claude"), ..of_project("Bo", &world.root.to_string_lossy()) }).expect("Bo");
     with(cx, world.handle, &world.ws, |ws, _, _| ws.wait_for_test_assistant(OTHER, bo, &world.root));
     let hello = |name: &str| Event::Hello { who: "Claude Code".into(), cwd: world.root.to_string_lossy().into_owned(), ready: true, session: Some(name.to_string()) };
     hears(cx, &world, OTHER, &[Event::Reset, hello(&session)]);
-    let owed = lock(&gate.tries).first().expect("the result waits for Mira").job();
     with(cx, world.handle, &world.ws, |ws, _, cx| {
         ws.assistant_thread_told(OTHER, cx);
         assert!(ws.assistant_waits_for_tie(OTHER));

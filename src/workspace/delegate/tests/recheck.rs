@@ -76,12 +76,27 @@ fn a_reused_conversation_cannot_borrow_a_preview_or_a_result_across_agents_and_p
     let other = crate::os_fs::canonical(&crate::testkit::scratch::fresh("recheck-address-second")).expect("another folder");
     let hello = |session: &str| Event::Hello { who: "Codex".into(), cwd: other.to_string_lossy().into_owned(), ready: true, session: Some(session.into()) };
 
+    // Unknown providers are never candidates, even when visited first in the pane map.
+    let unknown = Event::Hello { who: "UnknownProvider1762".into(), cwd: other.to_string_lossy().into_owned(), ready: true, session: Some(world.session()) };
+    hears(cx, &world, OTHER, &[Event::Reset, unknown]);
+    with(cx, world.handle, &world.ws, |ws, _, cx| {
+        assert!(ws.delegate_caller(OTHER, cx).is_err());
+        assert_eq!(ws.delegate_parent_of(&job.to, cx), Some(MINE));
+        assert_eq!(ws.assistant_holder(&world.session(), "claude", cx), Ok(Some(MINE)));
+        assert_eq!(ws.delegate_pane_of(&world.session(), "codex", cx), None);
+        ws.assistant_thread_left(OTHER, cx);
+        assert_eq!(ws.delegate_parent_of(&job.to, cx), Some(MINE));
+    });
+
     // An ordinary Codex Thread in another Project repeats the id that Claude Code gave Mira.
     hears(cx, &world, OTHER, &[Event::Reset, hello(&world.session())]);
     with(cx, world.handle, &world.ws, |ws, _, cx| {
         assert!(ws.delegate_caller(OTHER, cx).is_err());
         assert_eq!(ws.delegate_parent_of(&job.to, cx), Some(MINE));
         assert_eq!(ws.delegate_pane_of(&world.session(), "codex", cx), Some(OTHER));
+        assert_eq!(ws.assistant_holder(&world.session(), "codex", cx), Ok(Some(OTHER)));
+        ws.assistant_thread_left(OTHER, cx);
+        assert_eq!(ws.delegate_parent_of(&job.to, cx), Some(MINE));
     });
     said(cx, &world, OTHER, approve_of(&offered));
     assert!(world.wires.begun().is_empty(), "the card belongs to a different pane");

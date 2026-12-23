@@ -364,11 +364,11 @@ impl Workspace {
     /// How each assistant's Thread is doing, from the panes that hold one: the pane whose agent said the conversation that a binding names, or that was begun for the assistant and has not
     /// said it yet. Where an assistant has several, what asks is what is said.
     pub(super) fn assistant_pulses(&self, snapshot: &Snapshot, cx: &gpui_kit::App) -> HashMap<AssistantId, Pulse> {
-        let mut by_conversation: HashMap<&str, &AssistantId> = HashMap::new();
+        let mut by_conversation: HashMap<&str, Option<(&AssistantId, &str)>> = HashMap::new();
         for one in snapshot.active() {
             for binding in one.bindings.iter().filter(|binding| binding.is_active()) {
                 if let Some(conversation) = binding.conversation.as_deref() {
-                    by_conversation.insert(conversation, &one.id);
+                    by_conversation.entry(conversation).and_modify(|owner| *owner = None).or_insert(Some((&one.id, &binding.who.agent)));
                 }
             }
         }
@@ -380,7 +380,8 @@ impl Workspace {
             }
             let whose = terminal
                 .session()
-                .and_then(|session| by_conversation.get(session).copied())
+                .and_then(|session| by_conversation.get(session).copied().flatten())
+                .and_then(|(id, agent)| Self::assistant_agent_matches(terminal, agent).then_some(id))
                 .or_else(|| {
                     let waiting = self.assistants.pending.iter().find(|waiting| waiting.pane == *pane_id)?;
                     snapshot.get(&waiting.id).filter(|one| waiting.still_holds(one)).map(|_| &waiting.id)
@@ -429,6 +430,65 @@ impl Workspace {
         self.assistant_of_pane(pane, &self.assistants_seen().snapshot, cx)
     }
 
+    /// A session id alone does not identify a provider. Wait for the Thread to say who it is, or for
+    /// a Terminal to report its provider and the same session together.
+    pub(super) fn assistant_provider(terminal: &crate::terminal::Terminal) -> Option<&'static str> {
+        let who = match terminal.chat() {
+            Some(log) => log.who.as_str(),
+            None => {
+                let status = terminal.status.as_ref()?;
+                if status.session.as_deref()? != terminal.session()? {
+                    return None;
+                }
+                status.agent.as_deref()?
+            }
+        };
+        vendors::by_name(who).map(|vendor| vendor.spec().key)
+    }
+
+    pub(super) fn assistant_agent_matches(terminal: &crate::terminal::Terminal, agent: &str) -> bool {
+        Self::assistant_provider(terminal) == Some(agent)
+    }
+
+    /// Find a running Thread for this assistant in the same windows that hold ordinary sessions. A conversation id
+    /// on its own may also belong to a different agent. In that case neither switch to that pane nor resume over it.
+    pub(super) fn assistant_holder(&self, session: &str, agent: &str, cx: &gpui_kit::App) -> Result<Option<PaneId>, ()> {
+        let mut conflict = false;
+        let mut find = |ws: &Workspace| {
+            ws.panes.iter().filter_map(|(id, pane)| {
+                let terminal = pane.terminal.read(cx);
+                if Self::session_at_work(terminal) != Some(session) || ws.assistant_waits_for_tie(*id) {
+                    return None;
+                }
+                if Self::assistant_agent_matches(terminal, agent) {
+                    return Some(*id);
+                }
+                conflict = true;
+                None
+            }).min()
+        };
+        if let Some(id) = find(self) {
+            return Ok(Some(id));
+        }
+        let home = self.agent.as_ref().and_then(|home| home.workspace.upgrade());
+        let root = if let Some(home) = home.as_ref() {
+            let ws = home.read(cx);
+            if let Some(id) = find(ws) {
+                return Ok(Some(id));
+            }
+            ws
+        } else {
+            self
+        };
+        let own = self.agent.as_ref().and_then(|home| home.own);
+        for moved in root.agent_window_workspaces() {
+            if Some(moved.entity_id()) != own && let Some(id) = find(moved.read(cx)) {
+                return Ok(Some(id));
+            }
+        }
+        if conflict { Err(()) } else { Ok(None) }
+    }
+
     /// The assistant whose Thread `pane` is: the one whose tie names the conversation that the pane's agent said, or that the pane was begun for and has not said its conversation yet.
     pub(super) fn assistant_of_pane(&self, pane: PaneId, snapshot: &Snapshot, cx: &gpui_kit::App) -> Option<AssistantId> {
         self.tie_of_pane(pane, snapshot, cx).map(|of| of.assistant)
@@ -448,7 +508,7 @@ impl Workspace {
         let tied = session.and_then(|session| {
             let (one, binding) = snapshot.sole_holder_of(&session)?;
             let terminal = self.panes.get(&pane)?.terminal.read(cx);
-            if terminal.chat().and_then(|log| vendors::by_name(&log.who)).is_some_and(|vendor| vendor.spec().key != binding.who.agent) {
+            if !Self::assistant_agent_matches(terminal, &binding.who.agent) {
                 return None;
             }
             Some(Of {
@@ -590,8 +650,11 @@ impl Workspace {
             }
             Opening::Stopped(other) => Act::Refuse(refused_words(&other, &one.name, &lines::agent_name(&key))),
             Opening::Resume { cleared, conversation, binding, .. } => {
-                if let Some(holder) = self.holder_of_session(PaneId::MAX, &conversation, cx) {
-                    return Act::Front(holder.pane);
+                let matching = snapshot.sole_holder_of(&conversation).is_some_and(|(_, tied)| tied.id == binding);
+                match self.assistant_holder(&conversation, &key, cx) {
+                    Ok(Some(pane)) if matching => return Act::Front(pane),
+                    Ok(None) if matching => {}
+                    _ => return Act::Refuse(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name)),
                 }
                 let product = vendors::by_key(&key).and_then(|vendor| crate::sessions::Product::try_from(vendor).ok());
                 match product {
@@ -806,19 +869,10 @@ impl Workspace {
     /// A Thread of an assistant was asked to begin a new conversation (`ChatEvent::NewChat`: the agent could not go back to the one it had): the tie to the old one ends, so that the next
     /// opening begins a new conversation and ties to it. The old conversation is not touched, and nothing of it is carried over.
     pub(super) fn assistant_thread_left(&mut self, pane: PaneId, cx: &mut Context<Self>) {
-        if self.assistant_waits_for_tie(pane) {
-            return;
-        }
-        let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) else { return };
-        let (session, folder) = {
-            let terminal = terminal.read(cx);
-            (terminal.session().map(str::to_string), terminal.cwd.clone())
-        };
-        let Some(session) = session else { return };
         let snapshot = self.assistants.store.read();
-        // Where two assistants both say the conversation is theirs, no tie is ended for the person: it is not told whose it is (`Snapshot::sole_holder_of`).
-        let tie = snapshot.sole_holder_of(&session).map(|(one, binding)| (one.clone(), binding.id.clone()));
-        let Some((one, binding)) = tie else { return };
+        let Some(Of { assistant, binding: Some(binding), .. }) = self.tie_of_pane(pane, &snapshot, cx) else { return };
+        let Some(one) = snapshot.get(&assistant) else { return };
+        let folder = self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).cwd.clone());
         if let Err(fault) = opening::start_over(&self.assistants.store, &one.id, &binding) {
             self.say_here(fault.to_string(), true, cx);
             return;

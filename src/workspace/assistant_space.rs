@@ -189,7 +189,7 @@ impl Workspace {
                     project: project.clone(),
                     agent: crate::assistants::lines::agent_name(&binding.who.agent),
                     at: age.map(|age| now.saturating_sub(age.as_secs())),
-                    here: here.as_deref() == Some(conversation.as_str()),
+                    here: tie.binding.as_ref() == Some(&binding.id),
                     retired: !binding.is_active(),
                 })
             })
@@ -321,14 +321,17 @@ impl Workspace {
         let Some(conversation) = binding.conversation.clone() else {
             return self.space_says(tr!("That Thread has not begun").to_string(), cx);
         };
+        let Ok(holder) = self.assistant_holder(&conversation, &binding.who.agent, cx) else {
+            return self.space_says(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name), cx);
+        };
         let tab = self.assistants.views.borrow().get(&tie.assistant).unwrap_or_default().tab;
         self.assistants.views.borrow_mut().set(&tie.assistant, View { tab, away: true });
         if tie.binding.as_ref() == Some(&binding.id) {
             return self.space_leave(pane, cx);
         }
-        if let Some(holder) = self.holder_of_session(pane, &conversation, cx) {
-            self.space_go_to(holder.pane, window, cx);
-            self.space_leave(holder.pane, cx);
+        if let Some(holder) = holder {
+            self.space_go_to(holder, window, cx);
+            self.space_leave(holder, cx);
             return;
         }
         let product = crate::vendors::by_key(&binding.who.agent).and_then(|vendor| crate::sessions::Product::try_from(vendor).ok());

@@ -208,6 +208,9 @@ impl Workspace {
         // The Thread that is in the pane of the helper now: its conversation, and what it holds of the calls. Whether it is the one that did the task is for the look to say.
         let thread = self.panes.get(&child).and_then(|pane| {
             let terminal = pane.terminal.read(cx);
+            if self.assistant_waits_for_tie(child) || !Self::assistant_agent_matches(terminal, &task.executor.agent) {
+                return None;
+            }
             Some((terminal.session()?.to_string(), calls_of(terminal.chat()?)))
         });
         let kept = self.delegate.evidence.base.get(task_id.as_str()).cloned();
@@ -388,7 +391,8 @@ impl Workspace {
             }
             Spot::Output { thread: said, call } => {
                 // The card of a command is in the Thread that the task was begun in, and that Thread is the one in the pane of the helper: another is not where this command ran.
-                let here = bound.thread == said && self.panes.get(&child).is_some_and(|pane| pane.terminal.read(cx).session() == Some(said.as_str()));
+                let here = bound.thread == said && self.delegate.stores.tasks.read().get(&task)
+                    .is_some_and(|held| self.delegate_pane_of(&said, &held.executor.agent, cx) == Some(child));
                 let chat = self.panes.get(&child).and_then(|pane| pane.chat.clone()).filter(|_| here);
                 let Some(chat) = chat else {
                     self.say_here(tr!("The Thread that ran it is not open here").to_string(), true, cx);

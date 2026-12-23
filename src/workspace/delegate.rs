@@ -511,7 +511,7 @@ pub(super) struct Delegate {
     shown: HashMap<String, String>,
     /// The conversation that each Thread was looked at for, for results that it is owed and for children that it handed work to: a look is made when a Thread says its conversation. A Thread that is made
     /// anew for a conversation that was open before (a tab that was closed and is opened again) has its look of its own, for the Thread that held it before is gone and took with it what was tied to it.
-    told: HashMap<gpui_kit::EntityId, String>,
+    told: HashMap<gpui_kit::EntityId, (String, &'static str)>,
     /// What was made of the tasks whose results were told in a Thread: the line under a result (`evidence.rs`).
     evidence: evidence::Looked,
     /// The stops that were made, by the key of each: a stop that comes again is that one, and cancels nothing a second time.
@@ -661,14 +661,13 @@ impl Workspace {
 
     /// The conversation id belongs to its agent. An agent in another pane may use exactly the same id.
     pub(super) fn delegate_pane_of(&self, thread: &str, agent: &str, cx: &gpui_kit::App) -> Option<PaneId> {
-        self.panes.iter().find_map(|(id, pane)| {
+        self.panes.iter().filter_map(|(id, pane)| {
             let terminal = pane.terminal.read(cx);
             if terminal.session() != Some(thread) || self.assistant_waits_for_tie(*id) {
                 return None;
             }
-            let vendor = terminal.chat().and_then(|log| crate::vendors::by_name(&log.who));
-            vendor.is_none_or(|vendor| vendor.spec().key == agent).then_some(*id)
-        })
+            Self::assistant_agent_matches(terminal, agent).then_some(*id)
+        }).min()
     }
 
     /// Only the original binding may receive a task's questions, preview and result. When two assistants claim
@@ -1447,7 +1446,9 @@ impl Workspace {
         let Some(parent) = self.delegate_parent_of(&job.to, cx) else {
             return Err(Failed::Nothing(tr!("The Thread that handed it over is not open here").to_string()));
         };
-        let child = self.delegate_pane_of(&job.link.thread, &job.link.agent, cx).unwrap_or_default();
+        // A replaced pane still anchors a result about its old Thread. The details check the provider again before reading any calls.
+        let child = self.delegate_pane_of(&job.link.thread, &job.link.agent, cx)
+            .or_else(|| self.delegate.live.iter().find(|one| one.op == job.task && one.link == job.link).map(|one| one.pane)).unwrap_or_default();
         let Some(terminal) = self.panes.get(&parent).map(|pane| pane.terminal.clone()) else {
             return Err(Failed::Nothing(tr!("The Thread that handed it over is not open here").to_string()));
         };
@@ -1525,12 +1526,14 @@ impl Workspace {
         for one in self.delegate.live.iter_mut().filter(|one| !one.ended) {
             let Some(terminal) = self.panes.get(&one.pane).map(|pane| pane.terminal.read(cx)).filter(|terminal| {
                 terminal.session().is_none_or(|session| session == one.link.thread)
-                    && terminal.chat().and_then(|log| crate::vendors::by_name(&log.who)).is_none_or(|vendor| vendor.spec().key == one.link.agent)
+                    && Self::assistant_provider(terminal).is_none_or(|agent| agent == one.link.agent)
             }) else {
                 one.ended = true;
                 events.push((one.link.clone(), DelegateEvent::Ended { how: Ending::Failed, words: tr!("The Thread was closed before it finished").to_string() }));
                 continue;
             };
+            // A replay can briefly lose its identity. Wait for both parts before consuming any rows.
+            if terminal.session().is_none() || !Self::assistant_agent_matches(terminal, &one.link.agent) { continue }
             let Some(log) = terminal.chat() else { continue };
             // The last turn of the Thread, as its own footer says how it came out: a turn that was too short to be seen at work is seen by it. The footer of a turn before it is not its end.
             let turn = last_turn::last_turn(&log.items, log.history);
@@ -1626,21 +1629,26 @@ impl Workspace {
         if self.assistant_waits_for_tie(pane) { return }
         let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) else { return };
         let entity = terminal.entity_id();
-        let (said, replays) = {
-            let heard = terminal.read(cx);
-            (heard.session().map(str::to_string), heard.chat().map_or(0, |log| log.replays))
+        let heard = terminal.read(cx);
+        let Some((session, provider)) = heard.session().zip(Self::assistant_provider(heard)) else {
+            if self.delegate.told.remove(&entity).is_some() {
+                self.delegate.forget();
+            }
+            return;
         };
-        let Some(session) = said else { return };
+        let session = session.to_string();
+        let replays = heard.chat().map_or(0, |log| log.replays);
         // A session that is told again from its beginning (the link to the pane was found again) is the same conversation, and has none of the rows that the window made for it: the results of its tasks that
         // were told in it are put back once its rows stand still (`delegate_restore_results`).
         let replayed = self.delegate.replayed.insert(entity, replays).is_some_and(|before| before != replays);
-        if self.delegate.told.get(&entity) == Some(&session) {
+        if self.delegate.told.get(&entity).is_some_and(|(id, agent)| id == &session && *agent == provider) {
             if replayed && self.delegate_restore_later(pane, cx) {
                 self.delegate_watch(window, cx);
             }
             return;
         }
-        self.delegate.told.insert(entity, session.clone());
+        self.delegate.told.insert(entity, (session.clone(), provider));
+        self.delegate.forget();
         let mut watch = self.delegate_relink(&session, pane, cx);
         // A Thread that is made anew for the conversation (Cursio started again, a tab was opened again) has only what the session tells: the same is done for the results that were told in it.
         watch |= self.delegate_restore_later(pane, cx);
