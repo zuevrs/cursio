@@ -178,16 +178,19 @@ fn a_selected_element_and_the_window_it_was_read_in_stay_once_in_their_thread_th
 fn the_note_of_a_part_of_the_page_tells_the_window_it_was_cut_at_and_stays_once_in_the_draft_through_a_reload_a_late_picture_and_a_restart(cx: &mut TestAppContext) {
     let _store = no_accounts("note-reload-8310");
     let drafts = crate::testkit::scrollsave::use_test_draft_dir("note-reload-8310");
-    let (first, second) = (8310, 8311);
+    let first = 8310;
     let (_guard, handle, view, _rx, _peer) = open_page(cx, first, true);
     make_a_thread(cx, &view, first);
     let mut queue = watch(cx, &view);
     ChatView::forget_told();
     shows(cx, &view, frame(PAGE, "App", GREEN, READ_BEFORE, 1), READ_BEFORE);
-    keyboard_to(cx, handle, &view, second);
+    // Pressing Area gives the Browser focus. Keep the delivery order that existed at the drag;
+    // switching to another Thread before delivery deliberately cancels that delivery.
+    keyboard_to(cx, handle, &view, 8312);
+    let second = cx.update(|cx| view.read(cx).browser_deliver_targets(cx)[0].0);
+    let first = if second == 8310 { 8311 } else { 8310 };
     drag_a_part(cx, handle, &view);
     cx.run_until_parked();
-    keyboard_to(cx, handle, &view, second);
     let words = hand_over(cx, handle, &view, &mut queue);
     assert!(words.contains(&viewport_line(READ_BEFORE, None)), "the note says the window of the picture that the part was cut from: {words}");
     let chat = chat_of(cx, &view, second);
