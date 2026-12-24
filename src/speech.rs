@@ -723,7 +723,7 @@ mod system {
     use objc2::runtime::{Bool, NSObjectProtocol as _};
     use objc2::{AllocAnyThread as _, sel};
     use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
-    use objc2_avf_audio::{AVAudioEngine, AVAudioPCMBuffer, AVAudioTime};
+    use objc2_avf_audio::{AVAudioEngine, AVAudioFormat, AVAudioPCMBuffer, AVAudioTime};
     use objc2_foundation::{NSBundle, NSError, NSLocale, NSString};
     use objc2_speech::{
         SFSpeechAudioBufferRecognitionRequest, SFSpeechRecognitionResult, SFSpeechRecognitionTask,
@@ -1458,7 +1458,7 @@ mod system {
             // SAFETY: the buffer is live for the call.
             let buffer = unsafe { buffer.as_ref() };
             // The talk takes a copy, which it may hold for the request that follows.
-            if let Some((sound, length)) = copy_of(buffer) {
+            if let Some((sound, length)) = copy_of(buffer, processing) {
                 fed.sound(sound, length);
             } else if dropped.fetch_add(1, Ordering::Relaxed) == 0 {
                 // Said once: sound that cannot be copied is a gap in what the recognizer hears, and there may be many.
@@ -1467,8 +1467,9 @@ mod system {
             if let Some(keep) = &kept {
                 tap_sound(keep, buffer);
             }
-            // About fifteen times a second.
-            if count.fetch_add(1, Ordering::Relaxed).is_multiple_of(3) {
+            // A processed tap can deliver 100 ms at a time. Skipping two callbacks would
+            // exceed the 250 ms interruption gap and discard every preceding syllable.
+            if processing || count.fetch_add(1, Ordering::Relaxed).is_multiple_of(3) {
                 let _ = levels.unbounded_send(Heard::Level(loudness(buffer)));
             }
         });
@@ -1612,6 +1613,30 @@ mod system {
         }
     }
 
+    #[test]
+    fn processed_input_copies_only_the_microphone_channel_without_losing_frames() {
+        // SAFETY: the source and copy are owned here. Each non-interleaved channel has
+        // four allocated frames, initialized below before the copy reads them.
+        unsafe {
+            let format = AVAudioFormat::initStandardFormatWithSampleRate_channels(AVAudioFormat::alloc(), 48000.0, 9).unwrap();
+            let input = AVAudioPCMBuffer::initWithPCMFormat_frameCapacity(AVAudioPCMBuffer::alloc(), &format, 4).unwrap();
+            input.setFrameLength(4);
+            let data = input.floatChannelData();
+            assert!(!data.is_null());
+            for channel in 0..9 {
+                std::slice::from_raw_parts_mut(data.add(channel).read().as_ptr(), 4).fill(channel as f32 + 0.25);
+            }
+            let (copy, duration) = copy_of(&input, true).unwrap();
+            assert_eq!(copy.format().channelCount(), 1);
+            assert_eq!(duration, Duration::from_secs_f64(4.0 / 48000.0));
+            assert_eq!(copy.frameLength(), 4);
+            assert_eq!(loudness(&copy), 1.0);
+            let mono = copy.floatChannelData();
+            assert!(!mono.is_null());
+            assert_eq!(std::slice::from_raw_parts((*mono).as_ptr(), 4), &[0.25; 4]);
+        }
+    }
+
     /// How long the sound in a buffer lasts.
     fn length_of(buffer: &AVAudioPCMBuffer) -> Duration {
         // SAFETY: reads the length of a buffer that is live for the call, and the rate of its format.
@@ -1621,9 +1646,8 @@ mod system {
 
     /// A copy of the sound that the tap took, to hold: the buffer is the engine's and is not to be kept past the call. None for sound that is not float samples laid out by channel (which is
     /// what the input of a Mac gives), and for none at all.
-    fn copy_of(buffer: &AVAudioPCMBuffer) -> Option<(Retained<AVAudioPCMBuffer>, Duration)> {
-        // SAFETY: the buffer is live for the call, and `frameLength` samples are valid in each of its channels, which are laid out apart when the format is not interleaved. The copy has the same
-        // format and room for as many frames, and is written here alone.
+    fn copy_of(buffer: &AVAudioPCMBuffer, processed: bool) -> Option<(Retained<AVAudioPCMBuffer>, Duration)> {
+        // SAFETY: the buffer is live for the call, and `frameLength` samples are valid in each of its channels, which are laid out apart when the format is not interleaved. The output has room for every frame in each copied channel.
         unsafe {
             let frames = buffer.frameLength();
             let format = buffer.format();
@@ -1633,6 +1657,14 @@ mod system {
             if from.is_null() || frames == 0 || rate <= 0.0 || channels == 0 || format.isInterleaved() {
                 return None;
             }
+            // Voice processing can expose additional channels on a Mac. Feed the recognizer
+            // only the microphone channel used by the level meter, never mix the other buses in.
+            let format = if processed && channels > 1 {
+                AVAudioFormat::initStandardFormatWithSampleRate_channels(AVAudioFormat::alloc(), rate, 1)?
+            } else {
+                format
+            };
+            let channels = format.channelCount() as usize;
             let copy = AVAudioPCMBuffer::initWithPCMFormat_frameCapacity(AVAudioPCMBuffer::alloc(), &format, frames)?;
             let to = copy.floatChannelData();
             if to.is_null() {
@@ -1655,7 +1687,6 @@ mod system {
         let engine = capture_engine(true);
         let taps = Arc::new(Mutex::new(Taps { sound: Tapped::Held(Preroll::new(KEPT)), levels: sink }));
         let over = Arc::new(AtomicBool::new(false));
-        let count = AtomicU32::new(0);
         let (shared, finished) = (taps.clone(), over.clone());
         let tap = RcBlock::new(move |buffer: NonNull<AVAudioPCMBuffer>, _: NonNull<AVAudioTime>| {
             if finished.load(Ordering::SeqCst) {
@@ -1666,20 +1697,17 @@ mod system {
             let mut taps = shared.lock().unwrap_or_else(PoisonError::into_inner);
             match &mut taps.sound {
                 Tapped::Held(held) => {
-                    if let Some((piece, length)) = copy_of(buffer) {
+                    if let Some((piece, length)) = copy_of(buffer, true) {
                         held.push(piece, length);
                     }
                 }
                 Tapped::Fed(talk) => {
-                    if let Some((sound, length)) = copy_of(buffer) {
+                    if let Some((sound, length)) = copy_of(buffer, true) {
                         talk.sound(sound, length);
                     }
                 }
             }
-            // About fifteen times a second.
-            if count.fetch_add(1, Ordering::Relaxed).is_multiple_of(3) {
-                let _ = taps.levels.unbounded_send(Heard::Level(loudness(buffer)));
-            }
+            let _ = taps.levels.unbounded_send(Heard::Level(loudness(buffer)));
         });
         // SAFETY: as above; the block is kept for as long as the tap is.
         let started = unsafe {
