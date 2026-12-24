@@ -128,6 +128,8 @@ const CLIENT_NAMES: &[(&str, usize, &str)] = &[
     ("acp/keeping.rs cursio", 1, "`Delete…` and a rename on a Sessions row: `initialize`, then the agent's own documented `session/delete` or `session/set_title` where it says it has one; nothing of a token is read or sent"),
     ("catalogue.rs cursio", 1, "the probe of Find an agent: `initialize` only, to learn what sign-in the program offers"),
     ("limits/codex_ask.rs cursio", 1, "the one ask of `codex app-server` that the usage line makes on a press"),
+    // The isolated voice probe identifies itself independently of the Thread adapter.
+    ("codex_bridge/subscription.rs cursio", 1, "the Mac voice check uses the official Codex app server"),
     ("codex_bridge.rs cursio", 1, "`cursio codex-bridge`: joins a thread of the person's own Codex daemon through Codex's own proxy command"),
     ("acp/omp_rpc.rs cursio-omp-rpc", 1, "the MCP `initialize` with a stdio server that the person configured for omp, a program of the person's own: not a vendor's service"),
 ];
