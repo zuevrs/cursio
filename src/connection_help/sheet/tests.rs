@@ -249,6 +249,45 @@ fn a_look_at_the_agent_again_makes_the_steps_and_the_report_again_and_keeps_what
 }
 
 #[test]
+fn checking_again_cannot_put_a_removed_sign_in_back_in_the_draft_after_a_gap() {
+    let recipients = [ready("b")];
+    let mut sheet = open(&recipients);
+    let known = Standing { signed_in: Some(true), ..Standing::default() };
+    sheet.looked(known, &env());
+    assert!(sheet.snapshot().expect("a report").is_included(Field::SignedIn));
+    sheet.toggle(Field::SignedIn);
+    for _ in 0..2 {
+        sheet.looked(Standing::default(), &env());
+        assert!(!sheet.snapshot().expect("a report").items().iter().any(|item| item.field == Field::SignedIn));
+    }
+    let mut case = sheet.case().clone();
+    case.standing.signed_in = Some(true);
+    let live = live_of(case, &sheet, &recipients);
+    assert_eq!(sheet.press(&live), Pressed::Stay);
+    let shown = sheet.snapshot().expect("a report");
+    assert!(shown.items().iter().any(|item| item.field == Field::SignedIn && !item.included));
+    let mut expected = live.snapshot.clone().expect("a fresh report");
+    expected.set_included(Field::SignedIn, false);
+    let prepared = made(sheet.press(&live));
+    assert_eq!(prepared.text, expected.text());
+}
+
+#[test]
+fn an_explicit_choice_to_restore_a_field_survives_the_next_gap() {
+    let mut sheet = open(&[ready("b")]);
+    let known = Standing { signed_in: Some(true), ..Standing::default() };
+    sheet.looked(known, &env());
+    sheet.toggle(Field::SignedIn);
+    sheet.looked(Standing::default(), &env());
+    sheet.looked(known, &env());
+    assert!(!sheet.snapshot().expect("a report").is_included(Field::SignedIn));
+    sheet.toggle(Field::SignedIn);
+    sheet.looked(Standing::default(), &env());
+    sheet.looked(known, &env());
+    assert!(sheet.snapshot().expect("a report").is_included(Field::SignedIn));
+}
+
+#[test]
 fn a_look_changes_nothing_where_the_decision_is_not_a_trouble() {
     let waited = Decision::StillWorking { waited: Duration::from_secs(40), stalls_at: Duration::from_secs(120) };
     let case = Case::new(Seen::Quiet(Quiet::new(Phase::Turn, Duration::from_secs(40))), "a", "A");

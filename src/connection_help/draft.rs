@@ -120,6 +120,8 @@ pub struct Item {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {
     items: Vec<Item>,
+    /// Remember the choice alone when a check temporarily has no value for an excluded field.
+    absent_exclusions: Vec<Field>,
 }
 
 /// The most that the name of an agent may be: a name of a card is a few words, and a longer one is somebody's text.
@@ -147,7 +149,7 @@ impl Snapshot {
         }
         // The list is in the order of `Field::ALL`, whatever order the code above ran in.
         items.sort_by_key(|item| Field::ALL.iter().position(|field| *field == item.field));
-        Snapshot { items }
+        Snapshot { items, absent_exclusions: Vec::new() }
     }
 
     pub fn items(&self) -> &[Item] {
@@ -168,9 +170,12 @@ impl Snapshot {
     /// A report made again from what is true now keeps what the person took out of the one they looked at: a field that was out there is out here, so that a change of the facts never puts back
     /// what they removed.
     pub fn carry_choices(&mut self, from: &Snapshot) {
-        for item in &mut self.items {
-            if from.items.iter().any(|shown| shown.field == item.field && !shown.included) {
+        let removed = from.items.iter().filter(|item| !item.included).map(|item| item.field);
+        for field in removed.chain(from.absent_exclusions.iter().copied()) {
+            if let Some(item) = self.items.iter_mut().find(|item| item.field == field) {
                 item.included = false;
+            } else if !self.absent_exclusions.contains(&field) {
+                self.absent_exclusions.push(field);
             }
         }
     }
