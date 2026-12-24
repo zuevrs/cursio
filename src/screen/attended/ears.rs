@@ -73,12 +73,14 @@ pub struct Ears {
     front: Arc<dyn Adapter>,
     thread: String,
     capture: String,
+    /// The most recent opening the host actually reported, even before a controller was installed.
+    opened: Option<String>,
     latest: u32,
 }
 
 impl Ears {
     pub fn new(controller: Arc<Controller>, front: Arc<dyn Adapter>, thread: impl Into<String>) -> Ears {
-        Ears { source: Source::Given(controller), front, thread: thread.into(), capture: String::new(), latest: 0 }
+        Ears { source: Source::Given(controller), front, thread: thread.into(), capture: String::new(), opened: None, latest: 0 }
     }
 
     /// The ears of `thread` on the controller that the host installed and the spoken front of the app, or none where the host has not installed one.
@@ -91,7 +93,7 @@ impl Ears {
     /// the person's yes to a window there is none and every word goes on as it always did; when the share ends the next word finds none again, or the controller of the share that began
     /// after it. A word that came before the share began, or to a share that is over, never reaches one that it was not said to.
     pub fn following(thread: impl Into<String>) -> Ears {
-        Ears { source: Source::Installed, front: Arc::new(crate::screen::attended_voice::handle), thread: thread.into(), capture: String::new(), latest: 0 }
+        Ears { source: Source::Installed, front: Arc::new(crate::screen::attended_voice::handle), thread: thread.into(), capture: String::new(), opened: None, latest: 0 }
     }
 
     pub fn thread(&self) -> &str {
@@ -109,6 +111,7 @@ impl Ears {
     /// are, and they do not let go of it. Only the newest opening that was told here can let go of one.
     pub fn opened(&mut self, capture: &str, ago: Duration) {
         self.open(capture);
+        self.opened = Some(capture.to_string());
         if let Some(controller) = self.controller() {
             controller.talk_began(&self.thread, capture, u64::try_from(ago.as_millis()).unwrap_or(u64::MAX));
         }
@@ -117,6 +120,11 @@ impl Ears {
     /// A person's sound began in opening `capture` of the microphone, as its levels say, before the recognizer gave a word of it. The screen control keeps when, so that words that come late, a last
     /// word that has no word before it above all, are told from words said after a change of the share (`Controller::talk_spoke`). An agent working the window is held back right away.
     pub fn spoke(&mut self, capture: &str) {
+        // A call keeps these ears. Dictation builds fresh ears for each event and the controller
+        // checks its capture against the opening reported at key-down.
+        if self.opened.as_deref().is_some_and(|current| current != capture) {
+            return;
+        }
         self.open(capture);
         if let Some(controller) = self.controller() {
             controller.talk_spoke(&self.thread, capture);

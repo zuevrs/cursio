@@ -225,21 +225,29 @@ impl Controller {
         let now = self.now();
         let mut desk = self.desk.locked();
         let (yes, blocks) = (desk.yes, desk.blocks);
-        let Some(talk) = desk.talks.get_mut(thread).filter(|talk| talk.capture == capture) else { return };
-        if !talk.partial {
-            talk.partial = true;
-            talk.crossed = false;
-            talk.yes = yes;
-            talk.blocks = blocks;
-            talk.onset_ms = Some(now);
-        }
-        if talk.crossed {
-            return;
-        }
-        let opened_ms = talk.opened_ms;
+        let opened_ms = if let Some(talk) = desk.talks.get_mut(thread) {
+            if talk.capture != capture {
+                return;
+            }
+            if !talk.partial {
+                talk.partial = true;
+                talk.crossed = false;
+                talk.yes = yes;
+                talk.blocks = blocks;
+                talk.onset_ms = Some(now);
+            }
+            if talk.crossed {
+                return;
+            }
+            Some(talk.opened_ms)
+        } else {
+            // The call can predate the Thread's registration. Its current sound can hold work,
+            // but never invent an opening time that could authorize a spoken resume.
+            None
+        };
         let moving = desk.lease.as_ref().is_some_and(|lease| {
             lease.thread == thread && lease.authority == Authority::Do && lease.pause.is_none()
-                && lease.went_on_ms.is_none_or(|resumed| opened_ms >= resumed)
+                && lease.went_on_ms.is_none_or(|resumed| opened_ms.is_some_and(|opened| opened >= resumed))
         });
         if moving && !desk.is_at_rest(thread, now) {
             // Invalidate a step already being checked under the same lock as the capture and lease checks.

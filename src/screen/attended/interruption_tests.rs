@@ -105,6 +105,46 @@ fn a_spoken_stop_cuts_off_a_press_during_the_guard_check_before_any_words_arrive
 }
 
 #[test]
+fn dictation_can_report_the_same_opening_through_fresh_ears_at_onset() {
+    let rig = Rig::new();
+    let grant = rig.grant(THREAD, Authority::Do);
+    ears_of(&rig).opened("dictation-1", Duration::ZERO);
+    ears_of(&rig).agent_works(true);
+    ears_of(&rig).spoke("dictation-0");
+    assert_eq!(held_by(&rig), None);
+    ears_of(&rig).spoke("dictation-1");
+    assert!(held(&rig, &grant));
+}
+
+#[test]
+fn a_call_open_before_the_thread_is_bound_can_interrupt_a_click_but_cannot_resume_it() {
+    let rig = Rig::new();
+    let mut ears = ears_of(&rig);
+    ears.opened("older", Duration::ZERO);
+    ears.opened("current", Duration::ZERO);
+    let grant = rig.grant(THREAD, Authority::Do);
+    let frame = rig.look(THREAD, &grant)["frame"].clone();
+    ears.agent_works(true);
+    ears.spoke("older");
+    assert_eq!(held_by(&rig), None, "a late onset from the previous capture is ignored");
+    ears.agent_works(false);
+    let ears = Arc::new(std::sync::Mutex::new(ears));
+    let speaking = ears.clone();
+    *rig.during.locked() = Some(Arc::new(move || speaking.locked().spoke("current")));
+    let cut = rig.click(THREAD, &grant, &frame, "Save");
+    *rig.during.locked() = None;
+    assert_eq!(code(&cut), "paused", "{cut}");
+    assert_eq!((held_by(&rig), rig.fake.pauses()), (Some(Pause::Question), 1));
+    assert!(rig.fake.clicks().is_empty());
+    rig.wait(500);
+    ears.locked().said("current", "continue");
+    assert!(held(&rig, &grant), "no opening time was known to the controller");
+    ears.locked().opened("next", Duration::ZERO);
+    assert!(done(&ears.locked().said("next", "continue")));
+    assert_eq!(held_by(&rig), None);
+}
+
+#[test]
 fn an_idle_report_cannot_hide_a_click_from_the_start_of_a_clarification() {
     let rig = Rig::new();
     let grant = rig.grant(THREAD, Authority::Do);
