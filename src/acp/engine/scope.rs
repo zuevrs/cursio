@@ -336,7 +336,7 @@ impl Engine {
     }
 
     /// Whether a change of the access waits for the agent's answer: the setting says what was asked then, and not yet what the agent holds.
-    fn access_change_waits(&self) -> bool {
+    pub(super) fn access_change_waits(&self) -> bool {
         let own = access_of(&self.settings).map(|setting| setting.id.as_str());
         self.changes.values().any(|change| !change.taken_back && (change.id == ACCESS || Some(change.id.as_str()) == own))
     }

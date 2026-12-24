@@ -1397,7 +1397,8 @@ impl Engine {
         }
         // A window is told of it as it is said: what has to wait is shown waiting (and so does what is said to a side before it reads only). So are words that find the agent on another account than the
         // one in use: it is begun again first (`begin_turn`), and the note of the change is put above the words that wait for it (`ChatLog::tail`).
-        let free = self.phase == Phase::Idle && self.queue.is_empty() && !self.waits_for_compaction() && !self.keep_waits() && !self.scope_waits();
+        let idle = self.phase == Phase::Idle && self.queue.is_empty() && !self.waits_for_compaction() && !self.keep_waits();
+        let free = idle && !self.scope_waits();
         let moved = free && self.session.is_some() && self.account_moved().is_some();
         // A message that would begin finds out first whether there is room for it under the limit on how many Threads work at once: where there is
         // none it is shown waiting, as every message is that has to wait, and the place that it takes otherwise is the one its turn begins in (`room.rs`).
@@ -1425,6 +1426,15 @@ impl Engine {
                 message.owned = true;
             }
             let message = self.named(message);
+            // A pending access change blocks sending, not leaving the old account. The new session
+            // must confirm the chosen access before it can take the held message.
+            if idle && !free && !self.side_wait && self.model_wait.is_none() && self.session.is_some()
+                && self.access_change_waits()
+                && let Some(to) = self.account_moved()
+            {
+                self.queue_paused = false;
+                return self.hold_for_account(message, true, false, &to, out);
+            }
             self.queue.push_back(message);
             self.save_queue();
             if let Some(full) = full {
