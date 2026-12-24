@@ -24,7 +24,7 @@ use super::ports::{MicEvent, Microphone, Mute, Overhear, Routes, Speaker};
 use super::press::Press;
 use super::route::{NoRoutes, SystemRoutes};
 use super::reply::{ReplyTap, Seen};
-use super::state::{Config, Delivery, Look, Mode, Snapshot, Spoke, Submitted};
+use super::state::{Config, Delivery, Look, Snapshot, Spoke, Submitted};
 use crate::chat::Event;
 use crate::speech::{Access, Heard};
 use std::time::{Duration, Instant};
