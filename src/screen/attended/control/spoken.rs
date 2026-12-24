@@ -16,7 +16,7 @@
 //! it is spoken to: the first order after the person's yes works whenever the microphone was opened. A final that no partial came before cannot say that it began after the yes, and after one it is old,
 //! unless the levels of the microphone said when the person's sound began (`talk_spoke`), which tells it as the first partial would, and sooner.
 
-use super::{Adapter, Asker, Caller, Code, Controller, Host, Signal, Talk, Target};
+use super::{Adapter, Asker, Authority, Caller, Code, Controller, Host, Pause, Signal, Talk, Target};
 use crate::unpoisoned::Locked as _;
 use serde_json::{Map, Value, json};
 
@@ -219,17 +219,37 @@ impl Controller {
 
     /// A person's sound began in the talk that `capture` is, as the levels of its microphone say it, before the recognizer could give a word. It begins the utterance as its first partial would, and
     /// sooner: the recognizer is slow, so a first word may come after a change of the share that the sound began before, and a last word with no word before it says nothing of when it began. A
-    /// sound that no word follows within `ONSET_WORDS_MS` was something else (`began_before_the_yes`). Nothing is kept for a talk that is not the one listened to, or that has begun already.
+    /// sound that no word follows within `ONSET_WORDS_MS` was something else (`began_before_the_yes`). While the agent is working, hold input at onset: even a partial stop may be
+    /// waiting for the recognizer when the agent is about to press. Silence never releases a hold.
     pub fn talk_spoke(&self, thread: &str, capture: &str) {
         let now = self.now();
         let mut desk = self.desk.locked();
         let (yes, blocks) = (desk.yes, desk.blocks);
-        if let Some(talk) = desk.talks.get_mut(thread).filter(|talk| talk.capture == capture && !talk.partial) {
+        let Some(talk) = desk.talks.get_mut(thread).filter(|talk| talk.capture == capture) else { return };
+        if !talk.partial {
             talk.partial = true;
             talk.crossed = false;
             talk.yes = yes;
             talk.blocks = blocks;
             talk.onset_ms = Some(now);
+        }
+        if talk.crossed {
+            return;
+        }
+        let opened_ms = talk.opened_ms;
+        let moving = desk.lease.as_ref().is_some_and(|lease| {
+            lease.thread == thread && lease.authority == Authority::Do && lease.pause.is_none()
+                && lease.went_on_ms.is_none_or(|resumed| opened_ms >= resumed)
+        });
+        if moving && !desk.is_at_rest(thread, now) {
+            // Invalidate a step already being checked under the same lock as the capture and lease checks.
+            desk.expire(now);
+            let held = desk.hold(Pause::Question, now);
+            drop(desk);
+            if held {
+                self.tell_adapter("pause", &Asker::new(thread.to_string(), Caller::Person));
+            }
+            self.flush();
         }
     }
 

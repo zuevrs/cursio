@@ -80,6 +80,48 @@ fn person_acts_on_the_step_with_the_yes(rig: &Rig, signals: Vec<Signal>) {
 }
 
 #[test]
+fn a_spoken_stop_cuts_off_a_press_during_the_guard_check_before_any_words_arrive() {
+    for words in ["Стой, только покажи!", "Stop, just show me."] {
+        let rig = Rig::new();
+        let grant = rig.grant(THREAD, Authority::Do);
+        let mut ears = ears_of(&rig);
+        ears.agent_works(true);
+        ears.opened("c1", Duration::ZERO);
+        let frame = rig.look(THREAD, &grant)["frame"].clone();
+        assert_eq!(held_by(&rig), None, "opening a microphone alone interrupts nothing");
+        let controller = rig.controller.clone();
+        *rig.during.locked() = Some(Arc::new(move || controller.talk_spoke(THREAD, "c1")));
+        let cut = rig.click(THREAD, &grant, &frame, "Save");
+        *rig.during.locked() = None;
+        assert_eq!(code(&cut), "paused", "{cut}");
+        assert_eq!((held_by(&rig), rig.fake.pauses()), (Some(Pause::Question), 1));
+        ears.partial("c1", words);
+        assert!(done(&ears.said("c1", words)), "{words}");
+        assert_eq!(rig.controller.lease_of(THREAD), None);
+        assert!(!rig.controller.signal(Signal::Resume));
+        assert_eq!(code(&rig.click(THREAD, &grant, &frame, "Save")), "revoked");
+        assert!(rig.fake.clicks().is_empty());
+    }
+}
+
+#[test]
+fn the_first_order_and_sounds_from_an_old_capture_do_not_stop_the_window() {
+    let rig = Rig::new();
+    let grant = rig.grant(THREAD, Authority::Do);
+    let mut ears = ears_of(&rig);
+    ears.agent_works(false);
+    ears.opened("first", Duration::ZERO);
+    ears.spoke("first");
+    assert_eq!(ears.said("first", "press Save"), Hearing::Go);
+    ears.agent_works(true);
+    ears.opened("next", Duration::ZERO);
+    rig.controller.talk_spoke(THREAD, "first");
+    let frame = rig.look(THREAD, &grant)["frame"].clone();
+    assert_eq!(rig.click(THREAD, &grant, &frame, "Save")["ok"], true);
+    assert_eq!(rig.fake.pauses(), 0);
+}
+
+#[test]
 fn a_hand_a_clarification_and_two_escapes_in_a_row_leave_one_lease_in_the_persons_control() {
     let rig = Rig::over(Fake::new("Fixture").with_element(Element::new("button", "Remove")));
     rig.needs_approval_for(&["Delete", "Remove"]);
