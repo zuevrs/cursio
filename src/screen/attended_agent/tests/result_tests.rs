@@ -269,3 +269,83 @@ fn a_step_that_was_refused_has_no_result_and_a_show_is_never_one() {
     assert_eq!(off["evidence"]["code"], "disabled", "{off}");
     assert!(off["evidence"].get("result").is_none(), "{off}");
 }
+#[test]
+fn a_new_binding_gets_neither_an_old_look_nor_the_step_that_finished_during_the_switch() {
+    use super::super::Origin;
+    use super::kit::{THREAD, initialize};
+    use std::sync::Arc;
+
+    for op in ["preview", "act"] {
+        let rig = Arc::new(Rig::new());
+        let (frame, _) = rig.look();
+        let switching = Arc::downgrade(&rig);
+        let inner = rig.desk.core();
+        rig.attended.connect(move |request: &Value| {
+            let answer = inner.ask(request);
+            if request["op"] == op {
+                switching.upgrade().unwrap().attended.bind(THREAD, "claude", &initialize(true), Origin::Person).unwrap();
+            }
+            answer
+        });
+        if op == "preview" {
+            let stale = rig.call(json!({ "op": "preview" }));
+            assert_eq!(stale["ok"], false);
+            assert!(stale.get("tree").is_none());
+        } else {
+            let done = rig.call(press(&frame, save()));
+            assert_eq!(done["ok"], true);
+            assert_eq!(done["evidence"]["result"]["status"], "unverified");
+            assert_eq!(rig.desk.presses(), 1);
+        }
+        assert_eq!(rig.attended.frames_of(THREAD), 0);
+        assert_eq!(rig.call(json!({ "op": "replay" }))["evidence"]["code"], "nothing_done");
+    }
+}
+
+#[test]
+fn two_requested_pictures_and_the_step_result_stay_out_of_a_recipe_for_another_build() {
+    use super::super::Origin;
+    use super::kit::{THREAD, initialize, real_picture};
+
+    let mut rig = Rig::new();
+    let picture = |rig: &Rig, frame: &str, width| {
+        let png = real_picture(width, 24);
+        *held(&rig.desk.picture) = png.clone();
+        let reply = rig.whole(json!({ "op": "preview", "frame": frame, "image": {} }));
+        assert_eq!(reply["content"][1]["data"], png["data"]);
+        png["data"].clone()
+    };
+    let (before, _) = rig.look();
+    let first = picture(&rig, &before, 32);
+    *held(&rig.desk.root) = then(|rows| rows.push(json!({"id":"saved", "role":"text", "name":"Saved"})));
+    looking_after(&rig, json!({"status":"changed"}), Some(shown(&rig.desk)));
+    let result = rig.call(press(&before, save()));
+    assert_eq!(result["evidence"]["result"]["appeared"][0]["name"], "Saved");
+    let (after, _) = rig.look();
+    let second = picture(&rig, &after, 48);
+    assert_ne!(first, second);
+    let made = rig.call(json!({"op":"replay"}));
+    assert_eq!(made["evidence"]["recipe"]["steps"].as_array().unwrap().len(), 1);
+    let step = &made["evidence"]["recipe"]["steps"][0];
+    assert_eq!(step["selector"], save());
+    assert_eq!(step["action"], json!({"kind":"press"}));
+    for text in [first.as_str().unwrap(), second.as_str().unwrap(), "Saved"] {
+        assert!(!made.to_string().contains(text));
+    }
+
+    rig.new_build("next-build", "next-window");
+    rig.host.lease = "next-lease".into();
+    rig.attended.bind(THREAD, "codex", &initialize(true), Origin::Person).unwrap();
+    rig.attended.connect(rig.desk.core());
+    *held(&rig.desk.root) = then(|rows| rows[0]["id"] = json!("new-save"));
+    for frame in [&before, &after] {
+        assert!(rig.call_error(json!({"op":"preview", "frame":frame, "image":{}})).1);
+    }
+    let (fresh, _) = rig.look();
+    let replayed = rig.call(json!({"op":"act","frame":fresh,"selector":step["selector"],"action":step["action"]}));
+    assert_eq!(replayed["ok"], true, "{replayed}");
+    let sent = rig.desk.asked("act");
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[1]["selector"]["id"], "new-save");
+    assert_eq!(rig.attended.counts().pictures, 2);
+}

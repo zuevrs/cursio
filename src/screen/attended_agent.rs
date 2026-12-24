@@ -181,7 +181,7 @@ impl Attended {
             self.forget(&request.thread);
             return self.forward(request, None);
         }
-        let Some(origin) = self.threads().get(&request.thread).map(|held| held.origin) else {
+        let Some((origin, ticket)) = self.threads().get(&request.thread).map(|held| (held.origin, held.ticket)) else {
             return reply::refusal(&unbound());
         };
         if request.op.needs_a_person() && origin != Origin::Person {
@@ -189,12 +189,12 @@ impl Attended {
         }
         match request.op {
             Op::Preview => match &request.image {
-                Some(ask) => self.picture(request, ask),
-                None => self.look(request),
+                Some(ask) => self.picture(request, ask, ticket),
+                None => self.look(request, ticket),
             },
-            Op::Show | Op::Act => self.point(request),
+            Op::Show | Op::Act => self.point(request, ticket),
             Op::Resume => self.forward(request, None),
-            Op::Replay => self.replay(request),
+            Op::Replay => self.replay(request, ticket),
             Op::Pause | Op::Stop => reply::refusal(&Refused::new("malformed", "pause and stop are not asked of a Thread that is bound")),
         }
     }
@@ -219,7 +219,7 @@ impl Attended {
     }
 
     /// Looks: the core's tree of the window, kept to that window and that generation and with its protected values left out, and remembered by its frame.
-    fn look(&self, request: &Request) -> Value {
+    fn look(&self, request: &Request, ticket: u64) -> Value {
         let said = self.ask_core(to_core(request, None));
         let mut out = reply::from_core(&said);
         if out.get("ok").and_then(Value::as_bool) != Some(true) {
@@ -231,7 +231,11 @@ impl Attended {
         let generation = request.generation.as_deref().unwrap_or_default();
         match scoped::scope(raw, request.window.as_deref(), generation, request.scope) {
             Ok((frame, tree)) => {
-                if let Some(held) = self.threads().get_mut(&request.thread) {
+                {
+                    let mut threads = self.threads();
+                    let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) else {
+                        return reply::refusal(&unbound());
+                    };
                     held.frames.remember(frame);
                 }
                 self.tally().frames += 1;
@@ -247,7 +251,7 @@ impl Attended {
     /// A picture of a frame whose tree was handed over, when the agent takes pictures: cut to a size, given only when what is protected in the frame was hidden (and for
     /// a frame of the whole display, only with the backend's word that it was), and counted for the frame once it was given and not before: an ask that comes to no
     /// picture leaves the frame as it was.
-    fn picture(&self, request: &Request, ask: &ImageAsk) -> Value {
+    fn picture(&self, request: &Request, ask: &ImageAsk, ticket: u64) -> Value {
         let Some(frame) = request.frame.as_deref() else {
             return reply::refusal(&Refused::new("look_first", "a picture is of a frame whose tree you have: give the frame"));
         };
@@ -258,13 +262,13 @@ impl Attended {
             }
             return reply::missing(&Refused::new("no_images", "the agent of this Thread takes no pictures: the tree says what the window shows"), &lacks);
         }
-        let (hide, ticket) = {
+        let hide = {
             let threads = self.threads();
-            let Some(held) = threads.get(&request.thread) else {
+            let Some(held) = threads.get(&request.thread).filter(|held| held.ticket == ticket) else {
                 return reply::refusal(&unbound());
             };
             match held.frames.picture(frame, request.window.as_deref(), request.generation.as_deref(), images::MOST_PER_FRAME) {
-                Ok(hide) => (hide, held.ticket),
+                Ok(hide) => hide,
                 Err(refused) => return reply::refusal(&refused),
             }
         };
@@ -340,14 +344,14 @@ impl Attended {
 
     /// Points at an element, or acts on it: the element must be one that was handed over in the frame that the request names, in this window and this generation,
     /// and an act has more to hold to. An act that was carried out is kept for a recipe.
-    fn point(&self, request: &Request) -> Value {
+    fn point(&self, request: &Request, ticket: u64) -> Value {
         if request.op == Op::Act && request.scope == Scope::Display {
             return reply::refusal(&Refused::new("view_only", "the display is for looking at: act on a window"));
         }
         let (Some(frame), Some(selector)) = (request.frame.as_deref(), request.selector.as_ref()) else {
             return reply::refusal(&Refused::new("malformed", "a frame and a selector are needed"));
         };
-        let (node, alike) = match self.resolve(request, frame, selector) {
+        let (node, alike) = match self.resolve(request, frame, selector, ticket) {
             Ok(found) => found,
             Err(refused) => return reply::refusal(&refused),
         };
@@ -367,14 +371,14 @@ impl Attended {
         {
             let before = {
                 let mut threads = self.threads();
-                let held = threads.get_mut(&request.thread);
-                match held {
-                    Some(held) => {
-                        held.journal.note(&node, alike, action);
-                        held.frames.of(frame, request.window.as_deref(), request.generation.as_deref()).ok().cloned()
-                    }
-                    None => None,
-                }
+                // The old action was sent. It must not be replayed or shown as a result of a new binding.
+                let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) else {
+                    let mut evidence = Map::new();
+                    evidence.insert("result".into(), serde_json::json!({ "status": "unverified" }));
+                    return reply::answer(true, "the step was sent before the Thread changed: do not repeat it", evidence);
+                };
+                held.journal.note(&node, alike, action);
+                held.frames.of(frame, request.window.as_deref(), request.generation.as_deref()).ok().cloned()
             };
             // The step was carried out: the agent is told what it came to, which is that the window changed or did not, or that nobody looked.
             after::attach(&mut said, after::of(&raw, request, before.as_ref(), &node, alike));
@@ -383,9 +387,9 @@ impl Attended {
     }
 
     /// The element of a frame that this Thread was given, which a selector names, and which of its likes it is.
-    fn resolve(&self, request: &Request, frame: &str, selector: &Selector) -> Result<(Node, Option<usize>), Refused> {
+    fn resolve(&self, request: &Request, frame: &str, selector: &Selector, ticket: u64) -> Result<(Node, Option<usize>), Refused> {
         let threads = self.threads();
-        let held = threads.get(&request.thread).ok_or_else(unbound)?;
+        let held = threads.get(&request.thread).filter(|held| held.ticket == ticket).ok_or_else(unbound)?;
         let seen = held.frames.of(frame, request.window.as_deref(), request.generation.as_deref())?;
         if request.op == Op::Act && seen.scope == Scope::Display {
             return Err(Refused::new("view_only", "that frame is of the display, which is for looking at: look at the window and act on that"));
@@ -396,9 +400,9 @@ impl Attended {
 
     /// Makes the recipe of what was done in this Thread. It asks nothing of the window. What was looked at is let go of, for a recipe is run in the window of another
     /// build and after a look at it.
-    fn replay(&self, request: &Request) -> Value {
+    fn replay(&self, request: &Request, ticket: u64) -> Value {
         let mut threads = self.threads();
-        let Some(held) = threads.get_mut(&request.thread) else {
+        let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) else {
             return reply::refusal(&unbound());
         };
         if held.journal.is_empty() {
