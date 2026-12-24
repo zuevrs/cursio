@@ -284,13 +284,12 @@ fn table_for(language: Lang) -> Option<&'static Table> {
 
 /// The text in the language of the window: its row of the table, or the text itself when there is none.
 pub fn text(key: &'static str) -> &'static str {
-    text_in(table(), key)
+    text_for(lang(), key)
 }
 
-/// The language of a spoken exchange can differ from the language of the window.
-#[cfg(feature = "gui")]
-pub fn spoken(key: &'static str, russian: bool) -> &'static str {
-    text_in(table_for(if russian { Lang::Ru } else { Lang::En }), key)
+/// A spoken exchange can use a different language from the window.
+pub fn text_for(language: Lang, key: &'static str) -> &'static str {
+    text_in(table_for(language), key)
 }
 
 fn text_in(table: Option<&Table>, key: &'static str) -> &'static str {

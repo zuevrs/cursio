@@ -1,6 +1,7 @@
 //! A call can listen and answer independently of the Thread's single outstanding turn.
 //! Only a completed utterance starts a question. A conversational answer has no path to a tool.
 use super::*;
+use crate::i18n::{self, Lang};
 
 #[derive(Default)]
 pub(super) struct Conversation {
@@ -22,6 +23,10 @@ fn intent(text: &str) -> Option<Local> {
     if matches!(words.as_str(), "repeat that" | "repeat the answer" | "повтори ответ" | "повтори последний ответ") { return Some(Local::Repeat) }
     if matches!(words.as_str(), "is my screen shared" | "can you see my window" | "ты видишь окно" | "ты видишь моё окно" | "ты видишь мое окно") { return Some(Local::Window) }
     None
+}
+
+fn language(words: &str) -> Lang {
+    if words.chars().any(|c| matches!(c, 'А'..='я' | 'ё' | 'Ё')) { Lang::Ru } else { Lang::En }
 }
 
 impl Machine {
@@ -64,8 +69,8 @@ impl Machine {
         if !self.is_conversation() || self.is_the_replys_own(text, now) || self.is_a_sentence_heard_back(text, now) {
             return false;
         }
-        let ru = text.chars().any(|c| matches!(c, 'А'..='я' | 'ё' | 'Ё'));
-        let say = |key| crate::i18n::spoken(key, ru).to_owned();
+        let lang = language(text);
+        let say = |key| i18n::text_for(lang, key).to_owned();
         let Some(look) = &self.look else { return false };
         let busy = self.sent.is_some() || look.facts.working;
         let reply = match intent(text) {
@@ -115,8 +120,7 @@ impl Machine {
             self.conversation.last_answer = Some(reply.clone());
             reply
         } else {
-            let ru = question.words.chars().any(|c| matches!(c, 'А'..='я' | 'ё' | 'Ё'));
-            crate::i18n::spoken(tr_const!("The voice model didn't reply. Nothing was sent to the Thread."), ru).to_owned()
+            i18n::text_for(language(&question.words), tr_const!("The voice model didn't reply. Nothing was sent to the Thread.")).to_owned()
         };
         self.say(text, Saying::Announce, now, fx);
     }
