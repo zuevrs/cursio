@@ -1073,9 +1073,12 @@ impl ChatView {
         if self.draft_kept_for_switch {
             return;
         }
-        let keys = self.draft_keys_all(cx);
+        let mut keys = self.draft_keys_all(cx);
         let draft = self.draft_now(cx);
         if let Some(state_dir) = crate::scrollsave::draft_state_dir() {
+            if keys.is_empty() && let Some(slot) = self.pending_draft(&state_dir, cx) {
+                keys.push(slot);
+            }
             let _ = crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &draft);
         }
     }
@@ -1086,9 +1089,12 @@ impl ChatView {
         if self.draft_kept_for_switch {
             return;
         }
-        let keys = self.draft_keys_all(cx);
+        let mut keys = self.draft_keys_all(cx);
         let draft = self.draft_now(cx);
         if let Some(state_dir) = crate::scrollsave::draft_state_dir() {
+            if keys.is_empty() && let Some(slot) = self.pending_draft(&state_dir, cx) {
+                keys.push(slot);
+            }
             crate::scrollsave::write_chat_draft_later(state_dir, keys, draft);
         }
     }
@@ -1216,26 +1222,56 @@ impl ChatView {
         let here = |path: &str| weights.contains_key(path);
         let rules = draft_front::Rules { most: MOST_FILES, is_pick: &is_pick, room_for_pick: &crate::browser::annotate::room, here: &here };
         let (field, aside) = draft_front::place(saved, &rules);
-        let aside = aside
-            .map(|aside| {
-                // A file that is not there stays in the slot with no size, and the slot is saved with it: it is told by name when the draft comes back into the field (`stash_files_back`), and the next save
-                // before that does not forget it.
-                let files: Vec<Attached> = aside
-                    .files
-                    .into_iter()
-                    .map(|path| {
-                        let (size, lines) = weights.get(&path).copied().unwrap_or((0, None));
-                        Attached { path, size, lines, pill: None }
-                    })
-                    .collect();
-                let end = aside.text.len();
-                draft_stash::Stash { text: aside.text, chips: aside.chips, files, selected: end..end, offers: Vec::new() }
-            })
+        let aside = aside.map(|aside| Self::saved_stash(aside, weights))
             .filter(|stash| !stash.text.trim().is_empty() || !stash.files.is_empty());
         (field, aside)
     }
 
+    fn saved_stash(aside: draft_front::Aside, weights: &std::collections::HashMap<String, (u64, Option<usize>)>) -> draft_stash::Stash {
+        // A file that is not there stays in the slot with no size, and the slot is saved with it: it is told by name when the draft comes back into the field (`stash_files_back`), and the next save
+        // before that does not forget it.
+        let files: Vec<Attached> = aside
+            .files
+            .into_iter()
+            .map(|path| {
+                let (size, lines) = weights.get(&path).copied().unwrap_or((0, None));
+                Attached { path, size, lines, pill: None }
+            })
+            .collect();
+        let end = aside.text.len();
+        draft_stash::Stash { text: aside.text, chips: aside.chips, files, selected: end..end, offers: Vec::new() }
+    }
+
+    /// The person started typing between the remote Hello and its account declaration.
+    /// Keep the field intact, put the confirmed account's prior words aside with their
+    /// attachments, and retire the crash copy only once the combined record is safe.
+    fn keep_early_remote_words(&mut self, cx: &App) {
+        let Some(slot) = self.take_pending_draft(cx) else { return };
+        let Some(state) = crate::scrollsave::draft_state_dir() else { return };
+        let keys = self.current_draft_keys(cx);
+        if keys.is_empty() || self.draft_now(cx).is_empty() { return }
+        if let Some(saved) = crate::scrollsave::read_chat_draft_in(&state, &self.draft_read_keys(&keys, cx)) {
+            if !saved.text.trim().is_empty() || !saved.files.is_empty() {
+                let weights = draft_weights(&saved.files);
+                let aside = draft_front::Aside { text: saved.text, files: saved.files, chips: saved.chips };
+                let before = Self::saved_stash(aside, &weights);
+                self.stash = Some(match self.stash.take() {
+                    Some(own) => before.then(own),
+                    None => before,
+                });
+            }
+            for edit in saved.edits {
+                self.edit_drafts.entry(edit.ix).or_insert(edit);
+            }
+        }
+        self.draft_keys.extend(keys.iter().cloned());
+        if crate::scrollsave::write_chat_draft_whole_in(&state, &keys, &self.draft_now(cx)).is_ok() {
+            crate::scrollsave::clear_draft_in(&state, &[slot]);
+        }
+    }
+
     pub(super) fn draft_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.keep_early_remote_words(cx);
         self.restore_pending_edit(window, cx);
         // What waits for the agent stands in the strip, and the draft is saved with it for a window that is gone before the agent is up (`with_held`): read back into
         // this field while it waits, it would be in the field AND told, and stay in the field after it went.

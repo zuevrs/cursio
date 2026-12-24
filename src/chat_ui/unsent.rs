@@ -252,7 +252,7 @@ impl ChatView {
             let session = terminal.session().unwrap_or_default();
             self.unsent.keyed.as_ref().is_none_or(|(pane, was)| *pane != terminal.pane_id() || was != session)
         };
-        if !stale {
+        if !stale || self.awaiting_remote_account(cx) {
             return;
         }
         let (pane, session) = {

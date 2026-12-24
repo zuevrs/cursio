@@ -357,6 +357,63 @@ fn a_folder_that_is_spelled_another_way_is_another_target_and_nothing_is_offered
 }
 
 #[gpui_kit::test]
+fn remote_drafts_wait_for_the_account_and_keep_words_typed_before_its_name_arrives(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("remote-draft-account");
+    let alpha = At { account: Some("alpha"), ..At::of(("omp", "omp"), "shared") };
+    let work = At { account: Some("work"), ..alpha };
+    let mut keys = Vec::new();
+    {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, alpha.told());
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                view.set_machine(Some("studio".to_owned()), cx);
+                view.typed_apart("alpha only", window, cx);
+                view.draft_save_now(cx);
+                keys = view.current_draft_keys(cx);
+            });
+        }).unwrap();
+    }
+    let old = || crate::scrollsave::read_chat_draft_in(drafts.path(), &keys).unwrap().text;
+    assert_eq!(old(), "alpha only");
+    for (at, early) in [(work, ""), (alpha, "typed before the reply")] {
+        let mut events = at.told();
+        let declaration = events.pop().unwrap();
+        let (_guard, handle, terminal, view) = chat_window(cx, true, events);
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                view.set_machine(Some("studio".to_owned()), cx);
+                view.draft_restore(window, cx);
+                assert!(view.current_draft_keys(cx).is_empty());
+                assert!(view.draft(cx).is_empty());
+                if !early.is_empty() {
+                    view.typed_apart(early, window, cx);
+                    view.draft_save_now(cx);
+                }
+            });
+            assert_eq!(old(), "alpha only");
+            terminal.update(cx, |terminal, cx| terminal.hears(&[declaration], cx));
+            view.update(cx, |view, cx| {
+                view.draft_restore(window, cx);
+                let current = view.current_draft_keys(cx);
+                assert!(!current.is_empty());
+                assert_eq!(view.draft(cx), early);
+                if early.is_empty() {
+                    assert!(current.iter().all(|key| !keys.contains(key)));
+                    assert!(view.stash.is_none());
+                    view.typed_apart("work only", window, cx);
+                    view.draft_save_now(cx);
+                    assert_eq!(old(), "alpha only");
+                } else {
+                    assert_eq!(current, keys);
+                    assert_eq!(view.stash.as_ref().unwrap().text, "alpha only");
+                    assert!(old().contains(early));
+                }
+            });
+        }).unwrap();
+    }
+}
+
+#[gpui_kit::test]
 fn the_same_folder_and_conversation_on_another_computer_is_another_target_and_its_keys_are_another_pair_of_files(cx: &mut TestAppContext) {
     for agent in AGENTS {
         let key = agent.1;

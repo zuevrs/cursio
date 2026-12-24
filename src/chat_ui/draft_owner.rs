@@ -113,11 +113,29 @@ fn profile(agent: &str, folder: Option<&Path>, local: bool) -> Option<PathBuf> {
     crate::accounts::active_env_kept(&crate::accounts::accounts_dir(), product, folder).map(|(_, dir)| dir)
 }
 
+/// A label is data from the other computer. Never resolve it to a local directory.
+/// In particular, "own login" is explicit, and different from an absent declaration.
+fn remote_account(log: &crate::chat::ChatLog) -> Option<&str> {
+    let name = log.account_told()?;
+    (name.is_empty() || (crate::vendors::session_actions::Said::full_account_name(name)
+        && crate::accounts::valid_profile_name(name).ok() == Some(name))).then_some(name)
+}
+
+fn remote_id(agent: &str, folder: &str, account: &str) -> u64 {
+    identity(agent, folder, Some(Path::new(&format!("ssh:{account}"))))
+}
+
+fn pending_keys(pane: &str) -> impl Iterator<Item = String> + '_ {
+    (0..32).map(move |i| format!("{pane}:pending:{i}"))
+}
+
 #[derive(Default)]
 pub(super) struct Book {
     /// Resolve a profile only when the agent or session changes. Never look at a
     /// profile store or write a claim for each character typed in the composer.
     bound: RefCell<Option<Binding>>,
+    /// While there is only Hello, keep typing local. Never read a previous connection's staging file.
+    pending: RefCell<Option<String>>,
 }
 
 struct Binding {
@@ -125,6 +143,7 @@ struct Binding {
     folder: String,
     machine: String,
     session: String,
+    remote: Option<String>,
     keys: Vec<(String, String)>,
     id: u64,
     earlier: Vec<u64>,
@@ -139,14 +158,26 @@ impl ChatView {
         let agent = term.agent_card().map_or(log.who.as_str(), |vendor| vendor.key);
         if agent.is_empty() { keys.clear(); return }
         let session = term.session().unwrap_or_default();
+        let remote = if machine.is_empty() {
+            None
+        } else if let Some(account) = remote_account(log) {
+            Some(account)
+        } else {
+            self.pending_draft(&state, cx);
+            keys.clear();
+            return;
+        };
         let mut book = self.draft_owner.bound.borrow_mut();
-        if book.as_ref().is_none_or(|b| b.machine != machine || b.agent != agent || b.folder != log.cwd || b.session != session) {
+        if book.as_ref().is_none_or(|b| b.machine != machine || b.agent != agent || b.folder != log.cwd || b.session != session || b.remote.as_deref() != remote) {
             let folder = log.folder().or_else(|| term.cwd.clone());
             let profile = profile(agent, folder.as_deref(), machine.is_empty() && self.local);
-            let id = identity(agent, &log.cwd, profile.as_deref());
+            let id = match remote {
+                Some(account) => remote_id(agent, &log.cwd, account),
+                None => identity(agent, &log.cwd, profile.as_deref()),
+            };
             *book = Some(Binding {
                 agent: agent.to_owned(), folder: log.cwd.clone(), machine: machine.to_owned(),
-                session: session.to_owned(), keys: Vec::new(), id, earlier: Vec::new(), dismissed: false,
+                session: session.to_owned(), remote: remote.map(str::to_owned), keys: Vec::new(), id, earlier: Vec::new(), dismissed: false,
             });
         }
         let Some(bound) = book.as_mut() else { return };
@@ -159,9 +190,53 @@ impl ChatView {
             if name != *key && owner(&state, key).is_none() && has_data(&state, key) {
                 bound.earlier.push(scrollsave::checksum(key.as_bytes()));
             }
+            if remote.is_some() {
+                // Older clients claimed these records for the agent alone. Offer local recovery,
+                // never the words, even for an explicitly unnamed account.
+                let old = identity(agent, &log.cwd, None);
+                if owner(&state, key) == Some(old) && has_data(&state, key) {
+                    bound.earlier.push(scrollsave::checksum(key.as_bytes()));
+                }
+                let other = format!("{key}:owner:{old:016x}");
+                if has_data(&state, &other) {
+                    bound.earlier.push(scrollsave::checksum(other.as_bytes()));
+                }
+                if key.starts_with("chat-pane:") {
+                    for staged in pending_keys(key) {
+                        if self.draft_owner.pending.borrow().as_ref() == Some(&staged) || !has_data(&state, &staged) {
+                            break;
+                        }
+                        bound.earlier.push(scrollsave::checksum(staged.as_bytes()));
+                    }
+                }
+            }
             bound.keys.push((key.clone(), name.clone()));
             *key = name;
         }
+    }
+
+    pub(super) fn awaiting_remote_account(&self, cx: &App) -> bool {
+        let term = self.terminal.read(cx);
+        term.draft_scope().is_none() && !self.draft_machine(cx).is_empty()
+            && term.chat().is_some_and(|log| remote_account(log).is_none())
+    }
+
+    /// The pending file is a crash copy, never a source of prompts. Leave a prior
+    /// unknown draft alone and make a fresh slot if the connection failed earlier.
+    pub(super) fn pending_draft(&self, state: &Path, cx: &App) -> Option<String> {
+        if !self.awaiting_remote_account(cx) { return None }
+        let mut pending = self.draft_owner.pending.borrow_mut();
+        if pending.is_none() {
+            let pane = self.terminal.read(cx).pane_id();
+            let base = format!("chat-pane:{}:{pane}", self.draft_machine(cx));
+            *pending = pending_keys(&base).find(|key| !has_data(state, key));
+        }
+        pending.clone()
+    }
+
+    pub(super) fn take_pending_draft(&self, cx: &App) -> Option<String> {
+        if self.awaiting_remote_account(cx) { return None }
+        self.draft_owner.pending.borrow_mut().take()
     }
 
     pub(super) fn owned_before(&self, key: &str) -> bool {
