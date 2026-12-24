@@ -143,21 +143,25 @@ pub fn undo(root: &Path, app: &Path, version: &str, replaced: &Replaced) -> Resu
 pub(super) fn undo_with(ops: &Ops, root: &Path, app: &Path, version: &str, replaced: &Replaced) -> Result<(), String> {
     let new = staged(root, app, version).ok_or_else(|| tr!("the version of the new Cursio is not one that can be put in a folder").to_string())?;
     let stuck = |error: io::Error| tr_f!("the old Cursio could not be put back ({why}); it is in {place}", why = why(&error), place = replaced.previous.display());
+    // The restart's last check can ask again after another attempt has swept the empty stage.
+    let restage = |from: &Path| {
+        if let Some(folder) = new.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        (ops.rename)(from, &new)
+    };
     match (ops.exchange)(app, &replaced.previous) {
         // The new app is now where the old one was kept: it goes back to its stage.
         Ok(()) => {
             if replaced.previous != new {
-                let _ = (ops.rename)(&replaced.previous, &new);
+                let _ = restage(&replaced.previous);
             }
             // The way back that the update before kept, which `replace_keeping` put aside, is the way back again.
             bring_back(root, version);
             Ok(())
         }
         Err(error) if cannot_exchange(&error) => {
-            if let Some(folder) = new.parent() {
-                let _ = std::fs::create_dir_all(folder);
-            }
-            (ops.rename)(app, &new).map_err(stuck)?;
+            restage(app).map_err(stuck)?;
             (ops.rename)(&replaced.previous, app).map_err(|error| {
                 // The place of the app must not stay empty: the new build, which is the one that was in it, goes back there.
                 let _ = (ops.rename)(&new, app);

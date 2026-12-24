@@ -233,6 +233,21 @@ fn the_old_app_is_put_back_and_the_new_one_into_its_stage_by_the_system_and_by_r
 }
 
 #[test]
+fn a_restart_put_back_after_its_stage_was_swept_can_be_tried_again() {
+    let world = world("mac-swap-swept");
+    let replaced = replace(&world.root, &world.app, VERSION).unwrap();
+    // The restart's last check can change its answer after the exchange, before the helper starts.
+    std::fs::remove_dir(world.stage().parent().unwrap()).unwrap();
+    undo(&world.root, &world.app, VERSION, &replaced).unwrap();
+    assert_eq!(who(&world.app), "old");
+    assert_eq!(who(&world.stage()), "new");
+    assert!(!world.backup().exists());
+    replace(&world.root, &world.app, VERSION).expect("retry");
+    assert_eq!(who(&world.app), "new");
+    assert_eq!(who(&world.backup()), "old");
+}
+
+#[test]
 fn an_undo_that_fails_puts_the_new_app_back_in_the_place_and_says_where_the_old_one_is() {
     let world = world("mac-swap-undo-fails");
     let replaced = replace_with(&by_renames(), &world.root, &world.app, VERSION).expect("replaced");
