@@ -47,6 +47,7 @@ pub(crate) mod why {
     pub(crate) const STALE: Why = Why::yes("stale", "words of an older moment are not acted on");
     pub(crate) const PARTIAL: Why = Why::yes("partial_words", "words that may still change are not a command");
     pub(crate) const NOTHING_TO_STOP: Why = Why::yes("nothing_to_stop", "nothing is lent to this Thread, so there is nothing to stop");
+    pub(crate) const PAUSE: Why = Why::yes("pause", "hold window actions without ending the conversation");
     pub(crate) const STOP: Why = Why::yes("stop", "stop, and take the lease back");
     pub(crate) const LOOK_FIRST: Why = Why::yes("look_first", "look at the window first: the tree, before anything is pointed at");
     pub(crate) const SHOW_ERROR: Why = Why::yes("show_error", "point at the error: looking only, with no input");
@@ -131,6 +132,10 @@ pub(crate) fn decide(ctx: &Context, said: &Said) -> Decision {
     }
     match grammar::classify(&grammar::words(&said.text)) {
         None => Decision::Pass(why::NOT_FOR_THE_SCREEN),
+        Some(Intent::Pause) => match &ctx.lease {
+            Some(lease) => Decision::Ask(Ask::of(why::PAUSE, request(ctx, lease, Op::Pause), said)),
+            None => Decision::Pass(why::NOT_SHARED),
+        },
         Some(Intent::Stop) => stop(ctx, said),
         Some(Intent::ShowError) => show_error(ctx, said),
         Some(Intent::Resume) => resume(ctx, said),
@@ -162,7 +167,7 @@ fn request(ctx: &Context, lease: &Lease, op: Op) -> Map<String, Value> {
     out.insert("op".into(), json!(op.word()));
     out.insert("thread".into(), json!(ctx.thread));
     out.insert("lease".into(), json!(lease.id));
-    if !matches!(op, Op::Stop | Op::Resume) {
+    if !matches!(op, Op::Pause | Op::Stop | Op::Resume) {
         out.insert("window".into(), json!(lease.window));
         out.insert("generation".into(), json!(lease.generation));
     }

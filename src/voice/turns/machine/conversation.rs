@@ -127,6 +127,7 @@ impl Machine {
 
     pub(super) fn quick_conversation(&self, words: &str) -> bool {
         self.is_conversation() && (intent(words).is_some() || spoken_hang_up(words)
+            || (self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some()) && complete_lookup(words))
             || (self.conversation.model.is_some() && words.split_whitespace().count() >= 3 && companion::question(words)))
     }
 
@@ -145,5 +146,26 @@ impl Machine {
         if self.conversation.enabled {
             self.conversation.last_answer = Some(words.to_string());
         }
+    }
+}
+
+// This only reduces the wait for final speech. The original request still goes through
+// the agent and every screen check. Keep the usual delay for risky or unfinished orders.
+fn complete_lookup(words: &str) -> bool {
+    let lower = words.trim().trim_end_matches(['.', '!']).to_lowercase().replace('ё', "е");
+    let title = lower.strip_prefix("найди в этом окне кнопку ").or_else(|| lower.strip_prefix("найди кнопку "));
+    if let Some(title) = title.and_then(|v| v.strip_suffix(" и нажми ее").or_else(|| v.strip_suffix(" нажми на нее"))) {
+        return goes_on::is_a_short_order(&format!("нажми {title}"))
+    }
+    lower.strip_prefix("find the ").and_then(|v| v.strip_suffix(" button and click it"))
+        .is_some_and(|title| goes_on::is_a_short_order(&format!("click {title}")))
+}
+
+#[test]
+fn only_complete_unambiguous_lookups_use_the_short_wait() {
+    assert!(complete_lookup("Найди в этом окне кнопку Настройки и нажми её."));
+    assert!(complete_lookup("Find the Contacts button and click it"));
+    for words in ["Найди кнопку Удалить и нажми её", "Найди кнопку Контакты и нажми", "Find the Send button and click it", "Find the Tools button and click it twice"] {
+        assert!(!complete_lookup(words));
     }
 }

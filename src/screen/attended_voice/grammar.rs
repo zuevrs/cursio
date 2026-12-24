@@ -12,6 +12,7 @@ const MOST_WORDS: usize = 16;
 pub(super) enum Intent {
     /// End the control and take the authority back.
     Stop,
+    Pause,
     /// Point at the error that is on the window, and nothing else.
     ShowError,
     /// Go on, after being held back.
@@ -202,6 +203,11 @@ pub(super) fn classify(words: &[String]) -> Option<Intent> {
     let core = core(words)?;
     if is_one_of(&core, STOP) {
         return Some(Intent::Stop);
+    }
+    // A partial interruption must still hold the window immediately. Only the final
+    // utterance distinguishes a temporary hold from a request to revoke access.
+    if is_one_of(&core, &["подожди", "погоди", "поставь на паузу", "пауза", "wait", "hold on", "pause control"]) {
+        return Some(Intent::Pause);
     }
     if is_one_of(&core, SHOW_ERROR) {
         return Some(Intent::ShowError);

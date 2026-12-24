@@ -319,3 +319,23 @@ fn a_hand_a_clarification_and_two_escapes_in_a_row_leave_one_lease_in_the_person
     from_the_start.last = None;
     assert_eq!(rig.controller.state(THREAD), from_the_start);
 }
+
+#[test]
+fn a_spoken_wait_holds_the_screen_but_keeps_the_call_and_rejects_stale_clicks() {
+    for words in ["Подожди", "Hold on"] {
+        let rig = Rig::new();
+        let grant = rig.grant(THREAD, Authority::Do);
+        let mut ears = ears_of(&rig);
+        let frame = rig.look(THREAD, &grant)["frame"].clone();
+        ears.agent_works(true);
+        ears.opened("c1", Duration::ZERO);
+        ears.spoke("c1");
+        assert!(done(&ears.said("c1", words)));
+        assert!(held(&rig, &grant));
+        assert_eq!(code(&rig.click(THREAD, &grant, &frame, "Save")), "paused");
+        ears.opened("c2", Duration::ZERO);
+        assert!(done(&ears.said("c2", "Продолжай")));
+        assert_ne!(rig.click(THREAD, &grant, &frame, "Save")["ok"], true);
+        assert!(rig.fake.clicks().is_empty());
+    }
+}

@@ -5,13 +5,13 @@
 
 use serde_json::Value;
 
-/// What the adapter may ask the controller for: to look, to point, to go on and to stop. A word never works a window, so there is no `act` among them, and it never holds one
-/// back on its own request either: the controller holds a lease back for words that are for the agent, and that is how a person who speaks over the agent holds it.
+/// What the adapter may ask the controller for: to look, to point, to go on and to stop. A word never works a window, so there is no `act` among them, and a pause can only suspend an existing lease.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Op {
     Preview,
     Show,
     Stop,
+    Pause,
     Resume,
 }
 
@@ -20,6 +20,7 @@ impl Op {
         match self {
             Op::Preview => "preview",
             Op::Show => "show",
+            Op::Pause => "pause",
             Op::Stop => "stop",
             Op::Resume => "resume",
         }
