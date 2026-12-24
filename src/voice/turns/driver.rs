@@ -460,7 +460,7 @@ impl Turns {
                 if let Some(ears) = self.ears.as_mut() {
                     ears.opened(id, Duration::ZERO);
                 }
-                let opened = if self.machine.as_ref().is_some_and(|m| m.wants_sound() && m.mode() == Mode::HandsFree) {
+                let opened = if self.machine.as_ref().is_some_and(Machine::process_regular_input) {
                     self.mic.open_processed(id, &self.language, self.on_device)
                 } else {
                     self.mic.open(id, &self.language, self.on_device)

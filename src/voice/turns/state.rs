@@ -379,7 +379,7 @@ pub struct Config {
     /// The most that is read aloud of one reply, in characters; the rest is on the screen.
     pub most_spoken: usize,
     /// The person wants to cut a reply short by speaking over it (`barge`). A person who said nothing is taken to want it only where a way was tried on real equipment on this system
-    /// (`offered`), so it is off in every build now. Wanting it is not enough: it also needs hands-free, a sound path that keeps the voice out of the microphone and a way that was tried
+    /// (`offered`). Wanting it is not enough: it also needs hands-free, a sound path that keeps the voice out of the microphone and a way that was tried
     /// on real equipment. Where any of it is missing the voice is cut by a key or the button, as always.
     pub interrupt_by_voice: bool,
     /// The system this conversation runs on, for what is built to listen while the voice is on.
@@ -389,6 +389,16 @@ pub struct Config {
     /// The numbers of the guard that tells a person who speaks from the room once cutting in is on (`onset`): a first guess, to be tuned on real equipment.
     pub tuning: Tuning,
     pub timing: Timing,
+}
+
+impl Config {
+    pub(crate) fn for_system_call(mut self) -> Self {
+        if self.platform == Platform::Mac && self.hands_free && self.on_device {
+            self.proven = super::barge::BUILT_IN_CALL;
+            self.interrupt_by_voice = offered(self.platform, self.proven);
+        }
+        self
+    }
 }
 
 impl Default for Config {

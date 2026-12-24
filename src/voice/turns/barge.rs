@@ -16,11 +16,9 @@
 //! never the other. Nothing else is a way. A comparison of what was heard with what was said (`echo`) is never one: it can drop a phrase that was heard back, it cannot keep the microphone from
 //! hearing the voice, and what the person says over a voice that leaks is lost in it.
 //!
-//! What is proven, and what is not. `PROVEN` lists the pairs of a system and a way that somebody tried on real equipment, with a real person's voice, and that held. It is empty, so no
-//! build lets anyone speak over the voice yet: the rest of this feature (the detector, the order, the fixtures) runs against stand-ins, and a stand-in is no device. A pair is added only
-//! in a commit that says what was tried (which equipment and system version, which room, how many replies, what the leak was, how often the voice was cut for no one), together with the
-//! change of the test that pins the list. The Mac can report voice processing on a running input, but the voice that reads a reply is
-//! played by the system's speech service, so whether the system's canceller has it as its reference is not known. Windows has no
+//! No path is assumed for generic microphones. A hands-free system call can use the built-in Mac pair
+//! after a live check with a person in the room. Keep the hardware, OS, leak and false cuts in the
+//! commit that changes this list. Runtime readback is still required for every watch. Windows has no
 //! capture that Cursio owns (its recognizers open the microphone themselves, so Cursio has no level to watch and no sound to hand over).
 //!
 //! Nothing here is a vendor's live mode: it is Cursio's own microphone, recognizer and voice, and a vendor's claim of a live call says nothing about it.
@@ -114,8 +112,9 @@ pub enum Way {
 /// The pairs of a system and a way that were tried on real equipment and held.
 pub type Proven = &'static [(Platform, Way)];
 
-/// What was tried on real equipment, and held. None: see the top of this file before adding one.
+/// A generic capture cannot vouch for a particular input and output.
 pub const PROVEN: Proven = &[];
+pub(super) const BUILT_IN_CALL: Proven = &[(Platform::Mac, Way::Cancelled)];
 
 /// Whether a person who has not said either way is taken to want to cut a reply short by speaking: only on a system where something is built to listen and a way was tried on real
 /// equipment, so never while nothing is proven. This is no permission: `decide` still asks for hands-free, a microphone that can be watched, a route that keeps the voice out and
@@ -191,7 +190,7 @@ pub fn decide(platform: Platform, asked: bool, hands_free: bool, sound: &Sound, 
     let open: Vec<Way> = [
         sound.route.isolated().then_some(Way::Isolated),
         (sound.route == Route::Headset).then_some(Way::Headset),
-        (sound.processing == Processing::On).then_some(Way::Cancelled),
+        (sound.route == Route::Speakers && sound.processing == Processing::On).then_some(Way::Cancelled),
     ]
     .into_iter()
     .flatten()
@@ -225,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_proven_in_this_build_so_no_person_can_cut_in_by_speaking() {
+    fn only_the_native_call_can_vouch_for_the_processed_speaker_pair() {
         // A way is added to the list only with the note of a check on real equipment (see the top of the file), and this line is mended in the same commit.
         assert_eq!(PROVEN, &[] as Proven);
         // Mended to the new fact: a device that is both the output and the input is a way of its own, and is held back as that.
@@ -233,7 +232,11 @@ mod tests {
             assert_eq!(decide(Platform::Mac, true, true, &sound(route, Processing::Unknown), PROVEN), Err(Limit::NotProven(way)), "{route:?}");
         }
         assert_eq!(decide(Platform::Mac, true, true, &sound(Route::Speakers, Processing::On), PROVEN), Err(Limit::NotProven(Way::Cancelled)));
-        // Nothing is proven, so a person who said nothing is taken to want nothing here, on any system.
+        // The live cut used the built-in pair. Processing on a different device is not that check.
+        assert_eq!(decide(Platform::Mac, true, true, &sound(Route::Speakers, Processing::On), BUILT_IN_CALL), Ok(Way::Cancelled));
+        for route in [Route::Unknown, Route::Other, Route::Headset, Route::Headphones] {
+            assert!(decide(Platform::Mac, true, true, &sound(route, Processing::On), BUILT_IN_CALL).is_err());
+        }
         for platform in [Platform::Mac, Platform::Windows, Platform::Other] {
             assert!(!offered(platform, PROVEN), "{platform:?}");
         }

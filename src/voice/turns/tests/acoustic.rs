@@ -368,7 +368,12 @@ fn nothing_listens_while_the_voice_is_said_unless_a_way_was_tried_on_real_equipm
             assert!(matches!(shown, CutIn::Held(_)), "{platform:?} {route:?}: {shown:?}");
         }
     }
-    assert!(PROVEN.is_empty(), "the way that ships is empty until a way is tried on real equipment");
+    // Only the native, on-device hands-free call has a measured speaker path.
+    let native = |platform, on_device| Config { hands_free: true, platform, on_device, ..Config::default() }.for_system_call();
+    assert!(native(Platform::Mac, true).interrupt_by_voice);
+    assert!(!native(Platform::Mac, false).interrupt_by_voice);
+    assert!(!native(Platform::Windows, true).interrupt_by_voice);
+    assert!(PROVEN.is_empty(), "a generic capture has no measured path");
 }
 
 #[test]

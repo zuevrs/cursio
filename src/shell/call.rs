@@ -515,7 +515,7 @@ impl Shell {
         let mut turns = turns;
         // What was said yes to for hearing online (Windows) is the engine's too, for as long as this window is; a language that needs it is refused, in words, where it was not.
         turns.allow_online(self.talk.online_ok);
-        match turns.start(target.binding.clone(), config, target.look(), now) {
+        match turns.start(target.binding.clone(), config.for_system_call(), target.look(), now) {
             Ok(_) => {}
             Err(_) => {
                 self.talk.turns = Some(turns);

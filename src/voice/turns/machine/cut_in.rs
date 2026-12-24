@@ -36,6 +36,12 @@ impl Machine {
         self.cfg.interrupt_by_voice && !matches!(self.phase, Phase::Ended(_))
     }
 
+    // A built-in call uses processing on the watch and on the talk adopted from it.
+    // The ordinary microphone must still hear a first phrase from another application.
+    pub(super) fn process_regular_input(&self) -> bool {
+        self.wants_sound() && self.mode == Mode::HandsFree && self.cfg.proven != super::super::barge::BUILT_IN_CALL
+    }
+
     /// The watch that is open now, if one is.
     pub fn watching(&self) -> Option<CaptureId> {
         self.watch.as_ref().map(|watch| watch.id)

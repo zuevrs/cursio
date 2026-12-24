@@ -65,7 +65,8 @@ pub fn classify(output: Option<&Port>, input: Option<&Port>) -> Route {
     match output.transport {
         Transport::BuiltIn => match output.source {
             Source::Headphones => Route::Headphones,
-            Source::Speakers => Route::Speakers,
+            Source::Speakers if input.is_some_and(|p| p.transport == Transport::BuiltIn) => Route::Speakers,
+            Source::Speakers => Route::Other,
             Source::Other => Route::Other,
             Source::Unsaid => Route::Unknown,
         },
@@ -120,6 +121,9 @@ mod tests {
     #[test]
     fn the_built_in_output_is_told_by_what_it_goes_out_of() {
         let mic = built_in(2, Source::Unsaid);
+        let speaker = built_in(1, Source::Speakers);
+        assert_eq!(classify(Some(&speaker), None), Route::Other);
+        assert_eq!(classify(Some(&speaker), Some(&port(3, "usb", Transport::Usb, Source::Unsaid))), Route::Other);
         assert_eq!(classify(Some(&built_in(1, Source::Headphones)), Some(&mic)), Route::Headphones);
         assert_eq!(classify(Some(&built_in(1, Source::Speakers)), Some(&mic)), Route::Speakers);
         assert_eq!(classify(Some(&built_in(1, Source::Other)), Some(&mic)), Route::Other);

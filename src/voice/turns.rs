@@ -27,8 +27,8 @@
 //!   come whole in one piece, as Codex tells a message, and an answer that is short are read in full when the turn is over: nothing says that such words are the last.
 //! - One thing speaks or listens at a time: the microphone is shut while a reply is said and for a moment after, and what it hears after that
 //!   is looked at for the voice's own words. Stopping the voice stops the voice and nothing else; the agent is stopped from the Thread.
-//! - The one exception is a wish of the person's (`Config::interrupt_by_voice`, `barge`), off where they set nothing and no way was tried on real equipment (none was yet,
-//!   so it is off in every build): in hands-free, on a sound path that keeps the voice out of the microphone and that was tried on real equipment, the microphone is open
+//! - The one exception is a wish of the person's (`Config::interrupt_by_voice`, `barge`), off where they set nothing and no way was tried on real equipment.
+//!   In hands-free, on a sound path that keeps the voice out of the microphone and that was tried on real equipment, the microphone is open
 //!   for its level alone while a reply is said, the system's own sign of an open microphone shows it, nothing it hears then is kept, recognized or sent until a person is
 //!   heard, and it is shut again at once when it hears the voice instead. Where that is not so, a key or the button cuts the voice short, as always, and the strip says
 //!   what is missing.
