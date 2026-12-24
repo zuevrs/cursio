@@ -134,6 +134,24 @@ fn a_conditional_ignore_in_a_task_points_to_the_attribute_and_not_to_a_condition
 }
 
 #[test]
+fn a_rust_test_can_be_disabled_after_another_attribute_without_turning_examples_into_warnings() {
+    let path = "src/tests.rs";
+    let lines = [
+        r##"let example = "#[ignore]";"##,
+        r##"#[doc = "see ] #[ignore]"]"##,
+        "#[ignored_example]",
+        "#[test] #[cfg_attr (windows, ignore)]",
+        r##"#[doc = "escaped \\" ]"] #[ ignore = "slow" ]"##,
+    ];
+    let flags = flag::read(&changes(vec![change(path, Kind::Modified)]), &patch(&added(path, 7, &lines)), None);
+    assert_eq!(flags.len(), 2, "{flags:?}");
+    for (flag, line) in flags.iter().zip([10, 11]) {
+        assert!(matches!(flag.signal, Signal::TestTurnedOff { .. }));
+        assert_eq!(flag.link, Link::Diff { path: path.into(), line: Some(line) });
+    }
+}
+
+#[test]
 fn removing_a_namespaced_test_warns_unless_the_task_moved_it() {
     let list = changes(vec![change("src/a.rs", Kind::Modified), change("src/b.rs", Kind::Modified)]);
     let gone = removed("src/a.rs", 12, &["#[gpui_kit::test]", "fn click() {}"]);

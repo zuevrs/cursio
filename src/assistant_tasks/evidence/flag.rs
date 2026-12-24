@@ -168,8 +168,8 @@ fn is_comment(family: Family, line: &str) -> bool {
 
 /// In a one-line cfg_attr, only an attribute after the condition can disable a test.
 /// Commas in a condition, a nested attribute or a quoted reason are not separators here.
-fn conditional_ignore(line: &str) -> bool {
-    let Some(body) = line.strip_prefix("#[cfg_attr(") else { return false };
+fn conditional_ignore(attribute: &str) -> bool {
+    let Some(body) = attribute.strip_prefix("cfg_attr").and_then(|rest| rest.trim_start().strip_prefix('(')) else { return false };
     let mut depth = 0usize;
     let (mut quoted, mut escaped) = (false, false);
     for (at, ch) in body.char_indices() {
@@ -198,17 +198,46 @@ fn conditional_ignore(line: &str) -> bool {
     false
 }
 
+/// Read consecutive attributes, so an ignore after a test on the same line counts, but a string
+/// containing an example of the marker (including a quoted reason in another attribute) does not.
+fn rust_ignore(mut line: &str) -> Option<&'static str> {
+    while let Some(body) = line.trim_start().strip_prefix('#').and_then(|rest| rest.trim_start().strip_prefix('[')) {
+        let attr = body.trim_start();
+        if attr.strip_prefix("ignore").is_some_and(|tail| tail.trim_start().starts_with([']', '='])) {
+            return Some("#[ignore");
+        }
+        if conditional_ignore(attr) {
+            return Some("ignore");
+        }
+        let mut depth = 1usize;
+        let (mut quoted, mut escaped) = (false, false);
+        let end = attr.char_indices().find(|&(_, ch)| {
+            if quoted {
+                quoted = ch != '"' || escaped;
+                escaped = ch == '\\' && !escaped;
+            } else {
+                match ch {
+                    '"' => quoted = true,
+                    '[' => depth += 1,
+                    ']' => depth -= 1,
+                    _ => {}
+                }
+            }
+            depth == 0
+        })?;
+        line = &attr[end.0 + 1..];
+    }
+    None
+}
+
 /// The mark that a line puts in that turns a test off, if it has one: a line of a comment has none.
 fn turned_off(family: Family, text: &str) -> Option<&'static str> {
     let line = text.trim();
     if line.is_empty() || is_comment(family, line) {
         return None;
     }
-    if family == Family::Rust && conditional_ignore(line) {
-        return Some("ignore");
-    }
     let marks: &[&'static str] = match family {
-        Family::Rust => &["#[ignore"],
+        Family::Rust => return rust_ignore(line),
         Family::Script => &[
             "it.skip(", "test.skip(", "describe.skip(", "context.skip(", "it.skip.each", "test.skip.each", "describe.skip.each", "xit(", "xtest(", "xdescribe(", "it.only(", "test.only(", "describe.only(", "fit(", "fdescribe(",
         ],
