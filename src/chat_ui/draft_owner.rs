@@ -128,6 +128,7 @@ struct Binding {
     keys: Vec<(String, String)>,
     id: u64,
     earlier: Vec<u64>,
+    dismissed: bool,
 }
 
 impl ChatView {
@@ -145,7 +146,7 @@ impl ChatView {
             let id = identity(agent, &log.cwd, profile.as_deref());
             *book = Some(Binding {
                 agent: agent.to_owned(), folder: log.cwd.clone(), machine: machine.to_owned(),
-                session: session.to_owned(), keys: Vec::new(), id, earlier: Vec::new(),
+                session: session.to_owned(), keys: Vec::new(), id, earlier: Vec::new(), dismissed: false,
             });
         }
         let Some(bound) = book.as_mut() else { return };
@@ -167,41 +168,62 @@ impl ChatView {
         self.draft_owner.bound.borrow().as_ref().is_none_or(|book| book.keys.iter().any(|(_, resolved)| resolved == key))
     }
 
-    pub(super) fn offer_earlier_draft(&self, cx: &mut Context<Self>) {
-        let mut book = self.draft_owner.bound.borrow_mut();
-        let Some(bound) = book.as_mut() else { return };
-        let earlier = std::mem::take(&mut bound.earlier);
-        if earlier.is_empty() { return }
-        let view = cx.entity().downgrade();
+    /// The empty Thread does not always show its initial notes. Keep one
+    /// local recovery action within reach of the field even there. Neither
+    /// the path nor the old words are inserted into the conversation.
+    pub(super) fn earlier_strip(&self, taken: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use super::foot_card::{FootCard, Sign, Way};
+        const SHOW: &str = "chat-recovery-show";
+        const DISMISS: &str = "chat-recovery-dismiss";
+        forget_named("chat-recovery");
+        if taken || self.terminal.read(cx).draft_scope().is_some() { return None }
+        let book = self.draft_owner.bound.borrow();
+        let bound = book.as_ref()?;
+        if bound.dismissed { return None }
+        let draft = bound.earlier.first().copied();
+        let queue = if self.agent_is_here() {
+            self.terminal.read(cx).chat()?.items.iter().rev().take(12).find_map(|item| match item {
+                crate::chat::Item::Note { text, bad: false } => u64::from_str_radix(crate::chat::queue_join::earlier_file(text)?, 16).ok(),
+                _ => None,
+            })
+        } else { None };
+        let title = match (draft, queue) {
+            (None, None) => return None,
+            (Some(_), None) => tr!("Earlier draft kept separately. Its agent or account is unknown."),
+            _ => tr!(crate::chat::queue_join::EARLIER),
+        };
         let id = bound.id;
-        cx.defer(move |cx| {
-            let _ = view.update(cx, |this, cx| {
-                if this.draft_owner.bound.borrow().as_ref().is_some_and(|b| b.id == id) {
-                    for number in earlier {
-                        this.quiet(&format!("{EARLIER} · {number:016x}"), cx);
-                    }
-                }
-            });
-        });
+        let show = Way::icon(SHOW, assets::FOLDER, tr!(crate::os_words::file_words(tr_const!("Show in Finder"))),
+            cx.listener(move |this, _: &ClickEvent, _, cx| {
+                let mut book = this.draft_owner.bound.borrow_mut();
+                let Some(bound) = book.as_mut().filter(|b| b.id == id) else { return };
+                let Some(state) = scrollsave::draft_state_dir() else { return };
+                let path = if let Some(number) = draft {
+                    let Some(path) = reveal(&state, number) else { return };
+                    bound.earlier.clear();
+                    path
+                } else if let Some(number) = queue {
+                    bound.dismissed = true;
+                    scrollsave::queues_folder(&state).join(format!("{number:016x}.queue.json"))
+                } else { return };
+                drop(book);
+                crate::links::clicked(&crate::acp::file_uri(&path), cx);
+                cx.notify();
+            })).stop(self.stop_handle(SHOW, cx));
+        let close = Way::icon(DISMISS, assets::CLOSE, tr!("Dismiss"), cx.listener(move |this, _: &ClickEvent, _, cx| {
+            if let Some(bound) = this.draft_owner.bound.borrow_mut().as_mut().filter(|b| b.id == id) {
+                bound.dismissed = true;
+            }
+            cx.notify();
+        })).stop(self.stop_handle(DISMISS, cx));
+        Some(FootCard::new(self.theme, "chat-recovery", Sign::Info, title).ways([show, close]).width(self.foot_width()).element())
     }
 }
 
-/// A file on this computer, never a path taken from a note. No text of an
-/// unclaimed draft, even one containing a file, goes through the model.
-pub(super) const EARLIER: &str = tr_const!("Earlier draft kept separately. Its agent or account is unknown.");
-
-pub(super) fn earlier(text: &str) -> Option<&str> {
-    let number = text.strip_prefix(EARLIER)?.strip_prefix(" · ")?;
-    if number.len() != 16 || !number.bytes().all(|b| b.is_ascii_hexdigit()) { return None }
-    Some(number)
-}
-
-pub(super) fn reveal(text: &str) -> Option<PathBuf> {
-    let number = earlier(text)?;
-    let state = scrollsave::draft_state_dir()?;
-    let draft = scrollsave::drafts_folder(&state).join(format!("{number}.draft"));
-    let sent = sends_kept::folder(&state).join(format!("{number}.sends.json"));
-    let later = later_kept::folder(&state).join(format!("{number}.later.json"));
+fn reveal(state: &Path, number: u64) -> Option<PathBuf> {
+    let draft = scrollsave::drafts_folder(state).join(format!("{number:016x}.draft"));
+    let sent = sends_kept::folder(state).join(format!("{number:016x}.sends.json"));
+    let later = later_kept::folder(state).join(format!("{number:016x}.later.json"));
     [draft, sent, later].into_iter().find(|path| path.is_file())
 }
 

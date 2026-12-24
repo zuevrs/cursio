@@ -234,8 +234,12 @@ fn the_words_of_a_thread_put_aside_for_the_terminal_are_kept_for_its_session_and
     // What was kept stays for the Thread it belongs to: the key of its session holds the words, and a Thread that comes up in that session has them.
     let kept = scrollsave::read_chat_draft_in(drafts.path(), &["chat-session::session-put-aside".to_string()]);
     assert_eq!(kept.map(|draft| draft.text).as_deref(), Some("words that are put aside"), "the session of the Thread that was put aside keeps its words");
+    // Equal session numbers in another folder no longer give that folder the draft.
+    let other = a_new_tab(cx, handle, &window);
+    comes_up(cx, &window, other, Some("session-put-aside"));
+    assert_eq!(field_of(cx, &window, other), "");
     let back = a_new_tab(cx, handle, &window);
-    comes_up(cx, &window, back, Some("session-put-aside"));
+    comes_up_with(cx, &window, back, Some("session-put-aside"), &folder, &[]);
     assert_eq!(field_of(cx, &window, back), "words that are put aside", "a Thread that goes back to that session finds them");
 }
 
@@ -360,7 +364,10 @@ fn crossing_messages(cx: &mut TestAppContext, label: &str, b_first: bool, fault:
             .map(|key| crate::chat_ui::draft_owner::test_key(drafts.path(), &key, "claude", "/w-crossing"));
         crate::later_kept::write_in(drafts.path(), &keys, Some(&later)).unwrap();
     }
-    let obstacle = crate::later_kept::path(drafts.path(), &format!("chat-pane::{a_now}"));
+    // Claim the destination before obstructing it. An unclaimed record would
+    // be left in place and the write would go to the alternative slot.
+    let target = crate::chat_ui::draft_owner::test_key(drafts.path(), &format!("chat-pane::{a_now}"), "claude", "/w-crossing");
+    let obstacle = crate::later_kept::path(drafts.path(), &target);
     if fault != Fault::No {
         std::fs::create_dir_all(&obstacle).unwrap();
     }

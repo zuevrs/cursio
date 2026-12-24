@@ -56,6 +56,26 @@ fn held(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (String, Vec<String
 }
 
 #[gpui_kit::test]
+fn an_unclaimed_draft_offers_local_recovery_without_copying_or_erasing_words(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("local-only-recovery");
+    let keys = ["chat-session::s1".to_string(), "chat-pane::3".to_string()];
+    let draft = ChatDraft { text: "private earlier words".to_string(), ..Default::default() };
+    scrollsave::write_chat_draft_in(drafts.path(), &keys, &draft).unwrap();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let boxes = super::live_waits::drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(boxes.contains_key("chat-recovery-show") && boxes.contains_key("chat-recovery-dismiss"));
+    assert!(cx.update(|cx| super::notes(&terminal, cx)).iter().all(|note| !note.contains(&draft.text)));
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-recovery-dismiss")).unwrap();
+    let after = super::live_waits::drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(!after.contains_key("chat-recovery-show"));
+    assert_eq!(held(cx, &view), (String::new(), vec![]));
+    for key in keys {
+        assert_eq!(scrollsave::read_chat_draft_in(drafts.path(), &[key]).unwrap().text, draft.text);
+    }
+}
+
+#[gpui_kit::test]
 fn two_agents_reusing_a_pane_and_session_keep_their_own_text_and_file(cx: &mut TestAppContext) {
     let _drafts = crate::testkit::scrollsave::use_test_draft_dir("two-agents-one-id");
     let dir = crate::testkit::scratch::fresh("two-agents-one-id-files");

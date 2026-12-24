@@ -106,7 +106,7 @@ fn where_no_drafts_are_kept_nothing_is_carried_and_nothing_fails() {
     ChatView::carry_draft("", 3, 24);
 }
 
-/// The window of a Thread on a live session in pane `pane`, told by hand, in the folder `/w-carry`.
+/// The window of a Thread on a live session in pane `pane`, told by hand, in the original folder of `chat_window`.
 fn thread_in(cx: &mut TestAppContext, handle: AnyWindowHandle, session: &Session, pane: u32, id: &str) -> Entity<ChatView> {
     let info = PaneInfo { process: "cursio".into(), ..pane_info_for_test(pane) };
     let theme = Theme::new(Appearance::Dark);
@@ -116,7 +116,8 @@ fn thread_in(cx: &mut TestAppContext, handle: AnyWindowHandle, session: &Session
         // The stand-in session has no such pane on its server (see `chat_window`).
         session.unregister(pane);
         terminal.update(cx, |terminal, cx| {
-            terminal.hears(&[Event::Reset, Event::Hello { who: "Claude".into(), cwd: "/w-carry".into(), ready: true, session: Some(id) }], cx)
+            // A form switch keeps the project. A different project now has a different draft.
+            terminal.hears(&[Event::Reset, Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some(id) }], cx)
         });
         cx.new(|cx| ChatView::new(terminal, theme, "Menlo".into(), true, window, cx))
     })

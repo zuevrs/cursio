@@ -1487,7 +1487,7 @@ impl ChatView {
                 over_order::Over::Continuing => self.continue_strip(taken, cx),
                 over_order::Over::Compact => self.compact_offer_strip(taken, cx),
                 over_order::Over::Lost => self.lost_strip(taken, cx),
-                over_order::Over::Notice => self.notice_strip(taken, cx),
+                over_order::Over::Notice => self.notice_strip(taken, cx).or_else(|| self.earlier_strip(taken, cx)),
                 over_order::Over::Ahead => self.limit_ahead_strip(taken, cx),
                 over_order::Over::Later => self.later_strip(taken, cx),
             };

@@ -1237,7 +1237,6 @@ impl ChatView {
             return;
         }
         let keys = self.current_draft_keys(cx);
-        self.offer_earlier_draft(cx);
         if keys.is_empty() { return }
         if keys.iter().all(|k| self.draft_keys.contains(k)) {
             return;
