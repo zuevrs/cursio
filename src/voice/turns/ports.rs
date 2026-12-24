@@ -40,6 +40,7 @@ pub trait Microphone {
     }
     /// Closes the microphone and has the recognizer give its last words.
     fn stop(&mut self, id: CaptureId);
+    fn stop_question(&mut self, id: CaptureId) { self.stop(id) }
     /// Closes the microphone and drops what was heard. A capture that is not open is no matter.
     fn cancel(&mut self, id: CaptureId);
     /// What happened since it was last asked, oldest first.

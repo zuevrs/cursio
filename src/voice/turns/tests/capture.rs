@@ -1284,6 +1284,19 @@ fn a_talk_that_has_stood_still_in_its_words_and_its_sound_is_asked_for_its_last_
 }
 
 #[test]
+fn only_a_stable_conversational_question_can_skip_the_extra_tail() {
+    for (last, expected) in [(1100, Some(2000)), (1700, None)] {
+        let (mut mic, id, room) = adapter();
+        let levels = speaking_in(300, 1000);
+        run(&mut mic, &room, 0, last, &levels);
+        shows(&room, PRIVET);
+        run(&mut mic, &room, last, 2000, &levels);
+        mic.stop_question(id);
+        assert_eq!(asked_for_last_words_at(&room), expected);
+    }
+}
+
+#[test]
 fn a_talk_whose_words_moved_a_moment_ago_keeps_its_tail() {
     let (mut mic, id, room) = adapter();
     let levels = speaking_in(300, 1000);

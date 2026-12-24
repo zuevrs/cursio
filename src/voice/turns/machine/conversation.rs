@@ -169,6 +169,11 @@ impl Machine {
         self.say(text, Saying::Announce, now, fx);
     }
 
+    pub(crate) fn settled_question(&self, id: CaptureId) -> bool {
+        self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_none())
+            && self.cap.as_ref().is_some_and(|c| c.id == id && !c.held && self.quick_conversation(&c.words))
+    }
+
     pub(super) fn quick_conversation(&self, words: &str) -> bool {
         self.is_conversation() && (intent(words).is_some() || spoken_hang_up(words)
             || (self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some()) && goes_on::complete_lookup(words))

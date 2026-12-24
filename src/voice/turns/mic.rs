@@ -184,13 +184,13 @@ impl Open {
     /// How long the words of the talk have stood still, when the talk is settled: its levels are coming in and say that nobody has spoken for `SETTLED`, and the words that the recognizer shows have not
     /// changed for as long. None where it is not: a voice that was heard lately, words that moved lately, a microphone that gives no levels (nothing is known of what it hears) and a talk with no words
     /// are all talks that an end of a word may still be on its way in, and they wait out the tail.
-    fn settled(&self, now: Instant) -> Option<Duration> {
-        if !self.talking.has_levels(now) || self.talking.heard_within(now, SETTLED) {
+    fn settled(&self, now: Instant, quiet: Duration) -> Option<Duration> {
+        if !self.talking.has_levels(now) || self.talking.heard_within(now, quiet) {
             return None;
         }
         let (_, since) = self.shown.as_ref()?;
         let still = now.saturating_duration_since(*since);
-        (still >= SETTLED).then_some(still)
+        (still >= quiet).then_some(still)
     }
 
     /// The recognizer is asked for its last words, once. What it says at once goes on in this beat.
@@ -203,6 +203,28 @@ impl Open {
 }
 
 impl SenseMic {
+    fn finish_capture(&mut self, id: CaptureId, quiet: Duration) {
+        let now = (self.clock)();
+        let Some(open) = self.open.iter_mut().find(|open| open.id == id && !open.stopped) else { return };
+        // A second ask does not move the moment of the first.
+        if open.asked.is_some() {
+            return;
+        }
+        // What has come is read first, so that whether a word is on its way is told from the levels and the words as they are now.
+        open.take_in(now);
+        if open.over {
+            return;
+        }
+        match open.settled(now, quiet) {
+            Some(still) => {
+                info!("voice mic: last words asked for at once, the words have stood still for {} ms", still.as_millis());
+                open.release(now);
+            }
+            None => open.asked = Some(now),
+        }
+    }
+
+
     pub fn new(senses: Senses) -> SenseMic {
         SenseMic { senses, duplex: None, processed: None, open: Vec::new(), watch: None, eyes: Vec::new(), asking: None, clock: Instant::now }
     }
@@ -350,25 +372,11 @@ impl Microphone for SenseMic {
         Ok(())
     }
 
-    fn stop(&mut self, id: CaptureId) {
-        let now = (self.clock)();
-        let Some(open) = self.open.iter_mut().find(|open| open.id == id && !open.stopped) else { return };
-        // A second ask does not move the moment of the first.
-        if open.asked.is_some() {
-            return;
-        }
-        // What has come is read first, so that whether a word is on its way is told from the levels and the words as they are now.
-        open.take_in(now);
-        if open.over {
-            return;
-        }
-        match open.settled(now) {
-            Some(still) => {
-                info!("voice mic: last words asked for at once, the words have stood still for {} ms", still.as_millis());
-                open.release(now);
-            }
-            None => open.asked = Some(now),
-        }
+    fn stop(&mut self, id: CaptureId) { self.finish_capture(id, SETTLED) }
+
+    fn stop_question(&mut self, id: CaptureId) {
+        // A conversational question has already waited out its 850 ms grace.
+        self.finish_capture(id, Duration::from_millis(800))
     }
 
     fn cancel(&mut self, id: CaptureId) {

@@ -542,6 +542,8 @@ impl Turns {
                         // A capture that was never opened has no last words to give: it ends as one that heard nothing.
                         if self.unpark(id) {
                             queue.push_back(Input::Unheard { capture: id });
+                        } else if self.machine.as_ref().is_some_and(|m| m.settled_question(id)) {
+                            self.mic.stop_question(id);
                         } else {
                             self.mic.stop(id);
                         }
