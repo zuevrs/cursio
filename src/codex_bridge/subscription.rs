@@ -6,6 +6,62 @@ use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended }
+
+pub(crate) struct Preview {
+    stop: Arc<AtomicBool>,
+    events: Receiver<Stage>,
+}
+
+impl Drop for Preview {
+    fn drop(&mut self) { self.stop.store(true, Ordering::Release); }
+}
+
+pub(crate) fn installed() -> bool {
+    Path::new(PACKAGE).join("codex-resources/voice/bin/codex-voice-host").is_file()
+}
+
+impl Preview {
+    pub(crate) fn begin() -> Option<Self> {
+        if crate::flavour::scripted() { return None }
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let (tx, events) = mpsc::channel();
+        std::thread::Builder::new().name("Codex voice preview".into()).spawn(move || {
+            let code = perform(true, &flag, Some(&tx));
+            let _ = tx.send(if code == 0 { Stage::Ended } else { Stage::Failed });
+        }).ok()?;
+        Some(Self { stop, events })
+    }
+
+    pub(crate) fn next(&self) -> Option<Stage> {
+        match self.events.try_recv() {
+            Ok(stage) => Some(stage),
+            Err(mpsc::TryRecvError::Disconnected) => Some(Stage::Failed),
+            Err(mpsc::TryRecvError::Empty) => None,
+        }
+    }
+}
+
+fn current(stop: &AtomicBool) -> Result<()> {
+    if stop.load(Ordering::Acquire) { Err("Cancelled") } else { Ok(()) }
+}
+
+fn voice_thread(folder: &Path) -> Value {
+    // Explicit session isolation disables realtime in Codex. Use a disposable
+    // audio conversation outside the project with no attached environment.
+    json!({
+        "ephemeral":true,"environments":[],"dynamicTools":[],
+        "baseInstructions":"Voice conversation only. Answer in the language spoken. Never use tools.",
+        "cwd":folder,"sandbox":"read-only","approvalPolicy":"untrusted","modelProvider":"openai",
+        "allowProviderModelFallback":false,"developerInstructions":"No tasks, commands, file access or screen access.",
+        "config":{"web_search":"disabled","mcp_servers":{}}
+    })
+}
+
 
 type Result<T> = std::result::Result<T, &'static str>;
 const PACKAGE: &str = "/Applications/ChatGPT.app/Contents/Resources/codex-cli";
@@ -158,15 +214,16 @@ fn event(v: &Value, thread: &str) -> Result<()> {
     }
 }
 
-fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str) -> Result<()> {
+fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>) -> Result<()> {
+    current(stop)?;
     let end = Instant::now() + SECOND * 25;
     server.until = end;
     host.until = end;
     println!("Starting Codex Voice V3");
     server.send(json!({"id":8,"method":"thread/realtime/start","params":{
         "threadId":thread,"version":"v3","outputModality":"audio","realtimeSessionId":session,
-        "initialItems":[{"role":"developer","text":"Wait for the question. Reply with just the answer in Russian. Do not start tasks."}],
-        "includeStartupContext":false,"clientManagedHandoffs":false,"transport":{"type":"webrtc","sdp":sdp}
+        "initialItems":[{"role":"developer","text":"Wait for the question. Reply briefly in the language spoken. Do not start tasks."}],
+        "includeStartupContext":false,"clientManagedHandoffs":true,"transport":{"type":"webrtc","sdp":sdp}
     }}))?;
     let (mut accepted, mut started, mut answer) = (false,false,None);
     while !accepted || !started || answer.is_none() {
@@ -193,15 +250,20 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
             _ => {}
         }
     }
+    current(stop)?;
     host.host(json!({"type":"applyAnswer","sdp":answer}),"transportReady")?;
     println!("WebRTC connected");
+    current(stop)?;
     host.host(json!({"type":"openDevices","selection":{}}),"devicesOpened")?;
+    current(stop)?;
     if end.saturating_duration_since(Instant::now()) < SECOND * 4 { return Err("Call time limit") }
     host.host(json!({"type":"setAudioControls","controls":{"microphoneMuted":false,"speakerSuppressed":false}}),"audioControlsApplied")?;
+    if let Some(tx) = ui { tx.send(Stage::Listening).map_err(|_| "Cancelled")?; }
     println!("Listening");
     let (mut heard,mut spoke) = (false,false);
     let mut last = None;
     while Instant::now() < end {
+        current(stop)?;
         loop {
             match server.output.try_recv() {
                 Ok(v) => event(&v,thread)?,
@@ -219,13 +281,13 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
             spoke = true;
             last = Some(Instant::now());
         }
-        if last.is_some_and(|at| at.elapsed() > SECOND * 2) { break }
+        if ui.is_none() && last.is_some_and(|at| at.elapsed() > SECOND * 2) { break }
         std::thread::sleep(Duration::from_millis(80));
     }
     if heard && spoke { Ok(()) } else { Err("No two-way audio confirmed") }
 }
 
-fn start(folder: &Path, home: &Path, call: bool) -> Result<()> {
+fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>) -> Result<()> {
     let mut server = Pipe::open(false,folder,home)?;
     server.rpc(1,"initialize",json!({"clientInfo":{"name":"cursio","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}))?;
     server.send(json!({"method":"initialized","params":{}}))?;
@@ -247,18 +309,13 @@ fn start(folder: &Path, home: &Path, call: bool) -> Result<()> {
         host.host(json!({"type":"close"}),"closed")?;
         return Ok(())
     }
-    let thread = server.rpc(5,"thread/start",json!({
-        "ephemeral":true,"isolatedDynamicTools":true,"environments":[],"dynamicTools":[],
-        "baseInstructions":"This is a voice-only conversation. Answer the spoken question in Russian.",
-        "cwd":folder,"sandbox":"read-only","approvalPolicy":"never","modelProvider":"openai",
-        "allowProviderModelFallback":false,"developerInstructions":"Short audio check. Answer briefly in Russian. Do not start tasks, read files or use tools.",
-        "config":{"web_search":"disabled","mcp_servers":{}}
-    }))?;
-    if thread["isolatedDynamicTools"] != true { return Err("Missing voice isolation") }
+    current(stop)?;
+    let thread = server.rpc(5,"thread/start",voice_thread(folder))?;
+    if thread["thread"]["ephemeral"] != true { return Err("Missing temporary thread") }
     if thread["modelProvider"] != "openai" { return Err("Wrong provider") }
     let id = thread["thread"]["id"].as_str().filter(|s| !s.is_empty()).ok_or("No voice thread")?;
     check(&mut server,6)?;
-    let result = connect(&mut server,&mut host,id,&session_id()?,sdp);
+    let result = connect(&mut server,&mut host,id,&session_id()?,sdp,stop,ui);
     host.until = Instant::now()+SECOND;
     let _ = host.host(json!({"type":"setAudioControls","controls":{"microphoneMuted":true,"speakerSuppressed":true}}),"audioControlsApplied");
     server.until = Instant::now()+SECOND*2;
@@ -275,11 +332,15 @@ fn start(folder: &Path, home: &Path, call: bool) -> Result<()> {
 }
 
 pub(super) fn run(call: bool) -> i32 {
+    perform(call, &AtomicBool::new(false), None)
+}
+
+fn perform(call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>) -> i32 {
     let Some(home) = std::env::var_os("HOME") else { return 1 };
     let Ok(tag) = session_id() else { return 1 };
     let folder = std::env::temp_dir().join(format!("cursio-voice-{tag}"));
     if crate::peer::private_folder(&folder).is_err() { return 1 }
-    let result = start(&folder,Path::new(&home),call);
+    let result = start(&folder,Path::new(&home),call,stop,ui);
     let _ = std::fs::remove_dir(&folder);
     match result {
         Ok(()) => 0,
@@ -290,6 +351,20 @@ pub(super) fn run(call: bool) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn temporary_conversations_have_no_attached_environment_and_can_start_voice() {
+        let v = voice_thread(Path::new("/private/test"));
+        assert_eq!(v["ephemeral"], true);
+        assert!(v["isolatedDynamicTools"].is_null());
+        assert_eq!(v["environments"], json!([]));
+        assert_eq!(v["sandbox"], "read-only");
+        assert_eq!(v["approvalPolicy"], "untrusted");
+        let flag = Arc::new(AtomicBool::new(false));
+        let (_, events) = mpsc::channel();
+        drop(Preview { stop: flag.clone(), events });
+        assert!(current(&flag).is_err());
+    }
+
     #[test]
     fn decline_unknown_quota_or_extra_credits() {
         let mut v = json!({"ordinaryUsageAllowed":true,"rateLimits":{"spendControlReached":false,

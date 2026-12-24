@@ -57,6 +57,8 @@ pub enum CallPanelEvent {
     Choose(CallChoice),
     /// Under what a conversation lacks before it begins: the system is read once more, in the same Thread, and the conversation begins if it can now. Nothing reads it for the person meanwhile.
     Retry,
+    #[cfg(target_os = "macos")]
+    Direct,
 }
 
 /// What the gear of the strip lets a person do with a conversation that is going, besides the ways that the strip has: the language and the voice are the settings' own and are written where the
@@ -120,6 +122,8 @@ pub enum What {
     Intro { place: Where, input: Option<String>, language: String, hands_free: bool, lack: Option<Lack> },
     /// A conversation that is going.
     Call { snapshot: Box<Snapshot> },
+    #[cfg(target_os = "macos")]
+    Direct(crate::codex_bridge::subscription::Stage),
 }
 
 // ---- the words of the strip ---------------------------------------------------------------------------------------------------

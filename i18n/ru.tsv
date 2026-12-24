@@ -12778,3 +12778,11 @@ Earlier messages kept separately. Their agent or account is unknown.	Прежн�
 {words} On that computer, see {file}	{words} На том компьютере см. {file}
 Earlier draft kept separately. Its agent or account is unknown.	Старый черновик сохранён отдельно. Неизвестно, какому агенту или аккаунту он принадлежит.
 The account changed during startup. No messages were sent.	При запуске сменился аккаунт. Сообщения не отправлены.
+Talk in Thread	Разговор в Треде
+Try Codex Voice	Попробовать Codex Voice
+Connecting to Codex Voice…	Подключение к Codex Voice…
+Codex Voice	Codex Voice
+Voice preview ended	Пробный звонок завершён
+Voice preview stopped	Пробный звонок прерван
+Try a separate 25-second call. Audio goes to Codex using your default ChatGPT plan. No Thread history.	Отдельный звонок на 25 секунд. Звук передаётся в Codex по основной подписке ChatGPT. История Треда не передаётся.
+Check the Codex login, plan limit and microphone. You can still talk in this Thread.	Проверьте вход в Codex, лимит подписки и микрофон. Можно продолжить разговор в этом Треде.

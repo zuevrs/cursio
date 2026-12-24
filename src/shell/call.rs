@@ -11,6 +11,8 @@
 //! another window) stands still, as one does when the window leaves the front: the microphone is not open where the person cannot see that it is.
 
 mod carried;
+#[cfg(target_os = "macos")]
+mod direct;
 mod ears;
 mod gear;
 mod handed;
@@ -36,6 +38,8 @@ const LOOK_EVERY: Duration = Duration::from_millis(500);
 pub(super) struct Talk {
     turns: Option<Turns>,
     seat: Option<Seat>,
+    #[cfg(target_os = "macos")]
+    direct: Option<direct::Direct>,
     beating: bool,
     task: Option<Task<()>>,
     /// The system is being read for what the conversation needs of it (`call_read_system`): dropped, it is not waited for any more.
@@ -222,6 +226,11 @@ impl Shell {
         };
         let language = self.call_language();
         let first = !self.call_intro_seen();
+        #[cfg(target_os = "macos")]
+        let first = {
+            self.talk.direct = direct::Direct::offer(&target);
+            first || self.talk.direct.is_some()
+        };
         // A person who chose the recognizer on this computer is told at once, on every system, that it does not hear calls yet: nothing of the system is read, opened or asked for them, since its
         // recognizer (Apple's servers, or Microsoft's) is not the one they chose.
         let chosen = crate::voice::turns::chosen_lack(self.config.voice.recognizer);
@@ -246,6 +255,8 @@ impl Shell {
             })
         };
         let now = self.call_clock();
+        #[cfg(target_os = "macos")]
+        if self.talk.direct.is_some() { self.talk.turns = None; }
         self.talk.seats += 1;
         self.talk.seat = Some(Seat {
             number: self.talk.seats,
@@ -587,6 +598,8 @@ impl Shell {
     }
 
     fn finish_call(&mut self, now: Instant, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        { self.talk.direct = None; }
         // What the person put together in the conversation and did not send is asked for before it ends, which lets go of it: the Thread keeps it below, over its field (`voice_keep_unsent`).
         let unsent = self.talk.turns.as_ref().and_then(Turns::unsent);
         self.call_leave_line(now, cx);
@@ -716,6 +729,8 @@ impl Shell {
 
     /// A conversation is on and it is not standing still or over: the key of dictation is its.
     pub(super) fn call_owns_the_key(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.talk.direct.as_ref().is_some_and(direct::Direct::busy) { return true }
         let Some(seat) = &self.talk.seat else { return false };
         if seat.intro.is_some() {
             return false;
@@ -761,6 +776,11 @@ impl Shell {
         // Before the person is judged to be elsewhere: the window leaves the front while the app that they asked for comes to it, and a conversation that was carried over that press is told so first.
         self.call_carry_follows(window, cx);
         let active = self.call_in_front(window, cx);
+        #[cfg(target_os = "macos")]
+        if !active && self.talk.direct.as_ref().is_some_and(direct::Direct::busy) {
+            self.finish_call(self.call_clock(), cx);
+            return;
+        }
         let Some(seat) = self.talk.seat.as_mut() else { return };
         if seat.focus == Some(active) {
             return;
@@ -871,6 +891,8 @@ impl Shell {
     /// One beat, at `now`: what the Mac did, what the window did, what the Thread said, what became of the words, and the devices. Whether there is more to look after.
     pub(super) fn call_tick_at(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((workspace, pane, listened)) = self.talk.seat.as_ref().map(|seat| (seat.workspace.clone(), seat.pane, seat.intro.is_none())) else { return false };
+        #[cfg(target_os = "macos")]
+        if self.talk.direct.is_some() { return self.direct_tick(now, window, cx) }
         if !listened || self.talk.turns.is_none() {
             return false;
         }
@@ -1028,6 +1050,12 @@ impl Shell {
 
     fn call_model(&self, now: Instant) -> Option<Model> {
         let seat = self.talk.seat.as_ref()?;
+        #[cfg(target_os = "macos")]
+        if let Some(direct) = &self.talk.direct {
+            let elapsed = seat.begun.map(|t| Duration::from_secs(now.saturating_duration_since(t).as_secs()));
+            return Some(Model { agent: seat.agent.clone(), thread: seat.thread.clone(), computer: seat.computer.clone(),
+                key: String::new(), toggles: false, what: direct.what(), elapsed });
+        }
         let what = match &seat.intro {
             Some(intro) => What::Intro {
                 place: intro.place,
@@ -1048,6 +1076,8 @@ impl Shell {
     pub(super) fn describe_call(&self) -> String {
         let Some(model) = self.call_model(self.call_clock()) else { return String::new() };
         match &model.what {
+            #[cfg(target_os = "macos")]
+            What::Direct(stage) => format!("call: Codex voice {stage:?}\n"),
             What::Intro { .. } => format!("call: {}, {}, first time\n", model.agent, model.thread),
             What::Call { snapshot } => format!(
                 "call: {}, {}, {:?}, {:?}, muted {}, approval waits {}, words {:?}, kept {}, message {:?}\n",
@@ -1074,7 +1104,22 @@ impl Shell {
 
     /// What a press on the strip asks, done (a test makes the asks of the strip without its buttons).
     pub(super) fn call_panel_does(&mut self, event: &CallPanelEvent, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if let Some(direct) = &self.talk.direct {
+            match event {
+                CallPanelEvent::Direct => return self.direct_begin(window, cx),
+                CallPanelEvent::Begin if !direct.busy() => {
+                    self.talk.direct = None;
+                    self.call_refresh(self.call_clock(), cx);
+                    return;
+                }
+                CallPanelEvent::Close | CallPanelEvent::End | CallPanelEvent::NotNow => return self.end_call(window,cx),
+                _ => return,
+            }
+        }
         match event {
+            #[cfg(target_os = "macos")]
+            CallPanelEvent::Direct => {}
             CallPanelEvent::TalkDown => self.call_talk(true, window, cx),
             CallPanelEvent::TalkUp => self.call_talk(false, window, cx),
             CallPanelEvent::Listen => self.call_do(window, cx, |turns, now| turns.listen(now)),

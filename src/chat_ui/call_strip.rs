@@ -409,6 +409,40 @@ fn intro_note(model: &Model, place: Where, language: &str, hands_free: bool) -> 
 /// What the strip is made of for this conversation at this width.
 pub(super) fn plan(model: &Model, width: f32) -> Plan {
     match &model.what {
+        #[cfg(target_os = "macos")]
+        What::Direct(stage) => {
+            use crate::codex_bridge::subscription::Stage;
+            let offer = *stage == Stage::Offer;
+            let live = *stage == Stage::Listening;
+            let busy = live || *stage == Stage::Connecting;
+            let warn = *stage == Stage::Failed;
+            let mut ways = Vec::new();
+            if !busy {
+                ways.push(Pressing { probe: "call-not-now", label: tr!("Close"), event: Some(CallPanelEvent::Close), main: false, danger: false });
+                ways.push(Pressing { probe: "call-local", label: tr!("Talk in Thread"), event: Some(CallPanelEvent::Begin), main: false, danger: false });
+            }
+            if offer {
+                ways.push(Pressing { probe: "call-codex", label: tr!("Try Codex Voice"), event: Some(CallPanelEvent::Direct), main: true, danger: false });
+            }
+            if busy {
+                ways.push(Pressing { probe: "call-direct-end", label: tr!("End"), event: Some(CallPanelEvent::End), main: false, danger: true });
+            }
+            let title = match stage {
+                Stage::Offer => tr!("Voice chat"),
+                Stage::Connecting => tr!("Connecting to Codex Voice…"),
+                Stage::Listening => tr!("Codex Voice"),
+                Stage::Ended => tr!("Voice preview ended"),
+                Stage::Failed => tr!("Voice preview stopped"),
+            };
+            let said = match stage {
+                Stage::Offer => tr!("Try a separate 25-second call. Audio goes to Codex using your default ChatGPT plan. No Thread history."),
+                Stage::Failed => tr!("Check the Codex login, plan limit and microphone. You can still talk in this Thread."),
+                _ => "",
+            };
+            Plan { title: title.into(), note: model.elapsed.map(clock).unwrap_or_default(), said: said.into(),
+                sign: if live { Sign::WaveLive } else if warn { Sign::Warn } else { Sign::Wave },
+                live, warn, ways, levels: vec![], field: false }
+        }
         What::Intro { place, input, language, hands_free, lack } => {
             let said = intro_words(model, *place, input.as_deref(), language, *hands_free, lack.as_ref());
             let not_now = |main: bool, label: &'static str| Pressing { probe: "call-not-now", label, event: Some(CallPanelEvent::NotNow), main, danger: false };

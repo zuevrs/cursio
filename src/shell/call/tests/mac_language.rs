@@ -26,6 +26,8 @@ fn the_mac_says(s: &Scene, cx: &mut TestAppContext, access: Access, limits: Limi
 fn intro_of(s: &Scene, cx: &mut TestAppContext) -> Option<(Where, Option<Lack>, Option<String>)> {
     match s.model(cx).what {
         What::Intro { place, lack, input, .. } => Some((place, lack, input)),
+        #[cfg(target_os = "macos")]
+        What::Direct(_) => panic!("a local conversation cannot become a Codex preview"),
         What::Call { .. } => None,
     }
 }

@@ -75,3 +75,19 @@ fn the_row_before_a_first_call_names_the_assistant_and_has_no_second_name_beside
     assert!(!shown.note.starts_with(" \u{b7}") && !shown.note.starts_with('\u{b7}'), "no empty place before where the voice goes: {:?}", shown.note);
     assert!(shown.note.contains("Russian"), "{:?}", shown.note);
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_codex_preview_requires_its_own_press_and_can_end_while_connecting() {
+    use crate::codex_bridge::subscription::Stage;
+    let mut m = call("Codex", "one", Phase::Idle, None);
+    for stage in [Stage::Offer, Stage::Connecting, Stage::Listening, Stage::Failed, Stage::Ended] {
+        m.what = What::Direct(stage);
+        let card = plan(&m, 420.);
+        let has = |event| card.ways.iter().any(|button| button.event.as_ref() == Some(&event));
+        assert_eq!(has(CallPanelEvent::Direct), stage == Stage::Offer);
+        assert_eq!(has(CallPanelEvent::End), matches!(stage, Stage::Connecting | Stage::Listening));
+        assert_eq!(has(CallPanelEvent::Begin), !has(CallPanelEvent::End));
+        assert_eq!(card.live, stage == Stage::Listening);
+    }
+}

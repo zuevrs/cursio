@@ -77,7 +77,7 @@ const STEER_LINE_WITHIN: Duration = Duration::from_secs(2);
 /// The voice call of Codex itself: the requests that begin or feed one are refused at both doors of the relay, and what a call would need is built only against a synthetic server in tests.
 mod live;
 #[cfg(target_os = "macos")]
-mod subscription;
+pub(crate) mod subscription;
 
 // ---- WebSocket, the client's half --------------------------------------------------------------
 

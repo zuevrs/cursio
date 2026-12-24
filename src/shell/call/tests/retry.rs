@@ -64,6 +64,8 @@ fn read_by(s: &Scene, cx: &mut TestAppContext, system: &System) {
 fn intro_of(s: &Scene, cx: &mut TestAppContext) -> Option<(Where, Option<Lack>)> {
     match s.model(cx).what {
         What::Intro { place, lack, .. } => Some((place, lack)),
+        #[cfg(target_os = "macos")]
+        What::Direct(_) => panic!("a local conversation cannot become a Codex preview"),
         What::Call { .. } => None,
     }
 }
