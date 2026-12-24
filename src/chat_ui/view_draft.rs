@@ -1250,7 +1250,11 @@ impl ChatView {
         let Some(state) = crate::scrollsave::draft_state_dir() else { return };
         let keys = self.current_draft_keys(cx);
         if keys.is_empty() || self.draft_now(cx).is_empty() { return }
-        if let Some(saved) = crate::scrollsave::read_chat_draft_in(&state, &self.draft_read_keys(&keys, cx)) {
+        // Waking the same pane can declare the same account again. The saved
+        // words then belong to the field already, not a second draft.
+        if !keys.iter().any(|key| self.draft_keys.contains(key))
+            && let Some(saved) = crate::scrollsave::read_chat_draft_in(&state, &self.draft_read_keys(&keys, cx))
+        {
             if !saved.text.trim().is_empty() || !saved.files.is_empty() {
                 let weights = draft_weights(&saved.files);
                 let aside = draft_front::Aside { text: saved.text, files: saved.files, chips: saved.chips };

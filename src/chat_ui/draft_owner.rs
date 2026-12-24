@@ -116,6 +116,7 @@ fn profile(agent: &str, folder: Option<&Path>, local: bool) -> Option<PathBuf> {
 /// A label is data from the other computer. Never resolve it to a local directory.
 /// In particular, "own login" is explicit, and different from an absent declaration.
 fn remote_account(log: &crate::chat::ChatLog) -> Option<&str> {
+    if log.awaiting_declaration { return None }
     let name = log.account_told()?;
     (name.is_empty() || (crate::vendors::session_actions::Said::full_account_name(name)
         && crate::accounts::valid_profile_name(name).ok() == Some(name))).then_some(name)

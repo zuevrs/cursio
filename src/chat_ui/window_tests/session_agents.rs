@@ -378,6 +378,14 @@ fn remote_drafts_wait_for_the_account_and_keep_words_typed_before_its_name_arriv
     for (at, early) in [(work, ""), (alpha, "typed before the reply")] {
         let mut events = at.told();
         let declaration = events.pop().unwrap();
+        // A replay of the preceding connection still has its declaration.
+        // The next startup must not take its name before the new one arrives.
+        if early.is_empty() {
+            let mut last = alpha.told();
+            last.push(Event::Reset);
+            last.push(Event::Hello { who: at.who.into(), cwd: at.folder.into(), ready: false, session: Some(at.session.into()) });
+            events = last;
+        }
         let (_guard, handle, terminal, view) = chat_window(cx, true, events);
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {

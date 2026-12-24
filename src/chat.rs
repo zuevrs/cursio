@@ -2389,6 +2389,9 @@ pub struct ChatLog {
     /// What the agent said of itself in this run, as one piece (`Event::Declared`): none until the program tells it, which a program of an older build never does (`ChatLog::said_now`
     /// makes the best of the single facts then).
     pub declared: Option<crate::vendors::session_actions::Said>,
+    /// A replay keeps the advertised capabilities. At a new start their old
+    /// account is not proof of the identity of the next connection.
+    pub(crate) awaiting_declaration: bool,
     /// The agent says that it keeps what its helpers said in a file that its program can read (`Event::ReadsHelpers`): the card of a helper that is over has the
     /// chip `Transcript` though no roster says that the helper is over. It stays false for an agent that does not say so.
     pub reads_helpers: bool,
@@ -2921,6 +2924,7 @@ impl ChatLog {
                     can_steer_subagents: self.can_steer_subagents,
                     takes_in_turn: self.takes_in_turn,
                     declared: self.declared.take(),
+                    awaiting_declaration: self.awaiting_declaration,
                     reads_helpers: self.reads_helpers,
                     no_images: self.no_images,
                     can_wake: self.can_wake,
@@ -2944,7 +2948,10 @@ impl ChatLog {
             Event::Rewindable { can } => self.set_can_rewind(can),
             Event::Steerable { can } => self.can_steer_subagents = can,
             Event::TakesInTurn { can } => self.takes_in_turn = can,
-            Event::Declared { said } => self.declared = Some(said),
+            Event::Declared { said } => {
+                self.declared = Some(said);
+                self.awaiting_declaration = false;
+            }
             Event::ReadsHelpers { can } => self.reads_helpers = can,
             Event::Assigned { id, text } => {
                 // What a command is for goes on the call itself, in whatever state the call is in (a call that comes already over, as one of a session that is told again does, says
@@ -3030,6 +3037,7 @@ impl ChatLog {
             Event::Hello { who, cwd, ready, session } => {
                 // The program began again: what it asks from now on is asked of it afresh, and an ask of a number that was asked before is another ask, though it says the same words.
                 if !ready {
+                    self.awaiting_declaration = true;
                     self.ended_asks.extend(self.items.iter().filter_map(|item| if let Item::Ask(ask) = item { Some(ask.id) } else { None }));
                     // The questions that the old program did not wait for went with it. The new one numbers its own from 1, and a capsule of an old number that stayed would stand in front of
                     // the new ones, where a press opens the first: the program holds nothing under that number, and the question that it does hold could not be opened.
