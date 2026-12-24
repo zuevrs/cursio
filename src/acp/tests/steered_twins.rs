@@ -130,21 +130,31 @@ fn a_steer_that_is_refused_comes_back_by_its_own_event_and_the_same_words_said_a
 }
 
 #[test]
-fn a_steer_that_is_not_answered_in_time_comes_back_and_is_the_row_that_the_steer_made() {
+fn an_unanswered_steer_returns_to_the_field_and_only_its_twin_runs_next() {
     let (mut talk, mut log) = at_work("go");
     say(&mut talk, "check the docs");
-    steer(&mut talk, "check the docs");
+    let asked = steer(&mut talk, "check the docs");
     say(&mut talk, "check the docs");
     hear(&mut talk, &mut log);
     talk.later(std::time::Duration::from_secs(11));
     talk.ev(Ev::Tick);
     let told = hear(&mut talk, &mut log);
-    assert!(
-        told.iter().any(|event| matches!(event, chat::Event::Note { text, bad: true } if text.contains("no answer in time") && text.contains("back in the queue"))),
-        "{told:?}"
-    );
-    assert_eq!(talk.engine.waiting(), ["check the docs", "check the docs"]);
-    assert_eq!(rows(&log), ["go", "check the docs (waits)", "check the docs (waits)"], "{:?}", log.items);
+    // A missing reply, unlike a refusal, now gives the first copy back for manual review only.
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Note { bad: true, .. })), "{told:?}");
+    let returned: Vec<_> = told.iter().filter_map(|event| match event {
+        chat::Event::QueueDropped { texts, .. } => Some(texts.as_slice()),
+        _ => None,
+    }).collect();
+    assert_eq!(returned.len(), 1, "{told:?}");
+    assert_eq!(returned[0], ["check the docs"], "{told:?}");
+    assert_eq!(talk.engine.waiting(), ["check the docs"]);
+    assert_eq!(rows(&log), ["go", "check the docs (waits)"], "{:?}", log.items);
+    takes(&mut talk, &asked);
+    turn_ends(&mut talk);
+    hear(&mut talk, &mut log);
+    assert_eq!(prompts_sent(&talk), ["go", "check the docs"]);
+    assert!(talk.engine.waiting().is_empty());
+    assert_eq!(rows(&log), ["go", "check the docs"], "{:?}", log.items);
 }
 
 #[test]
