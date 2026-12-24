@@ -106,7 +106,9 @@ struct ClickVocabulary { completed: Vec<String>, confirmation: Vec<String>, desc
 static CLICK_WORDS: std::sync::LazyLock<Option<ClickVocabulary>> = std::sync::LazyLock::new(|| toml::from_str(include_str!("click_reply.toml")).ok());
 
 pub(super) fn repeats_click(lower: &str, title: &str) -> bool {
-    CLICK_WORDS.as_ref().is_some_and(|words| words.completed.iter().any(|prefix| lower.strip_prefix(prefix) == Some(title)))
+    CLICK_WORDS.as_ref().is_some_and(|words| words.completed.iter().any(|prefix| lower.strip_prefix(prefix).is_some_and(|label| {
+        label.trim_matches(['«', '»', '“', '”', '"', '\'', '`']) == title
+    })))
 }
 
 /// After a completed tool call, a short streamed confirmation need not wait for a

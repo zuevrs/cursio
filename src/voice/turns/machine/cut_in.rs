@@ -102,7 +102,14 @@ impl Machine {
                 self.captures += 1;
                 let id = CaptureId::new(self.call, self.captures);
                 self.watch = Some(Watch { id, onset: Onset::new(self.cfg.tuning.clone(), now), person: None });
-                fx.push(Effect::Watch { id });
+                // Starting voice processing rebuilds the Mac audio graph. Do it before
+                // playback so the transition cannot cut a syllable out of the reply.
+                let at = if self.measuring_speakers() && matches!(fx.last(), Some(Effect::Speak { .. })) {
+                    fx.len() - 1
+                } else {
+                    fx.len()
+                };
+                fx.insert(at, Effect::Watch { id });
             }
             (true, false) => {
                 if let Some(watch) = self.watch.take() {

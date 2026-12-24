@@ -544,7 +544,10 @@ fn processed_speakers_need_a_proven_route_and_a_fresh_readback_before_cutting_in
     assert!(watch_in(&speaking(&mut unproven, unknown).1).is_none());
     for processing in [Processing::On, Processing::Off, Processing::Unknown] {
         let mut b = Bench::new(Config { proven: &[(Platform::Mac, Way::Cancelled)], ..asked() });
-        let watch = watch_in(&speaking(&mut b, unknown).1).unwrap();
+        let (_, effects) = speaking(&mut b, unknown);
+        // The Mac changes the output device when starting processing. Start it before speech.
+        assert!(matches!(effects.as_slice(), [Effect::Watch { .. }, Effect::Speak { .. }]));
+        let watch = watch_in(&effects).unwrap();
         assert_ne!(b.m.cut_in(), CutIn::On(Way::Cancelled));
         let fx = b.at(5200, Input::Sound(Sound { processing, ..unknown }));
         if processing == Processing::On {

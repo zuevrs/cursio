@@ -191,7 +191,12 @@ impl Machine {
     pub(crate) fn already_reported(&self, turn: TurnId, text: &str) -> bool {
         let Some((id, title)) = &self.conversation.announced else { return false };
         if turn != *id { return false }
-        let lower = text.trim().trim_end_matches('.').to_lowercase();
+        let mut spoken = clean::speakable(text, self.cfg.most_spoken);
+        if spoken.cut || spoken.left_out.any() { return false }
+        // Only drop a description the short spoken answer would omit anyway.
+        // Keep the entire reply in the Thread, including the observed state.
+        clean::brief_click(&mut spoken);
+        let lower = spoken.text.trim().trim_end_matches('.').to_lowercase();
         clean::repeats_click(&lower, title)
     }
 }
