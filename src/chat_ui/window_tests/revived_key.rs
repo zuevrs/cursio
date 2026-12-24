@@ -35,7 +35,9 @@ fn under(drafts: &Path, key: &str) -> Option<String> {
 fn the_words_left_under_the_old_number_go_to_the_keys_of_the_pane_that_was_made_again_and_the_old_number_is_let_go_of(cx: &mut TestAppContext) {
     let drafts = crate::testkit::scrollsave::use_test_draft_dir("revived-key-adopted");
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, Vec::new());
-    scrollsave::write_chat_draft_in(drafts.path(), &["chat-pane::31".to_string()], &ChatDraft { text: "words from before the restart".into(), ..Default::default() }).unwrap();
+    // A current draft carries its agent and folder.
+    let key = crate::chat_ui::draft_owner::test_key(drafts.path(), "chat-pane::31", "claude", "/w-revived-key");
+    scrollsave::write_chat_draft_in(drafts.path(), &[key], &ChatDraft { text: "words from before the restart".into(), ..Default::default() }).unwrap();
     let session = Session::connect(false).expect("a server inside the test");
     session.close();
 
@@ -82,7 +84,9 @@ fn a_pane_that_was_made_again_under_its_own_number_keeps_its_words_where_they_ar
     // A restart that gives a pane the number it had has one key for both: it is the pane's own, and it is read and kept as it always was.
     let drafts = crate::testkit::scrollsave::use_test_draft_dir("revived-key-same");
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, Vec::new());
-    scrollsave::write_chat_draft_in(drafts.path(), &["chat-pane::19".to_string()], &ChatDraft { text: "words under the same number".into(), ..Default::default() }).unwrap();
+    // A current draft carries its agent and folder.
+    let key = crate::chat_ui::draft_owner::test_key(drafts.path(), "chat-pane::19", "claude", "/w-revived-key");
+    scrollsave::write_chat_draft_in(drafts.path(), &[key], &ChatDraft { text: "words under the same number".into(), ..Default::default() }).unwrap();
     let session = Session::connect(false).expect("a server inside the test");
     session.close();
 

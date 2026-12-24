@@ -256,6 +256,7 @@ mod still;
 mod time_keeping;
 mod in_front;
 mod view_draft;
+pub(crate) mod draft_owner;
 // A draft put aside in one slot with Control-S in any Thread, and brought back once the next message is sent.
 mod draft_front;
 mod draft_stash;
@@ -2161,6 +2162,7 @@ pub struct ChatView {
     link_ears: late_links::Ears,
     pub(crate) draft_task: Option<gpui_kit::Task<()>>,
     draft_keys: Vec<String>,
+    draft_owner: draft_owner::Book,
     /// The draft of this Thread was written whole, with the messages that wait in its queue in front, for the form switch that is about to let it go (`keep_waiting_for_switch`): what the Thread saves of its
     /// own field is not written over it, until the switch is over (`let_go_of_kept_waiting` where it was not made).
     draft_kept_for_switch: bool,
@@ -3057,6 +3059,7 @@ impl ChatView {
             link_ears: late_links::Ears::default(),
             draft_task: None,
             draft_keys: Vec::new(),
+            draft_owner: draft_owner::Book::default(),
             draft_kept_for_switch: false,
             unsent: unsent::Unsent::default(),
             at_time: later_send::Kept::default(),

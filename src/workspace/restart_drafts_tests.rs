@@ -27,6 +27,8 @@ fn numbers_made(cx: &mut TestAppContext, count: u32) -> Vec<u32> {
 }
 
 fn write_words(drafts: &std::path::Path, key: String, words: &str) {
+    // A current draft carries its agent and folder.
+    let key = crate::chat_ui::draft_owner::test_key(drafts, &key, "claude", "/w-crossing");
     scrollsave::write_chat_draft_in(drafts, &[key], &ChatDraft { text: words.into(), ..Default::default() }).unwrap();
 }
 
@@ -353,7 +355,10 @@ fn crossing_messages(cx: &mut TestAppContext, label: &str, b_first: bool, fault:
     let (a_before, b_before) = (b_now, b_now + 1);
     for (session, id, number) in [("sess-a", "a-1", a_before), ("sess-b", "b-1", b_before)] {
         let later = waiting(session, id);
-        crate::later_kept::write_in(drafts.path(), &[format!("chat-session::{session}"), format!("chat-pane::{number}")], Some(&later)).unwrap();
+        // Timed messages and drafts use the same owned keys.
+        let keys = [format!("chat-session::{session}"), format!("chat-pane::{number}")]
+            .map(|key| crate::chat_ui::draft_owner::test_key(drafts.path(), &key, "claude", "/w-crossing"));
+        crate::later_kept::write_in(drafts.path(), &keys, Some(&later)).unwrap();
     }
     let obstacle = crate::later_kept::path(drafts.path(), &format!("chat-pane::{a_now}"));
     if fault != Fault::No {

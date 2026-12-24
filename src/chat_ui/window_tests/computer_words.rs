@@ -36,7 +36,9 @@ fn kept(drafts: &Path, key: &str) -> Option<String> {
 }
 
 fn keep(drafts: &Path, key: &str, words: &str) {
-    scrollsave::write_chat_draft_in(drafts, &[key.to_string()], &ChatDraft { text: words.into(), ..Default::default() }).unwrap();
+    // Current files carry ownership. An unmarked file is a legacy draft.
+    let own = crate::chat_ui::draft_owner::test_key(drafts, key, "claude", "/w-computer-words");
+    scrollsave::write_chat_draft_in(drafts, &[own], &ChatDraft { text: words.into(), ..Default::default() }).unwrap();
 }
 
 #[gpui_kit::test]

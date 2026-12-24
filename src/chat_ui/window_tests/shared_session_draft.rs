@@ -10,6 +10,10 @@ use crate::session::Session;
 
 /// The Thread in pane `id` of the session `session` on this Mac, made as a window that opens makes it. It went back to the session (`resumed`), or began it.
 fn thread_in(cx: &mut TestAppContext, handle: AnyWindowHandle, id: u32, session: &str, resumed: bool) -> Entity<ChatView> {
+    thread_named(cx, handle, id, session, resumed, "Claude")
+}
+
+fn thread_named(cx: &mut TestAppContext, handle: AnyWindowHandle, id: u32, session: &str, resumed: bool, agent: &str) -> Entity<ChatView> {
     let link = Session::connect(false).expect("a server inside the test");
     link.close();
     let theme = Theme::new(Appearance::Dark);
@@ -20,7 +24,7 @@ fn thread_in(cx: &mut TestAppContext, handle: AnyWindowHandle, id: u32, session:
             if resumed {
                 t.resumes(session.to_string());
             }
-            t.hears(&[Event::Reset, Event::Hello { who: "Claude".into(), cwd: "/w-shared-session".into(), ready: true, session: Some(session.into()) }], cx);
+            t.hears(&[Event::Reset, Event::Hello { who: agent.into(), cwd: "/w-shared-session".into(), ready: true, session: Some(session.into()) }], cx);
             t
         });
         cx.new(|cx| ChatView::new(terminal, theme, "Menlo".into(), true, window, cx))
@@ -49,6 +53,25 @@ fn written(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatV
 /// What the field of the Thread holds and what goes along with it.
 fn held(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (String, Vec<String>) {
     cx.update(|cx| (view.read(cx).draft(cx), view.read(cx).attached()))
+}
+
+#[gpui_kit::test]
+fn two_agents_reusing_a_pane_and_session_keep_their_own_text_and_file(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("two-agents-one-id");
+    let dir = crate::testkit::scratch::fresh("two-agents-one-id-files");
+    let (a, b) = (file_in(&dir, "one.txt"), file_in(&dir, "two.txt"));
+    let (_guard, handle, _terminal, _first) = chat_window(cx, true, Vec::new());
+    let first = thread_in(cx, handle, 61, "same", true);
+    written(cx, handle, &first, "first", &a);
+    drop(first);
+    let second = thread_named(cx, handle, 61, "same", true, "Codex");
+    assert_eq!(held(cx, &second), (String::new(), vec![]));
+    written(cx, handle, &second, "second", &b);
+    drop(second);
+    let first = thread_in(cx, handle, 61, "same", true);
+    assert_eq!(held(cx, &first), ("first".to_string(), vec![a.to_str().unwrap().to_string()]));
+    let second = thread_named(cx, handle, 61, "same", true, "Codex");
+    assert_eq!(held(cx, &second), ("second".to_string(), vec![b.to_str().unwrap().to_string()]));
 }
 
 /// Two Threads of one session, A in pane 61 and B in pane 62, each with its own words and its own file; B wrote first and A last (the older window is the one that closes last, and what it holds
@@ -133,7 +156,11 @@ fn when_the_older_of_two_threads_of_one_session_is_closed_its_words_and_file_wai
 fn a_new_pane_has_the_words_that_were_kept_for_the_session_and_a_pane_with_words_under_its_own_number_has_those(cx: &mut TestAppContext) {
     let drafts = crate::testkit::scrollsave::use_test_draft_dir("shared-session-new-pane");
     let (_guard, handle, _terminal, _first) = chat_window(cx, true, Vec::new());
-    let keep = |key: &str, words: &str| scrollsave::write_chat_draft_in(drafts.path(), &[key.to_string()], &ChatDraft { text: words.into(), ..Default::default() }).unwrap();
+    // Current files carry an owner. Unmarked files cannot be restored automatically.
+    let keep = |key: &str, words: &str| {
+        let own = crate::chat_ui::draft_owner::test_key(drafts.path(), key, "claude", "/w-shared-session");
+        scrollsave::write_chat_draft_in(drafts.path(), &[own], &ChatDraft { text: words.into(), ..Default::default() }).unwrap();
+    };
     keep("chat-session::shared", "words of the session");
     // A pane that is new, with no words under its number, finds the words of the session: the draft goes on to the pane that takes the session up.
     let new = thread_in(cx, handle, 63, "shared", true);

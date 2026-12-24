@@ -710,18 +710,23 @@ impl ChatView {
         let term = self.terminal.read(cx);
         let mut keys = Vec::new();
         if let Some(session) = term.session().filter(|s| !s.is_empty()) {
-            let session_key = session_draft_key(machine, session, term.draft_scope_for(Some(session)));
-            let is_resumed = term.resumed_from().is_some()
-                || term.revive.is_some()
-                || term.chat().is_some_and(|log| log.resumed.is_some());
-            if claim_session_draft_key(&session_key, term.pane_id(), is_resumed, &self.terminal, cx) {
-                keys.push(session_key);
-            }
+            keys.push(session_draft_key(machine, session, term.draft_scope_for(Some(session))));
         }
         keys.push(match term.draft_scope() {
             Some(scope) => scoped_pane_draft_key(machine, term.pane_id(), scope),
             None => pane_draft_key(machine, term.pane_id()),
         });
+        if term.draft_scope().is_none() {
+            self.owned_drafts(machine, &mut keys, cx);
+        }
+        if keys.len() == 2 {
+            let is_resumed = term.resumed_from().is_some()
+                || term.revive.is_some()
+                || term.chat().is_some_and(|log| log.resumed.is_some());
+            if !claim_session_draft_key(&keys[0], term.pane_id(), is_resumed, &self.terminal, cx) {
+                keys.remove(0);
+            }
+        }
         keys
     }
 
@@ -754,57 +759,53 @@ impl ChatView {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
             return;
         };
-        let moved: Vec<(u32, u32)> = made.iter().copied().filter(|(old, new)| old != new).collect();
+        let moved: Vec<_> = made.iter().filter(|(old, new)| old != new).filter_map(|(old, new)| {
+            let from = pane_draft_key(machine, *old);
+            let to = draft_owner::destination(&state_dir, &from, &pane_draft_key(machine, *new))?;
+            Some((from, to))
+        }).collect();
         let words: Vec<Option<crate::scrollsave::ChatDraft>> =
-            moved.iter().map(|(old, _)| crate::scrollsave::read_chat_draft_in(&state_dir, &[pane_draft_key(machine, *old)])).collect();
-        let mut stays: Vec<u32> = Vec::new();
+            moved.iter().map(|(old, _)| crate::scrollsave::read_chat_draft_in(&state_dir, std::slice::from_ref(old))).collect();
+        let mut stays: Vec<&String> = Vec::new();
         for ((old, new), draft) in moved.iter().zip(words) {
-            let keys = [pane_draft_key(machine, *new)];
+            let keys = std::slice::from_ref(new);
             match draft {
                 // The Thread is the same one, so what belongs to its conversation (the edits of its messages) comes with the words.
                 Some(draft) => {
-                    if crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &draft).is_err() {
-                        crate::scrollsave::clear_draft_in(&state_dir, &keys);
-                        stays.push(*old);
+                    if crate::scrollsave::write_chat_draft_in(&state_dir, keys, &draft).is_err() {
+                        crate::scrollsave::clear_draft_in(&state_dir, keys);
+                        stays.push(old);
                     }
                 }
-                None => crate::scrollsave::clear_draft_in(&state_dir, &keys),
+                None => crate::scrollsave::clear_draft_in(&state_dir, keys),
             }
         }
-        let now_held: Vec<u32> = moved.iter().map(|(_, new)| *new).collect();
+        let now_held: Vec<&String> = moved.iter().map(|(_, new)| new).collect();
         for (old, _) in &moved {
-            if !now_held.contains(old) && !stays.contains(old) {
-                crate::scrollsave::clear_draft_in(&state_dir, &[pane_draft_key(machine, *old)]);
+            if !now_held.contains(&old) && !stays.contains(&old) {
+                crate::scrollsave::clear_draft_in(&state_dir, std::slice::from_ref(old));
             }
         }
-        Self::carry_sends_of_a_restart(&state_dir, machine, &moved);
-        Self::carry_later_of_a_restart(&state_dir, machine, &moved);
-    }
-
-    /// The message that waits for its moment goes the way of the words too (`carry_drafts_of_a_restart`), to the number that the pane has now, all at once with the file of a number that no pane has now let go of
-    /// (`later_kept::carry`). The files are moved by name, whole or not at all: where the system refuses a step nothing is changed and no message is written over another's, and nothing asks again by itself. A Thread
-    /// takes a message only of the conversation that it names (`later_adopt`), and finds its own under the key of its session, so no Thread is given another's and none is left without.
-    fn carry_later_of_a_restart(state_dir: &std::path::Path, machine: &str, moved: &[(u32, u32)]) {
-        let keys: Vec<(String, String)> = moved.iter().map(|(old, new)| (pane_draft_key(machine, *old), pane_draft_key(machine, *new))).collect();
-        let _ = crate::later_kept::carry(state_dir, &keys);
+        Self::carry_sends_of_a_restart(&state_dir, &moved);
+        let _ = crate::later_kept::carry(&state_dir, &moved);
     }
 
     /// The messages that the agent may not have go the way of the words (`carry_drafts_of_a_restart`): to the number that the pane has now, never over a file that holds some, and the file of a number
     /// that no pane has now is let go of. A file that could not be written stays where it was. Every number is read before any is written.
-    fn carry_sends_of_a_restart(state_dir: &std::path::Path, machine: &str, moved: &[(u32, u32)]) {
+    fn carry_sends_of_a_restart(state_dir: &std::path::Path, moved: &[(String, String)]) {
         let records: Vec<Vec<crate::sends_kept::Kept>> =
-            moved.iter().map(|(old, _)| crate::sends_kept::read_in(state_dir, &[pane_draft_key(machine, *old)])).collect();
-        let mut stays: Vec<u32> = Vec::new();
+            moved.iter().map(|(old, _)| crate::sends_kept::read_in(state_dir, std::slice::from_ref(old))).collect();
+        let mut stays: Vec<&String> = Vec::new();
         for ((old, new), kept) in moved.iter().zip(records) {
             // A number that holds the records of a pane that is gone is written over, and let go of where the pane that came from `old` had none, as the words are.
-            if crate::sends_kept::write_in(state_dir, &[pane_draft_key(machine, *new)], &kept).is_err() {
-                stays.push(*old);
+            if crate::sends_kept::write_in(state_dir, std::slice::from_ref(new), &kept).is_err() {
+                stays.push(old);
             }
         }
-        let now_held: Vec<u32> = moved.iter().map(|(_, new)| *new).collect();
+        let now_held: Vec<&String> = moved.iter().map(|(_, new)| new).collect();
         for (old, _) in moved {
-            if !now_held.contains(old) && !stays.contains(old) {
-                crate::sends_kept::clear_in(state_dir, &[pane_draft_key(machine, *old)]);
+            if !now_held.contains(&old) && !stays.contains(&old) {
+                crate::sends_kept::clear_in(state_dir, std::slice::from_ref(old));
             }
         }
     }
@@ -834,6 +835,9 @@ impl ChatView {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
             return;
         };
+        let ([source], [target]) = (from, to) else { return };
+        let Some(key) = draft_owner::destination(&state_dir, source, target) else { return };
+        let to = std::slice::from_ref(&key);
         let Some(mut draft) = crate::scrollsave::read_chat_draft_in(&state_dir, from) else {
             return;
         };
@@ -905,7 +909,11 @@ impl ChatView {
                 }
                 keys
             }
-            None => keys_for_waiting(machine, pane, session),
+            None => {
+                let mut keys = keys_for_waiting(machine, pane, session);
+                self.owned_drafts(machine, &mut keys, cx);
+                keys
+            }
         };
         for key in self.draft_keys_all(cx) {
             if !keys.contains(&key) {
@@ -1035,11 +1043,11 @@ impl ChatView {
         let mut keys = self.current_draft_keys(cx);
         // Once the pane announces a reserved session, a bare key from its
         // first frame cannot provide queued or scheduled messages for it.
-        if self.terminal.read(cx).draft_scope().is_some() {
+        if keys.is_empty() || self.terminal.read(cx).draft_scope().is_some() {
             return keys;
         }
         for old in &self.draft_keys {
-            if !keys.contains(old) {
+            if self.owned_before(old) && !keys.contains(old) {
                 keys.push(old.clone());
             }
         }
@@ -1224,7 +1232,9 @@ impl ChatView {
             return;
         }
         let keys = self.current_draft_keys(cx);
-        if !keys.is_empty() && keys.iter().all(|k| self.draft_keys.contains(k)) {
+        self.offer_earlier_draft(cx);
+        if keys.is_empty() { return }
+        if keys.iter().all(|k| self.draft_keys.contains(k)) {
             return;
         }
         for key in &keys {

@@ -150,7 +150,9 @@ fn the_words_kept_for_the_pane_that_a_restart_made_again_are_in_the_field_of_the
     // The Thread that went to its screen left its words under the key of the pane that the screen took (pane 77 of the layout); a restart made that pane again (pane 130 now)
     // and it knows which it was made from.
     let (_guard, handle, workspace) = claude_screen(cx, 130, Form::Terminal, "revived-screen", false);
-    scrollsave::write_chat_draft_in(drafts.path(), &["chat-pane::77".to_string()], &ChatDraft { text: "look at this before you begin".into(), ..Default::default() }).unwrap();
+    // A current draft carries its agent and folder.
+    let key = crate::chat_ui::draft_owner::test_key(drafts.path(), "chat-pane::77", "claude", "/tmp/project");
+    scrollsave::write_chat_draft_in(drafts.path(), &[key], &ChatDraft { text: "look at this before you begin".into(), ..Default::default() }).unwrap();
     // Mended to the new fact (`build258`): the window moves the words from the key of pane 77 to the key of pane 130 when it restores the layout (`carry_drafts_of_a_restart`),
     // so the switch finds them under the pane's own key and `replace_for_switch` no longer looks under the number the pane was made from.
     ChatView::carry_drafts_of_a_restart("", &[(77, 130)]);

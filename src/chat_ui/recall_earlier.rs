@@ -36,7 +36,7 @@ impl ChatView {
     /// The agent of this Thread and the folder it works in, when the agent keeps its sessions in files that the prompts are read from (Claude Code, Codex, Gemini CLI) and
     /// they are on this computer (a Thread on another computer has none of them here).
     pub(in crate::chat_ui) fn earlier_source(&self, cx: &App) -> Option<(Product, PathBuf)> {
-        if !self.local {
+        if !self.local || self.machine.is_some() || self.terminal.read(cx).draft_scope().is_some() {
             return None;
         }
         let terminal = self.terminal.read(cx);
@@ -51,6 +51,8 @@ impl ChatView {
     pub(super) fn read_earlier_prompts(&mut self, cx: &mut Context<Self>) {
         let Some((product, folder)) = self.earlier_source(cx) else { return };
         let Some(homes) = homes_for(&folder) else { return };
+        let expected = (product, folder.clone());
+        let before = homes.clone();
         cx.spawn(async move |this, cx| {
             let found = cx
                 .background_executor()
@@ -60,7 +62,11 @@ impl ChatView {
                     prompts.into_iter().map(|prompt| brought_back(prompt.text, &context)).collect::<Vec<_>>()
                 })
                 .await;
-            let _ = this.update(cx, |this, _| {
+            let _ = this.update(cx, |this, cx| {
+                // A slow read for the old agent or profile may finish after the switch.
+                if this.earlier_source(cx).as_ref() != Some(&expected) || homes_for(&expected.1).as_ref() != Some(&before) {
+                    return;
+                }
                 // They came newest first; the list is oldest first.
                 let oldest_first: Vec<(String, Vec<String>)> = found.into_iter().rev().collect();
                 this.recall.seed_older_with(&oldest_first);

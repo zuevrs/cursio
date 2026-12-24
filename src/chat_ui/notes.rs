@@ -209,9 +209,10 @@ fn escape(words: &str, out: &mut String) {
 /// said more than the line, `Details` at the end of the line, which opens the rest under it. The line is as long as the list is wide, and
 /// no longer: a note that said a sentence of a child agent stands whole in a wide pane and is cut in a narrow one.
 pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEntity<ChatView>, window: &Window, cx: &App) -> AnyElement {
-    if !bad && let Some(number) = crate::chat::queue_join::earlier_file(text) {
-        let words = tr!(crate::chat::queue_join::EARLIER);
-        if view.read_with(cx, |this, _| this.agent_is_here()).unwrap_or(false) {
+    if !bad && let Some(number) = crate::chat::queue_join::earlier_file(text).or_else(|| draft_owner::earlier(text)) {
+        let local_draft = draft_owner::earlier(text).is_some();
+        let words = if local_draft { tr!(draft_owner::EARLIER) } else { tr!(crate::chat::queue_join::EARLIER) };
+        if local_draft || view.read_with(cx, |this, _| this.agent_is_here()).unwrap_or(false) {
             let offer = button::Offer {
                 label: tr!(crate::os_words::file_words(tr_const!("Show in Finder"))),
                 words: "chat-note-earlier-queue",
@@ -220,9 +221,11 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
                 press: |this, ix, cx| {
                     let Some(log) = this.terminal.read(cx).chat() else { return };
                     let Some(crate::chat::Item::Note { text, bad: false }) = log.items.get(ix) else { return };
-                    let Some(number) = crate::chat::queue_join::earlier_file(text).filter(|_| this.agent_is_here()) else { return };
-                    let folder = crate::scrollsave::queues_folder(&crate::config::data_dir());
-                    let path = folder.join(format!("{number}.queue.json"));
+                    let path = if let Some(number) = crate::chat::queue_join::earlier_file(text).filter(|_| this.agent_is_here()) {
+                        crate::scrollsave::queues_folder(&crate::config::data_dir()).join(format!("{number}.queue.json"))
+                    } else if let Some(path) = draft_owner::reveal(text) {
+                        path
+                    } else { return };
                     crate::links::clicked(&crate::acp::file_uri(&path), cx);
                 },
             };

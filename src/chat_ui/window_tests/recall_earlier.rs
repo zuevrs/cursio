@@ -46,11 +46,32 @@ fn folder_of(terminal: &Entity<Terminal>, cx: &mut TestAppContext) -> PathBuf {
 /// A new Thread over `terminal`, made while the agents' folders are `homes`, and the work that it set going done.
 fn new_thread(handle: AnyWindowHandle, terminal: &Entity<Terminal>, homes: Homes, local: bool, cx: &mut TestAppContext) -> Entity<ChatView> {
     let theme = Theme::new(Appearance::Dark);
+    // Keep the mock profile selected until the asynchronous delivery checks it.
+    with_test_homes(homes, || {
+        let view = cx.update_window(handle, |_, window, cx| cx.new(|cx| ChatView::new(terminal.clone(), theme, "Menlo".into(), local, window, cx))).unwrap();
+        cx.run_until_parked();
+        view
+    })
+}
+
+#[gpui_kit::test]
+fn a_late_history_read_cannot_seed_a_different_profiles_field(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("recall-earlier-change");
+    let base = crate::os_fs::canonical(scratch.create()).unwrap();
+    let homes = homes_in(&base);
+    let (_guard, handle, terminal) = thread_window("Claude", "recall-earlier-change", cx);
+    claude_session(&homes, &folder_of(&terminal, cx), &["first profile only"]);
+    let theme = Theme::new(Appearance::Dark);
     let view = with_test_homes(homes, || {
-        cx.update_window(handle, |_, window, cx| cx.new(|cx| ChatView::new(terminal.clone(), theme, "Menlo".into(), local, window, cx))).unwrap()
+        cx.update_window(handle, |_, window, cx| cx.new(|cx| ChatView::new(terminal.clone(), theme, "Menlo".into(), true, window, cx))).unwrap()
     });
-    cx.run_until_parked();
-    view
+    with_test_homes(homes_in(&base.join("other")), || cx.run_until_parked());
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.recall_step(true, window, cx);
+            assert!(view.draft(cx).is_empty());
+        });
+    }).unwrap();
 }
 
 #[gpui_kit::test]
