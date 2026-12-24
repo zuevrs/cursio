@@ -104,3 +104,21 @@ fn the_finished_confirmation_does_not_need_three_streamed_sentences() {
         }
     }
 }
+
+#[test]
+fn a_spoken_pause_leaves_the_late_result_in_the_thread_and_listens_for_the_next_request() {
+    let (mut b, turn) = working();
+    let capture = b.id();
+    let interrupt = crate::screen::attended_voice::interrupts_reply("Подожди.");
+    assert!(interrupt);
+    assert!(!crate::screen::attended_voice::interrupts_reply("Продолжай"));
+    b.at(4700, Input::Overheard { capture, interrupt });
+    b.at(5200, Input::Tick);
+    let next = b.id();
+    for seen in [Seen::Early { turn, text: "Late.".into() }, Seen::Replied { turn, text: "Late. Held.".into() }] {
+        let fx = b.at(5300, Input::Saw(seen));
+        assert!(!fx.iter().any(|f| matches!(f, Effect::Speak { .. } | Effect::Cancel(_))));
+    }
+    assert_eq!(b.id(), next);
+    assert!(phrase(&mut b, 5400, "Ты меня слышишь?").iter().any(|f| matches!(f, Effect::Speak { .. })));
+}

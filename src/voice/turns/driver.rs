@@ -443,7 +443,7 @@ impl Turns {
                     // The last words end the utterance: the sound that comes next is a new one, and is told afresh.
                     self.voiced = None;
                     if ears.said(capture, words) {
-                        return Input::Overheard { capture };
+                        return Input::Overheard { capture, interrupt: crate::screen::attended_voice::interrupts_reply(words) };
                     }
                 }
                 _ => {}

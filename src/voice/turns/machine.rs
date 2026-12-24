@@ -114,7 +114,7 @@ pub enum Input {
     /// Send the message that was put together, once.
     Send,
     /// The last words of the talk were for something else and that has done with them (`Overhear`): the talk ends as one that sent nothing, and the person is told nothing of it.
-    Overheard { capture: CaptureId },
+    Overheard { capture: CaptureId, interrupt: bool },
     /// The system will not let Cursio listen, and says why: nothing was opened. The conversation stands still, where the leave can be given, until the person goes on.
     Refused { capture: CaptureId, why: String },
     /// The talk was ended before its microphone was ever opened (the voice was still being said): it ends as one that heard nothing, and nothing is told of the microphone.
@@ -585,7 +585,12 @@ impl Machine {
             }
             Input::Edited { text, caret, composing } => self.edited(&text, caret, composing),
             Input::Send => self.send(now, &mut fx),
-            Input::Overheard { capture } => self.overheard(capture, now, &mut fx),
+            Input::Overheard { capture, interrupt } => {
+                if interrupt && self.is_talk(capture) && self.conversation.enabled {
+                    self.conversation.interrupted = self.sent.as_ref().map(|sent| sent.id);
+                }
+                self.overheard(capture, now, &mut fx);
+            }
             Input::Refused { capture, why } => self.refused(capture, why, now, &mut fx),
             Input::Unheard { capture } => self.unheard(capture, now, &mut fx),
             Input::Sample { text } => self.sample(text, now, &mut fx),
@@ -1519,6 +1524,19 @@ impl Machine {
                     self.take_floor(now, fx);
                 }
             }
+            Seen::Replied { text, .. } if self.conversation.interrupted == Some(turn) => {
+                // Leave the microphone of the next phrase alone. The old turn is
+                // still readable, including when a new grant has already been given.
+                self.took(true, now);
+                self.over_turn();
+                self.early = None;
+                if let Some(latest) = self.latest.as_mut() {
+                    latest.reply = Some(clean::speakable(&text, self.cfg.most_spoken).text);
+                }
+                if self.phase == Phase::Waiting {
+                    self.rest(now, Duration::ZERO);
+                }
+            }
             Seen::Replied { text, .. } => {
                 let brief = self.guarding_work() && self.sent.as_ref().is_some_and(|s| {
                     let request = s.text.to_lowercase();
@@ -1569,6 +1587,7 @@ impl Machine {
                 self.pause(Pause::ReplyLost, now, fx);
                 self.early = None;
             }
+            Seen::Early { .. } if self.conversation.interrupted == Some(turn) => {}
             Seen::Early { text, .. } => {
                 self.take_floor(now, fx);
                 self.say_first_phrase(turn, text, now, fx);

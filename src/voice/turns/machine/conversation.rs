@@ -6,6 +6,7 @@ use crate::i18n::{self, Lang};
 #[derive(Default)]
 pub(super) struct Conversation {
     pub(super) enabled: bool,
+    pub(super) interrupted: Option<TurnId>,
     model: Option<companion::Model>,
     pending: Option<companion::Question>,
     last_answer: Option<String>,

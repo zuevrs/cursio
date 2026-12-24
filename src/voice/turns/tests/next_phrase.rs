@@ -205,7 +205,7 @@ fn a_cancel_while_a_phrase_waits_with_a_recognizer_listening_drops_the_whole_of_
 #[test]
 fn what_was_for_something_else_takes_the_whole_talk_with_it() {
     let (mut b, _, second) = waiting();
-    assert_eq!(b.at(2000, Input::Overheard { capture: second }), vec![Effect::Cancel(second)]);
+    assert_eq!(b.at(2000, Input::Overheard { capture: second, interrupt: false }), vec![Effect::Cancel(second)]);
     assert!(b.at(9000, Input::Tick).iter().all(|effect| !matches!(effect, Effect::Submit { .. })));
     assert!(b.submitted().is_empty(), "nothing of a talk that was for something else goes");
 }
