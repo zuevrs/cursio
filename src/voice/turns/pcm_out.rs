@@ -1,0 +1,219 @@
+//! One reply on the Mac. Chunks go directly from memory to the default output device.
+//! The queue owns the audio buffers. The callback only hands a buffer back for reuse.
+use std::ffi::c_void;
+use std::ptr::{self, null, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+const RATE: u32 = 24_000;
+const BLOCK: usize = 12_288;
+const LIMIT: usize = 256;
+
+pub(super) struct Output {
+    queue: Queue,
+    buffers: Vec<*mut Buffer>,
+    free: Box<[AtomicBool]>,
+    low: Option<u8>,
+    end_sample: Option<f64>,
+    expected: Option<Instant>,
+}
+
+impl Output {
+    pub(super) fn new() -> Option<Self> {
+        let format = Format {
+            rate: RATE as f64,
+            id: u32::from_be_bytes(*b"lpcm"),
+            flags: (1 << 2) | (1 << 3), // Signed integer, packed, little endian.
+            packet_bytes: 2, packet_frames: 1, frame_bytes: 2, channels: 1, bits: 16, reserved: 0,
+        };
+        let mut queue = null_mut();
+        // Null run loop asks AudioToolbox to use its own thread, independent of the window.
+        let status = unsafe { AudioQueueNewOutput(&format, returned, null_mut(), null(), null(), 0, &mut queue) };
+        if status != 0 || queue.is_null() {
+            return None;
+        }
+        let free = (0..LIMIT).map(|_| AtomicBool::new(true)).collect();
+        Some(Self { queue, buffers: Vec::new(), free, low: None, end_sample: None, expected: None })
+    }
+
+    fn take(&mut self) -> Option<*mut Buffer> {
+        let slot = self.free.iter().position(|f| f.load(Ordering::Acquire))?;
+        if slot == self.buffers.len() {
+            let mut buffer = null_mut();
+            // The address in user_data stays fixed until synchronous disposal in Drop.
+            unsafe {
+                if AudioQueueAllocateBuffer(self.queue, BLOCK as u32, &mut buffer) != 0 || buffer.is_null() {
+                    return None;
+                }
+                (*buffer).user_data = ptr::from_ref(&self.free[slot]);
+            }
+            self.buffers.push(buffer);
+        }
+        self.free[slot].store(false, Ordering::Relaxed);
+        Some(self.buffers[slot])
+    }
+
+    /// The caller drops this reply on any failure, including when a producer outruns the pool.
+    pub(super) fn push(&mut self, pcm: &[u8]) -> bool {
+        let mut low = self.low.take();
+        let ok = frames(&mut low, pcm, |first, rest| {
+            let Some(buffer) = self.take() else { return false };
+            let size = usize::from(first.is_some()) + rest.len();
+            let mut stamp = Stamp::default();
+            // The callback has returned this buffer or it is new. The queue reads it only after
+            // enqueue, and frames supplies at most BLOCK bytes, always in whole mono frames.
+            unsafe {
+                let data = (*buffer).data;
+                if let Some(byte) = first {
+                    data.write(byte);
+                }
+                ptr::copy_nonoverlapping(rest.as_ptr(), data.add(size - rest.len()), rest.len());
+                (*buffer).size = size as u32;
+                if AudioQueueEnqueueBufferWithParameters(self.queue, buffer, 0, null(), 0, 0, 0, null(), null(), &mut stamp) != 0 {
+                    return false;
+                }
+                if self.expected.is_none() && AudioQueueStart(self.queue, null()) != 0 {
+                    return false;
+                }
+            }
+            let samples = (size / 2) as f64;
+            self.end_sample = stamp.sample().map(|start| start + samples);
+            let now = Instant::now();
+            self.expected = Some(self.expected.unwrap_or(now).max(now) + Duration::from_secs_f64(samples / RATE as f64));
+            true
+        });
+        self.low = low;
+        ok
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        let Some(expected) = self.expected else { return false };
+        // A buffer can be returned before its sound reaches the speakers. Prefer the device clock.
+        // On device loss, never strand the conversation waiting for a callback that won't arrive.
+        let now = Instant::now();
+        if now >= expected + Duration::from_secs(2) {
+            return false;
+        }
+        if self.free[..self.buffers.len()].iter().any(|f| !f.load(Ordering::Acquire)) {
+            return true;
+        }
+        if let Some(end) = self.end_sample {
+            let mut stamp = Stamp::default();
+            if unsafe { AudioQueueGetCurrentTime(self.queue, null(), &mut stamp, null_mut()) } == 0
+                && let Some(sample) = stamp.sample()
+            {
+                return sample < end;
+            }
+        }
+        now < expected + Duration::from_millis(100)
+    }
+}
+
+impl Drop for Output {
+    fn drop(&mut self) {
+        // Synchronous disposal interrupts playback, frees every buffer and joins the callbacks.
+        // If disposal itself fails, don't free memory a callback could still reference.
+        if unsafe { AudioQueueDispose(self.queue, 1) } != 0 {
+            Box::leak(std::mem::take(&mut self.free));
+        }
+    }
+}
+
+unsafe extern "C" fn returned(_: *mut c_void, _: Queue, buffer: *mut Buffer) {
+    // One stable atomic per buffer, installed before that buffer can be returned.
+    if let Some(slot) = unsafe { (*buffer).user_data.as_ref() } {
+        slot.store(true, Ordering::Release);
+    }
+}
+
+/// A network boundary may fall between the low and high byte of a sample.
+fn frames(low: &mut Option<u8>, mut bytes: &[u8], mut emit: impl FnMut(Option<u8>, &[u8]) -> bool) -> bool {
+    while !bytes.is_empty() {
+        let prefix = usize::from(low.is_some());
+        if bytes.len() == 1 && prefix == 0 {
+            *low = Some(bytes[0]);
+            break;
+        }
+        let n = bytes.len().min(BLOCK - prefix);
+        let (part, rest) = bytes.split_at(n - ((n + prefix) % 2));
+        if !emit(low.take(), part) {
+            return false;
+        }
+        bytes = rest;
+    }
+    true
+}
+
+// AudioToolbox/AudioQueue.h and CoreAudioTypes/CoreAudioBaseTypes.h.
+type Queue = *mut c_void;
+
+#[repr(C)]
+struct Format {
+    rate: f64, id: u32, flags: u32, packet_bytes: u32, packet_frames: u32,
+    frame_bytes: u32, channels: u32, bits: u32, reserved: u32,
+}
+
+#[repr(C)]
+struct Buffer {
+    capacity: u32, data: *mut u8, size: u32, user_data: *const AtomicBool,
+    packet_capacity: u32, packets: *mut c_void, packet_count: u32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct Stamp {
+    sample_time: f64, host_time: u64, rate_scalar: f64, word_clock: u64, smpte: [u32; 6], flags: u32, reserved: u32,
+}
+
+impl Stamp {
+    fn sample(&self) -> Option<f64> {
+        (self.flags & 1 != 0 && self.sample_time.is_finite()).then_some(self.sample_time)
+    }
+}
+
+#[link(name = "AudioToolbox", kind = "framework")]
+unsafe extern "C" {
+    fn AudioQueueNewOutput(format: *const Format, callback: unsafe extern "C" fn(*mut c_void, Queue, *mut Buffer),
+                           user: *mut c_void, run_loop: *const c_void, mode: *const c_void, flags: u32, out: *mut Queue) -> i32;
+    fn AudioQueueAllocateBuffer(queue: Queue, bytes: u32, out: *mut *mut Buffer) -> i32;
+    fn AudioQueueEnqueueBufferWithParameters(queue: Queue, buffer: *mut Buffer, packets: u32, descriptions: *const c_void,
+                                           trim_start: u32, trim_end: u32, count: u32, events: *const c_void,
+                                           start: *const Stamp, actual: *mut Stamp) -> i32;
+    fn AudioQueueStart(queue: Queue, start: *const Stamp) -> i32;
+    fn AudioQueueGetCurrentTime(queue: Queue, timeline: *const c_void, now: *mut Stamp, discontinuity: *mut u8) -> i32;
+    fn AudioQueueDispose(queue: Queue, immediate: u8) -> i32;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_whole_samples_reach_the_queue_across_arbitrary_boundaries() {
+        let data = (0..(2 * BLOCK + 4)).map(|n| n as u8).collect::<Vec<_>>();
+        let mut low = None;
+        let mut got = Vec::new();
+        for slice in [&data[..1], &[], &data[1..BLOCK + 2], &data[BLOCK + 2..data.len() - 1], &data[data.len() - 1..]] {
+            assert!(frames(&mut low, slice, |first, rest| {
+                let before = got.len();
+                got.extend(first);
+                got.extend_from_slice(rest);
+                assert!((2..=BLOCK).contains(&(got.len() - before)));
+                assert_eq!(got.len() % 2, 0);
+                true
+            }));
+        }
+        assert_eq!(got, data);
+        assert!(low.is_none());
+    }
+
+    #[test]
+    fn a_rejected_buffer_stops_the_rest_of_the_packet() {
+        let mut count = 0;
+        assert!(!frames(&mut None, &vec![0; BLOCK * 3], |_, _| {
+            count += 1;
+            count < 2
+        }));
+        assert_eq!(count, 2);
+    }
+}
