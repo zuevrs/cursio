@@ -18,7 +18,7 @@ fn heard_of(events: Vec<MicEvent>) -> Vec<Heard> {
         .filter_map(|event| match event {
             MicEvent::Heard(_, heard) => Some(heard),
             // What these tests read is what was heard: a microphone that went, and the access, are read through `told_until`.
-            MicEvent::Access(_) | MicEvent::Lost(..) => None,
+            MicEvent::Access(_) | MicEvent::Lost(..) | MicEvent::Interruption(_) => None,
         })
         .collect()
 }
