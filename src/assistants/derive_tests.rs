@@ -272,6 +272,14 @@ fn marks_of_markdown_and_blocks_of_code_are_not_words() {
 }
 
 #[test]
+fn the_role_keeps_the_request_after_a_code_example_in_a_return_separated_message() {
+    for end in ["\r", "\r\n", "\n"] {
+        let words = ["~~~~markdown", "~~~", "code fragment here", "~~~~", "Review user reports"].join(end);
+        assert_eq!(from_messages(&[person(&words)]), "Review user reports");
+    }
+}
+
+#[test]
 fn the_role_skips_code_examples_with_shorter_or_mixed_fences_and_quoted_blocks() {
     for example in [
         "~~~~markdown\n~~~\ncode fragment here\n~~~~",

@@ -73,7 +73,8 @@ pub fn from_messages(picked: &[Said<'_>]) -> String {
 /// either. Every run of blanks and control characters is one space.
 fn opening(text: &str) -> Option<String> {
     let mut fence = None;
-    for raw in text.lines() {
+    // A picked Thread message can retain bare returns between lines. Empty parts of CRLF are skipped below.
+    for raw in text.split(['\r', '\n']) {
         let mut body = raw.trim();
         let mut quotes = 0;
         while let Some(rest) = body.strip_prefix('>') {
