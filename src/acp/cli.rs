@@ -743,6 +743,8 @@ pub(super) struct Agent {
     /// The folder of the account that its environment was given (`account_env_in`), none when it was given none: what the engine compares
     /// the account in use with when a turn begins (`Engine::watch_account`).
     pub(super) account: Option<PathBuf>,
+    /// Only this run's private relay. Never looked up by pane, account name or session id.
+    codex_relay: Option<PathBuf>,
     /// What holds the agent's group to this program, so that its programs do not outlive a program that is killed outright (`os_process::guard_group_gently`):
     /// none for an adapter that a warm holder started, whose group is the holder's to hold (`warm`), and where no holder could be made. It is let go of when the
     /// engine lets go of the agent (the thread that writes to it ends: `SharedGuard::let_go_at_end`), which is before anything of Cursio's own asks after the group
@@ -1061,6 +1063,11 @@ pub(super) fn start_agent_logged(
             (None, (pid, Box::new(stdin), Box::new(from_agent), Box::new(errors), wait), held)
         }
     };
+    let codex_relay = built.steer_sock.clone().filter(|_| {
+        taken_skip.is_none() && crate::codex_bridge::is_registry_adapter(command)
+            && built.cmd.get_envs().any(|(name, path)| name == "CODEX_PATH" && path.is_some())
+            && env_of(&built.cmd, "CURSIO_CODEX_SOCK").is_none()
+    });
     let Built { account, steer_sock, own_program, .. } = built;
     let retired = Arc::new(AtomicBool::new(false));
     let bridge = omp_rpc.then(|| Arc::new(std::sync::Mutex::new(super::omp_rpc::OmpRpcBridge::for_command(command))));
@@ -1291,7 +1298,7 @@ pub(super) fn start_agent_logged(
             let _ = end_tx.send(Ev::Gone(code));
         }
     });
-    Ok(Agent { pid, to, retired, account, held, own_program })
+    Ok(Agent { pid, to, retired, account, codex_relay, held, own_program })
 }
 
 /// An agent whose output is shut and that is not gone: after `MUTE_WAIT` it is told gone, once (the guard is the one that its own end
@@ -2181,7 +2188,16 @@ fn run(mut options: Options) -> i32 {
                 Out::Told(told) => {
                     let _ = told_tx.send(told);
                 }
-                Out::Chat(event) => {
+                Out::Chat(mut event) => {
+                    if let chat::Event::Declared { said } = &mut event
+                        && let Some((_, answer)) = &mut said.codex_thread
+                        && key.is_some()
+                        && let Some(agent) = agent.as_ref()
+                        && let Some(socket) = agent.codex_relay.as_deref()
+                    {
+                        let profile = agent.account.as_deref();
+                        *answer = engine.codex_thread_for(said.run, profile, || crate::codex_bridge::confirmed_thread(socket, profile));
+                    }
                     // That the Thread said hello and that its agent is ready is noted for the clock of starts, for every Thread (fix209).
                     if let Some(stages) = stages.as_mut() {
                         stages.told(&event, begun.elapsed());

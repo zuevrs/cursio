@@ -925,3 +925,54 @@ fn a_program_that_cannot_be_run_again_is_an_error_row_and_the_turn_does_not_go_t
     );
     assert_eq!(live.answers().len(), 1, "the second turn did not go to the old account in its place");
 }
+
+#[test]
+fn a_codex_check_belongs_to_one_request_one_thread_and_the_profile_that_is_still_selected() {
+    let scratch = Scratch::new("codex-owner");
+    let base = scratch.create().join("accounts");
+    let broken = scratch.create().join("broken");
+    std::fs::create_dir_all(broken.join("accounts.json")).unwrap();
+    assert!(!accounts::codex_profile_matches(&broken, None, None), "an unreadable selection is not the default");
+    let command = vec!["npx".into(), "-y".into(), "@agentclientprotocol/codex-acp".into()];
+    let mut talk = Talk::new(Options { command, ..chatty() });
+    talk.engine.watch_account(base.clone(), Product::Codex, None);
+    talk.up();
+    let mut log = chat::ChatLog::default();
+    for event in talk.heard() {
+        log.apply(event);
+    }
+    let request = crate::codex_bridge::thread_request().unwrap();
+    let before = talk.sent.len();
+    talk.says(chat::Input::ReadCodexThread { request: request.clone() });
+    assert_eq!(talk.sent.len(), before, "the adapter never hears the question");
+    let mut said = talk.heard().into_iter().find_map(|event| match event {
+        chat::Event::Declared { said } if said.codex_thread.is_some() => Some(said),
+        _ => None,
+    }).expect("one direct answer");
+    let (asked, answer) = said.codex_thread.as_mut().unwrap();
+    assert_eq!(asked.as_str(), request);
+    assert!(answer.is_none());
+    let owner = |id: &str| Some(crate::codex_bridge::ConfirmedThread { thread_id: id.into(), generation: "test".into() });
+    let run = said.run;
+    assert!(talk.engine.codex_thread_for(run, None, || owner("another")).is_none());
+    assert!(talk.engine.codex_thread_for(run + 1, None, || owner("s1")).is_none());
+    *answer = talk.engine.codex_thread_for(run, None, || owner("s1"));
+    let wire = serde_json::to_string(&chat::Event::Declared { said }).unwrap();
+    assert!(!wire.contains(base.to_str().unwrap()));
+    log.apply(serde_json::from_str(&wire).unwrap());
+    assert_eq!(log.confirmed_codex_thread(&request).unwrap().thread_id, "s1");
+    assert!(log.confirmed_codex_thread(&crate::codex_bridge::thread_request().unwrap()).is_none());
+    log.apply(chat::Event::Reset);
+    assert!(log.confirmed_codex_thread(&request).is_none());
+    talk.says(chat::Input::Resend);
+    assert!(!talk.heard().iter().any(|event| matches!(event, chat::Event::Declared { said } if said.codex_thread.is_some())));
+    let changed = talk.engine.codex_thread_for(run, None, || {
+        accounts::add_in(&base, Product::Codex, "other", NOW).unwrap();
+        owner("s1")
+    });
+    assert!(changed.is_none(), "the profile changed during the read");
+    let other = accounts::profile_dir_in(&base, Product::Codex, "other");
+    assert!(talk.engine.codex_thread_for(run, Some(&other), || owner("s1")).is_none());
+    talk.engine.watch_account(base.clone(), Product::Codex, Some(other.clone()));
+    assert!(talk.engine.codex_thread_for(run, Some(&other), || owner("s1")).is_some());
+}

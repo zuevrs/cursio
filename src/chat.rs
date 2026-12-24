@@ -1594,6 +1594,8 @@ pub enum Input {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         picked: bool,
     },
+    /// A one-time check on the owner's existing connection. Older programs ignore unknown input.
+    ReadCodexThread { request: String },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -2791,6 +2793,11 @@ impl ChatLog {
             return;
         }
         let event = read_from_the_left(event);
+        if matches!(&event, Event::Hello { .. } | Event::Reset | Event::Over | Event::Login { .. } | Event::Asleep { .. } | Event::NextRun { .. })
+            && let Some(said) = self.declared.as_mut()
+        {
+            said.codex_thread = None;
+        }
         // What the agent tells of the session while a preview stands is kept behind it, and is no news to the rows that are shown: all of it
         // takes their place at once when the agent is up (`end_preview`).
         if let Some(preview) = &mut self.preview

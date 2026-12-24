@@ -65,6 +65,9 @@ pub struct Said {
     /// does not (the person set the account in the environment of their own, or the agent has none), a change of the store is nothing to this run.
     #[serde(default)]
     pub account_watched: bool,
+    /// Only on a direct reply to the window. Neither the engine's replay nor the agent receives this check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) codex_thread: Option<(String, Option<crate::codex_bridge::ConfirmedThread>)>,
     /// `agentCapabilities.loadSession`.
     #[serde(default)]
     pub load: bool,

@@ -128,6 +128,30 @@ impl Engine {
         (watch.began_with.as_ref() != Some(&now)).then_some(now)
     }
 
+    /// The startup profile, the current folder's choice and the actual server must all still agree.
+    /// The actual login is the server's alone. This read does not authorize an action or a microphone.
+    pub(crate) fn codex_thread_for(
+        &self, run: u32, profile: Option<&Path>, read: impl FnOnce() -> Option<crate::codex_bridge::ConfirmedThread>,
+    ) -> Option<crate::codex_bridge::ConfirmedThread> {
+        let watch = self.account.as_ref()?;
+        if watch.product != crate::sessions::Product::Codex || watch.began_with.as_deref() != profile
+            || self.switching.is_some() || self.runs != run || self.opts.side.is_some()
+            || !matches!(self.phase, Phase::Idle | Phase::Turn(_))
+        {
+            return None;
+        }
+        let Some(chat::Event::Hello { ready: true, session: Some(session), .. }) = &self.chat.hello else { return None };
+        if self.session.as_ref() != Some(session) {
+            return None;
+        }
+        let current = || crate::accounts::codex_profile_matches(&watch.base, watch.folder.as_deref(), profile);
+        if !current() {
+            return None;
+        }
+        let owner = read()?;
+        (owner.thread_id == *session && current()).then_some(owner)
+    }
+
     pub(super) fn replacement(&self) -> Option<PathBuf> {
         self.switching.as_ref().map(|switch| switch.target.clone()).or_else(|| self.account_moved())
     }

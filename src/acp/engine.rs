@@ -2538,6 +2538,17 @@ impl Engine {
             chat::Input::Step { ask, to, chosen, text } => self.step_questions(ask, to, &chosen, text.as_deref(), out),
             chat::Input::OpenSession { session } => self.open_session(session, out),
             // omp's model window opened: the list is asked for again, and it comes back as the facts of the models (`omp_model_facts`).
+            chat::Input::ReadCodexThread { request } => {
+                if request.len() == 32 && request.bytes().all(|b| b.is_ascii_hexdigit())
+                    && let Some(chat::Event::Declared { said }) = &self.chat.declared
+                    && said.agent == "codex" && said.spoke && said.account_watched
+                {
+                    // Ask only the program of this pane. Never cache or replay a reply to this particular window.
+                    let mut said = said.clone();
+                    said.codex_thread = Some((request, None));
+                    out.push(Out::Chat(chat::Event::Declared { said }));
+                }
+            }
             chat::Input::ReadModels => {
                 if self.opts.omp_rpc {
                     out.push(Out::Agent(notice("omp/models", json!({}))));

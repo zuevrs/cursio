@@ -78,6 +78,10 @@ const STEER_LINE_WITHIN: Duration = Duration::from_secs(2);
 mod live;
 mod owner;
 pub(crate) use owner::{ConfirmedThread, confirmed_thread};
+/// A fresh correlation id for one read. It never grants authority.
+pub(crate) fn thread_request() -> Option<String> {
+    owner::nonce()
+}
 #[cfg(target_os = "macos")]
 pub(crate) mod subscription;
 

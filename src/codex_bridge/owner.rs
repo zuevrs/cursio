@@ -7,24 +7,40 @@ const WITHIN: Duration = Duration::from_secs(1);
 
 /// Compare the whole value on this same child socket. A resume of even the same id needs a fresh agreement.
 /// This does not identify a login or grant permission to start a call.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ConfirmedThread {
     pub(crate) thread_id: String,
     pub(crate) generation: String,
 }
 
-fn nonce() -> Option<String> {
+pub(super) fn nonce() -> Option<String> {
     let mut bytes = [0; 16];
     crate::os_fs::random_bytes(&mut bytes)?;
     Some(format!("{:032x}", u128::from_be_bytes(bytes)))
 }
 
 fn thread_id(value: &Value) -> Option<&str> {
-    value.as_str().filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(|c| c.is_whitespace() || c.is_control()))
+    value.as_str().filter(|s| !s.is_empty() && s.len() <= 256 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+}
+
+/// Compare the exact directory the two processes started on without putting a path on the socket.
+/// A default home and an explicit override must agree in kind as well as name.
+fn profile_of(request: &str, profile: Option<&Path>) -> Option<String> {
+    let path = match profile {
+        Some(dir) => dir.to_path_buf(),
+        None => PathBuf::from(crate::os_paths::home_var()?).join(".codex"),
+    };
+    if !path.is_absolute() {
+        return None;
+    }
+    let mut bytes = request.as_bytes().to_vec();
+    bytes.push(u8::from(profile.is_some()));
+    bytes.extend_from_slice(path.as_os_str().as_encoded_bytes());
+    Some(crate::sha256::hex(&bytes))
 }
 
 /// A blocking, read-only exchange on the child socket. No fallback to the adapter or to another server.
-pub(crate) fn confirmed_thread(socket: &Path) -> Option<ConfirmedThread> {
+pub(crate) fn confirmed_thread(socket: &Path, profile: Option<&Path>) -> Option<ConfirmedThread> {
     if !crate::peer::own_socket(socket) {
         return None;
     }
@@ -35,7 +51,8 @@ pub(crate) fn confirmed_thread(socket: &Path) -> Option<ConfirmedThread> {
     stream.set_read_timeout(Some(WITHIN)).ok()?;
     stream.set_write_timeout(Some(WITHIN)).ok()?;
     let id = nonce()?;
-    writeln!(stream, "{}", json!({"method": QUERY, "id": id})).ok()?;
+    let home = profile_of(&id, profile)?;
+    writeln!(stream, "{}", json!({"method": QUERY, "id": id, "home": home})).ok()?;
     stream.flush().ok()?;
     let mut line = String::new();
     io::BufReader::new(stream.take(4096)).read_line(&mut line).ok()?;
@@ -128,6 +145,10 @@ pub(super) fn answer(active: &Mutex<ActiveTurn>, line: &str, ended: &AtomicBool)
     let Some(id) = request["id"].as_str().filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())) else {
         return Some(Value::Null);
     };
+    let configured = std::env::var_os("CODEX_HOME").map(PathBuf::from);
+    if !profile_of(id, configured.as_deref()).is_some_and(|home| request["home"] == home) {
+        return Some(Value::Null);
+    }
     let active = active.lock().unwrap_or_else(|e| e.into_inner());
     let owner = active.owner.as_ref().and_then(|owner| owner.current.as_ref()).filter(|_| !ended.load(Ordering::Acquire));
     let result = owner.map(|o| json!({"threadId":o.thread_id, "generation":o.generation}));
@@ -210,18 +231,20 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
             assert!(crate::peer::own_socket(&path));
-            let found = confirmed_thread(&path);
+            let profile = std::env::var_os("CODEX_HOME").map(PathBuf::from);
+            assert!(confirmed_thread(&path, Some(&path)).is_none());
+            let found = confirmed_thread(&path, profile.as_deref());
             assert_eq!(found.as_ref().map(|t| t.thread_id.as_str()), private.then_some("real"));
             crossed(&mut client, &daemon, open(2, "another"));
-            assert!(confirmed_thread(&path).is_none());
+            assert!(confirmed_thread(&path, profile.as_deref()).is_none());
             crossed(&mut daemon, &client, result(2, "another"));
-            assert_eq!(confirmed_thread(&path).is_some(), private);
+            assert_eq!(confirmed_thread(&path, profile.as_deref()).is_some(), private);
             crossed(&mut daemon, &client, json!({"method":"account/updated","params":{}}));
-            assert!(confirmed_thread(&path).is_none());
+            assert!(confirmed_thread(&path, profile.as_deref()).is_none());
             crossed(&mut client, &daemon, json!({"method":"thread/list","id":3,"params":{}}));
             drop(client);
             assert_eq!(child.join().unwrap(), 0);
-            assert!(confirmed_thread(&path).is_none());
+            assert!(confirmed_thread(&path, profile.as_deref()).is_none());
         }
     }
 }

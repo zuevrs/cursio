@@ -1270,6 +1270,26 @@ fn active_env_choosing(base: &Path, product: Product, own: impl FnOnce(&Store) -
     Some((var, profile_dir_in(base, product, &name)))
 }
 
+/// An identity check cannot mistake unreadable settings or an invalid profile name for the default account.
+/// Use the same project selection as a launch. Nothing here opens the account directory or its credentials.
+pub(crate) fn codex_profile_matches(base: &Path, folder: Option<&Path>, expected: Option<&Path>) -> bool {
+    let store: Store = match std::fs::read(state_file(base)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return expected.is_none(),
+        Err(_) => return false,
+        Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(store) => store,
+            Err(_) => return false,
+        },
+    };
+    let product = Product::Codex;
+    let Some(settings) = store.products.get(product_slug(product)) else { return expected.is_none() };
+    if settings.active.iter().chain(settings.projects.values()).any(|name| valid_profile_name(name).is_err()) {
+        return false;
+    }
+    let selected = folder.and_then(|folder| project_account_of(base, &store, product, folder)).or_else(|| settings.active.clone());
+    selected.map(|name| profile_dir_in(base, product, &name)).as_deref() == expected
+}
+
 /// `active_env_for_in` in `accounts_dir()`.
 pub fn active_env_for(product: Product, folder: Option<&Path>) -> Option<(&'static str, PathBuf)> {
     active_env_for_in(&accounts_dir(), product, folder, limits::now())

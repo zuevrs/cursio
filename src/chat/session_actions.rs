@@ -9,6 +9,20 @@ use crate::vendors::session_actions::{self as actions, Ability, Live, Offers, Pe
 use std::borrow::Cow;
 
 impl ChatLog {
+    /// A reply to this window's latest query. Only useful for a local pane and a fresh request on every check.
+    /// No answer, a restart or a different conversation cannot confirm a native Thread.
+    pub(crate) fn confirmed_codex_thread(&self, request: &str) -> Option<&crate::codex_bridge::ConfirmedThread> {
+        let said = self.declared.as_ref()?;
+        if self.over || self.login || self.asleep || self.next_run || !self.ready || self.awaiting_declaration || self.agentless
+            || !said.spoke || !said.account_watched || said.agent != "codex" || said.route != actions::Route::Acp
+        {
+            return None;
+        }
+        let (asked, answer) = said.codex_thread.as_ref()?;
+        let owner = answer.as_ref()?;
+        (asked == request && self.session.as_deref() == Some(owner.thread_id.as_str())).then_some(owner)
+    }
+
     /// What the agent said of itself in this run: what the program told (`Event::Declared`), or, from a program of an older build that told single facts and no piece, what those facts
     /// come to. That is the card of the agent named in the Thread and the one thing that was told of its answer that a view needs (that it takes the whole message into a turn); the agent
     /// is not taken to have spoken, so where only an answer could say, the view says `Unknown`.
