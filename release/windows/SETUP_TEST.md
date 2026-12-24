@@ -91,6 +91,8 @@ A compare ends with 0 for no difference, 1 when only `install`, `reg` or `menu` 
 - two values under `Run`: `CursioLifecycleOther`, and `Cursio` that leads to another folder (the login item of another install);
 - `HKCU\Environment`, `Path`, as the plain string `%USERPROFILE%\bin;;C:\Tools;` (empty pieces, nothing expanded): the setup with the task off leaves it, the one with the task on puts the folder after the last semicolon and expands nothing, and the uninstaller gives back that very text.
 
+The terminal check requires a successful exit and the exact version. Opening the shortcut must start a new `cursio.exe` from that version's folder with a main window within 40 seconds. A launcher, a background server or a window left open from an earlier step cannot pass this check.
+
 It takes away only what it planted, by those names, and writes `Path` back as it was. It writes no machine-wide key, fetches nothing and starts only the setup programs, the uninstaller, `cmd.exe` for the version, the window from its entry and `cursio.cmd --kill-server`. It refuses, with 2 and with nothing changed, unless it is told `-ThisPcIsDisposable`, as an administrator, and where Cursio or a name that it plants is already there.
 
 What it needs:

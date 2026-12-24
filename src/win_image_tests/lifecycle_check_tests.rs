@@ -408,16 +408,58 @@ mod parse {
     use crate::testkit::stage_windows::system_program;
     use std::process::Stdio;
 
-    #[test]
-    fn the_script_parses_in_the_powershell_that_windows_has_and_none_of_it_is_run() {
+    fn check_powershell(body: &str, expected: &str) {
         let mut command = crate::os_exec::command(system_program(r"WindowsPowerShell\v1.0\powershell.exe"));
         command
             .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"])
-            .arg("$errors = $null; $tokens = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($env:SCRIPT_TO_PARSE, [ref]$tokens, [ref]$errors); if ($errors.Count -gt 0) { $errors | ForEach-Object { $_.Message }; exit 1 }; 'parsed'")
+            .arg(body)
             .env("SCRIPT_TO_PARSE", crate::testkit::tree::root().join("release").join("windows").join("verify_lifecycle.ps1"))
             .stdin(Stdio::null());
         let done = command.output().expect("the PowerShell of the system starts");
         let said = format!("{}{}", String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
-        assert!(done.status.success() && said.contains("parsed"), "{said}");
+        assert!(done.status.success() && said.contains(expected), "{said}");
+    }
+
+    #[test]
+    fn the_script_parses_in_the_powershell_that_windows_has_and_none_of_it_is_run() {
+        check_powershell("$errors = $null; $tokens = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($env:SCRIPT_TO_PARSE, [ref]$tokens, [ref]$errors); if ($errors.Count -gt 0) { $errors | ForEach-Object { $_.Message }; exit 1 }; 'parsed'", "parsed");
+    }
+
+    #[test]
+    fn only_the_exact_version_and_a_new_window_of_that_build_count() {
+        // Run only the two predicates over plain objects. Never load the installer script or enumerate processes.
+        let script = super::script();
+        let mut check = String::new();
+        for name in ["Test-TerminalVersion", "Test-NewWindow"] {
+            let start = script.find(&format!("function {name}(")).expect("the predicate is defined");
+            let (body, _) = script[start..].split_once("\n}").expect("the function ends");
+            check.push_str(body);
+            check.push_str("\n}\n");
+        }
+        check.push_str(r#"
+$ErrorActionPreference = 'Stop'
+$r = [pscustomobject]@{ Code = 0; Said = 'cursio 0.1.0-alpha.1' }
+if (-not (Test-TerminalVersion $r '0.1.0-alpha.1')) { throw 'exact version' }
+if (Test-TerminalVersion $r '0.1.0') { throw 'prerelease' }
+$r.Said = 'cursio 0.1.0-alpha.10'
+if (Test-TerminalVersion $r '0.1.0-alpha.1') { throw 'prefix' }
+$r.Code = 1
+if (Test-TerminalVersion $r '0.1.0-alpha.10') { throw 'exit code' }
+$path = 'C:\With spaces\0.1.0\cursio.exe'
+$p = [pscustomobject]@{ Id = 42; Path = $path.ToUpperInvariant(); MainWindowHandle = [IntPtr]7; HasExited = $false }
+if (-not (Test-NewWindow $p $path @())) { throw 'new window' }
+if (Test-NewWindow $p $path @(41, 42)) { throw 'old process' }
+if (Test-NewWindow $p 'C:\With spaces\0.2.0\cursio.exe' @()) { throw 'old build' }
+$p.MainWindowHandle = [IntPtr]::Zero
+if (Test-NewWindow $p $path @()) { throw 'server' }
+$p.MainWindowHandle = [IntPtr]7
+$p.HasExited = $true
+if (Test-NewWindow $p $path @()) { throw 'already gone' }
+$p.HasExited = $false
+$p.Path = 'C:\With spaces\cursio-launch.exe'
+if (Test-NewWindow $p $path @()) { throw 'launcher' }
+'version and window verified'
+"#);
+        check_powershell(&check, "version and window verified");
     }
 }

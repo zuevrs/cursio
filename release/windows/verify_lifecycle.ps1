@@ -275,23 +275,38 @@ function Check-Installed([string]$When, [string]$Version) {
     Check "${When}: the entry of the Start menu leads to the launcher of this install" ($leads -eq (Join-Path $App 'cursio-launch.exe')) "it leads to '$leads'"
 }
 
+function Test-TerminalVersion($Ran, [string]$Version) {
+    return ($Ran.Code -eq 0) -and [string]::Equals($Ran.Said, "cursio $Version", [StringComparison]::Ordinal)
+}
+
 function Check-Terminal([string]$When, [string]$Version, [bool]$ThroughPath) {
     $line = '"' + $App + '\cursio.cmd" --version'
     if ($ThroughPath) { $line = 'cursio --version' }
     $ran = Run-Terminal $line $ThroughPath
-    Check "${When}: a terminal says cursio $Version" (($ran.Code -eq 0) -and ($ran.Said -match ('^cursio\s+' + [regex]::Escape($Version)))) "ended with $($ran.Code) and said '$($ran.Said)'"
+    Check "${When}: a terminal says cursio $Version" (Test-TerminalVersion $ran $Version) "ended with $($ran.Code) and said '$($ran.Said)'"
 }
 
-function Check-Window([string]$When) {
+# A server, a launcher and a previous window are not evidence of a new window of the expected build.
+function Test-NewWindow($Process, [string]$Expected, [int[]]$Before) {
+    try {
+        if ($Before -contains $Process.Id -or $Process.HasExited) { return $false }
+        if (-not [string]::Equals($Process.Path, $Expected, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+        return [IntPtr]$Process.MainWindowHandle -ne [IntPtr]::Zero
+    } catch { return $false }
+}
+
+function Check-Window([string]$When, [string]$Version) {
     if ($SkipWindow) { Skip "${When}: the window starts from the entry of the Start menu" 'asked with -SkipWindow'; return }
+    $expected = Join-Path $App "$Version\cursio.exe"
+    $before = @(Get-CursioProcesses | ForEach-Object { $_.Id })
     Start-Process -FilePath $Entry
     $up = @()
     for ($waited = 0; $waited -lt 40; $waited++) {
         Start-Sleep -Seconds 1
-        $up = @(Get-CursioProcesses)
+        $up = @(Get-CursioProcesses | Where-Object { Test-NewWindow $_ $expected $before })
         if ($up.Count -gt 0) { break }
     }
-    Check "${When}: a program of this install runs after the entry of the Start menu is opened" ($up.Count -gt 0) 'nothing of the install started in 40 seconds (a virtual machine with no display adapter may not start the window: say so, and use -SkipWindow)'
+    Check "${When}: the Start menu opens a new window of $Version" ($up.Count -gt 0) "no new window of $expected appeared in 40 seconds"
     Stop-Cursio
 }
 
@@ -353,7 +368,7 @@ try {
     Check 'L1: the Path is the planted one, as a plain string' (($path -ne $null) -and ($path.Text -eq $PlantedPath) -and ($path.Kind -eq 'String')) (Describe $path)
     Check 'L1: the log of the setup says that it left the verb of another program as it was' ((Test-Path -LiteralPath $Log1) -and (@(Select-String -LiteralPath $Log1 -SimpleMatch $BackgroundLogged).Count -gt 0)) 'no such line in setup-1.log'
     Check-Terminal 'L1' $Version1 $false
-    Check-Window 'L1'
+    Check-Window 'L1' $Version1
 
     # L2: the same setup program again, with the task of the PATH on.
     $code = Run-Setup $Setup (Join-Path $Work 'setup-2.log') $true
@@ -363,7 +378,7 @@ try {
     $path = Read-Reg 'Environment' 'Path'
     Check 'L2: the folder is at the end of the Path, once, and the empty pieces before it are as they were' (($path -ne $null) -and ($path.Text -eq ($PlantedPath + $App + ';'))) (Describe $path)
     Check-Terminal 'L2' $Version1 $true
-    Check-Window 'L2'
+    Check-Window 'L2' $Version1
 
     # L3: the later setup program over it.
     if ($Newer) {
@@ -376,7 +391,7 @@ try {
         Check "L3: previous names $Version1" ($before -eq $Version1) "it says '$before'"
         Check "L3: the build $Version1 is still there" (Test-Path -LiteralPath (Join-Path $App "$Version1\cursio.exe") -PathType Leaf) 'not there'
         Check-Terminal 'L3' $Version2 $true
-        Check-Window 'L3'
+        Check-Window 'L3' $Version2
     } else {
         Skip 'L3: the update over the first setup program' 'no -Newer was given'
     }
