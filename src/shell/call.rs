@@ -524,6 +524,7 @@ impl Shell {
             }
         }
         // What is said is heard by the screen control of the Thread first, where the host has one (`ears.rs`).
+        turns.conversation(self.config.voice.conversation_port, &self.config.voice.conversation_model);
         turns.overhear(self.call_ears(&workspace, pane, cx));
         workspace.update(cx, |workspace, cx| workspace.voice_tap(pane, true, cx));
         // The engine is told where the person is before it is asked to listen: a call can begin when the person is not at its Thread (the answer of the system that was read comes late), and a

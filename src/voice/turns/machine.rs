@@ -35,6 +35,7 @@ use crate::speech::{Heard, Trouble};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+mod conversation;
 mod cut_in;
 use cut_in::Watch;
 mod editing;
@@ -317,6 +318,7 @@ struct Spoken {
 }
 
 pub struct Machine {
+    conversation: conversation::Conversation,
     call: Call,
     binding: Binding,
     cfg: Config,
@@ -392,6 +394,7 @@ impl Machine {
     pub fn new(call: Call, binding: Binding, cfg: Config, _now: Instant) -> Machine {
         let mode = if cfg.hands_free { Mode::HandsFree } else { Mode::PushToTalk };
         Machine {
+            conversation: Default::default(),
             call,
             binding,
             cfg,
@@ -537,6 +540,10 @@ impl Machine {
         if matches!(self.phase, Phase::Ended(_)) {
             return fx;
         }
+        if matches!(&input, Input::Interrupt | Input::Pause | Input::Cancel | Input::Edit | Input::End
+            | Input::Mute(true) | Input::Focus(false) | Input::HandsFree(false) | Input::Overheard { .. }) {
+            self.cancel_answer();
+        }
         match input {
             Input::KeyDown { repeat, composing } => self.key_down(repeat, composing, now, &mut fx),
             Input::KeyUp => self.key_up(now, &mut fx),
@@ -585,6 +592,9 @@ impl Machine {
             Input::Announce { key, text } => self.announce(key, text, now),
             Input::Attend(on) => self.attend(on, now, &mut fx),
             Input::Pressed { turn, said } => self.pressed(turn, said, now, &mut fx),
+        }
+        if matches!(self.phase, Phase::Paused(_) | Phase::Ended(_)) {
+            self.cancel_answer();
         }
         self.settle(now, &mut fx);
         self.sync_watch(now, &mut fx);
@@ -1013,6 +1023,15 @@ impl Machine {
                 self.cut_talk_ended(cap.id, &text, now);
                 if cap.crossed_handoff {
                     self.keep_a_phrase(text, Refusal::Target, now);
+                    self.armed = false;
+                    return self.rest(now, Duration::ZERO);
+                }
+                self.cancel_answer();
+                if !cap.lent_moved && !cap.heard_without_tool && self.answer_in_call(&text, now, fx) {
+                    return;
+                }
+                if self.conversation.enabled && self.held.is_some() {
+                    self.keep_a_phrase(text, Refusal::Busy, now);
                     self.armed = false;
                     return self.rest(now, Duration::ZERO);
                 }
@@ -1493,9 +1512,16 @@ impl Machine {
         }
         match seen {
             Seen::Took { .. } => self.took(true, now),
-            Seen::Asks { open, .. } => self.ask_waits = open,
+            Seen::Asks { open, .. } => {
+                self.ask_waits = open;
+                if open {
+                    self.cancel_answer();
+                    self.take_floor(now, fx);
+                }
+            }
             Seen::Replied { text, .. } => {
                 self.took(true, now);
+                self.take_floor(now, fx);
                 self.over_turn();
                 let mut speakable = clean::speakable(&text, self.cfg.most_spoken);
                 if let Some(early) = self.early.take().filter(|early| early.turn == turn) {
@@ -1536,7 +1562,10 @@ impl Machine {
                 self.pause(Pause::ReplyLost, now, fx);
                 self.early = None;
             }
-            Seen::Early { text, .. } => self.say_first_phrase(turn, text, now, fx),
+            Seen::Early { text, .. } => {
+                self.take_floor(now, fx);
+                self.say_first_phrase(turn, text, now, fx);
+            }
             // A tool can replace a provisional answer. Keep a stop or a voice timeout in effect until this turn ends.
             Seen::Withdrawn { .. } => {
                 if !self.early.as_ref().is_some_and(|early| early.cut) {
@@ -1631,6 +1660,9 @@ impl Machine {
         let t = &self.cfg.timing;
         let until = now + t.per_char * text.chars().count() as u32 + t.speech_slack;
         self.spoken = Some(Spoken { text: text.clone(), until: None, press_result, sample: kind == Saying::Sample });
+        if kind == Saying::Reply {
+            self.note_answer(&text);
+        }
         if kind == Saying::Reply
             && let Some(latest) = self.latest.as_mut()
         {
@@ -2028,6 +2060,7 @@ impl Machine {
         if self.notice.as_ref().is_some_and(|(_, until)| until.is_some_and(|until| now >= until)) {
             self.notice = None;
         }
+        self.conversation_tick(now, fx);
         self.watch_starved(now, fx);
         self.adopted_silent(now);
         let unanswered = self.side.as_ref().filter(|side| now.saturating_duration_since(side.at) >= t.send_within).map(|side| (side.id, side.text.clone()));
@@ -2052,6 +2085,7 @@ impl Machine {
                 let quiet = now.saturating_duration_since(cap.words_at);
                 let spoke = !cap.words.is_empty();
                 let held = cap.held;
+                let quick = self.quick_conversation(&cap.words);
                 if self.mode == Mode::PushToTalk {
                     // The recognizer ends a talk at about a minute: the person is not made to hold the key past it.
                     if held && age >= t.longest {
@@ -2059,10 +2093,13 @@ impl Machine {
                     }
                 } else if age >= t.longest {
                     self.finalize(now, fx);
-                } else if spoke && quiet >= t.end_of_speech && !self.sound_holds_the_end(now) {
+                } else if spoke && quiet >= (if quick { t.end_of_speech.min(Duration::from_millis(650)) } else { t.end_of_speech })
+                    && !self.sound_holds_the_end(now)
+                {
                     // The quiet that ended the phrase is inside its grace period, which is counted from the last words (`Cap::goes_at`).
+                    let grace = if quick { t.grace.min(Duration::from_millis(850)) } else { t.grace };
                     if let Some(cap) = self.cap.as_mut() {
-                        cap.grace = Some((cap.goes_at(now, t.grace), cap.words.clone()));
+                        cap.grace = Some((cap.goes_at(now, grace), cap.words.clone()));
                     }
                     self.phase = Phase::Pending;
                 } else if !spoke && self.listening_since.is_some_and(|since| now.saturating_duration_since(since) >= t.silence_limit) {
@@ -2118,6 +2155,7 @@ impl Machine {
                 }
             }
             Phase::Waiting => {
+                self.listen_during_work(now, fx);
                 // A press that nothing has told of for this long is not waited for for ever: the window says "not confirmed" long before (`Shell::call_presses_over`), and this is for a window that does not. The
                 // press is given up and nothing is claimed of it; the call listens again.
                 if self.press_overdue(now) {

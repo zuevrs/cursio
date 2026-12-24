@@ -1,0 +1,141 @@
+//! A call can listen and answer independently of the Thread's single outstanding turn.
+//! Only a completed utterance starts a question. A conversational answer has no path to a tool.
+use super::*;
+
+#[derive(Default)]
+pub(super) struct Conversation {
+    pub(super) enabled: bool,
+    model: Option<companion::Model>,
+    pending: Option<companion::Question>,
+    last_answer: Option<String>,
+    previous: Option<(String, String)>,
+}
+
+mod companion;
+
+enum Local { Check, Status, Repeat, Window }
+
+fn intent(text: &str) -> Option<Local> {
+    let words = text.trim().trim_end_matches(['?', '!', '.', '…']).to_lowercase();
+    Some(match words.as_str() {
+        "can you hear me" | "are you there" | "ты меня слышишь" | "меня слышно" | "ты здесь" | "ты на связи" => Local::Check,
+        "what are you doing" | "what are you doing now" | "how is it going" | "are you still working"
+        | "что ты делаешь" | "что ты сейчас делаешь" | "что сейчас делаешь" | "как дела с задачей" | "что с задачей" | "ты ещё работаешь" => Local::Status,
+        "repeat that" | "repeat the answer" | "повтори ответ" | "повтори последний ответ" => Local::Repeat,
+        "is my screen shared" | "can you see my window" | "ты видишь окно" | "ты видишь моё окно" | "ты видишь мое окно" => Local::Window,
+        _ => return None,
+    })
+}
+
+impl Machine {
+    pub(crate) fn conversation(&mut self, port: u16, model: &str) {
+        self.conversation.enabled = true;
+        self.conversation.model = companion::Model::new(port, model);
+    }
+
+    fn is_conversation(&self) -> bool {
+        self.conversation.enabled && self.mode == Mode::HandsFree && self.armed && self.focus && !self.muted
+            && !self.mic_taken && !self.ask_waits && self.edit.is_none() && self.kept.is_none()
+            && self.look.as_ref().is_some_and(|look| look.binding.as_ref() == Some(&self.binding)
+                && !look.facts.awaits_tool && listen_verdict(&look.facts).is_ok())
+    }
+
+    // Only the waiting state may open a second capture. The agent still owns the original turn.
+    pub(super) fn listen_during_work(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.is_conversation() && self.phase == Phase::Waiting && self.talk.is_none() && self.held.is_none()
+            && self.early.is_none() && self.side.is_none() && self.reopen_at.is_none_or(|at| now >= at)
+            && self.sent.as_ref().is_some_and(|s| s.began && s.press.is_none() && now.saturating_duration_since(s.at) >= Duration::from_millis(450))
+        {
+            self.open(false, now, fx);
+        }
+    }
+
+    // A reply must never wait for the full recognition timeout, or cut off the start of a question.
+    fn quietly_listening(&mut self, now: Instant) -> bool {
+        self.phase == Phase::Listening && self.cap.as_mut().is_some_and(|c| !c.held && !c.over && c.words.is_empty()
+            && c.before.is_empty() && c.last.is_none() && !c.crossed_handoff && !c.sound.holds(now))
+    }
+
+    pub(super) fn take_floor(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.conversation.enabled && self.quietly_listening(now) {
+            self.drop_capture(fx);
+            self.rest(now, Duration::ZERO);
+        }
+    }
+
+    pub(super) fn answer_in_call(&mut self, text: &str, now: Instant, fx: &mut Vec<Effect>) -> bool {
+        if !self.is_conversation() || self.is_the_replys_own(text, now) || self.is_a_sentence_heard_back(text, now) {
+            return false;
+        }
+        let ru = text.chars().any(|c| matches!(c, 'А'..='я' | 'ё' | 'Ё'));
+        let say = |r: &str, e: &str| if ru { r.to_owned() } else { e.to_owned() };
+        let Some(look) = &self.look else { return false };
+        let busy = self.sent.is_some() || look.facts.working;
+        let reply = match intent(text) {
+            Some(Local::Check) => say("Да, слышу.", "I can hear you."),
+            Some(Local::Status) => {
+                if self.sent.as_ref().is_some_and(|s| s.press.is_some()) {
+                    say("Проверяю нажатие в окне.", "Checking the button in the window.")
+                } else if busy {
+                    say("Агент ещё работает. Я слушаю.", "The agent is still working. I'm listening.")
+                } else if self.held.is_some() {
+                    say("Пришёл ответ. Сейчас прочитаю.", "The reply is ready. I'll read it now.")
+                } else {
+                    say("Слушаю. Активных задач в этом разговоре нет.", "I'm listening. No task is running here.")
+                }
+            }
+            Some(Local::Window) if look.facts.lent_under.is_some() => say("Окно подключено.", "The window is shared."),
+            Some(Local::Window) => say("Окно не подключено.", "No window is shared."),
+            Some(Local::Repeat) => self.conversation.last_answer.clone().unwrap_or_else(|| say("Ответа пока нет.", "No answer yet.")),
+            None => {
+                let Some(model) = self.conversation.model.as_ref() else { return false };
+                if !companion::question(text) { return false }
+                self.conversation.pending = Some(model.ask(text, self.conversation.previous.as_ref(), now));
+                self.rest(now, Duration::ZERO);
+                return true;
+            }
+        };
+        self.say(reply, Saying::Announce, now, fx);
+        true
+    }
+
+    pub(super) fn conversation_tick(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.held.is_some() && self.quietly_listening(now) && self.sent.is_none() && self.is_conversation() {
+            self.take_floor(now, fx);
+            return;
+        }
+        if self.conversation.pending.is_none() { return }
+        if !self.is_conversation() || matches!(self.phase, Phase::Paused(_) | Phase::Ended(_)) {
+            self.conversation.pending = None;
+            return;
+        }
+        if !matches!(self.phase, Phase::Idle | Phase::Waiting) && !self.quietly_listening(now) { return }
+        let Some(answer) = self.conversation.pending.as_ref().and_then(|q| q.poll(now)) else { return };
+        let Some(question) = self.conversation.pending.take() else { return };
+        self.take_floor(now, fx);
+        let text = if let Some(reply) = answer {
+            self.conversation.previous = Some((question.words, reply.clone()));
+            self.conversation.last_answer = Some(reply.clone());
+            reply
+        } else if question.words.chars().any(|c| matches!(c, 'А'..='я')) {
+            "Голосовая модель не ответила. В чат ничего не отправлено.".to_owned()
+        } else {
+            "The voice model didn't reply. Nothing was sent to the Thread.".to_owned()
+        };
+        self.say(text, Saying::Announce, now, fx);
+    }
+
+    pub(super) fn quick_conversation(&self, words: &str) -> bool {
+        self.is_conversation() && (intent(words).is_some() || spoken_hang_up(words))
+    }
+
+    pub(super) fn cancel_answer(&mut self) {
+        self.conversation.pending = None;
+    }
+
+    pub(super) fn note_answer(&mut self, words: &str) {
+        if self.conversation.enabled {
+            self.conversation.last_answer = Some(words.to_string());
+        }
+    }
+}

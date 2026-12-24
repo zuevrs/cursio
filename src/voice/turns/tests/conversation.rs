@@ -1,0 +1,66 @@
+use super::fixtures::*;
+use super::super::*;
+
+fn started() -> Bench {
+    let mut b = Bench::new(hands_free_config());
+    b.m.conversation(0, "");
+    b.at(0, Input::Listen);
+    b
+}
+
+fn phrase(b: &mut Bench, ms: u64, text: &str) -> Vec<Effect> {
+    let id = b.id();
+    b.at(ms, words(id, text));
+    b.at(ms + 1200, Input::Tick);
+    b.at(ms + 3200, Input::Tick);
+    b.at(ms + 3300, said(id, text))
+}
+
+fn working() -> (Bench, TurnId) {
+    let mut b = started();
+    phrase(&mut b, 500, "Find an example.");
+    let turn = b.submitted()[0].0;
+    b.at(4000, Input::Sent { turn, outcome: Submitted::Accepted });
+    b.at(4100, Input::Saw(Seen::Took { turn, queued: false }));
+    b.at(4600, Input::Tick);
+    (b, turn)
+}
+
+#[test]
+fn hearing_check_is_answered_without_starting_a_turn() {
+    let mut b = started();
+    let fx = phrase(&mut b, 500, "Ты меня слышишь?");
+    assert!(fx.iter().any(|f| matches!(f, Effect::Speak { .. })), "{fx:?}");
+    assert!(b.submitted().is_empty());
+}
+
+#[test]
+fn answer_takes_the_floor_from_an_empty_listener_once() {
+    let (mut b, turn) = working();
+    let old = b.id();
+    let fx = b.at(4800, Input::Saw(Seen::Replied { turn, text: "One example found.".into() }));
+    assert!(fx.iter().any(|f| matches!(f, Effect::Cancel(id) if *id == old)));
+    assert!(fx.iter().any(|f| matches!(f, Effect::Speak { .. })));
+    b.at(4850, said(old, "Late words."));
+    assert_eq!(b.submitted().len(), 1);
+    assert_eq!(b.phase(), Phase::Speaking);
+}
+
+#[test]
+fn asking_for_progress_does_not_send_a_second_command() {
+    let (mut b, _) = working();
+    let fx = phrase(&mut b, 4900, "Что ты сейчас делаешь?");
+    assert!(fx.iter().any(|f| matches!(f, Effect::Speak { .. })), "{fx:?}");
+    assert_eq!(b.submitted().len(), 1);
+}
+
+#[test]
+fn approval_does_not_listen_for_a_spoken_yes() {
+    let (mut b, turn) = working();
+    let old = b.id();
+    b.at(5000, Input::Saw(Seen::Asks { turn, open: true }));
+    b.at(5100, said(old, "Yes."));
+    b.at(5300, Input::Tick);
+    assert!(b.m.open_capture().is_none());
+    assert_eq!(b.submitted().len(), 1);
+}

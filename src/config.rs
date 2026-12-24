@@ -2414,6 +2414,10 @@ impl VoiceRecognizer {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct VoiceConfig {
+    /// An optional local chat-completions server for spoken questions. Both fields are required.
+    /// It receives the spoken question and the previous spoken exchange with that model only.
+    pub conversation_port: u16,
+    pub conversation_model: String,
     pub enabled: bool,
     /// Modifiers and a key, joined by dashes, as for the window.
     pub key: String,
@@ -2453,6 +2457,8 @@ pub const VOICE_RUSSIAN: &str = "ru-RU";
 impl Default for VoiceConfig {
     fn default() -> Self {
         VoiceConfig {
+            conversation_port: 0,
+            conversation_model: String::new(),
             enabled: true,
             key: "ctrl-alt-v".to_string(),
             mode: VoiceMode::Hold,

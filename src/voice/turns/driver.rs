@@ -92,6 +92,13 @@ impl Turns {
     }
 
     /// The conversation is told where the voice goes by `routes`. Without it the route is not known, which is no claim either way (`Route::Unknown`).
+    /// Enable spoken questions separately from the Thread's own replies.
+    pub(crate) fn conversation(&mut self, port: u16, model: &str) {
+        if let Some(machine) = &mut self.machine {
+            machine.conversation(port, model);
+        }
+    }
+
     pub fn with_routes(mut self, routes: Box<dyn Routes>) -> Turns {
         self.routes = routes;
         self
