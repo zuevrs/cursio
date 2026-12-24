@@ -152,6 +152,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     println!("Starting Codex Voice V3");
     server.send(json!({"id":8,"method":"thread/realtime/start","params":{
         "threadId":thread,"version":"v3","outputModality":"audio","realtimeSessionId":session,
+        "initialItems":[{"role":"developer","text":"Wait for the question. Reply with just the answer in Russian. Do not start tasks."}],
         "includeStartupContext":false,"clientManagedHandoffs":false,"transport":{"type":"webrtc","sdp":sdp}
     }}))?;
     let (mut accepted, mut started, mut answer) = (false,false,None);
@@ -230,10 +231,13 @@ fn start(folder: &Path, home: &Path, call: bool) -> Result<()> {
         return Ok(())
     }
     let thread = server.rpc(5,"thread/start",json!({
-        "ephemeral":true,"cwd":folder,"sandbox":"read-only","approvalPolicy":"never","modelProvider":"openai",
+        "ephemeral":true,"isolatedDynamicTools":true,"environments":[],"dynamicTools":[],
+        "baseInstructions":"This is a voice-only conversation. Answer the spoken question in Russian.",
+        "cwd":folder,"sandbox":"read-only","approvalPolicy":"never","modelProvider":"openai",
         "allowProviderModelFallback":false,"developerInstructions":"Short audio check. Answer briefly in Russian. Do not start tasks, read files or use tools.",
         "config":{"web_search":"disabled","mcp_servers":{}}
     }))?;
+    if thread["isolatedDynamicTools"] != true { return Err("Missing voice isolation") }
     if thread["modelProvider"] != "openai" { return Err("Wrong provider") }
     let id = thread["thread"]["id"].as_str().filter(|s| !s.is_empty()).ok_or("No voice thread")?;
     check(&mut server,6)?;
