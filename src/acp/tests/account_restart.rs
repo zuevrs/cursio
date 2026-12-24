@@ -284,6 +284,29 @@ fn a_store_with_nobody_in_use_leaves_the_agent_as_it_is() {
 }
 
 #[test]
+fn a_replacement_on_an_unexpected_profile_gets_no_words_or_files_even_if_the_name_matches() {
+    let profiles = Profiles::new("acct-changed-again");
+    for began in [None, Some(profiles.dir("alpha")), Some(profiles.base.join("other").join("work"))] {
+        profiles.switch_to("alpha");
+        let mut talk = thread_on(&profiles, "alpha");
+        talk.heard();
+        profiles.switch_to("work");
+        talk.says(chat::Input::Say { text: "private".into(), files: vec!["/w/private.txt".into()] });
+        assert_eq!(talk.restarts, 1);
+        say(&mut talk, "more words");
+        talk.ev(Ev::Restarted(Ok(began)));
+        assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
+        assert_eq!(talk.exit, Some(1));
+        assert!(talk.engine.waiting().is_empty());
+        let given: Vec<_> = talk.heard().into_iter().filter_map(|event| match event {
+            chat::Event::QueueDropped { texts, files, .. } => Some((texts, files)),
+            _ => None,
+        }).collect();
+        assert_eq!(given, [(vec!["private".to_string(), "more words".to_string()], vec![vec!["/w/private.txt".to_string()], Vec::new()])]);
+    }
+}
+
+#[test]
 fn an_agent_that_cannot_be_begun_again_ends_the_thread_with_the_reason_and_the_turn_does_not_run_on_the_old_account() {
     let profiles = Profiles::new("acct-failed");
     let mut talk = thread_on(&profiles, "alpha");
@@ -324,6 +347,9 @@ fn a_turn_that_waited_for_an_agent_that_could_not_be_begun_again_is_not_held_for
 fn what_waits_in_the_queue_and_what_the_thread_shows_survive_the_restart() {
     let profiles = Profiles::new("acct-queue");
     let mut talk = thread_on(&profiles, "alpha");
+    let home = talk.engine.queue_folder.clone().unwrap();
+    let old = talk.engine.queue_keys();
+    let disk = |keys: &[String]| crate::scrollsave::read_queue_in(&home, keys).into_iter().map(|line| line.text).collect::<Vec<_>>();
     say(&mut talk, "one");
     talk.update(said("a"));
     say(&mut talk, "two");
@@ -331,17 +357,24 @@ fn what_waits_in_the_queue_and_what_the_thread_shows_survive_the_restart() {
     profiles.switch_to("work");
     prompt_ends(&mut talk);
     assert_eq!(talk.restarts, 1, "`two` is the turn that begins the agent again");
+    assert_eq!(disk(&old), ["two", "three"]);
     // Words that are typed while the agent is begun again wait with the rest, behind them.
     say(&mut talk, "four");
+    assert_eq!(disk(&old), ["two", "three", "four"]);
     assert_eq!(talk.restarts, 1);
     talk.ev(Ev::Restarted(Ok(Some(profiles.dir("work")))));
     comes_up(&mut talk, "s2");
+    let new = talk.engine.queue_keys();
+    assert_ne!(old, new);
+    assert!(disk(&old).is_empty());
+    assert_eq!(disk(&new), ["three", "four"]);
     update_in(&mut talk, "s2", said("b"));
     prompt_ends(&mut talk);
     update_in(&mut talk, "s2", said("c"));
     prompt_ends(&mut talk);
     update_in(&mut talk, "s2", said("d"));
     prompt_ends(&mut talk);
+    assert!(disk(&new).is_empty());
     assert_eq!(talk.restarts, 1, "the ones that waited go on the new session, with no second restart");
     assert_eq!(prompts(&talk), [pair("s1", "one"), pair("s2", "two"), pair("s2", "three"), pair("s2", "four")], "in the order they were said");
     let told = talk.heard();

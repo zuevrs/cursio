@@ -12776,3 +12776,4 @@ The voice model didn't reply. Nothing was sent to the Thread.	Голосовая
 Earlier messages kept separately. Their agent or account is unknown.	Прежние сообщения сохранены отдельно. Неизвестно, какому агенту или аккаунту они принадлежат.
 {words} On that computer, see {file}	{words} На том компьютере см. {file}
 Earlier draft kept separately. Its agent or account is unknown.	Старый черновик сохранён отдельно. Неизвестно, какому агенту или аккаунту он принадлежит.
+The account changed during startup. No messages were sent.	При запуске сменился аккаунт. Сообщения не отправлены.

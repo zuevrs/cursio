@@ -1393,8 +1393,8 @@ pub struct Engine {
     held: Option<account::Held>,
     /// The place that the turn at work holds under the limit on how many Threads work at once, and the turn that waits for one (`room.rs`).
     work: room::Work,
-    /// The name of the account that the agent is being begun again on, from the asking until the session is up and the Thread says it once.
-    switching: Option<String>,
+    /// The exact profile requested and the keys holding its waiting turn until the new session is up.
+    switching: Option<account::Switch>,
     /// What the chips of the Thread showed when its agent was let go of and is brought back, or is begun again on another account, with what was chosen on them since: the choices that are asked
     /// of the new session once it has answered (`woke`, `session_ready`). The chips cannot be read then, for the new session says its options as it likes, and some agents say them before
     /// they answer the request for it (`asleep.rs`).
@@ -2607,7 +2607,7 @@ impl Engine {
             if !removed.parts.is_empty() {
                 self.names.keep_taken(removed.id, removed.parts.clone());
             }
-            if self.opts.omp_rpc && !removed.text.trim().is_empty() {
+            if self.switching.is_none() && self.opts.omp_rpc && !removed.text.trim().is_empty() {
                 out.push(Out::Agent(notice("omp/remove_queued_message", json!({"message": removed.text}))));
             }
         }
@@ -2683,7 +2683,7 @@ impl Engine {
     fn drop_queue(&mut self, out: &mut Vec<Out>) -> usize {
         let mut dropped = 0;
         while let Some(removed) = self.queue.pop_front() {
-            if self.opts.omp_rpc && !removed.text.trim().is_empty() {
+            if self.switching.is_none() && self.opts.omp_rpc && !removed.text.trim().is_empty() {
                 out.push(Out::Agent(notice("omp/remove_queued_message", json!({"message": removed.text}))));
             }
             if !removed.wake {
@@ -2734,6 +2734,9 @@ impl Engine {
     }
 
     pub(super) fn queue_keys(&self) -> Vec<String> {
+        if let Some(switch) = &self.switching {
+            return switch.waiting.clone();
+        }
         let mut keys = Vec::new();
         if let Some(session) = self.session.as_deref().or(self.opts.resume.as_deref()).filter(|s| !s.is_empty()) {
             keys.push(self.queue_key(session));

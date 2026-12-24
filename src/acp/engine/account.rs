@@ -9,6 +9,23 @@
 
 use super::*;
 
+/// Starting the new process reads the store a second time. Compare full directories,
+/// not display names. Keep the queue recoverable while there is no session.
+pub(super) struct Switch {
+    target: PathBuf,
+    pub(super) waiting: Vec<String>,
+}
+
+impl Switch {
+    fn name(&self) -> String {
+        self.target.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+    }
+
+    fn accepts(&self, started: Option<&Path>) -> bool {
+        started == Some(self.target.as_path())
+    }
+}
+
 /// What the engine looks at to see that the account moved.
 pub(super) struct Watch {
     /// Where the profiles are (`accounts::accounts_dir`, or a folder of a test).
@@ -111,7 +128,7 @@ impl Engine {
         if announce {
             self.window(out, chat::Event::User { text: prompt.text.clone(), queued: true, files: prompt.files.clone() });
         }
-        // Not saved: the queue is kept under the session that it waits in (`queue_keys`), and this one is the session that is left.
+        // The queue follows the switch only after checking which account actually started.
         self.queue.push_front(prompt);
         self.held = Some(Held { echo });
         self.restart_for_account(to, out);
@@ -139,7 +156,10 @@ impl Engine {
     /// asked for it when it is up (`session.rs`), except a wider access that was picked and that nobody answered, which is not what the Thread had and is taken back (`scope_drops_unanswered_pick`). The helpers that ran apart
     /// in the process that is left, and the questions that it asked and nobody has answered, are what is told at once: they ended with it, and no frame will say so.
     fn restart_for_account(&mut self, to: &Path, out: &mut Vec<Out>) {
-        self.switching = Some(to.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
+        self.switching = Some(Switch { target: to.to_owned(), waiting: self.queue_keys() });
+        // next() removed the first turn from the file before discovering the switch.
+        // Include it again with its attachments until the right process accepts it.
+        self.save_queue();
         // A wider access that was picked and that the agent never answered goes back before the chips are kept, so that the session of the other account is not asked for it, and cannot grant it, any more than a
         // session that the same agent is begun again in is (`wake`, `scope.rs`).
         self.scope_drops_unanswered_pick(out);
@@ -211,12 +231,20 @@ impl Engine {
             return;
         }
         match result {
+            Ok(began_with) if self.switching.as_ref().is_some_and(|switch| !switch.accepts(began_with.as_deref())) => {
+                // Even an omp queue removal contains the text of the message. Give it
+                // only to the window and stop before sending anything to this process.
+                self.held = None;
+                self.drop_queue_to_composer(out);
+                self.switching = None;
+                self.fatal(tr!("The account changed during startup. No messages were sent.").to_string(), out);
+            }
             Ok(began_with) => {
                 self.began_with(began_with);
                 self.initialize(out);
             }
             Err(why) => {
-                let name = self.switching.take().unwrap_or_default();
+                let name = self.switching.take().map(|switch| switch.name()).unwrap_or_default();
                 self.held = None;
                 self.fatal(format!("switching to the account {name} failed: {why}"), out);
             }
@@ -226,10 +254,19 @@ impl Engine {
     /// Says, once the new session is up, that the agent was begun again on another account. After the `Hello`, not before: a Thread takes
     /// back the quiet notes that it was told while it started, and this is for good.
     pub(super) fn say_switched(&mut self, out: &mut Vec<Out>) {
-        let Some(name) = self.switching.take() else {
+        let Some(switch) = self.switching.take() else {
             return;
         };
-        let words = switched_words(&name);
+        // A queue left under the first profile could be offered there a second time.
+        // Retire that file only after the new session has its own durable copy.
+        if self.chat.on && !self.queue_unread() {
+            let now = self.queue_keys();
+            if !now.is_empty() && self.write_waiting(self.queue.iter()).is_ok() {
+                let old: Vec<_> = switch.waiting.iter().filter(|key| !now.contains(key)).cloned().collect();
+                crate::scrollsave::clear_queue_in(&self.queue_home(), &old);
+            }
+        }
+        let words = switched_words(&switch.name());
         let shown = self.look.dim(&words);
         self.note(out, &shown);
         self.window(out, chat::Event::Note { text: words, bad: false });
