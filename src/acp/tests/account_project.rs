@@ -41,12 +41,17 @@ fn an_agent_that_starts_in_a_project_with_an_account_of_its_own_runs_on_it_and_o
 
 /// The Thread of an agent that works in `folder`, begun on the account `began_on`, runs into a limit.
 fn runs_into_the_limit(base: &Path, folder: &Path, began_on: &str) {
+    limit_after_send(base, folder, began_on, || {});
+}
+
+fn limit_after_send(base: &Path, folder: &Path, began_on: &str, change: impl FnOnce()) {
     let mut talk = Talk::new(Options { command: vec![PROGRAM.into()], ..chatty() });
     talk.engine.watch_account(base.to_path_buf(), Product::Claude, Some(accounts::profile_dir_in(base, Product::Claude, began_on)));
     talk.engine.watches_folder(folder.to_path_buf());
     talk.up();
     talk.says(chat::Input::Say { text: "work on it".into(), files: Vec::new() });
     let id = last_id(&talk);
+    change();
     talk.hears(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "rate_limit_error: 5-hour limit reached"}}));
 }
 
@@ -160,10 +165,13 @@ fn a_limit_met_by_a_thread_that_began_on_another_account_than_its_project_has_no
     let alpha = accounts::profile_dir_in(&base, Product::Claude, "alpha");
 
     // The project worked on `work`, then on `spare`, then on `work` again. A Thread that began while it was on `spare` is still on `spare`.
-    for account in ["work", "spare", "work"] {
+    for account in ["work", "spare"] {
         accounts::use_for_project_in(&base, Product::Claude, &project, Some(account)).unwrap();
     }
-    runs_into_the_limit(&base, &project.join("src"), "spare");
+    // A move before Say now requires a verified restart. Move during the in-flight request to exercise a late limit.
+    limit_after_send(&base, &project.join("src"), "spare", || {
+        accounts::use_for_project_in(&base, Product::Claude, &project, Some("work")).unwrap();
+    });
     assert!(exhausted("spare"), "the limit is the limit of the account the Thread began on");
     assert!(!exhausted("work"), "and not of the account the project has now, which did not meet it");
     assert_eq!(in_use(), alpha, "nothing is rotated either: the account in use did not meet it");
