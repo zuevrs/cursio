@@ -150,6 +150,7 @@ fn a_press_for_codex_voice_does_not_send_the_draft_or_start_the_thread_call(cx: 
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_text(draft, window, cx))).unwrap();
     for (stage, button, expected) in [
         (Stage::Offer, "call-codex", CallPanelEvent::Direct),
+        (Stage::Offer, "call-codex-history", CallPanelEvent::DirectWithHistory),
         (Stage::Connecting, "call-direct-end", CallPanelEvent::End),
         (Stage::Listening, "call-direct-end", CallPanelEvent::End),
         (Stage::Failed, "call-local", CallPanelEvent::Begin),
@@ -157,7 +158,7 @@ fn a_press_for_codex_voice_does_not_send_the_draft_or_start_the_thread_call(cx: 
         (Stage::Offer, "call-local", CallPanelEvent::Begin),
     ] {
         let mut shown = model("Codex", snapshot(Phase::Idle));
-        shown.what = What::Direct(stage);
+        shown.what = What::Direct { stage, history: button == "call-codex-history" };
         show(cx, handle, &view, Some(shown));
         cx.update_window(handle, |_, window, cx| {
             drawn_in(window, cx, 860.0);

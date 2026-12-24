@@ -285,6 +285,8 @@ impl Shell {
             helpers: Vec::new(),
             _voice: HasTheVoice::new(),
         });
+        #[cfg(target_os = "macos")]
+        self.direct_offer_context(now, window, cx);
         if let Some(reading) = reading {
             self.call_read_system(reading, window, cx);
         } else if self.talk.seat.as_ref().is_some_and(|seat| seat.intro.is_none()) {
@@ -1077,7 +1079,7 @@ impl Shell {
         let Some(model) = self.call_model(self.call_clock()) else { return String::new() };
         match &model.what {
             #[cfg(target_os = "macos")]
-            What::Direct(stage) => format!("{stage:?}\n"),
+            What::Direct { stage, .. } => format!("{stage:?}\n"),
             What::Intro { .. } => format!("call: {}, {}, first time\n", model.agent, model.thread),
             What::Call { snapshot } => format!(
                 "call: {}, {}, {:?}, {:?}, muted {}, approval waits {}, words {:?}, kept {}, message {:?}\n",
@@ -1107,7 +1109,8 @@ impl Shell {
         #[cfg(target_os = "macos")]
         if let Some(direct) = &self.talk.direct {
             match event {
-                CallPanelEvent::Direct => return self.direct_begin(window, cx),
+                CallPanelEvent::Direct => return self.direct_begin(false, window, cx),
+                CallPanelEvent::DirectWithHistory => return self.direct_begin(true, window, cx),
                 CallPanelEvent::Begin if !direct.busy() => {
                     self.talk.direct = None;
                     self.call_refresh(self.call_clock(), cx);
@@ -1119,7 +1122,7 @@ impl Shell {
         }
         match event {
             #[cfg(target_os = "macos")]
-            CallPanelEvent::Direct => {}
+            CallPanelEvent::Direct | CallPanelEvent::DirectWithHistory => {}
             CallPanelEvent::TalkDown => self.call_talk(true, window, cx),
             CallPanelEvent::TalkUp => self.call_talk(false, window, cx),
             CallPanelEvent::Listen => self.call_do(window, cx, |turns, now| turns.listen(now)),

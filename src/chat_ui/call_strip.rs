@@ -410,7 +410,7 @@ fn intro_note(model: &Model, place: Where, language: &str, hands_free: bool) -> 
 pub(super) fn plan(model: &Model, width: f32) -> Plan {
     match &model.what {
         #[cfg(target_os = "macos")]
-        What::Direct(stage) => {
+        What::Direct { stage, history } => {
             use crate::codex_bridge::subscription::Stage;
             let offer = *stage == Stage::Offer;
             let live = *stage == Stage::Listening;
@@ -422,7 +422,11 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 ways.push(Pressing { probe: "call-local", label: tr!("Talk in Thread"), event: Some(CallPanelEvent::Begin), main: false, danger: false });
             }
             if offer {
-                ways.push(Pressing { probe: "call-codex", label: tr!("Try Codex Voice"), event: Some(CallPanelEvent::Direct), main: true, danger: false });
+                if *history {
+                    ways.push(Pressing { probe: "call-codex-history", label: tr!("With history"), event: Some(CallPanelEvent::DirectWithHistory), main: true, danger: false });
+                }
+                let label = if *history { tr!("Without history") } else { tr!("Try Codex Voice") };
+                ways.push(Pressing { probe: "call-codex", label, event: Some(CallPanelEvent::Direct), main: !*history, danger: false });
             }
             if busy {
                 ways.push(Pressing { probe: "call-direct-end", label: tr!("End"), event: Some(CallPanelEvent::End), main: false, danger: true });
@@ -435,6 +439,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 Stage::Failed => tr!("Voice preview stopped"),
             };
             let said = match stage {
+                Stage::Offer if *history => tr!("25 seconds on your default ChatGPT plan. Codex receives audio. With history also shares up to 6 recent messages. No tools or screen."),
                 Stage::Offer => tr!("Try a separate 25-second call. Audio goes to Codex using your default ChatGPT plan. No Thread history."),
                 Stage::Failed => tr!("Check the Codex login, plan limit and microphone. You can still talk in this Thread."),
                 _ => "",

@@ -946,12 +946,12 @@ fn the_codex_preview_cannot_open_devices_in_a_test_or_send_a_draft(cx: &mut Test
     s.begin(cx, true);
     ask(cx, &s.o, |shell, _, cx| {
         let target = shell.local().read(cx).voice_target(PANE, cx).unwrap();
-        shell.talk.direct = Some(direct::Direct::fixture(target.binding));
+        shell.talk.direct = Some(direct::Direct::new(target.binding));
         shell.call_refresh(shell.call_clock(), cx);
     });
-    assert!(matches!(s.strip_in(cx, PANE).unwrap().what, What::Direct(Stage::Offer)));
+    assert!(matches!(s.strip_in(cx, PANE).unwrap().what, What::Direct { stage: Stage::Offer, history: false }));
     s.press(cx, 50, CallPanelEvent::Direct);
-    assert!(matches!(s.strip_in(cx, PANE).unwrap().what, What::Direct(Stage::Failed)));
+    assert!(matches!(s.strip_in(cx, PANE).unwrap().what, What::Direct { stage: Stage::Failed, .. }));
     assert!(s.followed(cx).is_none());
     s.press(cx, 60, CallPanelEvent::Begin);
     assert!(matches!(s.strip_in(cx, PANE).unwrap().what, What::Intro { .. }));

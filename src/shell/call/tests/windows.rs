@@ -48,7 +48,7 @@ pub(super) fn intro_of(s: &Scene, cx: &mut TestAppContext) -> (Where, Option<Lac
     match s.model(cx).what {
         What::Intro { place, lack, .. } => (place, lack),
         #[cfg(target_os = "macos")]
-        What::Direct(_) => panic!("a local conversation cannot become a Codex preview"),
+        What::Direct { .. } => panic!("a local conversation cannot become a Codex preview"),
         What::Call { .. } => panic!("the conversation began"),
     }
 }

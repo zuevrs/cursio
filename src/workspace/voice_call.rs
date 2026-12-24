@@ -56,6 +56,35 @@ pub(super) struct Unsent {
 }
 
 impl Workspace {
+    /// Ask the pane's own program only. A Thread on another computer, a custom profile and an older
+    /// program without the declaration cannot supply context to the default local voice client.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn read_codex_thread(&self, pane: PaneId, cx: &App) -> Option<String> {
+        if self.machine.is_some() { return None }
+        let terminal = self.panes.get(&pane)?.terminal.read(cx);
+        let log = terminal.chat()?;
+        let said = log.declared.as_ref()?;
+        if !log.ready || log.over || log.login || log.asleep || log.awaiting_declaration
+            || !said.spoke || said.agent != "codex" || !said.account_watched || !said.account.is_empty()
+            || self.account_moved(pane, cx)
+        {
+            return None;
+        }
+        let request = crate::codex_bridge::thread_request()?;
+        terminal.send_chat(&crate::chat::Input::ReadCodexThread { request: request.clone() }).then_some(request)
+    }
+
+    /// No reply yet is distinct from a reply that refused to confirm this Thread.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn codex_thread_reply(&self, pane: PaneId, request: &str, cx: &App) -> Result<Option<crate::codex_bridge::ConfirmedThread>, ()> {
+        if self.machine.is_some() { return Err(()) }
+        let log = self.panes.get(&pane).ok_or(())?.terminal.read(cx).chat().ok_or(())?;
+        let said = log.declared.as_ref().ok_or(())?;
+        if !said.account.is_empty() || !said.account_watched || !said.spoke || said.agent != "codex" { return Err(()) }
+        if !said.codex_thread.as_ref().is_some_and(|(asked, _)| asked == request) { return Ok(None) }
+        log.confirmed_codex_thread(request).cloned().map(Some).ok_or(())
+    }
+
     /// The Thread of `pane` as a conversation can be held with it, or why it cannot. The identity in it (`Binding`) is the number of the pane, the computer, the agent, the account that the
     /// agent runs on and which run of the agent it is: the pane keeps its number through a switch of the agent in it and through a restart, and the run is what changes then.
     pub(crate) fn voice_target(&self, pane: PaneId, cx: &App) -> Result<Target, Unavailable> {

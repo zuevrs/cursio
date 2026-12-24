@@ -59,6 +59,8 @@ pub enum CallPanelEvent {
     Retry,
     #[cfg(target_os = "macos")]
     Direct,
+    #[cfg(target_os = "macos")]
+    DirectWithHistory,
 }
 
 /// What the gear of the strip lets a person do with a conversation that is going, besides the ways that the strip has: the language and the voice are the settings' own and are written where the
@@ -123,7 +125,7 @@ pub enum What {
     /// A conversation that is going.
     Call { snapshot: Box<Snapshot> },
     #[cfg(target_os = "macos")]
-    Direct(crate::codex_bridge::subscription::Stage),
+    Direct { stage: crate::codex_bridge::subscription::Stage, history: bool },
 }
 
 // ---- the words of the strip ---------------------------------------------------------------------------------------------------

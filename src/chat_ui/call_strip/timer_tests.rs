@@ -82,10 +82,11 @@ fn the_codex_preview_requires_its_own_press_and_can_end_while_connecting() {
     use crate::codex_bridge::subscription::Stage;
     let mut m = call("Codex", "one", Phase::Idle, None);
     for stage in [Stage::Offer, Stage::Connecting, Stage::Listening, Stage::Failed, Stage::Ended] {
-        m.what = What::Direct(stage);
+        m.what = What::Direct { stage, history: false };
         let card = plan(&m, 420.);
         let has = |event| card.ways.iter().any(|button| button.event.as_ref() == Some(&event));
         assert_eq!(has(CallPanelEvent::Direct), stage == Stage::Offer);
+        assert!(!has(CallPanelEvent::DirectWithHistory));
         assert_eq!(has(CallPanelEvent::End), matches!(stage, Stage::Connecting | Stage::Listening));
         assert_eq!(has(CallPanelEvent::Begin), !has(CallPanelEvent::End));
         assert_eq!(card.live, stage == Stage::Listening);
