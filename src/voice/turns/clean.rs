@@ -101,6 +101,20 @@ pub fn first_phrase(partial: &str) -> Option<String> {
     (upto(lead) >= MIN_LEAD).then(|| spoken[..ends[take]].trim_end().to_string())
 }
 
+/// Keep the full reply in the transcript. Speak a short confirmation only if the rest is
+/// commentary about the click, without a warning, question or another required step.
+pub(super) fn brief_click(reply: &mut Speakable) {
+    let Some(first) = first_phrase(&reply.text) else { return };
+    let lower = first.to_lowercase();
+    if !["нажал ", "нажала ", "clicked ", "pressed ", "i clicked ", "i pressed "].iter().any(|s| lower.contains(s)) { return }
+    let tail = reply.text[first.len()..].trim().to_lowercase();
+    if !["она была нажата", "кнопка ", "the button ", "it was clicked", "it was pressed"].iter().any(|s| tail.starts_with(s))
+        || tail.contains(['?', '!', ':']) || tail.split(|c: char| !c.is_alphabetic()).any(|w| matches!(w,
+           "но" | "не" | "нужно" | "ошибка" | "требуется" | "однако" | "but" | "not" | "no" | "failed" | "error" | "needs" | "warning"))
+    { return }
+    reply.shown = Some(std::mem::replace(&mut reply.text, first));
+}
+
 /// Where each sentence of `spoken` ends that has words after it: just after its mark, and after the quote or the bracket that closes with it. The last sentence, which may still be told, has no end here.
 fn sentence_ends(spoken: &str) -> Vec<usize> {
     let mut ends = Vec::new();

@@ -430,7 +430,8 @@ impl Turns {
                         self.voiced = Some(Voiced { capture, talking: Talking::default(), told: false });
                     }
                     if let Some(voiced) = self.voiced.as_mut() {
-                        voiced.talking.feed(*level, now);
+                        let guarding = self.machine.as_ref().is_some_and(|m| m.guarding_work());
+                        voiced.talking.feed(if guarding { *level * 3.0 } else { *level }, now);
                         if !voiced.told && voiced.talking.speaking(now) {
                             voiced.told = true;
                             ears.spoke(capture);

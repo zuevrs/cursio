@@ -64,3 +64,26 @@ fn approval_does_not_listen_for_a_spoken_yes() {
     assert!(b.m.open_capture().is_none());
     assert_eq!(b.submitted().len(), 1);
 }
+
+#[test]
+fn the_agent_can_be_interrupted_before_half_a_second() {
+    let mut b = started();
+    phrase(&mut b, 500, "Find an example.");
+    let turn = b.submitted()[0].0;
+    b.at(4000, Input::Sent { turn, outcome: Submitted::Accepted });
+    b.at(4100, Input::Saw(Seen::Took { turn, queued: false }));
+    b.at(4200, Input::Tick);
+    assert!(b.m.open_capture().is_some());
+}
+
+#[test]
+fn a_long_click_confirmation_keeps_the_detail_and_never_skips_a_warning() {
+    let intro = "Готово. Нажал кнопку Контакты.";
+    for (ending, brief) in [("Похоже, открылся экран контактов.", true), ("Но операция не завершилась.", false)] {
+        let words = format!("{intro} Она была нажата и окно изменилось, сама кнопка исчезла и вместо неё теперь видна кнопка Done. {ending}");
+        let mut reply = clean::speakable(&words, 450);
+        clean::brief_click(&mut reply);
+        assert_eq!(reply.text == intro, brief);
+        assert_eq!(reply.shown.as_deref().unwrap_or(&reply.text), words);
+    }
+}

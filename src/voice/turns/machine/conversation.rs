@@ -46,7 +46,7 @@ impl Machine {
     pub(super) fn listen_during_work(&mut self, now: Instant, fx: &mut Vec<Effect>) {
         if self.is_conversation() && self.phase == Phase::Waiting && self.talk.is_none() && self.held.is_none()
             && self.early.is_none() && self.side.is_none() && self.reopen_at.is_none_or(|at| now >= at)
-            && self.sent.as_ref().is_some_and(|s| s.began && s.press.is_none() && now.saturating_duration_since(s.at) >= Duration::from_millis(450))
+            && self.sent.as_ref().is_some_and(|s| s.began && s.press.is_none() && now.saturating_duration_since(s.at) >= Duration::from_millis(100))
         {
             self.open(false, now, fx);
         }
@@ -126,7 +126,15 @@ impl Machine {
     }
 
     pub(super) fn quick_conversation(&self, words: &str) -> bool {
-        self.is_conversation() && (intent(words).is_some() || spoken_hang_up(words))
+        self.is_conversation() && (intent(words).is_some() || spoken_hang_up(words)
+            || (self.conversation.model.is_some() && words.split_whitespace().count() >= 3 && companion::question(words)))
+    }
+
+    // A soft interruption should hold the screen before the recognizer has a transcript. Only adjust
+    // the detector that pauses actions, never the stream used to recognize or authorize a command.
+    pub(crate) fn guarding_work(&self) -> bool {
+        self.conversation.enabled && self.sent.as_ref().is_some_and(|s| s.began)
+            && self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some())
     }
 
     pub(super) fn cancel_answer(&mut self) {

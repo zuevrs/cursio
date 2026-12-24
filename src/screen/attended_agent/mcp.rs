@@ -130,7 +130,7 @@ pub(crate) fn tool() -> Value {
     let description = format!(
         "Work in the one window the person has given you, while they watch. Only when explicitly asked to press a named button, make this one call and nothing before it: {NAMED_PRESS}, with their title in place of Save and no frame, selector or action. \
             Cursio looks at the window itself, finds that one button and asks for one press, so a preview of your own only costs time. \
-            Report only the observed outcome, including pending approval; never press again unless the person asks again. \
+            For a single press, reply in one short sentence with only the observed outcome or pending approval. Never infer navigation from a label change. Never repeat the window title and never press again unless the person asks again. \
             If missing or ambiguous, ask the person. Never guess or try another title. \
             For anything else, op preview gives the tree of the window, and a frame. \
             Point with op show: the person sees the element, and nothing is done to it. Act with op act, naming the frame you looked at: the person approves \

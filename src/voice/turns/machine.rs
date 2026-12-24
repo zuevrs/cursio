@@ -1520,10 +1520,17 @@ impl Machine {
                 }
             }
             Seen::Replied { text, .. } => {
+                let brief = self.guarding_work() && self.early.is_none() && self.sent.as_ref().is_some_and(|s| {
+                    let request = s.text.to_lowercase();
+                    request.split_whitespace().count() <= 12 && request.split_whitespace().any(|w| matches!(w, "нажми" | "click" | "press"))
+                });
                 self.took(true, now);
                 self.take_floor(now, fx);
                 self.over_turn();
                 let mut speakable = clean::speakable(&text, self.cfg.most_spoken);
+                if brief {
+                    clean::brief_click(&mut speakable);
+                }
                 if let Some(early) = self.early.take().filter(|early| early.turn == turn) {
                     self.leave_out_what_was_said(early, &mut speakable, now, fx);
                     if speakable.text.is_empty() {
