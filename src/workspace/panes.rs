@@ -1203,6 +1203,8 @@ impl Workspace {
                     TerminalEvent::Aside(aside) => this.aside_told(id, aside.clone(), cx),
                 }
             }),
+            // A first answer can reach the Thread with no Chat, Status or Asked event for the window.
+            cx.observe(&terminal, move |this, _, cx| this.hear_after_sign_in(id, cx)),
             cx.subscribe_in(&view, window, move |this, _, event: &TerminalViewEvent, window, cx| {
                 match event {
                     TerminalViewEvent::Focused => this.note_focus(id, cx),

@@ -4,7 +4,7 @@
 //! The memory is the window's and not a pane's. An agent goes into it when a Thread of it shows the card that says it is not signed in, and it stays through a way that was chosen on
 //! the card (a way chosen is no proof of a sign-in: Gemini's own screen can say that Google refuses the account after the browser said the sign-in succeeded), through a pane that is
 //! turned into the agent's own screen and through a tab that is closed. An agent whose own screen was seen to refuse the account (`sign_in_refused`) goes into it too, from the moment the
-//! person is back from that screen, whether or not a card is shown yet. It comes out when the agent says or does something in a Thread after that (`Said`, `Tool`, `Plan`), or when a
+//! person is back from that screen, whether or not a card is shown yet. It comes out when the agent replies in a Thread after that (`chat::sign_in_signs`), or when a
 //! check that was made after the card finds the agent ready (`catalogue::found_ready_since`). `Workspace::signed_out_here` hands the names to `agent_switch::as_asked`, which every
 //! choice of a new Thread's agent asks (a new tab, the page's agent, the split of a Thread whose own agent asks), so those cannot part. The person's own pick of the agent, an agent that
 //! the settings name and an agent that is all there is are not touched by it: they still start the agent and show its card.
@@ -20,7 +20,7 @@ use crate::sessions::Product;
 pub(super) struct Sight {
     /// The agent, as its Thread names it (`ChatLog::who`).
     pub(super) who: String,
-    /// How many things the agent has said or done in the Thread (`Said`, `Tool` and `Plan` rows): more than at the last look is the agent speaking.
+    /// How many things the agent has said or done in the Thread: more than at the last look is the agent speaking.
     pub(super) signs: usize,
     /// The newest sign of the agent in the Thread is the card that says it is not signed in, whether a way was chosen on it or not, or the sign-in goes on at the agent's own screen.
     pub(super) asking: bool,
@@ -77,6 +77,11 @@ pub(super) struct Memory {
 }
 
 impl Memory {
+    /// Only a pane of an agent that asked to sign in needs a look between changes of status.
+    pub(super) fn waiting_in(&self, pane: PaneId) -> bool {
+        !self.asked.is_empty() && self.seen.get(&pane).is_some_and(|seen| self.asked.iter().any(|ask| same_name(&ask.who, &seen.who)))
+    }
+
     /// Takes in what the Thread of one pane says now (none: the pane has no Thread, as a shell or the agent's own screen has none). What the Thread asked stays remembered
     /// when the Thread is gone.
     pub(super) fn look(&mut self, pane: PaneId, sight: Option<Sight>, now: Instant) {
@@ -137,6 +142,19 @@ impl Memory {
 }
 
 impl Workspace {
+    /// A reply can arrive without a change of state. Notice it once, without looking through the rows
+    /// of every agent as it speaks or taking an older sign-in card for a new request.
+    pub(super) fn hear_after_sign_in(&self, pane: PaneId, cx: &gpui_kit::App) {
+        if !self.sign_ins.borrow().waiting_in(pane) {
+            return;
+        }
+        if let Some(sight) = self.panes.get(&pane).and_then(|held| sight_in(held.terminal.read(cx)))
+            && !sight.asking
+        {
+            self.sign_ins.borrow_mut().look(pane, Some(sight), Instant::now());
+        }
+    }
+
     /// Looks at the Thread of one pane for the memory of the agents that asked to sign in: where the pane says something of it (the card, the sign-in at the agent's own screen, the agent
     /// speaking) and just before the pane is let go of or turned into the agent's own screen, whose Thread is gone with it.
     pub(super) fn look_for_sign_in(&self, pane: PaneId, cx: &gpui_kit::App) {

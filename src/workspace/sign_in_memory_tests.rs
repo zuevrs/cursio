@@ -195,6 +195,29 @@ fn the_catalogue_says_when_a_check_found_an_agent_ready() {
     assert!(!catalogue::found_ready_since(&one, before), "a check that says it needs a sign-in is not a check that finds it ready");
 }
 
+#[test]
+fn a_first_reply_in_questions_returns_the_agent_to_the_new_tab() {
+    let now = Instant::now();
+    let mut memory = Memory::default();
+    let mut log = thread(GEMINI, vec![card(1), way_chosen(1)]);
+    memory.look(1, sight_of(&log), now);
+    assert!(memory.waiting_in(1));
+    assert!(!memory.waiting_in(2));
+    assert_eq!(takes(&asked(&memory), &ALL_FOUND, None).as_deref(), Some("claude-code"));
+    log.apply(chat::Event::User { text: "Hello".into(), queued: false, files: Vec::new() });
+    log.apply(chat::Event::Ask {
+        id: 2,
+        what: chat::AskKind::Question,
+        title: "What shall I work on?".into(),
+        offers: vec!["Review".into()],
+        details: Vec::new(),
+        shape: chat::Shape { paged: true, ..Default::default() },
+    });
+    memory.look(1, sight_of(&log), now);
+    assert!(!memory.waiting_in(1));
+    assert_eq!(takes(&asked(&memory), &ALL_FOUND, None).as_deref(), Some("gemini-cli"));
+}
+
 // His A1273: a plain new Thread opened Gemini four times while Gemini could not sign in. After each way the card was left, the next plain Thread takes the next agent that can be started,
 // and Gemini again once it has said something in a Thread; the person's own word for it, the settings' and an agent that is all there is are untouched.
 #[test]

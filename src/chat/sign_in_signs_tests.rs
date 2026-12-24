@@ -38,6 +38,29 @@ fn the_rows_say_how_much_the_agent_did_and_whether_the_card_is_the_newest_sign()
 }
 
 #[test]
+fn a_question_in_reply_to_a_message_can_be_the_first_thing_the_agent_says_after_sign_in() {
+    let message = |queued| Event::User { text: "Hello".into(), queued, files: Vec::new() };
+    let question = |shape| Event::Ask {
+        id: 2,
+        what: AskKind::Question,
+        title: "What shall I work on?".into(),
+        details: Vec::new(),
+        offers: vec!["Review".into()],
+        shape,
+    };
+    let page = Shape { paged: true, ..Shape::default() };
+    assert_eq!(of(vec![message(false), card(1), question(page.clone())]), (0, true));
+    assert_eq!(of(vec![card(1), message(true), question(page.clone())]), (0, true));
+    for shape in [Shape::default(), Shape { secret: true, ..page.clone() }, Shape { later: true, ..page.clone() }] {
+        assert_eq!(of(vec![card(1), message(false), question(shape)]), (0, true));
+    }
+    for shape in [page, Shape { kept: true, ..Shape::default() }] {
+        assert_eq!(of(vec![card(1), message(false), question(shape.clone())]), (1, false));
+        assert_eq!(of(vec![card(1), message(false), question(shape), card(3)]), (1, true));
+    }
+}
+
+#[test]
 fn a_thread_that_went_to_its_file_keeps_what_its_rows_said_of_the_sign_in_and_is_read_again_where_the_rows_change() {
     let mut rows = Rows::new((0..MIN_ROWS).map(|at| Item::Said(format!("Answer {at}\n"))).collect());
     let mut log = ChatLog::default();
