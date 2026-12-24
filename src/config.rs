@@ -2417,6 +2417,10 @@ pub struct VoiceConfig {
     /// An optional local chat-completions server for spoken questions. Both fields are required.
     /// It receives the spoken question and the previous spoken exchange with that model only.
     pub conversation_port: u16,
+    /// Separate, opt-in loopback endpoint for spoken questions on the Mac.
+    pub realtime_port: u16,
+    pub realtime_model: String,
+    pub realtime_voice: String,
     pub conversation_model: String,
     pub enabled: bool,
     /// Modifiers and a key, joined by dashes, as for the window.
@@ -2458,6 +2462,9 @@ impl Default for VoiceConfig {
     fn default() -> Self {
         VoiceConfig {
             conversation_port: 0,
+            realtime_port: 0,
+            realtime_model: String::new(),
+            realtime_voice: String::new(),
             conversation_model: String::new(),
             enabled: true,
             key: "ctrl-alt-v".to_string(),
@@ -7896,6 +7903,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # chat-completions server on 127.0.0.1. The server may forward them. No audio or Thread history is included.
 # conversation_port = 0
 # conversation_model = ""
+# Optional on Mac only. Leave off unless you run a trusted local Realtime server.
+# Spoken questions send their audio and the previous exchange to 127.0.0.1.
+# Check the server's own privacy and costs first. No account keys are sent.
+# realtime_port = 0
+# realtime_model = ""
+# realtime_voice = ""
 # Which recognizer hears you: "system" (the one of this computer, and the default) or "local" (a speech model that runs on this computer and sends nothing). Settings, Dictation shows
 # "local" only where it was shown to work better than what the system has, and downloads the model only when you press Download there. A "local" that cannot be kept (no model yet, a
 # language it does not take) says why: it never goes on with the system's recognizer or a network instead.

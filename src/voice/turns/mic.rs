@@ -241,6 +241,11 @@ impl SenseMic {
 }
 
 impl Microphone for SenseMic {
+    #[cfg(target_os = "macos")]
+    fn audio_tap(&self, id: CaptureId, tap: super::realtime::Tap) {
+        if let Some(open) = self.open.iter().find(|c| c.id == id) { open.ear.audio_tap(tap) }
+    }
+
     fn access(&self) -> Access {
         (self.senses.access)()
     }

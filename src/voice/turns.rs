@@ -40,6 +40,12 @@
 mod barge;
 mod clean;
 mod driver;
+#[cfg(target_os = "macos")]
+mod loopback;
+#[cfg(target_os = "macos")]
+mod pcm_out;
+#[cfg(target_os = "macos")]
+pub(crate) mod realtime;
 mod echo;
 mod evidence;
 mod ids;

@@ -78,13 +78,15 @@ pub struct Turns {
     /// The sound of the talk that is listened to, as far as the ears have been told of it.
     voiced: Option<Voiced>,
     /// How long the turn that went last took, in numbers (`pace`), and the last words of the person that it is counted from, as they were last seen of the open talk.
+    #[cfg(target_os = "macos")]
+    playing: Option<super::realtime::Playing>,
     pace: Pace,
     spoke: Option<Instant>,
 }
 
 impl Turns {
     pub fn new(mic: Box<dyn Microphone>, speaker: Box<dyn Speaker>) -> Turns {
-        Turns { mic, speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true, parked: Vec::new(), ears: None, voiced: None, pace: Pace::default(), spoke: None }
+        Turns { mic, speaker, routes: Box::new(NoRoutes), tap: ReplyTap::new(), machine: None, language: String::new(), on_device: true, parked: Vec::new(), ears: None, voiced: None, pace: Pace::default(), #[cfg(target_os = "macos")] playing: None, spoke: None }
     }
 
     /// A conversation by the system's own microphone and recognizer, and, where the build has one, its voice.
@@ -97,6 +99,13 @@ impl Turns {
     pub(crate) fn conversation(&mut self, port: u16, model: &str) {
         if let Some(machine) = &mut self.machine {
             machine.conversation(port, model);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn realtime(&mut self, voice: &crate::config::VoiceConfig) {
+        if let Some(machine) = &mut self.machine {
+            machine.audio.endpoint = super::realtime::Endpoint::new(voice.realtime_port, &voice.realtime_model, &voice.realtime_voice);
         }
     }
 
@@ -410,6 +419,14 @@ impl Turns {
                 MicEvent::Lost(capture, why) => Input::MicLost { capture, why },
             });
         }
+        #[cfg(target_os = "macos")]
+        if let Some(player) = self.playing.as_mut() && let Some((how, memory)) = player.poll() {
+            if let Some((question, answer)) = memory && let Some(machine) = self.machine.as_mut() {
+                machine.remember_audio(question, answer);
+            }
+            inputs.push(Input::Spoke { speech: player.id, how });
+            self.playing = None;
+        }
         for (speech, at) in self.speaker.began() {
             self.pace.began(speech, at);
         }
@@ -467,6 +484,14 @@ impl Turns {
                 } else {
                     self.mic.open(id, &self.language, self.on_device)
                 };
+                #[cfg(target_os = "macos")]
+                if opened.is_ok() && self.on_device && let Some(m) = self.machine.as_mut()
+                    && m.audio.endpoint.is_some() && m.mode() == super::Mode::HandsFree
+                {
+                    let tap = super::realtime::Tap::default();
+                    self.mic.audio_tap(id, tap.clone());
+                    m.audio.capture = Some((id, tap));
+                }
                 opened.err().map(|why| Input::OpenFailed { capture: id, why })
             }
             Access::Undecided => {
@@ -542,6 +567,15 @@ impl Turns {
                     }
                     Effect::Speak { id, text } => {
                         voiceless = false;
+                        #[cfg(target_os = "macos")]
+                        if let Some((expected, reply)) = self.machine.as_mut().and_then(|m| m.audio.ready.take()) && expected == id {
+                            self.playing = super::realtime::Playing::start(id, reply);
+                            if self.playing.is_none() {
+                                voiceless = true;
+                                queue.push_back(Input::Spoke { speech: id, how: Spoke::Failed(super::NoVoice::Unavailable) });
+                            }
+                            continue;
+                        }
                         // The sentence that a person asked to hear the voice by is said by the voice that was chosen whatever its language, as the Settings' own sample is: it is that voice that is
                         // heard, not what the Mac would pick for the sentence. It is so for its own speech alone and the process is put back as it was at once: a sentence that cannot be said
                         // is followed in this very run by the reply that was put aside for it, and that reply is read by the language that it is in.
@@ -561,7 +595,11 @@ impl Turns {
                             queue.push_back(Input::Spoke { speech: id, how: Spoke::Failed(why) });
                         }
                     }
-                    Effect::Silence(id) => self.speaker.stop(id),
+                    Effect::Silence(id) => {
+                        #[cfg(target_os = "macos")]
+                        if self.playing.as_ref().is_some_and(|p| p.id == id) { self.playing = None }
+                        self.speaker.stop(id)
+                    }
                     Effect::Disarm => self.tap.disarm(),
                     // A watch never asks the person: the question is for a talk that they began. Where the system was not asked yet, or said no, there is no watch.
                     Effect::Watch { .. } if voiceless => {}

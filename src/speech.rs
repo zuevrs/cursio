@@ -105,6 +105,8 @@ pub struct Settings {
 
 /// An open microphone, and the recognizer fed from it.
 pub trait Ear {
+    #[cfg(target_os = "macos")]
+    fn audio_tap(&self, _tap: crate::voice::turns::realtime::Tap) {}
     /// What this running input reports. Closed inputs and recognizers that own their microphone cannot say.
     fn voice_processing(&self) -> Option<bool> {
         None
@@ -484,6 +486,10 @@ impl Counted {
 }
 
 impl Ear for Counted {
+    #[cfg(target_os = "macos")]
+    fn audio_tap(&self, tap: crate::voice::turns::realtime::Tap) {
+        self.ear.audio_tap(tap)
+    }
     fn voice_processing(&self) -> Option<bool> {
         self.ear.voice_processing()
     }
@@ -1343,6 +1349,7 @@ mod system {
     }
 
     pub struct Listening {
+        audio: Arc<std::sync::OnceLock<crate::voice::turns::realtime::Tap>>,
         engine: Retained<AVAudioEngine>,
         /// The talk, which goes on over a new request where the recognizer ends one by itself (`restart`).
         talk: Arc<Talking>,
@@ -1371,6 +1378,10 @@ mod system {
     }
 
     impl Ear for Listening {
+        fn audio_tap(&self, tap: crate::voice::turns::realtime::Tap) {
+            let _ = self.audio.set(tap);
+        }
+
         fn voice_processing(&self) -> Option<bool> {
             processing_of(&self.engine)
         }
@@ -1447,6 +1458,8 @@ mod system {
         let levels = sink;
         let fed = talk.clone();
         let kept = settings.keep.clone();
+        let audio = Arc::new(std::sync::OnceLock::<crate::voice::turns::realtime::Tap>::new());
+        let attached = audio.clone();
         let count = AtomicU32::new(0);
         let dropped = AtomicU32::new(0);
         let over = Arc::new(AtomicBool::new(false));
@@ -1458,6 +1471,9 @@ mod system {
             // SAFETY: the buffer is live for the call.
             let buffer = unsafe { buffer.as_ref() };
             // The talk takes a copy, which it may hold for the request that follows.
+            if let Some(tap) = attached.get() {
+                first_channel(buffer, |rate, data| tap.push(rate, data));
+            }
             if let Some((sound, length)) = copy_of(buffer, processing) {
                 fed.sound(sound, length);
             } else if dropped.fetch_add(1, Ordering::Relaxed) == 0 {
@@ -1493,7 +1509,7 @@ mod system {
             talk.cancel();
             return Err(tr_f!("The microphone would not open: {why}", why = error.localizedDescription()));
         }
-        Ok(Listening { engine, talk, _tap: tap, closed: Cell::new(false), over })
+        Ok(Listening { audio, engine, talk, _tap: tap, closed: Cell::new(false), over })
     }
 
     /// How much of the last of the sound a watch holds: more than a talk that begins in it asks for (`Onset` asks for two seconds at most).
@@ -1609,7 +1625,7 @@ mod system {
                 taps.sound = Tapped::Fed(talk.clone());
                 taps.levels = sink;
             }
-            Ok(Box::new(Listening { engine: mic.engine, talk, _tap: mic.tap, closed: Cell::new(false), over: mic.over }))
+            Ok(Box::new(Listening { audio: Default::default(), engine: mic.engine, talk, _tap: mic.tap, closed: Cell::new(false), over: mic.over }))
         }
     }
 

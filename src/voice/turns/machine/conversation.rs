@@ -79,7 +79,7 @@ impl Machine {
         }
     }
 
-    pub(super) fn answer_in_call(&mut self, text: &str, now: Instant, fx: &mut Vec<Effect>) -> bool {
+    pub(super) fn answer_in_call(&mut self, _capture: CaptureId, text: &str, now: Instant, fx: &mut Vec<Effect>) -> bool {
         if !self.is_conversation() || self.is_the_replys_own(text, now) || self.is_a_sentence_heard_back(text, now) {
             return false;
         }
@@ -105,8 +105,15 @@ impl Machine {
             Some(Local::Window) => say(tr_const!("No window is shared.")),
             Some(Local::Repeat) => self.conversation.last_answer.clone().unwrap_or_else(|| say(tr_const!("No answer yet."))),
             None => {
-                let Some(model) = self.conversation.model.as_ref() else { return false };
                 if !companion::question(text) { return false }
+                #[cfg(target_os = "macos")]
+                if let Some(endpoint) = self.audio.endpoint.clone() {
+                    let tap = self.audio.capture.take().filter(|(id, _)| *id == _capture).map(|(_, tap)| tap);
+                    self.audio.pending = Some(crate::voice::turns::realtime::Reply::start(endpoint, text, tap, self.conversation.previous.clone()));
+                    self.rest(now, Duration::ZERO);
+                    return true
+                }
+                let Some(model) = self.conversation.model.as_ref() else { return false };
                 self.conversation.pending = Some(model.ask(text, self.conversation.previous.as_ref(), now));
                 self.rest(now, Duration::ZERO);
                 return true;
@@ -120,6 +127,28 @@ impl Machine {
         if self.held.is_some() && self.quietly_listening(now) && self.sent.is_none() && self.is_conversation() {
             self.take_floor(now, fx);
             return;
+        }
+        #[cfg(target_os = "macos")]
+        if self.audio.pending.is_some() {
+            if !self.is_conversation() || matches!(self.phase, Phase::Paused(_) | Phase::Ended(_)) {
+                self.audio.pending = None;
+                return
+            }
+            if !matches!(self.phase, Phase::Idle | Phase::Waiting) && !self.quietly_listening(now) { return }
+            let Some(ok) = self.audio.pending.as_mut().and_then(|q| q.ready()) else { return };
+            let Some(q) = self.audio.pending.take() else { return };
+            self.take_floor(now, fx);
+            if ok {
+                self.say(String::new(), Saying::Announce, now, fx);
+                if let Some(talk) = self.talk.as_mut() {
+                    talk.until = now + Duration::from_secs(32);
+                    self.audio.ready = Some((talk.id, q));
+                }
+            } else {
+                let reason = i18n::text_for(language(&q.question), tr_const!("The voice model didn't reply. Nothing was sent to the Thread."));
+                self.say(reason.to_owned(), Saying::Announce, now, fx);
+            }
+            return
         }
         if self.conversation.pending.is_none() { return }
         if !self.is_conversation() || matches!(self.phase, Phase::Paused(_) | Phase::Ended(_)) {
@@ -143,7 +172,7 @@ impl Machine {
     pub(super) fn quick_conversation(&self, words: &str) -> bool {
         self.is_conversation() && (intent(words).is_some() || spoken_hang_up(words)
             || (self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some()) && goes_on::complete_lookup(words))
-            || (self.conversation.model.is_some() && words.split_whitespace().count() >= 3 && companion::question(words)))
+            || (self.has_voice_backend() && words.split_whitespace().count() >= 3 && companion::question(words)))
     }
 
     // A soft interruption should hold the screen before the recognizer has a transcript. Only adjust
@@ -153,7 +182,21 @@ impl Machine {
             && self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some())
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn remember_audio(&mut self, question: String, answer: String) {
+        self.conversation.last_answer = Some(answer.clone());
+        self.conversation.previous = Some((question, answer));
+    }
+
+    fn has_voice_backend(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.audio.endpoint.is_some() { return true }
+        self.conversation.model.is_some()
+    }
+
     pub(super) fn cancel_answer(&mut self) {
+        #[cfg(target_os = "macos")]
+        { self.audio.pending = None; }
         self.conversation.pending = None;
     }
 

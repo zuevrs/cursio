@@ -525,6 +525,8 @@ impl Shell {
         }
         // What is said is heard by the screen control of the Thread first, where the host has one (`ears.rs`).
         turns.conversation(self.config.voice.conversation_port, &self.config.voice.conversation_model);
+        #[cfg(target_os = "macos")]
+        turns.realtime(&self.config.voice);
         // The first sound can arrive before the first periodic look. Give the controller this Thread's actual state before opening the microphone.
         self.call_works(&workspace, pane, &target.look(), cx);
         turns.overhear(self.call_ears(&workspace, pane, cx));

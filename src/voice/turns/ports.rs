@@ -26,6 +26,8 @@ pub enum MicEvent {
 
 /// The microphone and the recognizer that listens to it: the system's own, the one that ordinary dictation uses.
 pub trait Microphone {
+    #[cfg(target_os = "macos")]
+    fn audio_tap(&self, _id: CaptureId, _tap: super::realtime::Tap) {}
     /// Whether the system lets Cursio listen.
     fn access(&self) -> Access;
     /// Asks the system, which shows its own question; the answer comes with `poll`.

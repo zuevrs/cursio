@@ -320,6 +320,8 @@ struct Spoken {
 
 pub struct Machine {
     conversation: conversation::Conversation,
+    #[cfg(target_os = "macos")]
+    pub(super) audio: super::realtime::Lane,
     call: Call,
     binding: Binding,
     cfg: Config,
@@ -396,6 +398,8 @@ impl Machine {
         let mode = if cfg.hands_free { Mode::HandsFree } else { Mode::PushToTalk };
         Machine {
             conversation: Default::default(),
+            #[cfg(target_os = "macos")]
+            audio: Default::default(),
             call,
             binding,
             cfg,
@@ -605,6 +609,10 @@ impl Machine {
         }
         self.settle(now, &mut fx);
         self.sync_watch(now, &mut fx);
+        #[cfg(target_os = "macos")]
+        if self.audio.capture.as_ref().is_some_and(|(id, _)| Some(*id) != self.open_capture()) {
+            self.audio.capture = None;
+        }
         fx
     }
 
@@ -1034,7 +1042,7 @@ impl Machine {
                     return self.rest(now, Duration::ZERO);
                 }
                 self.cancel_answer();
-                if !cap.lent_moved && !cap.heard_without_tool && self.answer_in_call(&text, now, fx) {
+                if !cap.lent_moved && !cap.heard_without_tool && self.answer_in_call(cap.id, &text, now, fx) {
                     return;
                 }
                 if self.conversation.enabled && self.held.is_some() {
