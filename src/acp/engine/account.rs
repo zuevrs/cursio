@@ -157,6 +157,47 @@ impl Engine {
         Ok(true)
     }
 
+    /// The replacement may name a session other than the one the queue was held under.
+    /// Its own waiting list was never loaded. Only our exact transfer may occupy that file.
+    pub(super) fn check_replacement_queue(&mut self, session: &str, out: &mut Vec<Out>) -> std::io::Result<()> {
+        if self.switching.is_none() || !self.chat.on {
+            return Ok(());
+        }
+        let key = self.queue_key(session);
+        let home = self.queue_home();
+        if !crate::scrollsave::queue_path(&home, &key).try_exists()? {
+            return Ok(());
+        }
+        if self.transfer.as_ref().is_some_and(|transfer| transfer.key == key) {
+            let saved = crate::scrollsave::read_queue_in(&home, std::slice::from_ref(&key));
+            let pending = self.queue.iter().filter(|item| item.for_replacement && !item.wake).map(Saying::queued_line);
+            if !saved.is_empty() && saved.into_iter().eq(pending) {
+                return Ok(());
+            }
+            // A second writer replaced our file. Return only the missing messages
+            // to the field without clearing the file that now belongs to that writer.
+            self.transfer = None;
+            let mut rows = Vec::new();
+            let mut row = 0;
+            self.queue.retain(|item| {
+                if item.for_replacement {
+                    rows.push((row, item.text.clone(), item.files.clone()));
+                    return false;
+                }
+                if !item.wake {
+                    row += 1;
+                }
+                true
+            });
+            let (texts, files) = rows.into_iter().map(|(at, text, files)| {
+                self.window(out, chat::Event::Unqueued { at });
+                (text, files)
+            }).unzip();
+            self.window(out, dropped_event(texts, files));
+        }
+        Err(std::io::ErrorKind::AlreadyExists.into())
+    }
+
     /// Holds a turn back, and asks for the agent to be begun again on the account that is in use (`restart_for_account`). The turn goes
     /// first in the queue of what waits, so that it is what the window shows waiting, in its place, and what a Stop, a remove or a send now
     /// finds there; it is the first of the new session and begins when that is up (`begin_held`).

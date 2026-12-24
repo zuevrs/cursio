@@ -379,6 +379,49 @@ fn a_profile_change_during_a_turn_keeps_each_queue_private_until_the_next_hello(
 }
 
 #[test]
+fn a_replacement_does_not_overwrite_an_unread_queue_when_it_names_its_session() {
+    use crate::scrollsave::{QueuedLine, read_queue_in, write_queue_in};
+
+    for (session, occupied) in [("s2", true), ("s1", true), ("s1", false)] {
+        let profiles = Profiles::new("acct-overlap");
+        let mut talk = thread_on(&profiles, "alpha");
+        let home = talk.engine.queue_folder.clone().unwrap();
+        let other = thread_on(&profiles, "work");
+        let held = [other.engine.queue_key("s1")];
+        let destination = [other.engine.queue_key(session)];
+        profiles.switch_to("work");
+        say(&mut talk, "new words");
+        talk.ev(Ev::Restarted(Ok(Some(profiles.dir("work")))));
+        let pending = read_queue_in(&home, &held);
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].text, "new words");
+        let earlier = [QueuedLine { text: "earlier words".into(), files: vec!["/w/earlier.txt".into()], ..Default::default() }];
+        if occupied {
+            write_queue_in(&home, &destination, &earlier).unwrap();
+        }
+        talk.heard();
+        comes_up(&mut talk, session);
+        if occupied {
+            assert_eq!(talk.exit, Some(1));
+            assert!(prompts(&talk).is_empty());
+            assert_eq!(read_queue_in(&home, &destination), earlier);
+            let events = talk.heard();
+            if destination != held {
+                assert_eq!(talk.engine.waiting(), ["new words"]);
+                assert_eq!(read_queue_in(&home, &held), pending);
+            } else {
+                assert!(talk.engine.waiting().is_empty());
+                assert!(events.iter().any(|e| matches!(e, chat::Event::QueueDropped { texts, .. } if texts == &["new words"])));
+            }
+            assert!(!events.iter().any(|e| matches!(e, chat::Event::Hello { ready: true, .. })));
+        } else {
+            assert_eq!(prompts(&talk), [pair("s1", "new words")]);
+            assert!(read_queue_in(&home, &destination).is_empty());
+        }
+    }
+}
+
+#[test]
 fn what_waits_in_the_queue_and_what_the_thread_shows_survive_the_restart() {
     let profiles = Profiles::new("acct-queue");
     let mut talk = thread_on(&profiles, "alpha");

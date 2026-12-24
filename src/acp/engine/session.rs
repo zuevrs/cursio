@@ -1098,6 +1098,13 @@ impl Engine {
             let words = self.no_session_words(&asked);
             return self.fatal(words, out);
         }
+        if let Err(error) = self.check_replacement_queue(&session, out) {
+            // Stop before Hello, before merging either list and before sending the held turn.
+            self.held = None;
+            self.queue_paused = true;
+            let words = tr_f!("Could not save the queue. No messages changed. {why}", why = crate::io_words::why(&error));
+            return self.fatal(words, out);
+        }
         // The last of what the user said that was told again is whole now.
         for draw in self.transcript.whole_asked() {
             self.show(draw, out);
