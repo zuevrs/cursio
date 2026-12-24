@@ -104,17 +104,25 @@ pub fn first_phrase(partial: &str) -> Option<String> {
 /// Keep the full reply in the transcript. Speak a short confirmation only if the rest is
 /// commentary about the click, without a warning, question or another required step.
 pub(super) fn brief_click(reply: &mut Speakable) {
-    let Some(first) = first_phrase(&reply.text) else { return };
+    // A finished reply has no streaming minimum. A click can be confirmed in a few words.
+    if reply.cut || reply.left_out.any() { return }
+
     #[derive(serde::Deserialize)]
-    struct Vocabulary { confirmation: Vec<String>, description: Vec<String>, qualification: Vec<String> }
+    struct Vocabulary { confirmation: Vec<String>, description: Vec<String>, commentary: Vec<String> }
     static WORDS: std::sync::LazyLock<Option<Vocabulary>> = std::sync::LazyLock::new(|| toml::from_str(include_str!("click_reply.toml")).ok());
     let Some(words) = WORDS.as_ref() else { return };
-    let lower = first.to_lowercase();
-    if !words.confirmation.iter().any(|s| lower.contains(s)) { return }
-    let tail = reply.text[first.len()..].trim().to_lowercase();
-    if !words.description.iter().any(|s| tail.starts_with(s))
-        || tail.contains(['?', '!', ':']) || tail.split(|c: char| !c.is_alphabetic() && c != '\'').any(|w| words.qualification.iter().any(|s| s == w))
+    let Some(end) = sentence_ends(&reply.text).into_iter().chain(reply.text.match_indices([',', '—', ';']).map(|(i, _)| i))
+        .filter(|&i| {
+            let head = reply.text[..i].trim_end().to_lowercase();
+            words.confirmation.iter().any(|s| head.starts_with(s) || head.contains(&format!(". {s}")))
+                && !head.contains(['?', '!'])
+                && words.description.iter().any(|s| reply.text[i..].trim_start_matches([',', '—', ';', ' ']).to_lowercase().starts_with(s))
+        }).min() else { return };
+    let mut first = reply.text[..end].trim_end().to_owned();
+    let tail = reply.text[end..].trim_start_matches([',', '—', ';', ' ']).to_lowercase();
+    if tail.contains(['?', '!', ':']) || tail.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).any(|w| !words.commentary.iter().any(|s| s == w))
     { return }
+    if !first.ends_with('.') { first.push('.') }
     reply.shown = Some(std::mem::replace(&mut reply.text, first));
 }
 

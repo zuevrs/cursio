@@ -87,3 +87,20 @@ fn a_long_click_confirmation_keeps_the_detail_and_never_skips_a_warning() {
         assert_eq!(reply.shown.as_deref().unwrap_or(&reply.text), words);
     }
 }
+
+#[test]
+fn the_finished_confirmation_does_not_need_three_streamed_sentences() {
+    for join in [", она", ". Она", " — она"] {
+        let words = format!("Нажал кнопку Контакты{join} сработала и исчезла с экрана. Вместо неё появилась кнопка Done.");
+        let mut reply = clean::speakable(&words, 450);
+        clean::brief_click(&mut reply);
+        assert_eq!(reply.text, "Нажал кнопку Контакты.");
+        assert_eq!(reply.shown.as_deref(), Some(words.as_str()));
+        for extra in [" Но возникла ошибка.", " Продолжить?", " Нужно подтверждение."] {
+            let mut warning = clean::speakable(&format!("{words}{extra}"), 450);
+            let original = warning.clone();
+            clean::brief_click(&mut warning);
+            assert_eq!(warning, original);
+        }
+    }
+}
