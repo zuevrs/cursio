@@ -139,6 +139,37 @@ fn a_press_of_each_way_asks_the_window_for_what_it_says_and_the_button_that_talk
     assert_eq!(*asked.borrow(), [CallPanelEvent::End]);
 }
 
+/// The separate call and the ordinary Thread need distinct presses, including after a failed connection.
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn a_press_for_codex_voice_does_not_send_the_draft_or_start_the_thread_call(cx: &mut TestAppContext) {
+    use crate::codex_bridge::subscription::Stage;
+    let (_guard, handle, _terminal, view) = thread_with_rows(cx, "Codex");
+    let asked = asked_of(cx, &view);
+    let draft = "keep this in my Thread";
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_text(draft, window, cx))).unwrap();
+    for (stage, button, expected) in [
+        (Stage::Offer, "call-codex", CallPanelEvent::Direct),
+        (Stage::Connecting, "call-direct-end", CallPanelEvent::End),
+        (Stage::Listening, "call-direct-end", CallPanelEvent::End),
+        (Stage::Failed, "call-local", CallPanelEvent::Begin),
+        (Stage::Ended, "call-not-now", CallPanelEvent::Close),
+        (Stage::Offer, "call-local", CallPanelEvent::Begin),
+    ] {
+        let mut shown = model("Codex", snapshot(Phase::Idle));
+        shown.what = What::Direct(stage);
+        show(cx, handle, &view, Some(shown));
+        cx.update_window(handle, |_, window, cx| {
+            drawn_in(window, cx, 860.0);
+            click_on(window, cx, button);
+        }).unwrap();
+        cx.run_until_parked();
+        assert_eq!(*asked.borrow(), [expected], "{stage:?}");
+        asked.borrow_mut().clear();
+        assert_eq!(view.read_with(cx, |view, cx| view.draft(cx)), draft, "{stage:?}");
+    }
+}
+
 /// The row that the text button of the strip would take the Thread to now, if any.
 fn text_row(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Option<usize> {
     view.read_with(cx, |view, cx| view.call_text_row(cx))
