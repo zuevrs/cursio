@@ -1,5 +1,6 @@
 //! One reply on the Mac. Chunks go directly from memory to the default output device.
 //! The queue owns the audio buffers. The callback only hands a buffer back for reuse.
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::ptr::{self, null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +17,7 @@ pub(super) struct Output {
     low: Option<u8>,
     end_sample: Option<f64>,
     expected: Option<Instant>,
+    stalled: Cell<bool>,
 }
 
 impl Output {
@@ -33,7 +35,7 @@ impl Output {
             return None;
         }
         let free = (0..LIMIT).map(|_| AtomicBool::new(true)).collect();
-        Some(Self { queue, buffers: Vec::new(), free, low: None, end_sample: None, expected: None })
+        Some(Self { queue, buffers: Vec::new(), free, low: None, end_sample: None, expected: None, stalled: Cell::new(false) })
     }
 
     fn take(&mut self) -> Option<*mut Buffer> {
@@ -92,8 +94,18 @@ impl Output {
         // On device loss, never strand the conversation waiting for a callback that won't arrive.
         let now = Instant::now();
         if now >= expected + Duration::from_secs(2) {
+            if self.pending(expected, now) { self.stalled.set(true); }
             return false;
         }
+        self.pending(expected, now)
+    }
+
+    /// Check after busy returns false. A wedged device has not delivered the reply.
+    pub(super) fn failed(&self) -> bool {
+        self.stalled.get()
+    }
+
+    fn pending(&self, expected: Instant, now: Instant) -> bool {
         if self.free[..self.buffers.len()].iter().any(|f| !f.load(Ordering::Acquire)) {
             return true;
         }
