@@ -232,6 +232,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reopening_a_silent_tab_moves_only_its_own_draft_when_the_session_number_was_reused() {
+        let drafts = crate::testkit::scrollsave::use_test_draft_dir("reopen-draft-owner");
+        let state = drafts.path();
+        let key = |slot: &str, agent| test_key(state, slot, agent, "/work");
+        let read = |slot, agent| scrollsave::read_chat_draft_in(state, &[key(slot, agent)]).map(|draft| draft.text);
+        let old = "chat-session::same";
+        let new = "chat-pane::7";
+        for agent in ["claude", "codex"] {
+            let draft = scrollsave::ChatDraft { text: agent.to_owned(), ..Default::default() };
+            scrollsave::write_chat_draft_in(state, &[key(old, agent)], &draft).unwrap();
+        }
+        ChatView::carry_session_draft("", "same", 7, "codex", Path::new("/work"));
+        assert_eq!(read(old, "claude").as_deref(), Some("claude"));
+        assert_eq!(read(new, "codex").as_deref(), Some("codex"));
+        assert!(read(new, "claude").is_none());
+        assert!(read(old, "codex").is_none());
+    }
+
+    #[test]
     fn two_panes_before_their_sessions_follow_two_renumberings_and_a_switch() {
         let drafts = crate::testkit::scrollsave::use_test_draft_dir("two-draft-moves");
         let state = drafts.path();

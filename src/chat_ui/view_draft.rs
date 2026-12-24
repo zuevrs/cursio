@@ -823,8 +823,14 @@ impl ChatView {
     /// The words that were left in the field of a Thread that nobody spoke in when its tab was closed are kept under its session (`Workspace::drop_pane_as` lets go of the number of its
     /// pane only), and the tab that is brought back begins a new Thread, whose session is another one: it would never look under that key. They go to the number of the pane `to` that
     /// the new Thread has, where it looks for them as it comes up, and are let go of under the old session once that key has them (`reopen_closed_tab`, b5957).
-    pub(crate) fn carry_session_draft(machine: &str, session: &str, to: u32) {
-        Self::carry_under(&[format!("chat-session:{machine}:{session}")], &[pane_draft_key(machine, to)]);
+    pub(crate) fn carry_session_draft(machine: &str, session: &str, to: u32, agent: &str, folder: &Path) {
+        let Some(state) = crate::scrollsave::draft_state_dir() else { return };
+        // A closed tab knows the agent and project it is reopening. A session
+        // number alone says nothing about whose words should leave that slot.
+        let mut keys = [format!("chat-session:{machine}:{session}"), pane_draft_key(machine, to)];
+        draft_owner::for_switch(&state, &mut keys, machine, agent, folder);
+        let [old, new] = keys;
+        Self::carry_one(&state, old, new);
     }
 
     /// What the draft under the keys `from` holds goes under the keys `to`, and is let go of under `from`. What belongs to the conversation that is left (the edits of its messages, and
@@ -835,13 +841,17 @@ impl ChatView {
         };
         let ([source], [target]) = (from, to) else { return };
         for (old, new) in draft_owner::moves(&state_dir, source.clone(), target) {
-            let from = std::slice::from_ref(&old);
-            let Some(mut draft) = crate::scrollsave::read_chat_draft_in(&state_dir, from) else { continue };
-            draft.edits.clear();
-            draft.open_edit = None;
-            if !draft.is_empty() && crate::scrollsave::write_chat_draft_in(&state_dir, &[new], &draft).is_ok() {
-                crate::scrollsave::clear_draft_in(&state_dir, from);
-            }
+            Self::carry_one(&state_dir, old, new);
+        }
+    }
+
+    fn carry_one(state: &Path, old: String, new: String) {
+        let from = std::slice::from_ref(&old);
+        let Some(mut draft) = crate::scrollsave::read_chat_draft_in(state, from) else { return };
+        draft.edits.clear();
+        draft.open_edit = None;
+        if !draft.is_empty() && crate::scrollsave::write_chat_draft_in(state, &[new], &draft).is_ok() {
+            crate::scrollsave::clear_draft_in(state, from);
         }
     }
 
