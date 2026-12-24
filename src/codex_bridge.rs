@@ -76,6 +76,8 @@ const STEER_LINE_WITHIN: Duration = Duration::from_secs(2);
 
 /// The voice call of Codex itself: the requests that begin or feed one are refused at both doors of the relay, and what a call would need is built only against a synthetic server in tests.
 mod live;
+mod owner;
+pub(crate) use owner::{ConfirmedThread, confirmed_thread};
 #[cfg(target_os = "macos")]
 pub(crate) mod subscription;
 
@@ -1127,6 +1129,7 @@ fn remember<T>(list: &mut Vec<T>, item: T) {
 /// cleared the turn, and a steer of the chat named a thread that has no turn that runs (the server refused it: "no active turn to steer").
 #[derive(Default)]
 struct ActiveTurn {
+    owner: Option<owner::Owner>,
     thread_id: Option<String>,
     turn_id: Option<String>,
     /// Once the adapter has addressed a thread, notifications about other threads cannot redirect a steer.
@@ -1177,6 +1180,9 @@ fn note_client_line(active: &Mutex<ActiveTurn>, line: &str, reply_to: Option<Uni
     let Ok(mut value) = serde_json::from_str::<Value>(line) else { return line.to_string() };
     let method = value.get("method").and_then(Value::as_str).unwrap_or_default().to_string();
     let mut state = active.lock().unwrap_or_else(|e| e.into_inner());
+    if reply_to.is_none() && let ActiveTurn { owner: Some(owner), ephemeral, .. } = &mut *state {
+        owner.adapter(&value, ephemeral);
+    }
     if matches!(method.as_str(), "thread/resume" | "thread/start" | "turn/start")
         && let Some(tid) = value.pointer("/params/threadId").and_then(Value::as_str).filter(|s| !s.is_empty())
     {
@@ -1228,6 +1234,9 @@ fn note_client_line(active: &Mutex<ActiveTurn>, line: &str, reply_to: Option<Uni
 fn note_server_line(active: &Mutex<ActiveTurn>, line: &str) -> Option<(UnixStream, String)> {
     let Ok(mut value) = serde_json::from_str::<Value>(line) else { return None };
     let mut state = active.lock().unwrap_or_else(|e| e.into_inner());
+    if let ActiveTurn { owner: Some(owner), ephemeral, .. } = &mut *state {
+        owner.server(&value, ephemeral);
+    }
     match value.get("method").and_then(Value::as_str) {
         Some("thread/started") => {
             if let Some(thread) = value.pointer("/params/thread") {
@@ -1294,14 +1303,19 @@ fn pump(input: impl BufRead + Send + 'static, output: impl Write, link: Link) ->
     pump_with_steer(input, output, link, steer_sock.as_deref())
 }
 
-fn pump_with_steer(
+fn pump_with_steer(input: impl BufRead + Send + 'static, output: impl Write, link: Link, steer_sock: Option<&Path>) -> i32 {
+    pump_on(input, output, link, steer_sock, None)
+}
+
+fn pump_on(
     input: impl BufRead + Send + 'static,
     mut output: impl Write,
     link: Link,
     steer_sock: Option<&Path>,
+    owner: Option<owner::Owner>,
 ) -> i32 {
     let hung_up = Arc::new(AtomicBool::new(false));
-    let active = Arc::new(Mutex::new(ActiveTurn::default()));
+    let active = Arc::new(Mutex::new(ActiveTurn { owner, ..ActiveTurn::default() }));
     let (out, flag, reader_active, knock) = (link.out.clone(), hung_up.clone(), active.clone(), link.knock.clone());
     let reader = std::thread::Builder::new().name("codex relay".into()).spawn(move || {
         for line in input.lines() {
@@ -1323,7 +1337,7 @@ fn pump_with_steer(
             }
         }
         // The adapter is done: the relay is knocked awake and ends, and the link says goodbye as it is let go of.
-        flag.store(true, Ordering::Relaxed);
+        flag.store(true, Ordering::Release);
         let _ = knock.send(Incoming::Ready);
     });
     if reader.is_err() {
@@ -1359,6 +1373,11 @@ fn pump_with_steer(
                                 let mut reply = reply_copy;
                                 let _ = reply.write_all(answer.as_bytes()).and_then(|()| reply.write_all(b"\n")).and_then(|()| reply.flush());
                             }
+                            continue;
+                        }
+                        if let Some(answer) = owner::answer(&steer_active, line.trim(), &steer_flag) {
+                            let mut reply = reply_copy;
+                            let _ = writeln!(reply, "{answer}");
                             continue;
                         }
                         let forwarded = note_client_line(&steer_active, line.trim(), Some(reply_copy));
@@ -1400,6 +1419,7 @@ fn pump_with_steer(
             Err(_) => break if hung_up.load(Ordering::Relaxed) { 0 } else { 1 },
         }
     };
+    hung_up.store(true, Ordering::Release);
     if let Some(sock_path) = steer_sock {
         let _ = std::fs::remove_file(sock_path);
     }
@@ -1439,7 +1459,8 @@ pub fn relay(args: &[String]) -> i32 {
         let Ok(link) = Link::connect_within(stdout, stdin, Framing::Lines, Proxy(Some(child)), Duration::ZERO) else {
             return 1;
         };
-        return pump(io::BufReader::new(io::stdin()), io::stdout(), link);
+        let sock = std::env::var_os(STEER_SOCK_ENV).filter(|v| !v.is_empty()).map(PathBuf::from);
+        return pump_on(io::BufReader::new(io::stdin()), io::stdout(), link, sock.as_deref(), Some(owner::Owner::default()));
     }
     serve(&Target::here(), io::BufReader::new(io::stdin()), io::stdout())
 }

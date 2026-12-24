@@ -1,0 +1,227 @@
+//! A local read of the Thread that the private relay saw the adapter open. A steering target is not evidence:
+//! it can come from an unsolicited notice, a search result, or the requested id before a resume has succeeded.
+use super::*;
+
+const QUERY: &str = "cursio/confirmedThread";
+const WITHIN: Duration = Duration::from_secs(1);
+
+/// Compare the whole value on this same child socket. A resume of even the same id needs a fresh agreement.
+/// This does not identify a login or grant permission to start a call.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct ConfirmedThread {
+    pub(crate) thread_id: String,
+    pub(crate) generation: String,
+}
+
+fn nonce() -> Option<String> {
+    let mut bytes = [0; 16];
+    crate::os_fs::random_bytes(&mut bytes)?;
+    Some(format!("{:032x}", u128::from_be_bytes(bytes)))
+}
+
+fn thread_id(value: &Value) -> Option<&str> {
+    value.as_str().filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(|c| c.is_whitespace() || c.is_control()))
+}
+
+/// A blocking, read-only exchange on the child socket. No fallback to the adapter or to another server.
+pub(crate) fn confirmed_thread(socket: &Path) -> Option<ConfirmedThread> {
+    if !crate::peer::own_socket(socket) {
+        return None;
+    }
+    let mut stream = UnixStream::connect(socket).ok()?;
+    if !crate::peer::same_user(&stream) {
+        return None;
+    }
+    stream.set_read_timeout(Some(WITHIN)).ok()?;
+    stream.set_write_timeout(Some(WITHIN)).ok()?;
+    let id = nonce()?;
+    writeln!(stream, "{}", json!({"method": QUERY, "id": id})).ok()?;
+    stream.flush().ok()?;
+    let mut line = String::new();
+    io::BufReader::new(stream.take(4096)).read_line(&mut line).ok()?;
+    let v: Value = serde_json::from_str(&line).ok()?;
+    if !line.ends_with('\n') || v["id"] != id || v.get("method").is_some() || v.get("error").is_some() {
+        return None;
+    }
+    let generation = v["result"]["generation"].as_str()?;
+    if generation.len() != 32 || !generation.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(ConfirmedThread { thread_id: thread_id(&v["result"]["threadId"])?.into(), generation: generation.into() })
+}
+
+#[derive(Default)]
+pub(super) struct Owner {
+    opening: Option<(Value, Option<String>)>,
+    current: Option<ConfirmedThread>,
+}
+
+impl Owner {
+    pub(super) fn adapter(&mut self, v: &Value, ephemeral: &[String]) {
+        let method = v["method"].as_str();
+        let id = &v["id"];
+        if method.is_some() && self.opening.as_ref().is_some_and(|(request, _)| request == id) {
+            self.opening = None; // A reused request number makes an answer ambiguous.
+            return;
+        }
+        let params = &v["params"];
+        match method {
+            Some("thread/start" | "thread/resume") => {
+                if method == Some("thread/start") && params["ephemeral"] == true {
+                    return;
+                }
+                *self = Self::default();
+                if !(id.is_i64() || id.is_u64() || id.is_string()) || !params.is_object() {
+                    return;
+                }
+                let requested = thread_id(&params["threadId"]);
+                if method == Some("thread/resume") && requested.is_none() {
+                    return;
+                }
+                self.opening = Some((id.clone(), requested.map(str::to_owned)));
+            }
+            Some("turn/start") => {
+                let target = thread_id(&params["threadId"]);
+                if !ephemeral.iter().any(|name| Some(name.as_str()) == target)
+                    && self.current.as_ref().is_none_or(|owner| Some(owner.thread_id.as_str()) != target)
+                {
+                    *self = Self::default();
+                }
+            }
+            Some("thread/fork" | "thread/unsubscribe" | "account/logout" | "account/login/start") => *self = Self::default(),
+            _ => {}
+        }
+    }
+
+    pub(super) fn server(&mut self, v: &Value, ephemeral: &[String]) {
+        if let Some(method) = v.get("method") {
+            let target = thread_id(&v["params"]["threadId"]);
+            let closed = matches!(method.as_str(), Some("thread/closed" | "thread/archived"))
+                && !ephemeral.iter().any(|name| Some(name.as_str()) == target)
+                && self.current.as_ref().is_none_or(|o| target.is_none_or(|id| id == o.thread_id));
+            if method == "account/updated" || closed {
+                *self = Self::default();
+            }
+            return;
+        }
+        if !self.opening.as_ref().is_some_and(|(request, _)| request == &v["id"]) {
+            return;
+        }
+        let Some((_, requested)) = self.opening.take() else { return };
+        let thread = &v["result"]["thread"];
+        let Some(id) = thread_id(&thread["id"]) else { return };
+        if v.get("error").is_some() || thread["ephemeral"] != false || ephemeral.iter().any(|name| name == id)
+            || requested.as_deref().is_some_and(|want| want != id)
+        {
+            return;
+        }
+        self.current = nonce().map(|generation| ConfirmedThread { thread_id: id.into(), generation });
+    }
+}
+
+/// Consume this method locally even on a shared relay. No query or answer goes on the adapter's connection.
+pub(super) fn answer(active: &Mutex<ActiveTurn>, line: &str, ended: &AtomicBool) -> Option<Value> {
+    let request: Value = serde_json::from_str(line).ok()?;
+    if request["method"] != QUERY {
+        return None;
+    }
+    let Some(id) = request["id"].as_str().filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())) else {
+        return Some(Value::Null);
+    };
+    let active = active.lock().unwrap_or_else(|e| e.into_inner());
+    let owner = active.owner.as_ref().and_then(|owner| owner.current.as_ref()).filter(|_| !ended.load(Ordering::Acquire));
+    let result = owner.map(|o| json!({"threadId":o.thread_id, "generation":o.generation}));
+    Some(json!({"id":id, "result":result}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn open(id: u64, name: &str) -> Value {
+        json!({"method":"thread/resume","id":id,"params":{"threadId":name}})
+    }
+
+    fn result(id: u64, name: &str) -> Value {
+        json!({"id":id, "result":{"thread":{"id":name,"ephemeral":false}}})
+    }
+
+    #[test]
+    fn only_a_matching_answer_to_the_latest_request_can_confirm_a_thread() {
+        let active = Mutex::new(ActiveTurn { owner: Some(Owner::default()), ..ActiveTurn::default() });
+        let ask = |v: Value| { note_client_line(&active, &v.to_string(), None); };
+        let hear = |v: Value| { note_server_line(&active, &v.to_string()); };
+        let current = || active.lock().unwrap().owner.as_ref().unwrap().current.clone();
+        ask(open(1, "early"));
+        ask(open(2, "late"));
+        hear(result(1, "early"));
+        hear(json!({"method":"thread/started","params":{"thread":{"id":"late", "ephemeral":false}}}));
+        assert!(current().is_none());
+        hear(result(2, "wrong"));
+        hear(result(2, "late"));
+        assert!(current().is_none());
+        ask(open(3, "late"));
+        hear(result(3, "late"));
+        let first = current().unwrap();
+        assert_eq!(first.thread_id, "late");
+        ask(json!({"method":"thread/start","id":4,"params":{"ephemeral":true}}));
+        hear(json!({"id":4,"result":{"thread":{"id":"title","ephemeral":true}}}));
+        ask(json!({"method":"turn/start","id":5,"params":{"threadId":"title"}}));
+        hear(json!({"method":"thread/closed","params":{"threadId":"title"}}));
+        assert!(current().as_ref() == Some(&first));
+        ask(open(6, "late"));
+        assert!(current().is_none());
+        hear(result(6, "late"));
+        assert_ne!(current().unwrap().generation, first.generation);
+        ask(json!({"method":"turn/start","id":7,"params":{"threadId":"another"}}));
+        assert!(current().is_none());
+        ask(open(8, "late"));
+        hear(json!({"method":"account/updated","params":{}}));
+        hear(result(8, "late"));
+        assert!(current().is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_private_socket_confirms_locally_and_never_asks_the_server() {
+        for private in [true, false] {
+            let path = steer_socket_for_child();
+            let socket = path.clone();
+            let (mut client, adapter) = UnixStream::pair().unwrap();
+            let (mut daemon, server) = UnixStream::pair().unwrap();
+            let wait = crate::testkit::slack_for(Duration::from_secs(5));
+            client.set_read_timeout(Some(wait)).unwrap();
+            daemon.set_read_timeout(Some(wait)).unwrap();
+            let link = Link::connect_within(server.try_clone().unwrap(), server, Framing::Lines, Proxy(None), Duration::ZERO).unwrap();
+            let child = std::thread::spawn(move || {
+                let input = io::BufReader::new(adapter.try_clone().unwrap());
+                pump_on(input, adapter, link, Some(&socket), private.then(Owner::default))
+            });
+            let crossed = |from: &mut UnixStream, to: &UnixStream, v: Value| {
+                writeln!(from, "{v}").unwrap();
+                let mut line = String::new();
+                io::BufReader::new(to).read_line(&mut line).unwrap();
+                assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), v);
+            };
+            crossed(&mut client, &daemon, json!({"method":"thread/start","id":1,"params":{}}));
+            crossed(&mut daemon, &client, result(1, "real"));
+            let until = Instant::now() + wait;
+            while !crate::peer::own_socket(&path) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(crate::peer::own_socket(&path));
+            let found = confirmed_thread(&path);
+            assert_eq!(found.as_ref().map(|t| t.thread_id.as_str()), private.then_some("real"));
+            crossed(&mut client, &daemon, open(2, "another"));
+            assert!(confirmed_thread(&path).is_none());
+            crossed(&mut daemon, &client, result(2, "another"));
+            assert_eq!(confirmed_thread(&path).is_some(), private);
+            crossed(&mut daemon, &client, json!({"method":"account/updated","params":{}}));
+            assert!(confirmed_thread(&path).is_none());
+            crossed(&mut client, &daemon, json!({"method":"thread/list","id":3,"params":{}}));
+            drop(client);
+            assert_eq!(child.join().unwrap(), 0);
+            assert!(confirmed_thread(&path).is_none());
+        }
+    }
+}
