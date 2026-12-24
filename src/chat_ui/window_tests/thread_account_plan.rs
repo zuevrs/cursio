@@ -178,6 +178,27 @@ fn the_old_thread_of_the_first_account_cannot_set_a_message_for_a_reset_while_th
 }
 
 #[gpui_kit::test]
+fn the_clock_cannot_send_to_the_next_account_while_the_log_still_names_the_first(cx: &mut TestAppContext) {
+    let store = two_accounts(Product::Codex, "thread-clock-moved");
+    let _held = crate::testkit::accounts::accounts_dir_for_test(&store);
+    let (_drafts, _guard, handle, _terminal, view) = codex_thread(cx, "thread-clock-moved", "first");
+    cx.update_window(handle, |_, window, cx| {
+        set_for(&view, "read the project", "in 30m", window, cx).unwrap();
+        ticks(&view, NOW, NOW + 1800, cx);
+        turn_to(&store, Product::Codex, "second");
+        look(&view, NOW + 1800, cx);
+        assert_eq!(held(&view, cx), Some(Held::Moved { place: crate::send_later::Place::Account }));
+        let id = view.read(cx).later_item().unwrap().id.clone();
+        view.update(cx, |view, cx| view.later_say_now(&id, cx));
+        assert!(said_words().is_empty());
+        turn_to(&store, Product::Codex, "first");
+        view.update(cx, |view, cx| view.later_say_now(&id, cx));
+        assert_eq!(said_words(), ["read the project"]);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn a_message_set_for_the_reset_of_the_first_account_is_held_with_no_time_when_its_moment_comes_while_the_second_is_in_use(cx: &mut TestAppContext) {
     let store = two_accounts(Product::Codex, "thread-plan-held");
     let _held = crate::testkit::accounts::accounts_dir_for_test(&store);

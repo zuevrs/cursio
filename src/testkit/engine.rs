@@ -5,7 +5,7 @@
 #![allow(unused_imports)]
 
 pub(crate) mod accounts {
-    pub(crate) use crate::accounts::{accounts_dir_for_test, active_profile_in};
+    pub(crate) use crate::accounts::{accounts_dir_for_test, active_profile_in, store_is_named_in_test};
 }
 pub(crate) mod acp {
     pub(crate) use crate::acp::{folder_line, parse_args, stopped_events};

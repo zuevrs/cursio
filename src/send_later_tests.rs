@@ -71,7 +71,7 @@ impl Thread {
     }
 
     fn look(&self, now: Unix) -> Look<'_> {
-        Look { now, who: &self.who, model: &self.model, rights: &self.rights, facts: self.facts, plan: self.plan.as_ref() }
+        Look { now, who: &self.who, model: &self.model, rights: &self.rights, facts: self.facts, plan: self.plan.as_ref(), account_moved: false }
     }
 }
 
@@ -273,6 +273,14 @@ fn the_clocks_tell_a_sleep_that_a_look_cannot_and_so_does_a_return_that_was_told
     assert!(look(151, 129, 1), "a return that was told since the look before is one that the computer made, whatever the clocks say");
     assert!(!look(152, 130, 1), "and it is told once");
     assert!(!look(100, 131, 1), "a wall clock that was set back is no sleep");
+}
+
+#[test]
+fn an_account_change_before_the_next_turn_holds_a_message_due_by_the_clock() {
+    let thread = Thread::as_written();
+    let mut look = thread.look(NOON);
+    look.account_moved = true;
+    assert_eq!(verdict(&on_the_clock(NOON), &look, Some(NOON - 1), nothing_changed), Verdict::Hold(Held::Moved { place: Place::Account }));
 }
 
 #[test]

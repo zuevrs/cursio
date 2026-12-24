@@ -383,10 +383,18 @@ impl ChatView {
         }
     }
 
+    /// Never compare a remote agent with the account store on this machine.
+    fn later_account_moved(&self, fresh: bool, cx: &App) -> bool {
+        self.local && self.draft_machine(cx).is_empty() && crate::workspace::Workspace::account_moved_for_send(self.terminal.read(cx), fresh)
+    }
+
     /// Whether the card of a held message offers `Send now`: every check of `send_policy::may_say_again` is made again, against the Thread as it is. This is asked at every frame, so the files are asked of the
     /// disk on threads of their own and waited for a blink (`unsent::Looked`): a folder that does not answer holds back its own files for that blink and never the frame, and a file in it stands as it was
     /// written, which is no word against the message. The press on `Send now` asks again, and waits longer (`later_say_now`).
     pub(super) fn later_may_say(&self, later: &Later, cx: &App) -> bool {
+        if self.later_account_moved(false, cx) {
+            return false;
+        }
         let looked = Looked::of(&later.files, "later", crate::stuck_disk::patience());
         send_policy::may_say_again(&later.who, &self.who_now(cx), self.later_facts(cx), &later.files, |path| looked.stat(path)).is_ok()
     }
@@ -408,7 +416,9 @@ impl ChatView {
             cx.notify();
             return;
         }
-        if send_policy::may_say_again(&later.who, &self.who_now(cx), self.later_facts(cx), &later.files, |path| looked.stat(path)).is_err() {
+        if self.later_account_moved(true, cx)
+            || send_policy::may_say_again(&later.who, &self.who_now(cx), self.later_facts(cx), &later.files, |path| looked.stat(path)).is_err()
+        {
             cx.notify();
             return;
         }
@@ -447,12 +457,13 @@ impl ChatView {
             return;
         }
         let thread = self.later_now(cx);
-        let look = Look { now, who: &thread.who, model: &thread.model, rights: &thread.rights, facts: thread.facts, plan: thread.plan.as_ref() };
         let rev = self.at_time.book.rev();
         // The tick of the window asks the files as a frame does: on threads of their own, a blink for each folder (`unsent::Looked`). A folder that does not answer holds back its own files for that blink and not the
         // window, and a file in it stands as it was written: it is neither gone nor changed, so the message is neither held for it nor dropped, and what the others say still decides.
         let files = self.at_time.book.item().map(|later| later.files.clone()).unwrap_or_default();
         let looked = Looked::of(&files, "later-due", crate::stuck_disk::patience());
+        let account_moved = self.later_account_moved(true, cx);
+        let look = Look { now, who: &thread.who, model: &thread.model, rights: &thread.rights, facts: thread.facts, plan: thread.plan.as_ref(), account_moved };
         match self.at_time.book.look(&look, |path| looked.stat(path)) {
             Some(later) => self.later_dispatch(later, now, cx),
             None if self.at_time.book.rev() != rev => {

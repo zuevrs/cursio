@@ -436,6 +436,8 @@ pub struct Look<'a> {
     pub model: &'a str,
     pub rights: &'a Rights,
     pub facts: Facts,
+    /// The run still names the original account, but another one would take its next turn.
+    pub account_moved: bool,
     /// What the agent last told of the plan of the account that the Thread runs on: none where it tells nothing of the plan, or where the Thread is on another account than the one it told of.
     pub plan: Option<&'a Limits>,
 }
@@ -501,6 +503,7 @@ pub fn verdict(later: &Later, look: &Look<'_>, before: Option<Unix>, stat: impl 
     }
     match limit_stops(&later.basis, look.plan, look.now) {
         Some(held) => Verdict::Hold(held),
+        None if look.account_moved => Verdict::Hold(Held::Moved { place: Place::Account }),
         None => Verdict::Say,
     }
 }

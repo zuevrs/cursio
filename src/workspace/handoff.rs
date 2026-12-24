@@ -144,6 +144,23 @@ impl Workspace {
         if own { self.pane_fork_route(id, source, cx) } else { None }
     }
 
+    /// The account that will receive the next turn can differ from the one still named in the log.
+    /// Draw from the same short-lived reading as the hand-off strip, but check again before dispatch.
+    pub(crate) fn account_moved_for_send(terminal: &Terminal, fresh: bool) -> bool {
+        let Some(log) = terminal.chat().filter(|log| log.watches_accounts()) else { return false };
+        #[cfg(test)]
+        if !crate::testkit::accounts::store_is_named_in_test() {
+            return false;
+        }
+        let folder = terminal.cwd.as_deref();
+        let now = if fresh {
+            limit_go_on::account_of(&log.who, folder).map(|dir| crate::vendors::session_actions::Said::account_name(&dir))
+        } else {
+            account_in_use_lately(&log.who, folder)
+        };
+        log.account_moved_by(now.as_deref())
+    }
+
     /// Whether the account in use is no longer the one that the run of the Thread in `pane` began on (`account_moved`), for what asks of every row that is drawn: the store is read at most once in a
     /// moment, and for a Thread whose engine looks at it at all.
     pub(super) fn account_moved_lately(&self, pane: PaneId, cx: &gpui_kit::App) -> bool {
