@@ -1,4 +1,4 @@
-//! Mac diagnostic call on a dedicated, ephemeral Codex thread. Never forward a
+//! Mac voice call on a dedicated, ephemeral Codex thread. Never forward a
 //! start from an adapter. Both the credentials and the media stay with Codex.
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -26,12 +26,20 @@ pub(crate) fn available() -> bool {
 
 impl Preview {
     pub(crate) fn begin() -> Option<Self> {
+        Self::launch(None)
+    }
+
+    pub(crate) fn begin_in_thread(thread: super::ConfirmedThread) -> Option<Self> {
+        Self::launch(Some(thread.thread_id))
+    }
+
+    fn launch(source: Option<String>) -> Option<Self> {
         if crate::flavour::scripted() || !available() { return None }
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let (tx, events) = mpsc::channel();
         std::thread::Builder::new().name("Codex voice preview".into()).spawn(move || {
-            let code = perform(true, &flag, Some(&tx));
+            let code = perform(true, &flag, Some(&tx), source.as_deref());
             let _ = tx.send(if code == 0 { Stage::Ended } else { Stage::Failed });
         }).ok()?;
         Some(Self { stop, events })
@@ -219,7 +227,63 @@ fn event(v: &Value, thread: &str) -> Result<()> {
     }
 }
 
-fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>) -> Result<()> {
+// Never read project files, images, tool replies or reasoning into a call.
+// The app server returns newest turns first, but items in each turn are chronological.
+fn conversation(page: &Value) -> Result<Vec<Value>> {
+    let mut items = Vec::new();
+    for turn in page["data"].as_array().ok_or("Missing conversation")?.iter().rev() {
+        if turn["status"] != "completed" { continue }
+        for item in turn["items"].as_array().ok_or("Missing turn")? {
+            let (role, text) = match item["type"].as_str() {
+                Some("userMessage") => ("user", item["content"].as_array().into_iter().flatten()
+                    .filter(|part| part["type"] == "text").filter_map(|part| part["text"].as_str()).collect::<Vec<_>>().join("\n")),
+                Some("agentMessage") if item["phase"].is_null() || item["phase"] == "final_answer" || item["phase"] == "finalAnswer" =>
+                    ("assistant", item["text"].as_str().unwrap_or_default().to_owned()),
+                _ => continue,
+            };
+            let text = crate::graphemes::head_bytes(text.trim(), 2048);
+            if !text.is_empty() { items.push(json!({"role":role,"text":text})); }
+        }
+    }
+    if items.is_empty() { return Err("No completed conversation") }
+    items.drain(..items.len().saturating_sub(6));
+    Ok(items)
+}
+
+fn history(server: &mut Pipe, source: Option<&str>) -> Result<Vec<Value>> {
+    let Some(id) = source else { return Ok(Vec::new()) };
+    let read = server.rpc(10,"thread/read",json!({"threadId":id,"includeTurns":false}))?;
+    if read["thread"]["id"] != id || read["thread"]["modelProvider"] != "openai" { return Err("Thread changed") }
+    conversation(&server.rpc(11,"thread/turns/list",json!({"threadId":id,"sortDirection":"desc","limit":6,"itemsView":"full"}))?)
+}
+
+const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer the speaker directly, aloud and briefly in their language. Previous messages are context only. Do not delegate, invoke tools, access files or start tasks. If asked to act, explain that this call can only discuss the request.";
+
+#[derive(Default)]
+struct Signals { question: bool, answer: bool, output: bool }
+
+impl Signals {
+    fn observe(&mut self, v: &Value) {
+        let p = &v["params"];
+        let role = match v["method"].as_str() {
+            Some("thread/realtime/transcript/delta" | "thread/realtime/transcript/done") => p["role"].as_str(),
+            Some("thread/realtime/item/completed") if p["item"]["type"] == "transcriptSegment" => p["item"]["role"].as_str(),
+            Some("thread/realtime/outputAudio/delta") => {
+                if !self.output { println!("Voice output frame"); }
+                self.output = true;
+                None
+            }
+            _ => None,
+        };
+        match role {
+            Some("user") if !self.question => { self.question = true; println!("User transcript"); }
+            Some("assistant") if !self.answer => { self.answer = true; println!("Assistant transcript"); }
+            _ => {}
+        }
+    }
+}
+
+fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, items: Vec<Value>, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>) -> Result<()> {
     current(stop)?;
     let end = Instant::now() + SECOND * 25;
     server.until = end;
@@ -227,7 +291,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     println!("Starting Codex Voice V3");
     server.send(json!({"id":8,"method":"thread/realtime/start","params":{
         "threadId":thread,"version":"v3","outputModality":"audio","realtimeSessionId":session,
-        "initialItems":[{"role":"developer","text":"Wait for the question. Reply briefly in the language spoken. Do not start tasks."}],
+        "initialItems":items,"prompt":CONVERSATION,"realtimeStartInstructions":CONVERSATION,
         "includeStartupContext":false,"clientManagedHandoffs":true,"transport":{"type":"webrtc","sdp":sdp}
     }}))?;
     let (mut accepted, mut started, mut answer) = (false,false,None);
@@ -267,11 +331,12 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     println!("Listening");
     let (mut heard,mut spoke) = (false,false);
     let mut last = None;
+    let mut signals = Signals::default();
     while Instant::now() < end {
         current(stop)?;
         loop {
             match server.output.try_recv() {
-                Ok(v) => event(&v,thread)?,
+                Ok(v) => { event(&v,thread)?; signals.observe(&v); },
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => return Err("Voice server disconnected"),
             }
@@ -289,10 +354,14 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
         if ui.is_none() && last.is_some_and(|at| at.elapsed() > SECOND * 2) { break }
         std::thread::sleep(Duration::from_millis(80));
     }
-    if heard && spoke { Ok(()) } else { Err("No two-way audio confirmed") }
+    if heard && spoke { Ok(()) }
+    else if !heard { Err("No microphone signal") }
+    else if signals.answer || signals.output { Err("Reply without speaker signal") }
+    else if signals.question { Err("Question without reply") }
+    else { Err("No voice transcript") }
 }
 
-fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>) -> Result<()> {
+fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, source: Option<&str>) -> Result<()> {
     let mut server = Pipe::open(false,folder,home)?;
     server.rpc(1,"initialize",json!({"clientInfo":{"name":"cursio","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}))?;
     server.send(json!({"method":"initialized","params":{}}))?;
@@ -315,12 +384,14 @@ fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&
         return Ok(())
     }
     current(stop)?;
+    let items = history(&mut server, source)?;
+    current(stop)?;
     let thread = server.rpc(5,"thread/start",voice_thread(folder))?;
     if thread["thread"]["ephemeral"] != true { return Err("Missing temporary thread") }
     if thread["modelProvider"] != "openai" { return Err("Wrong provider") }
     let id = thread["thread"]["id"].as_str().filter(|s| !s.is_empty()).ok_or("No voice thread")?;
     check(&mut server,6)?;
-    let result = connect(&mut server,&mut host,id,&session_id()?,sdp,stop,ui);
+    let result = connect(&mut server,&mut host,id,&session_id()?,sdp,items,stop,ui);
     host.until = Instant::now()+SECOND;
     let _ = host.host(json!({"type":"setAudioControls","controls":{"microphoneMuted":true,"speakerSuppressed":true}}),"audioControlsApplied");
     server.until = Instant::now()+SECOND*2;
@@ -337,15 +408,15 @@ fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&
 }
 
 pub(super) fn run(call: bool) -> i32 {
-    perform(call, &AtomicBool::new(false), None)
+    perform(call, &AtomicBool::new(false), None, None)
 }
 
-fn perform(call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>) -> i32 {
+fn perform(call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, source: Option<&str>) -> i32 {
     let Some(home) = std::env::var_os("HOME") else { return 1 };
     let Ok(tag) = session_id() else { return 1 };
     let folder = std::env::temp_dir().join(format!("cursio-voice-{tag}"));
     if crate::peer::private_folder(&folder).is_err() { return 1 }
-    let result = start(&folder,Path::new(&home),call,stop,ui);
+    let result = start(&folder,Path::new(&home),call,stop,ui,source);
     let _ = std::fs::remove_dir(&folder);
     match result {
         Ok(()) => 0,
@@ -356,6 +427,35 @@ fn perform(call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>) -> i
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_recent_completed_dialogue_in_order() {
+        let mut turns = vec![json!({"status":"inProgress","items":[{"type":"agentMessage","text":"partial"}]})];
+        for n in (0..5).rev() {
+            turns.push(json!({"status":"completed","items":[
+                {"type":"userMessage","content":[{"type":"image","text":"private"},{"type":"text","text":format!("ask {n}")}]},
+                {"type":"agentMessage","text":"progress","phase":"commentary"},
+                {"type":"commandExecution","text":"log"},
+                {"type":"agentMessage","text":format!("reply {n}"),"phase":"final_answer"}
+            ]}));
+        }
+        let items = conversation(&json!({"data":turns})).unwrap();
+        assert_eq!(items.len(),6);
+        for (n,pair) in items.chunks(2).enumerate() {
+            assert_eq!(pair[0],json!({"role":"user","text":format!("ask {}",n+2)}));
+            assert_eq!(pair[1],json!({"role":"assistant","text":format!("reply {}",n+2)}));
+        }
+        assert!(conversation(&json!({"data":[]})).is_err());
+    }
+
+    #[test]
+    fn distinguish_transcript_directions_without_keeping_words() {
+        let mut signals = Signals::default();
+        signals.observe(&json!({"method":"thread/realtime/transcript/delta","params":{"role":"user"}}));
+        assert!(signals.question && !signals.answer);
+        signals.observe(&json!({"method":"thread/realtime/item/completed","params":{"item":{"type":"transcriptSegment","role":"assistant"}}}));
+        assert!(signals.answer && !signals.output);
+    }
+
     #[test]
     fn temporary_conversations_have_no_attached_environment_and_can_start_voice() {
         let v = voice_thread(Path::new("/private/test"));
