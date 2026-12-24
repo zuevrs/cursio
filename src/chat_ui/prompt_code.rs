@@ -1,4 +1,4 @@
-//! The keys of the field inside a block of code (a fence of back ticks, `prompt_marks.rs`): Return writes a line that begins as the one it was pressed in does,
+//! The keys of the field inside a block of code (a fence of backticks or tildes, `prompt_marks.rs`): Return writes a line that begins as the one it was pressed in does,
 //! Tab and Shift and Tab put the lines that the selection touches in or out by one step, and the key that sends is the one that is no part of code (`view_code.rs`
 //! says so on the button's tip). Code is read as it is: nothing but the whitespace at the start of a line is looked at, and no other byte of the draft is ever
 //! rewritten, so that a pasted command or a program goes out as it was written.
@@ -48,7 +48,7 @@ fn held(text: &str, sel: &Range<usize>) -> Option<Held> {
 /// Whether the selection is inside a block of code, so that the keys below are the code's: a caret between the fences, or words that are all between them.
 pub(crate) fn in_code(text: &str, sel: Range<usize>) -> bool {
     // Code needs a fence, and most drafts have none: the words are not read line by line for them.
-    text.contains("```") && held(text, &clean(text, &sel)).is_some()
+    (text.contains("```") || text.contains("~~~")) && held(text, &clean(text, &sel)).is_some()
 }
 
 /// The whitespace that begins a line, in bytes.

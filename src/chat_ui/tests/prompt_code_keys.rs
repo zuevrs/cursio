@@ -104,6 +104,17 @@ fn a_fence_of_more_ticks_holds_the_shorter_ones_inside_it_as_code() {
 }
 
 #[test]
+fn return_in_a_tilde_fence_edits_the_code_and_only_a_matching_fence_ends_it() {
+    let (text, selection) = read("~~~rs\n  текст«»\n~~~");
+    assert_eq!(enter("~~~rs\n  текст«»\n~~~"), "~~~rs\n  текст\n  «»\n~~~");
+    assert!(in_code(&text, selection));
+    assert_eq!(enter("~~~~\n~~~\n```\nx«»\n~~~~"), "~~~~\n~~~\n```\nx\n«»\n~~~~");
+    assert_eq!(enter("~~~\nx\n~~~~\nout«»"), NOTHING);
+    assert_eq!(enter("~~strike~~\nout«»"), NOTHING);
+    assert_eq!(enter("```\n~~~\nx«»\n```"), "```\n~~~\nx\n«»\n```");
+}
+
+#[test]
 fn in_code_says_where_the_keys_are_the_codes() {
     let yes = ["```\n«»\n```", "```\nx«»", "```\n«x»\n```", "```py«»", "intro\n```\n  a«»\n```"];
     for shown in yes {

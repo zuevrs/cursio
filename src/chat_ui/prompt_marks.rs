@@ -185,30 +185,34 @@ pub(super) struct Fence {
     pub(super) closed: bool,
 }
 
-/// How many back ticks begin the line, when there are at least three and at most three spaces stand before them.
-fn fence_run(text: &str, line: &Range<usize>) -> Option<usize> {
+/// A Markdown fence starts with at least three identical backticks or tildes after at most three spaces.
+fn fence_run(text: &str, line: &Range<usize>) -> Option<(u8, usize)> {
     let words = &text[line.clone()];
-    let lead = words.len() - words.trim_start_matches(' ').len();
-    let run = words[lead..].bytes().take_while(|byte| *byte == b'`').count();
-    (lead <= 3 && run >= 3).then_some(run)
+    let rest = words.trim_start_matches(' ');
+    if words.len() - rest.len() > 3 {
+        return None;
+    }
+    let marker @ (b'`' | b'~') = *rest.as_bytes().first()? else { return None };
+    let run = rest.bytes().take_while(|byte| *byte == marker).count();
+    (run >= 3).then_some((marker, run))
 }
 
-/// The fenced blocks of the text. A line that opens one has no back tick after its run (that is code inside a line), and one that closes it has nothing but back ticks.
+/// Backtick fences cannot have a backtick in the info string. Either fence closes only on its own marker.
 pub(super) fn fences_of(text: &str, lines: &[Range<usize>]) -> Vec<Fence> {
     let mut out = Vec::new();
     let mut at = 0;
     while at < lines.len() {
-        let opening = fence_run(text, &lines[at]).filter(|run| {
+        let opening = fence_run(text, &lines[at]).filter(|(marker, run)| {
             let words = text[lines[at].clone()].trim_start_matches(' ');
-            !words[*run..].contains('`')
+            *marker != b'`' || !words[*run..].contains('`')
         });
-        let Some(run) = opening else {
+        let Some((marker, run)) = opening else {
             at += 1;
             continue;
         };
         let close = (at + 1..lines.len()).find(|&line| {
-            let words = text[lines[line].clone()].trim();
-            fence_run(text, &lines[line]).is_some_and(|ticks| ticks >= run) && words.bytes().all(|byte| byte == b'`')
+            let words = text[lines[line].clone()].trim_start_matches(' ');
+            fence_run(text, &lines[line]).is_some_and(|(other, count)| other == marker && count >= run && words[count..].trim_matches([' ', '\t']).is_empty())
         });
         match close {
             Some(close) => {
