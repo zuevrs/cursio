@@ -122,3 +122,19 @@ fn a_spoken_pause_leaves_the_late_result_in_the_thread_and_listens_for_the_next_
     assert_eq!(b.id(), next);
     assert!(phrase(&mut b, 5400, "Ты меня слышишь?").iter().any(|f| matches!(f, Effect::Speak { .. })));
 }
+
+#[test]
+fn missing_button_titles_are_not_guessed_or_submitted() {
+    for text in ["Найди кнопку нажми", "Найди кнопку и нажми её.", "Find the button and click it."] {
+        let mut b = Bench::new(hands_free_config());
+        b.m.conversation(0, "");
+        b.at(0, Input::Look(look_with(Agent::Claude, Facts { lent_under: Some("window".into()), ..Facts::open() })));
+        b.at(0, Input::Listen);
+        let fx = phrase(&mut b, 500, text);
+        assert!(fx.iter().any(|f| matches!(f, Effect::Speak { .. })), "{fx:?}");
+        assert!(b.submitted().is_empty());
+    }
+    let mut b = started();
+    phrase(&mut b, 500, "Find the button and click it.");
+    assert_eq!(b.submitted().len(), 1);
+}

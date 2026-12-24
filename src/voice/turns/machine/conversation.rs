@@ -17,6 +17,17 @@ mod companion;
 
 enum Local { Check, Status, Repeat, Window }
 
+// A recognizer can drop the entire title between the lookup and the press.
+// Never infer that missing title from the last turn or from the nearest button.
+fn missing_button(text: &str) -> bool {
+    let lower = text.to_lowercase().replace('ё', "е");
+    let words = lower.split(|c: char| c.is_whitespace() || matches!(c, ',' | '.' | '!' | '?'))
+        .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+    let body = words.strip_prefix("найди в этом окне ").or_else(|| words.strip_prefix("найди "));
+    matches!(body, Some("кнопку" | "кнопку нажми" | "кнопку и нажми" | "кнопку нажми ее" | "кнопку и нажми ее" | "кнопку нажми на нее"))
+        || matches!(words.as_str(), "нажми кнопку" | "нажми на кнопку" | "press the button" | "click the button" | "find the button and click it")
+}
+
 fn intent(text: &str) -> Option<Local> {
     let words = text.trim().trim_end_matches(['?', '!', '.', '…']).to_lowercase();
     if matches!(words.as_str(), "can you hear me" | "are you there" | "ты меня слышишь" | "меня слышно" | "ты здесь" | "ты на связи") { return Some(Local::Check) }
@@ -75,6 +86,7 @@ impl Machine {
         let Some(look) = &self.look else { return false };
         let busy = self.sent.is_some() || look.facts.working;
         let reply = match intent(text) {
+            None if look.facts.lent_under.is_some() && missing_button(text) => say(tr_const!("Which button should I press?")),
             Some(Local::Check) => say(tr_const!("I can hear you.")),
             Some(Local::Status) => {
                 if self.sent.as_ref().is_some_and(|s| s.press.is_some()) {
