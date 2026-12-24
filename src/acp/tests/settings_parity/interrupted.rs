@@ -129,7 +129,7 @@ fn interrupted(agent: VendorId, faults: &mut Vec<String>) {
     let back: Vec<(Vec<String>, Vec<Vec<String>>)> = told
         .iter()
         .filter_map(|event| match event {
-            chat::Event::QueueDropped { texts, files } => Some((texts.clone(), files.clone())),
+            chat::Event::QueueDropped { texts, files, .. } => Some((texts.clone(), files.clone())),
             _ => None,
         })
         .collect();

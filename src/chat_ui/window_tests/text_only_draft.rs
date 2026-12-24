@@ -16,7 +16,7 @@ fn a_refused_picture_comes_back_to_the_field_with_its_words_and_the_footer_says_
             terminal.hears(
                 &[
                     Event::Done { how: How::Failed, words: format!("it failed: {LINE}"), secs: 2 },
-                    Event::QueueDropped { texts: vec!["what is in it".into()], files: vec![vec![shot.clone()]] },
+                    Event::QueueDropped { part: None, texts: vec!["what is in it".into()], files: vec![vec![shot.clone()]] },
                 ],
                 cx,
             );
@@ -50,7 +50,7 @@ fn what_was_typed_while_the_turn_failed_stays_and_the_words_that_came_back_follo
             terminal.hears(
                 &[
                     Event::Done { how: How::Failed, words: format!("it failed: {LINE}"), secs: 2 },
-                    Event::QueueDropped { texts: vec!["what is in it".into()], files: vec![vec![shot.clone()]] },
+                    Event::QueueDropped { part: None, texts: vec!["what is in it".into()], files: vec![vec![shot.clone()]] },
                 ],
                 cx,
             );

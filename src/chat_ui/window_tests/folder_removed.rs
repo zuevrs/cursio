@@ -12,7 +12,7 @@ fn a_message_that_a_thread_without_its_folder_gave_back_is_in_the_field_and_is_n
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value("also the build", window, cx)));
         terminal.update(cx, |terminal, cx| {
-            terminal.hears(&[Event::Note { text: told.into(), bad: true }, Event::QueueDropped { texts: vec!["run the tests".into()], files: Vec::new() }], cx);
+            terminal.hears(&[Event::Note { text: told.into(), bad: true }, Event::QueueDropped { part: None, texts: vec!["run the tests".into()], files: Vec::new() }], cx);
             cx.notify();
         });
     })

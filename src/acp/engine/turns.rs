@@ -752,7 +752,7 @@ impl Engine {
         let files = if files.iter().all(Vec::is_empty) { Vec::new() } else { files };
         let dropped = self.drop_queue(out);
         if !texts.is_empty() {
-            self.window(out, chat::Event::QueueDropped { texts, files });
+            self.window(out, chat::Event::QueueDropped { texts, files, part: None });
         }
         dropped
     }
@@ -782,7 +782,7 @@ impl Engine {
         }
         let count = back.len();
         if count > 0 {
-            self.window(out, chat::Event::QueueDropped { texts: back, files: Vec::new() });
+            self.window(out, chat::Event::QueueDropped { part: None, texts: back, files: Vec::new() });
         }
         count
     }
@@ -990,7 +990,7 @@ impl Engine {
         if to_field {
             self.window(out, chat::Event::Unqueued { at: 0 });
             let files = if back.files.is_empty() { Vec::new() } else { vec![back.files] };
-            self.window(out, chat::Event::QueueDropped { texts: vec![back.text], files });
+            self.window(out, chat::Event::QueueDropped { part: None, texts: vec![back.text], files });
         }
     }
 
@@ -2688,7 +2688,7 @@ mod tests {
     fn given_back(out: &[Out]) -> (Vec<String>, Vec<Vec<String>>) {
         let (mut texts, mut files) = (Vec::new(), Vec::new());
         for o in out {
-            if let Out::Chat(chat::Event::QueueDropped { texts: more, files: with }) = o {
+            if let Out::Chat(chat::Event::QueueDropped { texts: more, files: with, .. }) = o {
                 files.extend((0..more.len()).map(|n| with.get(n).cloned().unwrap_or_default()));
                 texts.extend(more.iter().cloned());
             }
@@ -2740,9 +2740,15 @@ mod tests {
         engine.said(monster.clone(), vec!["/p/note.md".into()], &mut out);
         out.clear();
         engine.cancel(&mut out);
+        let mut log = chat::ChatLog::default();
         for event in dropped_on_the_wire(&out) {
             assert!(event.to_string().len() < crate::osc::REPORT_LIMIT, "{} bytes", event.to_string().len());
+            log.apply(serde_json::from_value(event).unwrap());
         }
+        let drafts: Vec<_> = log.dropped_queue.iter().flat_map(|(_, messages)| messages).collect();
+        assert_eq!(drafts.len(), 1, "the composer inserts a blank line between messages, never between pieces");
+        assert_eq!(drafts[0].text, monster);
+        assert_eq!(drafts[0].files, ["/p/note.md"]);
         let (texts, files) = given_back(&out);
         assert!(texts.len() > 1, "it is told in more than one text");
         assert_eq!(texts.concat(), monster, "no word of it is lost");

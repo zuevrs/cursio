@@ -81,7 +81,7 @@ impl Engine {
             self.text_only.models.push(model);
         }
         let files = if sent.files.is_empty() { Vec::new() } else { vec![sent.files] };
-        self.window(out, chat::Event::QueueDropped { texts: vec![sent.text], files });
+        self.window(out, chat::Event::QueueDropped { part: None, texts: vec![sent.text], files });
         Some(crate::error_line::plain(&format!("The model {} is using reads text only, so the picture did not go", self.who)))
     }
 

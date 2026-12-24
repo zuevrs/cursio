@@ -570,7 +570,7 @@ fn split_then_append_or_edit_never_accepts_a_message_that_will_not_survive_resta
     assert_eq!(ids(&window), first[2..]);
     assert_eq!(read_queue_in(state.path(), &keys), before[2..]);
     let back = window.told.iter().filter_map(|event| match event {
-        chat::Event::QueueDropped { texts, files } => Some((texts, files)),
+        chat::Event::QueueDropped { texts, files, .. } => Some((texts, files)),
         _ => None,
     }).collect::<Vec<_>>();
     assert_eq!(back.len(), 2);

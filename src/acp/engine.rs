@@ -409,7 +409,7 @@ impl Telling {
             }
             // What a Stop gives back of the messages that waited is one event for all of them, and a few long messages are more than a window takes
             // together: it drops such an event whole and the words are lost, so they come in as many events as they need, in their order.
-            chat::Event::QueueDropped { texts, files } if dropped_weight(texts, files) > MOST_JSON => Some(dropped_in_pieces(texts, files)),
+            chat::Event::QueueDropped { texts, files, part: None } if dropped_weight(texts, files) > MOST_JSON => Some(dropped_in_pieces(texts, files)),
             _ => None,
         }
     }
@@ -549,14 +549,24 @@ fn dropped_weight(texts: &[String], files: &[Vec<String>]) -> usize {
 /// holds, and a message that is more than an event by itself goes in several texts, its files with the first. The window puts what it is told in the field
 /// one event after another, so nothing that waited is lost on the way.
 fn dropped_in_pieces(texts: &[String], files: &[Vec<String>]) -> Vec<chat::Event> {
-    let parts = texts.iter().enumerate().flat_map(|(n, text)| {
-        let mine = files.get(n).cloned().unwrap_or_default();
-        let words: Vec<&str> = if json_len(text) > MOST_JSON { pieces(text).collect() } else { vec![text.as_str()] };
-        words.into_iter().enumerate().map(move |(k, words)| (words.to_string(), if k == 0 { mine.clone() } else { Vec::new() }))
-    });
     let mut events = Vec::new();
     let (mut here_texts, mut here_files): (Vec<String>, Vec<Vec<String>>) = (Vec::new(), Vec::new());
-    for (words, with) in parts {
+    for (n, text) in texts.iter().enumerate() {
+        let with = files.get(n).cloned().unwrap_or_default();
+        if json_len(text) > MOST_JSON {
+            if !here_texts.is_empty() {
+                events.push(dropped_event(std::mem::take(&mut here_texts), std::mem::take(&mut here_files)));
+            }
+            // One message, not paragraphs. An older window can still read texts and files as before.
+            let mut offset = 0;
+            for piece in pieces(text) {
+                let files = if offset == 0 && !with.is_empty() { vec![with.clone()] } else { Vec::new() };
+                events.push(chat::Event::QueueDropped { texts: vec![piece.to_string()], files, part: Some((offset, text.len())) });
+                offset += piece.len();
+            }
+            continue;
+        }
+        let words = text.clone();
         let weight = dropped_weight(std::slice::from_ref(&words), std::slice::from_ref(&with));
         if !here_texts.is_empty() && dropped_weight(&here_texts, &here_files) + weight > MOST_JSON {
             events.push(dropped_event(std::mem::take(&mut here_texts), std::mem::take(&mut here_files)));
@@ -573,7 +583,7 @@ fn dropped_in_pieces(texts: &[String], files: &[Vec<String>]) -> Vec<chat::Event
 /// One event of what a Stop gives back: with no list of files when none of the messages had one, as it was told before there were any.
 fn dropped_event(texts: Vec<String>, files: Vec<Vec<String>>) -> chat::Event {
     let files = if files.iter().all(Vec::is_empty) { Vec::new() } else { files };
-    chat::Event::QueueDropped { texts, files }
+    chat::Event::QueueDropped { texts, files, part: None }
 }
 
 /// Whether words that go on from the last that is kept are put on the end of it: while the two are one piece still.

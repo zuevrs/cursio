@@ -44,7 +44,7 @@ fn running_with_one_waiting() -> Vec<Event> {
 fn stop_gives_it_back() -> Vec<Event> {
     vec![
         Event::Unqueued { at: 0 },
-        Event::QueueDropped { texts: vec!["waiting".into()], files: Vec::new() },
+        Event::QueueDropped { part: None, texts: vec!["waiting".into()], files: Vec::new() },
         Event::Working { doing: None, secs: 0 },
     ]
 }

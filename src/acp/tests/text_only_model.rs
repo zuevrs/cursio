@@ -65,7 +65,7 @@ fn failure_message(talk: &Talk) -> Option<String> {
 fn given_back(told: &[chat::Event]) -> Vec<(Vec<String>, Vec<Vec<String>>)> {
     told.iter()
         .filter_map(|event| match event {
-            chat::Event::QueueDropped { texts, files } => Some((texts.clone(), files.clone())),
+            chat::Event::QueueDropped { texts, files, .. } => Some((texts.clone(), files.clone())),
             _ => None,
         })
         .collect()

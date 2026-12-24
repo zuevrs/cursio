@@ -168,7 +168,7 @@ fn a_message_that_its_thread_gives_back_to_the_field_is_not_said_to_have_arrived
     assert_eq!(deliveries(&seen(cx, &opened)), [Delivery::Queued, Delivery::Acknowledged]);
     assert_eq!(draft_of(cx, &opened, 701), "half a thought", "a reply that waits in the queue is nowhere in the field");
     // The agent is stopped, and gives back what waited: the message is out of the queue, and its words are in the field after the thought that was there.
-    hear(cx, &opened, 701, vec![Event::Unqueued { at: 0 }, Event::QueueDropped { texts: vec![WORDS.to_string()], files: Vec::new() }]);
+    hear(cx, &opened, 701, vec![Event::Unqueued { at: 0 }, Event::QueueDropped { part: None, texts: vec![WORDS.to_string()], files: Vec::new() }]);
     assert_eq!(queued_in(cx, &opened, 701), 0, "nothing waits in the Thread any more");
     let field = draft_of(cx, &opened, 701);
     assert!(field.starts_with("half a thought") && field.ends_with(WORDS), "the words come back after what the person had written: {field:?}");

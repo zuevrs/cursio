@@ -203,7 +203,7 @@ fn an_append_while_loading_counts_the_queue_on_disk_before_accepting_text_and_fi
     let text = "b".repeat(9000);
     talk.says(said(&text, &["/work/project/later.txt"]));
     let back = talk.heard().into_iter().filter_map(|event| match event {
-        chat::Event::QueueDropped { texts, files } => Some((texts, files)),
+        chat::Event::QueueDropped { texts, files, .. } => Some((texts, files)),
         _ => None,
     }).collect::<Vec<_>>();
     assert_eq!(back, [(vec![text], vec![vec![String::from("/work/project/later.txt")]])]);

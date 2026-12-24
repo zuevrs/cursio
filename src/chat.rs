@@ -547,6 +547,9 @@ pub enum Event {
         texts: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<Vec<String>>,
+        /// Byte offset and total of one message that needed several events. Absent for whole messages and older servers.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        part: Option<(usize, usize)>,
     },
     /// Whether the agent takes the steering and the cancelling of one of its subagents that a window sends (`omp --mode rpc`:
     /// `steer_subagent`, `cancel_subagent`). An agent that does not say so is taken not to: no button is offered that would do nothing.
@@ -2375,6 +2378,8 @@ pub struct ChatLog {
     /// Waiting messages dropped by Stop (`(seq, messages)` from `Event::QueueDropped`), words and files, to be returned to the composer: one entry for each event,
     /// with a number of its own, for a Stop that gives back more than one event holds tells it in several, and the field takes each once, in order.
     pub dropped_queue: Vec<(u64, Vec<Message>)>,
+    /// An incomplete message returned in consecutive QueueDropped events, and its total length.
+    pub(crate) drop_part: Option<(usize, Message)>,
     /// The agent takes the window's steering and cancelling of a subagent (`Event::Steerable`): the roster has Steer and Cancel for a
     /// subagent that runs only when it does. It stays false for an agent that does not say so.
     pub can_steer_subagents: bool,
@@ -3109,6 +3114,7 @@ impl ChatLog {
             }
             Event::User { text, queued: false, files } => {
                 self.dropped_queue.clear();
+                self.drop_part = None;
                 // A turn begins: a call that updated the to-do list and never said its end (a session that was replayed from a file that stops there) is not at work in it.
                 self.hushed_running.clear();
                 // A replay that comes to a message of the person has the notes that stood before it first.
@@ -3647,15 +3653,33 @@ impl ChatLog {
             Event::QueueFacts { lines, total } => self.told_queue_facts(lines, total),
             Event::QueueReplaced { at, count, with } => self.replaced_in_queue(at, count, with),
             Event::QueueRefused { split, why, id } => self.told_queue_refusal(split, why, id),
-            Event::QueueDropped { texts, files } => {
-                // The files are one list for each of the words, in their order; a server that tells none gives the words alone. A message of
-                // files alone has no words and is still one.
+            Event::QueueDropped { texts, files, part } => {
                 let mut files = files.into_iter();
-                let messages: Vec<Message> = texts
-                    .into_iter()
-                    .map(|text| Message { text: crate::chat_restart::displayed_user_text(&text).to_string(), files: files.next().unwrap_or_default() })
-                    .filter(|message| !message.text.is_empty() || !message.files.is_empty())
-                    .collect();
+                let mut messages: Vec<_> = texts.into_iter().map(|text| Message { text, files: files.next().unwrap_or_default() }).collect();
+                let mut previous = self.drop_part.take();
+                // Only adjacent fragments of the same original can touch. Keep individual messages separate
+                // even if a fragment was lost in transit or a server never says anything about fragments.
+                if let Some((at, total)) = part
+                    && total <= crate::ttyio::MOST_SAID
+                    && let [piece] = messages.as_mut_slice()
+                    && at.checked_add(piece.text.len()).is_some_and(|end| end <= total)
+                    && (at == 0 || piece.files.is_empty() && previous.as_ref().is_some_and(|(len, first)| *len == total && first.text.len() == at))
+                {
+                    if at != 0 && let Some((_, mut first)) = previous.take() {
+                        first.text.push_str(&piece.text);
+                        *piece = first;
+                    }
+                    if piece.text.len() < total {
+                        self.drop_part = messages.pop().map(|first| (total, first));
+                    }
+                }
+                if let Some((_, earlier)) = previous {
+                    messages.insert(0, earlier);
+                }
+                for message in &mut messages {
+                    message.text = crate::chat_restart::displayed_user_text(&message.text).to_string();
+                }
+                messages.retain(|message| !message.text.is_empty() || !message.files.is_empty());
                 if !messages.is_empty() {
                     self.told += 1;
                     self.dropped_queue.push((self.told, messages));

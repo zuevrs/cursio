@@ -46,7 +46,7 @@ impl Engine {
     pub(super) fn refuse_in_removed_folder(&mut self, shown: &str, message: Saying, out: &mut Vec<Out>) {
         self.say_removed(Self::removed_note(shown, 1), out);
         let files = if message.files.is_empty() { Vec::new() } else { vec![message.files] };
-        self.window(out, chat::Event::QueueDropped { texts: vec![message.text], files });
+        self.window(out, chat::Event::QueueDropped { part: None, texts: vec![message.text], files });
     }
 
     /// What waited behind a turn and would begin now, in a folder that is gone: given back to the field, as a Stop gives it back. The Thread

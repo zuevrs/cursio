@@ -204,7 +204,7 @@ fn a_stop_gives_back_what_waits_for_room_and_ends_the_wait() {
     talk.heard();
     talk.says(chat::Input::Cancel);
     let told = talk.heard();
-    assert!(told.contains(&chat::Event::QueueDropped { texts: vec!["mine".into()], files: vec![] }), "{told:?}");
+    assert!(told.contains(&chat::Event::QueueDropped { part: None, texts: vec!["mine".into()], files: vec![] }), "{told:?}");
     assert_eq!(waits(&told), [None]);
     assert!(talk.engine.queued_words().is_empty() && !talk.engine.waits_for_room());
     // Nothing goes when a place is free: the message is back in the field.
