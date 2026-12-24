@@ -293,6 +293,32 @@ fn put_in_field_keeps_a_newer_draft_its_selection_and_its_files_and_puts_the_mes
 }
 
 #[gpui_kit::test]
+fn a_retry_waits_for_the_connection_even_if_the_agent_was_ready(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("unsent-reconnecting");
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        forget_told();
+        view.update(cx, |view, cx| send_with(view, "review the file", &[], window, cx));
+        line_says(&terminal, followed(&terminal, cx)[0], Outcome::Unsure, cx);
+        let id = offered(&terminal, &view, cx)[0].2.clone();
+        for (reconnecting, lost) in [(true, false), (false, true)] {
+            terminal.update(cx, |terminal, _| {
+                terminal.reconnecting = reconnecting;
+                terminal.lost = lost;
+            });
+            view.update(cx, |view, cx| view.unsent_say_again(&id, window, cx));
+            assert_eq!(said_count(), 1);
+            assert_eq!(offered(&terminal, &view, cx)[0].2, id);
+        }
+        terminal.update(cx, |terminal, _| terminal.lost = false);
+        view.update(cx, |view, cx| view.unsent_say_again(&id, window, cx));
+        assert_eq!(said_count(), 2);
+        assert!(offered(&terminal, &view, cx).is_empty());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn send_again_says_the_same_words_once_and_a_second_press_finds_nothing(cx: &mut TestAppContext) {
     let drafts = crate::testkit::scrollsave::use_test_draft_dir("unsent-again");
     {

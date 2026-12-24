@@ -320,7 +320,7 @@ impl ChatView {
             under = format!("{under} {}", tr!(NOT_LOADED));
         }
         let facts = self.send_facts_of(cx);
-        let mut again = true;
+        let mut again = self.retry_link_ready(cx);
         // The files that went with it are asked of the disk on threads of their own and waited for a blink, at every frame that draws the card: a folder that does not answer holds no frame. A file that it keeps
         // stands as it was marked, and the press asks again and says so where the folder still does not answer (`unsent_say_again`).
         let looked = Looked::of(&sent.trace.marks, "unsent", crate::stuck_disk::patience());
@@ -346,6 +346,13 @@ impl ChatView {
             Err(Refusal::Asking | Refusal::Moved(_)) => again = false,
         }
         Words { title, under, again, warned }
+    }
+
+    // The last ready event can outlive the connection. Keep the draft available while
+    // the server is away, but do not offer a second delivery before it comes back.
+    fn retry_link_ready(&self, cx: &App) -> bool {
+        let terminal = self.terminal.read(cx);
+        !terminal.lost && !terminal.reconnecting
     }
 
     /// What the Thread says now of whether it can be spoken to.
@@ -515,6 +522,9 @@ impl ChatView {
     /// `Send again`: the same words, chips and files go to the agent as a message of the person's, once. Every check is made again here, at the press: the Thread may have become another since the card
     /// was drawn. The new attempt is written down before the line is asked and takes the place of the old record only when the line took it; a line that refuses leaves the record where it was.
     pub(super) fn unsent_say_again(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.retry_link_ready(cx) {
+            return;
+        }
         let now = self.who_now(cx);
         let Some(sent) = self.terminal.read(cx).sends().offered(&now).into_iter().find(|sent| sent.trace.id == id).cloned() else { return };
         let facts = self.send_facts_of(cx);
