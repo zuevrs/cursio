@@ -17,6 +17,15 @@ fn scoped_pane_draft_key(machine: &str, pane: u32, scope: &str) -> String {
     format!("chat-pane:{machine}:{pane}:{scope}")
 }
 
+/// Session ids are assigned by the provider. They can repeat across assistants even
+/// on one computer, and a resumed pane no longer has the old window's live claims.
+fn session_draft_key(machine: &str, session: &str, scope: Option<&str>) -> String {
+    match scope {
+        Some(owner) => format!("chat-session:{machine}:/{owner}/{session}"),
+        None => format!("chat-session:{machine}:{session}"),
+    }
+}
+
 /// The keys that the messages that waited are written under: the session's where it is known, and the number of the pane `pane` (`ChatView::carry_waiting_messages`).
 fn keys_for_waiting(machine: &str, pane: u32, session: Option<&str>) -> Vec<String> {
     let mut keys: Vec<String> = Vec::new();
@@ -695,13 +704,40 @@ impl ChatView {
         self.machine.clone().or_else(|| self.terminal.read(cx).computer()).unwrap_or_default()
     }
 
+    /// One local assistant owned this conversation before session keys included
+    /// the assistant and Project. Never overwrite newer records or drop a failed copy.
+    pub(crate) fn adopt_assistant_draft(session: &str, scope: &str) {
+        use crate::{later_kept, scrollsave, sends_kept};
+        let Some(state) = scrollsave::draft_state_dir() else { return };
+        let old = [session_draft_key("", session, None)];
+        let new = [session_draft_key("", session, Some(scope))];
+        if scrollsave::draft_path(&state, &old[0]).exists() && !scrollsave::draft_path(&state, &new[0]).exists()
+            && let Some(draft) = scrollsave::read_chat_draft_in(&state, &old)
+            && scrollsave::write_chat_draft_whole_in(&state, &new, &draft).is_ok()
+        {
+            scrollsave::clear_draft_in(&state, &old);
+        }
+        if sends_kept::path(&state, &old[0]).exists() && !sends_kept::path(&state, &new[0]).exists() {
+            let records = sends_kept::read_in(&state, &old);
+            if !records.is_empty() && sends_kept::write_in(&state, &new, &records).is_ok() {
+                sends_kept::clear_in(&state, &old);
+            }
+        }
+        if later_kept::path(&state, &old[0]).exists() && !later_kept::path(&state, &new[0]).exists()
+            && let [later] = later_kept::read_in(&state, &old).as_slice()
+            && later_kept::write_in(&state, &new, Some(later)).is_ok()
+        {
+            later_kept::clear_in(&state, &old);
+        }
+    }
+
     pub(super) fn current_draft_keys(&self, cx: &App) -> Vec<String> {
         let machine = self.draft_machine(cx);
         let machine = machine.as_str();
         let term = self.terminal.read(cx);
         let mut keys = Vec::new();
         if let Some(session) = term.session().filter(|s| !s.is_empty()) {
-            let session_key = format!("chat-session:{machine}:{session}");
+            let session_key = session_draft_key(machine, session, term.draft_scope());
             let is_resumed = term.resumed_from().is_some()
                 || term.revive.is_some()
                 || term.chat().is_some_and(|log| log.resumed.is_some());
@@ -888,13 +924,16 @@ impl ChatView {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
             return Ok(());
         };
-        let mut keys = keys_for_waiting(machine, pane, session);
-        // The Thread of an assistant keeps nothing under the bare number of its pane: what it holds, and the messages that wait, are under the key that carries the assistant (`scoped_pane_draft_key`), and the
-        // Thread of another assistant, or of none, that is given the number after a restart would find them under the bare one.
-        if self.draft_scope(cx).is_some() {
-            let bare = pane_draft_key(machine, pane);
-            keys.retain(|key| *key != bare);
-        }
+        let mut keys = match self.draft_scope(cx) {
+            Some(scope) => {
+                let mut keys = vec![scoped_pane_draft_key(machine, pane, &scope)];
+                if let Some(session) = session.filter(|s| !s.is_empty()) {
+                    keys.push(session_draft_key(machine, session, Some(&scope)));
+                }
+                keys
+            }
+            None => keys_for_waiting(machine, pane, session),
+        };
         for key in self.draft_keys_all(cx) {
             if !keys.contains(&key) {
                 keys.push(key);

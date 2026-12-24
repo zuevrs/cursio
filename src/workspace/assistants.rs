@@ -570,8 +570,36 @@ impl Workspace {
             return None;
         }
         let look = self.assistants_seen();
-        let of = self.tie_of_pane(pane, &look.snapshot, cx)?;
-        Some(format!("{}:{}", of.assistant.as_str(), of.project.as_str()))
+        let terminal = self.panes.get(&pane)?.terminal.read(cx);
+        let Some(of) = self.tie_of_pane(pane, &look.snapshot, cx) else {
+            // Different providers may have the same conversation id. Never resolve a
+            // pending Thread to the other assistant. Only recover a provider's own draft.
+            if self.assistant_waits_for_tie(pane) {
+                return terminal.draft_scope().map(str::to_string);
+            }
+            let session = terminal.session()?;
+            let agent = Self::assistant_provider(terminal)?;
+            let mut matching = look.snapshot.active().flat_map(|one| one.bindings.iter().map(move |tie| (one, tie)))
+                .filter(|(_, tie)| tie.is_active() && tie.part == Part::Talks && tie.who.host.is_empty()
+                    && tie.who.agent == agent && tie.conversation.as_deref() == Some(session));
+            let (one, tie) = matching.next()?;
+            if matching.next().is_some() || !one.check_use("", std::path::Path::new(&terminal.chat()?.cwd)).is_ok_and(|clear| clear.project == tie.project) {
+                return None;
+            }
+            return Some(format!("{}:{}", one.id.as_str(), tie.project.as_str()));
+        };
+        let scope = format!("{}:{}", of.assistant.as_str(), of.project.as_str());
+        // Before drafts carried an owner, only an unambiguous binding can identify
+        // their destination. Retired bindings count here too. A pending pane cannot claim one.
+        if let Some(binding) = of.binding.as_ref()
+            && let Some(session) = terminal.session()
+        {
+            let mut owners = look.snapshot.all().iter().flat_map(|one| &one.bindings).filter(|tie| tie.conversation.as_deref() == Some(session));
+            if owners.next().is_some_and(|tie| &tie.id == binding) && owners.next().is_none() {
+                ChatView::adopt_assistant_draft(session, &scope);
+            }
+        }
+        Some(scope)
     }
 
     /// The Project that the Thread of `pane` works in, in the words that the line over the Thread and the page of the assistant say it in.

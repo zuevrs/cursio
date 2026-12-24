@@ -102,6 +102,36 @@ fn the_words_of_an_assistants_thread_come_back_by_its_conversation_under_any_num
 }
 
 #[gpui_kit::test]
+fn an_old_session_draft_moves_to_its_confirmed_owner_only_once(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("assistant-drafts-upgrade");
+    let (_guard, handle, _terminal, _first) = chat_window(cx, true, Vec::new());
+    let old = "chat-session::old-id";
+    keep(drafts.path(), old, "Before upgrade");
+    ChatView::adopt_assistant_draft("old-id", ADA);
+    assert_eq!(kept(drafts.path(), old), None);
+    let ada = thread_of(cx, handle, Some(ADA), 5, Some("old-id"), true);
+    assert_eq!(field(cx, &ada), "Before upgrade");
+    let bo = thread_of(cx, handle, Some(BO), 6, Some("old-id"), true);
+    assert_eq!(field(cx, &bo), "");
+}
+
+#[gpui_kit::test]
+fn two_assistants_resuming_the_same_provider_id_keep_both_drafts_apart(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("assistant-drafts-session");
+    let (_guard, handle, _terminal, _first) = chat_window(cx, true, Vec::new());
+    let ada = thread_of(cx, handle, Some(ADA), 3, Some("sess-1"), true);
+    says(cx, handle, &ada, "Ada only");
+    let bo = thread_of(cx, handle, Some(BO), 3, Some("sess-1"), true);
+    assert_eq!(field(cx, &bo), "");
+    says(cx, handle, &bo, "Bo only");
+    for (scope, pane, words) in [(ADA, 9, "Ada only"), (BO, 6, "Bo only")] {
+        let back = thread_of(cx, handle, Some(scope), pane, Some("sess-1"), true);
+        assert_eq!(field(cx, &back), words);
+    }
+    assert_eq!(kept(drafts.path(), "chat-session::sess-1"), None);
+}
+
+#[gpui_kit::test]
 fn the_words_and_the_messages_that_wait_kept_for_a_switch_of_an_assistants_thread_are_not_left_under_the_bare_number_of_its_pane(cx: &mut TestAppContext) {
     let drafts = crate::testkit::scrollsave::use_test_draft_dir("assistant-drafts-switch");
     let (_guard, handle, _terminal, _first) = chat_window(cx, true, Vec::new());
@@ -110,7 +140,11 @@ fn the_words_and_the_messages_that_wait_kept_for_a_switch_of_an_assistants_threa
     let waiting = vec![("a message that waits".to_string(), Vec::<String>::new())];
     let kept_for_the_switch = cx.update(|cx| ada.update(cx, |view, cx| view.keep_waiting_for_switch("", 3, Some("ada-conversation"), &waiting, cx)).is_ok());
     assert!(kept_for_the_switch, "the words and the message are kept");
-    let held = kept(drafts.path(), "chat-session::ada-conversation").expect("the conversation has them");
+    // The session key now carries its owner too. A switch must not leave the waiting message under the old shared key.
+    assert_eq!(kept(drafts.path(), "chat-session::ada-conversation"), None);
+    let keys = cx.update(|cx| ada.read(cx).draft_keys_all(cx));
+    let session = keys.iter().find(|key| key.starts_with("chat-session:") && key.contains(ADA)).unwrap();
+    let held = kept(drafts.path(), session).expect("the conversation has them");
     assert!(held.contains("a message that waits") && held.contains("half a thought"), "its Thread finds both where it looks: {held}");
     assert_eq!(kept(drafts.path(), "chat-pane::3"), None, "and nothing is under the bare number, where the Thread of another assistant, or of none, that is given it would find them");
 }
