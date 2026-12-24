@@ -350,3 +350,13 @@ fn a_call_takes_back_only_its_own_choice_even_when_the_window_has_changed_or_the
     assert_eq!(ui.finish_call_share(THREAD, 5), None);
     assert!(matches!(ui.step(), Step::Preview(_)));
 }
+
+#[test]
+fn only_the_owner_gets_a_changed_button_for_an_early_confirmation() {
+    let mut ui = going(notes());
+    ui.apply(Event::Worked(saved()));
+    assert_eq!(ui.changed_button(THREAD), (1, None));
+    ui.apply(Event::Worked(Done { came: Some(Came::Changed), ..saved() }));
+    assert_eq!(ui.changed_button(THREAD), (2, Some("Save".into())));
+    assert_eq!(ui.changed_button("unrelated"), (2, None));
+}

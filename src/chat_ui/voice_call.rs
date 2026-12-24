@@ -61,6 +61,10 @@ impl ChatView {
         let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
         let (awaited, lent_under) = crate::screen::attended_host::station::tool_wait_of(&who, &crate::screen::attended::thread_name(entity));
         facts.lent_under = lent_under;
+        if facts.lent_under.is_some() {
+            let owner = crate::screen::attended::thread_name(entity);
+            facts.changed_button = crate::screen::attended_ui::with(|ui| ui.changed_button(&owner));
+        }
         if facts.ready && awaited {
             facts.ready = false;
             facts.awaits_tool = true;
@@ -101,6 +105,7 @@ impl ChatView {
             at_work: if working { self.voice_at_work(false, cx) } else { Default::default() },
             awaits_tool: false,
             lent_under: None,
+            changed_button: (0, None),
         }
     }
 

@@ -7,6 +7,7 @@ use crate::i18n::{self, Lang};
 pub(super) struct Conversation {
     pub(super) enabled: bool,
     pub(super) interrupted: Option<TurnId>,
+    pub(super) announced: Option<(TurnId, String)>,
     model: Option<companion::Model>,
     pending: Option<companion::Question>,
     last_answer: Option<String>,
@@ -160,5 +161,38 @@ impl Machine {
         if self.conversation.enabled {
             self.conversation.last_answer = Some(words.to_string());
         }
+    }
+}
+
+impl Machine {
+    // The host can report a completed step before the agent finishes composing its answer.
+    // Nothing here sends an action, or turns a stale observation into a reply.
+    pub(super) fn report_button(&mut self, label: String, now: Instant, fx: &mut Vec<Effect>) {
+        if !self.is_conversation() || !self.guarding_work() || self.early.is_some() || self.talk.is_some()
+            || self.held.is_some() || self.conversation.pending.is_some() || self.side.is_some()
+            || !(self.phase == Phase::Waiting || self.quietly_listening(now)) { return }
+        let Some(sent) = &self.sent else { return };
+        let turn = sent.id;
+        if sent.press.is_some() || self.conversation.interrupted == Some(turn)
+            || self.conversation.announced.as_ref().is_some_and(|(id, _)| *id == turn) { return }
+        let title = label.to_lowercase();
+        let request = sent.text.to_lowercase();
+        let words = request.split_whitespace();
+        if title.is_empty() || title.len() > 80 || !title.chars().all(|c| c.is_alphanumeric() || c == ' ')
+            || words.clone().count() > 12 || !words.clone().any(|w| matches!(w, "нажми" | "click" | "press"))
+            || !format!(" {} ", request.trim_end_matches(['.', '!'])).contains(&format!(" {title} ")) { return }
+        let tag = if language(&request) == Lang::Ru { "ru" } else { "en" };
+        let text = i18n::spoken_reply(tag, tr_const!("Clicked {what}"), &[("what", &label)]);
+        self.conversation.announced = Some((turn, title));
+        self.take_floor(now, fx);
+        self.say_shown(text, None, Saying::Announce, true, now, fx);
+    }
+
+    pub(crate) fn already_reported(&self, turn: TurnId, text: &str) -> bool {
+        let Some((id, title)) = &self.conversation.announced else { return false };
+        if turn != *id { return false }
+        let lower = text.trim().trim_end_matches('.').to_lowercase();
+        ["clicked ", "pressed ", "i clicked ", "i pressed ", "нажал ", "нажала ", "нажато: ", "нажал кнопку ", "нажала кнопку "]
+            .iter().any(|prefix| lower.strip_prefix(prefix) == Some(title.as_str()))
     }
 }

@@ -544,6 +544,7 @@ pub struct Ui {
     ring: Option<Pinned>,
     /// The last step that the platform confirmed under the lease that goes on.
     done: Option<Done>,
+    steps_done: u64,
     /// The strip over the screen is up, as the app that draws it says (`strip_is`).
     strip_open: bool,
     /// How many times the person pressed "Switch to" for a share that goes on (`Intent::Front`), and whether the last of those has not been answered yet (`Event::Handed`, `Event::Turned`): what a
@@ -572,7 +573,7 @@ impl Default for Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { call: None, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume_wanted: false, seen: None, ring: None, done: None, strip_open: false, fronts: 0, fronting: false }
+        Ui { call: None, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume_wanted: false, seen: None, ring: None, done: None, steps_done: 0, strip_open: false, fronts: 0, fronting: false }
     }
 
     pub fn step(&self) -> &Step {
@@ -601,6 +602,14 @@ impl Ui {
     /// A number that grows with every change, for a window that draws from this to see that it must draw again.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Only a new, observed change can be announced ahead of the agent's final answer.
+    pub(crate) fn changed_button(&self, owner: &str) -> (u64, Option<String>) {
+        let title = self.done.as_ref().filter(|done| self.is_of(owner)
+            && self.live().is_some_and(|live| live.paused.is_none())
+            && done.action == "press" && done.came == Some(Came::Changed));
+        (self.steps_done, title.map(|done| done.label.clone()))
     }
 
     pub fn live(&self) -> Option<&Live> {
@@ -921,6 +930,7 @@ impl Ui {
                 self.touch();
             }
             (Event::Worked(done), Step::Live(_)) => {
+                self.steps_done = self.steps_done.saturating_add(1);
                 self.done = Some(done);
                 // The step is taken: what the panels over the screen ring has nothing left to ring, and the picture keeps the ring as a record of what was worked.
                 if let Some(pinned) = self.ring.as_mut() {

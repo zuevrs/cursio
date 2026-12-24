@@ -187,6 +187,7 @@ pub struct Facts {
     /// The mark of the yes that the window is lent to this Thread under now (the name that is made of the lease's id, and not the id), whether or not the client has the tool yet: None where the
     /// window is not lent, or where the window names none. It is the only way to tell a client that listed the tool under the person's Go from a Stop that made the agent ready, and from another Go.
     pub lent_under: Option<String>,
+    pub changed_button: (u64, Option<String>),
 }
 
 impl Facts {
@@ -205,6 +206,7 @@ impl Facts {
             at_work: AtWork::default(),
             awaits_tool: false,
             lent_under: None,
+            changed_button: (0, None),
         }
     }
 }

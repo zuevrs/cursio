@@ -149,3 +149,26 @@ fn a_short_hearing_check_while_working_does_not_leave_a_draft_or_disarm_the_call
         assert_eq!(b.phase(), Phase::Speaking);
     }
 }
+
+#[test]
+fn the_host_can_acknowledge_a_changed_button_before_the_final_agent_reply() {
+    let mut b = Bench::new(hands_free_config());
+    let look = |seq, lease: &str| Input::Look(look_with(Agent::Claude, Facts {
+        lent_under: Some(lease.into()), changed_button: (seq, Some("Contacts".into())), ..Facts::open()
+    }));
+    b.m.conversation(0, "");
+    b.at(0, look(1, "first"));
+    b.at(0, Input::Listen);
+    phrase(&mut b, 500, "Please click Contacts.");
+    let turn = b.submitted()[0].0;
+    b.at(4000, Input::Sent { turn, outcome: Submitted::Accepted });
+    b.at(4100, Input::Saw(Seen::Took { turn, queued: false }));
+    b.at(4600, Input::Tick);
+    let speaks = |fx: Vec<Effect>| fx.iter().any(|e| matches!(e, Effect::Speak { .. }));
+    assert!(!speaks(b.at(4700, look(1, "first"))));
+    assert!(speaks(b.at(4800, look(2, "first"))));
+    assert!(!speaks(b.at(4900, look(2, "first"))));
+    assert!(b.m.already_reported(turn, "Clicked Contacts."));
+    assert!(!b.m.already_reported(turn, "Clicked Contacts. The form failed."));
+    assert!(!speaks(b.at(5000, Input::Saw(Seen::Replied { turn, text: "Clicked Contacts.".into() }))));
+}

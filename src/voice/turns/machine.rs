@@ -1373,6 +1373,11 @@ impl Machine {
         let gone = !look.facts.link_up || look.facts.over;
         let awaits_tool = look.facts.awaits_tool;
         self.ask_waits = look.facts.ask_waits;
+        let new_button = self.look.as_ref().and_then(|old| {
+            let (seq, title) = &look.facts.changed_button;
+            (old.binding == look.binding && look.facts.lent_under.is_some() && old.facts.lent_under == look.facts.lent_under
+                && *seq > old.facts.changed_button.0).then(|| title.clone()).flatten()
+        });
         self.look = Some(look);
         // The yes that the window is lent under now: a talk that began under another is no order for the window, and a press that went under another, or for another Thread, is given up (`pressing`).
         self.window_moved(now);
@@ -1407,6 +1412,8 @@ impl Machine {
             }
             // The window is lent and the client has not the tool: a phrase that waits is held now, and goes by itself only when the client has the tool under this yes (`hold_what_waits_for_the_tool`).
             self.hold_what_waits_for_the_tool(now, fx);
+        } else if let Some(title) = new_button {
+            self.report_button(title, now, fx);
         }
     }
 
@@ -1524,7 +1531,7 @@ impl Machine {
                     self.take_floor(now, fx);
                 }
             }
-            Seen::Replied { text, .. } if self.conversation.interrupted == Some(turn) => {
+            Seen::Replied { text, .. } if self.conversation.interrupted == Some(turn) || self.already_reported(turn, &text) => {
                 // Leave the microphone of the next phrase alone. The old turn is
                 // still readable, including when a new grant has already been given.
                 self.took(true, now);
@@ -1587,7 +1594,7 @@ impl Machine {
                 self.pause(Pause::ReplyLost, now, fx);
                 self.early = None;
             }
-            Seen::Early { .. } if self.conversation.interrupted == Some(turn) => {}
+            Seen::Early { ref text, .. } if self.conversation.interrupted == Some(turn) || self.already_reported(turn, text) => {}
             Seen::Early { text, .. } => {
                 self.take_floor(now, fx);
                 self.say_first_phrase(turn, text, now, fx);
