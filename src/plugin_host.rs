@@ -4249,10 +4249,11 @@ pub fn set_safe_mode(on: bool) {
 
 /// Returns whether safe mode (`--safe` or `CURSIO_SAFE=1`) is active for this process.
 pub fn is_safe_mode() -> bool {
-    SAFE_MODE.load(std::sync::atomic::Ordering::Relaxed)
-        || std::env::var("CURSIO_SAFE")
-            .ok()
-            .is_some_and(|v| matches!(v.trim(), "1" | "true" | "yes"))
+    safe_mode_from(SAFE_MODE.load(std::sync::atomic::Ordering::Relaxed), std::env::var("CURSIO_SAFE").ok().as_deref())
+}
+
+fn safe_mode_from(flag: bool, value: Option<&str>) -> bool {
+    flag || value.is_some_and(|v| matches!(v.trim(), "1" | "true" | "yes"))
 }
 
 /// Current unix timestamp in milliseconds.
@@ -5815,6 +5816,16 @@ pattern = "*.linear"
         assert!(kept <= 64, "the time of the last event is kept for {kept} of 3000 panes, and only the quarter of a second after it ever matters");
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn safe_mode_does_not_count_as_a_normal_start_with_either_switch() {
+        let counts = |flag, value| crate::launch_record::counted_run(true, false, safe_mode_from(flag, value));
+        assert!(!counts(true, None));
+        assert!(!counts(true, Some("0")));
+        assert!(!counts(false, Some("1")));
+        assert!(counts(false, Some("0")));
+        assert!(counts(false, None));
     }
 
     #[test]

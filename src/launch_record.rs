@@ -184,7 +184,7 @@ pub(crate) struct Offer {
 /// The first thing of a window's start, before the settings, the layout or a plugin is read: counts this start, or says that a way out is to be offered instead.
 pub(crate) fn begin() -> Begin {
     let home_moved = std::env::var_os("CURSIO_HOME").is_some();
-    let safe = std::env::var_os("CURSIO_SAFE").is_some();
+    let safe = crate::plugin_host::is_safe_mode();
     if !counted_run(crate::update_check::own_run(), home_moved, safe) {
         return Begin::Normal;
     }
@@ -249,7 +249,7 @@ pub(crate) fn begin_since_at(path: &Path, build: &str, own: Pid, runs: impl Fn(P
 /// The person looked at the offer and chose to start as usual: this start is counted although the ones before it failed, and the start goes on.
 pub(crate) fn begin_anyway() {
     let home_moved = std::env::var_os("CURSIO_HOME").is_some();
-    let safe = std::env::var_os("CURSIO_SAFE").is_some();
+    let safe = crate::plugin_host::is_safe_mode();
     if counted_run(crate::update_check::own_run(), home_moved, safe) {
         begin_anyway_at(&path(), crate::build_stamp::build(), std::process::id() as Pid);
     }
