@@ -81,7 +81,7 @@ fn the_row_before_a_first_call_names_the_assistant_and_has_no_second_name_beside
 fn the_codex_preview_requires_its_own_press_and_can_end_while_connecting() {
     use crate::codex_bridge::subscription::Stage;
     let mut m = call("Codex", "one", Phase::Idle, None);
-    for stage in [Stage::Offer, Stage::Connecting, Stage::Listening, Stage::Failed, Stage::Ended] {
+    for stage in [Stage::Offer, Stage::Connecting, Stage::Listening, Stage::Failed, Stage::AccountChanged, Stage::Ended] {
         m.what = What::Direct { stage, history: false };
         let card = plan(&m, 420.);
         let has = |event| card.ways.iter().any(|button| button.event.as_ref() == Some(&event));

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended }
+pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChanged }
 
 pub(crate) struct Preview {
     stop: Arc<AtomicBool>,
@@ -39,8 +39,8 @@ impl Preview {
         let flag = stop.clone();
         let (tx, events) = mpsc::channel();
         std::thread::Builder::new().name("Codex voice preview".into()).spawn(move || {
-            let code = perform(true, &flag, Some(&tx), source.as_deref());
-            let _ = tx.send(if code == 0 { Stage::Ended } else { Stage::Failed });
+            let stage = perform(true, &flag, Some(&tx), source.as_deref());
+            let _ = tx.send(stage);
         }).ok()?;
         Some(Self { stop, events })
     }
@@ -156,15 +156,39 @@ impl Pipe {
         if reply["type"] != expected { return Err(expected) }
         Ok(reply)
     }
+}
+
+const ACCOUNT_CHANGED: &str = "Could not verify the same ChatGPT account. Check the Codex account and try again.";
+
+trait Requests {
+    fn request(&mut self, message: Value) -> Result<()>;
+    fn reply(&mut self) -> Result<Value>;
 
     fn rpc(&mut self, id: u64, method: &'static str, params: Value) -> Result<Value> {
-        self.send(json!({"id":id,"method":method,"params":params}))?;
+        self.rpc_observing(id, method, params, |_| Err(ACCOUNT_CHANGED))
+    }
+
+    fn rpc_observing(&mut self, id: u64, method: &'static str, params: Value,
+                     mut updated: impl FnMut(&Value) -> Result<()>) -> Result<Value> {
+        self.request(json!({"id":id,"method":method,"params":params}))?;
         loop {
-            let v = self.read()?;
-            if v["id"] == id { return v.get("result").cloned().ok_or(method) }
-            if v.get("id").is_some() || (id > 2 && v["method"] == "account/updated") { return Err("Session changed") }
+            let v = self.reply()?;
+            if v["method"] == "account/updated" {
+                if v.get("id").is_some() { return Err(ACCOUNT_CHANGED) }
+                updated(&v["params"])?;
+                continue;
+            }
+            if v["id"] == id && v.get("method").is_none() && v.get("error").is_none() {
+                return v.get("result").cloned().ok_or(method)
+            }
+            if v.get("id").is_some() { return Err("Session changed") }
         }
     }
+}
+
+impl Requests for Pipe {
+    fn request(&mut self, message: Value) -> Result<()> { self.send(message) }
+    fn reply(&mut self) -> Result<Value> { self.read() }
 }
 
 fn included(v: &Value) -> bool {
@@ -177,12 +201,48 @@ fn included(v: &Value) -> bool {
         })
 }
 
-fn check(server: &mut Pipe, id: u64) -> Result<()> {
-    if server.rpc(id,"account/read",json!({"refreshToken":false}))?["account"]["type"] != "chatgpt" {
-        return Err("Sign in to Codex with ChatGPT")
-    }
-    if !included(&server.rpc(id+1,"account/rateLimits/read",json!({}))?) { return Err("No verified plan allowance") }
+fn account(server: &mut impl Requests, id: u64) -> Result<Value> {
+    let v = server.rpc(id,"account/read",json!({"refreshToken":false}))?;
+    if v["account"]["type"] != "chatgpt" { return Err("Sign in to Codex with ChatGPT") }
+    Ok(v)
+}
+
+fn allowance(v: Value) -> Result<()> {
+    if !included(&v) { return Err("No verified plan allowance") }
     Ok(())
+}
+
+fn identity(v: &Value) -> Result<(&str, &str, &str)> {
+    fn field(v: &Value) -> Result<&str> {
+        v.as_str().filter(|s| !s.is_empty() && !s.contains(char::is_whitespace)).ok_or(ACCOUNT_CHANGED)
+    }
+    Ok((field(&v["userId"])?, field(&v["workspaceRouting"]["chatgptAccountId"])?, field(&v["account"]["planType"])?))
+}
+
+// Codex signals initial workspace routing discovery for the same owner.
+// Drain the outstanding reply before rechecking both identifiers and limits.
+// No subsequent RPC, including the second account check, accepts an update.
+fn initial_check(server: &mut impl Requests) -> Result<Value> {
+    let mut routed_plan = None;
+    let mut update = |params: &Value| {
+        if routed_plan.is_some() || params["reason"] != "workspaceRoutingReady" || params["authMode"] != "chatgpt" {
+            return Err(ACCOUNT_CHANGED)
+        }
+        routed_plan = Some(params["planType"].as_str().ok_or(ACCOUNT_CHANGED)?.to_owned());
+        Ok(())
+    };
+    let first = server.rpc_observing(2, "account/read", json!({"refreshToken":false}), &mut update)?;
+    if first["account"]["type"] != "chatgpt" { return Err("Sign in to Codex with ChatGPT") }
+    allowance(server.rpc_observing(3, "account/rateLimits/read", json!({}), &mut update)?)?;
+    let voices = server.rpc_observing(4, "thread/realtime/listVoices", json!({}), update)?;
+    if let Some(plan) = routed_plan {
+        let owner = identity(&first)?;
+        if owner.2 != plan { return Err(ACCOUNT_CHANGED) }
+        let again = account(server, 12).map_err(|_| ACCOUNT_CHANGED)?;
+        if owner != identity(&again)? { return Err(ACCOUNT_CHANGED) }
+        allowance(server.rpc(13, "account/rateLimits/read", json!({}))?)?;
+    }
+    Ok(voices)
 }
 
 fn session_id() -> Result<String> {
@@ -365,8 +425,7 @@ fn prepare_server(folder: &Path, home: &Path) -> Result<Pipe> {
     let mut server = Pipe::open(false,folder,home)?;
     server.rpc(1,"initialize",json!({"clientInfo":{"name":"cursio","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}))?;
     server.send(json!({"method":"initialized","params":{}}))?;
-    check(&mut server,2)?;
-    let voices = server.rpc(4,"thread/realtime/listVoices",json!({}))?;
+    let voices = initial_check(&mut server)?;
     let n = voices["voices"]["v3"].as_array().filter(|v| !v.is_empty()).ok_or("Missing V3 voices")?.len();
     println!("ChatGPT plan available. {n} V3 voices.");
     Ok(server)
@@ -409,7 +468,8 @@ fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&
     if thread["thread"]["ephemeral"] != true { return Err("Missing temporary thread") }
     if thread["modelProvider"] != "openai" { return Err("Wrong provider") }
     let id = thread["thread"]["id"].as_str().filter(|s| !s.is_empty()).ok_or("No voice thread")?;
-    check(&mut server,6)?;
+    account(&mut server, 6)?;
+    allowance(server.rpc(7, "account/rateLimits/read", json!({}))?)?;
     let result = connect(&mut server,&mut host,id,&session_id()?,&sdp,items,stop,ui);
     host.until = Instant::now()+SECOND;
     let _ = host.host(json!({"type":"setAudioControls","controls":{"microphoneMuted":true,"speakerSuppressed":true}}),"audioControlsApplied");
@@ -427,25 +487,91 @@ fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&
 }
 
 pub(super) fn run(call: bool) -> i32 {
-    perform(call, &AtomicBool::new(false), None, None)
+    i32::from(perform(call, &AtomicBool::new(false), None, None) != Stage::Ended)
 }
 
-fn perform(call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, source: Option<&str>) -> i32 {
-    let Some(home) = std::env::var_os("HOME") else { return 1 };
-    let Ok(tag) = session_id() else { return 1 };
+fn perform(call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, source: Option<&str>) -> Stage {
+    let Some(home) = std::env::var_os("HOME") else { return Stage::Failed };
+    let Ok(tag) = session_id() else { return Stage::Failed };
     let folder = std::env::temp_dir().join(format!("cursio-voice-{tag}"));
-    if crate::peer::private_folder(&folder).is_err() { return 1 }
+    if crate::peer::private_folder(&folder).is_err() { return Stage::Failed }
     let result = start(&folder,Path::new(&home),call,stop,ui,source);
     let _ = std::fs::remove_dir(&folder);
     match result {
-        Ok(()) => 0,
-        Err(stage) => { eprintln!("Codex voice: {stage}"); 1 }
+        Ok(()) => Stage::Ended,
+        Err(stage) => { eprintln!("Codex voice: {stage}"); if stage == ACCOUNT_CHANGED { Stage::AccountChanged } else { Stage::Failed } }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    struct Fake {
+        sent: Vec<Value>,
+        replies: std::collections::VecDeque<Value>,
+    }
+
+    impl Requests for Fake {
+        fn request(&mut self, message: Value) -> Result<()> { self.sent.push(message); Ok(()) }
+        fn reply(&mut self) -> Result<Value> { self.replies.pop_front().ok_or("Unexpected request") }
+    }
+
+    fn routing() -> Fake {
+        let owner = json!({"account":{"type":"chatgpt","planType":"plus"},"userId":"one",
+                           "workspaceRouting":{"chatgptAccountId":"team"}});
+        let limits = json!({"ordinaryUsageAllowed":true,"rateLimits":{"spendControlReached":false,
+            "credits":{"hasCredits":false,"unlimited":false,"balance":"0"},"primary":{"usedPercent":32}}});
+        Fake { sent: vec![], replies: [
+            json!({"id":2,"result":owner}),
+            json!({"method":"account/updated","params":{"reason":"workspaceRoutingReady","authMode":"chatgpt","planType":"plus"}}),
+            json!({"id":3,"result":limits}), json!({"id":4,"result":{"voices":{}}}),
+            json!({"id":12,"result":owner}), json!({"id":13,"result":limits}),
+        ].into() }
+    }
+
+    #[test]
+    fn only_initial_routing_rechecks_the_same_owner_and_limits_once() {
+        for pos in 0..=2 {
+            let mut f = routing();
+            f.replies.swap(1, pos);
+            assert!(initial_check(&mut f).is_ok());
+            assert!(f.replies.is_empty());
+            assert_eq!(f.sent.iter().map(|r| r["method"].as_str().unwrap()).collect::<Vec<_>>(),
+                       ["account/read", "account/rateLimits/read", "thread/realtime/listVoices", "account/read", "account/rateLimits/read"]);
+            for i in [0, 3] { assert_eq!(f.sent[i]["params"]["refreshToken"], false); }
+        }
+        let mut f = routing();
+        let event = f.replies.remove(1).unwrap();
+        assert!(initial_check(&mut f).is_ok());
+        assert_eq!(f.sent.len(), 3);
+        f.replies.push_front(event);
+        assert_eq!(account(&mut f, 6), Err(ACCOUNT_CHANGED));
+        assert_eq!(f.sent.len(), 4);
+    }
+
+    #[test]
+    fn ambiguous_owner_or_repeated_update_stops_before_history() {
+        for (index, path) in [(0,"/result/userId"), (0,"/result/workspaceRouting/chatgptAccountId"),
+            (1,"/params/reason"), (1,"/params/authMode"), (1,"/params/planType"), (4,"/result/account/type"),
+            (4,"/result/userId"), (4,"/result/workspaceRouting/chatgptAccountId"), (4,"/result/account/planType")] {
+            for value in [Value::Null, json!(""), json!("different")] {
+                let mut f = routing();
+                *f.replies[index].pointer_mut(path).unwrap() = value;
+                assert_eq!(initial_check(&mut f), Err(ACCOUNT_CHANGED));
+            }
+        }
+        for index in 2..=5 {
+            let mut f = routing();
+            f.replies.insert(index, f.replies[1].clone());
+            assert_eq!(initial_check(&mut f), Err(ACCOUNT_CHANGED));
+        }
+        for index in [2, 5] {
+            let mut f = routing();
+            f.replies[index]["result"]["ordinaryUsageAllowed"] = json!(false);
+            assert_eq!(initial_check(&mut f), Err("No verified plan allowance"));
+        }
+    }
+
     #[test]
     fn only_recent_completed_dialogue_in_order() {
         let mut turns = vec![json!({"status":"inProgress","items":[{"type":"agentMessage","text":"partial"}]})];
