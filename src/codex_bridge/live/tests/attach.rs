@@ -165,18 +165,19 @@ fn a_turn_that_the_call_makes_on_the_thread_is_followed_like_a_turn_that_the_ada
 
 #[cfg(unix)]
 #[test]
-fn a_request_number_that_is_a_plain_integer_would_be_taken_for_a_steers_and_the_numbers_of_a_call_are_not() {
+// A steer now gets its own wire id. Neither a plain adapter number nor a call id can take its reply.
+fn a_call_and_an_adapter_request_cannot_claim_a_steers_reply() {
     use std::os::unix::net::UnixStream;
-    // The relay matches the answer to a steer by the bare number of its request. A call that numbered its requests 1, 2, 3 would have its answers carried to whoever steered with the same number.
     let active = Mutex::new(ActiveTurn::default());
-    let steer = |id: u64| json!({"jsonrpc": "2.0", "id": id, "method": "turn/steer", "params": {"input": []}}).to_string();
+    let steer = json!({"jsonrpc": "2.0", "id": 1, "method": "turn/steer", "params": {"input": []}}).to_string();
     let (waiting, _peer) = UnixStream::pair().unwrap();
-    note_client_line(&active, &steer(1), Some(waiting));
-    let claimed = note_server_line(&active, &json!({"id": 1, "result": {}}).to_string());
-    assert!(claimed.is_some(), "the hazard that the numbers of a call keep away from: a plain 1 is a steer's answer");
-    let (waiting, _peer) = UnixStream::pair().unwrap();
-    note_client_line(&active, &steer(1), Some(waiting));
-    for id in [super::wire::live_id(1), super::wire::live_id(2)] {
-        assert!(note_server_line(&active, &json!({"id": id, "result": {}}).to_string()).is_none(), "an answer to a call was carried to a steer's socket");
+    let sent: Value = serde_json::from_str(&note_client_line(&active, &steer, Some(waiting))).unwrap();
+    for id in [json!(1), json!(super::wire::live_id(1)), json!(super::wire::live_id(2))] {
+        assert_ne!(id, sent["id"]);
+        assert!(note_server_line(&active, &json!({"id": id, "result": {}}).to_string()).is_none());
     }
+    let ack = json!({"id": sent["id"], "result": {"turnId": "active"}});
+    let (_, reply) = note_server_line(&active, &ack.to_string()).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&reply).unwrap()["id"], 1);
+    assert!(note_server_line(&active, &ack.to_string()).is_none());
 }
