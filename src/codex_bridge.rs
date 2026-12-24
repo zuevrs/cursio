@@ -79,7 +79,7 @@ mod live;
 
 // ---- WebSocket, the client's half --------------------------------------------------------------
 
-mod ws {
+pub(crate) mod ws {
     pub const TEXT: u8 = 0x1;
     pub const CLOSE: u8 = 0x8;
     pub const PONG: u8 = 0xA;

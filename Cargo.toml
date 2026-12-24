@@ -129,6 +129,8 @@ offscreen = ["gui", "gpui-kit/test-support", "dep:image"]
 native-browser = ["gui", "gpui-kit/gpui-fast", "dep:webview2-com", "dep:windows"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# The challenge response of the local speech socket (RFC 6455).
+sha1_smol = "1.0.1"
 # The screen as an agent's eyes and hands (`cursio screen`): the list of windows,
 # and the mouse and keyboard events. Both are in the build already, for the
 # window.
