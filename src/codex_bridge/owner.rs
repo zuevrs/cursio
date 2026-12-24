@@ -11,6 +11,9 @@ const WITHIN: Duration = Duration::from_secs(1);
 pub(crate) struct ConfirmedThread {
     pub(crate) thread_id: String,
     pub(crate) generation: String,
+    /// An empty Thread already has an id but no saved exchange for the voice service.
+    #[serde(default)]
+    pub(crate) history: bool,
 }
 
 pub(super) fn nonce() -> Option<String> {
@@ -68,7 +71,10 @@ pub(crate) fn confirmed_thread(socket: &Path, profile: Option<&Path>) -> Option<
     if generation.len() != 32 || !generation.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
-    Some(ConfirmedThread { thread_id: thread_id(&v["result"]["threadId"])?.into(), generation: generation.into() })
+    Some(ConfirmedThread {
+        thread_id: thread_id(&v["result"]["threadId"])?.into(), generation: generation.into(),
+        history: v["result"]["history"] == true,
+    })
 }
 
 #[derive(Default)]
@@ -78,6 +84,20 @@ pub(super) struct Owner {
     home: Option<PathBuf>,
     opening: Option<(Value, Option<String>)>,
     current: Option<ConfirmedThread>,
+    openai: bool,
+    spoken: Option<String>,
+    since_reply: usize,
+    page: Option<(Value, bool)>,
+}
+
+// Keep no text. A tool call, a thought or a progress update is not a reply.
+fn answer_text(item: &Value) -> bool {
+    item["type"] == "agentMessage" && matches!(item["phase"].as_str(), None | Some("final_answer" | "finalAnswer"))
+        && item["text"].as_str().is_some_and(|text| !text.trim().is_empty())
+}
+
+fn answered(turn: &Value) -> bool {
+    turn["status"] == "completed" && turn["items"].as_array().is_some_and(|items| items.iter().any(answer_text))
 }
 
 impl Owner {
@@ -88,6 +108,10 @@ impl Owner {
     fn forget_thread(&mut self) {
         self.current = None;
         self.opening = None;
+        self.openai = false;
+        self.spoken = None;
+        self.since_reply = 0;
+        self.page = None;
     }
 
     pub(super) fn adapter(&mut self, v: &Value, ephemeral: &[String]) {
@@ -121,6 +145,16 @@ impl Owner {
                 }
                 self.opening = Some((id.clone(), requested.map(str::to_owned)));
             }
+            // The adapter resumes with excludeTurns, then pages through the replies it shows. Never ask
+            // the server for another page here. Only the newest page can provide evidence for voice.
+            Some("thread/turns/list") if self.openai && self.current.as_ref().is_some_and(|o| {
+                params["threadId"] == o.thread_id && !o.history && params["itemsView"] == "full"
+            }) => {
+                let asc = params["sortDirection"] == "asc";
+                if (asc || params["cursor"].is_null()) && (id.is_string() || id.is_number()) {
+                    self.page = Some((id.clone(), asc));
+                }
+            }
             Some("turn/start") => {
                 let target = thread_id(&params["threadId"]);
                 if !ephemeral.iter().any(|name| Some(name.as_str()) == target)
@@ -137,6 +171,11 @@ impl Owner {
                     self.forget_thread();
                 }
             }
+            Some("thread/rollback") if self.current.as_ref().is_some_and(|o| params["threadId"] == o.thread_id) => {
+                self.page = None;
+                self.spoken = None;
+                if let Some(owner) = self.current.as_mut() { owner.history = false }
+            }
             Some("thread/fork" | "account/logout" | "account/login/start") => self.forget_thread(),
             _ => {}
         }
@@ -150,6 +189,44 @@ impl Owner {
                 && self.current.as_ref().is_none_or(|o| target.is_none_or(|id| id == o.thread_id));
             if method == "account/updated" || closed {
                 self.forget_thread();
+            } else if self.openai && let Some(owner) = self.current.as_mut()
+                && target == Some(owner.thread_id.as_str())
+            {
+                let params = &v["params"];
+                match method.as_str() {
+                    Some("item/completed") if answer_text(&params["item"]) => {
+                        self.spoken = params["turnId"].as_str().map(str::to_owned);
+                    }
+                    Some("turn/completed") => {
+                        let turn = &params["turn"];
+                        let spoken = self.spoken.take().is_some_and(|id| turn["id"] == id);
+                        if answered(turn) || spoken && turn["status"] == "completed" {
+                            self.since_reply = 0;
+                            owner.history = true;
+                        } else {
+                            self.since_reply = self.since_reply.saturating_add(1);
+                            owner.history &= self.since_reply < 6;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            return;
+        }
+        if self.page.as_ref().is_some_and(|(id, _)| id == &v["id"]) {
+            if let Some((_, asc)) = self.page.take() && v.get("error").is_none()
+                && let Some(owner) = self.current.as_mut() && let Some(page) = v["result"]["data"].as_array()
+            {
+                let recent = if asc {
+                    if !v["result"]["nextCursor"].is_null() { return }
+                    page.iter().rev().take(6).position(answered)
+                } else {
+                    page.iter().take(6).position(answered)
+                };
+                if !owner.history && let Some(n) = recent {
+                    self.since_reply = n;
+                    owner.history = true;
+                }
             }
             return;
         }
@@ -171,7 +248,11 @@ impl Owner {
         {
             return;
         }
-        self.current = nonce().map(|generation| ConfirmedThread { thread_id: id.into(), generation });
+        self.openai = thread["modelProvider"] == "openai";
+        let recent = thread["turns"].as_array().and_then(|turns| turns.iter().rev().take(6).position(answered));
+        self.since_reply = recent.unwrap_or_default();
+        let history = self.openai && recent.is_some();
+        self.current = nonce().map(|generation| ConfirmedThread { thread_id: id.into(), generation, history });
     }
 }
 
@@ -188,7 +269,7 @@ pub(super) fn answer(active: &Mutex<ActiveTurn>, line: &str, ended: &AtomicBool)
     let owner = active.owner.as_ref()
         .filter(|o| o.home.as_ref().is_some_and(|home| request["home"] == home_check(id, home, o.managed)))
         .and_then(|owner| owner.current.as_ref()).filter(|_| !ended.load(Ordering::Acquire));
-    let result = owner.map(|o| json!({"threadId":o.thread_id, "generation":o.generation}));
+    let result = owner.map(|o| json!({"threadId":o.thread_id, "generation":o.generation, "history":o.history}));
     Some(json!({"id":id, "result":result}))
 }
 
@@ -238,6 +319,42 @@ mod tests {
         hear(json!({"method":"account/updated","params":{}}));
         hear(result(8, "late"));
         assert!(current().is_none());
+    }
+
+    #[test]
+    fn history_needs_a_finished_reply_in_this_thread_or_its_own_latest_page() {
+        let mut owner = Owner::local(false);
+        let mut opened = result(1, "here");
+        opened["result"]["thread"]["modelProvider"] = json!("openai");
+        let text = json!({"type":"agentMessage","phase":"final_answer","text":"Hello"});
+        let page = json!({"id":2,"result":{"data":[{"status":"completed","items":[text]}],"nextCursor":null}});
+        let has = |o: &Owner| o.current.as_ref().unwrap().history;
+        owner.adapter(&json!({"method":"thread/start","id":1,"params":{}}), &[]);
+        owner.server(&opened, &[]);
+        assert!(!has(&owner));
+        let end = |id: &str, status: &str| json!({"method":"turn/completed","params":{"threadId":"here","turn":{"id":id,"status":status}}});
+        for (thread, status, expected) in [("other","completed",false), ("here","failed",false), ("here","completed",true)] {
+            owner.server(&json!({"method":"item/completed","params":{"threadId":thread,"turnId":"t","item":text}}), &[]);
+            assert!(!has(&owner));
+            owner.server(&end("t", status), &[]);
+            assert_eq!(has(&owner), expected);
+        }
+        let ask = json!({"method":"thread/turns/list","id":2,"params":{"threadId":"here","itemsView":"full","sortDirection":"asc"}});
+        owner.adapter(&open(1, "here"), &[]);
+        owner.server(&opened, &[]);
+        assert!(!has(&owner));
+        owner.adapter(&ask, &[]);
+        owner.adapter(&open(1, "here"), &[]);
+        owner.server(&opened, &[]);
+        owner.server(&page, &[]);
+        assert!(!has(&owner), "late page from the previous generation");
+        owner.adapter(&ask, &[]);
+        owner.server(&page, &[]);
+        assert!(has(&owner));
+        for n in 0..6 {
+            owner.server(&end(&n.to_string(), "failed"), &[]);
+        }
+        assert!(!has(&owner), "the six most recent turns no longer contain an answer");
     }
 
     #[cfg(unix)]

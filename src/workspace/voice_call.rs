@@ -82,7 +82,7 @@ impl Workspace {
         let said = log.declared.as_ref().ok_or(())?;
         if !said.account.is_empty() || !said.account_watched || !said.spoke || said.agent != "codex" { return Err(()) }
         if !said.codex_thread.as_ref().is_some_and(|(asked, _)| asked == request) { return Ok(None) }
-        log.confirmed_codex_thread(request).cloned().map(Some).ok_or(())
+        log.confirmed_codex_thread(request).filter(|owner| owner.history).cloned().map(Some).ok_or(())
     }
 
     /// The Thread of `pane` as a conversation can be held with it, or why it cannot. The identity in it (`Binding`) is the number of the pane, the computer, the agent, the account that the

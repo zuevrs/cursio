@@ -952,7 +952,7 @@ fn a_codex_check_belongs_to_one_request_one_thread_and_the_profile_that_is_still
     let (asked, answer) = said.codex_thread.as_mut().unwrap();
     assert_eq!(asked.as_str(), request);
     assert!(answer.is_none());
-    let owner = |id: &str| Some(crate::codex_bridge::ConfirmedThread { thread_id: id.into(), generation: "test".into() });
+    let owner = |id: &str| Some(crate::codex_bridge::ConfirmedThread { thread_id: id.into(), generation: "test".into(), history: true });
     let run = said.run;
     assert!(talk.engine.codex_thread_for(run, None, || owner("another")).is_none());
     assert!(talk.engine.codex_thread_for(run + 1, None, || owner("s1")).is_none());
