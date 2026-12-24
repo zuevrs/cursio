@@ -304,7 +304,7 @@ fn the_earlier_app_that_is_gone_back_to_is_offered_a_way_out_too_when_it_does_no
 #[test]
 fn where_the_place_of_the_app_holds_something_else_when_the_press_comes_nothing_is_exchanged_and_nothing_is_opened() {
     // What may have happened while the card was up: the app was moved, a copy of the person's own was put in its place, the place was made a link, or another card of the same offer went back first.
-    for what in ["moved", "another", "link", "gone back"] {
+    for what in ["moved", "another", "same version", "another backup", "link", "gone back"] {
         let mac = Mac::updated("mac-story-place");
         mac.after_the_update();
         mac.fail(NEW, &[101, 102]);
@@ -315,6 +315,15 @@ fn where_the_place_of_the_app_holds_something_else_when_the_press_comes_nothing_
             "another" => {
                 std::fs::rename(&mac.app, &aside).unwrap();
                 put_app(&mac.apps, "Cursio.app", "0.1.0-alpha.20", WIRE);
+            }
+            "same version" => {
+                std::fs::rename(&mac.app, &aside).unwrap();
+                put_app(&mac.apps, "Cursio.app", NEW, WIRE);
+            }
+            "another backup" => {
+                let previous = mac.previous();
+                std::fs::rename(&previous, &aside).unwrap();
+                put_app(previous.parent().unwrap(), "Cursio.app", OLD, WIRE);
             }
             "link" => {
                 std::fs::rename(&mac.app, &aside).unwrap();

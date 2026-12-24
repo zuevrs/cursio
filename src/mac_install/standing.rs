@@ -37,7 +37,7 @@ impl Bundle {
 }
 
 /// The device and the number of what stands at `path`, the link itself and not what it leads to.
-fn identity_of(path: &Path) -> Option<(u64, u64)> {
+pub(crate) fn identity_of(path: &Path) -> Option<(u64, u64)> {
     #[cfg(unix)]
     {
         std::fs::symlink_metadata(path).ok().and_then(|meta| os_fs::file_identity(&meta))

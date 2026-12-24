@@ -143,9 +143,16 @@ pub(crate) struct Back {
 #[derive(Clone, Debug)]
 enum Place {
     /// A Mac: the app that runs, the folder that Cursio keeps its files in, where the app that was replaced is kept, and the version of the build that runs.
-    App { root: PathBuf, app: PathBuf, previous: PathBuf, here: String },
+    App { root: PathBuf, app: PathBuf, previous: PathBuf, here: String, pair: [(u64, u64); 2] },
     /// A Windows: the folders of the builds, the build that is current and runs, and the one that `previous` names.
     Folders { install: Install, here: String, before: String },
+}
+
+/// The same version can be in a different copy by the time the person presses the button.
+/// The two folders, rather than the version strings, are what the Mac exchanges.
+fn app_pair(app: &Path, previous: &Path) -> Option<[(u64, u64); 2]> {
+    use crate::mac_install::standing::identity_of;
+    Some([identity_of(app)?, identity_of(previous)?])
 }
 
 /// Whether the program at `path` is one to run: a file that can be run, that no other account can write, and that this person owns (the owner of `beside`, a folder of theirs) or the system does. A Windows
@@ -180,12 +187,13 @@ pub(crate) fn find_app(root: &Path, app: &Path, running: &Path, facts: &Facts, a
     if !kept.is_dir() {
         return Err("what is kept as the earlier app is not a folder".to_string());
     }
+    let pair = app_pair(app, &previous).ok_or_else(|| "the copies cannot be identified".to_string())?;
     let name = running.file_name().ok_or_else(|| "the program that runs has no name".to_string())?;
     let program = previous.join("Contents").join("MacOS").join(name);
     plain_program(&program, root)?;
     let theirs = Formats::of_line(&ask(&program)?)?;
     verdict(&facts.ours, &theirs, facts.layout, facts.held)?;
-    Ok(Back { version: theirs.version, place: Place::App { root: root.to_path_buf(), app: app.to_path_buf(), previous, here: facts.ours.version.clone() } })
+    Ok(Back { version: theirs.version, place: Place::App { root: root.to_path_buf(), app: app.to_path_buf(), previous, here: facts.ours.version.clone(), pair } })
 }
 
 /// A Windows: the build that `previous` names beside the folders of `install`, when the program `running` is the build that is current, looked at as a build to go back to.
@@ -264,7 +272,12 @@ pub(crate) fn go_recorded(
 /// `go` without the look, with the two ways of starting that a test gives its own: the one that opens the app of a Mac, and the one that starts the build that a Windows names current.
 pub(crate) fn go_with(back: &Back, reopen: &dyn Fn(&Path) -> Result<(), String>, start: &dyn Fn(&Install) -> Result<(), String>) -> Result<(), String> {
     match &back.place {
-        Place::App { root, app, previous, here } => back_app(root, app, previous, here, reopen),
+        Place::App { root, app, previous, here, pair } => {
+            if app_pair(app, previous) != Some(*pair) {
+                return Err(tr!("the earlier version can no longer be checked").to_string());
+            }
+            back_app(root, app, previous, here, reopen)
+        }
         Place::Folders { install, here, before } => back_folders(install, here, before, start),
     }
 }
