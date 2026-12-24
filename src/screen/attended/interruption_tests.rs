@@ -105,6 +105,59 @@ fn a_spoken_stop_cuts_off_a_press_during_the_guard_check_before_any_words_arrive
 }
 
 #[test]
+fn an_idle_report_cannot_hide_a_click_from_the_start_of_a_clarification() {
+    let rig = Rig::new();
+    let grant = rig.grant(THREAD, Authority::Do);
+    let mut ears = ears_of(&rig);
+    ears.agent_works(false);
+    ears.opened("interrupt", Duration::ZERO);
+    let frame = rig.look(THREAD, &grant)["frame"].clone();
+    let controller = rig.controller.clone();
+    *rig.during.locked() = Some(Arc::new(move || {
+        controller.agent_works(THREAD, false);
+        controller.talk_spoke(THREAD, "interrupt");
+    }));
+    let cut = rig.click(THREAD, &grant, &frame, "Save");
+    *rig.during.locked() = None;
+    assert_eq!(code(&cut), "paused", "{cut}");
+    assert_eq!(held_by(&rig), Some(Pause::Question));
+    assert!(rig.controller.signal(Signal::Resume));
+    assert_eq!(code(&rig.click(THREAD, &grant, &frame, "Save")), "stale");
+    assert!(rig.fake.clicks().is_empty());
+
+    let fresh = rig.look(THREAD, &grant);
+    assert_eq!(rig.click(THREAD, &grant, &fresh["frame"], "Save")["ok"], true);
+    ears.opened("next", Duration::ZERO);
+    ears.spoke("next");
+    assert_eq!(held_by(&rig), None, "completion restores idle handling");
+}
+
+#[test]
+fn an_idle_report_never_preserves_a_pending_or_approved_click_across_speech() {
+    for approved in [false, true] {
+        let rig = Rig::new();
+        let grant = rig.grant(THREAD, Authority::Do);
+        rig.needs_approval_for(&["Delete"]);
+        let frame = rig.look(THREAD, &grant)["frame"].clone();
+        assert_eq!(code(&rig.click(THREAD, &grant, &frame, "Delete")), "needs_approval");
+        let question = rig.question().unwrap();
+        if approved {
+            rig.controller.approve(THREAD, &question).unwrap();
+        }
+        let mut ears = ears_of(&rig);
+        ears.agent_works(false);
+        ears.opened("interrupt", Duration::ZERO);
+        ears.spoke("interrupt");
+        assert_eq!(held_by(&rig), Some(Pause::Question));
+        assert!(rig.controller.approve(THREAD, &question).is_err());
+        assert!(rig.controller.signal(Signal::Resume));
+        let fresh = rig.look(THREAD, &grant);
+        assert_eq!(code(&rig.click(THREAD, &grant, &fresh["frame"], "Delete")), "needs_approval");
+        assert!(rig.fake.clicks().is_empty());
+    }
+}
+
+#[test]
 fn a_direct_press_is_work_even_with_an_idle_agent_and_does_not_survive_resume() {
     let rig = Rig::new();
     let grant = rig.grant(THREAD, Authority::Do);

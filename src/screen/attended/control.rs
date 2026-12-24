@@ -81,6 +81,15 @@ impl Drop for Beginning<'_> {
     }
 }
 
+/// The turn lock serializes actions. Clear this marker on every exit before releasing that lock.
+struct Acting<'a>(&'a Controller);
+
+impl Drop for Acting<'_> {
+    fn drop(&mut self) {
+        self.0.desk.locked().acting = None;
+    }
+}
+
 /// A spoken press spans two requests. Even a pause followed by a resume between them cancels this press.
 pub(super) struct VoicePress<'a> {
     controller: &'a Controller,
@@ -747,7 +756,7 @@ impl Controller {
     }
 
     /// The lease, vetted against what the request claims; a copy of it and the epoch it was vetted in.
-    fn vet(&self, asker: &Asker, request: &Request, now: u64) -> Result<(Lease, u64), Refusal> {
+    fn vet(&self, asker: &Asker, request: &Request, now: u64) -> Result<(Lease, u64, Option<Acting<'_>>), Refusal> {
         let mut desk = self.desk.locked();
         desk.expire(now);
         if let Some(claimed) = &request.thread
@@ -812,9 +821,14 @@ impl Controller {
                 }
                 live.used.look(now)?;
             }
-            return Ok((lease, epoch));
+            return Ok((lease, epoch, None));
         }
-        Ok((lease, desk.epoch))
+        // Register under the same lock as the lease check, before either adapter can run.
+        let acting = (request.op == Op::Act).then(|| {
+            desk.acting = Some(desk.epoch);
+            Acting(self)
+        });
+        Ok((lease, desk.epoch, acting))
     }
 
     /// Whether the lease is still what it was when the request was vetted, right before something is done.
@@ -864,7 +878,7 @@ impl Controller {
         }
         let _turn = self.turn.locked();
         let now = self.now();
-        let (lease, epoch) = match self.vet(asker, request, now) {
+        let (lease, epoch, _acting) = match self.vet(asker, request, now) {
             Ok(vetted) => vetted,
             Err(refusal) => return refusal.into(),
         };
