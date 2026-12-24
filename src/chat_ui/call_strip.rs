@@ -441,7 +441,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
             let said = match stage {
                 Stage::Offer if *history => tr!("25 seconds on your default ChatGPT plan. Codex receives audio. With history also shares up to 6 recent messages. No tools or screen."),
                 Stage::Offer => tr!("Try a separate 25-second call. Audio goes to Codex using your default ChatGPT plan. No Thread history."),
-                Stage::AccountChanged => tr!("Could not verify the same ChatGPT account. Check the Codex account and try again."),
+                Stage::AccountChanged => tr!("The ChatGPT account check failed. Check the Codex account and try again."),
                 Stage::Failed => tr!("Check the Codex login, plan limit and microphone. You can still talk in this Thread."),
                 _ => "",
             };

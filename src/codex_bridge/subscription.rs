@@ -158,7 +158,7 @@ impl Pipe {
     }
 }
 
-const ACCOUNT_CHANGED: &str = "Could not verify the same ChatGPT account. Check the Codex account and try again.";
+const ACCOUNT_CHANGED: &str = "The ChatGPT account check failed. Check the Codex account and try again.";
 
 trait Requests {
     fn request(&mut self, message: Value) -> Result<()>;
