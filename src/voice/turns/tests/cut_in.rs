@@ -407,7 +407,7 @@ impl Stage {
 
 #[test]
 fn an_independent_phrase_can_cut_in_before_the_level_meter_has_settled() {
-    let mut b = Bench::new(asked());
+    let mut b = Bench::new(Config { proven: &[(Platform::Mac, Way::Cancelled)], ..asked() });
     b.m.conversation(0, "");
     let sound = Sound { processing: Processing::On, ..on(Route::Speakers) };
     let (_, fx) = speaking(&mut b, sound);
