@@ -67,6 +67,32 @@ fn a_decision_that_was_added_goes_along_with_the_rules_and_no_other_decision_doe
 }
 
 #[gpui_kit::test]
+fn removing_the_last_note_after_restart_still_sends_the_rules_picked_for_this_task(cx: &mut TestAppContext) {
+    let rows = vec![written("rule-parser", Kind::Constraint, 1, "Keep the parser local DELC-RULE."), written("note-parser", Kind::Memory, 1, "Use a small example DELC-NOTE.")];
+    let (world, _, first) = standing(cx, "delegate-rule-restore", rows);
+    assert!(first.notes.iter().all(|one| one.stand == DelegateStand::Out));
+    for id in ["rule-parser", "note-parser"] {
+        let offer = card(cx, &world).expect("a preview");
+        let row = note_of(&offer, id);
+        press(cx, &world, DelegateAct::Note { key: offer.key, id: row.id, revision: row.revision, add: true });
+    }
+    let both = card(cx, &world).expect("the rule and note are on the card");
+    assert_eq!(note_of(&both, "rule-parser").stand, DelegateStand::Rule);
+    let note = note_of(&both, "note-parser");
+    assert_eq!(note.stand, DelegateStand::Chosen);
+    cx.update(|cx| world.ws.update(cx, |ws, _| ws.delegate.extras.clear()));
+    press(cx, &world, DelegateAct::Note { key: both.op, id: note.id, revision: note.revision, add: false });
+    let rules = card(cx, &world).expect("the rules remain on the restored card");
+    assert_eq!(note_of(&rules, "note-parser").stand, DelegateStand::Out);
+    assert_eq!(note_of(&rules, "rule-parser").stand, DelegateStand::Chosen);
+    assert!(world.wires.begun().is_empty());
+    yes(cx, &world);
+    let begun = world.wires.begun();
+    assert_eq!(begun.len(), 1);
+    assert!(begun[0].first_message.contains("DELC-RULE") && !begun[0].first_message.contains("DELC-NOTE"));
+}
+
+#[gpui_kit::test]
 fn a_decision_that_was_written_again_after_the_card_was_drawn_is_not_added_by_a_press_on_the_old_words(cx: &mut TestAppContext) {
     let (world, kept, offer) = standing(cx, "delegate-chosen-revision", vec![written("note-parser", Kind::Memory, 1, "The parser is written by hand DELC-OLD.")]);
     let seen = note_of(&offer, "note-parser");

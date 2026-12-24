@@ -49,6 +49,23 @@ impl Choice {
             self.notes.remove(id);
         }
     }
+
+    /// A restored preview does not say whether its rules were picked before the notes. Removing the
+    /// last note must leave those rules on the card until the person removes the group separately.
+    pub(super) fn leave_out(&mut self, project: &ProjectId, shown: &[Carried], id: &str, revision: u64) -> bool {
+        if self.project.as_ref() != Some(project) {
+            return false;
+        }
+        let Some(row) = shown.iter().find(|one| one.id == id && one.revision == revision) else { return false };
+        if row.rule && shown.iter().any(|one| !one.rule) {
+            return false;
+        }
+        self.apply(project, row.rule, id, revision, false);
+        if !row.rule && self.notes.is_empty() {
+            self.rules = shown.iter().any(|one| one.rule);
+        }
+        true
+    }
 }
 
 /// What a preview already carries, as a choice again, in `project`: the notes that it has, each at its revision, and, where it has no note, the rules. It is how a card that was asked before this
@@ -232,6 +249,21 @@ mod tests {
         let rules = carried(&offered(), &here(), &choice(&[], true));
         assert_eq!(choice_of(&here(), &rules), choice(&[], true));
         assert_eq!(choice_of(&here(), &[]), Choice::default());
+    }
+
+    #[test]
+    fn leaving_out_the_last_note_keeps_the_rules_after_restoring_a_preview() {
+        let list = carried(&offered(), &here(), &choice(&["note-a"], true));
+        let mut picked = choice_of(&here(), &list);
+        assert!(!picked.leave_out(&elsewhere(), &list, "note-a", 1));
+        assert!(!picked.leave_out(&here(), &list, "note-a", 2));
+        assert!(!picked.leave_out(&here(), &list, "rule-a", 1), "rules are locked while a note goes along");
+        assert_eq!(carried(&offered(), &here(), &picked), list);
+        assert!(picked.leave_out(&here(), &list, "note-a", 1));
+        let rules = carried(&offered(), &here(), &picked);
+        assert_eq!(ids(&rules), ["rule-a", "rule-b"]);
+        assert!(picked.leave_out(&here(), &rules, "rule-b", 1));
+        assert!(picked.is_none(), "the person can still take back the whole group");
     }
 
     #[test]

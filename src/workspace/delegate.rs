@@ -1196,6 +1196,12 @@ impl Workspace {
         let (owner, project) = {
             let grants = self.delegate.stores.grants.read();
             let Some(grant) = grants.live_of(&operation).filter(|grant| matches!(grant.state, GrantState::Offered | GrantState::Given)) else { return };
+            if !add {
+                let Some(preview) = grant.shown.as_ref() else { return };
+                if !extra.choice.leave_out(&grant.project, preview.decisions(), id, revision) {
+                    return;
+                }
+            }
             (grant.owner.clone(), grant.project.clone())
         };
         let offered = match self.delegate_offered(&owner, &project) {
@@ -1206,12 +1212,14 @@ impl Workspace {
             }
         };
         let Some(record) = offered.iter().find(|record| record.id == id) else { return };
-        // What is added is what the person looked at: a decision that is another revision by now is not added, and the card is made again with its words as they are, to be looked at and added by a press of its own.
-        if add && record.revision != revision {
+        // A decision may have changed between a note and a rule since the press was drawn.
+        if record.revision != revision {
             self.delegate_stale(&operation, &changed_decision(), cx);
             return;
         }
-        extra.choice.apply(&project, record.kind == recall::Kind::Constraint, &record.id, record.revision, add);
+        if add {
+            extra.choice.apply(&project, record.kind == recall::Kind::Constraint, &record.id, record.revision, true);
+        }
         let goes = carry::carried(&offered, &project, &extra.choice);
         let used = extra.statement.len() + extra.items.iter().filter(|item| !item.out).map(|item| item.text.len() + item.label.len() + 64).sum::<usize>();
         if add && !carry::fits(used, &goes) {
