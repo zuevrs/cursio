@@ -1,0 +1,3 @@
+confirmation = ["нажал ", "нажала ", "clicked ", "pressed ", "i clicked ", "i pressed "]
+description = ["она была нажата", "кнопка ", "the button ", "it was clicked", "it was pressed"]
+qualification = ["но", "не", "нужно", "ошибка", "требуется", "однако", "нельзя", "ожидает", "подтвердите", "but", "not", "no", "failed", "error", "needs", "warning", "however", "except", "pending", "approval", "confirm", "couldn't"]

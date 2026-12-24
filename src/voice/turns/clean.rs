@@ -105,12 +105,15 @@ pub fn first_phrase(partial: &str) -> Option<String> {
 /// commentary about the click, without a warning, question or another required step.
 pub(super) fn brief_click(reply: &mut Speakable) {
     let Some(first) = first_phrase(&reply.text) else { return };
+    #[derive(serde::Deserialize)]
+    struct Vocabulary { confirmation: Vec<String>, description: Vec<String>, qualification: Vec<String> }
+    static WORDS: std::sync::LazyLock<Option<Vocabulary>> = std::sync::LazyLock::new(|| toml::from_str(include_str!("click_reply.toml")).ok());
+    let Some(words) = WORDS.as_ref() else { return };
     let lower = first.to_lowercase();
-    if !["нажал ", "нажала ", "clicked ", "pressed ", "i clicked ", "i pressed "].iter().any(|s| lower.contains(s)) { return }
+    if !words.confirmation.iter().any(|s| lower.contains(s)) { return }
     let tail = reply.text[first.len()..].trim().to_lowercase();
-    if !["она была нажата", "кнопка ", "the button ", "it was clicked", "it was pressed"].iter().any(|s| tail.starts_with(s))
-        || tail.contains(['?', '!', ':']) || tail.split(|c: char| !c.is_alphabetic()).any(|w| matches!(w,
-           "но" | "не" | "нужно" | "ошибка" | "требуется" | "однако" | "but" | "not" | "no" | "failed" | "error" | "needs" | "warning"))
+    if !words.description.iter().any(|s| tail.starts_with(s))
+        || tail.contains(['?', '!', ':']) || tail.split(|c: char| !c.is_alphabetic() && c != '\'').any(|w| words.qualification.iter().any(|s| s == w))
     { return }
     reply.shown = Some(std::mem::replace(&mut reply.text, first));
 }
