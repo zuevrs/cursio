@@ -392,6 +392,10 @@ fn work_and_front_without_a_call_still_waits_for_resume_after_manual_input() {
     scene.live.controller().signal(Signal::ManualInput);
     run_all(&scene.queue);
     assert_eq!(scene.held(), Some(Pause::Manual));
+    // Typing pauses control. Returning to the Thread also moves the keyboard away from the target.
+    assert!(scene.handed());
+    *scene.machine.in_front.lock().unwrap() = Some(false);
+    scene.live.poll();
     assert!(!scene.handed());
     assert!(scene.press(ui::Intent::Front));
     run_all(&scene.queue);
