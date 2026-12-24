@@ -38,7 +38,7 @@ impl Machine {
 
     // A built-in call uses processing on the watch and on the talk adopted from it.
     // The ordinary microphone must still hear a first phrase from another application.
-    pub(super) fn process_regular_input(&self) -> bool {
+    pub(crate) fn process_regular_input(&self) -> bool {
         self.wants_sound() && self.mode == Mode::HandsFree && self.cfg.proven != super::super::barge::BUILT_IN_CALL
     }
 
