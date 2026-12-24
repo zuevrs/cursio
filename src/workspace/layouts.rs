@@ -27,15 +27,21 @@ pub(super) fn watch_display(window: &Window, cx: &gpui_kit::App) -> [Subscriptio
             }
         }
     });
-    let removed = cx.observe_displays(move |event, cx| {
-        let gpui_kit::DisplayEvent::Removed(id) = event else { return };
-        if last.get() != Some(id) {
-            return;
+    // A dock can disconnect the old screen before the system has a replacement. Only the first
+    // connection after such a gap should finish the pending fit. Other connections leave the window alone.
+    let waiting = Rc::new(Cell::new(false));
+    let changed = cx.observe_displays(move |event, cx| {
+        match event {
+            gpui_kit::DisplayEvent::Removed(id) if last.get() == Some(id) => {}
+            gpui_kit::DisplayEvent::Added(_) if waiting.replace(false) => {}
+            _ => return,
         }
         let last = last.clone();
+        let waiting = waiting.clone();
         cx.defer(move |cx| {
             let _ = handle.update(cx, |_, window, cx| {
                 let display = window.display(cx).or_else(|| cx.primary_display());
+                waiting.set(display.is_none());
                 last.set(display.as_ref().map(|screen| screen.id()));
                 let Some(display) = display else { return };
                 if window.is_fullscreen() || window.is_maximized() {
@@ -51,7 +57,7 @@ pub(super) fn watch_display(window: &Window, cx: &gpui_kit::App) -> [Subscriptio
             });
         });
     });
-    [moved, removed]
+    [moved, changed]
 }
 
 /// What the window keeps for the layouts and for the comparison that may be going on (`compare_panes.rs`).

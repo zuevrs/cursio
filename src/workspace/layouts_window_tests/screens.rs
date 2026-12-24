@@ -85,6 +85,37 @@ fn removing_the_windows_display_fits_it_without_picking_a_layout_or_changing_foc
 }
 
 #[gpui_kit::test]
+fn a_window_that_lost_its_last_display_is_fitted_once_when_a_screen_returns(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = scene(cx, &[("one", &[1, 2], None)], 0, false);
+    make_thread(cx, handle, &view, 1, 1);
+    type_in(cx, handle, &view, 1, "unfinished");
+    act(cx, handle, &view, |ws, window, cx| ws.focus_current(window, cx));
+    settle(cx, handle);
+    let panes = identity(cx, &view);
+    let own = handle.update(cx, |_, window, cx| window.display(cx).unwrap().id()).unwrap();
+    let large = gpui_kit::size(gpui_kit::px(2600.0), gpui_kit::px(1500.0));
+    cx.simulate_window_resize(handle, large);
+    settle(cx, handle);
+    // The replacement screen need not be available in the same notification as the disconnection.
+    cx.simulate_display_removed(own);
+    settle(cx, handle);
+    cx.simulate_display_added(gpui_kit::DisplayId::new(8), None);
+    settle(cx, handle);
+    let (right, bottom) = reach_past(cx, handle);
+    assert!(right <= 0.5 && bottom <= 0.5, "the returning screen was exceeded by {right}, {bottom}");
+    assert_eq!(identity(cx, &view), panes);
+    assert_eq!(draft_of(cx, &view, 1), "unfinished");
+    assert!(act(cx, handle, &view, |ws, window, cx| ws.panes[&1].holds_keyboard(window, cx)));
+    // A later monitor does not take away the size the person gave the window.
+    cx.simulate_window_resize(handle, large);
+    settle(cx, handle);
+    let chosen = window_size(cx, handle);
+    cx.simulate_display_added(gpui_kit::DisplayId::new(9), None);
+    settle(cx, handle);
+    assert_eq!(window_size(cx, handle), chosen);
+}
+
+#[gpui_kit::test]
 fn a_layout_kept_on_a_bigger_screen_is_put_back_whole_on_the_screen_that_is_left_with_every_thread_as_it_was(cx: &mut TestAppContext) {
     let ((_guard, handle, view), first) = two_floats(cx);
     // A Thread in a tile, one in the float that has the keyboard, and one in the other tab, each with words in its field that were not sent.
