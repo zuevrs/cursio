@@ -135,6 +135,26 @@ fn at_most_as_many_records_as_a_hand_off_takes_rules_first_and_all_of_them_pass_
 }
 
 #[test]
+fn a_task_cannot_take_a_subset_of_the_required_rules_when_the_last_slot_is_full() {
+    let w = world("rules-overflow");
+    let ask = ask_for(&w.app);
+    let mut ids = Vec::new();
+    for n in 0..=MOST_RECORDS {
+        let id = w.keep(&format!("Keep rule {n}"), 10 + n as u64);
+        let seen = w.revision(&id);
+        w.memory.change(|book, now| book.require(&w.anchor(), &id, seen, true, now)).unwrap();
+        ids.push(id);
+    }
+    assert!(w.keeper.read(&ask).is_err());
+    assert!(w.keeper.read_of(&w.mira, &ask).is_err());
+    let seen = w.revision(&ids[0]);
+    w.memory.change(|book, now| book.require(&w.anchor(), &ids[0], seen, false, now)).unwrap();
+    let kept = w.keeper.read_of(&w.mira, &ask).unwrap();
+    assert_eq!(kept.len(), MOST_RECORDS);
+    assert!(kept.iter().all(|one| one.kind == Kind::Constraint && one.id != ids[0].as_str()));
+}
+
+#[test]
 fn a_decision_of_the_most_letters_is_told_whole_and_is_what_a_hand_off_takes() {
     let w = world("longest");
     w.keep(&"x ".repeat(MOST_TEXT / 2), 1);

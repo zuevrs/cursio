@@ -14,7 +14,7 @@
 //! - WHICH: only what a person said yes to (a proposal is inert), and only what is for all of the assistant's work in the Project: a decision narrowed to one agent is left out, because a hand-off
 //!   says the account of the agent that takes the work and not which agent it is.
 //! - HOW MANY: at most `MOST_RECORDS`, rules first and then the ones changed last, and none that `recall` would refuse (empty, or longer than `MOST_LETTERS` once its words are made one line): one such
-//!   record would stop every hand-off, so it is left out here instead of being cut. A decision is not written that way (`words::clean` asks `recall::fits`), so only a file from elsewhere has one.
+//!   optional record is left out. A hand-off cannot take only some of the rules. A decision is not written that way (`words::clean` asks `recall::fits`), so only a file from elsewhere has one.
 //! - HOW IT BINDS: a decision that a person marked as a rule is a `Constraint` and the others are `Memory`. The number of its revision is the one that the decision has, so a changed decision is another
 //!   revision to a card that was made from the old one.
 //! - WHERE IT CAME FROM: told as the agent, the Thread's id and its name, and the link is `Stale` always: a passage of a Thread is found by what it said, which the number of a message that is kept here
@@ -95,7 +95,7 @@ impl Decided {
         if let Some(fault) = book.found().forbids_writing() {
             return Err(Unread { why: fault.to_string() });
         }
-        Ok((applying(&book, &owner, project, ask, false), helper))
+        Ok((applying(&book, &owner, project, ask, false)?, helper))
     }
 
     /// What `owner` may hand over with one task that it gives to another agent, from the files as they are now: its own decisions for the Project of `ask`, whatever other assistants the Project has, and
@@ -116,7 +116,7 @@ impl Decided {
         if let Some(fault) = book.found().forbids_writing() {
             return Err(Unread { why: fault.to_string() });
         }
-        Ok(applying(&book, owner, project, ask, true))
+        applying(&book, owner, project, ask, true)
     }
 
     /// Work that is not the work of just one of the assistants that the Project has of its own: none of their words is told, for one assistant's are never told in another's place. Where one that is in use
@@ -163,16 +163,24 @@ impl Keeper for Decided {
 /// The decisions of `owner` in `project` that a hand-off may carry, as it reads them: only what was said yes to and reaches all of the assistant's work in the Project, rules first and then the ones
 /// changed last, none that `recall` would refuse (empty, or longer than `MOST_LETTERS` on one line), at most `MOST_RECORDS`. With `unredacted` a decision whose words the redactor would change is left
 /// out too, so that what a person is offered to hand over is exactly what would go.
-fn applying(book: &Book, owner: &AssistantId, project: &ProjectId, ask: &Ask, unredacted: bool) -> Vec<Record> {
+fn applying(book: &Book, owner: &AssistantId, project: &ProjectId, ask: &Ask, unredacted: bool) -> Result<Vec<Record>, Unread> {
     let mut mine: Vec<&Decision> = book.of(owner, project).filter(|one| one.is_accepted() && one.reach == Narrowed::Project).collect();
     mine.sort_by(|a, b| b.required.cmp(&a.required).then_with(|| b.changed.cmp(&a.changed)).then_with(|| b.made.cmp(&a.made)).then_with(|| a.id.cmp(&b.id)));
     let nothing_left_out = BTreeSet::new();
-    mine.into_iter()
+    let required = mine.iter().filter(|one| one.required).count();
+    let offered: Vec<Record> = mine.into_iter()
         .filter(|one| !unredacted || crate::report::redact(&one.text) == one.text)
         .map(|one| record_of(one, ask))
         .filter(|record| recall::pick(Ok(vec![record.clone()]), ask, &nothing_left_out).unread().is_none())
         .take(MOST_RECORDS)
-        .collect()
+        .collect();
+    if required > MOST_RECORDS {
+        return Err(Unread { why: format!("{required} rules apply and at most {MOST_RECORDS} can go along") });
+    }
+    if offered.iter().filter(|record| record.kind == Kind::Constraint).count() != required {
+        return Err(Unread { why: "a required rule cannot be included in full".to_string() });
+    }
+    Ok(offered)
 }
 
 /// The one of `several` that has the conversation `thread` of `project` in a binding in use: whose Thread that is. None where none has it (an ordinary Thread, one of another assistant's, or one that has not said
