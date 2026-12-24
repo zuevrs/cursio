@@ -495,6 +495,36 @@ fn send_now_during_a_change_of_restored_access_waits_for_the_actual_permissions(
 }
 
 #[test]
+fn narrowing_unchanged_access_holds_only_this_threads_queue_and_new_messages() {
+    let state = Scratch::new("access-restored-then-narrowed");
+    let folder = std::env::temp_dir();
+    closed(&state, codex_in(&folder), said_in("agent-full-access", &[]), &["saved"]);
+    let mut talk = reopened(&state, codex_in(&folder), said_in("agent-full-access", &[]));
+    assert!(access_notes(&talk.heard()).is_empty());
+    talk.says(chat::Input::Set { id: "mode".into(), value: "read-only".into() });
+    let asked = mode_asked(&talk).expect("a request for read-only access");
+    say(&mut talk, "fresh");
+    talk.says(chat::Input::SendNow { at: 0, text: "saved".into() });
+    assert!(prompts_sent(&talk).is_empty(), "the earlier access is still in effect");
+
+    let mut other = waiting("read-only");
+    say(&mut other, "unrelated");
+    assert_eq!(prompts_sent(&other), ["hi", "unrelated"]);
+    agent_refuses(&mut talk, &asked);
+    say(&mut talk, "after refusal");
+    assert!(prompts_sent(&talk).is_empty(), "a refusal must not release messages under full access");
+    assert_eq!(talk.engine.queued_words(), ["saved", "fresh", "after refusal"]);
+    assert!(access_notes(&talk.heard()).iter().any(|(_, holds)| *holds));
+
+    talk.says(chat::Input::Set { id: "mode".into(), value: "read-only".into() });
+    let retry = mode_asked(&talk).expect("a second request for read-only access");
+    agent_takes(&mut talk, &retry, said_in("read-only", &[]));
+    ends_turn(&mut talk, "end_turn");
+    ends_turn(&mut talk, "end_turn");
+    assert_eq!(prompts_sent(&talk), ["saved", "fresh", "after refusal"]);
+}
+
+#[test]
 fn an_access_that_the_person_picks_and_the_agent_refuses_keeps_what_waits_held() {
     let state = Scratch::new("access-pick-refused");
     closed(&state, codex_in(&std::env::temp_dir()), said_in("read-only", &[]), &[]);

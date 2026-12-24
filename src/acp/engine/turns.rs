@@ -820,7 +820,7 @@ impl Engine {
         // The person pressed it: a queue that was brought back from the disk and waits for them goes on, and so does what waits for their word on the access (`scope.rs`).
         self.queue_paused = false;
         self.scope_accepted();
-        if steer && matches!(self.phase, Phase::Turn(_)) && self.again.waiting.is_none() && self.steer_in_agent(place, out) {
+        if steer && matches!(self.phase, Phase::Turn(_)) && !self.scope_waits() && self.again.waiting.is_none() && self.steer_in_agent(place, out) {
             return;
         }
         let Pressed::Moved { to, stop } = self.hurry.press(place, self.queue.len(), self.now) else {
@@ -1417,6 +1417,7 @@ impl Engine {
             self.begin_turn(message, true, false, out);
         } else {
             if matches!(self.phase, Phase::Turn(_))
+                && !self.scope_waits()
                 && let Some((method, params)) = self.vendor().and_then(|v| v.acp_quirks.follow_up_notice(self.opts.omp_rpc, &message.text))
             {
                 out.push(Out::Agent(notice(method, params)));

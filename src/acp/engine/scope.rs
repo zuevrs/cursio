@@ -544,8 +544,11 @@ impl Engine {
         let picked = self.scope_of(choice);
         // What the Thread had before the pick: what an earlier pick that the agent has not answered stood over, else what it had when the session was made again, else what the agent last said.
         let had = self.scope.picked_over.take().or_else(|| self.scope.restoring.clone()).or_else(|| self.scope.seen.clone());
-        self.scope.picked_over = had.filter(|had| self.scope_shift(had, Some(&picked)) == Shift::Broader);
-        if self.scope.held.is_some() || self.scope.restoring.is_some() {
+        let shift = had.as_ref().map(|had| self.scope_shift(had, Some(&picked)));
+        self.scope.picked_over = had.filter(|_| shift == Some(Shift::Broader));
+        // Even a Thread that reopened with unchanged access may now be switching to read-only.
+        // Keep new messages and the restored queue behind that choice until the agent confirms it.
+        if self.scope.held.is_some() || self.scope.restoring.is_some() || shift == Some(Shift::Narrower) {
             self.scope.restoring = Some(picked.clone());
             self.scope.ready = true;
         }
