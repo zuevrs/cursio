@@ -33,10 +33,14 @@ fn profile_of(request: &str, profile: Option<&Path>) -> Option<String> {
     if !path.is_absolute() {
         return None;
     }
+    Some(home_check(request, &crate::os_fs::canonical(path).ok()?, profile.is_some()))
+}
+
+fn home_check(request: &str, path: &Path, managed: bool) -> String {
     let mut bytes = request.as_bytes().to_vec();
-    bytes.push(u8::from(profile.is_some()));
+    bytes.push(u8::from(managed));
     bytes.extend_from_slice(path.as_os_str().as_encoded_bytes());
-    Some(crate::sha256::hex(&bytes))
+    crate::sha256::hex(&bytes)
 }
 
 /// A blocking, read-only exchange on the child socket. No fallback to the adapter or to another server.
@@ -69,11 +73,23 @@ pub(crate) fn confirmed_thread(socket: &Path, profile: Option<&Path>) -> Option<
 
 #[derive(Default)]
 pub(super) struct Owner {
+    managed: bool,
+    initialize: Option<Value>,
+    home: Option<PathBuf>,
     opening: Option<(Value, Option<String>)>,
     current: Option<ConfirmedThread>,
 }
 
 impl Owner {
+    pub(super) fn local(managed: bool) -> Self {
+        Self { managed, ..Self::default() }
+    }
+
+    fn forget_thread(&mut self) {
+        self.current = None;
+        self.opening = None;
+    }
+
     pub(super) fn adapter(&mut self, v: &Value, ephemeral: &[String]) {
         let method = v["method"].as_str();
         let id = &v["id"];
@@ -83,11 +99,17 @@ impl Owner {
         }
         let params = &v["params"];
         match method {
+            Some("initialize") => {
+                *self = Self::local(self.managed);
+                if (id.is_string() || id.is_number()) && params["clientInfo"]["name"] == "cursio" && params["capabilities"]["experimentalApi"] == true {
+                    self.initialize = Some(id.clone());
+                }
+            }
             Some("thread/start" | "thread/resume") => {
                 if method == Some("thread/start") && params["ephemeral"] == true {
                     return;
                 }
-                *self = Self::default();
+                self.forget_thread();
                 if !(id.is_i64() || id.is_u64() || id.is_string()) || !params.is_object() {
                     return;
                 }
@@ -102,10 +124,18 @@ impl Owner {
                 if !ephemeral.iter().any(|name| Some(name.as_str()) == target)
                     && self.current.as_ref().is_none_or(|owner| Some(owner.thread_id.as_str()) != target)
                 {
-                    *self = Self::default();
+                    self.forget_thread();
                 }
             }
-            Some("thread/fork" | "thread/unsubscribe" | "account/logout" | "account/login/start") => *self = Self::default(),
+            Some("thread/unsubscribe") => {
+                let target = thread_id(&params["threadId"]);
+                if !ephemeral.iter().any(|name| Some(name.as_str()) == target)
+                    && self.current.as_ref().is_none_or(|o| target.is_none_or(|id| id == o.thread_id))
+                {
+                    self.forget_thread();
+                }
+            }
+            Some("thread/fork" | "account/logout" | "account/login/start") => self.forget_thread(),
             _ => {}
         }
     }
@@ -117,7 +147,14 @@ impl Owner {
                 && !ephemeral.iter().any(|name| Some(name.as_str()) == target)
                 && self.current.as_ref().is_none_or(|o| target.is_none_or(|id| id == o.thread_id));
             if method == "account/updated" || closed {
-                *self = Self::default();
+                self.forget_thread();
+            }
+            return;
+        }
+        if self.initialize.as_ref() == Some(&v["id"]) {
+            self.initialize = None;
+            if v.get("error").is_none() && let Some(home) = v["result"]["codexHome"].as_str().map(Path::new).filter(|p| p.is_absolute()) {
+                self.home = crate::os_fs::canonical(home).ok();
             }
             return;
         }
@@ -145,12 +182,10 @@ pub(super) fn answer(active: &Mutex<ActiveTurn>, line: &str, ended: &AtomicBool)
     let Some(id) = request["id"].as_str().filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())) else {
         return Some(Value::Null);
     };
-    let configured = std::env::var_os("CODEX_HOME").map(PathBuf::from);
-    if !profile_of(id, configured.as_deref()).is_some_and(|home| request["home"] == home) {
-        return Some(Value::Null);
-    }
     let active = active.lock().unwrap_or_else(|e| e.into_inner());
-    let owner = active.owner.as_ref().and_then(|owner| owner.current.as_ref()).filter(|_| !ended.load(Ordering::Acquire));
+    let owner = active.owner.as_ref()
+        .filter(|o| o.home.as_ref().is_some_and(|home| request["home"] == home_check(id, home, o.managed)))
+        .and_then(|owner| owner.current.as_ref()).filter(|_| !ended.load(Ordering::Acquire));
     let result = owner.map(|o| json!({"threadId":o.thread_id, "generation":o.generation}));
     Some(json!({"id":id, "result":result}))
 }
@@ -188,6 +223,7 @@ mod tests {
         ask(json!({"method":"thread/start","id":4,"params":{"ephemeral":true}}));
         hear(json!({"id":4,"result":{"thread":{"id":"title","ephemeral":true}}}));
         ask(json!({"method":"turn/start","id":5,"params":{"threadId":"title"}}));
+        ask(json!({"method":"thread/unsubscribe","id":9,"params":{"threadId":"title"}}));
         hear(json!({"method":"thread/closed","params":{"threadId":"title"}}));
         assert!(current().as_ref() == Some(&first));
         ask(open(6, "late"));
@@ -216,7 +252,7 @@ mod tests {
             let link = Link::connect_within(server.try_clone().unwrap(), server, Framing::Lines, Proxy(None), Duration::ZERO).unwrap();
             let child = std::thread::spawn(move || {
                 let input = io::BufReader::new(adapter.try_clone().unwrap());
-                pump_on(input, adapter, link, Some(&socket), private.then(Owner::default))
+                pump_on(input, adapter, link, Some(&socket), private.then(|| Owner::local(true)))
             });
             let crossed = |from: &mut UnixStream, to: &UnixStream, v: Value| {
                 writeln!(from, "{v}").unwrap();
@@ -224,6 +260,12 @@ mod tests {
                 io::BufReader::new(to).read_line(&mut line).unwrap();
                 assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), v);
             };
+            let scratch = crate::testkit::scratch::Scratch::new("codex-relay");
+            let profile = Some(scratch.create());
+            crossed(&mut client, &daemon, json!({"method":"initialize","id":0,"params":{
+                "clientInfo":{"name":"cursio"},"capabilities":{"experimentalApi":true}
+            }}));
+            crossed(&mut daemon, &client, json!({"id":0,"result":{"codexHome":profile}}));
             crossed(&mut client, &daemon, json!({"method":"thread/start","id":1,"params":{}}));
             crossed(&mut daemon, &client, result(1, "real"));
             let until = Instant::now() + wait;
@@ -231,20 +273,19 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
             assert!(crate::peer::own_socket(&path));
-            let profile = std::env::var_os("CODEX_HOME").map(PathBuf::from);
             assert!(confirmed_thread(&path, Some(&path)).is_none());
-            let found = confirmed_thread(&path, profile.as_deref());
+            let found = confirmed_thread(&path, profile);
             assert_eq!(found.as_ref().map(|t| t.thread_id.as_str()), private.then_some("real"));
             crossed(&mut client, &daemon, open(2, "another"));
-            assert!(confirmed_thread(&path, profile.as_deref()).is_none());
+            assert!(confirmed_thread(&path, profile).is_none());
             crossed(&mut daemon, &client, result(2, "another"));
-            assert_eq!(confirmed_thread(&path, profile.as_deref()).is_some(), private);
+            assert_eq!(confirmed_thread(&path, profile).is_some(), private);
             crossed(&mut daemon, &client, json!({"method":"account/updated","params":{}}));
-            assert!(confirmed_thread(&path, profile.as_deref()).is_none());
+            assert!(confirmed_thread(&path, profile).is_none());
             crossed(&mut client, &daemon, json!({"method":"thread/list","id":3,"params":{}}));
             drop(client);
             assert_eq!(child.join().unwrap(), 0);
-            assert!(confirmed_thread(&path, profile.as_deref()).is_none());
+            assert!(confirmed_thread(&path, profile).is_none());
         }
     }
 }

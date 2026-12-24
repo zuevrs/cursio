@@ -1464,7 +1464,8 @@ pub fn relay(args: &[String]) -> i32 {
             return 1;
         };
         let sock = std::env::var_os(STEER_SOCK_ENV).filter(|v| !v.is_empty()).map(PathBuf::from);
-        return pump_on(io::BufReader::new(io::stdin()), io::stdout(), link, sock.as_deref(), Some(owner::Owner::default()));
+        let owner = owner::Owner::local(std::env::var_os("CODEX_HOME").is_some());
+        return pump_on(io::BufReader::new(io::stdin()), io::stdout(), link, sock.as_deref(), Some(owner));
     }
     serve(&Target::here(), io::BufReader::new(io::stdin()), io::stdout())
 }
