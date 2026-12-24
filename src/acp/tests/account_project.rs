@@ -50,6 +50,7 @@ fn limit_after_send(base: &Path, folder: &Path, began_on: &str, change: impl FnO
     talk.engine.watches_folder(folder.to_path_buf());
     talk.up();
     talk.says(chat::Input::Say { text: "work on it".into(), files: Vec::new() });
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new", "session/prompt"]);
     let id = last_id(&talk);
     change();
     talk.hears(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "rate_limit_error: 5-hour limit reached"}}));
@@ -101,11 +102,12 @@ fn a_thread_that_runs_into_the_limit_of_the_account_it_began_on_after_the_one_in
     let beta = accounts::profile_dir_in(&base, Product::Claude, "beta");
 
     // Two Threads began on `alpha`. The first runs into its limit: `alpha` is written off and the rotation moves to `beta`.
-    runs_into_the_limit(&base, &folder, "alpha");
-    assert!(exhausted("alpha"));
-    assert_eq!(in_use(), beta);
-    // The second runs into the same limit afterwards, still on `alpha`: the limit is `alpha`'s. `beta` did not run into it, so it is not written off and the account in use does not move on to `gamma`.
-    runs_into_the_limit(&base, &folder, "alpha");
+    limit_after_send(&base, &folder, "alpha", || {
+        runs_into_the_limit(&base, &folder, "alpha");
+        assert!(exhausted("alpha"));
+        assert_eq!(in_use(), beta);
+    });
+    // The second response arrives after rotation, on the request already sent to alpha.
     assert!(!exhausted("beta") && !exhausted("gamma"), "the account that did not run into the limit is not written off");
     assert_eq!(in_use(), beta, "and the account in use stays where the first limit moved it");
 }
