@@ -130,18 +130,31 @@ fn session_id() -> Result<String> {
     Ok(format!("{}-{}-{}-{}-{}", &id[..8], &id[8..12], &id[12..16], &id[16..20], &id[20..]))
 }
 
+// A rolling notification never repeats ordinaryUsageAllowed. The full check immediately
+// before connect is mandatory. Missing fields keep that approval only for this short call.
+fn within_snapshot(params: &Value) -> bool {
+    let v = &params["rateLimits"];
+    let credit = &v["credits"];
+    v.is_object() && (params["ordinaryUsageAllowed"].is_null() || params["ordinaryUsageAllowed"] == true)
+        && (v["spendControlReached"].is_null() || v["spendControlReached"] == false)
+        && (credit.is_null() || (credit["hasCredits"] == false && credit["unlimited"] == false && credit["balance"] == "0"))
+        && ["primary","secondary"].iter().all(|&key| {
+            v[key].is_null() || v[key]["usedPercent"].as_u64().is_some_and(|p| p < 95)
+        })
+}
+
 fn event(v: &Value, thread: &str) -> Result<()> {
-    if v["id"].is_null() && v["method"] != "account/updated" &&
-        v["method"] != "thread/realtime/error" && v["method"] != "thread/realtime/closed" &&
-        v["method"] != "turn/started" && v["method"] != "account/rateLimits/updated" {
-        if let Some(id) = v.pointer("/params/threadId").and_then(Value::as_str) && id != thread {
-            return Err("Wrong voice thread")
-        }
-        Ok(())
-    } else if v["method"] == "account/rateLimits/updated" && included(&v["params"]) {
-        Ok(())
-    } else {
-        Err("Voice stopped or account changed")
+    if !v["id"].is_null() { return Err("Unexpected server request") }
+    if let Some(id) = v.pointer("/params/threadId").and_then(Value::as_str) && id != thread {
+        return Err("Wrong voice thread")
+    }
+    match v["method"].as_str() {
+        Some("account/updated") => Err("Account changed"),
+        Some("thread/realtime/error") => Err("Realtime server error"),
+        Some("thread/realtime/closed") => Err("Remote close"),
+        Some("turn/started") => Err("Unexpected task"),
+        Some("account/rateLimits/updated") if !within_snapshot(&v["params"]) => Err("Plan limit changed"),
+        _ => Ok(()),
     }
 }
 
@@ -189,8 +202,12 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     let (mut heard,mut spoke) = (false,false);
     let mut last = None;
     while Instant::now() < end {
-        while let Ok(v) = server.output.try_recv() {
-            event(&v,thread)?;
+        loop {
+            match server.output.try_recv() {
+                Ok(v) => event(&v,thread)?,
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => return Err("Voice server disconnected"),
+            }
         }
         let state = host.host(json!({"type":"inspectAudio"}),"audioState")?;
         if !heard && state["state"]["microphonePeak"].as_u64().unwrap_or_default() > 80 {
@@ -284,6 +301,21 @@ mod tests {
         v["rateLimits"]["credits"]["hasCredits"] = json!(true);
         assert!(!included(&v));
         assert!(!included(&Value::Null));
+    }
+
+    #[test]
+    fn only_a_checked_call_can_keep_its_allowance_on_a_sparse_update() {
+        let mut v = json!({"method":"account/rateLimits/updated","params":{"rateLimits":{
+            "credits":null,"primary":{"usedPercent":33},"secondary":null
+        }}});
+        assert!(!included(&v["params"]));
+        assert!(event(&v,"a").is_ok());
+        v["params"]["rateLimits"]["secondary"] = json!({"usedPercent":95});
+        assert!(event(&v,"a").is_err());
+        v["params"]["rateLimits"] = json!({"credits":{"hasCredits":true}});
+        assert!(event(&v,"a").is_err());
+        v["params"]["rateLimits"] = json!({"spendControlReached":true});
+        assert!(event(&v,"a").is_err());
     }
 
     #[test]
