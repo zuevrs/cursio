@@ -749,6 +749,32 @@ fn comes_up(talk: &mut Talk, session: &str, mut said: Value) {
 }
 
 #[test]
+fn words_queued_for_the_next_omp_account_never_reach_the_old_one_even_as_queue_notices() {
+    let profiles = Profiles::new("omp-queue-account", Product::Omp);
+    let command = ["omp", "--mode", "rpc"].iter().map(|word| word.to_string()).collect();
+    let mut talk = Talk::new(Options { command, omp_rpc: true, ..chatty() });
+    talk.engine.watch_account(profiles.base.clone(), Product::Omp, Some(profiles.dir("alpha")));
+    talk.up();
+    say(&mut talk, "first");
+    profiles.switch_to("work");
+    say(&mut talk, "private remove");
+    talk.says(chat::Input::Unqueue { at: 0, text: "private remove".into() });
+    say(&mut talk, "private next");
+    talk.says(chat::Input::Say { text: "private file".into(), files: vec!["/w/private.txt".into()] });
+    talk.says(chat::Input::SendNow { at: 0, text: "private next".into() });
+    ends_turn(&mut talk, "cancelled");
+    assert_eq!(talk.restarts, 1);
+    assert!(!talk.sent.iter().any(|message| message.to_string().contains("private")));
+    talk.ev(Ev::Restarted(Ok(Some(profiles.dir("work")))));
+    comes_up(&mut talk, "s1", json!({}));
+    assert_eq!(prompts_sent(&talk), ["first", "private next"]);
+    assert_eq!(talk.engine.waiting(), ["private file"]);
+    let from = talk.sent.len();
+    talk.says(chat::Input::Cancel);
+    assert!(!talk.sent[from..].iter().any(|message| message.to_string().contains("private file")));
+}
+
+#[test]
 fn a_session_begun_again_for_another_account_is_judged_like_any_other_and_what_the_one_that_was_left_says_late_changes_nothing() {
     let profiles = Profiles::new("access-account", Product::Claude);
     let mut talk = Talk::new(claude());

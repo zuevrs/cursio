@@ -165,6 +165,12 @@ impl Engine {
         self.scope_drops_unanswered_pick(out);
         // What the chips show now is what the Thread had: the new session says its own options, and may say them before it answers (`carry_chips`).
         self.carry_chips();
+        // Only the process we are leaving had a copy. Removing or promoting a
+        // queue entry by its text would disclose it to the replacement.
+        for waiting in &mut self.queue {
+            waiting.owned = false;
+            waiting.listed = false;
+        }
         self.session = None;
         // A helper that runs apart from its turn and that nothing says the end of (`held_helpers.rs`) is closed as stopped, as a replay and a Stop close it: left at work it would turn on the roster through the
         // first turn of the new session, and the Manager would wait for a report that the new process cannot send.

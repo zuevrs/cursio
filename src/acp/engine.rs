@@ -2607,7 +2607,7 @@ impl Engine {
             if !removed.parts.is_empty() {
                 self.names.keep_taken(removed.id, removed.parts.clone());
             }
-            if self.switching.is_none() && self.opts.omp_rpc && !removed.text.trim().is_empty() {
+            if removed.owned && self.switching.is_none() && self.opts.omp_rpc && !removed.text.trim().is_empty() {
                 out.push(Out::Agent(notice("omp/remove_queued_message", json!({"message": removed.text}))));
             }
         }
@@ -2683,7 +2683,7 @@ impl Engine {
     fn drop_queue(&mut self, out: &mut Vec<Out>) -> usize {
         let mut dropped = 0;
         while let Some(removed) = self.queue.pop_front() {
-            if self.switching.is_none() && self.opts.omp_rpc && !removed.text.trim().is_empty() {
+            if removed.owned && self.switching.is_none() && self.opts.omp_rpc && !removed.text.trim().is_empty() {
                 out.push(Out::Agent(notice("omp/remove_queued_message", json!({"message": removed.text}))));
             }
             if !removed.wake {
