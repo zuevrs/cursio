@@ -16,6 +16,7 @@
 //! `snapshot` is what to draw. Nothing in here draws, waits or blocks.
 
 use super::barge::Sound;
+use log::info;
 use super::ids::{Binding, CaptureId, Call, TurnId};
 use super::machine::{Effect, Input, Machine};
 use super::onset::Talking;
@@ -569,7 +570,7 @@ impl Turns {
                                 queue.push_back(Input::OpenFailed { capture: id, why });
                             } else if self.machine.as_ref().is_some_and(|m| m.measuring_speakers()) {
                                 let actual = self.sound();
-                                log::info!("route={:?} processing={:?}", actual.route, actual.processing);
+                                info!("route={:?} processing={:?}", actual.route, actual.processing);
                                 queue.push_front(Input::Sound(actual));
                             }
                         }
