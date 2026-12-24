@@ -102,8 +102,12 @@ pub fn first_phrase(partial: &str) -> Option<String> {
 }
 
 #[derive(serde::Deserialize)]
-struct ClickVocabulary { confirmation: Vec<String>, description: Vec<String>, commentary: Vec<String> }
+struct ClickVocabulary { completed: Vec<String>, confirmation: Vec<String>, description: Vec<String>, commentary: Vec<String> }
 static CLICK_WORDS: std::sync::LazyLock<Option<ClickVocabulary>> = std::sync::LazyLock::new(|| toml::from_str(include_str!("click_reply.toml")).ok());
+
+pub(super) fn repeats_click(lower: &str, title: &str) -> bool {
+    CLICK_WORDS.as_ref().is_some_and(|words| words.completed.iter().any(|prefix| lower.strip_prefix(prefix) == Some(title)))
+}
 
 /// After a completed tool call, a short streamed confirmation need not wait for a
 /// second full sentence. The final reply still supplies any qualification or warning.

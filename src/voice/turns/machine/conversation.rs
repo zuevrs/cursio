@@ -192,7 +192,6 @@ impl Machine {
         let Some((id, title)) = &self.conversation.announced else { return false };
         if turn != *id { return false }
         let lower = text.trim().trim_end_matches('.').to_lowercase();
-        ["clicked ", "pressed ", "i clicked ", "i pressed ", "нажал ", "нажала ", "нажато: ", "нажал кнопку ", "нажала кнопку "]
-            .iter().any(|prefix| lower.strip_prefix(prefix) == Some(title.as_str()))
+        clean::repeats_click(&lower, title)
     }
 }
