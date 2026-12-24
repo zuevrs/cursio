@@ -1520,7 +1520,7 @@ impl Machine {
                 }
             }
             Seen::Replied { text, .. } => {
-                let brief = self.guarding_work() && self.early.is_none() && self.sent.as_ref().is_some_and(|s| {
+                let brief = self.guarding_work() && self.sent.as_ref().is_some_and(|s| {
                     let request = s.text.to_lowercase();
                     request.split_whitespace().count() <= 12 && request.split_whitespace().any(|w| matches!(w, "нажми" | "click" | "press"))
                 });
@@ -1607,7 +1607,7 @@ impl Machine {
     /// The reply is told in full and its first phrase was said before: what is said now is what follows that phrase, once. Where the person cut the phrase short nothing is said of the reply by itself,
     /// and where the reply does not begin with the words that were said (the Thread worded it afresh) what is still said of them stops and the reply is said whole. The strip shows the reply whole.
     fn leave_out_what_was_said(&mut self, early: Early, reply: &mut clean::Speakable, now: Instant, fx: &mut Vec<Effect>) {
-        let whole = reply.text.clone();
+        let whole = reply.shown.clone().unwrap_or_else(|| reply.text.clone());
         if early.cut {
             reply.text.clear();
         } else if let Some(rest) = reply.text.strip_prefix(early.said.as_str()) {

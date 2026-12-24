@@ -101,16 +101,30 @@ pub fn first_phrase(partial: &str) -> Option<String> {
     (upto(lead) >= MIN_LEAD).then(|| spoken[..ends[take]].trim_end().to_string())
 }
 
+#[derive(serde::Deserialize)]
+struct ClickVocabulary { confirmation: Vec<String>, description: Vec<String>, commentary: Vec<String> }
+static CLICK_WORDS: std::sync::LazyLock<Option<ClickVocabulary>> = std::sync::LazyLock::new(|| toml::from_str(include_str!("click_reply.toml")).ok());
+
+/// After a completed tool call, a short streamed confirmation need not wait for a
+/// second full sentence. The final reply still supplies any qualification or warning.
+pub(super) fn click_lead(partial: &str) -> Option<String> {
+    let words = CLICK_WORDS.as_ref()?;
+    let spoken = speakable(partial, MOST_LOOKED_AT).text;
+    let end = *sentence_ends(&spoken).first()?;
+    let lead = spoken[..end].trim();
+    let lower = lead.to_lowercase();
+    (lead.ends_with('.') && lead.split_whitespace().count() <= 12
+        && words.confirmation.iter().any(|prefix| lower.starts_with(prefix))
+        && (!lower.starts_with("наш") || lower.contains(" и нажал"))).then(|| lead.to_owned())
+}
+
 /// Keep the full reply in the transcript. Speak a short confirmation only if the rest is
 /// commentary about the click, without a warning, question or another required step.
 pub(super) fn brief_click(reply: &mut Speakable) {
     // A finished reply has no streaming minimum. A click can be confirmed in a few words.
     if reply.cut || reply.left_out.any() { return }
 
-    #[derive(serde::Deserialize)]
-    struct Vocabulary { confirmation: Vec<String>, description: Vec<String>, commentary: Vec<String> }
-    static WORDS: std::sync::LazyLock<Option<Vocabulary>> = std::sync::LazyLock::new(|| toml::from_str(include_str!("click_reply.toml")).ok());
-    let Some(words) = WORDS.as_ref() else { return };
+    let Some(words) = CLICK_WORDS.as_ref() else { return };
     let Some(end) = sentence_ends(&reply.text).into_iter().chain(reply.text.match_indices([',', '—', ';']).map(|(i, _)| i))
         .filter(|&i| {
             let head = reply.text[..i].trim_end().to_lowercase();

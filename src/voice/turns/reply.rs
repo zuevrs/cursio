@@ -88,6 +88,7 @@ struct Said {
     thought: bool,
     /// The calls that are open (told as begun, not yet as ended), those of helpers and of the agent's to-do list too.
     tools: BTreeSet<String>,
+    tool_finished: bool,
     /// The first phrase of the message, as it was told to be said before the turn is over, until it is taken back.
     offered: Option<String>,
 }
@@ -117,6 +118,7 @@ impl Said {
 
     /// The agent did something (a tool, a question, a try again): what it said before was not the end of it.
     fn step(&mut self) {
+        self.tool_finished = false;
         self.text.clear();
         self.before.clear();
         self.pieces = 0;
@@ -147,8 +149,8 @@ impl Said {
             Event::ToolBegan { id, .. } => {
                 self.tools.insert(id.clone());
             }
-            Event::ToolEnded { id, .. } => {
-                self.tools.remove(id);
+            Event::ToolEnded { id, ok, stopped, .. } => {
+                self.tool_finished = self.tools.remove(id) && *ok && !*stopped && self.tools.is_empty() && self.text.trim().is_empty();
             }
             _ => {}
         }
@@ -172,7 +174,9 @@ impl Said {
         if !matches!(event, Event::Said { .. }) || self.pieces < 2 || self.thought || !self.tools.is_empty() {
             return None;
         }
-        let phrase = clean::first_phrase(&self.text)?;
+        let phrase = clean::first_phrase(&self.text).or_else(|| {
+            if self.tool_finished { clean::click_lead(&self.text) } else { None }
+        })?;
         self.offered = Some(phrase.clone());
         Some(Seen::Early { turn, text: phrase })
     }

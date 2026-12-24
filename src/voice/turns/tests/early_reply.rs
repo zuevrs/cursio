@@ -168,3 +168,21 @@ fn a_message_told_again_whole_after_its_stream_is_no_second_phrase_and_one_that_
     let seen = told_by_event(&mut tap(), &differs).into_iter().map(|(_, seen)| seen).collect::<Vec<_>>();
     assert_eq!(seen, [took(), early(FIRST), Seen::Withdrawn { turn: turn() }, replied(other)], "what was told is taken back, and what the turn ends with is the reply, told whole");
 }
+
+#[test]
+fn a_streamed_click_after_a_tool_keeps_the_rest_for_the_end() {
+    let first = "Нашёл кнопку Контакты и нажал её.";
+    for ok in [false, true] {
+        let mut events = begun();
+        events.push(Event::ToolBegan { id: "p".into(), title: "Press".into(), kind: "execute".into(), parent: None, agent: None, args: None });
+        events.push(Event::ToolEnded { id: "p".into(), title: "Press".into(), ok, details: vec![], stopped: false });
+        events.push(said(first, true));
+        events.push(said(" Кнопка", false));
+        let mut t = tap();
+        let seen = told_by_event(&mut t, &events);
+        assert_eq!(seen.iter().any(|(i, s)| *i == 5 && *s == early(first)), ok);
+        let mut reply = super::super::clean::speakable(&format!("{first} Кнопка исчезла, и на её месте появилась кнопка Done. Видимо, открылся экран контактов."), 450);
+        super::super::clean::brief_click(&mut reply);
+        assert_eq!(reply.text, first);
+    }
+}

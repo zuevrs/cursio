@@ -1,3 +1,3 @@
-confirmation = ["нажал ", "нажала ", "clicked ", "pressed ", "i clicked ", "i pressed "]
+confirmation = ["нашел кнопку ", "нашёл кнопку ", "нашла кнопку ", "нажал ", "нажала ", "clicked ", "pressed ", "i clicked ", "i pressed "]
 description = ["она сработала", "вместо неё ", "вместо нее ", "она была нажата", "кнопка ", "the button ", "it was clicked", "it was pressed"]
-commentary = ["она", "сработала", "была", "нажата", "и", "окно", "изменилось", "сама", "кнопка", "исчезла", "с", "экрана", "вместо", "неё", "нее", "теперь", "появилась", "видна", "done", "похоже", "открылся", "экран", "контактов", "the", "button", "it", "was", "clicked", "pressed", "has", "disappeared", "is", "now", "visible", "on", "screen", "and", "appeared"]
+commentary = ["на", "ее", "её", "месте", "видимо", "она", "сработала", "была", "нажата", "и", "окно", "изменилось", "сама", "кнопка", "исчезла", "с", "экрана", "вместо", "неё", "нее", "теперь", "появилась", "видна", "done", "похоже", "открылся", "экран", "контактов", "the", "button", "it", "was", "clicked", "pressed", "has", "disappeared", "is", "now", "visible", "on", "screen", "and", "appeared"]
