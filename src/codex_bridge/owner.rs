@@ -187,7 +187,12 @@ impl Owner {
             let closed = matches!(method.as_str(), Some("thread/closed" | "thread/archived"))
                 && !ephemeral.iter().any(|name| Some(name.as_str()) == target)
                 && self.current.as_ref().is_none_or(|o| target.is_none_or(|id| id == o.thread_id));
-            if method == "account/updated" || closed {
+            // Codex only sends workspaceRoutingReady to the connection whose owner generation
+            // was unchanged throughout discovery. It may arrive after the initial resume.
+            let routing_ready = method == "account/updated" && v.get("id").is_none()
+                && v["params"]["reason"] == "workspaceRoutingReady" && v["params"]["authMode"] == "chatgpt"
+                && v["params"]["planType"].as_str().is_some_and(|plan| !plan.is_empty());
+            if (method == "account/updated" && !routing_ready) || closed {
                 self.forget_thread();
             } else if self.openai && let Some(owner) = self.current.as_mut()
                 && target == Some(owner.thread_id.as_str())
@@ -319,6 +324,27 @@ mod tests {
         hear(json!({"method":"account/updated","params":{}}));
         hear(result(8, "late"));
         assert!(current().is_none());
+    }
+
+    #[test]
+    fn late_routing_notification_preserves_the_original_resume_but_cannot_restore_it() {
+        let mut owner = Owner::local(false);
+        let ready = json!({"method":"account/updated","params":{
+            "reason":"workspaceRoutingReady","authMode":"chatgpt","planType":"pro"
+        }});
+        for other in [json!({"reason":"login","authMode":"chatgpt","planType":"pro"}),
+                      json!({"reason":"workspaceRoutingReady","authMode":null,"planType":"pro"}),
+                      json!({"reason":"workspaceRoutingReady","authMode":"chatgpt"})] {
+            owner.adapter(&open(1, "here"), &[]);
+            owner.server(&ready, &[]);
+            owner.server(&result(1, "here"), &[]);
+            let bound = owner.current.clone().unwrap();
+            owner.server(&ready, &[]);
+            assert_eq!(owner.current.as_ref(), Some(&bound));
+            owner.server(&json!({"method":"account/updated","params":other}), &[]);
+            owner.server(&ready, &[]);
+            assert!(owner.current.is_none());
+        }
     }
 
     #[test]
