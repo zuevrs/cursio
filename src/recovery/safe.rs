@@ -52,8 +52,23 @@ pub(crate) fn environment(scratch: &Path) -> Vec<(&'static str, OsString)> {
 /// Makes the folder of this start under `base`, for this person alone. Where the person has been shown the welcome it is told so in the new folder, which has none of their files, so that the first start
 /// of a stranger is not shown to them.
 pub(crate) fn prepare(base: &Path, process: u32, unix: u64, welcomed: bool) -> std::io::Result<PathBuf> {
-    let scratch = scratch_in(base, process, unix);
-    crate::peer::private_folder(&scratch)?;
+    // A restart can reuse the process number in the same second. Never adopt a folder
+    // that may still hold drafts from another start, even if it belongs to this user.
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(0o700);
+    }
+    let mut stamp = unix;
+    let scratch = loop {
+        let dir = scratch_in(base, process, stamp);
+        match builder.create(&dir) {
+            Ok(()) => break dir,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && stamp < unix.saturating_add(16) => stamp += 1,
+            Err(error) => return Err(error),
+        }
+    };
     if welcomed {
         crate::welcome::mark_seen_in(&scratch);
     }
@@ -234,6 +249,26 @@ mod tests {
             use std::os::unix::fs::PermissionsExt as _;
             assert_eq!(std::fs::metadata(&with).unwrap().permissions().mode() & 0o077, 0, "no one else may enter it");
         }
+    }
+
+    #[test]
+    fn a_failed_safe_start_cannot_remove_an_existing_folder_with_the_same_name() {
+        let base = Scratch::new("safe-collision");
+        base.create();
+        let now = SystemTime::now();
+        let unix = now.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
+        let first = prepare(base.path(), 42, unix, false).unwrap();
+        let draft = first.join("draft");
+        std::fs::write(&draft, "unfinished").unwrap();
+        let called = std::cell::Cell::new(false);
+        let refuse = |_: &mut std::process::Command| {
+            called.set(true);
+            Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+        };
+        start_in(Path::new("unused"), base.path(), 42, now, false, &refuse).expect_err("launch refused");
+        assert!(called.get(), "a fresh folder lets the second start proceed");
+        assert_eq!(std::fs::read_to_string(draft).as_deref().ok(), Some("unfinished"));
+        assert_eq!(std::fs::read_dir(base.path()).unwrap().count(), 1, "only the failed start was cleaned up");
     }
 
     #[test]
