@@ -1618,7 +1618,15 @@ mod system {
         // SAFETY: the source and copy are owned here. Each non-interleaved channel has
         // four allocated frames, initialized below before the copy reads them.
         unsafe {
-            let format = AVAudioFormat::initStandardFormatWithSampleRate_channels(AVAudioFormat::alloc(), 48000.0, 9).unwrap();
+            // The channel-count initializer accepts only mono and stereo. Test the actual
+            // nine-channel route using an explicit Core Audio discrete-in-order layout.
+            use objc2::{class, msg_send, rc::Allocated, runtime::AnyObject};
+            let raw: Allocated<AnyObject> = msg_send![class!(AVAudioChannelLayout), alloc];
+            let tag: u32 = (147 << 16) | 9;
+            let layout: Retained<AnyObject> = msg_send![raw, initWithLayoutTag: tag];
+            let format: Retained<AVAudioFormat> = msg_send![AVAudioFormat::alloc(),
+                initStandardFormatWithSampleRate: 48000.0_f64, channelLayout: &*layout];
+            assert_eq!(format.channelCount(), 9);
             let input = AVAudioPCMBuffer::initWithPCMFormat_frameCapacity(AVAudioPCMBuffer::alloc(), &format, 4).unwrap();
             input.setFrameLength(4);
             let data = input.floatChannelData();
