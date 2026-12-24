@@ -105,6 +105,27 @@ fn a_spoken_stop_cuts_off_a_press_during_the_guard_check_before_any_words_arrive
 }
 
 #[test]
+fn a_direct_press_is_work_even_with_an_idle_agent_and_does_not_survive_resume() {
+    let rig = Rig::new();
+    let grant = rig.grant(THREAD, Authority::Do);
+    let mut ears = ears_of(&rig);
+    let press = rig.controller.begin_voice_press(THREAD, &grant.lease).expect("one press");
+    ears.agent_works(false);
+    ears.opened("interrupt", Duration::ZERO);
+    ears.spoke("interrupt");
+    assert_eq!(held_by(&rig), Some(Pause::Question));
+    assert!(rig.controller.signal(Signal::Resume));
+    assert!(!press.current(), "the earlier command cannot proceed under the same lease after a resume");
+    drop(press);
+    let next = rig.controller.begin_voice_press(THREAD, &grant.lease).expect("a new command");
+    assert!(next.current());
+    drop(next);
+    ears.opened("after", Duration::ZERO);
+    ears.spoke("after");
+    assert_eq!(held_by(&rig), None, "completion restores the idle agent's state");
+}
+
+#[test]
 fn the_first_order_and_sounds_from_an_old_capture_do_not_stop_the_window() {
     let rig = Rig::new();
     let grant = rig.grant(THREAD, Authority::Do);

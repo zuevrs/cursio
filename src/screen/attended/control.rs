@@ -81,6 +81,27 @@ impl Drop for Beginning<'_> {
     }
 }
 
+/// A spoken press spans two requests. Even a pause followed by a resume between them cancels this press.
+pub(super) struct VoicePress<'a> {
+    controller: &'a Controller,
+    epoch: u64,
+}
+
+impl VoicePress<'_> {
+    pub(super) fn current(&self) -> bool {
+        self.controller.desk.locked().epoch == self.epoch
+    }
+}
+
+impl Drop for VoicePress<'_> {
+    fn drop(&mut self) {
+        let mut desk = self.controller.desk.locked();
+        if desk.voice_press == Some(self.epoch) {
+            desk.voice_press = None;
+        }
+    }
+}
+
 /// The wall clock in milliseconds: a lease that was given before a night's sleep is over after it, which a clock that stands still in sleep would not say.
 fn wall_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64)
@@ -401,6 +422,17 @@ impl Controller {
             (self.log)("attended: held back from the start (the person spoke or paused while the yes was being made)");
         }
         Ok(grant)
+    }
+
+    /// Count a direct press as work even when the Thread reports that its agent is idle.
+    pub(super) fn begin_voice_press(&self, thread: &str, id: &str) -> Option<VoicePress<'_>> {
+        let mut desk = self.desk.locked();
+        let lease = desk.lease.as_ref()?;
+        if lease.thread != thread || lease.id != id || lease.pause.is_some() || desk.voice_press == Some(desk.epoch) {
+            return None;
+        }
+        desk.voice_press = Some(desk.epoch);
+        Some(VoicePress { controller: self, epoch: desk.epoch })
     }
 
     /// The lease, as the person sees it: none when nothing is lent.

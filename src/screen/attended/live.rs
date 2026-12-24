@@ -917,7 +917,10 @@ impl Live {
         if facts.paused {
             return denied(Code::Paused, "the window is held back");
         }
-        self.agent.press_named(thread, &facts.id, Some(facts.window.as_str()), &facts.generation, title, go_on)
+        let Some(press) = self.controller.begin_voice_press(thread, lease) else {
+            return denied(Code::Stale, "the press is no longer current");
+        };
+        self.agent.press_named(thread, &facts.id, Some(facts.window.as_str()), &facts.generation, title, &|| press.current() && go_on())
     }
 }
 

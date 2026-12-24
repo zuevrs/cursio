@@ -220,6 +220,8 @@ pub(super) struct Desk {
     pub last_end: Option<(String, Ended, String)>,
     /// Counts every change of who holds the screen or whether it is held back, so that a request that began before the change is not carried out after it.
     pub epoch: u64,
+    /// The epoch of a direct spoken press still looking for or pressing its target. No model turn runs for it.
+    pub voice_press: Option<u64>,
     /// Counts the yes that were given, one for each lease that is made. What a talk's words were said to is told by it (`Talk::yes`), and not by the clock: the first words, the stop and the yes of
     /// another window may all come in one tick.
     pub yes: u64,
@@ -271,6 +273,9 @@ impl Desk {
 
     /// Whether the host said, within `AT_REST_FRESH_MS` before `now_ms`, that the agent of `thread` is at rest: nothing is in motion that the person's words could be spoken over.
     pub fn is_at_rest(&self, thread: &str, now_ms: u64) -> bool {
+        if self.voice_press == Some(self.epoch) && self.lease.as_ref().is_some_and(|lease| lease.thread == thread) {
+            return false;
+        }
         // A clock that was turned back makes a word look newer than now: it is not believed, as a lease that was given in the future is not.
         self.at_rest.get(thread).is_some_and(|said| now_ms >= *said && now_ms - *said <= AT_REST_FRESH_MS)
     }
