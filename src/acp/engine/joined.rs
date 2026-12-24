@@ -182,7 +182,7 @@ impl Engine {
             if self.sending(place) {
                 return Err(Why::Sending);
             }
-            if waiting.owned {
+            if waiting.owned || waiting.for_replacement != self.queue[first].for_replacement {
                 return Err(Why::Provider);
             }
             if waiting.edited() {
@@ -210,7 +210,7 @@ impl Engine {
         }
         // Split needs both the combined message and its originals on disk. Check the same JSON budget as
         // save_queue before replacing anything: otherwise combining two rows can evict an unrelated later draft.
-        let joined = Saying { text, files, parts, ..Saying::default() };
+        let joined = Saying { text, files, parts, for_replacement: self.queue[first].for_replacement, ..Saying::default() };
         let after = self.queue.iter().take(first).chain(std::iter::once(&joined)).chain(self.queue.iter().skip(last + 1));
         if !self.queue_fits(after) {
             return Err(Why::TooLong);
@@ -241,7 +241,10 @@ impl Engine {
             return;
         };
         let split = self.queue[place].parts.iter()
-            .map(|part| Saying { text: part.text.clone(), files: part.files.clone(), id: part.id, ..Saying::default() })
+            .map(|part| Saying {
+                text: part.text.clone(), files: part.files.clone(), id: part.id,
+                for_replacement: self.queue[place].for_replacement, ..Saying::default()
+            })
             .collect();
         self.replace_waiting(place, 1, split, out);
     }

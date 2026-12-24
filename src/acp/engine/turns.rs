@@ -40,6 +40,17 @@ impl Engine {
         {
             self.refuse_queue_in_removed_folder(&shown, out);
         }
+        let next_profile = if !self.queue_paused && !held && !self.queue.is_empty() && self.session.is_some() {
+            self.account_moved()
+        } else {
+            None
+        };
+        if !self.queue_paused && !held && self.transfer_changed(next_profile.as_deref()) {
+            self.queue_paused = true;
+            self.enter(Phase::Idle);
+            self.window(out, chat::Event::Note { text: tr!("The account changed during startup. No messages were sent.").to_string(), bad: true });
+            return;
+        }
         if !self.queue_paused
             && !held
             && let Some(mut prompt) = self.queue.pop_front()
@@ -53,11 +64,19 @@ impl Engine {
                 }
             }
             let echo = !prompt.wake;
-            self.save_queue();
+            // A transfer is still waiting for its destination. Keep the whole queue
+            // recoverable across a crash, including the first message and its files.
+            if next_profile.is_none() {
+                self.save_queue();
+            }
             // omp took the words of a message that waited behind its turn into a queue of its own (`omp/follow_up`), and a message with files is
             // sent as a prompt of its own, which carries them: the copy of its words is taken out first, or omp would run it again without them (b478).
             if prompt.owned && self.opts.omp_rpc && !prompt.files.is_empty() && !prompt.text.trim().is_empty() {
                 out.push(Out::Agent(notice("omp/remove_queued_message", json!({"message": prompt.text}))));
+            }
+            if let Some(to) = next_profile {
+                let Some(prompt) = self.scope_holds_back(prompt, false, out) else { return };
+                return self.hold_for_account(prompt, echo, false, &to, out);
             }
             return self.begin_turn(prompt, echo, false, out);
         }
@@ -864,7 +883,7 @@ impl Engine {
         let Phase::Turn(turn_id) = self.phase else { return false };
         // A message for the next account must start a new turn, never interrupt
         // the previous account with its words or files.
-        if self.account_moved().is_some() {
+        if self.account_moved().is_some() || self.queue.get(place).is_some_and(|saying| saying.for_replacement) {
             return false;
         }
         let Some(vendor) = self.vendor().filter(|_| place < self.queue.len()) else {
@@ -1404,7 +1423,8 @@ impl Engine {
         // one in use: it is begun again first (`begin_turn`), and the note of the change is put above the words that wait for it (`ChatLog::tail`).
         let idle = self.phase == Phase::Idle && self.queue.is_empty() && !self.waits_for_compaction() && !self.keep_waits();
         let free = idle && !self.scope_waits();
-        let moved = free && self.session.is_some() && self.account_moved().is_some();
+        let replacement = self.replacement();
+        let moved = free && self.session.is_some() && replacement.is_some();
         // A message that would begin finds out first whether there is room for it under the limit on how many Threads work at once: where there is
         // none it is shown waiting, as every message is that has to wait, and the place that it takes otherwise is the one its turn begins in (`room.rs`).
         let full = if free && !moved && !self.side_wait && self.model_wait.is_none() { self.takes_a_place().err() } else { None };
@@ -1418,21 +1438,34 @@ impl Engine {
             self.window(out, dropped_event(vec![message.text], vec![message.files]));
             return;
         }
-        // A pending access change blocks sending, not leaving the old account. Do not write to the
-        // old session when the new one has to confirm the chosen access first.
-        if idle && !free && !self.side_wait && self.model_wait.is_none() && self.session.is_some()
-            && self.access_change_waits()
-            && let Some(to) = self.account_moved()
-        {
-            self.queue_paused = false;
-            let message = self.named(message);
-            return self.hold_for_account(message, true, true, &to, out);
+        if waits && self.transfer_changed(replacement.as_deref()) {
+            self.window(out, chat::Event::Note { text: tr!("The account changed during startup. No messages were sent.").to_string(), bad: true });
+            self.window(out, dropped_event(vec![message.text], vec![message.files]));
+            return;
         }
-        if waits && let Err(error) = self.write_waiting(self.queue.iter().chain(std::iter::once(&message))) {
+        let save = |engine: &mut Self, message: &mut Saying| {
+            if let Some(to) = &replacement {
+                message.for_replacement = engine.reserve_transfer(to)?;
+            }
+            engine.write_waiting(engine.queue.iter().chain(std::iter::once(&*message)))
+        };
+        if waits && let Err(error) = save(self, &mut message) {
+            if !self.queue.iter().any(|item| item.for_replacement) {
+                self.transfer = None;
+            }
             let text = tr_f!("Could not save the queue. Your message is back in the field. {why}", why = crate::io_words::why(&error));
             self.window(out, chat::Event::Note { text, bad: true });
             self.window(out, dropped_event(vec![message.text], vec![message.files]));
             return;
+        }
+        // A pending access change blocks sending, not leaving the old account.
+        if idle && !free && !self.side_wait && self.model_wait.is_none() && self.session.is_some()
+            && self.access_change_waits()
+            && let Some(to) = replacement.as_deref()
+        {
+            self.queue_paused = false;
+            let message = self.named(message);
+            return self.hold_for_account(message, true, true, to, out);
         }
         self.window(out, chat::Event::User { text: message.text.clone(), queued: waits, files: message.files.clone() });
         if !waits {
@@ -1442,7 +1475,7 @@ impl Engine {
                 && !self.scope_waits()
                 && let Some((method, params)) = self.vendor().and_then(|v| v.acp_quirks.follow_up_notice(self.opts.omp_rpc, &message.text))
                 // This notification carries the words before begin_turn can check the account.
-                && self.account_moved().is_none()
+                && replacement.is_none()
             {
                 out.push(Out::Agent(notice(method, params)));
                 // The agent keeps its own copy of the words now: the message is not this queue's alone (`joined.rs`).

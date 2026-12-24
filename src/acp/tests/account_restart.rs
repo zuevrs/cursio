@@ -344,6 +344,41 @@ fn a_turn_that_waited_for_an_agent_that_could_not_be_begun_again_is_not_held_for
 }
 
 #[test]
+fn a_profile_change_during_a_turn_keeps_each_queue_private_until_the_next_hello() {
+    let profiles = Profiles::new("acct-interrupted");
+    let mut talk = thread_on(&profiles, "alpha");
+    let home = profiles.base.join("saved");
+    talk.engine.queue_folder = Some(home.clone());
+    let old = talk.engine.queue_keys();
+    let target = thread_on(&profiles, "work").engine.queue_keys();
+    let disk = |keys: &[String]| crate::scrollsave::read_queue_in(&home, keys);
+    say(&mut talk, "running");
+    profiles.switch_to("work");
+    talk.says(chat::Input::Say { text: "private".into(), files: vec!["/w/private.txt".into()] });
+    assert!(disk(&old).is_empty());
+    let pending = disk(&target);
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].text, "private");
+    assert_eq!(pending[0].files, ["/w/private.txt"]);
+    // A second switch before the first turn ends must not run those words on alpha.
+    profiles.switch_to("alpha");
+    prompt_ends(&mut talk);
+    assert_eq!(prompts(&talk), [pair("s1", "running")]);
+    assert_eq!(talk.engine.waiting(), ["private"]);
+    assert!(disk(&old).is_empty());
+    assert_eq!(disk(&target), pending);
+    // A new process that has not read the waiting list cannot replace it.
+    drop(talk);
+    let mut fresh = thread_on(&profiles, "alpha");
+    fresh.engine.queue_folder = Some(home.clone());
+    profiles.switch_to("work");
+    say(&mut fresh, "another");
+    assert!(fresh.heard().iter().any(|e| matches!(e, chat::Event::QueueDropped { texts, .. } if texts == &["another"])));
+    assert_eq!(disk(&target), pending);
+    assert!(disk(&old).is_empty());
+}
+
+#[test]
 fn what_waits_in_the_queue_and_what_the_thread_shows_survive_the_restart() {
     let profiles = Profiles::new("acct-queue");
     let mut talk = thread_on(&profiles, "alpha");
@@ -360,13 +395,17 @@ fn what_waits_in_the_queue_and_what_the_thread_shows_survive_the_restart() {
     assert_eq!(disk(&old), ["two", "three"]);
     // Words that are typed while the agent is begun again wait with the rest, behind them.
     say(&mut talk, "four");
-    assert_eq!(disk(&old), ["two", "three", "four"]);
+    // Until the replacement confirms its session, new words belong only to that profile.
+    let transfer = thread_on(&profiles, "work").engine.queue_keys();
+    assert_eq!(disk(&old), ["two", "three"]);
+    assert_eq!(disk(&transfer), ["four"]);
     assert_eq!(talk.restarts, 1);
     talk.ev(Ev::Restarted(Ok(Some(profiles.dir("work")))));
     comes_up(&mut talk, "s2");
     let new = talk.engine.queue_keys();
     assert_ne!(old, new);
     assert!(disk(&old).is_empty());
+    assert!(disk(&transfer).is_empty());
     assert_eq!(disk(&new), ["three", "four"]);
     update_in(&mut talk, "s2", said("b"));
     prompt_ends(&mut talk);

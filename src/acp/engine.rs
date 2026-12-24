@@ -642,6 +642,8 @@ struct Saying {
     /// omp has named these words in a list of what it holds (`queue_update`), so the copy is there, and a list that comes later without them says it was taken up. Before that no list says anything of
     /// the message: one can be older than the hand-over, and a message that omp cannot queue (a command of its own) is named by none.
     listed: bool,
+    /// Written after a different profile was selected, before its session opened.
+    for_replacement: bool,
 }
 
 impl Saying {
@@ -1395,6 +1397,7 @@ pub struct Engine {
     work: room::Work,
     /// The exact profile requested and the keys holding its waiting turn until the new session is up.
     switching: Option<account::Switch>,
+    transfer: Option<account::Transfer>,
     /// What the chips of the Thread showed when its agent was let go of and is brought back, or is begun again on another account, with what was chosen on them since: the choices that are asked
     /// of the new session once it has answered (`woke`, `session_ready`). The chips cannot be read then, for the new session says its options as it likes, and some agents say them before
     /// they answer the request for it (`asleep.rs`).
@@ -1654,6 +1657,7 @@ impl Engine {
             held: None,
             work: room::Work::default(),
             switching: None,
+            transfer: None,
             carried: None,
             models_kept: None,
             side_wait: false,
@@ -2701,11 +2705,15 @@ impl Engine {
     /// agent and managed profile share a queue. The spelling of the folder is significant, even
     /// on Windows. The key stays local and only its checksum goes into a file name.
     pub(super) fn queue_key(&self, session: &str) -> String {
+        self.queue_key_on(session, self.account_folder().as_deref())
+    }
+
+    fn queue_key_on(&self, session: &str, profile: Option<&Path>) -> String {
         let agent = match self.vendor() {
             Some(card) => card.key.to_string(),
             None => format!("custom:{}:{}:{}", self.who.len(), self.who, self.opts.command.first().map_or("", String::as_str)),
         };
-        Self::queue_key_for(&self.opts.cwd, session, &agent, self.account_folder().as_deref())
+        Self::queue_key_for(&self.opts.cwd, session, &agent, profile)
     }
 
     pub(super) fn queue_key_for(cwd: &Path, session: &str, agent: &str, profile: Option<&Path>) -> String {
@@ -2773,8 +2781,11 @@ impl Engine {
         crate::scrollsave::queue_lines_that_fit(&items).ok() == Some(items.len())
     }
 
-    pub(super) fn save_queue(&self) {
+    pub(super) fn save_queue(&mut self) {
         let _ = self.write_waiting(self.queue.iter());
+        if self.transfer.is_some() && !self.queue.iter().any(|message| message.for_replacement) {
+            self.transfer = None;
+        }
     }
 
     /// The active session's file decides whether an append succeeded. A refused session's spare
@@ -2785,9 +2796,20 @@ impl Engine {
         }
         let keys = self.queue_keys();
         let Some((current, old)) = keys.split_first() else { return Ok(()) };
-        let items: Vec<_> = waiting.filter(|item| !item.wake).map(Saying::queued_line).collect();
+        let mut items = Vec::new();
+        let mut transferring = Vec::new();
+        for item in waiting.filter(|item| !item.wake) {
+            if item.for_replacement {
+                transferring.push(item.queued_line());
+            } else {
+                items.push(item.queued_line());
+            }
+        }
         let home = self.queue_home();
         crate::scrollsave::write_queue_in(&home, std::slice::from_ref(current), &items)?;
+        if let Some(transfer) = &self.transfer {
+            crate::scrollsave::write_queue_in(&home, std::slice::from_ref(&transfer.key), &transferring)?;
+        }
         if !old.is_empty() {
             let _ = crate::scrollsave::write_queue_in(&home, old, &items);
         }

@@ -14,6 +14,14 @@ use super::*;
 pub(super) struct Switch {
     target: PathBuf,
     pub(super) waiting: Vec<String>,
+    source: Option<String>,
+}
+
+/// Until the new session exists, only a deliberate return to the same Thread on
+/// the chosen profile may offer these messages. The previous profile's list stays separate.
+pub(super) struct Transfer {
+    target: PathBuf,
+    pub(super) key: String,
 }
 
 impl Switch {
@@ -120,6 +128,35 @@ impl Engine {
         (watch.began_with.as_ref() != Some(&now)).then_some(now)
     }
 
+    pub(super) fn replacement(&self) -> Option<PathBuf> {
+        self.switching.as_ref().map(|switch| switch.target.clone()).or_else(|| self.account_moved())
+    }
+
+    pub(super) fn transfer_changed(&self, to: Option<&Path>) -> bool {
+        self.transfer.as_ref().is_some_and(|transfer| Some(transfer.target.as_path()) != to)
+            && self.queue.iter().any(|message| message.for_replacement)
+    }
+
+    pub(super) fn reserve_transfer(&mut self, to: &Path) -> std::io::Result<bool> {
+        if !self.chat.on {
+            return Ok(false);
+        }
+        if self.transfer.is_some() && self.queue.iter().any(|message| message.for_replacement) {
+            return Ok(true);
+        }
+        let Some(session) = self.switching.as_ref().and_then(|switch| switch.source.as_deref())
+            .or(self.session.as_deref()).or(self.opts.resume.as_deref()).filter(|id| !id.is_empty())
+        else { return Ok(false) };
+        let key = self.queue_key_on(session, Some(to));
+        // A previous interruption or a separate session on this profile can have its own
+        // unsent words. Never replace that file with a new list the person has not reviewed.
+        if crate::scrollsave::queue_path(&self.queue_home(), &key).try_exists()? {
+            return Err(std::io::ErrorKind::AlreadyExists.into());
+        }
+        self.transfer = Some(Transfer { target: to.to_owned(), key });
+        Ok(true)
+    }
+
     /// Holds a turn back, and asks for the agent to be begun again on the account that is in use (`restart_for_account`). The turn goes
     /// first in the queue of what waits, so that it is what the window shows waiting, in its place, and what a Stop, a remove or a send now
     /// finds there; it is the first of the new session and begins when that is up (`begin_held`).
@@ -156,7 +193,7 @@ impl Engine {
     /// asked for it when it is up (`session.rs`), except a wider access that was picked and that nobody answered, which is not what the Thread had and is taken back (`scope_drops_unanswered_pick`). The helpers that ran apart
     /// in the process that is left, and the questions that it asked and nobody has answered, are what is told at once: they ended with it, and no frame will say so.
     fn restart_for_account(&mut self, to: &Path, out: &mut Vec<Out>) {
-        self.switching = Some(Switch { target: to.to_owned(), waiting: self.queue_keys() });
+        self.switching = Some(Switch { target: to.to_owned(), waiting: self.queue_keys(), source: self.session.clone() });
         // next() removed the first turn from the file before discovering the switch.
         // Include it again with its attachments until the right process accepts it.
         self.save_queue();
@@ -260,9 +297,15 @@ impl Engine {
     /// Says, once the new session is up, that the agent was begun again on another account. After the `Hello`, not before: a Thread takes
     /// back the quiet notes that it was told while it started, and this is for good.
     pub(super) fn say_switched(&mut self, out: &mut Vec<Out>) {
-        let Some(switch) = self.switching.take() else {
+        let Some(mut switch) = self.switching.take() else {
             return;
         };
+        if let Some(transfer) = self.transfer.take() {
+            switch.waiting.push(transfer.key);
+            for item in &mut self.queue {
+                item.for_replacement = false;
+            }
+        }
         // A queue left under the first profile could be offered there a second time.
         // Retire that file only after the new session has its own durable copy.
         if self.chat.on && !self.queue_unread() {
