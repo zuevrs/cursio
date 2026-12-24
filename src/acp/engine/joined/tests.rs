@@ -532,6 +532,40 @@ fn combining_cannot_evict_a_later_draft_and_its_file_on_restart() {
 }
 
 #[test]
+fn a_failed_queue_write_returns_the_unsaved_message_and_file_without_touching_earlier_rows() {
+    let state = Scratch::new("waiting-write");
+    let files = files_in(&state, &["first.txt", "second.txt"]);
+    let mut talk = Talk::new(chatty());
+    talk.engine.queue_folder = Some(state.path().to_path_buf());
+    talk.up();
+    talk.says(say("working", &[]));
+    talk.says(say("first", &[&files[0]]));
+    let keys = talk.engine.queue_keys();
+    let before = read_queue_in(state.path(), &keys);
+    assert_eq!(before.len(), 1);
+    let mut window = Window::new();
+    window.hears(&mut talk);
+    let waiting = window.waiting();
+    crate::testkit::atomic_file::kit::fail_next_rename(libc::EXDEV);
+    talk.says(say("second", &[&files[1]]));
+    window.hears(&mut talk);
+    assert_eq!(read_queue_in(state.path(), &keys), before);
+    assert_eq!(window.waiting(), waiting);
+    assert_eq!(talk.engine.queued_words(), ["first"]);
+    assert!(window.told.iter().any(|e| matches!(e, chat::Event::Note { bad: true, .. })));
+    assert!(window.told.iter().any(|e| matches!(e, chat::Event::QueueDropped { texts, files: back, .. }
+        if texts == &["second"] && back == &[files[1..].to_vec()])));
+    talk.says(say("second", &[&files[1]]));
+    window.hears(&mut talk);
+    assert_eq!(window.words(), ["first", "second"]);
+    let saved = read_queue_in(state.path(), &keys);
+    assert_eq!(saved.len(), 2);
+    assert_eq!(saved[0], before[0]);
+    assert_eq!(saved[1].files, files[1..]);
+    assert_eq!(prompts(&talk).len(), 1);
+}
+
+#[test]
 fn split_then_append_or_edit_never_accepts_a_message_that_will_not_survive_restart() {
     let state = Scratch::new("join-room-edit");
     let files = files_in(&state, &["last.txt", "new.txt"]);

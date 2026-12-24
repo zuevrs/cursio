@@ -1413,6 +1413,22 @@ impl Engine {
             self.window(out, dropped_event(vec![message.text], vec![message.files]));
             return;
         }
+        // A pending access change blocks sending, not leaving the old account. Do not write to the
+        // old session when the new one has to confirm the chosen access first.
+        if idle && !free && !self.side_wait && self.model_wait.is_none() && self.session.is_some()
+            && self.access_change_waits()
+            && let Some(to) = self.account_moved()
+        {
+            self.queue_paused = false;
+            let message = self.named(message);
+            return self.hold_for_account(message, true, true, &to, out);
+        }
+        if waits && let Err(error) = self.write_waiting(self.queue.iter().chain(std::iter::once(&message))) {
+            let text = tr_f!("Could not save the queue. Your message is back in the field. {why}", why = crate::io_words::why(&error));
+            self.window(out, chat::Event::Note { text, bad: true });
+            self.window(out, dropped_event(vec![message.text], vec![message.files]));
+            return;
+        }
         self.window(out, chat::Event::User { text: message.text.clone(), queued: waits, files: message.files.clone() });
         if !waits {
             self.begin_turn(message, true, false, out);
@@ -1426,17 +1442,7 @@ impl Engine {
                 message.owned = true;
             }
             let message = self.named(message);
-            // A pending access change blocks sending, not leaving the old account. The new session
-            // must confirm the chosen access before it can take the held message.
-            if idle && !free && !self.side_wait && self.model_wait.is_none() && self.session.is_some()
-                && self.access_change_waits()
-                && let Some(to) = self.account_moved()
-            {
-                self.queue_paused = false;
-                return self.hold_for_account(message, true, false, &to, out);
-            }
             self.queue.push_back(message);
-            self.save_queue();
             if let Some(full) = full {
                 self.waits_on(full, out);
             }

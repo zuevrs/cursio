@@ -2740,21 +2740,25 @@ impl Engine {
     }
 
     pub(super) fn save_queue(&self) {
+        let _ = self.write_waiting(self.queue.iter());
+    }
+
+    /// The active session's file decides whether an append succeeded. A refused session's spare
+    /// copy is written afterwards: failing that copy must never return an already saved message.
+    fn write_waiting<'a>(&self, waiting: impl Iterator<Item = &'a Saying>) -> std::io::Result<()> {
         if !self.chat.on || self.queue_unread() {
-            return;
+            return Ok(());
         }
         let keys = self.queue_keys();
-        if keys.is_empty() {
-            return;
+        let Some((current, old)) = keys.split_first() else { return Ok(()) };
+        let items: Vec<_> = waiting.filter(|item| !item.wake).map(Saying::queued_line).collect();
+        let home = self.queue_home();
+        crate::scrollsave::write_queue_in(&home, std::slice::from_ref(current), &items)?;
+        if !old.is_empty() {
+            let _ = crate::scrollsave::write_queue_in(&home, old, &items);
         }
-        let items: Vec<crate::scrollsave::QueuedLine> = self
-            .queue
-            .iter()
-            .filter(|item| !item.wake)
-            .map(Saying::queued_line)
-            .collect();
-        let _ = crate::scrollsave::write_queue_in(&self.queue_home(), &keys, &items);
         self.refused_written(items.is_empty());
+        Ok(())
     }
 
     /// The folder that the queue files are in: the state folder, and in a test the one that the test gave this Thread (`queue_folder`).
