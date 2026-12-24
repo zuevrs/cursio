@@ -633,7 +633,7 @@ fn set_radius(view: &NSView, radius: f64) {
 }
 
 /// Whether the rail's panels are on every Space (`rail_everywhere` of the config). A panel's flags are set as it opens,
-/// in `prepare_panel`, which has no one to ask, so the shell tells it here, before the first panel and at every change
+/// in `prepare_panel_with`, which has no one to ask, so the shell tells it here, before the first panel and at every change
 /// of the config. On by default: the rail has always asked for it.
 static RAIL_EVERYWHERE: AtomicBool = AtomicBool::new(true);
 
@@ -685,35 +685,21 @@ pub fn panel_facts(native: &NSWindow, which: &str) -> PanelFacts {
     }
 }
 
-/// What a panel at the edge of the screen asks of the system: it stays on
-/// the screen while another app is in front, in every Space (unless
-/// `rail_everywhere` is off), and over ordinary windows; it has no shadow of
-/// its own, which the window's margin would have outlined; and a blurred,
-/// rounded view sits behind each shape.
-pub fn prepare_panel(window: &Window, shapes: &[Shape], appearance: Appearance) {
-    prepare_panel_with(window, shapes, appearance, &rail_plan());
+/// Keep the GPUI view for native panel setup between app updates. The window can go away
+/// before setup, so its live view is obtained only after the window handle was checked.
+pub fn panel_view(window: &Window) -> Option<Retained<NSView>> {
+    let handle = HasWindowHandle::window_handle(window).ok()?;
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return None };
+    // SAFETY: GPUI's handle points at the live NSView of this window. This runs on the main thread.
+    unsafe { Retained::retain(handle.ns_view.cast::<NSView>().as_ptr()) }
 }
 
-/// `prepare_panel` with the plan that the panel is to ask of the system given: the rail's own, or the quick terminal's.
-fn prepare_panel_with(window: &Window, shapes: &[Shape], appearance: Appearance, plan: &PanelPlan) {
-    let Some(panel) = ns_window(window) else {
-        return;
-    };
-    let Some(main_thread) = MainThreadMarker::new() else {
-        return;
-    };
-    let Some(content) = panel.contentView() else {
-        return;
-    };
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
-        return;
-    };
-    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-        return;
-    };
-    // SAFETY: GPUI's handle points at the window's live NSView, and this
-    // runs on the main thread, while the window is being opened.
-    let gpui_view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+/// Dress the panel without changing its keyboard target. The rail and the quick terminal
+/// use different plans for where they sit and when they are visible.
+pub fn prepare_panel_with(gpui_view: &NSView, shapes: &[Shape], appearance: Appearance, plan: &PanelPlan) {
+    let Some(panel) = gpui_view.window() else { return };
+    let Some(main_thread) = MainThreadMarker::new() else { return };
+    let Some(content) = panel.contentView() else { return };
 
     style_panel(&panel, appearance, plan);
 
@@ -812,10 +798,12 @@ pub fn quick_plan() -> PanelPlan {
     railplan::quick_plan(policy().unwrap_or(Policy::Regular))
 }
 
-/// A panel of the quick terminal: the rail's panels' family (`prepare_panel`: no title bar, no shadow of the system's own, glass behind its shapes) with the plan of its own, no
+/// A panel of the quick terminal: the rail's panels' family (`prepare_panel_with`: no title bar, no shadow of the system's own, glass behind its shapes) with the plan of its own, no
 /// animation as it comes or goes, and, while `out_of_sharing` is on, left out of what the system shares of the screen.
 pub fn prepare_quick_panel(window: &Window, shapes: &[Shape], appearance: Appearance, out_of_sharing: bool) {
-    prepare_panel_with(window, shapes, appearance, &quick_plan());
+    if let Some(view) = panel_view(window) {
+        prepare_panel_with(&view, shapes, appearance, &quick_plan());
+    }
     if let Some(panel) = ns_window(window) {
         panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
         set_sharing(&panel, out_of_sharing);

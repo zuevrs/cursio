@@ -255,14 +255,25 @@ pub fn open<V: Render>(
     cx: &mut App,
     build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
 ) -> Result<(AnyWindowHandle, Entity<V>)> {
-    let shapes = shapes.to_vec();
+    #[cfg(target_os = "macos")]
+    let appearance = if dark { Appearance::Dark } else { Appearance::Light };
+    // Switching to a shared window also opens the automatic rail. Its first frame is hidden
+    // until the slide starts. Finish its borderless style outside the GPUI update, just like
+    // the share strip, so AppKit can deliver a synchronous resize during the handoff.
+    #[cfg(target_os = "macos")]
+    if !options.focus {
+        let opened = crate::theme::open_window(options, cx, build)?;
+        let shapes = shapes.to_vec();
+        after_panel_open(opened.0, cx, crate::macos::panel_view, move |view| {
+            crate::macos::prepare_panel_with(&view, &shapes, appearance, &crate::macos::rail_plan());
+        });
+        return Ok(opened);
+    }
     crate::theme::open_window(options, cx, move |window, cx| {
         #[cfg(target_os = "macos")]
-        crate::macos::prepare_panel(
-            window,
-            &shapes,
-            if dark { Appearance::Dark } else { Appearance::Light },
-        );
+        if let Some(view) = crate::macos::panel_view(window) {
+            crate::macos::prepare_panel_with(&view, shapes, appearance, &crate::macos::rail_plan());
+        }
         // What the system draws round the window (a line, rounded corners, a shadow) is the window's, and a panel's window is larger than the plate it holds: the window's log says what the
         // system has made of it, and `CURSIO_POPUP_FRAME` can take that off for a look (`backdrop::dress_popup`).
         #[cfg(windows)]
@@ -317,14 +328,14 @@ pub fn open_share<V: Render>(
         build(window, cx)
     })?;
     #[cfg(target_os = "macos")]
-    after_share_open(opened.0, cx, Native::of, move |native| {
+    after_panel_open(opened.0, cx, Native::of, move |native| {
         crate::macos::finish_share_panel(&native.window, appearance, frame);
     });
     Ok(opened)
 }
 
 #[cfg(any(target_os = "macos", all(test, feature = "offscreen")))]
-fn after_share_open<T: 'static>(handle: AnyWindowHandle, cx: &App, read: fn(&Window) -> Option<T>, finish: impl FnOnce(T) + 'static) {
+fn after_panel_open<T: 'static>(handle: AnyWindowHandle, cx: &App, read: fn(&Window) -> Option<T>, finish: impl FnOnce(T) + 'static) {
     cx.spawn(async move |cx| {
         // Stop may already have removed this panel. Resolve it only while it is still live.
         let Ok(Some(panel)) = handle.update(cx, |_, window, _| read(window)) else { return };
@@ -462,7 +473,7 @@ mod tests {
         let resized = std::rc::Rc::new(std::cell::Cell::new(false));
         let seen = resized.clone();
         cx.update(|cx| {
-            after_share_open(handle, cx, |window| Some(window.window_handle()), move |panel| {
+            after_panel_open(handle, cx, |window| Some(window.window_handle()), move |panel| {
                 // AppKit calls GPUI back from setStyleMask, before the native call returns.
                 panel.update(&mut app, |_, window, cx| window.bounds_changed(cx)).expect("the app borrow was released");
                 seen.set(true);
@@ -471,6 +482,17 @@ mod tests {
         });
         cx.run_until_parked();
         assert!(resized.get());
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn returning_to_the_app_before_panel_setup_does_not_style_the_closed_rail(cx: &mut gpui_kit::TestAppContext) {
+        let handle: AnyWindowHandle = cx.add_window(|_, _| gpui_kit::Empty).into();
+        cx.update(|cx| {
+            after_panel_open(handle, cx, |_| Some(()), |_| panic!("a closed panel must not be styled"));
+            handle.update(cx, |_, window, _| window.remove_window()).unwrap();
+        });
+        cx.run_until_parked();
     }
 
     fn look(x: f64, h: f64, radius: f64) -> Look {
