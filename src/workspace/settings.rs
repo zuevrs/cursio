@@ -775,7 +775,7 @@ impl Workspace {
             }
         }
         if new.check_updates() != old.check_updates() {
-            // Off: the mark and what was found go at once. On: the next start asks.
+            // Off: the mark and what was found go at once. On: the next start or manual check asks.
             self.update_switched(new.check_updates(), cx);
         }
         if new.update_channel() != old.update_channel() {

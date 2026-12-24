@@ -302,6 +302,46 @@ fn with_the_check_off_no_agent_is_looked_at_and_what_was_found_of_them_is_let_go
 
 #[cfg(unix)]
 #[gpui_kit::test]
+fn check_now_finds_agents_after_enabling_checks_without_restarting(cx: &mut TestAppContext) {
+    let dir = folder("press-after-off");
+    curl(&dir);
+    agent(&dir, "claude", "2.1.2");
+    agent(&dir, "gemini", "0.60.0");
+    let (_guard, workspace) = agent_window(cx, false);
+    let switch = |cx: &mut TestAppContext, on| {
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&Config { check_updates: Some(on), ..ws.config.clone() }, cx)));
+        cx.run_until_parked();
+    };
+    let press = |cx: &mut TestAppContext| {
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.check_for_updates_now(cx)));
+        cx.run_until_parked();
+    };
+    switch(cx, false);
+    start(cx, &workspace, &dir, vec![dir.join("bin")]);
+    press(cx);
+    switch(cx, true);
+    assert!(asked(&dir).is_empty() && agent_runs(&dir) == 0, "off and switching on alone ask nothing");
+    set_work(cx, &workspace, true);
+    press(cx);
+    assert!(asked(&dir).is_empty() && agent_runs(&dir) == 0, "the running agent holds both checks");
+    set_work(cx, &workspace, false);
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.look_for_updates_again(cx)));
+    cx.run_until_parked();
+    assert_eq!(asked(&dir), [APP_PAGE], "a retry of the app check alone asks no agent");
+    press(cx);
+    press(cx);
+    a_pause(cx);
+    press(cx);
+    assert_eq!(asked(&dir), [APP_PAGE, CLAUDE_PAGE, GEMINI_PAGE], "one pass despite the press during the pause and the press after it");
+    assert_eq!(agent_runs(&dir), 2);
+    assert_eq!(kept(&dir).agents.len(), 2);
+    assert_eq!(cx.update(|cx| workspace.read(cx).update_mark_count()), 3, "the mark includes both agents and the app");
+    switch(cx, false);
+    assert_eq!(cx.update(|cx| workspace.read(cx).update_mark_count()), 0);
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
 fn an_agent_at_work_holds_the_look_at_the_agents_as_it_holds_the_apps_ask(cx: &mut TestAppContext) {
     let dir = folder("working");
     curl(&dir);

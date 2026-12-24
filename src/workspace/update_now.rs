@@ -36,7 +36,12 @@ impl Workspace {
         }
         let now = update_check::now();
         let (repo, program) = (self.update.repo.clone(), self.update.program.clone());
-        let press = words::press(self.config.check_updates(), repo.is_some() && program.is_some(), self.any_agent_working(cx), self.update.pressed, now);
+        let working = self.any_agent_working(cx);
+        let press = words::press(self.config.check_updates(), repo.is_some() && program.is_some(), working, self.update.pressed, now);
+        // Opening Settings may have checked Cursio moments ago. A press can still be the first look at the agents.
+        if loud && !working && matches!(press, Press::Ask | Press::Soon) {
+            self.check_due_agents(now, cx);
+        }
         match press {
             // A look of the window's own that cannot be made now says nothing: the next one is after the next pause.
             Press::Off | Press::NoRepo | Press::Working | Press::Soon if !loud => {}

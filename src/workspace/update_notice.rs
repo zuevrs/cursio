@@ -721,6 +721,7 @@ impl Notice {
 
     /// The check is turned off: nothing found is kept, in memory or in the file, and nothing is drawn.
     fn forget(&mut self) {
+        self.task = None;
         self.waiting = false;
         self.rows.clear();
         self.card.clear();
@@ -835,22 +836,41 @@ impl Workspace {
             self.update_download_start(cx);
             return;
         }
+        self.update_pass(repo, program, Some(path), cx);
+    }
+
+    /// Check now can be the first check in this window if checking was off at launch. The app has its own
+    /// answer to the press. Share the daily agent pass, including its limit on failed looks and its waiting
+    /// for busy agents. Never replace a pass in flight or reload an earlier record over the window's own.
+    pub(super) fn check_due_agents(&mut self, now: u64, cx: &mut Context<Self>) {
+        if self.update.dirs.is_empty() || self.update.task.as_ref().is_some_and(|task| !task.is_ready())
+            || !update_check::agents::due(&self.update.record, now)
+        {
+            return;
+        }
+        let Some(program) = self.update.program.clone() else { return };
+        self.update.waiting = true;
+        self.update_pass(None, program, None, cx);
+    }
+
+    /// Only the first pass reads from disk and starts the app's downloads.
+    fn update_pass(&mut self, repo: Option<String>, program: OsString, startup: Option<PathBuf>, cx: &mut Context<Self>) {
         self.update.task = Some(cx.spawn(async move |this, cx| {
-            let kept = {
-                let path = path.clone();
-                cx.background_executor().spawn(async move { Record::load(&path) }).await
-            };
-            // A pass that is due ends in ONE card: the card waits for it (`Notice::waiting`) and is made when the pass has ended, by what it
-            // found, by giving up or by the switch.
-            let started = this.update(cx, |this, cx| {
-                let now = update_check::now();
-                this.update.waiting = this.config.check_updates() && ((repo.is_some() && update_check::due(&kept, now)) || update_check::agents::due(&kept, now));
-                this.update_learn(kept, false, cx);
-                this.moved_keys_learn();
-                this.whats_new_learn(cx);
-            });
-            if started.is_err() {
-                return;
+            let first = startup.is_some();
+            if let Some(path) = startup {
+                let kept = cx.background_executor().spawn(async move { Record::load(&path) }).await;
+                // A pass that is due ends in ONE card: the card waits for it (`Notice::waiting`) and is made when the pass has ended, by what it
+                // found, by giving up or by the switch.
+                let started = this.update(cx, |this, cx| {
+                    let now = update_check::now();
+                    this.update.waiting = this.config.check_updates() && ((repo.is_some() && update_check::due(&kept, now)) || update_check::agents::due(&kept, now));
+                    this.update_learn(kept, false, cx);
+                    this.moved_keys_learn();
+                    this.whats_new_learn(cx);
+                });
+                if started.is_err() {
+                    return;
+                }
             }
             'pass: {
                 let mut waited = 0;
@@ -935,6 +955,9 @@ impl Workspace {
                 }
             }
             let _ = this.update(cx, |this, cx| this.update_release(cx));
+            if !first {
+                return;
+            }
             // What the pass found, or what an earlier one found and no file of it is whole yet: fetched now, out of the way of the card.
             let _ = this.update(cx, |this, cx| this.update_download_start(cx));
             // A pass whose ask got no answer (or that was not made because the day's two failed ones were) is not the last word: the window looks again by itself until a look has one.
@@ -986,8 +1009,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The switch of Settings, About changed. Off: the mark goes at once and what was found is let go. On: nothing is asked before the
-    /// next start, which is when the check is made.
+    /// The switch of Settings, About changed. Off: the mark goes at once and what was found is let go. On: the next start or
+    /// an explicit check asks again.
     pub(super) fn update_switched(&mut self, on: bool, cx: &mut Context<Self>) {
         if !on {
             self.update_download_forget(cx);
