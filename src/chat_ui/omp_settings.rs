@@ -15,6 +15,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::Path;
 
+mod profile;
 mod sheet;
 
 pub(in crate::chat_ui) use sheet::Open;

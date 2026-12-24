@@ -118,6 +118,11 @@ impl Said {
         folder.file_name().map(|name| crate::graphemes::head(&name.to_string_lossy(), MOST_WORDS).to_string()).unwrap_or_default()
     }
 
+    /// A profile label at the cutoff could name two different folders. Never use it to choose a file to edit.
+    pub(crate) fn full_account_name(name: &str) -> bool {
+        name.is_ascii() && name.len() < MOST_WORDS
+    }
+
     /// The account this run began on (none where it began on none) and whether the engine looks at the store of accounts for it.
     pub fn on_account(&mut self, folder: Option<&Path>, watched: bool) {
         self.account = folder.map(Said::account_name).unwrap_or_default();

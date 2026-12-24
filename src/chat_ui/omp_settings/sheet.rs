@@ -17,7 +17,6 @@ use crate::field::{Field, FieldEvent};
 use crate::omp_config::{self, Error, Kind, Out, Runner, Saved, Setting};
 use crate::probe::{forget_named, named, slug};
 use crate::scale::{self, px};
-use crate::sessions::Product;
 use crate::theme::Theme;
 use crate::vendors::VendorId;
 use crate::widgets;
@@ -1396,7 +1395,7 @@ impl ChatView {
         if self.omp_sheet.is_some() || !self.is_omp_thread(cx) {
             return;
         }
-        let (runner, profile, machine) = self.omp_runner();
+        let (runner, profile, machine) = self.omp_runner(cx);
         self.open_omp_settings_with_runner(runner, profile, machine, window, cx);
     }
 
@@ -1412,7 +1411,13 @@ impl ChatView {
         let line = foot_by(Form::Chat, profile.as_deref(), crate::procinfo::home().as_deref(), machine.as_deref(), picks_up(live));
         let (theme, mono, computer) = (self.theme, self.mono.clone(), machine.clone());
         // The roles are written into the profile's file on this computer: a Thread on another computer has no rows for them.
-        let roles = if self.local { crate::acp::omp_rpc::omp_agent_dir() } else { None };
+        let roles = if !self.local {
+            None
+        } else if self.terminal.read(cx).chat().and_then(|log| log.account_told()).is_some() {
+            profile
+        } else {
+            crate::acp::omp_rpc::omp_agent_dir()
+        };
         let setup = Setup { runner, machine: computer, foot: line, form: Form::Chat, models: self.omp_models(cx), roles };
         let sheet = cx.new(|cx| Sheet::new(theme, mono, setup, window, cx));
         let events = cx.subscribe_in(&sheet, window, |this, _, event: &SheetEvent, window, cx| match event {
@@ -1477,20 +1482,26 @@ impl ChatView {
 
     /// Where omp's `config` is run for this thread: on this computer with the thread's profile (an account's folder, unless the
     /// environment already names one), or on the thread's computer over ssh. The profile and the computer are for the foot line.
-    pub(in crate::chat_ui) fn omp_runner(&self) -> (Arc<dyn Runner + Send + Sync>, Option<PathBuf>, Option<String>) {
+    pub(in crate::chat_ui) fn omp_runner(&self, cx: &App) -> (Arc<dyn Runner + Send + Sync>, Option<PathBuf>, Option<String>) {
+        let log = self.terminal.read(cx).chat();
+        if log.and_then(|log| log.declared.as_ref()).is_some_and(|said| !said.agent.is_empty() && said.agent != VendorId::Omp.spec().key) {
+            return (Arc::new(Unknown(super::profile::unavailable())), None, None);
+        }
+        let account = log.and_then(|log| log.account_told());
         if self.local {
-            let (runner, profile) = local_runner();
+            let (runner, profile) = local_runner(account);
             return (runner, profile, None);
         }
         let name = self.machine.clone().unwrap_or_default();
         let (config, _) = crate::config::Config::load();
-        (remote_runner(&config, &name), None, Some(name).filter(|name| !name.is_empty()))
+        let profile = account.filter(|name| !name.is_empty() && crate::accounts::valid_profile_name(name).is_ok()).map(PathBuf::from);
+        (remote_runner(&config, &name, account), profile, Some(name).filter(|name| !name.is_empty()))
     }
 }
 
 /// Where omp's `config` is run on this computer: with the folder of the account that is active for omp, unless the environment already
 /// names a folder. The second is the folder for the foot line, when it is not omp's own.
-fn local_runner() -> (Arc<dyn Runner + Send + Sync>, Option<PathBuf>) {
+fn local_runner(account: Option<&str>) -> (Arc<dyn Runner + Send + Sync>, Option<PathBuf>) {
     #[cfg(test)]
     if let Some(runner) = STAND_IN.with(|cell| cell.borrow().clone()) {
         return (runner, None);
@@ -1498,24 +1509,30 @@ fn local_runner() -> (Arc<dyn Runner + Send + Sync>, Option<PathBuf>) {
     // A folder that the person moved omp's to with a variable of their shell is given to omp's `config` as their terminal would give it: this window may have none of the variables itself (`moved_homes`).
     let moved = |name: &'static str| crate::moved_homes::var_os(name).filter(|value| !value.is_empty()).map(|value| (name, value));
     let given = moved("OMP_CODING_AGENT_DIR").or_else(|| moved(PROFILE_VARIABLE)).or_else(|| moved("PI_CONFIG_DIR"));
-    let account = if given.is_none() { crate::accounts::active_env(Product::Omp) } else { None };
+    let dir = match super::profile::local(account, given.is_some()) {
+        Ok(dir) => dir,
+        Err(error) => return (Arc::new(Unknown(error)), None),
+    };
     let mut env = Vec::new();
-    if let Some((variable, dir)) = &account {
-        env.push((variable.to_string(), dir.to_string_lossy().into_owned()));
+    if let Some(dir) = &dir {
+        env.push((PROFILE_VARIABLE.to_string(), dir.to_string_lossy().into_owned()));
     }
-    if let Some((variable, way)) = given.filter(|(variable, _)| std::env::var_os(variable).is_none()) {
+    if let Some((variable, way)) = given.filter(|(variable, _)| dir.is_none() && std::env::var_os(variable).is_none()) {
         env.push((variable.to_string(), way.to_string_lossy().into_owned()));
     }
-    let default = crate::procinfo::home().unwrap_or_default().join(".omp").join("agent");
-    let folder = crate::vendors::omp::omp_folder();
-    let profile = (folder != default).then_some(folder);
+    let home = crate::procinfo::home().unwrap_or_default();
+    let folder = dir.unwrap_or_else(|| crate::vendors::omp::omp_folder_from(&home, crate::moved_homes::var_os, None));
+    let profile = (folder != home.join(".omp").join("agent") || account.is_some()).then_some(folder);
     (Arc::new(omp_config::Local::new(env)), profile)
 }
 
 /// Where it is run for the computer `name` of the config: over ssh. A name the config does not know is a runner that says so on every call.
-fn remote_runner(config: &crate::config::Config, name: &str) -> Arc<dyn Runner + Send + Sync> {
+fn remote_runner(config: &crate::config::Config, name: &str, account: Option<&str>) -> Arc<dyn Runner + Send + Sync> {
     match crate::control::find_machine(config, name) {
-        Ok(machine) => Arc::new(omp_config::Remote::new(machine, Vec::new())),
+        Ok(machine) => match account.filter(|name| !name.is_empty()) {
+            Some(name) => Arc::new(super::profile::NamedRemote::new(machine, name)),
+            None => Arc::new(omp_config::Remote::new(machine, Vec::new())),
+        },
         Err(why) => Arc::new(Unknown(Error::Ssh(why))),
     }
 }
@@ -1566,10 +1583,10 @@ impl Door {
     ) -> Self {
         let (runner, profile, roles) = match machine.as_deref() {
             None => {
-                let (runner, profile) = local_runner();
+                let (runner, profile) = local_runner(None);
                 (runner, profile, crate::acp::omp_rpc::omp_agent_dir())
             }
-            Some(name) => (remote_runner(config, name), None, None),
+            Some(name) => (remote_runner(config, name, None), None, None),
         };
         // The foot of a screen's sheet is about omp itself, which watches the file: the word for a Thread is not read.
         let line = foot_by(Form::Terminal, profile.as_deref(), crate::procinfo::home().as_deref(), machine.as_deref(), picks_up(false));

@@ -110,6 +110,8 @@ pub(super) fn read_value(runner: &dyn Runner) -> Result<String, Error> {
 /// What the Thread keeps of the approval.
 #[derive(Default)]
 pub(super) struct State {
+    /// An in-flight read or write is for this run's account. A change drops the pending pick and its old reply.
+    account: Option<String>,
     /// What the chip says: the value of omp's config once it is known, and the pick that was made after it. The chip is there from the moment there is one.
     value: Option<String>,
     /// What omp's config is known to hold: the value that was last read, or last written. It is what a write that fails goes back to, and what the note of a change says it came from.
@@ -145,7 +147,12 @@ impl ChatView {
     /// Looks at the Thread after what the program told: reads the value when there is none yet (as soon as the Thread is known for omp's, so that it is there when the bar is) and again where the
     /// Thread came back to ready; and lets go of the value where the Thread is no longer one that has it.
     pub(super) fn approval_follows(&mut self, cx: &mut Context<Self>) {
-        let ready = self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over);
+        let log = self.terminal.read(cx).chat();
+        let ready = log.is_some_and(|log| log.ready && !log.over);
+        let account = log.and_then(|log| log.account_told());
+        if account != self.memory.approval.account.as_deref() {
+            self.memory.approval = State { account: account.map(str::to_owned), ..State::default() };
+        }
         let came_up = ready && !self.memory.approval.ready;
         self.memory.approval.ready = ready;
         if !self.approval_is_ours(cx) {
@@ -182,7 +189,7 @@ impl ChatView {
     }
 
     fn approval_read(&mut self, cx: &mut Context<Self>) {
-        let (runner, ..) = self.omp_runner();
+        let (runner, ..) = self.omp_runner(cx);
         self.memory.approval.task = Some(cx.spawn(async move |this, cx| {
             let read = cx.background_executor().spawn(async move { read_value(runner.as_ref()) }).await;
             this.update(cx, |this, cx| this.approval_read_done(read, cx)).ok();
@@ -266,7 +273,7 @@ impl ChatView {
             return;
         }
         let before = state.held.clone();
-        let (runner, ..) = self.omp_runner();
+        let (runner, ..) = self.omp_runner(cx);
         let sent = value.clone();
         self.memory.approval.task = Some(cx.spawn(async move |this, cx| {
             let saved = cx.background_executor().spawn(async move { omp_config::set(runner.as_ref(), &setting(), &sent) }).await;
