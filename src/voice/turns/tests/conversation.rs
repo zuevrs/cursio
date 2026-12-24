@@ -172,6 +172,9 @@ fn the_host_can_acknowledge_a_changed_button_before_the_final_agent_reply() {
     assert!(!b.m.already_reported(turn, "Clicked Contacts. The form failed."));
     let repeated = "Нажал кнопку «Contacts», она исчезла с экрана, и вместо неё появилась кнопка Done.";
     assert!(b.m.already_reported(turn, repeated));
+    let observed = "Нажал кнопку «Contacts» — она сработала: сама кнопка исчезла с экрана, вместо неё появилась кнопка «Done».";
+    assert!(b.m.already_reported(turn, observed));
+    assert!(!b.m.already_reported(turn, &format!("{observed} Ошибка доступа.")));
     assert!(!b.m.already_reported(turn, &format!("{repeated} Не удалось открыть окно.")));
     assert!(!b.m.already_reported(turn, "Нажал кнопку «Settings»."));
     assert!(!speaks(b.at(5000, Input::Saw(Seen::Replied { turn, text: "Clicked Contacts.".into() }))));

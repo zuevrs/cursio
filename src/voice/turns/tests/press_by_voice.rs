@@ -594,7 +594,8 @@ fn quiet_in_shared_window_requires_live_sound_and_the_same_active_handoff() {
 
 #[test]
 fn a_complete_lookup_uses_the_same_guarded_press_without_an_agent_round_trip() {
-    for (text, title) in [("Найди кнопку Контакты и нажми её.", "Контакты"), ("Find the Dark Mode button and click it", "Dark Mode")] {
+    for (text, title) in [("Найди кнопку Контакты и нажми её.", "Контакты"),
+        ("Найди кнопку контакты нажми её", "контакты"), ("Find the Dark Mode button and click it", "Dark Mode")] {
         let mut b = call();
         b.m.conversation(0, "");
         let fx = says(&mut b, text);
@@ -603,7 +604,7 @@ fn a_complete_lookup_uses_the_same_guarded_press_without_an_agent_round_trip() {
         assert_eq!(press.mark, MARK);
         assert!(b.submitted().is_empty());
     }
-    for text in ["Найди кнопку Удалить и нажми её", "Найди кнопку Контакты и нажми её?", "Find the Send button and click it",
+    for text in ["Найди кнопку Удалить нажми её", "Найди кнопку контакты не нажми её", "Найди кнопку Удалить и нажми её", "Найди кнопку Контакты и нажми её?", "Find the Send button and click it",
         "Find the Contacts button and click it twice", "Найди кнопку Не туда и нажми её"] {
         let mut b = call();
         b.m.conversation(0, "");

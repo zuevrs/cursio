@@ -140,7 +140,13 @@ pub(super) fn brief_click(reply: &mut Speakable) {
         }).min() else { return };
     let mut first = reply.text[..end].trim_end().to_owned();
     let tail = reply.text[end..].trim_start_matches([',', '—', ';', ' ']).to_lowercase();
-    if tail.contains(['?', '!', ':']) || tail.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).any(|w| !words.commentary.iter().any(|s| s == w))
+    // A colon introducing an observation is safe only when every word after
+    // it still belongs to the existing closed vocabulary below.
+    let colon = tail.split_once(':').is_some_and(|(lead, rest)| {
+        rest.contains(':') || !words.description.iter().any(|d| d == lead)
+            || !words.description.iter().any(|d| rest.trim_start().starts_with(d))
+    });
+    if colon || tail.contains(['?', '!']) || tail.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).any(|w| !words.commentary.iter().any(|s| s == w))
     { return }
     if !first.ends_with('.') { first.push('.') }
     reply.shown = Some(std::mem::replace(&mut reply.text, first));
