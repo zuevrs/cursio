@@ -21,6 +21,11 @@ impl Direct {
         Some(Self { owner: b.clone(), stage: Stage::Offer, channel: None })
     }
 
+    #[cfg(test)]
+    pub(super) fn fixture(owner: Binding) -> Self {
+        Self { owner, stage: Stage::Offer, channel: None }
+    }
+
     pub(super) fn what(&self) -> What { What::Direct(self.stage) }
     pub(super) fn busy(&self) -> bool { self.channel.is_some() }
 }

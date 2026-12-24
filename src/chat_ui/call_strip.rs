@@ -428,7 +428,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 ways.push(Pressing { probe: "call-direct-end", label: tr!("End"), event: Some(CallPanelEvent::End), main: false, danger: true });
             }
             let title = match stage {
-                Stage::Offer => tr!("Voice chat"),
+                Stage::Offer => tr!("Voice call"),
                 Stage::Connecting => tr!("Connecting to Codex Voice…"),
                 Stage::Listening => tr!("Codex Voice"),
                 Stage::Ended => tr!("Voice preview ended"),

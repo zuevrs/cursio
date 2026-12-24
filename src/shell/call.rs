@@ -1077,7 +1077,7 @@ impl Shell {
         let Some(model) = self.call_model(self.call_clock()) else { return String::new() };
         match &model.what {
             #[cfg(target_os = "macos")]
-            What::Direct(stage) => format!("call: Codex voice {stage:?}\n"),
+            What::Direct(stage) => format!("{stage:?}\n"),
             What::Intro { .. } => format!("call: {}, {}, first time\n", model.agent, model.thread),
             What::Call { snapshot } => format!(
                 "call: {}, {}, {:?}, {:?}, muted {}, approval waits {}, words {:?}, kept {}, message {:?}\n",

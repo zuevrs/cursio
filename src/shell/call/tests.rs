@@ -937,3 +937,24 @@ mod first_words_left;
 mod tool_ready;
 mod second_order;
 mod press_by_voice;
+
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn the_codex_preview_cannot_open_devices_in_a_test_or_send_a_draft(cx: &mut TestAppContext) {
+    use crate::codex_bridge::subscription::Stage;
+    let s = scene(cx, "codex", false);
+    s.begin(cx, true);
+    ask(cx, &s.o, |shell, _, cx| {
+        let target = shell.local().read(cx).voice_target(PANE, cx).unwrap();
+        shell.talk.direct = Some(direct::Direct::fixture(target.binding));
+        shell.call_refresh(shell.call_clock(), cx);
+    });
+    assert!(matches!(s.strip_in(cx, PANE).unwrap().what, What::Direct(Stage::Offer)));
+    s.press(cx, 50, CallPanelEvent::Direct);
+    assert!(matches!(s.strip_in(cx, PANE).unwrap().what, What::Direct(Stage::Failed)));
+    assert!(s.followed(cx).is_none());
+    s.press(cx, 60, CallPanelEvent::Begin);
+    assert!(matches!(s.strip_in(cx, PANE).unwrap().what, What::Intro { .. }));
+    s.press(cx, 70, CallPanelEvent::NotNow);
+    assert_eq!(s.seat_is(cx), None);
+}
