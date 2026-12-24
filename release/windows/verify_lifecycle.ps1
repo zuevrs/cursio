@@ -145,7 +145,7 @@ function Version-Of([string]$File) {
 function Test-Upgrades([string]$From, [string]$To) {
     $a = $From.Split([char[]]'.-')
     $b = $To.Split([char[]]'.-')
-    for ($i = 0; $i -lt [Math]::Min($a.Length, $b.Length); $i++) {
+    foreach ($i in 0..([Math]::Min($a.Length, $b.Length) - 1)) {
         $x = $a[$i]
         $y = $b[$i]
         if ($x -ceq $y) { continue }
