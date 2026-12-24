@@ -141,7 +141,7 @@ fn a_rust_test_can_be_disabled_after_another_attribute_without_turning_examples_
         r##"#[doc = "see ] #[ignore]"]"##,
         "#[ignored_example]",
         "#[test] #[cfg_attr (windows, ignore)]",
-        r##"#[doc = "escaped \\" ]"] #[ ignore = "slow" ]"##,
+        r##"#[doc = "escaped \" ]"] #[ ignore = "slow" ]"##,
     ];
     let flags = flag::read(&changes(vec![change(path, Kind::Modified)]), &patch(&added(path, 7, &lines)), None);
     assert_eq!(flags.len(), 2, "{flags:?}");
