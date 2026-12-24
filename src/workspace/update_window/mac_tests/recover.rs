@@ -81,6 +81,37 @@ fn a_restart_that_the_last_look_refuses_puts_the_old_app_back_keeps_the_copy_and
     assert_eq!(images_opened(&kit), 1, "one copy, made once");
 }
 
+/// The same pane began a Thread after the press. The old app and the conversation must still be there when the window asks again.
+#[gpui_kit::test]
+fn a_thread_that_begins_during_the_swap_keeps_its_reply_and_stops_the_restart(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let _own = crate::workspace::update_window::impact::OwnRun::begins();
+    let (kit, _guard, handle, view, quits) = ready(cx, "mac-late-thread");
+    let terminal = cx.update(|cx| view.read(cx).panes[&1].terminal.clone());
+    press_now(cx, handle, &view);
+    let mut events = crate::workspace::agent_window_move_tests::a_session("during-swap");
+    events.push(crate::chat::Event::Said { text: "late reply".into(), fresh: true });
+    terminal.update(cx, |terminal, cx| terminal.hears(&events, cx));
+    settle(cx, handle);
+    assert_eq!(kit.version_of(&kit.app), INSTALLED);
+    left_as_it_was(&kit, &quits);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)));
+    cx.update(|cx| {
+        let ws = view.read(cx);
+        assert!(ws.update.inside.as_ref().unwrap().asked.is_some());
+        let pane = ws.panes[&1].terminal.read(cx);
+        assert_eq!(pane.session(), Some("during-swap"));
+        assert!(pane.chat().unwrap().items.iter().any(|item| matches!(item, crate::chat::Item::Said(text) if text.contains("late reply"))));
+    });
+    crate::widgets::advance_clock(READ_FOR);
+    press(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Leaving));
+    assert_eq!(kit.version_of(&kit.app), NEWEST);
+    assert_eq!(kit.version_of(&previous_of(&kit)), INSTALLED);
+    assert_eq!(quits.get(), 1);
+    assert_eq!(images_opened(&kit), 1);
+}
+
 /// Text that was changed in a file and not saved after the press was taken is held by the window alone, and the quit that the restart ends in asks nothing: the last look refuses as it does for a program
 /// that began since, the old app is put back, the copy is in its stage again, nothing is started and the text is still there. The press that comes next asks about the text as any press does, and the
 /// one after the time to read the question goes on from the same copy.
