@@ -142,6 +142,15 @@ pub(super) fn line_ranges(text: &str) -> Vec<Range<usize>> {
     lines
 }
 
+/// Match the line being edited. A final unterminated line follows its previous break.
+pub(super) fn break_for(text: &str, line: &Range<usize>) -> &'static str {
+    if text[line.end..].starts_with("\r\n") || (line.end == text.len() && text[..line.start].ends_with("\r\n")) {
+        "\r\n"
+    } else {
+        "\n"
+    }
+}
+
 /// Where the line that byte `from` is in ends: before its break (`\n`, or `\r\n`), or at the end of the text.
 pub(super) fn line_end(text: &str, from: usize) -> usize {
     let Some(rel) = text[from..].find('\n') else { return text.len() };
@@ -1015,8 +1024,9 @@ fn toggle_code_block(text: &str, lines: &[Range<usize>], fences: &[Fence], rows:
     let range = lines[rows.0].start..lines[rows.1].end;
     let words = &text[range.clone()];
     let fence = ticks_for(words, 3);
-    let from = range.start + fence.len() + 1;
-    Some(Edit { insert: format!("{fence}\n{words}\n{fence}"), select: from..from + words.len(), range })
+    let newline = break_for(text, &lines[rows.0]);
+    let from = range.start + fence.len() + newline.len();
+    Some(Edit { insert: format!("{fence}{newline}{words}{newline}{fence}"), select: from..from + words.len(), range })
 }
 
 // ---- links ----------------------------------------------------------------------------------------------------------------------
@@ -1151,7 +1161,7 @@ pub(crate) fn continue_list(text: &str, sel: Range<usize>) -> Option<Edit> {
     };
     let after = &text[caret..line.end];
     let spaces = after.len() - after.trim_start_matches(' ').len();
-    let insert = format!("\n{}{next} ", &text[line.start..lead.marker_at]);
+    let insert = format!("{}{}{next} ", break_for(text, line), &text[line.start..lead.marker_at]);
     let at = caret + insert.len();
     Some(Edit { range: caret..caret + spaces, insert, select: at..at })
 }

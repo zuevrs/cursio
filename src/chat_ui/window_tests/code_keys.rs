@@ -101,6 +101,19 @@ fn return_in_a_block_of_code_writes_a_line_that_keeps_the_indentation_and_sends_
 }
 
 #[gpui_kit::test]
+fn return_in_a_pasted_tilde_block_keeps_the_windows_break_and_explicit_send_keeps_every_byte(cx: &mut TestAppContext) {
+    let text = "~~~rs\r\n  текст\r\n~~~";
+    let caret = after(text, "текст");
+    let (_guard, handle, view) = code_window(cx, text, caret..caret);
+    assert!(told_after(cx, handle, "enter").is_empty());
+    let edited = "~~~rs\r\n  текст\r\n  \r\n~~~";
+    assert_eq!(words(&view, cx), edited);
+    let at = caret + "\r\n  ".len();
+    assert_eq!(selection(&view, cx), at..at);
+    assert_eq!(told_after(cx, handle, "secondary-enter"), vec![said(edited)]);
+}
+
+#[gpui_kit::test]
 fn shift_return_in_a_block_of_code_writes_the_same_line_and_a_selection_is_replaced_by_it(cx: &mut TestAppContext) {
     let text = "```sh\n\tcd /tmp && ls\n```";
     let (start, end) = (after(text, "cd "), after(text, "cd /tmp"));

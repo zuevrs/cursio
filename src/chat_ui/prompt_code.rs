@@ -8,7 +8,7 @@
 
 use std::ops::Range;
 
-use super::prompt_marks::{Edit, clean, covered, fence_of, fences_of, line_of, line_ranges};
+use super::prompt_marks::{Edit, break_for, clean, covered, fence_of, fences_of, line_of, line_ranges};
 
 /// The most that a step of indentation made of spaces may be, and the least: two spaces are what a file of YAML or JSON has, eight is already a tab.
 const LEAST_STEP: usize = 2;
@@ -63,7 +63,7 @@ pub(crate) fn code_enter(text: &str, sel: Range<usize>) -> Option<Edit> {
     let held = held(text, &sel)?;
     let line = &held.lines[line_of(&held.lines, sel.start)];
     let lead = line.start + lead_len(&text[line.clone()]);
-    let insert = format!("\n{}", &text[line.start..lead.min(sel.start)]);
+    let insert = format!("{}{}", break_for(text, line), &text[line.start..lead.min(sel.start)]);
     let at = sel.start + insert.len();
     Some(Edit { range: sel, insert, select: at..at })
 }

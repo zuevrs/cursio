@@ -10,8 +10,9 @@ use crate::chat_ui::prompt_marks::{Block, Edit, Mark, active, continue_list, set
 use std::ops::Range;
 
 /// Words of the kinds that a paste brings, written with `\n`: each is tried again with `\r\n` for every `\n`.
-const TEXTS: [&str; 13] = [
+const TEXTS: [&str; 14] = [
     "a\nb\nc",
+    "~~~rs\n  текст\n~~~",
     "one\n\ntwo\n",
     "- a\n- b\n-\n- c",
     "1. a\n2. b\n3. ",
@@ -85,11 +86,6 @@ impl Command {
             Command::Unlink => unlink(text, selection),
         }
     }
-
-    /// Whether the edit writes no line break of its own, so that every break of its words is one of the words that it was given.
-    fn keeps_every_break(self) -> bool {
-        !matches!(self, Command::Block(Block::Code) | Command::Continue | Command::Enter)
-    }
 }
 
 /// The words once `edit` is written the way the window writes it: its range is selected, and the kit puts an end of a selection that is asked to stand between the two bytes of a break before the `\r`.
@@ -134,10 +130,9 @@ fn a_command_writes_for_words_with_windows_breaks_what_it_writes_for_the_same_wo
                     (Some(plain), Some(edit)) => {
                         let (said, now) = (plain.applied(lf), written(&text, &edit));
                         assert_eq!(now.replace("\r\n", "\n"), said, "{context}");
-                        if command.keeps_every_break() {
-                            assert_eq!(now, windows(&said), "no break of the words is changed: {context}");
-                            assert_eq!(edit.select, moved(&said, plain.select.start)..moved(&said, plain.select.end), "what is selected afterwards: {context}");
-                        }
+                        // Enter, list continuation and code fences now use the same breaks as the pasted lines.
+                        assert_eq!(now, windows(&said), "no break of the words is changed: {context}");
+                        assert_eq!(edit.select, moved(&said, plain.select.start)..moved(&said, plain.select.end), "what is selected afterwards: {context}");
                     }
                     (plain, edit) => panic!("{context}: {} for plain breaks, {} for Windows ones", plain.is_some(), edit.is_some()),
                 }
