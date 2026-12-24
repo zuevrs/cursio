@@ -15,11 +15,12 @@
 //! goes on is told as what it is, a loss of leave, and not as a failure of the recognizer; and the person's yes to hearing online is passed on. What Windows asks of nobody (a question
 //! about the microphone) is not asked here.
 
+use super::barge::Processing;
 use super::ids::CaptureId;
 use super::onset::Talking;
 use super::ports::{MicEvent, Microphone};
 use crate::speech::{Access, Ear, Eye, Heard, Settings, Watch};
-use crate::voice::Senses;
+use crate::voice::{Listen, Senses};
 use futures::channel::mpsc::{TryRecvError, UnboundedReceiver, unbounded};
 use log::info;
 use std::collections::VecDeque;
@@ -58,6 +59,7 @@ const SETTLED: Duration = Duration::from_millis(1500);
 
 pub struct SenseMic {
     senses: Senses,
+    processed: Option<Listen>,
     open: Vec<Open>,
     /// How the microphone is opened for its level alone, where this system has a way (`can_watch`): none says that it cannot be.
     watch: Option<Watch>,
@@ -164,7 +166,7 @@ impl Open {
 
 impl SenseMic {
     pub fn new(senses: Senses) -> SenseMic {
-        SenseMic { senses, open: Vec::new(), watch: None, eyes: Vec::new(), asking: None, clock: Instant::now }
+        SenseMic { senses, processed: None, open: Vec::new(), watch: None, eyes: Vec::new(), asking: None, clock: Instant::now }
     }
 
     /// The same, whose microphone can be opened for its level alone with `watch`, and handed to the recognizer when a person is found in it. Nothing is opened until a conversation asks.
@@ -183,8 +185,15 @@ impl SenseMic {
         let mic = SenseMic::new(Senses::system());
         // Only the Mac has a way to open the microphone for its level alone, and to make the talk of it. Cutting in stays off until it was tried on real equipment (`barge::PROVEN`).
         #[cfg(target_os = "macos")]
-        let mic = mic.watching(crate::speech::watch);
+        let mic = SenseMic { processed: Some(crate::speech::listen_for_interruptions), ..mic.watching(crate::speech::watch) };
         mic
+    }
+
+    fn listen(&mut self, id: CaptureId, language: &str, on_device: bool, input: Listen) -> Result<(), String> {
+        let (sink, heard) = unbounded();
+        let ear = input(&settings(language, on_device), sink)?;
+        self.open.push(Open::new(id, ear, heard));
+        Ok(())
     }
 }
 
@@ -203,10 +212,25 @@ impl Microphone for SenseMic {
     }
 
     fn open(&mut self, id: CaptureId, language: &str, on_device: bool) -> Result<(), String> {
-        let (sink, heard) = unbounded();
-        let ear = (self.senses.listen)(&settings(language, on_device), sink)?;
-        self.open.push(Open::new(id, ear, heard));
-        Ok(())
+        self.listen(id, language, on_device, self.senses.listen)
+    }
+
+    fn open_processed(&mut self, id: CaptureId, language: &str, on_device: bool) -> Result<(), String> {
+        self.listen(id, language, on_device, self.processed.unwrap_or(self.senses.listen))
+    }
+
+    fn processing(&self) -> Processing {
+        // Never carry a previous engine's state across a stop, replacement or ambiguous overlap.
+        let active = match (self.open.as_slice(), self.eyes.as_slice()) {
+            ([talk], []) if !talk.stopped && !talk.over => talk.ear.voice_processing(),
+            ([], [watch]) => watch.eye.voice_processing(),
+            _ => None,
+        };
+        match active {
+            Some(true) => Processing::On,
+            Some(false) => Processing::Off,
+            None => Processing::Unknown,
+        }
     }
 
     fn can_watch(&self) -> bool {

@@ -19,8 +19,8 @@
 //! What is proven, and what is not. `PROVEN` lists the pairs of a system and a way that somebody tried on real equipment, with a real person's voice, and that held. It is empty, so no
 //! build lets anyone speak over the voice yet: the rest of this feature (the detector, the order, the fixtures) runs against stand-ins, and a stand-in is no device. A pair is added only
 //! in a commit that says what was tried (which equipment and system version, which room, how many replies, what the leak was, how often the voice was cut for no one), together with the
-//! change of the test that pins the list. The paths that are not built are named in `Limit::NoPath`: the Mac's own voice processing is not turned on at all (the voice that reads a reply is
-//! played by the system's speech service and not by the audio engine that holds the capture, so whether the system's canceller has it as its reference is not known), and Windows has no
+//! change of the test that pins the list. The Mac can report voice processing on a running input, but the voice that reads a reply is
+//! played by the system's speech service, so whether the system's canceller has it as its reference is not known. Windows has no
 //! capture that Cursio owns (its recognizers open the microphone themselves, so Cursio has no level to watch and no sound to hand over).
 //!
 //! Nothing here is a vendor's live mode: it is Cursio's own microphone, recognizer and voice, and a vendor's claim of a live call says nothing about it.

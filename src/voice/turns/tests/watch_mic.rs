@@ -12,6 +12,7 @@ use std::time::Duration;
 /// What the stand-in for the system saw, and what it is told to do next: one for each test, kept on the thread that runs it.
 #[derive(Default)]
 struct Eyes {
+    processing: Cell<Option<bool>>,
     /// How many watches were opened.
     opened: Cell<u32>,
     /// How many times a microphone was told to close, by being shut, cancelled or stopped.
@@ -48,6 +49,10 @@ fn eyes() -> Rc<Eyes> {
 struct Staring(Rc<Eyes>);
 
 impl Ear for Staring {
+    fn voice_processing(&self) -> Option<bool> {
+        self.0.processing.get()
+    }
+
     fn stop(&self) {
         self.0.closed.set(self.0.closed.get() + 1);
     }
@@ -77,6 +82,10 @@ impl Eye for Staring {
 struct Talking(Rc<Eyes>);
 
 impl Ear for Talking {
+    fn voice_processing(&self) -> Option<bool> {
+        self.0.processing.get()
+    }
+
     fn stop(&self) {
         self.0.closed.set(self.0.closed.get() + 1);
     }
@@ -128,6 +137,28 @@ fn mic() -> SenseMic {
 
 fn id(n: u32) -> CaptureId {
     CaptureId::new(Call::next(), n)
+}
+
+#[test]
+fn processing_is_read_from_the_live_capture_and_never_remembered_after_close() {
+    let eyes = fresh();
+    let mut mic = mic();
+    let (watch, talk) = (id(1), id(2));
+    eyes.processing.set(Some(true));
+    assert_eq!(mic.processing(), Processing::Unknown);
+    mic.watch(watch).unwrap();
+    assert_eq!(mic.processing(), Processing::On);
+    eyes.processing.set(Some(false));
+    assert_eq!(mic.processing(), Processing::Off);
+    mic.adopt(watch, talk, Duration::ZERO, "", true).unwrap();
+    assert_eq!(mic.processing(), Processing::Off);
+    eyes.processing.set(Some(true));
+    assert_eq!(mic.processing(), Processing::On);
+    mic.cancel(talk);
+    assert_eq!(mic.processing(), Processing::Unknown);
+    assert!(mic.open_processed(id(3), "", true).is_err());
+    assert_eq!(mic.processing(), Processing::Unknown);
+    assert_eq!(eyes.opened.get(), 1);
 }
 
 #[test]

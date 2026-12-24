@@ -105,6 +105,10 @@ pub struct Settings {
 
 /// An open microphone, and the recognizer fed from it.
 pub trait Ear {
+    /// What this running input reports. Closed inputs and recognizers that own their microphone cannot say.
+    fn voice_processing(&self) -> Option<bool> {
+        None
+    }
     /// Closes the microphone and has the recognizer give its last words.
     fn stop(&self);
     /// Closes the microphone and drops what was heard.
@@ -325,6 +329,16 @@ fn made_to_fail() -> Option<String> {
 
 /// Opens the microphone.
 pub fn listen(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
+    listen_with(settings, sink, false)
+}
+
+/// Only used for a hands-free call that asked for interruptions. Dictation uses the plain input.
+#[cfg(target_os = "macos")]
+pub fn listen_for_interruptions(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
+    listen_with(settings, sink, true)
+}
+
+fn listen_with(settings: &Settings, sink: Sink, processing: bool) -> Result<Box<dyn Ear>, String> {
     if let Some(why) = made_to_fail() {
         return Err(why);
     }
@@ -335,7 +349,7 @@ pub fn listen(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
     if cfg!(feature = "offscreen") {
         return Err(tr!("There is no microphone in a test window").to_string());
     }
-    system::listen(settings, sink).map(|ear| Counted::on(&OPEN, Box::new(ear)))
+    system::listen(settings, sink, processing).map(|ear| Counted::on(&OPEN, Box::new(ear)))
 }
 
 /// Whether a talk in `language` can begin with the recognizer on this computer (`[voice] recognizer = "local"`), as `access` says it for the system's: the reason in words where it cannot, and `Undecided`
@@ -470,6 +484,10 @@ impl Counted {
 }
 
 impl Ear for Counted {
+    fn voice_processing(&self) -> Option<bool> {
+        self.ear.voice_processing()
+    }
+
     fn stop(&self) {
         self.ear.stop();
     }
@@ -525,6 +543,10 @@ impl CountedEye {
 
 #[cfg(target_os = "macos")]
 impl Ear for CountedEye {
+    fn voice_processing(&self) -> Option<bool> {
+        self.eye.voice_processing()
+    }
+
     fn stop(&self) {
         self.eye.stop();
     }
@@ -654,7 +676,7 @@ mod system {
         let _ = sink.unbounded_send(Heard::Access(Err(tr!("Dictation works on macOS only").to_string())));
     }
 
-    pub fn listen(_: &Settings, _: Sink) -> Result<Listening, String> {
+    pub fn listen(_: &Settings, _: Sink, _: bool) -> Result<Listening, String> {
         Err(tr!("Dictation works on macOS only").to_string())
     }
 
@@ -1344,6 +1366,10 @@ mod system {
     }
 
     impl Ear for Listening {
+        fn voice_processing(&self) -> Option<bool> {
+            processing_of(&self.engine)
+        }
+
         fn stop(&self) {
             if self.close() {
                 info!("voice microphone: closed for the stop");
@@ -1378,14 +1404,41 @@ mod system {
         }
     }
 
-    pub fn listen(settings: &Settings, sink: Sink) -> Result<Listening, String> {
+    /// Configure only the new, stopped engine. Changing modes replaces its audio unit, so this must precede
+    /// reading the tap format. A device that refuses processing still supports ordinary turns.
+    fn capture_engine(processing: bool) -> Retained<AVAudioEngine> {
+        // SAFETY: this new engine has no taps and has never been started.
+        unsafe {
+            let engine = AVAudioEngine::new();
+            if processing {
+                if let Err(error) = engine.inputNode().setVoiceProcessingEnabled_error(true) {
+                    info!("voice microphone: voice processing unavailable ({})", error.code());
+                    return AVAudioEngine::new();
+                }
+                engine.inputNode().setVoiceProcessingAGCEnabled(false);
+            }
+            engine
+        }
+    }
+
+    fn processing_of(engine: &AVAudioEngine) -> Option<bool> {
+        // SAFETY: the capture owns the running engine and reads it on its controlling thread.
+        unsafe {
+            if !engine.isRunning() { return None }
+            let input = engine.inputNode();
+            Some(input.isVoiceProcessingEnabled() && engine.outputNode().isVoiceProcessingEnabled()
+                && !input.isVoiceProcessingBypassed() && !input.isVoiceProcessingInputMuted())
+        }
+    }
+
+    pub fn listen(settings: &Settings, sink: Sink, processing: bool) -> Result<Listening, String> {
         let talk = talking(settings, sink.clone())?;
         // The first request is begun before the microphone is, so that nothing it hears is given to no one.
         talk.with(|talk| talk.start(Instant::now()))?;
 
         // SAFETY: the engine is made, tapped and started on this thread; the
         // tap runs on the audio thread and does nothing but hand the sound on.
-        let engine = unsafe { AVAudioEngine::new() };
+        let engine = capture_engine(processing);
         let levels = sink;
         let fed = talk.clone();
         let kept = settings.keep.clone();
@@ -1481,6 +1534,10 @@ mod system {
     }
 
     impl Ear for Watching {
+        fn voice_processing(&self) -> Option<bool> {
+            processing_of(&self.mic.borrow().as_ref()?.engine)
+        }
+
         fn stop(&self) {
             self.cancel();
         }
@@ -1590,7 +1647,7 @@ mod system {
             return Err(tr!(NOT_BUNDLED).to_string());
         }
         // SAFETY: as in `listen`: the engine is made, tapped and started on this thread; the tap runs on the audio thread and does nothing but keep the sound or hand it on.
-        let engine = unsafe { AVAudioEngine::new() };
+        let engine = capture_engine(true);
         let taps = Arc::new(Mutex::new(Taps { sound: Tapped::Held(Preroll::new(KEPT)), levels: sink }));
         let over = Arc::new(AtomicBool::new(false));
         let count = AtomicU32::new(0);

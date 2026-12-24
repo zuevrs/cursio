@@ -30,6 +30,10 @@ pub trait Microphone {
     fn ask(&mut self);
     /// Opens the microphone for a capture, listening in `language` (empty: the system's), on this Mac where it can be.
     fn open(&mut self, id: CaptureId, language: &str, on_device: bool) -> Result<(), String>;
+    /// Ask for echo suppression on the next capture. Only processing() can report whether it is active.
+    fn open_processed(&mut self, id: CaptureId, language: &str, on_device: bool) -> Result<(), String> {
+        self.open(id, language, on_device)
+    }
     /// Closes the microphone and has the recognizer give its last words.
     fn stop(&mut self, id: CaptureId);
     /// Closes the microphone and drops what was heard. A capture that is not open is no matter.

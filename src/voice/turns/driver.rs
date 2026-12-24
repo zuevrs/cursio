@@ -24,7 +24,7 @@ use super::ports::{MicEvent, Microphone, Mute, Overhear, Routes, Speaker};
 use super::press::Press;
 use super::route::{NoRoutes, SystemRoutes};
 use super::reply::{ReplyTap, Seen};
-use super::state::{Config, Delivery, Look, Snapshot, Spoke, Submitted};
+use super::state::{Config, Delivery, Look, Mode, Snapshot, Spoke, Submitted};
 use crate::chat::Event;
 use crate::speech::{Access, Heard};
 use std::time::{Duration, Instant};
@@ -460,7 +460,12 @@ impl Turns {
                 if let Some(ears) = self.ears.as_mut() {
                     ears.opened(id, Duration::ZERO);
                 }
-                self.mic.open(id, &self.language, self.on_device).err().map(|why| Input::OpenFailed { capture: id, why })
+                let opened = if self.machine.as_ref().is_some_and(|m| m.wants_sound() && m.mode() == Mode::HandsFree) {
+                    self.mic.open_processed(id, &self.language, self.on_device)
+                } else {
+                    self.mic.open(id, &self.language, self.on_device)
+                };
+                opened.err().map(|why| Input::OpenFailed { capture: id, why })
             }
             Access::Undecided => {
                 self.mic.ask();
