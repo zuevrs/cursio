@@ -772,6 +772,14 @@ pub(crate) fn toggle_mark(text: &str, sel: Range<usize>, mark: Mark) -> Option<E
     if sel.is_empty() {
         return toggle_at_caret(text, &lines[rows.0], sel.start, mark);
     }
+    // At the start of a line the empty strike pair has a selected space between the strokes (see toggle_at_caret).
+    if mark == Mark::Strike && &text[sel.clone()] == " "
+        && let Some(prefix) = text[lines[rows.0].start..sel.start].strip_suffix("~~")
+        && starts_fence(prefix) && text[sel.end..].starts_with("~~") && !text[sel.end..].starts_with("~~~")
+    {
+        let start = sel.start - 2;
+        return Some(Edit { range: start..sel.end + 2, insert: String::new(), select: start..start });
+    }
     let segments = segments(text, &lines, rows.0, rows.1, &sel);
     if segments.is_empty() {
         return None;
@@ -885,6 +893,10 @@ fn marked(text: &str, spans: &[Span], mark: Mark, words: &Range<usize>) -> Optio
     Some(Piece { old: whole, new: format!("{open}{inner}{close}"), select })
 }
 
+fn starts_fence(prefix: &str) -> bool {
+    prefix.len() <= 3 && prefix.bytes().all(|b| b == b' ')
+}
+
 /// A mark with no words selected: its pair with the caret between, or the pair that holds the caret taken away.
 fn toggle_at_caret(text: &str, line: &Range<usize>, caret: usize, mark: Mark) -> Option<Edit> {
     let start = lead_of(text, line).words;
@@ -899,6 +911,10 @@ fn toggle_at_caret(text: &str, line: &Range<usize>, caret: usize, mark: Mark) ->
         return Some(Edit { range: span.whole(), insert: text[span.inner()].to_string(), select: at..at });
     }
     let at = caret + mark.open().len();
+    // Four tildes here would start a code block. Typing replaces the space, and the same command takes the pair away.
+    if mark == Mark::Strike && starts_fence(&text[line.start..caret]) && !text[caret..].starts_with('~') {
+        return Some(Edit { range: caret..caret, insert: "~~ ~~".into(), select: at..at + 1 });
+    }
     let edit = Edit { range: caret..caret, insert: format!("{}{}", mark.open(), mark.close()), select: at..at };
     // A pair that stands in a run of the same stroke is not read as a pair, and the same command could not take it away again; it stands in the empty pair of a mark of a longer stroke, the one
     // place where a run of its stroke is its own (`a**«»**b` with italic).

@@ -102,6 +102,22 @@ fn a_command_that_only_writes_bytes_is_taken_back_by_the_same_command_again_byte
     assert!(taken_back > 2000, "a good many selections were tried: {taken_back}");
 }
 
+#[test]
+fn an_empty_strike_at_the_start_of_a_line_does_not_turn_the_rest_into_code() {
+    for spaces in ["", " ", "  ", "   "] {
+        let prefix = format!("before\n{spaces}");
+        let draft = format!("{prefix}\nafter");
+        let at = prefix.len();
+        let edit = run(Action::Strike, &draft, at..at).unwrap();
+        let mut once = edit.applied(&draft);
+        assert!(run(Action::Bold, &once, once.len() - 5..once.len()).is_some());
+        assert_eq!(run(Action::Strike, &once, edit.select.clone()).unwrap().applied(&once), draft);
+        once.replace_range(edit.select, "word");
+        assert_eq!(once, format!("{prefix}~~word~~\nafter"));
+    }
+    assert!(run(Action::Strike, "~~~~\ncode\n~~~~", 2..2).is_none());
+}
+
 /// A block of code with what a program holds: trailing spaces, a tab, a letter of each script, back ticks, a line of nothing.
 const CODE: &str = "before\n```rs\nfn  main() {\n\tprintln!(\"привет 🦀\");   \n\n    // ```not a fence```\n}\n```\nafter";
 
