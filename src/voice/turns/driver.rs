@@ -588,6 +588,10 @@ impl Turns {
                         // The talk has the sound from `preroll` before now, which is where its words may begin.
                         if let Some(ears) = self.ears.as_mut() {
                             ears.opened(id, preroll);
+                            // The cut itself established speech. Hold a pending window action before
+                            // adoption can block or fail, without waiting for another loud syllable.
+                            ears.spoke(id);
+                            self.voiced = Some(Voiced { capture: id, talking: Talking::default(), told: true });
                         }
                         if let Err(why) = self.mic.adopt(watch, id, preroll, &self.language, self.on_device) {
                             queue.push_back(Input::OpenFailed { capture: id, why });

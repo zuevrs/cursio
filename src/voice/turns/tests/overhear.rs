@@ -190,6 +190,8 @@ fn a_talk_that_began_by_speaking_over_the_voice_is_told_with_the_sound_that_it_t
     let (_, talk, preroll) = *s.watches.borrow().adopted.first().expect("the voice was cut");
     assert!(preroll > Duration::ZERO, "the first word is inside the sound that is asked for");
     let told = told.borrow();
+    assert!(told.order.ends_with(&["opened", "spoke"]));
+    assert_eq!(told.spoke.iter().filter(|id| **id == talk).count(), 1);
     assert_eq!(told.opened.last(), Some(&(talk, preroll)), "the ears are told what the microphone is told");
     assert!(told.opened.iter().filter(|(id, _)| *id == talk).count() == 1, "once");
 }
