@@ -43,14 +43,17 @@ impl Engine {
 
     /// The name of the list of the refused session where it is still to be read: once, when the session that took its place is up.
     pub(super) fn refused_unread_key(&self) -> Option<String> {
-        let session = self.refused.session.as_deref().filter(|_| self.refused.list.get() == List::Unread)?;
-        Some(Self::queue_key(&self.opts.cwd, session))
+        self.refused_unread_session().map(|session| self.queue_key(session))
+    }
+
+    pub(super) fn refused_unread_session(&self) -> Option<&str> {
+        self.refused.session.as_deref().filter(|_| self.refused.list.get() == List::Unread)
     }
 
     /// The name of the list of the refused session while it is kept beside the Thread's own: from the time its messages came back until nothing waits.
     pub(super) fn refused_kept_key(&self) -> Option<String> {
         let session = self.refused.session.as_deref().filter(|_| self.refused.list.get() == List::Kept)?;
-        Some(Self::queue_key(&self.opts.cwd, session))
+        Some(self.queue_key(session))
     }
 
     /// The list of the refused session was read: it is kept while the messages that came back wait, and not at all where there were none.

@@ -21,7 +21,7 @@ fn told_waiting(told: &[chat::Event]) -> Vec<String> {
 
 /// The words of the messages that are kept in the folder `state` for the session `session` of the project folder `folder`.
 fn kept(state: &Scratch, folder: &Path, session: &str) -> Vec<String> {
-    read_queue_in(state.path(), &[Engine::queue_key(folder, session)]).into_iter().map(|line| line.text).collect()
+    read_queue_in(state.path(), &[Engine::queue_key_for(folder, session, "codex", None)]).into_iter().map(|line| line.text).collect()
 }
 
 /// Whether nothing is kept for either of the two sessions.

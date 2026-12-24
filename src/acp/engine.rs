@@ -2697,15 +2697,46 @@ impl Engine {
         dropped
     }
 
-    /// Where the list of the messages that wait in a session is kept: by the folder and the session, with no Thread, pane, computer or agent in the name.
-    pub(super) fn queue_key(cwd: &Path, session: &str) -> String {
-        format!("queue-session:{}:{session}", cwd.display())
+    /// Two agents can give a session in the same folder the same name. Only panes of the same
+    /// agent and managed profile share a queue. The spelling of the folder is significant, even
+    /// on Windows. The key stays local and only its checksum goes into a file name.
+    pub(super) fn queue_key(&self, session: &str) -> String {
+        let agent = match self.vendor() {
+            Some(card) => card.key.to_string(),
+            None => format!("custom:{}:{}:{}", self.who.len(), self.who, self.opts.command.first().map_or("", String::as_str)),
+        };
+        Self::queue_key_for(&self.opts.cwd, session, &agent, self.account_folder().as_deref())
+    }
+
+    pub(super) fn queue_key_for(cwd: &Path, session: &str, agent: &str, profile: Option<&Path>) -> String {
+        fn part(path: &Path) -> String {
+            match path.to_str() {
+                Some(text) => format!("{}:{text}", text.len()),
+                None => {
+                    let bytes = path.as_os_str().as_encoded_bytes();
+                    format!("x{}:{:02x?}", bytes.len(), bytes)
+                }
+            }
+        }
+        let profile = profile.map(part).unwrap_or_default();
+        format!("queue-agent:{}:{agent}:{profile}:{}:{session}", agent.len(), part(cwd))
+    }
+
+    /// The old name proves neither agent nor account. Do not read the file or move it to the first
+    /// Thread that asks. Give the window only the file number for a local reveal at the person's request.
+    fn show_earlier_queue(&mut self, out: &mut Vec<Out>) {
+        let Some(session) = self.opts.resume.as_deref().or_else(|| self.refused_unread_session()) else { return };
+        let key = format!("queue-session:{}:{session}", self.opts.cwd.display());
+        if crate::scrollsave::queue_path(&self.queue_home(), &key).is_file() {
+            let text = chat::queue_join::earlier_note(crate::scrollsave::checksum(key.as_bytes()));
+            self.window(out, chat::Event::Note { text, bad: false });
+        }
     }
 
     pub(super) fn queue_keys(&self) -> Vec<String> {
         let mut keys = Vec::new();
         if let Some(session) = self.session.as_deref().or(self.opts.resume.as_deref()).filter(|s| !s.is_empty()) {
-            keys.push(Self::queue_key(&self.opts.cwd, session));
+            keys.push(self.queue_key(session));
         }
         // The messages that came back from a session that the agent would not open are kept under its name as well, while any wait (`refused.rs`).
         if let Some(key) = self.refused_kept_key()
@@ -2787,6 +2818,9 @@ impl Engine {
         let refused = if self.opts.resume.is_none() { self.refused_unread_key() } else { None };
         if !self.chat.on || (self.opts.resume.is_none() && refused.is_none()) || (!first && !self.queue.is_empty()) {
             return;
+        }
+        if first {
+            self.show_earlier_queue(out);
         }
         let keys = match &refused {
             Some(key) => vec![key.clone()],

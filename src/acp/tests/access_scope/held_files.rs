@@ -14,6 +14,7 @@ type Waiting = Vec<(String, Vec<String>)>;
 /// The three modes that the stand-in of each agent has, narrowest first: what the Thread had, what a session that is made again comes up in, and what the person picks over both.
 struct Who {
     name: &'static str,
+    agent: &'static str,
     options: fn() -> Options,
     ids: [&'static str; 3],
     said: fn(&str) -> Value,
@@ -36,8 +37,8 @@ fn claude_thread() -> Options {
 }
 
 const AGENTS: [Who; 2] = [
-    Who { name: "Codex", options: codex_thread, ids: ["read-only", "agent", "agent-full-access"], said: codex_says },
-    Who { name: "Claude Code", options: claude_thread, ids: ["default", "acceptEdits", "bypassPermissions"], said: claude_says },
+    Who { name: "Codex", agent: "codex", options: codex_thread, ids: ["read-only", "agent", "agent-full-access"], said: codex_says },
+    Who { name: "Claude Code", agent: "claude", options: claude_thread, ids: ["default", "acceptEdits", "bypassPermissions"], said: claude_says },
 ];
 
 fn words(line: &str) -> Vec<String> {
@@ -72,8 +73,8 @@ fn told_waiting(told: &[chat::Event]) -> Waiting {
 }
 
 /// What is kept in the folder `state` for the session `session` of the project folder `folder`, with the files of each.
-fn kept(state: &Scratch, folder: &Path, session: &str) -> Waiting {
-    read_queue_in(state.path(), &[Engine::queue_key(folder, session)]).into_iter().map(|line| (line.text, line.files)).collect()
+fn kept(state: &Scratch, folder: &Path, session: &str, agent: &str) -> Waiting {
+    read_queue_in(state.path(), &[Engine::queue_key_for(folder, session, agent, None)]).into_iter().map(|line| (line.text, line.files)).collect()
 }
 
 fn waiting(messages: &[(&str, &[String])]) -> Waiting {
@@ -138,7 +139,7 @@ fn restart_after_a_pick_that_nobody_answered(after_the_wait: bool) {
         say_with(&mut talk, "and this", &[c.clone()]);
         let both = waiting(&[("again", &[a.clone(), b.clone()]), ("and this", &[c.clone()])]);
         assert_eq!(talk.engine.queued_words(), ["again", "and this"], "{at}");
-        assert_eq!(kept(&state, &folder, "s1"), both, "{at}: each is kept with its own files, in the order it was said");
+        assert_eq!(kept(&state, &folder, "s1", who.agent), both, "{at}: each is kept with its own files, in the order it was said");
         // The person picks an access wider than both, and the agent does not answer: what it was asked is what it was, and nothing goes.
         talk.says(chat::Input::Set { id: "mode".into(), value: wider.into() });
         let asked = mode_asked(&talk).expect("what the person picked is asked of the agent");
@@ -169,7 +170,7 @@ fn restart_after_a_pick_that_nobody_answered(after_the_wait: bool) {
         let last = mode_asked(&talk).expect("the pick was asked");
         assert_eq!(last["id"], asked["id"], "{at}: the session that came is not asked for a pick that nobody answered: {:?}", talk.sent_methods());
         assert_eq!(talk.engine.queued_words(), ["again", "and this"], "{at}");
-        assert_eq!(kept(&state, &folder, "s1"), both, "{at}: nothing of what waits was lost, reordered or changed in its files");
+        assert_eq!(kept(&state, &folder, "s1", who.agent), both, "{at}: nothing of what waits was lost, reordered or changed in its files");
         // The person picks it again: that is the word, the agent has it, and what waited goes once, each message with its files, in the order it was said.
         talk.says(chat::Input::Set { id: "mode".into(), value: wider.into() });
         let again = mode_asked(&talk).expect("the pick is asked again");
@@ -188,7 +189,7 @@ fn restart_after_a_pick_that_nobody_answered(after_the_wait: bool) {
         assert_eq!(files_sent(&talk, &names), [vec![], vec!["a-first.txt".to_string(), "b-second.txt".to_string()], vec!["c-third.txt".to_string()]], "{at}: each with its own files, in order");
         assert_eq!(sessions_told(&talk), ["s1", "s1", "s1"], "{at}: all to the session that the Thread is in");
         assert!(talk.engine.queued_words().is_empty(), "{at}");
-        assert!(kept(&state, &folder, "s1").is_empty(), "{at}: nothing is kept to be given again");
+        assert!(kept(&state, &folder, "s1", who.agent).is_empty(), "{at}: nothing is kept to be given again");
     }
 }
 
@@ -235,7 +236,7 @@ fn a_restart_while_a_wider_pick_waits_asks_the_new_session_for_what_the_thread_h
         say_with(&mut talk, "next", &[a.clone()]);
         assert_eq!(prompts_sent(&talk), ["hi"], "{at}: {:?}", talk.sent_methods());
         assert_eq!(talk.engine.queued_words(), ["next"], "{at}");
-        assert_eq!(kept(&state, &folder, "s1"), waiting(&[("next", &[a.clone()])]), "{at}");
+        assert_eq!(kept(&state, &folder, "s1", who.agent), waiting(&[("next", &[a.clone()])]), "{at}");
     }
 }
 
@@ -263,7 +264,7 @@ fn a_restart_while_the_access_holds_what_waits_keeps_it_with_its_files_and_the_m
             assert!(told_waiting(&told).is_empty() && access_notes(&told).is_empty(), "{at}, round {round}: nothing is told again: {told:?}");
             assert_eq!(prompts_sent(&talk), ["hi"], "{at}, round {round}: nothing is sent on the person's behalf: {:?}", talk.sent_methods());
             assert_eq!(talk.engine.queued_words(), ["again", "and this"], "{at}, round {round}");
-            assert_eq!(kept(&state, &folder, "s1"), both, "{at}, round {round}");
+            assert_eq!(kept(&state, &folder, "s1", who.agent), both, "{at}, round {round}");
         }
         // Send now on the second message is the person's word for the access and for that message: it goes first, once, and the one in front of it follows the turn.
         talk.says(chat::Input::SendNow { at: 1, text: "and this".into() });
@@ -275,7 +276,7 @@ fn a_restart_while_the_access_holds_what_waits_keeps_it_with_its_files_and_the_m
         let names = ["a-first.txt", "b-second.txt", "c-third.txt"];
         assert_eq!(files_sent(&talk, &names), [vec![], vec!["c-third.txt".to_string()], vec!["a-first.txt".to_string(), "b-second.txt".to_string()]], "{at}: each with its own files, in order");
         assert_eq!(sessions_told(&talk), ["s1", "s1", "s1"], "{at}");
-        assert!(kept(&state, &folder, "s1").is_empty(), "{at}");
+        assert!(kept(&state, &folder, "s1", who.agent).is_empty(), "{at}");
     }
 }
 
@@ -313,7 +314,7 @@ fn a_return_that_the_window_holds_every_row_of_and_that_the_agent_opens_is_given
             say_with(&mut before, "second", &[b.clone()]);
             drop(before);
             let left = waiting(&[("first", &[a.clone()]), ("second", &[b.clone()])]);
-            assert_eq!(kept(&state, &folder, "s1"), left, "{at}");
+            assert_eq!(kept(&state, &folder, "s1", "codex"), left, "{at}");
             let mut talk = held_return(&state, capabilities.clone(), said_in("agent", &[]));
             let told = talk.heard();
             assert!(told_waiting(&told).is_empty(), "{at}: what waited was put back in the field, and is not told again: {told:?}");

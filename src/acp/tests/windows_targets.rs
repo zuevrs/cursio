@@ -102,7 +102,8 @@ fn the_list_of_a_session_goes_back_whole_to_the_folder_it_was_kept_for_with_the_
     let before = at_work_in(&state, FOLDER, messages);
     assert_eq!(before.engine.queued_words(), ["посмотри на это", "", "then this"], "{:?}", before.sent_methods());
     assert_eq!(kept(&state, &before), waiting(messages), "the words and the paths are kept as they were written");
-    assert!(before.engine.queue_keys().contains(&format!("queue-session:{FOLDER}:s1")), "the key is the folder as it was given and the session: {:?}", before.engine.queue_keys());
+    // The local queue now names its agent and profile too. The original folder spelling must still be exact.
+    assert!(before.engine.queue_keys().iter().any(|key| key.ends_with(&format!(":{}:{FOLDER}:s1", FOLDER.len()))), "the key is the folder as it was given and the session: {:?}", before.engine.queue_keys());
     drop(before);
     let after = goes_back_in(&state, FOLDER);
     assert_eq!(told_waiting(&after), waiting(messages), "each message comes back with its own files, in the order they were said");

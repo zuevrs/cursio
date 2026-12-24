@@ -209,6 +209,28 @@ fn escape(words: &str, out: &mut String) {
 /// said more than the line, `Details` at the end of the line, which opens the rest under it. The line is as long as the list is wide, and
 /// no longer: a note that said a sentence of a child agent stands whole in a wide pane and is cut in a narrow one.
 pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEntity<ChatView>, window: &Window, cx: &App) -> AnyElement {
+    if !bad && let Some(number) = crate::chat::queue_join::earlier_file(text) {
+        let words = tr!(crate::chat::queue_join::EARLIER);
+        if view.read_with(cx, |this, _| this.agent_is_here()).unwrap_or(false) {
+            let offer = button::Offer {
+                label: tr!(crate::os_words::file_words(tr_const!("Show in Finder"))),
+                words: "chat-note-earlier-queue",
+                button: "chat-note-earlier-queue-show",
+                bad: false,
+                press: |this, ix, cx| {
+                    let Some(log) = this.terminal.read(cx).chat() else { return };
+                    let Some(crate::chat::Item::Note { text, bad: false }) = log.items.get(ix) else { return };
+                    let Some(number) = crate::chat::queue_join::earlier_file(text).filter(|_| this.agent_is_here()) else { return };
+                    let folder = crate::scrollsave::queues_folder(&crate::config::data_dir());
+                    let path = folder.join(format!("{number}.queue.json"));
+                    crate::links::clicked(&crate::acp::file_uri(&path), cx);
+                },
+            };
+            return button::row(ix, words, offer, theme, view, cx);
+        }
+        let remote = tr_f!("{words} On that computer, see {file}", words = words, file = format!("queues/{number}.queue.json"));
+        return button::plain_row(ix, &remote, "chat-note-earlier-queue", theme, view);
+    }
     // The line that a spoken call leaves when it ends has a row of its own: how long it went, and `Replies`, the way to what was said in it (`call_end.rs`).
     if !bad && let Some(ended) = crate::chat::call_note::read(text) {
         return call_end::row(ix, ended, theme, view, cx);

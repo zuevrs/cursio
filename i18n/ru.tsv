@@ -12773,3 +12773,5 @@ The window is shared.	Окно подключено.
 No window is shared.	Окно не подключено.
 No answer yet.	Ответа пока нет.
 The voice model didn't reply. Nothing was sent to the Thread.	Голосовая модель не ответила. В Тред ничего не отправлено.
+Earlier messages kept separately. Their agent or account is unknown.	Прежние сообщения сохранены отдельно. Неизвестно, какому агенту или аккаунту они принадлежат.
+{words} On that computer, see {file}	{words} На том компьютере см. {file}

@@ -8,6 +8,21 @@
 use super::{ChatLog, Item};
 use serde::{Deserialize, Serialize};
 
+/// A note from a version that found a queue with no agent or account recorded. Keep the
+/// location and contents off the wire. The window can reveal the file on this computer.
+pub(crate) const EARLIER: &str = tr_const!("Earlier messages kept separately. Their agent or account is unknown.");
+
+pub(crate) fn earlier_note(number: u64) -> String {
+    let text = format!("{EARLIER} · {number:016x}");
+    debug_assert!(earlier_file(&text).is_some());
+    text
+}
+
+pub(crate) fn earlier_file(note: &str) -> Option<&str> {
+    let number = note.strip_prefix(EARLIER)?.strip_prefix(" · ")?;
+    (number.len() == 16 && number.bytes().all(|b| b.is_ascii_hexdigit())).then_some(number)
+}
+
 /// How many of the first lines of the queue one `Event::QueueFacts` names: it is one event, and a window takes an event of the size that it holds.
 pub const MOST_FACTS: usize = 64;
 

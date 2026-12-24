@@ -1,4 +1,4 @@
-//! The messages that wait for their turn are kept for a SESSION, as one list for a folder and a session (`Engine::queue_keys`: no Thread, pane, computer or agent is in the key), so that
+//! The messages that wait for their turn are kept for a SESSION, as one list for a folder, session, agent and managed profile (`Engine::queue_keys`: no Thread or pane is in the key), so that
 //! what a person said while the agent was busy is there again when a Thread goes back to the session after a crash or a closed tab, and is shown waiting and sent by no one (`restore_queue`).
 //! Two Threads of one session therefore have ONE list between them. These tests give the Threads of one session one folder, as two programs have it (`Talk::new` gives every Thread a folder
 //! of its own, so that the Threads of different tests, which all say `s1` in `/work/project`, do not read one another's), and tell what that comes to: a Thread that goes back is given
@@ -466,4 +466,57 @@ fn a_report_that_waits_is_named_by_no_place_and_no_words_and_a_row_that_is_not_t
     talk.says(chat::Input::Unqueue { at: 7, text: "b".into() });
     assert_eq!(window_rows(&mut talk, &mut log), waiting(&[("a", &[])]), "the window drops the row of `b`");
     assert_eq!(talk.engine.queued_words(), [reports[0].clone(), "a".to_string(), reports[1].clone()], "and the Thread drops `b`, and no report");
+}
+
+#[test]
+fn the_same_session_id_belongs_to_one_agent_and_profile_at_a_time() {
+    let state = Scratch::new("waiting-agent");
+    let lines: &[(&str, &[&str])] = &[("for one", &["answer.txt"])];
+    let account = state.path().join("first");
+    let mut before = Talk::new(Options { name: Some("Codex".into()), ..chatty() });
+    before.engine.queue_folder = Some(state.path().into());
+    before.engine.watch_account(state.path().into(), crate::sessions::Product::Codex, Some(account.clone()));
+    before.up();
+    before.says(said("the turn", &[]));
+    before.says(said(lines[0].0, lines[0].1));
+    assert_eq!(kept(&state, &before), waiting(lines));
+    drop(before);
+    for (name, profile, expected) in [
+        ("Claude Code", Some(account.clone()), false),
+        ("Codex", Some(state.path().join("second")), false),
+        ("Codex", None, false),
+        ("Codex", Some(account.clone()), true),
+        ("Codex", Some(account), true),
+    ] {
+        let mut talk = Talk::new(Options { name: Some(name.into()), resume: Some("s1".into()), ..chatty() });
+        talk.engine.queue_folder = Some(state.path().into());
+        talk.engine.watch_account(state.path().into(), crate::sessions::Product::Codex, profile);
+        up_with(&mut talk, json!({"loadSession": true, "sessionCapabilities": {"resume": {}}}));
+        opens_session(&mut talk);
+        assert!(talk.sent.iter().all(|line| line["method"] != "session/prompt"));
+        assert_eq!(told_waiting(&talk), if expected { waiting(lines) } else { Vec::new() });
+    }
+}
+
+#[test]
+fn an_unidentified_queue_is_available_locally_but_never_inserted_or_sent() {
+    use crate::scrollsave::{QueuedLine, write_queue_in, queue_path};
+    let state = Scratch::new("waiting-legacy");
+    let old = "queue-session:/work/project:s1".to_string();
+    let lines = [QueuedLine { text: "private earlier words".into(), files: vec!["first.txt".into()], parts: Vec::new() }];
+    write_queue_in(state.path(), std::slice::from_ref(&old), &lines).expect("an earlier file");
+    let path = queue_path(state.path(), &old);
+    let bytes = std::fs::read(&path).unwrap();
+    let mut after = goes_back(&state);
+    assert!(told_waiting(&after).is_empty() && after.engine.queued_words().is_empty());
+    assert!(after.sent.iter().all(|line| line["method"] != "session/prompt"));
+    let number = after.chat.iter().find_map(|event| match event {
+        chat::Event::Note { text, bad: false } => chat::queue_join::earlier_file(text),
+        _ => None,
+    }).expect("a local way back to the file");
+    assert_eq!(path.file_name().unwrap().to_string_lossy(), format!("{number}.queue.json"));
+    after.says(said("new turn", &[]));
+    after.says(said("new line", &[]));
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(told_waiting(&goes_back(&state)), waiting(&[("new line", &[])]));
 }
