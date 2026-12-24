@@ -32,12 +32,13 @@ pub(super) fn local(account: Option<&str>, given: bool) -> Result<Option<PathBuf
 pub(super) struct NamedRemote {
     machine: MachineConfig,
     name: String,
+    folder: Option<String>,
     runner: OnceLock<Result<Remote, Error>>,
 }
 
 impl NamedRemote {
-    pub(super) fn new(machine: MachineConfig, name: &str) -> Self {
-        Self { machine, name: name.into(), runner: OnceLock::new() }
+    pub(super) fn new(machine: MachineConfig, name: &str, folder: Option<&str>) -> Self {
+        Self { machine, name: name.into(), folder: folder.map(str::to_owned), runner: OnceLock::new() }
     }
 
     fn resolve(&self) -> Result<Remote, Error> {
@@ -49,7 +50,7 @@ impl NamedRemote {
         }
         let dir = remote_folder(&got.stdout, name)?;
         let variable = accounts::env_var(Product::Omp).ok_or_else(unavailable)?;
-        Ok(Remote::new(self.machine.clone(), vec![(variable.into(), dir)]))
+        Ok(Remote { machine: self.machine.clone(), env: vec![(variable.into(), dir)], folder: self.folder.clone() })
     }
 }
 

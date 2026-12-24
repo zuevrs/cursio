@@ -160,6 +160,8 @@ pub trait Runner: Sync {
 /// Runs `omp` on this computer without a terminal, carrying the thread's environment.
 #[derive(Clone, Debug)]
 pub struct Local {
+    /// omp reads project overrides relative to the directory of the command.
+    pub folder: Option<PathBuf>,
     pub program: Option<PathBuf>,
     pub env: Vec<(String, String)>,
     pub timeout: Duration,
@@ -169,6 +171,7 @@ impl Local {
     /// Creates a runner that resolves `CURSIO_OMP_CONFIG_BIN` or `omp` on the agent search path.
     pub fn new(env: Vec<(String, String)>) -> Self {
         Local {
+            folder: None,
             program: None,
             env,
             timeout: DEFAULT_TIMEOUT,
@@ -180,6 +183,7 @@ impl Local {
     #[cfg(unix)]
     pub fn with_program(program: impl Into<PathBuf>, env: Vec<(String, String)>) -> Self {
         Local {
+            folder: None,
             program: Some(program.into()),
             env,
             timeout: DEFAULT_TIMEOUT,
@@ -245,6 +249,9 @@ impl Runner for Local {
     fn run(&self, args: &[String]) -> Result<Out, Error> {
         let program = self.resolve_program()?;
         let mut command = crate::os_exec::command(&program);
+        if let Some(folder) = &self.folder {
+            command.current_dir(folder);
+        }
         command
             .args(args)
             .stdin(Stdio::null())
@@ -316,6 +323,8 @@ impl Runner for Local {
 /// Runs `omp` on another computer over `ssh`, quoting every environment variable and argument.
 #[derive(Clone, Debug)]
 pub struct Remote {
+    /// The other computer's folder, as the Thread said it. Expand ~ only on that computer.
+    pub folder: Option<String>,
     pub machine: MachineConfig,
     pub env: Vec<(String, String)>,
 }
@@ -332,7 +341,7 @@ fn is_env_name(name: &str) -> bool {
 
 impl Remote {
     pub fn new(machine: MachineConfig, env: Vec<(String, String)>) -> Self {
-        Remote { machine, env }
+        Remote { machine, env, folder: None }
     }
 
     /// The POSIX `sh` script sent over `ssh` to run `omp` with `args` and `self.env`.
@@ -349,8 +358,21 @@ impl Remote {
         script.push_str(&format!(
             "if [ -n \"${{{BIN_ENV}:-}}\" ]; then omp_bin=\"${BIN_ENV}\"; \
              elif command -v omp >/dev/null 2>&1; then omp_bin=omp; \
-             else printf '%s\\n' '{NO_OMP_MARKER}' >&2; exit 127; fi; exec \"$omp_bin\""
+             else printf '%s\\n' '{NO_OMP_MARKER}' >&2; exit 127; fi; "
         ));
+        if let Some(folder) = self.folder.as_deref() {
+            let path = if folder == "~" {
+                "\"$HOME\"".to_string()
+            } else if let Some(rest) = folder.strip_prefix("~/") {
+                format!("\"$HOME\"/{}", remote::quote(rest))
+            } else if folder.starts_with('/') {
+                remote::quote(folder)
+            } else {
+                return "exit 1".into();
+            };
+            script.push_str(&format!("cd {path} || exit 1; "));
+        }
+        script.push_str("exec \"$omp_bin\"");
         for arg in args {
             script.push(' ');
             script.push_str(&remote::quote(arg));

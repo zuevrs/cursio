@@ -1488,20 +1488,21 @@ impl ChatView {
             return (Arc::new(Unknown(super::profile::unavailable())), None, None);
         }
         let account = log.and_then(|log| log.account_told());
+        let cwd = log.map(|log| log.cwd.as_str()).filter(|folder| !folder.is_empty());
         if self.local {
-            let (runner, profile) = local_runner(account);
+            let (runner, profile) = local_runner(account, cwd);
             return (runner, profile, None);
         }
         let name = self.machine.clone().unwrap_or_default();
         let (config, _) = crate::config::Config::load();
         let profile = account.filter(|name| !name.is_empty() && crate::accounts::valid_profile_name(name).is_ok()).map(PathBuf::from);
-        (remote_runner(&config, &name, account), profile, Some(name).filter(|name| !name.is_empty()))
+        (remote_runner(&config, &name, account, cwd), profile, Some(name).filter(|name| !name.is_empty()))
     }
 }
 
 /// Where omp's `config` is run on this computer: with the folder of the account that is active for omp, unless the environment already
 /// names a folder. The second is the folder for the foot line, when it is not omp's own.
-fn local_runner(account: Option<&str>) -> (Arc<dyn Runner + Send + Sync>, Option<PathBuf>) {
+fn local_runner(account: Option<&str>, cwd: Option<&str>) -> (Arc<dyn Runner + Send + Sync>, Option<PathBuf>) {
     #[cfg(test)]
     if let Some(runner) = STAND_IN.with(|cell| cell.borrow().clone()) {
         return (runner, None);
@@ -1523,15 +1524,24 @@ fn local_runner(account: Option<&str>) -> (Arc<dyn Runner + Send + Sync>, Option
     let home = crate::procinfo::home().unwrap_or_default();
     let folder = dir.unwrap_or_else(|| crate::vendors::omp::omp_folder_from(&home, crate::moved_homes::var_os, None));
     let profile = (folder != home.join(".omp").join("agent") || account.is_some()).then_some(folder);
-    (Arc::new(omp_config::Local::new(env)), profile)
+    let mut runner = omp_config::Local::new(env);
+    if let Some(cwd) = cwd {
+        let home = crate::os_paths::home_var().map(PathBuf::from);
+        let folder = PathBuf::from(crate::keymap::scripts::expand_home(cwd, home.as_deref()));
+        if !folder.is_absolute() {
+            return (Arc::new(Unknown(super::profile::unavailable())), None);
+        }
+        runner.folder = Some(folder);
+    }
+    (Arc::new(runner), profile)
 }
 
 /// Where it is run for the computer `name` of the config: over ssh. A name the config does not know is a runner that says so on every call.
-fn remote_runner(config: &crate::config::Config, name: &str, account: Option<&str>) -> Arc<dyn Runner + Send + Sync> {
+fn remote_runner(config: &crate::config::Config, name: &str, account: Option<&str>, cwd: Option<&str>) -> Arc<dyn Runner + Send + Sync> {
     match crate::control::find_machine(config, name) {
         Ok(machine) => match account.filter(|name| !name.is_empty()) {
-            Some(name) => Arc::new(super::profile::NamedRemote::new(machine, name)),
-            None => Arc::new(omp_config::Remote::new(machine, Vec::new())),
+            Some(name) => Arc::new(super::profile::NamedRemote::new(machine, name, cwd)),
+            None => Arc::new(omp_config::Remote { machine, env: Vec::new(), folder: cwd.map(str::to_owned) }),
         },
         Err(why) => Arc::new(Unknown(Error::Ssh(why))),
     }
@@ -1583,10 +1593,10 @@ impl Door {
     ) -> Self {
         let (runner, profile, roles) = match machine.as_deref() {
             None => {
-                let (runner, profile) = local_runner(None);
+                let (runner, profile) = local_runner(None, None);
                 (runner, profile, crate::acp::omp_rpc::omp_agent_dir())
             }
-            Some(name) => (remote_runner(config, name, None), None, None),
+            Some(name) => (remote_runner(config, name, None, None), None, None),
         };
         // The foot of a screen's sheet is about omp itself, which watches the file: the word for a Thread is not read.
         let line = foot_by(Form::Terminal, profile.as_deref(), crate::procinfo::home().as_deref(), machine.as_deref(), picks_up(false));

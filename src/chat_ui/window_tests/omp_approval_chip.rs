@@ -85,7 +85,9 @@ impl Runner for ApprovalRunner {
                 if let Some(stderr) = self.refuses.lock().unwrap().take() {
                     return failed(&stderr);
                 }
-                *self.held.lock().unwrap() = value.to_string();
+                if self.overridden.lock().unwrap().is_none() {
+                    *self.held.lock().unwrap() = value.to_string();
+                }
                 let mut body = json!({"key": "tools.approvalMode", "value": value});
                 if let Some(layer) = self.overridden.lock().unwrap().clone() {
                     body["overriddenBy"] = json!(layer);
@@ -355,15 +357,45 @@ fn a_pick_made_while_a_write_is_under_way_is_written_after_that_write_is_refused
 }
 
 #[gpui_kit::test]
-fn a_value_that_a_layer_above_the_config_decides_is_said_after_the_note_of_the_change(cx: &mut TestAppContext) {
+fn a_project_override_does_not_confirm_a_pick_that_it_prevents(cx: &mut TestAppContext) {
     let omp = ApprovalRunner::holding("yolo");
-    let (_in_place, _guard, handle, terminal, _view) = omp_window(cx, &omp, true);
+    let (_in_place, _guard, handle, terminal, view) = omp_window(cx, &omp, true);
+    forget_told();
     omp.say_overridden_by("project");
     open_list(cx, handle);
     seen(cx, handle);
     press(cx, handle, &row_name("always-ask"));
     cx.run_until_parked();
-    assert_eq!(lines(cx, &terminal), ["Approval mode set to Supervised.", "This project's settings win here"], "the change, and who decides above it, in the words of the sheet");
+    // A profile write is no longer treated as a change of this Thread when the project's mode wins.
+    assert_eq!(approvals(), [told_approval("yolo", false)]);
+    assert_eq!(chip(cx, &view).unwrap().level, Some(Level::Full));
+    assert_eq!(lines(cx, &terminal), ["This project's settings win here"]);
+}
+
+#[gpui_kit::test]
+fn omp_cannot_confirm_a_pick_when_the_overriding_mode_can_no_longer_be_read(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("yolo");
+    let (_in_place, _guard, _handle, _terminal, view) = omp_window(cx, &omp, false);
+    forget_told();
+    omp.say_overridden_by("project");
+    omp.cannot_be_read();
+    cx.update(|cx| view.update(cx, |view, cx| assert!(view.approval_pick("always-ask", cx))));
+    cx.run_until_parked();
+    assert_eq!(approvals(), [chat::Input::Approval { value: None, name: String::new(), picked: false }]);
+    assert!(chip(cx, &view).is_none());
+}
+
+#[gpui_kit::test]
+fn omp_rechecks_when_the_sheet_closes_during_a_pick_instead_of_approving_the_old_result(cx: &mut TestAppContext) {
+    let omp = ApprovalRunner::holding("always-ask");
+    let (_in_place, _guard, _handle, _terminal, view) = omp_window(cx, &omp, false);
+    forget_told();
+    cx.update(|cx| view.update(cx, |view, cx| {
+        assert!(view.approval_pick("write", cx));
+        view.approval_refresh(cx);
+    }));
+    cx.run_until_parked();
+    assert_eq!(approvals(), [told_approval("write", false)]);
 }
 
 #[gpui_kit::test]

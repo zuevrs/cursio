@@ -16,9 +16,8 @@
 //! of omp, so a change of the config would not reach it),
 //! a Thread of omp over `acp` (it tells a Mode of its own, Default and Plan, which keeps its list), a Thread whose omp does not answer, and every other agent.
 //!
-//! What the window reads is omp's own config, as the sheet reads it: a project's own settings file that sets the mode itself is not seen from here (omp says so when a write meets one,
-//! `Saved::overridden_by`, which the Thread says in a line under the note of the change). The config is shared: every omp on that computer reads it (the other Threads, omp's own screen, a helper), so
-//! a pick here is the mode of all of them, as it is when the sheet or omp's own screen writes it. For that reason the key that steps the mode of an agent (`key_steps`) never walks this one.
+//! Reads run in the Thread's project. A write to the profile may be overridden there. In that case only the effective setting read back from omp
+//! can establish what the Thread may do. Other projects may share that profile, so the key that steps a mode (`key_steps`) never walks this one.
 
 use super::*;
 use crate::chat::setting_notes::{Called, Noted, WHAT_APPROVAL};
@@ -107,6 +106,16 @@ pub(super) fn read_value(runner: &dyn Runner) -> Result<String, Error> {
     }
 }
 
+/// A successful set reports the global value even if another layer wins. A missing or unreadable
+/// effective value is not confirmation of the pick, either.
+fn save_value(runner: &dyn Runner, value: &str) -> Result<Saved, Error> {
+    let mut saved = omp_config::set(runner, &setting(), value)?;
+    if saved.overridden_by.is_some() || saved.value.as_ref().and_then(|v| v.as_str()) != Some(value) {
+        saved.value = read_value(runner).ok().map(serde_json::Value::String);
+    }
+    Ok(saved)
+}
+
 /// What the Thread keeps of the approval.
 #[derive(Default)]
 pub(super) struct State {
@@ -126,6 +135,8 @@ pub(super) struct State {
     failed: bool,
     /// The read that is under way was asked because the Thread came back to ready: what the chip says is of the time before it went away, and a read that does not come does not make it so again.
     returning: bool,
+    /// The call began before this connection or a change in the sheet. Finish it before starting a fresh read.
+    reread: bool,
 }
 
 impl ChatView {
@@ -164,12 +175,17 @@ impl ChatView {
             }
             return;
         }
+        if !ready {
+            self.memory.approval.pending = None;
+            return;
+        }
         if !self.may_ask_omp_config() {
             return;
         }
         let state = &mut self.memory.approval;
         if came_up {
             state.failed = false;
+            state.reread = state.task.is_some();
         }
         if state.task.is_none() && (came_up || (state.value.is_none() && !state.failed)) {
             state.returning = came_up;
@@ -179,13 +195,31 @@ impl ChatView {
 
     /// The settings sheet was closed: it may have changed the mode, so the value is read again.
     pub(super) fn approval_refresh(&mut self, cx: &mut Context<Self>) {
-        if !self.approval_is_ours(cx) || !self.may_ask_omp_config() {
+        if !self.memory.approval.ready || !self.approval_is_ours(cx) || !self.may_ask_omp_config() {
             return;
         }
         self.memory.approval.failed = false;
         if self.memory.approval.task.is_none() {
             self.approval_read(cx);
+        } else {
+            self.memory.approval.reread = true;
         }
+    }
+
+    /// The result belongs to the old connection. In particular a write in that connection was not
+    /// the person's consent to send a waiting message in this one.
+    fn approval_outdated(&mut self, cx: &mut Context<Self>) -> bool {
+        self.memory.approval.task = None;
+        if !self.memory.approval.ready || !self.approval_is_ours(cx) {
+            return true;
+        }
+        let state = &mut self.memory.approval;
+        if !std::mem::take(&mut state.reread) {
+            return false;
+        }
+        state.returning = true;
+        self.approval_read(cx);
+        true
     }
 
     fn approval_read(&mut self, cx: &mut Context<Self>) {
@@ -197,8 +231,10 @@ impl ChatView {
     }
 
     fn approval_read_done(&mut self, read: Result<String, Error>, cx: &mut Context<Self>) {
+        if self.approval_outdated(cx) {
+            return;
+        }
         let state = &mut self.memory.approval;
-        state.task = None;
         let returning = std::mem::take(&mut state.returning);
         // What the program is told of it: the value that was read. Where a Thread that came back could not read it, that none was: it is held for want of a word and is not given the one it had before it went away.
         let told = match &read {
@@ -243,7 +279,7 @@ impl ChatView {
     /// A value of `tools.approvalMode` was picked in a menu (`ChatView::change`): the chip says it now and omp's config is asked in the background, after the call that is under way where there is one. It
     /// says whether the pick was taken: a value that is none of omp's four, and a Thread that has no approval to change, are not.
     pub(super) fn approval_pick(&mut self, value: &str, cx: &mut Context<Self>) -> bool {
-        if !VALUES.contains(&value) || self.memory.approval.value.is_none() || !self.approval_is_ours(cx) {
+        if !self.memory.approval.ready || !VALUES.contains(&value) || self.memory.approval.value.is_none() || !self.approval_is_ours(cx) {
             return false;
         }
         let state = &mut self.memory.approval;
@@ -276,7 +312,7 @@ impl ChatView {
         let (runner, ..) = self.omp_runner(cx);
         let sent = value.clone();
         self.memory.approval.task = Some(cx.spawn(async move |this, cx| {
-            let saved = cx.background_executor().spawn(async move { omp_config::set(runner.as_ref(), &setting(), &sent) }).await;
+            let saved = cx.background_executor().spawn(async move { save_value(runner.as_ref(), &sent) }).await;
             this.update(cx, |this, cx| this.approval_written(&value, before, saved, cx)).ok();
         }));
     }
@@ -284,9 +320,23 @@ impl ChatView {
     /// The write came back. Where it was taken the Thread says it as it says the change of any setting (`Approval mode set to Supervised.`, which a Thread in which nobody has written leaves out, as
     /// the chip says it there), and a line more where omp says a layer above its config decides the value; where it was not, the chip goes back to what the file holds and the Thread says why, unless a newer pick waits: that one stays on the chip and is written next.
     fn approval_written(&mut self, value: &str, before: Option<String>, saved: Result<Saved, Error>, cx: &mut Context<Self>) {
+        if self.approval_outdated(cx) {
+            return;
+        }
         let state = &mut self.memory.approval;
-        state.task = None;
         match saved {
+            Ok(saved) if saved.value.as_ref().and_then(|v| v.as_str()) != Some(value) => {
+                let effective = saved.value.as_ref().and_then(|v| v.as_str());
+                state.held = effective.map(str::to_owned);
+                state.value = state.pending.clone().or_else(|| state.held.clone());
+                state.failed = effective.is_none();
+                self.approval_tell(effective, false, cx);
+                if let Some(layer) = saved.overridden_by {
+                    self.quiet(&crate::chat_ui::omp_settings::Winner::named(&layer).words(), cx);
+                } else {
+                    self.quiet(tr!("The approval mode was not changed"), cx);
+                }
+            }
             Ok(saved) => {
                 state.held = Some(value.to_string());
                 // The person chose it and omp's config took it: their word for the Thread, told to the program that keeps the access.

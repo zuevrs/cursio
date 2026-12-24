@@ -44,6 +44,7 @@ fn omp_profile_read_and_write_use_the_same_remote_folder_with_the_project_accoun
 set -eu
 if [ "$1" = config ]; then
 [ "$PI_CODING_AGENT_DIR" = "/t's Файлы/omp/work" ] || exit 98
+[ -f ./inside-project ] || exit 97
 printf '%s\n' "$2"
 exit 0
 fi
@@ -53,19 +54,40 @@ case "$line" in
     printf '%s\n' "[{\"product\":\"omp\",\"profile\":\"work\",\"dir\":\"/t's Файлы/omp/work\"}]"
     ;;
 *config*tools.approvalMode*)
+    export HOME="${0%/*}"
     export CURSIO_OMP_CONFIG_BIN="$0"
     exec /bin/sh -c "$line"
     ;;
 *) exit 99 ;;
 esac
 "#;
-    let script = crate::testkit::stage::executable(&here.create().join("mock"), body);
+    let base = here.create();
+    let folder = base.join("t's Файлы $HOME");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::File::create(folder.join("inside-project")).unwrap();
+    let script = crate::testkit::stage::executable(&base.join("mock"), body);
     let _guard = crate::testkit::remote::program_in_test(script.to_str().unwrap());
     let machine = MachineConfig { name: "test".into(), host: "test.invalid".into(), command: None, ssh_args: vec![], watch: false };
-    let runner = NamedRemote::new(machine, "work");
+    let runner = NamedRemote::new(machine, "work", Some("~/t's Файлы $HOME"));
     for verb in ["get", "set"] {
         let got = runner.run(&["config".into(), verb.into(), "tools.approvalMode".into()]).unwrap();
         assert_eq!(got.status, 0, "{}", got.stderr);
         assert_eq!(got.stdout.trim(), verb);
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn omp_profile_local_runner_reads_the_project_layer_only_in_the_thread_folder() {
+    let here = crate::testkit::scratch::Scratch::new("omp-profile-folder");
+    let base = here.create();
+    let program = crate::testkit::stage::executable(&base.join("mock"), "#!/bin/sh\ntest -f ./inside-project || exit 97\n");
+    let folder = base.join("Project's Файлы");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::File::create(folder.join("inside-project")).unwrap();
+    let mut runner = crate::omp_config::Local::with_program(program, Vec::new());
+    runner.folder = Some(folder);
+    assert_eq!(runner.run(&[]).unwrap().status, 0);
+    runner.folder = Some(base.join("gone"));
+    assert!(runner.run(&[]).is_err());
 }
