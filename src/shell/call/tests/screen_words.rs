@@ -34,6 +34,33 @@ pub(super) fn named(s: &Scene, cx: &mut TestAppContext, pane: PaneId) -> String 
 }
 
 #[gpui_kit::test]
+fn the_first_sound_knows_the_agent_is_idle_and_a_lost_binding_forgets_it_immediately(cx: &mut TestAppContext) {
+    let _alone = ALONE.locked();
+    let s = scene(cx, "Codex", true);
+    let screen = Screen::new();
+    let _installed = Installed::by(&screen);
+    let thread = named(&s, cx, PANE);
+    let grant = screen.grant_for(&thread, Authority::Do, 600_000);
+    s.begin(cx, true);
+    // Deliver an onset before the first beat and before any recognized words.
+    screen.controller.talk_began(&thread, "first", 0);
+    screen.controller.talk_spoke(&thread, "first");
+    assert_eq!(screen.look(&thread, &grant)["ok"], true);
+    assert_eq!(screen.fake.pauses(), 0);
+
+    s.o.shell.read_with(cx, |shell, cx| {
+        let workspace = shell.local();
+        let mut look = workspace.read(cx).voice_look(PANE, cx);
+        look.binding = None;
+        shell.call_works(&workspace, PANE, &look, cx);
+    });
+    screen.controller.talk_began(&thread, "next", 0);
+    screen.controller.talk_spoke(&thread, "next");
+    assert_eq!(screen.look(&thread, &grant)["code"], "paused");
+    assert_eq!(screen.fake.pauses(), 1);
+}
+
+#[gpui_kit::test]
 fn a_window_given_to_the_thread_after_the_conversation_began_is_stopped_by_what_is_said_in_it(cx: &mut TestAppContext) {
     let _alone = ALONE.locked();
     let s = scene(cx, "Codex", true);
