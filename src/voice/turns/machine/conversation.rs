@@ -184,6 +184,9 @@ impl Machine {
 
     #[cfg(target_os = "macos")]
     pub(crate) fn remember_audio(&mut self, question: String, answer: String) {
+        if let Some(spoken) = &mut self.spoken && spoken.text.is_empty() {
+            spoken.text = answer.clone();
+        }
         self.conversation.last_answer = Some(answer.clone());
         self.conversation.previous = Some((question, answer));
     }

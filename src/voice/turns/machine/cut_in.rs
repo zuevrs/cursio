@@ -172,8 +172,12 @@ impl Machine {
         let Some(watch) = self.watch.take() else { return };
         self.onsets += 1;
         let preroll = watch.onset.preroll(began, now);
+        #[cfg(target_os = "macos")]
+        let from_audio = self.audio.endpoint.is_some() && self.talk.as_ref().is_some_and(|t| t.text.is_empty());
         self.cut_voice(now, fx);
         let id = self.begin_capture(false, now);
+        #[cfg(target_os = "macos")]
+        if from_audio { self.audio.unverified = Some(id); }
         // The quiet that ends a hands-free listening is counted from the cut and not from a talk that was over long ago.
         self.listening_since = Some(now);
         self.adopted = Some((id, now));

@@ -1045,6 +1045,14 @@ impl Machine {
                 if !cap.lent_moved && !cap.heard_without_tool && self.answer_in_call(cap.id, &text, now, fx) {
                     return;
                 }
+                // Until the audio transcript arrives an echo cannot be checked against it.
+                // Keep a possible action for the owner instead of running the speaker's words.
+                #[cfg(target_os = "macos")]
+                if self.audio.unverified == Some(cap.id) {
+                    self.keep_a_phrase(text, Refusal::Command, now);
+                    self.armed = false;
+                    return self.rest(now, Duration::ZERO);
+                }
                 if self.conversation.enabled && self.held.is_some() {
                     self.keep_a_phrase(text, Refusal::Busy, now);
                     self.armed = false;

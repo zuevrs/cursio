@@ -13,6 +13,7 @@ const MAX: usize = RATE * 60;
 #[derive(Default)]
 struct Samples {
     phase: f64,
+    rate: f64,
     sum: f64,
     data: Vec<i16>,
     invalid: bool,
@@ -29,6 +30,8 @@ impl Tap {
             s.invalid = true;
             return;
         }
+        if s.rate != 0. && s.rate != rate { s.invalid = true; return }
+        s.rate = rate;
         for &sample in samples {
             let mut left = RATE as f64;
             while left > 0.0 {
@@ -44,6 +47,15 @@ impl Tap {
                     s.sum = 0.;
                 }
             }
+        }
+    }
+
+    // A watch hears the output too. Only carry the onset that interrupted it.
+    pub(super) fn adopt(&self, preroll: Duration) {
+        if let Ok(mut s) = self.0.lock() {
+            let keep = (preroll.as_secs_f64().min(2.) * RATE as f64) as usize;
+            let discard = s.data.len().saturating_sub(keep);
+            s.data.drain(..discard);
         }
     }
 
@@ -74,7 +86,9 @@ impl Endpoint {
 pub(super) struct Lane {
     pub endpoint: Option<Endpoint>,
     pub capture: Option<(CaptureId, Tap)>,
+    pub watch: Option<(CaptureId, Tap)>,
     pub pending: Option<Reply>,
+    pub unverified: Option<CaptureId>,
     pub ready: Option<(SpeechId, Reply)>,
 }
 
@@ -245,6 +259,17 @@ mod tests {
     }
 
     #[test]
+    fn adopted_audio_leaves_the_preceding_speech_behind() {
+        let tap = Tap::default();
+        tap.push(24000., &vec![0.5; RATE]);
+        tap.push(24000., &vec![-0.5; RATE / 2]);
+        tap.adopt(Duration::from_millis(500));
+        let data = tap.finish().unwrap();
+        assert_eq!(data.len(), RATE / 2);
+        assert!(data.iter().all(|n| *n < 0));
+    }
+
+    #[test]
     fn disabled_by_default_and_rejects_addresses_or_query_parameters() {
         assert!(Endpoint::new(0, "test", "one").is_none());
         assert!(Endpoint::new(5000, "foo&key=bar", "").is_none());
@@ -257,7 +282,7 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (mut client, _) = listener.accept().unwrap();
-        client.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        client.set_read_timeout(Some(crate::testkit::slack_for(Duration::from_secs(1)))).unwrap();
         let active = Arc::new(Mutex::new(Active { canceled: false, socket: Some(socket) }));
         let (_, events) = mpsc::channel();
         drop(Reply { question: String::new(), active: active.clone(), events, until: Instant::now(), first: None });

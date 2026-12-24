@@ -457,6 +457,8 @@ impl Turns {
                         }
                     }
                 }
+                #[cfg(target_os = "macos")]
+                Heard::Words(_) | Heard::Said(_) if self.machine.as_ref().is_some_and(|m| m.audio.unverified == Some(capture)) => {}
                 Heard::Words(words) => ears.partial(capture, words),
                 Heard::Said(words) => {
                     // The last words end the utterance: the sound that comes next is a new one, and is told afresh.
@@ -613,6 +615,12 @@ impl Turns {
                             if let Err(why) = start {
                                 queue.push_back(Input::OpenFailed { capture: id, why });
                             } else if self.machine.as_ref().is_some_and(|m| m.measuring_speakers()) {
+                                #[cfg(target_os = "macos")]
+                                if self.on_device && let Some(m) = self.machine.as_mut() && m.audio.endpoint.is_some() {
+                                    let tap = super::realtime::Tap::default();
+                                    self.mic.audio_tap(id, tap.clone());
+                                    m.audio.watch = Some((id, tap));
+                                }
                                 let actual = self.sound();
                                 info!("route={:?} processing={:?}", actual.route, actual.processing);
                                 queue.push_front(Input::Sound(actual));
@@ -621,7 +629,11 @@ impl Turns {
                         Access::Undecided => queue.push_back(Input::OpenFailed { capture: id, why: String::new() }),
                         Access::Refused(why) => queue.push_back(Input::OpenFailed { capture: id, why }),
                     },
-                    Effect::Unwatch(id) => self.mic.unwatch(id),
+                    Effect::Unwatch(id) => {
+                        #[cfg(target_os = "macos")]
+                        if let Some(m) = self.machine.as_mut() { m.audio.watch = None; }
+                        self.mic.unwatch(id)
+                    }
                     Effect::Adopt { watch, id, preroll } => {
                         // The talk has the sound from `preroll` before now, which is where its words may begin.
                         if let Some(ears) = self.ears.as_mut() {
@@ -634,6 +646,11 @@ impl Turns {
                         if let Err(why) = self.mic.adopt(watch, id, preroll, &self.language, self.on_device) {
                             queue.push_back(Input::OpenFailed { capture: id, why });
                         } else {
+                            #[cfg(target_os = "macos")]
+                            if let Some(m) = self.machine.as_mut() && let Some((_, tap)) = m.audio.watch.take().filter(|(old, _)| *old == watch) {
+                                tap.adopt(preroll);
+                                m.audio.capture = Some((id, tap));
+                            }
                             info!("voice interruption adopted preroll_ms={}", preroll.as_millis());
                         }
                     }
