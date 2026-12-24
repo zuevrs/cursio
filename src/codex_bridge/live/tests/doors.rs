@@ -17,6 +17,20 @@ fn request(id: Value, method: &str) -> String {
 }
 
 #[test]
+fn json_escapes_do_not_change_which_requests_can_spend_voice_credits() {
+    for method in ["start", "appendAudio", "appendSpeech", "appendText"] {
+        let plain = request(json!(42), &format!("thread/realtime/{method}"));
+        let expected = shut(&plain);
+        assert!(matches!(expected, Some(Some(_))));
+        for escaped in [plain.replace('/', r"\/"), plain.replace("realtime", r"real\u0074ime")] {
+            assert_eq!(shut(&escaped), expected);
+        }
+    }
+    assert_eq!(shut(r#"{"method":"thread\/realtime\/stop","id":9}"#), None);
+    assert_eq!(shut(r#"{"method":"thread\/realtime\/listVoices","id":8}"#), None);
+}
+
+#[test]
 fn a_request_that_spends_is_answered_with_a_refusal_that_names_its_number_and_the_others_go_through() {
     for (method, spends) in requests() {
         for id in [json!(41), json!("a-word"), json!(0)] {

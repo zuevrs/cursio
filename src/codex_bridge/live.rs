@@ -31,8 +31,9 @@ const WHY: &str = "Cursio does not carry the voice call of Codex yet: it stays o
 
 /// A line on its way to Codex that asks for a call: `Some` where the relay will not carry it, with the answer for the sender (none for a notification, which has no one to answer to).
 pub(super) fn shut(line: &str) -> Option<Option<String>> {
-    // Most lines are not about a call, and are not read twice for it.
-    if !line.contains("thread/realtime/") {
+    // Forwarded JSON can escape a slash or a letter in the method name.
+    // Skip decoding only if neither spelling can name a voice request.
+    if !line.contains("thread/realtime/") && !line.contains('\\') {
         return None;
     }
     let value = serde_json::from_str::<Value>(line).ok()?;
