@@ -68,7 +68,7 @@ fn window(cx: &mut TestAppContext, at: At, rows: Vec<Event>) -> (WindowGuard, An
 }
 
 /// A window in which the person says `words` (with `files`) and which then ends: what the line said of it is `outcome`, none where the window ended before the line was heard from.
-fn said_and_lost(cx: &mut TestAppContext, at: At, words: &str, files: &[&PathBuf], outcome: Option<Outcome>) {
+fn said_and_lost(cx: &mut TestAppContext, at: At, words: &str, files: &[&PathBuf], outcome: Option<Outcome>) -> Vec<String> {
     let (_guard, handle, terminal, view) = window(cx, at, Vec::new());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| send_with(view, words, files, window, cx));
@@ -77,16 +77,22 @@ fn said_and_lost(cx: &mut TestAppContext, at: At, words: &str, files: &[&PathBuf
             line_says(&terminal, attempt, outcome, cx);
             view.update(cx, |view, cx| view.sync(cx));
         }
+        view.read(cx).draft_keys_all(cx)
     })
-    .unwrap();
+    .unwrap()
 }
 
 /// The records that the next window finds for this Thread, oldest first.
 fn on_disk(view: &Entity<ChatView>, state: &Path, cx: &App) -> Vec<Kept> {
-    let keys = view.read(cx).draft_keys_all(cx);
+    records_at(state, &view.read(cx).draft_keys_all(cx))
+}
+
+/// The name of a session can be the same in another agent or folder. Check
+/// the original files with the keys the sending Thread actually used.
+fn records_at(state: &Path, keys: &[String]) -> Vec<Kept> {
     let mut all: Vec<Kept> = Vec::new();
     for key in keys {
-        for record in sends_kept::read_in(state, &[key]) {
+        for record in sends_kept::read_in(state, std::slice::from_ref(key)) {
             if !all.iter().any(|seen| seen.id == record.id) {
                 all.push(record);
             }
@@ -224,21 +230,23 @@ fn a_card_is_the_card_of_the_agent_it_was_said_to_and_a_pane_with_another_agent_
         for to in AGENTS.into_iter().filter(|to| to.1 != from.1) {
             let name = format!("{} -> {}", from.1, to.1);
             let drafts = crate::testkit::scrollsave::use_test_draft_dir(&format!("agents-switch-{}-{}", from.1, to.1));
-            said_and_lost(cx, At::of(from, "s1"), "for the first agent", &[], Some(Outcome::Unsure));
+            let original = said_and_lost(cx, At::of(from, "s1"), "for the first agent", &[], Some(Outcome::Unsure));
             {
-                // The pane has another agent in it, in the same folder and under the same name of a conversation: the keys are the same, and the card is not offered.
+                // The pane has another agent in it, in the same folder and under the same name of a conversation: the owner keys differ, and the card is not offered.
                 let (_guard, handle, terminal, view) = window(cx, At::of(to, "s1"), Vec::new());
                 cx.update_window(handle, |_, window, cx| {
                     assert!(offered(&terminal, &view, cx).is_empty(), "{name}: the card is the first agent's");
                     assert!(view.update(cx, |view, cx| view.unsent_strip(false, cx)).is_none(), "{name}: and none is drawn");
-                    let kept = on_disk(&view, drafts.path(), cx);
+                    assert!(on_disk(&view, drafts.path(), cx).is_empty(), "{name}: nothing copied to the second agent");
+                    let kept = records_at(drafts.path(), &original);
                     assert_eq!(words_of(&kept), [("for the first agent", 0)], "{name}: the file keeps it");
                     let id = kept[0].id.clone();
                     view.update(cx, |view, cx| view.unsent_say_again(&id, window, cx));
                     view.update(cx, |view, cx| view.unsent_put_back(&id, window, cx));
                     assert_eq!(said_count(), 0, "{name}: a press that is made for it says nothing to the other agent");
                     assert_eq!(view.update(cx, |view, cx| view.draft(cx)), "", "{name}: and puts nothing in the field of its Thread");
-                    assert_eq!(words_of(&on_disk(&view, drafts.path(), cx)), [("for the first agent", 0)], "{name}: and the record is where it was");
+                    assert!(on_disk(&view, drafts.path(), cx).is_empty(), "{name}: a stale press made no copy");
+                    assert_eq!(words_of(&records_at(drafts.path(), &original)), [("for the first agent", 0)], "{name}: and the record is where it was");
                 })
                 .unwrap();
             }
@@ -331,13 +339,14 @@ fn a_folder_that_is_spelled_another_way_is_another_target_and_nothing_is_offered
         let key = agent.1;
         let drafts = crate::testkit::scrollsave::use_test_draft_dir(&format!("agents-spelling-{key}"));
         let at = At::of(agent, "s1");
-        said_and_lost(cx, at, "said in the folder as spelled", &[], Some(Outcome::Unsure));
+        let original = said_and_lost(cx, at, "said in the folder as spelled", &[], Some(Outcome::Unsure));
         for (name, folder) in &spellings {
             let (_guard, handle, terminal, view) = window(cx, At { folder, ..at }, Vec::new());
             cx.update_window(handle, |_, window, cx| {
                 assert!(offered(&terminal, &view, cx).is_empty(), "{key}, {name} ({folder}): another spelling is another target, and the card waits for the one it was said in");
                 assert!(view.update(cx, |view, cx| view.unsent_strip(false, cx)).is_none(), "{key}, {name}");
-                let kept = on_disk(&view, drafts.path(), cx);
+                assert!(on_disk(&view, drafts.path(), cx).is_empty(), "{key}, {name}: nothing copied to the other folder");
+                let kept = records_at(drafts.path(), &original);
                 assert_eq!(words_of(&kept), [("said in the folder as spelled", 0)], "{key}, {name}: the record is kept");
                 assert_eq!(kept[0].who.project, FOLDER, "{key}, {name}: for the folder as it was spelled when it was said");
                 let id = kept[0].id.clone();
