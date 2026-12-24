@@ -179,3 +179,28 @@ fn the_host_can_acknowledge_a_changed_button_before_the_final_agent_reply() {
     assert!(!b.m.already_reported(turn, "Нажал кнопку «Settings»."));
     assert!(!speaks(b.at(5000, Input::Saw(Seen::Replied { turn, text: "Clicked Contacts.".into() }))));
 }
+
+#[test]
+fn room_tone_after_an_answer_is_not_a_broken_microphone() {
+    for live in [true, false] {
+        let mut b = started();
+        let fx = phrase(&mut b, 500, "Ты меня слышишь?");
+        let speech = fx.iter().find_map(|f| match f { Effect::Speak { id, .. } => Some(*id), _ => None }).unwrap();
+        b.at(5000, Input::Spoke { speech, how: Spoke::Finished });
+        b.at(6500, Input::Tick);
+        let id = b.id();
+        if live {
+            b.at(36_300, level(id, 0.011));
+            b.at(36_400, level(id, 0.014));
+        }
+        b.at(36_500, Input::Tick);
+        if live {
+            assert_eq!(b.phase(), Phase::Listening);
+            assert_eq!(b.id(), id);
+            assert!(phrase(&mut b, 37_000, "Что ты сейчас делаешь?").iter().any(|f| matches!(f, Effect::Speak { .. })));
+        } else {
+            assert!(b.m.open_capture().is_none());
+        }
+        assert!(b.submitted().is_empty());
+    }
+}

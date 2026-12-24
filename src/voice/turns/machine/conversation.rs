@@ -49,7 +49,7 @@ impl Machine {
         self.conversation.model = companion::Model::new(port, model);
     }
 
-    fn is_conversation(&self) -> bool {
+    pub(super) fn is_conversation(&self) -> bool {
         self.conversation.enabled && self.mode == Mode::HandsFree && self.armed && self.focus && !self.muted
             && !self.mic_taken && !self.ask_waits && self.edit.is_none() && self.kept.is_none()
             && self.look.as_ref().is_some_and(|look| look.binding.as_ref() == Some(&self.binding)

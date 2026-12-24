@@ -101,18 +101,25 @@ impl Cap {
 }
 
 impl Machine {
-    /// The person handed the call to this window and its strip still listens. Ordinary silence between orders is expected there.
+    /// A pause between answers in a hands-free call or between orders in a shared window is normal.
     /// No missing input, changed grant, earlier words or unready Thread qualifies. A recognizer that restarted gets time for its first level.
-    pub(super) fn quiet_in_shared_window(&self, cap: &Cap, now: Instant) -> bool {
+    pub(super) fn quiet_between_turns(&self, cap: &Cap, now: Instant) -> bool {
         use super::super::evidence::SETTLE;
         let at = cap.stopped.unwrap_or(now);
         // Even a very quiet room gives changing levels. A missing stream, pure zeros or a full meter frozen at a single value is not evidence of live input.
         let fresh = cap.sound.beat_at.is_some_and(|last| at.saturating_duration_since(last) < SETTLE);
         let live = fresh && self.levels.iter().any(|level| level.is_finite() && *level > 0.0)
             && (self.levels.len() < LEVELS || self.levels.iter().any(|level| *level != self.levels[0]));
-        self.mode == Mode::HandsFree && self.attended && self.can_listen() && self.edit.is_none() && self.kept.is_none()
+        let shared = self.attended && cap.lent_from.as_ref().is_some_and(|mark| {
+            self.look.as_ref().is_some_and(|look| look.facts.lent_under.as_ref() == Some(mark) && !look.facts.awaits_tool)
+        });
+        // Only a call that already spoke back may continue through room tone. Preserve the initial
+        // microphone check, and never let this exception follow a window grant or a pending task.
+        let answered = !self.attended && self.is_conversation() && self.sent.is_none() && self.held.is_none()
+            && self.spoken.as_ref().is_some_and(|speech| !speech.sample)
+            && cap.lent_from.is_none() && self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_none());
+        self.mode == Mode::HandsFree && (shared || answered) && self.can_listen() && self.edit.is_none() && self.kept.is_none()
             && !cap.held && !cap.lent_moved && !cap.heard_without_tool && cap.before.is_empty() && cap.words.is_empty() && !cap.evidence.had_words()
-            && cap.lent_from.as_ref().is_some_and(|mark| self.look.as_ref().is_some_and(|look| look.facts.lent_under.as_ref() == Some(mark) && !look.facts.awaits_tool))
             && (live || at.saturating_duration_since(cap.opened) < SETTLE)
     }
 
