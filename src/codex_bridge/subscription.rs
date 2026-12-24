@@ -20,13 +20,13 @@ impl Drop for Preview {
     fn drop(&mut self) { self.stop.store(true, Ordering::Release); }
 }
 
-pub(crate) fn installed() -> bool {
-    Path::new(PACKAGE).join("codex-resources/voice/bin/codex-voice-host").is_file()
+pub(crate) fn available() -> bool {
+    std::env::var_os("CODEX_HOME").is_none() && Path::new(PACKAGE).join("codex-resources/voice/bin/codex-voice-host").is_file()
 }
 
 impl Preview {
     pub(crate) fn begin() -> Option<Self> {
-        if crate::flavour::scripted() { return None }
+        if crate::flavour::scripted() || !available() { return None }
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let (tx, events) = mpsc::channel();
@@ -206,7 +206,12 @@ fn event(v: &Value, thread: &str) -> Result<()> {
     }
     match v["method"].as_str() {
         Some("account/updated") => Err("Account changed"),
-        Some("thread/realtime/error") => Err("Realtime server error"),
+        Some("thread/realtime/error") => {
+            let why = v["params"]["message"].as_str().unwrap_or_default();
+            if why.contains("unavailable with explicit isolation") { Err("Explicit isolation unavailable") }
+            else if why.contains("API key") { Err("Subscription transport unavailable") }
+            else { Err("Realtime server error") }
+        }
         Some("thread/realtime/closed") => Err("Remote close"),
         Some("turn/started") => Err("Unexpected task"),
         Some("account/rateLimits/updated") if !within_snapshot(&v["params"]) => Err("Plan limit changed"),

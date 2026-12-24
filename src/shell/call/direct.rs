@@ -14,8 +14,8 @@ impl Direct {
     pub(super) fn offer(target: &call::Target) -> Option<Self> {
         let b = &target.binding;
         if b.agent != Agent::Codex || !b.host.is_empty() || !b.account.is_empty()
-            || std::env::var_os("CODEX_HOME").is_some() || crate::flavour::scripted()
-            || !crate::codex_bridge::subscription::installed() {
+            || crate::flavour::scripted()
+            || !crate::codex_bridge::subscription::available() {
             return None;
         }
         Some(Self { owner: b.clone(), stage: Stage::Offer, channel: None })
