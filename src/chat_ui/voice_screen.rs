@@ -218,11 +218,17 @@ impl ChatView {
         Some((head, Some(middle)))
     }
 
+    /// A Thread without a call may hand over its own window. During a call only the window
+    /// chosen for that exact call may be handed over, even if an older menu is still open.
+    fn can_hand_over_share(&self, call: Option<u64>) -> bool {
+        call == self.screen_call() && (call.is_some() || !self.in_conversation())
+    }
+
     /// A press of the person on the screen's controls, which is the same as a conversation's word for it: the command goes to the share, and the screen follows how it stands.
     pub(super) fn voice_command(&mut self, command: share::Command, window: &mut Window, cx: &mut Context<Self>) {
         let owner = self.share_owner(cx);
         if matches!(&command, share::Command::WorkAndFront { .. })
-            && !self.screen_call().is_some_and(|call| share::with(|ui| ui.call_of(&owner) == Some(call)))
+            && !self.can_hand_over_share(share::with(|ui| ui.call_of(&owner)))
         {
             return;
         }
@@ -295,8 +301,8 @@ impl ChatView {
         );
         let tip = widgets::tip_of(tr_f!("What {agent} may do", agent = voice.agent), None, theme);
         // Reopening the menu after granting control counts as taking over the mouse.
-        // Offer one explicit handoff only for the window this call is showing.
-        let handoff = if call.is_some() && call == self.screen_call() { share::with(|ui| ui.work_and_front(&owner)) } else { None };
+        // Ask for control and focus together only when the person chooses that row.
+        let handoff = if self.can_hand_over_share(call) { share::with(|ui| ui.work_and_front(&owner)) } else { None };
         let rows = access_rows(view, voice, handoff, theme);
         let access_button = named(widgets::list_button("voice-access-list", access_button, Anchor::TopRight, rows, tip), || "voice-access".to_string());
 

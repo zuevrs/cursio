@@ -105,6 +105,18 @@ fn the_head_stands_with_a_share_that_goes_on_and_the_middle_only_where_a_convers
 }
 
 #[gpui_kit::test]
+fn a_thread_without_a_call_can_explicitly_allow_control_and_switch(cx: &mut TestAppContext) {
+    let held = Connected::held();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
+    begin(cx, handle);
+    let menu = opened(cx, handle, "voice-access");
+    assert!(menu.contains_key("voice-access-work-front"));
+    pressed(cx, handle, "voice-access-work-front");
+    assert!(matches!(held.asked().last(), Some(share::Request::WorkAndFront { .. })));
+    assert_eq!(voice_of(&view).access, share::Reach::Look);
+}
+
+#[gpui_kit::test]
 fn before_a_conversation_begins_the_head_has_the_same_controls_and_its_stop_ends_the_share(cx: &mut TestAppContext) {
     let held = Connected::held();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);

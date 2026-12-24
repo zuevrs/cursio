@@ -374,6 +374,35 @@ fn queue_work_and_front(scene: &Scene) {
 }
 
 #[test]
+fn work_and_front_without_a_call_still_waits_for_resume_after_manual_input() {
+    let scene = scene(false);
+    scene.look();
+    let request = {
+        let mut strip = scene.strip.0.locked();
+        strip.strip_is(true);
+        assert!(strip.call_of(THREAD).is_none());
+        assert!(strip.work_and_front("another").is_none());
+        let command = strip.work_and_front(THREAD).unwrap();
+        strip.command(THREAD, command).unwrap().unwrap()
+    };
+    scene.bridge.request(request);
+    run_all(&scene.queue);
+    assert!(scene.handed());
+    assert_eq!(scene.strip.0.locked().live().unwrap().reach, ui::Reach::Work);
+    scene.live.controller().signal(Signal::ManualInput);
+    run_all(&scene.queue);
+    assert_eq!(scene.held(), Some(Pause::Manual));
+    assert!(!scene.handed());
+    assert!(scene.press(ui::Intent::Front));
+    run_all(&scene.queue);
+    assert_eq!(scene.held(), Some(Pause::Manual));
+    assert!(!scene.machine.said().iter().any(|line| line.contains("resume")));
+    assert!(scene.press(ui::Intent::Resume));
+    run_all(&scene.queue);
+    assert_eq!((scene.held(), scene.shown()), (None, None));
+}
+
+#[test]
 fn work_and_front_waits_for_the_platform_to_arm_the_same_window() {
     let scene = scene(false);
     queue_work_and_front(&scene);

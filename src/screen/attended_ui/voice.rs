@@ -114,12 +114,12 @@ pub enum Command {
     Stop,
     /// The app of the window that is shown is asked to come in front: the person's own press of "Switch to", which leaves the share as it stands. Added at the end.
     Front,
-    /// Bound to the share that was shown when the person opened the call's access menu.
+    /// Bound to the share that was shown when the person opened the access menu.
     WorkAndFront { owner: String, scope: Scope, epoch: u64 },
 }
 
 impl Ui {
-    /// One explicit action for an ongoing call's own unpaused window. The ordinary access action never switches apps.
+    /// One explicit action for the Thread's own unpaused window. The ordinary access action never switches apps.
     pub fn work_and_front(&self, thread: &str) -> Option<Command> {
         let scope = &self.live()?.scope;
         self.access_matches(thread, scope, self.access_epoch, Reach::Look).then(|| Command::WorkAndFront {
@@ -128,7 +128,7 @@ impl Ui {
     }
 
     pub(crate) fn access_matches(&self, thread: &str, scope: &Scope, epoch: u64, reach: Reach) -> bool {
-        self.access_epoch == epoch && self.call_of(thread).is_some() && self.strip_up() && !scope.is_display() && !self.fronting()
+        self.access_epoch == epoch && self.is_of(thread) && self.strip_up() && !scope.is_display() && !self.fronting()
             && self.live().is_some_and(|live| &live.scope == scope && live.reach == reach && live.paused.is_none() && !live.handed
                 && live.asking.as_ref().is_none_or(|ask| ask.kind == AskKind::Work))
     }
