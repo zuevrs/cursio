@@ -116,6 +116,35 @@ fn a_mark_that_turns_a_test_off_is_flagged_where_it_was_put_in() {
 }
 
 #[test]
+fn a_conditional_ignore_in_a_task_points_to_the_attribute_and_not_to_a_condition_or_reason() {
+    let path = "src/input.rs";
+    let lines = [
+        "#[cfg_attr(any(windows, ignore), allow(dead_code))]",
+        "#[cfg_attr(windows, doc = \"example, ignore = true\")]",
+        "#[cfg_attr(windows, ignored)]",
+        "#[cfg_attr(windows, ignore = \"no shared memory\")]",
+        "#[cfg_attr(any(windows, target_os = \"macos\"), ignore)]",
+    ];
+    let flags = flag::read(&changes(vec![change(path, Kind::Modified)]), &patch(&added(path, 7, &lines)), None);
+    assert_eq!(flags.len(), 2, "{flags:?}");
+    for (flag, line) in flags.iter().zip([10, 11]) {
+        assert_eq!(flag.signal, Signal::TestTurnedOff { marker: "ignore".into() });
+        assert_eq!(flag.link, Link::Diff { path: path.into(), line: Some(line) });
+    }
+}
+
+#[test]
+fn removing_a_namespaced_test_warns_unless_the_task_moved_it() {
+    let list = changes(vec![change("src/a.rs", Kind::Modified), change("src/b.rs", Kind::Modified)]);
+    let gone = removed("src/a.rs", 12, &["#[gpui_kit::test]", "fn click() {}"]);
+    let fewer = format!("{gone}{}", added("src/b.rs", 4, &["#[gpui_kit::test_support]"]));
+    let flags = flag::read(&list, &patch(&fewer), None);
+    assert_eq!(signals(&flags), [("src/a.rs", &Signal::FewerTests { removed: 1, added: 0 })]);
+    let moved = format!("{gone}{}", added("src/b.rs", 4, &["#[gpui_kit::test]", "fn click() {}"]));
+    assert!(flag::read(&list, &patch(&moved), None).is_empty());
+}
+
+#[test]
 fn what_only_looks_like_a_mark_is_not_one() {
     let cases = [
         ("src/lib.rs", "// #[ignore]"),

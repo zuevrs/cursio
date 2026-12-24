@@ -166,11 +166,46 @@ fn is_comment(family: Family, line: &str) -> bool {
     }
 }
 
+/// In a one-line cfg_attr, only an attribute after the condition can disable a test.
+/// Commas in a condition, a nested attribute or a quoted reason are not separators here.
+fn conditional_ignore(line: &str) -> bool {
+    let Some(body) = line.strip_prefix("#[cfg_attr(") else { return false };
+    let mut depth = 0usize;
+    let (mut quoted, mut escaped) = (false, false);
+    for (at, ch) in body.char_indices() {
+        if quoted {
+            if ch == '"' && !escaped {
+                quoted = false;
+            }
+            escaped = ch == '\\' && !escaped;
+            continue;
+        }
+        match ch {
+            '"' => quoted = true,
+            '(' => depth += 1,
+            ')' if depth == 0 => break,
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                if let Some(after) = body[at + 1..].trim_start().strip_prefix("ignore")
+                    && after.trim_start().starts_with(['=', ',', ')'])
+                {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// The mark that a line puts in that turns a test off, if it has one: a line of a comment has none.
 fn turned_off(family: Family, text: &str) -> Option<&'static str> {
     let line = text.trim();
     if line.is_empty() || is_comment(family, line) {
         return None;
+    }
+    if family == Family::Rust && conditional_ignore(line) {
+        return Some("ignore");
     }
     let marks: &[&'static str] = match family {
         Family::Rust => &["#[ignore"],
@@ -203,7 +238,9 @@ fn declares(family: Family, text: &str) -> bool {
     let line = text.trim();
     let starts = |marks: &[&str]| marks.iter().any(|mark| line.starts_with(mark));
     match family {
-        Family::Rust => starts(&["#[test", "#[tokio::test", "#[rstest", "#[async_std::test"]),
+        Family::Rust => starts(&["#[test", "#[rstest"]) || line.strip_prefix("#[").is_some_and(|attr| {
+            attr.split(['(', ']']).next().is_some_and(|name| name.trim_end().ends_with("::test"))
+        }),
         Family::Script => starts(&["it(", "test(", "it.each", "test.each"]),
         Family::Python => starts(&["def test", "async def test"]),
         Family::Go => starts(&["func Test"]),
