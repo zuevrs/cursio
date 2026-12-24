@@ -197,7 +197,7 @@ fn a_result_owed_to_a_thread_that_was_closed_is_told_once_when_that_conversation
     let gate = gate(cx, &world);
     let session = world.session();
     // Session ids can repeat across agents. The lookup must record both parts of the address.
-    assert!(cx.update(|cx| world.ws.read(cx).delegate.told.values().any(|(one, provider)| *one == session && *provider == "claude")), "the conversation was looked at when its Thread first said it");
+    assert!(cx.update(|cx| world.ws.read(cx).delegate.told.values().any(|known| known.session == session && known.provider == "claude")), "the conversation was looked at when its Thread first said it");
     let op = begin_by_press(cx, &world, "Check the parser");
     let key = OperationId::try_from(op.clone()).expect("the id of a task").report_key(0);
     assert_eq!(parent_of(cx, &world, CHILD), Some(MINE), "the Thread of the work is a helper of the Thread that handed it over");
@@ -329,4 +329,28 @@ fn a_helper_whose_thread_says_its_conversation_after_the_one_that_handed_the_wor
     finishes(cx, &world, HELPER_AGAIN, "All of it parses.");
     assert_eq!(gate.tries(), vec![(session, key, true)], "told once, to the conversation that was open");
     assert_eq!((task_of(&world, &op).phase, world.wires.told().len()), (Phase::Ended, 1));
+}
+
+#[gpui_kit::test]
+fn a_finished_task_reopened_before_its_parent_is_still_a_child_only_for_its_own_agent(cx: &mut TestAppContext) {
+    use crate::workspace::attended_front::Began;
+
+    let world = world(cx, "delegate-ended-origin");
+    let gate = gate(cx, &world);
+    let op = begin_by_press(cx, &world, "Check the parser");
+    finishes(cx, &world, CHILD, "All of it parses.");
+    assert_eq!(task_of(&world, &op).phase, Phase::Ended);
+    assert_eq!(gate.tries().len(), 1);
+    close(cx, &world, CHILD);
+    close(cx, &world, MINE);
+    forget(cx, &world);
+
+    open_again(cx, &world, HELPER_AGAIN, "Codex", "child-1");
+    assert_eq!(parent_of(cx, &world, HELPER_AGAIN), None);
+    assert_eq!(cx.update(|cx| world.ws.read(cx).began(HELPER_AGAIN)), Began::Child);
+    open_again(cx, &world, STRANGER, "Claude Code", "child-1");
+    assert_eq!(cx.update(|cx| world.ws.read(cx).began(STRANGER)), Began::Person);
+    assert!(watched(cx, &world).is_empty());
+    assert_eq!(gate.tries().len(), 1);
+    assert_eq!(world.wires.begun().len(), 1);
 }

@@ -492,6 +492,13 @@ struct Settling {
     looks: u8,
 }
 
+/// A finished task can reopen before its parent. Keep its origin even when no work is left to watch.
+struct Conversation {
+    session: String,
+    provider: &'static str,
+    child: bool,
+}
+
 /// What the window keeps of the handoffs of its assistants.
 pub(super) struct Delegate {
     pub(super) stores: Stores,
@@ -511,7 +518,7 @@ pub(super) struct Delegate {
     shown: HashMap<String, String>,
     /// The conversation that each Thread was looked at for, for results that it is owed and for children that it handed work to: a look is made when a Thread says its conversation. A Thread that is made
     /// anew for a conversation that was open before (a tab that was closed and is opened again) has its look of its own, for the Thread that held it before is gone and took with it what was tied to it.
-    told: HashMap<gpui_kit::EntityId, (String, &'static str)>,
+    told: HashMap<gpui_kit::EntityId, Conversation>,
     /// What was made of the tasks whose results were told in a Thread: the line under a result (`evidence.rs`).
     evidence: evidence::Looked,
     /// The stops that were made, by the key of each: a stop that comes again is that one, and cancels nothing a second time.
@@ -688,6 +695,7 @@ impl Workspace {
     /// Whether the pane `pane` holds the Thread of a task that an assistant's Thread handed out, ended or not: work that no person sat down to begin.
     pub(super) fn is_a_task_thread(&self, pane: PaneId) -> bool {
         self.delegate.live.iter().any(|one| one.pane == pane)
+            || self.panes.get(&pane).and_then(|here| self.delegate.told.get(&here.terminal.entity_id())).is_some_and(|known| known.child)
     }
 
     /// What the Thread in `pane` is told of the work that its assistant would hand over, as a copy: made again from the records once a second and at once after a change.
@@ -1655,15 +1663,17 @@ impl Workspace {
         // A session that is told again from its beginning (the link to the pane was found again) is the same conversation, and has none of the rows that the window made for it: the results of its tasks that
         // were told in it are put back once its rows stand still (`delegate_restore_results`).
         let replayed = self.delegate.replayed.insert(entity, replays).is_some_and(|before| before != replays);
-        if self.delegate.told.get(&entity).is_some_and(|(id, agent)| id == &session && *agent == provider) {
+        if self.delegate.told.get(&entity).is_some_and(|known| known.session == session && known.provider == provider) {
             if replayed && self.delegate_restore_later(pane, cx) {
                 self.delegate_watch(window, cx);
             }
             return;
         }
-        self.delegate.told.insert(entity, (session.clone(), provider));
+        let tasks = self.delegate.stores.tasks.read();
+        let child = tasks.child_of_thread("", provider, &session).is_some();
+        self.delegate.told.insert(entity, Conversation { session: session.clone(), provider, child });
         self.delegate.forget();
-        let mut watch = self.delegate_relink(&session, pane, cx);
+        let mut watch = self.delegate_relink(&tasks, &session, pane, cx);
         // A Thread that is made anew for the conversation (Cursio started again, a tab was opened again) has only what the session tells: the same is done for the results that were told in it.
         watch |= self.delegate_restore_later(pane, cx);
         if watch {
@@ -1808,13 +1818,9 @@ impl Workspace {
     /// The Threads of the tasks that the conversation `session` is a part of, as far as they are open here, are tied again, and those that were at work are looked after again. The Thread in `pane` is
     /// either the one that handed work out, and the Threads that did it are its helpers, or the one that did it, and it is a helper of the Thread that handed it out where that is open: whichever of
     /// the two says its conversation first, the other is found when it does. Says whether there are any to look after.
-    fn delegate_relink(&mut self, session: &str, pane: PaneId, cx: &mut Context<Self>) -> bool {
+    fn delegate_relink(&mut self, tasks: &crate::assistant_tasks::book::Book, session: &str, pane: PaneId, cx: &mut Context<Self>) -> bool {
         // Either side may have opened first. Their agents may even have given the two sides the same id.
-        let mine: Vec<(OperationId, Link, bool, Caller)> = self
-            .delegate
-            .stores
-            .tasks
-            .read()
+        let mine: Vec<(OperationId, Link, bool, Caller)> = tasks
             .all()
             .iter()
             .filter_map(|task| {
