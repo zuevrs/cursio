@@ -77,3 +77,43 @@ fn a_thread_that_is_not_what_it_was_at_the_go_is_not_served_in_the_time_before_t
     is_not_served_after(|station| station.thread_began(THREAD, ThreadFacts { a_person_is_at_it: false, ..facts("claude") }), "no person at it");
     is_not_served_after(|station| station.thread_ended(THREAD), "closed");
 }
+
+#[test]
+fn a_queued_go_cannot_pass_from_a_bot_to_a_person_in_the_same_pane() {
+    let scene = scene();
+    scene.station.thread_began(THREAD, ThreadFacts { a_person_is_at_it: false, ..facts("claude") });
+    scene.station.select(Some(THREAD));
+    scene.station.request(scene.card(THREAD, "Claude"));
+    scene.station.thread_began(THREAD, facts("claude"));
+    scene.settle();
+    assert!(is_refused(&scene));
+    assert_eq!(scene.asked_of_the_platform(), 0);
+    scene.go(THREAD);
+    assert!(scene.is_open());
+}
+
+#[test]
+fn a_return_to_the_same_person_before_cleanup_does_not_restore_the_old_share() {
+    is_not_served_after(|station| {
+        station.thread_began(THREAD, ThreadFacts { a_person_is_at_it: false, ..facts("claude") });
+        station.thread_began(THREAD, facts("claude"));
+    }, "a bot took the pane and left");
+    is_not_served_after(|station| {
+        station.thread_ended(THREAD);
+        station.thread_began(THREAD, facts("claude"));
+    }, "reopened");
+}
+
+#[test]
+fn selecting_the_recipient_after_the_go_does_not_authorize_an_old_request() {
+    let scene = scene();
+    scene.thread(THREAD);
+    scene.station.select(None);
+    scene.station.request(scene.card(THREAD, "Claude"));
+    scene.station.select(Some(THREAD));
+    scene.settle();
+    assert!(is_refused(&scene));
+    assert_eq!(scene.asked_of_the_platform(), 0);
+    scene.go(THREAD);
+    assert!(scene.is_open());
+}

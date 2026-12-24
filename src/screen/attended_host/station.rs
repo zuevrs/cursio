@@ -43,7 +43,9 @@ pub struct ThreadFacts {
 
 #[derive(Default)]
 struct Seen {
-    threads: HashMap<String, ThreadFacts>,
+    // Keep the same allocation across identical frame reports. Closing, changing or reopening a
+    // Thread breaks consent even when all its fields later look the same.
+    threads: HashMap<String, Arc<ThreadFacts>>,
     selected: Option<String>,
 }
 
@@ -54,7 +56,7 @@ struct Task {
     live: Arc<Live>,
     bridge: Arc<Bridge>,
     /// What the window said of the Thread when the person pressed Go: its agent, its pane and whether a person is at it. What the person agreed to was that, and no other.
-    facts: ThreadFacts,
+    facts: Arc<ThreadFacts>,
 }
 
 /// The picture of a whole screen that the person was shown and has not yet said yes to: whose card it is on, which screen it is of, the word that names it, and what the window said of the Thread
@@ -63,7 +65,7 @@ struct Previewed {
     owner: String,
     display: u32,
     picture: String,
-    facts: ThreadFacts,
+    facts: Arc<ThreadFacts>,
 }
 
 pub struct Station {
@@ -145,29 +147,25 @@ impl Station {
     /// A Thread has an agent running and a person at it, or none. Told again as it is, it is no news; told as another agent, another pane or another word of who is at it, what was lent to
     /// the Thread before is not lent to this one.
     pub fn thread_began(&self, thread: &str, facts: ThreadFacts) {
-        let switched = {
+        let previous = {
             let mut seen = self.seen.locked();
-            let switched = match seen.threads.get(thread) {
-                Some(known) if *known == facts => return,
-                known => known.is_some(),
-            };
-            seen.threads.insert(thread.to_string(), facts);
-            switched
+            if seen.threads.get(thread).is_some_and(|known| **known == facts) {
+                return;
+            }
+            seen.threads.insert(thread.to_string(), Arc::new(facts))
         };
-        if switched {
+        if let Some(previous) = previous {
             self.forget_preview_of(thread);
-        }
-        if switched && self.task.locked().as_ref().is_some_and(|task| task.thread == thread) {
-            self.finish_later(None);
+            self.finish_later(&previous);
         }
     }
 
     /// A Thread is closed, or its agent was switched: what was lent to it ends, and nothing is lent to it again until its next Go.
     pub fn thread_ended(&self, thread: &str) {
-        self.seen.locked().threads.remove(thread);
+        let previous = self.seen.locked().threads.remove(thread);
         self.forget_preview_of(thread);
-        if self.task.locked().as_ref().is_some_and(|task| task.thread == thread) {
-            self.finish_later(None);
+        if let Some(previous) = previous {
+            self.finish_later(&previous);
         }
     }
 
@@ -207,7 +205,7 @@ impl Station {
     /// call while nothing is open, is refused and reaches no window.
     pub fn relay(&self, sender: &str, arguments: &Value) -> Value {
         let known = self.seen.locked().threads.get(sender).cloned();
-        let live = self.task.locked().as_ref().filter(|task| task.thread == sender && known.as_ref() == Some(&task.facts)).map(|task| task.live.clone());
+        let live = self.task.locked().as_ref().filter(|task| task.thread == sender && known.as_ref().is_some_and(|facts| Arc::ptr_eq(facts, &task.facts))).map(|task| task.live.clone());
         match live {
             Some(live) => live.call(sender, arguments),
             None => closed(),
@@ -259,7 +257,7 @@ impl Station {
     // ---- opening and closing ------------------------------------------------------------------------------------------------
 
     /// The person's Go for `owner`: verified against what the window says, then the assembly is opened for that Thread alone and the request goes on to it.
-    fn begin(&self, owner: &str, request: ui::Request, pressed_at: u64) {
+    fn begin(&self, owner: &str, request: ui::Request, pressed_at: u64, chosen: Option<Arc<ThreadFacts>>) {
         if self.stops.load(Ordering::SeqCst) != pressed_at {
             return;
         }
@@ -272,12 +270,15 @@ impl Station {
         }
         let Some(facts) = facts else { return self.refused(owner, "that Thread has no agent running here") };
         // A Thread that no person is at (an Automation's, or one that another agent started) would be refused every call by the door: the Go is refused here, where the person can read why.
-        if !facts.a_person_is_at_it {
+        let Some(chosen) = chosen else {
+            return self.refused(owner, "that Thread is not the one open in front of you: press Share in it");
+        };
+        if !chosen.a_person_is_at_it || !facts.a_person_is_at_it {
             return self.refused(owner, "that Thread was not started by you: a window is lent only to a Thread that you began");
         }
         // The yes is for who the card said would get the window. An agent that was switched in since is not who the person was asked about: they choose the window again and see the new one.
         if let ui::Request::Grant { recipient, .. } = &request
-            && !is_the_agent(&recipient.agent, &facts.agent)
+            && (!is_the_agent(&recipient.agent, &facts.agent) || !Arc::ptr_eq(&chosen, &facts))
         {
             return self.refused(owner, "the agent of that Thread was switched since you were asked: choose the window again to see who gets it");
         }
@@ -320,7 +321,7 @@ impl Station {
     /// The Go on the card of a whole screen, which said that everything on it is shown: the picture of the screen that the person is to be asked about is made for them alone
     /// (`Platform::peek_display`: they were warned by the card, which a preview of a whole screen always is), and their card is given it. Nothing is opened, bound or lent, and the picture is kept
     /// for the yes that follows it. One that cannot be made is told in words, and the person is not asked.
-    fn preview(&self, owner: &str, display: u32, facts: ThreadFacts, pressed_at: u64) {
+    fn preview(&self, owner: &str, display: u32, facts: Arc<ThreadFacts>, pressed_at: u64) {
         // One share at a time: what an earlier Go made is over when the next one is pressed.
         let old = self.task.locked().take();
         if let Some(old) = old {
@@ -353,9 +354,9 @@ impl Station {
 
     /// Whether `picture` is the one that was shown to `owner`, of the screen `display`, in the Thread as it is now (`facts`). What was kept is used up by the yes, and by what refuses it: a picture that
     /// is not the one kept is no yes, and the adapter is told to forget what it holds, so that nothing else can use it.
-    fn is_the_picture_shown(&self, owner: &str, display: u32, picture: &str, facts: &ThreadFacts) -> bool {
+    fn is_the_picture_shown(&self, owner: &str, display: u32, picture: &str, facts: &Arc<ThreadFacts>) -> bool {
         let held = self.previewed.locked().take();
-        let same = held.is_some_and(|held| held.owner == owner && held.display == display && held.picture == picture && held.facts == *facts);
+        let same = held.is_some_and(|held| held.owner == owner && held.display == display && held.picture == picture && Arc::ptr_eq(&held.facts, facts));
         if !same {
             self.platform.withdraw_screen();
         }
@@ -378,7 +379,7 @@ impl Station {
         }
     }
 
-    fn open_for(&self, owner: &str, facts: &ThreadFacts) -> Result<Task, String> {
+    fn open_for(&self, owner: &str, facts: &Arc<ThreadFacts>) -> Result<Task, String> {
         let policy = GuardPolicy::new(Arc::new(Looking { station: self.me.clone(), platform: self.platform.clone() }));
         let live = Live::open(Consent::when(true), Some(policy.clone()), self.platform.clone(), self.agent.clone()).map_err(|refusal| refusal.reason)?;
         live.look_after_steps();
@@ -395,27 +396,28 @@ impl Station {
         let station = self.me.clone();
         bridge.on_over(move || {
             if let Some(station) = station.upgrade() {
-                station.finish(Some(serial));
+                station.finish(serial);
             }
         });
         Ok(Task { serial, thread: owner.to_string(), live, bridge, facts: facts.clone() })
     }
 
-    /// Closes what is open: the lease is taken back, the Thread is let go, the doors are shut and nothing is left behind. Only the task `only` names, if one is named: an end that was
+    /// Closes what is open: the lease is taken back, the Thread is let go, the doors are shut and nothing is left behind. Only the task `serial` names: an end that was
     /// noticed late is not the end of the task that came after it.
-    fn finish(&self, only: Option<u64>) {
+    fn finish(&self, serial: u64) {
         let task = {
             let mut held = self.task.locked();
-            if held.as_ref().is_some_and(|task| only.is_none_or(|serial| task.serial == serial)) { held.take() } else { None }
+            if held.as_ref().is_some_and(|task| task.serial == serial) { held.take() } else { None }
         };
         if let Some(task) = task {
             task.live.close();
         }
     }
 
-    fn finish_later(&self, only: Option<u64>) {
-        let Some(station) = self.me.upgrade() else { return };
-        (self.run)(Box::new(move || station.finish(only)));
+    fn finish_later(&self, previous: &Arc<ThreadFacts>) {
+        let serial = self.task.locked().as_ref().filter(|task| Arc::ptr_eq(&task.facts, previous)).map(|task| task.serial);
+        let (Some(serial), Some(station)) = (serial, self.me.upgrade()) else { return };
+        (self.run)(Box::new(move || station.finish(serial)));
     }
 
     /// The strip is told that the share did not begin, in words.
@@ -433,7 +435,11 @@ impl ui::Controller for Station {
         if let ui::Request::Grant { owner, .. } = &request {
             let (owner, Some(station)) = (owner.clone(), self.me.upgrade()) else { return };
             let pressed_at = self.stops.load(Ordering::SeqCst);
-            (self.run)(Box::new(move || station.begin(&owner, request, pressed_at)));
+            let chosen = {
+                let seen = self.seen.locked();
+                seen.threads.get(&owner).filter(|_| seen.selected.as_ref() == Some(&owner)).cloned()
+            };
+            (self.run)(Box::new(move || station.begin(&owner, request, pressed_at, chosen)));
             return;
         }
         if matches!(request, ui::Request::Stop(_)) {
