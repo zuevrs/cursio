@@ -563,6 +563,13 @@ impl Workspace {
         Some(crate::chat_ui::Addressee { name, role, project, avatar: crate::assistant_space::avatar_of(&id) })
     }
 
+    /// Legacy transfers know only a session id. They cannot establish
+    /// ownership when an assistant has ever used the same local id.
+    pub(super) fn plain_draft_session(&self, session: &str) -> bool {
+        self.machine.is_some() || !self.assistants_seen().snapshot.all().iter().flat_map(|one| &one.bindings)
+            .any(|tie| tie.conversation.as_deref() == Some(session))
+    }
+
     /// What the words that the Thread of `pane` leaves on the disk are kept for, where it is an assistant's: the assistant and the Project it works in, by their ids. The Thread reads and writes under keys
     /// that carry it (`chat_ui::view_draft::scoped_pane_draft_key`), so that the Thread of another assistant, given the number of this pane after a restart, never finds them. None for every other Thread.
     pub(super) fn draft_scope_of(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<String> {
@@ -588,18 +595,7 @@ impl Workspace {
             }
             return Some(format!("{}:{}", one.id.as_str(), tie.project.as_str()));
         };
-        let scope = format!("{}:{}", of.assistant.as_str(), of.project.as_str());
-        // Before drafts carried an owner, only an unambiguous binding can identify
-        // their destination. Retired bindings count here too. A pending pane cannot claim one.
-        if let Some(binding) = of.binding.as_ref()
-            && let Some(session) = terminal.session()
-        {
-            let mut owners = look.snapshot.all().iter().flat_map(|one| &one.bindings).filter(|tie| tie.conversation.as_deref() == Some(session));
-            if owners.next().is_some_and(|tie| &tie.id == binding) && owners.next().is_none() {
-                ChatView::adopt_assistant_draft(session, &scope);
-            }
-        }
-        Some(scope)
+        Some(format!("{}:{}", of.assistant.as_str(), of.project.as_str()))
     }
 
     /// The Project that the Thread of `pane` works in, in the words that the line over the Thread and the page of the assistant say it in.

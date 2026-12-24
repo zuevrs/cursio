@@ -704,40 +704,13 @@ impl ChatView {
         self.machine.clone().or_else(|| self.terminal.read(cx).computer()).unwrap_or_default()
     }
 
-    /// One local assistant owned this conversation before session keys included
-    /// the assistant and Project. Never overwrite newer records or drop a failed copy.
-    pub(crate) fn adopt_assistant_draft(session: &str, scope: &str) {
-        use crate::{later_kept, scrollsave, sends_kept};
-        let Some(state) = scrollsave::draft_state_dir() else { return };
-        let old = [session_draft_key("", session, None)];
-        let new = [session_draft_key("", session, Some(scope))];
-        if scrollsave::draft_path(&state, &old[0]).exists() && !scrollsave::draft_path(&state, &new[0]).exists()
-            && let Some(draft) = scrollsave::read_chat_draft_in(&state, &old)
-            && scrollsave::write_chat_draft_whole_in(&state, &new, &draft).is_ok()
-        {
-            scrollsave::clear_draft_in(&state, &old);
-        }
-        if sends_kept::path(&state, &old[0]).exists() && !sends_kept::path(&state, &new[0]).exists() {
-            let records = sends_kept::read_in(&state, &old);
-            if !records.is_empty() && sends_kept::write_in(&state, &new, &records).is_ok() {
-                sends_kept::clear_in(&state, &old);
-            }
-        }
-        if later_kept::path(&state, &old[0]).exists() && !later_kept::path(&state, &new[0]).exists()
-            && let [later] = later_kept::read_in(&state, &old).as_slice()
-            && later_kept::write_in(&state, &new, Some(later)).is_ok()
-        {
-            later_kept::clear_in(&state, &old);
-        }
-    }
-
     pub(super) fn current_draft_keys(&self, cx: &App) -> Vec<String> {
         let machine = self.draft_machine(cx);
         let machine = machine.as_str();
         let term = self.terminal.read(cx);
         let mut keys = Vec::new();
         if let Some(session) = term.session().filter(|s| !s.is_empty()) {
-            let session_key = session_draft_key(machine, session, term.draft_scope());
+            let session_key = session_draft_key(machine, session, term.draft_scope_for(Some(session)));
             let is_resumed = term.resumed_from().is_some()
                 || term.revive.is_some()
                 || term.chat().is_some_and(|log| log.resumed.is_some());
@@ -924,11 +897,11 @@ impl ChatView {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
             return Ok(());
         };
-        let mut keys = match self.draft_scope(cx) {
+        let mut keys = match self.terminal.read(cx).draft_scope_for(session) {
             Some(scope) => {
-                let mut keys = vec![scoped_pane_draft_key(machine, pane, &scope)];
+                let mut keys = vec![scoped_pane_draft_key(machine, pane, scope)];
                 if let Some(session) = session.filter(|s| !s.is_empty()) {
-                    keys.push(session_draft_key(machine, session, Some(&scope)));
+                    keys.push(session_draft_key(machine, session, Some(scope)));
                 }
                 keys
             }
@@ -1060,6 +1033,11 @@ impl ChatView {
     /// The keys that `draft_save_now` writes the draft by: the ones this Thread has now, and every one it has looked under before.
     pub(crate) fn draft_keys_all(&self, cx: &App) -> Vec<String> {
         let mut keys = self.current_draft_keys(cx);
+        // Once the pane announces a reserved session, a bare key from its
+        // first frame cannot provide queued or scheduled messages for it.
+        if self.terminal.read(cx).draft_scope().is_some() {
+            return keys;
+        }
         for old in &self.draft_keys {
             if !keys.contains(old) {
                 keys.push(old.clone());

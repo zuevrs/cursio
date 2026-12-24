@@ -1572,7 +1572,7 @@ impl Workspace {
         };
         let focused = self.tabs[ix].focused;
         // The words that were typed there and not sent were kept under the old session when the tab was closed; the Thread that begins anew is in another one, so they go to its pane.
-        if blank && let Some(session) = closed.session.as_deref() {
+        if blank && let Some(session) = closed.session.as_deref().filter(|id| self.plain_draft_session(id)) {
             crate::chat_ui::ChatView::carry_session_draft(self.machine.as_deref().unwrap_or(""), session, focused);
         }
         self.tabs[ix].name = closed.name.clone();

@@ -555,6 +555,9 @@ pub struct Terminal {
     /// Whose work the pane is, where the window knows it before the Thread is made (an assistant and the Project it works in): the Thread keeps its words under keys that carry it
     /// (`ChatView::current_draft_keys`), so that a pane that is given the number of this one after a restart does not find them.
     draft_scope: Option<String>,
+    /// Session ids known to assistants when this Thread opened, including retired bindings.
+    /// The provider may announce its id after the first frame.
+    assistant_sessions: std::collections::HashSet<String>,
     /// The command that starts a fresh conversation of the agent in this pane, when the pane was started as a chat.
     chat_command: Option<String>,
     /// The command line that was given to `spawn` when the pane was made, before it is sent to the server.
@@ -961,6 +964,7 @@ impl Terminal {
             ran: None,
             resumed_from: None,
             draft_scope: None,
+            assistant_sessions: Default::default(),
             chat_command: None,
             initial_command: None,
             hold_launch: false,
@@ -1919,7 +1923,22 @@ impl Terminal {
 
     /// Whose work the pane is, as the window said it when the Thread was made: none for every pane that is no assistant's.
     pub fn draft_scope(&self) -> Option<&str> {
-        self.draft_scope.as_deref()
+        self.draft_scope_for(self.session())
+    }
+
+    /// The old shared session key carries no proof of who wrote its draft or
+    /// scheduled a send. Even one assistant could share this id with an ordinary Thread.
+    pub(crate) fn draft_scope_for(&self, session: Option<&str>) -> Option<&str> {
+        self.draft_scope.as_deref().or_else(|| {
+            if !self.assistant_sessions.contains(session?) {
+                return None;
+            }
+            Some(self.chat().and_then(|log| crate::vendors::by_name(&log.who)).map_or("unknown", |vendor| vendor.spec().key))
+        })
+    }
+
+    pub(crate) fn reserve_assistant_sessions(&mut self, sessions: std::collections::HashSet<String>) {
+        self.assistant_sessions = sessions;
     }
 
     /// The window says whose work the pane is (`Workspace::chat_changed_with`), before the Thread that is made over it reads its words.

@@ -14,6 +14,10 @@ const BO: &str = "asst-bo:proj-home";
 /// The Thread in pane `id`, made as the window makes it: `scope` is what the window said of whose work the pane is before the Thread was made (none for a Thread that is no assistant's), and the agent
 /// has said which conversation it is (`session`), or has not. A Thread that `resumed` went back to the conversation.
 fn thread_of(cx: &mut TestAppContext, handle: AnyWindowHandle, scope: Option<&str>, id: u32, session: Option<&str>, resumed: bool) -> Entity<ChatView> {
+    with_reserved(cx, handle, scope, id, session, resumed, &[])
+}
+
+fn with_reserved(cx: &mut TestAppContext, handle: AnyWindowHandle, scope: Option<&str>, id: u32, session: Option<&str>, resumed: bool, reserved: &[&str]) -> Entity<ChatView> {
     let link = Session::connect(false).expect("a server inside the test");
     link.close();
     let theme = Theme::new(Appearance::Dark);
@@ -22,6 +26,7 @@ fn thread_of(cx: &mut TestAppContext, handle: AnyWindowHandle, scope: Option<&st
             let mut t = Terminal::spawn(&link, id, Some(PathBuf::from("/w-assistant-drafts")), None, 100, theme.term, cx);
             t.set_size(80, 24, 8.0, 16.0);
             t.set_draft_scope(scope.map(str::to_string));
+            t.reserve_assistant_sessions(reserved.iter().map(|id| id.to_string()).collect());
             if let Some(session) = session.filter(|_| resumed) {
                 t.resumes(session.to_string());
             }
@@ -102,17 +107,30 @@ fn the_words_of_an_assistants_thread_come_back_by_its_conversation_under_any_num
 }
 
 #[gpui_kit::test]
-fn an_old_session_draft_moves_to_its_confirmed_owner_only_once(cx: &mut TestAppContext) {
+fn a_shared_session_key_proves_no_owner_of_a_draft_or_scheduled_message(cx: &mut TestAppContext) {
     let drafts = crate::testkit::scrollsave::use_test_draft_dir("assistant-drafts-upgrade");
     let (_guard, handle, _terminal, _first) = chat_window(cx, true, Vec::new());
     let old = "chat-session::old-id";
+    let original = thread_of(cx, handle, None, 2, Some("old-id"), true);
+    cx.update_window(handle, |_, window, cx| original.update(cx, |view, cx| {
+        view.composer.update(cx, |input, cx| input.set_value("Scheduled before upgrade", window, cx));
+        view.later_choose("in 2h", 1_800_000_000, window, cx).expect("scheduled");
+        view.later_save_now(cx);
+    })).unwrap();
     keep(drafts.path(), old, "Before upgrade");
-    ChatView::adopt_assistant_draft("old-id", ADA);
-    assert_eq!(kept(drafts.path(), old), None);
-    let ada = thread_of(cx, handle, Some(ADA), 5, Some("old-id"), true);
-    assert_eq!(field(cx, &ada), "Before upgrade");
-    let bo = thread_of(cx, handle, Some(BO), 6, Some("old-id"), true);
-    assert_eq!(field(cx, &bo), "");
+    let keys = [old.to_string()];
+    assert_eq!(crate::later_kept::read_in(drafts.path(), &keys).len(), 1);
+    for (scope, pane) in [(Some(ADA), 5), (None, 6)] {
+        let back = with_reserved(cx, handle, scope, pane, Some("old-id"), true, &["old-id"]);
+        assert_eq!(field(cx, &back), "");
+        cx.update(|cx| {
+            assert!(back.read(cx).later_item().is_none());
+            assert!(!back.read(cx).draft_keys_all(cx).contains(&keys[0]));
+        });
+        says(cx, handle, &back, "A new draft");
+    }
+    assert_eq!(kept(drafts.path(), old).as_deref(), Some("Before upgrade"));
+    assert_eq!(crate::later_kept::read_in(drafts.path(), &keys)[0].words, "Scheduled before upgrade");
 }
 
 #[gpui_kit::test]

@@ -35,6 +35,10 @@ impl Workspace {
             // words once the new server gives the numbers out again (`Terminal::draft_scope`).
             if let Some(scope) = self.draft_scope_of(id, cx) {
                 terminal.update(cx, |terminal, _| terminal.set_draft_scope(Some(scope)));
+            } else if local {
+                let look = self.assistants_seen();
+                let sessions = look.snapshot.all().iter().flat_map(|one| &one.bindings).filter_map(|tie| tie.conversation.clone()).collect();
+                terminal.update(cx, |terminal, _| terminal.reserve_assistant_sessions(sessions));
             }
             let chat = cx.new(|cx| ChatView::new(terminal, theme, mono, local, window, cx));
             // What `@terminal` in this chat reads: the terminal beside it (the window knows the panes; the chat does not).
@@ -914,7 +918,7 @@ impl Workspace {
         }
         let new = self.replace_for_switch(id, format!("{command}\r"), switch.cwd, session.clone(), window, cx);
         if let (Some(new), Some(words)) = (new, screen_words) {
-            ChatView::carry_screen_words(self.machine.as_deref().unwrap_or(""), new, session.as_deref(), &words);
+            ChatView::carry_screen_words(self.machine.as_deref().unwrap_or(""), new, session.as_deref().filter(|id| self.plain_draft_session(id)), &words);
         }
         // The pane that was to be let go of is still there where no pane took its place: its Thread goes on with its own words, and what it kept for the switch is not in the way of them (`keep_waiting_for_switch`).
         if new.is_none()
@@ -976,7 +980,7 @@ impl Workspace {
         let machine = self.machine.clone().unwrap_or_default();
         let kept = match self.panes.get(&id).and_then(|pane| pane.chat.clone()) {
             Some(chat) => chat.update(cx, |chat, cx| chat.keep_waiting_for_switch(&machine, id, session, waiting, cx)),
-            None => ChatView::carry_waiting_messages(&machine, id, session, waiting).map(|_| ()),
+            None => ChatView::carry_waiting_messages(&machine, id, session.filter(|id| self.plain_draft_session(id)), waiting).map(|_| ()),
         };
         kept.map_err(|why| not_kept_words(&why))
     }
