@@ -2,6 +2,7 @@
 //! audio, application data, tool descriptions or Thread history are attached to a request.
 //! A late answer belongs to its receiver alone. It can never become an action or a Thread prompt.
 use super::{Duration, Instant, clean};
+use log::info;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use std::net::Shutdown;
@@ -80,7 +81,7 @@ impl Model {
             for job in jobs {
                 let start = Instant::now();
                 let answer = request(port, &job);
-                log::info!("voice_conversation_queue_ms={} request_ms={} answered={}",
+                info!("voice conversation: queue_ms={} request_ms={} answered={}",
                     start.saturating_duration_since(job.until - WAIT).as_millis(), start.elapsed().as_millis(), answer.is_some());
                 let _ = job.send.send(answer);
             }
