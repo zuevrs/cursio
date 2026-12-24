@@ -181,6 +181,46 @@ mod disk {
     }
 
     #[test]
+    fn rollback_never_probes_an_executable_through_a_link_inside_the_kept_app() {
+        for part in ["Contents", "Contents/MacOS"] {
+            let m = mac("back-linked-folder");
+            let folder = m.previous.join(part);
+            let outside = m.root.join("elsewhere");
+            std::fs::rename(&folder, &outside).unwrap();
+            std::os::unix::fs::symlink(&outside, &folder).unwrap();
+            let result = find_app(&m.root, &m.app, &m.running, &facts(Layout::Absent, Held::Nothing), &|_| panic!("outside program was asked"));
+            assert!(result.is_err());
+        }
+    }
+
+    #[test]
+    fn rollback_refuses_an_executable_replaced_in_the_same_bundle_during_or_after_the_probe() {
+        for during in [true, false] {
+            let m = mac("back-replaced-program");
+            let replace = || {
+                let path = m.previous.join("Contents/MacOS/cursio");
+                std::fs::rename(&path, path.with_extension("before")).unwrap();
+                program(&path, 0o755);
+            };
+            let result = find_app(&m.root, &m.app, &m.running, &facts(Layout::Absent, Held::Nothing), &|_| {
+                if during {
+                    replace();
+                }
+                Ok(line(BEFORE, 7, Some(1)))
+            });
+            if during {
+                assert!(result.is_err());
+            } else {
+                let back = result.unwrap();
+                replace();
+                assert!(go_with(&back, &|_| panic!("opened a changed app"), &|_| unreachable!()).is_err());
+            }
+            assert_eq!(read(m.app.join("Contents/marker")), "this");
+            assert_eq!(read(m.previous.join("Contents/marker")), "earlier");
+        }
+    }
+
+    #[test]
     fn nothing_is_offered_where_the_earlier_app_does_not_answer_or_answers_what_is_no() {
         let m = mac("back-app-answers");
         let ask_with = |answer: Result<String, String>| find_app(&m.root, &m.app, &m.running, &facts(Layout::Version(1), Held::Maybe), &|_: &Path| answer.clone()).err();
