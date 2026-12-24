@@ -80,7 +80,7 @@ impl Model {
             for job in jobs {
                 let start = Instant::now();
                 let answer = request(port, &job);
-                log::info!("voice conversation: queue_ms={} request_ms={} answered={}",
+                log::info!("voice_conversation_queue_ms={} request_ms={} answered={}",
                     start.saturating_duration_since(job.until - WAIT).as_millis(), start.elapsed().as_millis(), answer.is_some());
                 let _ = job.send.send(answer);
             }
@@ -238,7 +238,7 @@ mod tests {
     use super::*;
     #[test]
     fn flash_has_a_short_voice_turn_without_changing_other_backends() {
-        let messages = vec![json!({"role":"user","content":"How far?"})];
+        let messages = vec![json!({"role":"user","content":"Distance?"})];
         let flash = payload("glm-5.3-flash", messages.clone());
         assert_eq!(flash["thinking"]["type"], "disabled");
         assert_eq!(flash["messages"], json!(messages));
