@@ -101,6 +101,17 @@ mod disk {
     use std::cell::RefCell;
     use std::os::unix::fs::PermissionsExt as _;
 
+    #[test]
+    fn an_unreachable_socket_keeps_the_wire_check_when_going_back() {
+        let dir = Scratch::new("back-unreachable-socket");
+        dir.create();
+        let parent = dir.path().join("runtime");
+        std::os::unix::fs::symlink("runtime", &parent).unwrap();
+        let held = held_by(&parent.join("cursio.sock"));
+        assert!(verdict(&ours(), &said(BEFORE, 6, Some(1)), Layout::Version(1), held).is_err());
+        assert!(verdict(&ours(), &said(BEFORE, 7, Some(1)), Layout::Version(1), held).is_ok());
+    }
+
     /// A file that is a program for the test's purpose: `mode` is what the person's disk would say of it.
     fn program(path: &Path, mode: u32) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

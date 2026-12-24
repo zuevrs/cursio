@@ -105,9 +105,12 @@ pub(crate) fn layout_of(text: &str, current: Option<u32>) -> Layout {
     }
 }
 
-/// Whether a server may hold programs: its socket is there.
+/// A failed lookup can hide a running server. Only a missing socket rules it out.
 pub(crate) fn held_by(socket: &Path) -> Held {
-    if std::fs::symlink_metadata(socket).is_ok() { Held::Maybe } else { Held::Nothing }
+    match std::fs::symlink_metadata(socket) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Held::Nothing,
+        _ => Held::Maybe,
+    }
 }
 
 /// Whether the build that says `theirs` may be gone back to from the one that says `ours`, the saved tabs lying as `layout` and a server held as `held`: nothing where it may, and the reason where it may not.
