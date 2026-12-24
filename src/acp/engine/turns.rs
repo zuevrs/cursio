@@ -355,7 +355,7 @@ impl Engine {
                 // The agent took the prompt into the turn that ended well and answers it with this one: its answer comes right after and is read by nobody (`answered` leaves an answer that nothing waits for), so
                 // this is no message to give back and no fault to tell.
             } else {
-                self.fail_pending_steer(steer, "the turn ended before the agent took it", out);
+                self.unanswered_steer(steer, "the turn ended before the agent took it", out);
             }
         }
         let refused = result.as_ref().ok().and_then(|value| text(value, "compactionSaid")).map(str::to_string);
@@ -955,21 +955,42 @@ impl Engine {
     /// not to go on to the next message at once, so the message goes back to the field, as what waited in the queue did when the Stop was pressed.
     /// (A stop that a Send now made is not the person's: the message that pressed it is what goes next.)
     fn give_back_steer(&mut self, steer: PendingSteer, out: &mut Vec<Out>) {
+        let stopped = self.stopped_by_person();
+        self.return_steer(steer, stopped, out);
+        if stopped {
+            self.dropped_note(1, out);
+        }
+    }
+
+    /// The relay may already have handed a Codex follow-up to the running turn. Neither the turn ending nor a lost
+    /// acknowledgment is a refusal. Give the message back to the person without ever saving it for automatic replay.
+    pub(super) fn unanswered_steer(&mut self, steer: PendingSteer, why: &str, out: &mut Vec<Out>) {
+        if steer.way != SteerWay::Turn {
+            self.fail_pending_steer(steer, why, out);
+            return;
+        }
+        self.return_steer(steer, true, out);
+        let words = format!("{}. {}", tr!("Message may not have arrived"), tr!("Look in its Thread before sending this again"));
+        let shown = self.look.red(&format!("  {words}"));
+        self.note(out, &shown);
+        self.window(out, chat::Event::Note { text: words, bad: true });
+    }
+
+    fn return_steer(&mut self, steer: PendingSteer, to_field: bool, out: &mut Vec<Out>) {
         if let Some(pos) = self.steered.iter().position(|t| *t == steer.saying.text) {
             self.steered.remove(pos);
         }
-        let stopped = self.stopped_by_person();
-        self.queue.push_front(steer.saying.clone());
-        self.save_queue();
-        // The window made a row of the turn for the message when the steer began. It is told that this row waits again, and never told the message as one that waits: no words tell a message that
-        // came back from a new one that says the same, and a person who says the same thing twice has said it twice.
-        self.window(out, chat::Event::SteerGivenBack { text: steer.saying.text, files: steer.saying.files });
-        if stopped && let Some(back) = self.queue.pop_front() {
+        let back = steer.saying;
+        if !to_field {
+            self.queue.push_front(back.clone());
             self.save_queue();
+        }
+        // Move the existing row back before taking it off the strip. A second queued message may have identical words.
+        self.window(out, chat::Event::SteerGivenBack { text: back.text.clone(), files: back.files.clone() });
+        if to_field {
             self.window(out, chat::Event::Unqueued { at: 0 });
             let files = if back.files.is_empty() { Vec::new() } else { vec![back.files] };
             self.window(out, chat::Event::QueueDropped { texts: vec![back.text], files });
-            self.dropped_note(1, out);
         }
     }
 
@@ -1016,7 +1037,7 @@ impl Engine {
         self.transcript.stepped();
     }
 
-    /// When a steer request is refused by the agent or goes unanswered, the message is not lost: it goes back to
+    /// A steer the agent refused, or an unanswered request for which another try is safe, goes back to
     /// the front of the queue and its row returns to the queued strip with a note saying why.
     pub(super) fn fail_pending_steer(&mut self, steer: PendingSteer, why: &str, out: &mut Vec<Out>) {
         let stopped = self.stopped_by_person();
@@ -1695,7 +1716,7 @@ impl Engine {
                         }
                     });
                     for steer in late {
-                        self.fail_pending_steer(steer, "no answer in time", out);
+                        self.unanswered_steer(steer, "no answer in time", out);
                     }
                 }
                 if self.opts.interactive && self.asks.is_empty() && self.page.fresh {

@@ -614,6 +614,45 @@ pub fn is_steer_request(line: &str) -> bool {
             .unwrap_or(false)
 }
 
+/// A local failure after dispatch. The engine must not replay a possibly accepted request as another turn.
+pub(crate) const STEER_UNCONFIRMED: i64 = -32097;
+
+/// Once a write has been attempted, even a lost reply must produce a response. Returning None would make the
+/// adapter send the same message a second time. Accept only the answer to this request, in a form ACP can read.
+fn connected_steer(mut stream: impl Read + Write, line: &str, id: u64) -> String {
+    let exchange = || -> Option<String> {
+        writeln!(stream, "{line}").and_then(|()| stream.flush()).ok()?;
+        let mut reader = io::BufReader::new(stream.take(MOST_IN_A_LINE as u64 + 1));
+        let mut reply = String::new();
+        if reader.read_line(&mut reply).ok()? > MOST_IN_A_LINE {
+            return None;
+        }
+        let answer: Value = serde_json::from_str(&reply).ok()?;
+        if answer.get("method").is_some() || answer.get("id")?.as_u64() != Some(id) {
+            return None;
+        }
+        let response = match (answer.get("result"), answer.get("error").filter(|e| !e.is_null())) {
+            (Some(result), None) => {
+                let turn = result.get("turnId")?.as_str()?.trim();
+                if turn.is_empty() {
+                    return None;
+                }
+                json!({"jsonrpc": "2.0", "id": id, "result": {"turnId": turn}})
+            }
+            (None, Some(error)) => {
+                let code = error.get("code")?.as_i64()?;
+                let message = error.get("message")?.as_str()?;
+                json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+            }
+            _ => return None,
+        };
+        Some(response.to_string())
+    };
+    exchange().unwrap_or_else(|| {
+        json!({"jsonrpc": "2.0", "id": id, "error": {"code": STEER_UNCONFIRMED, "message": "Delivery could not be confirmed"}}).to_string()
+    })
+}
+
 /// Sends a `turn/steer` JSON-RPC line over the side-channel socket to `cursio app-server` and reads its one-line reply.
 pub fn send_steer_via_socket(socket: &Path, line: &str) -> Option<String> {
     // What a person typed goes only to a socket that this user's own relay made: one of this user's, in a folder of this user's alone, and
@@ -621,18 +660,14 @@ pub fn send_steer_via_socket(socket: &Path, line: &str) -> Option<String> {
     if !crate::peer::own_socket(socket) {
         return None;
     }
-    let mut stream = UnixStream::connect(socket).ok()?;
+    let id = serde_json::from_str::<Value>(line).ok()?.get("id")?.as_u64()?;
+    let stream = UnixStream::connect(socket).ok()?;
     if !crate::peer::same_user(&stream) {
         return None;
     }
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    stream.write_all(line.as_bytes()).and_then(|()| stream.write_all(b"\n")).and_then(|()| stream.flush()).ok()?;
-    let mut reader = io::BufReader::new(stream);
-    let mut reply = String::new();
-    reader.read_line(&mut reply).ok()?;
-    let trimmed = reply.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_string())
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    stream.set_write_timeout(Some(Duration::from_secs(5))).ok()?;
+    Some(connected_steer(stream, line, id))
 }
 
 // ---- the control socket of the shared server ---------------------------------------------------
@@ -1088,15 +1123,22 @@ fn remember<T>(list: &mut Vec<T>, item: T) {
 struct ActiveTurn {
     thread_id: Option<String>,
     turn_id: Option<String>,
-    steer_replies: Vec<(Value, UnixStream)>,
+    /// Once the adapter has addressed a thread, notifications about other threads cannot redirect a steer.
+    bound: bool,
+    /// The adapter and ACP count independently. Give a side request its own wire id and translate only its answer.
+    steer_serial: u64,
+    steer_replies: Vec<(Value, Value, UnixStream)>,
     /// The threads that the server called ephemeral, which nothing is followed from.
     ephemeral: Vec<String>,
-    /// The `turn/start` requests that were made for one of those threads and are not answered yet. The answer names the turn that was made and no
-    /// thread, so the number of the request is how it is known to be theirs.
-    ephemeral_turns: Vec<Value>,
+    /// The answer to a start names a turn but no thread. Track which thread asked even across a switch.
+    start_threads: Vec<(Value, String)>,
 }
 
 impl ActiveTurn {
+    fn foreign(&self, thread: &str) -> bool {
+        self.bound && self.thread_id.as_deref() != Some(thread)
+    }
+
     fn is_ephemeral(&self, thread: &str) -> bool {
         self.ephemeral.iter().any(|known| known == thread)
     }
@@ -1109,16 +1151,16 @@ impl ActiveTurn {
             if !self.is_ephemeral(id) {
                 remember(&mut self.ephemeral, id.to_string());
             }
-        } else {
+        } else if !self.foreign(id) {
             self.thread_id = Some(id.to_string());
         }
     }
 
-    /// Whether `answer_to` is the number of a `turn/start` that was made for an ephemeral thread: it is then not waited for any more.
-    fn take_ephemeral_turn(&mut self, answer_to: &Value) -> bool {
-        let Some(at) = self.ephemeral_turns.iter().position(|asked| asked == answer_to) else { return false };
-        self.ephemeral_turns.remove(at);
-        true
+    /// A delayed answer to a start for an earlier thread still belongs to the adapter but not to this turn.
+    fn other_start(&mut self, answer_to: &Value) -> bool {
+        let Some(at) = self.start_threads.iter().position(|(asked, _)| asked == answer_to) else { return false };
+        let (_, thread) = self.start_threads.remove(at);
+        self.is_ephemeral(&thread) || self.foreign(&thread)
     }
 }
 
@@ -1132,14 +1174,16 @@ fn note_client_line(active: &Mutex<ActiveTurn>, line: &str, reply_to: Option<Uni
     if matches!(method.as_str(), "thread/resume" | "thread/start" | "turn/start")
         && let Some(tid) = value.pointer("/params/threadId").and_then(Value::as_str).filter(|s| !s.is_empty())
     {
-        if state.is_ephemeral(tid) {
-            // Not followed, but the answer to its `turn/start` will name a turn and no thread: the number of the request is kept to know it then.
-            if method == "turn/start"
-                && let Some(id) = value.get("id")
-            {
-                remember(&mut state.ephemeral_turns, id.clone());
+        if method == "turn/start"
+            && let Some(id) = value.get("id")
+        {
+            remember(&mut state.start_threads, (id.clone(), tid.to_string()));
+        }
+        if !state.is_ephemeral(tid) {
+            if state.thread_id.as_deref() != Some(tid) {
+                state.turn_id = None;
             }
-        } else {
+            state.bound = true;
             state.thread_id = Some(tid.to_string());
         }
     }
@@ -1148,7 +1192,10 @@ fn note_client_line(active: &Mutex<ActiveTurn>, line: &str, reply_to: Option<Uni
             obj.remove("jsonrpc");
         }
         if let (Some(stream), Some(id)) = (reply_to, value.get("id").cloned()) {
-            state.steer_replies.push((id, stream));
+            let wire_id = json!(format!("cursio:steer:{}", state.steer_serial));
+            state.steer_serial = state.steer_serial.wrapping_add(1);
+            value["id"] = wire_id.clone();
+            remember(&mut state.steer_replies, (wire_id, id, stream));
         }
         if let Some(params) = value.get_mut("params").and_then(Value::as_object_mut) {
             if let Some(ref tid) = state.thread_id {
@@ -1184,7 +1231,7 @@ fn note_server_line(active: &Mutex<ActiveTurn>, line: &str) -> Option<(UnixStrea
         Some("turn/started") => {
             let thread = value.pointer("/params/threadId").and_then(Value::as_str).filter(|s| !s.is_empty());
             // The turn of an ephemeral thread is not the one that a steer is for.
-            if thread.is_some_and(|tid| state.is_ephemeral(tid)) {
+            if thread.is_some_and(|tid| state.is_ephemeral(tid) || state.foreign(tid)) {
                 return None;
             }
             if let Some(tid) = thread {
@@ -1196,7 +1243,7 @@ fn note_server_line(active: &Mutex<ActiveTurn>, line: &str) -> Option<(UnixStrea
         }
         Some("turn/completed") => {
             // The end of an ephemeral thread's turn is no end of the chat's: it comes while the chat's turn runs.
-            if value.pointer("/params/threadId").and_then(Value::as_str).is_some_and(|tid| state.is_ephemeral(tid)) {
+            if value.pointer("/params/threadId").and_then(Value::as_str).is_some_and(|tid| state.is_ephemeral(tid) || state.foreign(tid)) {
                 return None;
             }
             // The turn that ended is cleared only when it is the one held, or when the line names none: the completion of a turn that was
@@ -1208,24 +1255,24 @@ fn note_server_line(active: &Mutex<ActiveTurn>, line: &str) -> Option<(UnixStrea
             }
         }
         None => {
-            // Whatever the answer is, the request of an ephemeral thread's turn that it answers is not waited for any more.
-            let ephemeral_turn = value.get("id").is_some_and(|id| state.take_ephemeral_turn(id));
-            if let Some(thread) = value.pointer("/result/thread") {
-                state.note_thread(thread);
-            }
-            if !ephemeral_turn
-                && let Some(turn_id) = value.pointer("/result/turn/id").and_then(Value::as_str).filter(|s| !s.is_empty())
-            {
-                state.turn_id = Some(turn_id.to_string());
-            }
             if let Some(id) = value.get("id")
-                && let Some(pos) = state.steer_replies.iter().position(|(waiting_id, _)| waiting_id == id)
+                && let Some(pos) = state.steer_replies.iter().position(|(waiting_id, _, _)| waiting_id == id)
             {
-                let (_, stream) = state.steer_replies.remove(pos);
+                let (_, original_id, stream) = state.steer_replies.remove(pos);
+                value["id"] = original_id;
                 if let Some(obj) = value.as_object_mut() {
                     obj.insert("jsonrpc".to_string(), json!("2.0"));
                 }
                 return Some((stream, value.to_string()));
+            }
+            let other_start = value.get("id").is_some_and(|id| state.other_start(id));
+            if let Some(thread) = value.pointer("/result/thread") {
+                state.note_thread(thread);
+            }
+            if !other_start
+                && let Some(turn_id) = value.pointer("/result/turn/id").and_then(Value::as_str).filter(|s| !s.is_empty())
+            {
+                state.turn_id = Some(turn_id.to_string());
             }
         }
         _ => {}
@@ -1442,6 +1489,9 @@ mod windows_socket_tests;
 /// The turn that the relay holds when a completion comes for a turn that was replaced (b2983).
 #[cfg(test)]
 mod late_completion_tests;
+
+#[cfg(test)]
+mod followup_tests;
 
 /// The thread that the adapter makes beside a chat to write its title, which the relay leaves alone.
 #[cfg(test)]

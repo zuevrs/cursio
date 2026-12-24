@@ -1123,7 +1123,7 @@ fn other_agents_keep_cancel_and_send_with_new_turn_tip_while_omp_stays_in_turn_s
 }
 
 #[test]
-fn codex_send_now_when_steering_is_refused_or_unanswered_returns_the_message_to_the_queue_with_a_note() {
+fn codex_send_now_when_steering_is_refused_returns_the_message_to_the_queue_with_a_note() {
     // 1. Agent refuses `turn/steer` with an error response.
     let mut talk = Talk::new(Options {
         command: vec!["npx".into(), "-y".into(), "@agentclientprotocol/codex-acp".into()],
@@ -1182,26 +1182,42 @@ fn codex_send_now_when_steering_is_refused_or_unanswered_returns_the_message_to_
     // When the turn finishes, the returned message goes first as the next turn.
     talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
     assert_eq!(prompts_sent(&talk), ["inspect src/main.rs", "also check Cargo.toml"]);
+}
 
-    // 2. Agent does not answer `turn/steer` within `SEND_NOW_WITHIN`.
-    let mut silent = Talk::new(Options {
-        command: vec!["npx".into(), "-y".into(), "@agentclientprotocol/codex-acp".into()],
-        prompt: Some("first".into()),
-        ..chatty()
-    });
-    silent.up();
-    silent.says(chat::Input::Say { text: "steered".into(), files: vec![] });
-    silent.says(chat::Input::SendNow { at: 0, text: "steered".into() });
-    silent.heard();
-
-    silent.later(Duration::from_secs(11));
-    silent.ev(Ev::Tick);
-    let told = silent.heard();
-    assert_eq!(waiting(&silent), ["steered"]);
-    assert!(
-        told.iter().any(|ev| matches!(ev, chat::Event::Note { text, bad: true } if text.contains("no answer in time") && text.contains("back in the queue"))),
-        "expected timeout note in {told:?}"
-    );
+// A missing acknowledgment used to queue a second execution even if Codex had already accepted the first.
+#[test]
+fn codex_send_now_without_confirmation_returns_the_message_to_the_field_only() {
+    for case in ["timeout", "lost reply", "end before answer"] {
+        let mut talk = Talk::new(Options {
+            command: vec!["npx".into(), "-y".into(), "@agentclientprotocol/codex-acp".into()],
+            prompt: Some("first".into()),
+            ..chatty()
+        });
+        talk.up();
+        talk.says(chat::Input::Say { text: "steered".into(), files: vec![] });
+        talk.says(chat::Input::SendNow { at: 0, text: "steered".into() });
+        let steer = talk.sent.iter().find(|m| m["method"] == "turn/steer").unwrap()["id"].clone();
+        talk.heard();
+        let end = json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}});
+        match case {
+            "timeout" => {
+                talk.later(Duration::from_secs(11));
+                talk.ev(Ev::Tick);
+            }
+            "lost reply" => talk.hears(json!({"jsonrpc": "2.0", "id": steer, "error": {"code": crate::codex_bridge::STEER_UNCONFIRMED, "message": "lost"}})),
+            _ => talk.hears(end.clone()),
+        }
+        let told = talk.heard();
+        assert!(waiting(&talk).is_empty(), "{case}");
+        assert!(told.iter().any(|ev| matches!(ev, chat::Event::Note { bad: true, .. })), "{case}: {told:?}");
+        assert!(told.iter().any(|ev| matches!(ev, chat::Event::QueueDropped { texts, .. } if texts == &["steered"])), "{case}: {told:?}");
+        talk.hears(json!({"jsonrpc": "2.0", "id": steer, "result": {"turnId": "late"}}));
+        if case != "end before answer" {
+            talk.hears(end);
+        }
+        assert_eq!(prompts_sent(&talk), ["first"], "{case}");
+        assert_eq!(talk.sent.iter().filter(|m| m["method"] == "turn/steer").count(), 1);
+    }
 }
 
 #[test]
