@@ -105,6 +105,21 @@ fn a_command_that_ended_without_a_told_code_has_not_passed() {
 }
 
 #[test]
+fn a_zero_exit_cannot_hide_a_failed_check_when_the_thread_is_replayed() {
+    let first = ran("a", "cargo test", ToolState::Done, vec![Detail::Exit(0)]);
+    let failed = ran("a", "cargo test", ToolState::Failed, vec![Detail::Exit(0)]);
+    let mut mixed = ran("b", "npm test", ToolState::Done, vec![Detail::Exit(0)]);
+    let Item::Tool(tool) = &mut mixed else { unreachable!() };
+    tool.whole.push(Detail::Exit(101));
+    let mut passed = ran("c", "cargo check", ToolState::Done, vec![Detail::Exit(0)]);
+    let Item::Tool(tool) = &mut passed else { unreachable!() };
+    tool.whole.push(Detail::Exit(0));
+    let seen = told(&[first, failed, mixed, passed]);
+    let ends: Vec<_> = seen.checks.iter().map(|check| check.ended).collect();
+    assert_eq!(ends, [Ended::Failed, Ended::Code(101), Ended::Zero]);
+}
+
+#[test]
 fn each_way_that_a_command_ends_comes_to_one_outcome() {
     let items = [
         ran("a", "cargo test", ToolState::Done, vec![Detail::Exit(101)]),

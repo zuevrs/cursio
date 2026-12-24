@@ -37,7 +37,7 @@ pub enum Ended {
     Zero,
     /// A code that is not zero was told.
     Code(i32),
-    /// The tool said it failed and gave no code.
+    /// The tool said it failed without a nonzero exit code.
     Failed,
     /// A person stopped it, or it was cancelled, before it ended.
     Stopped,
@@ -331,16 +331,23 @@ fn visible_of(tool: &crate::chat::Tool) -> Visible {
 
 /// How a tool ended, as its rows tell it.
 fn ended_of(tool: &crate::chat::Tool) -> Ended {
-    let code = tool.details.iter().chain(tool.whole.iter()).find_map(|detail| if let Detail::Exit(code) = detail { Some(*code) } else { None });
-    match (tool.state, code) {
-        (ToolState::Running, _) => Ended::Running,
-        (ToolState::Stopped, _) => Ended::Stopped,
-        // Only a code explicitly supplied with the command proves a zero.
-        (_, Some(0)) => Ended::Zero,
-        (_, Some(code)) => Ended::Code(code),
-        (ToolState::Failed, None) => Ended::Failed,
-        (ToolState::Done, None) => Ended::NoCode,
+    match tool.state {
+        ToolState::Running => return Ended::Running,
+        ToolState::Stopped => return Ended::Stopped,
+        ToolState::Done | ToolState::Failed => {}
     }
+    // A summary and its full output can both report exit codes. A zero cannot
+    // overrule a failure reported by the tool or by another part of the call.
+    let mut zero = false;
+    for detail in tool.details.iter().chain(&tool.whole) {
+        if let Detail::Exit(code) = detail {
+            if *code != 0 {
+                return Ended::Code(*code);
+            }
+            zero = true;
+        }
+    }
+    if tool.state == ToolState::Failed { Ended::Failed } else if zero { Ended::Zero } else { Ended::NoCode }
 }
 
 /// The checks that the rows of a Thread hold, for the Thread `thread`, which must be the one that does the task `binding` is of: the rows of another Thread are another task's and are refused, whole.
