@@ -211,7 +211,12 @@ impl ChatView {
                     return Wrote::Sent;
                 }
                 // Where they stand is followed from now on, so that a word that the person puts right in them can be offered (`dictation_terms.rs`).
-                self.dictation_inserted(at, &said.words, corrected, corrections, cx);
+                if let Some(corrected) = corrected {
+                    self.dictation_inserted(at, &said.words, corrected, corrections, cx);
+                } else {
+                    // Editing a literal command, path or code sample is not a dictionary correction.
+                    self.dictation_insertion_goes(cx);
+                }
                 Wrote::Written
             }
         }

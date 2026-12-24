@@ -63,10 +63,10 @@ pub(super) struct Asked {
 
 impl ChatView {
     /// The words of a talk with the entries put in, for the place that they are written at: what is written, and what was put in. The words that were heard stay what they were in `said.literal`.
-    pub(super) fn dictation_corrected(draft: &str, range: &Range<usize>, said: &Dictated, corrections: &Corrections) -> (Dictated, Corrected) {
+    pub(super) fn dictation_corrected(draft: &str, range: &Range<usize>, said: &Dictated, corrections: &Corrections) -> (Dictated, Option<Corrected>) {
         let kind = terms::kind_at(draft, range.clone(), &said.words);
         let corrected = terms::apply(&corrections.terms, corrections.here(), kind, &said.words);
-        (Dictated { words: corrected.text.clone(), ..said.clone() }, corrected)
+        (Dictated { words: corrected.text.clone(), ..said.clone() }, (kind == terms::Kind::Prose).then_some(corrected))
     }
 
     /// The words of a message that starts a Thread (the new tab's page) with the entries put in: there is no draft to read, so what the words are is read from the words.

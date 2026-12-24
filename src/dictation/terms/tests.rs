@@ -150,6 +150,33 @@ fn a_path_an_address_a_flag_a_variable_code_or_a_mention_is_left_as_it_is_and_th
 }
 
 #[test]
+fn words_inserted_into_a_path_already_in_the_field_stay_literal() {
+    for (before, after) in [("look in src/", ""), ("open C:\\code\\", ".rs"), ("see ", "/main.rs")] {
+        let draft = format!("{before}old{after}");
+        assert_eq!(kind_at(&draft, before.len()..before.len() + 3, "курсио"), Kind::Command);
+    }
+    let before = "look in src/ and ";
+    assert_eq!(kind_at(before, before.len()..before.len(), "курсио"), Kind::Prose);
+}
+
+#[test]
+fn the_dictionary_preserves_fenced_and_inline_code_and_resumes_after_the_closing_mark() {
+    let terms = [everywhere("курсио", "Cursio")];
+    for (open, close) in [
+        ("~~~rust\nlet name = ", "\n~~~\n"),
+        ("  ~~~~sh\n~~~\n```\n", "\n~~~~~\n"),
+        ("````md\r\n```\r\n", "\r\n````\r\n"),
+        ("run ``show `a` ", "`` "),
+    ] {
+        let put = |draft: &str| kind_at(draft, draft.len()..draft.len(), "курсио");
+        assert_eq!(put(open), Kind::Command, "{open:?}");
+        let draft = format!("{open}курсио{close}");
+        assert_eq!(put(&draft), Kind::Prose, "{draft:?}");
+        assert_eq!(in_prose(&terms, &format!("{draft}курсио")), format!("{draft}Cursio"));
+    }
+}
+
+#[test]
 fn a_match_does_not_reach_across_a_guarded_piece() {
     let terms = [everywhere("курсио код", "Cursio Code")];
     assert_eq!(in_prose(&terms, "курсио ~/x код"), "курсио ~/x код");

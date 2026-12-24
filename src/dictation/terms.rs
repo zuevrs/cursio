@@ -43,11 +43,10 @@ pub fn kind_at(draft: &str, range: Range<usize>, words: &str) -> Kind {
     if first.is_some_and(|first| COMMAND_MARKS.contains(&first)) {
         return Kind::Command;
     }
-    if before.matches("```").count() % 2 == 1 {
+    if guard::touches_path(before, after) || guard::code_ranges(before).last().is_some_and(|code| code.contains(&before.len())) {
         return Kind::Command;
     }
-    let line = before.rsplit('\n').next().unwrap_or("").replace("```", "");
-    if line.matches('`').count() % 2 == 1 { Kind::Command } else { Kind::Prose }
+    Kind::Prose
 }
 
 /// What the corrected words that are kept say, for the words of one talk and the project it was begun in: an owned copy, taken when the words come, so that what is offered after a

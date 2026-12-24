@@ -133,10 +133,17 @@ fn a_draft_that_is_a_command_or_code_is_typed_into_as_it_was_said(cx: &mut TestA
         ("# note ", "# note курсио "),
         ("look:\n```\nlet x = ", "look:\n```\nlet x = курсио "),
         ("run `", "run `курсио "),
+        ("run ``", "run ``курсио "),
+        ("see src/", "see src/курсио "),
+        ("~~~rs\nlet x = ", "~~~rs\nlet x = курсио "),
     ] {
         let (_guard, handle, view) = begun(cx, start, start.len()..start.len());
         assert_eq!(arrive_with(cx, handle, &view, true, &said("курсио"), &mine("курсио", "Cursio")), Wrote::Written);
         assert_eq!(draft(cx, &view), expected, "after {start:?} the words are what was said");
+        select(cx, &view, start.len()..start.len() + "курсио".len());
+        type_in(cx, handle, "Other");
+        stand_still(cx);
+        assert!(offer(cx, &view).is_none(), "an edit inside {start:?} must not teach the dictionary");
     }
     // A message that is prose in the same Thread is corrected, so the two are told apart by where the words go.
     let (_guard, handle, view) = begun(cx, "see ", 4..4);

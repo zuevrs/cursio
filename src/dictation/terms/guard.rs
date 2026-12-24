@@ -45,11 +45,67 @@ fn looks_like_code(text: &str, words: &[(usize, usize)]) -> bool {
     }
 }
 
+/// Words dictated into a path already in the field are only part of its name. Check the
+/// non-blank characters touching the insertion on both sides, including a selection being replaced.
+pub(super) fn touches_path(before: &str, after: &str) -> bool {
+    let left = before.rsplit(char::is_whitespace).next().unwrap_or("");
+    let right = after.split(char::is_whitespace).next().unwrap_or("");
+    [left, right].iter().any(|part| part.contains(['/', '\\']))
+}
+
+/// Byte ranges where a correction would edit code. A partial draft can end before the closing
+/// mark, so an open range includes the caret at the end. These offsets are never used for slicing.
+pub(super) fn code_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut ranges = Vec::new();
+    if !text.contains('`') && !text.contains("~~~") {
+        return ranges;
+    }
+    let mut fence = None;
+    let mut inline = None;
+    let mut offset = 0;
+    for row in text.split_inclusive('\n') {
+        let start = offset;
+        offset += row.len();
+        if let Some((from, mark, size)) = fence {
+            if crate::code_fence::closes(row, mark, size) {
+                ranges.push(from..offset);
+                fence = None;
+            }
+            continue;
+        }
+        if let Some(open) = crate::code_fence::open(row) {
+            if let Some((from, _)) = inline.take() {
+                ranges.push(from..start);
+            }
+            fence = Some((start, open.mark, open.size));
+            continue;
+        }
+        // A single backtick inside a pair of double backticks is ordinary code.
+        let mut at = 0;
+        while let Some(next) = row[at..].find('`') {
+            at += next;
+            let size = row.as_bytes()[at..].iter().take_while(|&&byte| byte == b'`').count();
+            match inline {
+                Some((from, opening)) if opening == size => {
+                    ranges.push(from..start + at + size);
+                    inline = None;
+                }
+                None => inline = Some((start + at, size)),
+                _ => {}
+            }
+            at += size;
+        }
+    }
+    if let Some(from) = fence.map(|(from, _, _)| from).or_else(|| inline.map(|(from, _)| from)) {
+        ranges.push(from..usize::MAX);
+    }
+    ranges
+}
+
 /// The pieces of `phrase`, in order, each with its words and whether it is guarded.
 pub(super) fn pieces(phrase: &str) -> Vec<Piece> {
     let mut pieces = Vec::new();
-    // Between two backticks everything is code, whatever the pieces look like.
-    let mut inside_ticks = false;
+    let mut code = code_ranges(phrase).into_iter().peekable();
     let mut began: Option<usize> = None;
     for (at, ch) in phrase.char_indices().chain(std::iter::once((phrase.len(), ' '))) {
         match (ch.is_whitespace(), began) {
@@ -59,11 +115,11 @@ pub(super) fn pieces(phrase: &str) -> Vec<Piece> {
                 let text = &phrase[from..at];
                 let words: Vec<(usize, usize)> = spans_of(text).into_iter().map(|(first, last)| (from + first, from + last)).collect();
                 let folded = words.iter().map(|(first, last)| fold::lower(&phrase[*first..*last])).collect();
-                let ticks = text.matches('`').count();
-                let guarded = inside_ticks || ticks > 0 || looks_like_code(text, &words.iter().map(|(first, last)| (first - from, last - from)).collect::<Vec<_>>());
-                if ticks % 2 == 1 {
-                    inside_ticks = !inside_ticks;
+                while code.peek().is_some_and(|range| range.end <= from) {
+                    code.next();
                 }
+                let guarded = code.peek().is_some_and(|range| range.start < at)
+                    || looks_like_code(text, &words.iter().map(|(first, last)| (first - from, last - from)).collect::<Vec<_>>());
                 pieces.push(Piece {
                     bare_start: words.first().is_some_and(|(first, _)| *first == from),
                     bare_end: words.last().is_some_and(|(_, last)| *last == at),
