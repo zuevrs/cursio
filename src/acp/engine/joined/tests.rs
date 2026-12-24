@@ -532,6 +532,44 @@ fn combining_cannot_evict_a_later_draft_and_its_file_on_restart() {
 }
 
 #[test]
+fn a_write_failure_during_a_join_or_split_keeps_the_same_rows_in_the_thread_and_on_disk() {
+    let state = Scratch::new("waiting-replace");
+    let files = files_in(&state, &["first.txt", "second.txt"]);
+    let mut talk = Talk::new(chatty());
+    talk.engine.queue_folder = Some(state.path().to_path_buf());
+    talk.up();
+    talk.says(say("working", &[]));
+    talk.says(say("first", &[&files[0]]));
+    talk.says(say("second", &[&files[1]]));
+    let keys = talk.engine.queue_keys();
+    let mut window = Window::new();
+    window.hears(&mut talk);
+    let first = ids(&window);
+    let before = read_queue_in(state.path(), &keys);
+    crate::testkit::atomic_file::kit::fail_next_rename(libc::EXDEV);
+    join(&mut talk, &mut window, &first);
+    assert_eq!(ids(&window), first);
+    assert_eq!(talk.engine.queued_words(), ["first", "second"]);
+    assert_eq!(read_queue_in(state.path(), &keys), before);
+    join(&mut talk, &mut window, &first);
+    let combined = ids(&window);
+    assert_eq!(combined.len(), 1);
+    let saved = read_queue_in(state.path(), &keys);
+    assert_eq!(saved[0].parts, before);
+    crate::testkit::atomic_file::kit::fail_next_rename(libc::EXDEV);
+    talk.says(chat::Input::QueueSplit { id: combined[0], discard: false });
+    window.hears(&mut talk);
+    assert_eq!(ids(&window), combined);
+    assert_eq!(talk.engine.queued_words(), ["first\n\nsecond"]);
+    assert_eq!(read_queue_in(state.path(), &keys), saved);
+    talk.says(chat::Input::QueueSplit { id: combined[0], discard: false });
+    window.hears(&mut talk);
+    assert_eq!(ids(&window), first);
+    assert_eq!(read_queue_in(state.path(), &keys), before);
+    assert_eq!(prompts(&talk).len(), 1);
+}
+
+#[test]
 fn a_failed_queue_write_returns_the_unsaved_message_and_file_without_touching_earlier_rows() {
     let state = Scratch::new("waiting-write");
     let files = files_in(&state, &["first.txt", "second.txt"]);

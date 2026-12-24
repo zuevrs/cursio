@@ -134,16 +134,27 @@ impl Engine {
             Err(why) => self.window(out, chat::Event::QueueRefused { split: false, why, id: 0 }),
             Ok((first, joined)) => {
                 let joined = self.named(joined);
-                let at = self.queue.iter().take(first).filter(|waiting| !waiting.wake).count();
-                let count = ids.len();
-                let words = Words { text: joined.text.clone(), files: joined.files.clone() };
-                // The one step: the lines are gone and the one that they make stands where the first stood, with nothing sent, moved or asked in between.
-                self.queue.drain(first..first + count);
-                self.queue.insert(first, joined);
-                self.save_queue();
-                self.window(out, chat::Event::QueueReplaced { at, count, with: vec![words] });
+                self.replace_waiting(first, ids.len(), vec![joined], out);
             }
         }
+    }
+
+    /// Apply one replacement only after its file is safe. A failed write must leave the same rows,
+    /// names and files in the window, the running Thread and the session restored after a restart.
+    fn replace_waiting(&mut self, first: usize, count: usize, replacement: Vec<Saying>, out: &mut Vec<Out>) {
+        let after = self.queue.iter().take(first).chain(replacement.iter()).chain(self.queue.iter().skip(first + count));
+        if let Err(error) = self.write_waiting(after) {
+            let text = tr_f!("Could not save the queue. No messages changed. {why}", why = crate::io_words::why(&error));
+            self.window(out, chat::Event::Note { text, bad: true });
+            return;
+        }
+        let at = self.queue.iter().take(first).filter(|waiting| !waiting.wake).count();
+        let with = replacement.iter().map(|message| Words { text: message.text.clone(), files: message.files.clone() }).collect();
+        self.queue.drain(first..first + count);
+        for (n, message) in replacement.into_iter().enumerate() {
+            self.queue.insert(first + n, message);
+        }
+        self.window(out, chat::Event::QueueReplaced { at, count, with });
     }
 
     /// What the combination of these names would be, and where it stands in the queue, or why it cannot be made. The queue is not touched: whatever is wrong with any of the lines,
@@ -229,14 +240,10 @@ impl Engine {
             self.window(out, chat::Event::QueueRefused { split: true, why, id });
             return;
         };
-        let at = self.queue.iter().take(place).filter(|waiting| !waiting.wake).count();
-        let Some(combination) = self.queue.remove(place) else { return };
-        let with: Vec<Words> = combination.parts.iter().map(|part| Words { text: part.text.clone(), files: part.files.clone() }).collect();
-        for (n, part) in combination.parts.into_iter().enumerate() {
-            self.queue.insert(place + n, Saying { text: part.text, files: part.files, id: part.id, ..Saying::default() });
-        }
-        self.save_queue();
-        self.window(out, chat::Event::QueueReplaced { at, count: 1, with });
+        let split = self.queue[place].parts.iter()
+            .map(|part| Saying { text: part.text.clone(), files: part.files.clone(), id: part.id, ..Saying::default() })
+            .collect();
+        self.replace_waiting(place, 1, split, out);
     }
 
     /// A combination that was taken back and comes back (`chat::Input::SayAgain`): said as any message is, with what it was made of, where the engine kept it.
