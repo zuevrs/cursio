@@ -1,3 +1,11 @@
+lookups = [
+    ["найди в этом окне кнопку ", " и нажми ее", "нажми"],
+    ["найди в этом окне кнопку ", " нажми на нее", "нажми"],
+    ["найди кнопку ", " и нажми ее", "нажми"],
+    ["найди кнопку ", " нажми на нее", "нажми"],
+    ["find the ", " button and click it", "click"],
+]
+
 # A word of politeness at either end of an order, which says nothing of what is asked.
 polite = ["please", "пожалуйста"]
 

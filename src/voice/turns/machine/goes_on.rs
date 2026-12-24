@@ -360,6 +360,7 @@ const MOST_ORDER_WORDS: usize = 6;
 /// Speech recognition vocabulary is independent of the language of the window. If the vocabulary cannot be read, every utterance gets the full wait.
 #[derive(serde::Deserialize)]
 struct Vocabulary {
+    lookups: Vec<(String, String, String)>,
     polite: std::collections::HashSet<String>,
     order_verbs: std::collections::HashSet<String>,
     order_alone: std::collections::HashSet<String>,
@@ -407,9 +408,28 @@ pub(super) fn is_a_short_order(text: &str) -> bool {
         && !words.iter().any(|word| vocab.joins.contains(*word) || vocab.for_the_person.contains(*word) || vocab.for_the_person_stems.iter().any(|stem| word.starts_with(stem.as_str())))
 }
 
+// A shorter wait never authorizes a press. The original request still goes to the agent.
+pub(super) fn complete_lookup(words: &str) -> bool {
+    let Some(vocab) = ORDERS.as_ref() else { return false };
+    let lower = words.trim().trim_end_matches(['.', '!']).to_lowercase().replace('ё', "е");
+    vocab.lookups.iter().any(|(prefix, suffix, verb)| {
+        lower.strip_prefix(prefix).and_then(|s| s.strip_suffix(suffix))
+            .is_some_and(|title| !title.trim().is_empty() && is_a_short_order(&format!("{verb} {title}")))
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::is_a_short_order;
+    use super::{complete_lookup, is_a_short_order};
+
+    #[test]
+    fn only_complete_unambiguous_lookups_use_the_short_wait() {
+        assert!(complete_lookup("Найди в этом окне кнопку Настройки и нажми её."));
+        assert!(complete_lookup("Find the Contacts button and click it"));
+        for words in ["Найди кнопку Удалить и нажми её", "Найди кнопку Контакты и нажми", "Find the Send button and click it", "Find the Tools button and click it twice"] {
+            assert!(!complete_lookup(words));
+        }
+    }
 
     #[test]
     fn a_short_complete_order_for_a_window_is_known_in_english_and_in_russian() {
