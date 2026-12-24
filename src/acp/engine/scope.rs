@@ -600,9 +600,12 @@ impl Engine {
 
     /// The person pressed Send now on a message that waits: they have read what changed and go on in the access that the agent has.
     pub(super) fn scope_accepted(&mut self) {
-        if self.scope.held.take().is_none() {
+        // The menu already shows a requested change while the agent may still have the wider access.
+        // Only its answer can release that hold. A refusal leaves the message waiting for another press.
+        if self.scope.held.is_none() || self.access_change_waits() || self.approval_awaited() || self.before_answer() {
             return;
         }
+        self.scope.held = None;
         self.scope.restoring = None;
         self.scope.picked_over = None;
         if let Some(now) = self.access_now() {

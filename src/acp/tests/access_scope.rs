@@ -468,6 +468,33 @@ fn what_a_report_of_a_helper_would_start_waits_for_the_person_with_the_rest() {
 }
 
 #[test]
+fn send_now_during_a_change_of_restored_access_waits_for_the_actual_permissions() {
+    for accepts in [true, false] {
+        let state = Scratch::new(&format!("access-reopen-send-while-changing-{accepts}"));
+        let folder = std::env::temp_dir();
+        closed(&state, codex_in(&folder), said_in("read-only", &[]), &["first", "second"]);
+        let mut talk = reopened(&state, codex_in(&folder), said_in("agent-full-access", &[]));
+        assert_eq!(access_notes(&talk.heard()).len(), 1);
+        talk.says(chat::Input::Set { id: "mode".into(), value: "read-only".into() });
+        let asked = mode_asked(&talk).expect("a request for read-only access");
+        talk.says(chat::Input::SendNow { at: 1, text: "second".into() });
+        assert!(prompts_sent(&talk).is_empty(), "the agent has not confirmed the access yet");
+        assert_eq!(talk.engine.queued_words(), ["second", "first"]);
+        if accepts {
+            agent_takes(&mut talk, &asked, said_in("read-only", &[]));
+        } else {
+            agent_refuses(&mut talk, &asked);
+            assert!(prompts_sent(&talk).is_empty(), "the earlier press did not authorize full access");
+            assert_eq!(talk.engine.queued_words(), ["second", "first"]);
+            talk.says(chat::Input::SendNow { at: 0, text: "second".into() });
+        }
+        assert_eq!(prompts_sent(&talk), ["second"]);
+        ends_turn(&mut talk, "end_turn");
+        assert_eq!(prompts_sent(&talk), ["second", "first"]);
+    }
+}
+
+#[test]
 fn an_access_that_the_person_picks_and_the_agent_refuses_keeps_what_waits_held() {
     let state = Scratch::new("access-pick-refused");
     closed(&state, codex_in(&std::env::temp_dir()), said_in("read-only", &[]), &[]);
