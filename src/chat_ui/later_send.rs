@@ -227,7 +227,18 @@ impl ChatView {
             (Some(line), Some(log)) => power::level_now_by(line, mode_of(log)),
             _ => Level::Unknown,
         };
-        let rights = Rights { mode: log.and_then(mode_of).unwrap_or_default().to_string(), level: level_word(level).to_string() };
+        // Native omp does not report a session mode. Its effective config can change without a new session.
+        let rights = if self.approval_is_ours(cx) {
+            match self.confirmed_approval(cx) {
+                Some(value) => Rights {
+                    mode: format!("{}={value}", omp_approval::ID),
+                    level: level_word(level.join(crate::vendors::omp::approval_level(value))).to_string(),
+                },
+                None => Rights::unconfirmed(),
+            }
+        } else {
+            Rights { mode: log.and_then(mode_of).unwrap_or_default().to_string(), level: level_word(level).to_string() }
+        };
         // What the agent told is of the account in use: a Thread that runs on another has no plan of its own told, so no reset is offered, set for or waited on from the other's (`limits::shown_on`).
         let plan = log.and_then(|log| crate::limits::shown_on(&log.who, log.account_told()));
         Now { who, model: log.map(model_of).unwrap_or_default(), rights, facts, plan }

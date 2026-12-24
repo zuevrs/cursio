@@ -146,13 +146,23 @@ impl ChatView {
     }
 
     /// The agent of this Thread is omp, started on the protocol that tells no mode of its own and with no flag that sets the approval: what there is an approval to give for.
-    fn approval_is_ours(&self, cx: &App) -> bool {
+    pub(super) fn approval_is_ours(&self, cx: &App) -> bool {
         let terminal = self.terminal.read(cx);
         let Some(log) = terminal.chat().filter(|log| !log.over) else { return false };
         if log.settings.iter().any(|setting| setting.category == "mode" || setting.id == "mode") {
             return false;
         }
         self.is_omp_thread(cx) && !terminal.chat_command().is_some_and(pinned_by)
+    }
+
+    /// A scheduled message needs the confirmed value of this account, never the optimistic chip.
+    pub(super) fn confirmed_approval(&self, cx: &App) -> Option<&str> {
+        let state = &self.memory.approval;
+        let account = self.terminal.read(cx).chat()?.account_told();
+        if !state.ready || state.failed || state.task.is_some() || state.pending.is_some() || state.account.as_deref() != account {
+            return None;
+        }
+        state.held.as_deref().filter(|value| VALUES.contains(value))
     }
 
     /// Looks at the Thread after what the program told: reads the value when there is none yet (as soon as the Thread is known for omp's, so that it is there when the bar is) and again where the

@@ -276,6 +276,15 @@ fn the_clocks_tell_a_sleep_that_a_look_cannot_and_so_does_a_return_that_was_told
 }
 
 #[test]
+fn two_unconfirmed_access_readings_never_allow_a_scheduled_send() {
+    let mut message = on_the_clock(NOON);
+    let mut thread = Thread::as_written();
+    message.rights = Rights::unconfirmed();
+    thread.rights = Rights::unconfirmed();
+    assert_eq!(verdict(&message, &thread.look(NOON), Some(NOON - 1), nothing_changed), Verdict::Hold(Held::Rights));
+}
+
+#[test]
 fn what_changed_since_it_was_written_holds_it_and_says_which() {
     let message = on_the_clock(NOON);
     let held = |thread: &Thread| verdict(&message, &thread.look(NOON), Some(NOON - 1), nothing_changed);

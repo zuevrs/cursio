@@ -95,6 +95,15 @@ pub struct Rights {
     pub level: String,
 }
 
+impl Rights {
+    // An outstanding or failed read is not evidence that access stayed the same, even across two failed reads.
+    const UNCONFIRMED: &str = "unconfirmed";
+
+    pub fn unconfirmed() -> Self {
+        Self { mode: String::new(), level: Self::UNCONFIRMED.into() }
+    }
+}
+
 /// Where in the world a changed Thread has moved to: the same six things that `send_policy::Who` tells one Thread from another by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -487,7 +496,7 @@ pub fn verdict(later: &Later, look: &Look<'_>, before: Option<Unix>, stat: impl 
     if later.model != look.model {
         return Verdict::Hold(Held::Model);
     }
-    if &later.rights != look.rights {
+    if &later.rights != look.rights || look.rights.level == Rights::UNCONFIRMED {
         return Verdict::Hold(Held::Rights);
     }
     match limit_stops(&later.basis, look.plan, look.now) {

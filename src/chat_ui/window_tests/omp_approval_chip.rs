@@ -181,6 +181,35 @@ fn omp_window(
 }
 
 #[gpui_kit::test]
+fn a_scheduled_omp_message_waits_if_the_effective_access_changed_or_is_being_checked(cx: &mut TestAppContext) {
+    use crate::send_later::Held;
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("omp-later-access");
+    let omp = ApprovalRunner::holding("always-ask");
+    let (_in_place, _guard, handle, _terminal, view) = omp_window(cx, &omp, false);
+    forget_told();
+    let now = 1_800_000_000;
+    step(cx, handle, |window, cx| {
+        view.update(cx, |view, cx| {
+            view.composer.update(cx, |input, cx| input.set_value("apply the fix", window, cx));
+            view.later_choose("in 30m", now, window, cx).unwrap();
+            assert!(view.approval_pick("yolo", cx));
+            assert!(view.confirmed_approval(cx).is_none());
+        });
+    });
+    cx.run_until_parked();
+    step(cx, handle, |_, cx| {
+        view.update(cx, |view, cx| {
+            assert_eq!(view.confirmed_approval(cx), Some("yolo"));
+            for tick in (now..=now + 1800).step_by(60) {
+                view.later_look(tick, cx);
+            }
+            assert_eq!(view.later_item().and_then(|item| item.held()), Some(&Held::Rights));
+        });
+    });
+    assert_eq!(super::send_recovery::said_count(), 0);
+}
+
+#[gpui_kit::test]
 fn a_thread_of_omp_that_is_up_has_the_access_made_of_omps_config_and_its_list_has_a_row_for_each_value(cx: &mut TestAppContext) {
     let omp = ApprovalRunner::holding("yolo");
     let (_in_place, _guard, handle, _terminal, view) = omp_window(cx, &omp, false);
