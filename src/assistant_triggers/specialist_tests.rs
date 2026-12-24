@@ -1,4 +1,4 @@
-//! One specialist, from the day it is set up to the day it comes back after a pause and a restart, on the stand-ins of `fixtures.rs`: the only thing that is ever asked is the stand-in for the agent, and
+//! Specialists, from the day each is set up to the day it comes back after a pause and a restart, on the stand-ins of `fixtures.rs`: the only thing that is ever asked is the stand-in for the agent, and
 //! every call of `Rig::run` is one run of the program, so a restart is a plain second call. It is the path that a person walks, in one piece; each part of it is pinned on its own in the files beside
 //! this one, and what this adds is that the parts hold together and that no step of the way asks a model that it should not.
 
@@ -117,12 +117,14 @@ fn a_scheduled_edit_changes_only_its_worktree_and_delivers_the_saved_result_once
     use crate::assistant_tasks::record::Link;
     use crate::assistant_tasks::report::{End, Told};
     use crate::atomic_file::{Mode, write};
+    use crate::assistants::record::{Draft, Scope, Seat};
     use std::path::Path;
     use std::sync::Mutex;
 
     struct Editor<'a> {
         agents: &'a Agents,
         project: &'a Path,
+        color: &'static str,
     }
 
     impl Starter for Editor<'_> {
@@ -132,24 +134,40 @@ fn a_scheduled_edit_changes_only_its_worktree_and_delivers_the_saved_result_once
 
         fn start(&self, request: &StartRequest<'_>) -> Result<Started, Failed> {
             assert_eq!(request.access, Access::Edit);
-            assert!(request.first_message.contains("marker.txt"));
+            assert!(request.first_message.contains(&format!("Set marker.txt to {}", self.color)));
             let folder = crate::os_fs::canonical(request.folder).unwrap();
             assert!(!folder.starts_with(crate::os_fs::canonical(self.project).unwrap()));
             let file = folder.join("marker.txt");
             assert_eq!(std::fs::read_to_string(&file).unwrap(), "violet");
             let started = self.agents.start(request)?;
-            write(&file, b"indigo", Mode::Usual).unwrap();
+            write(&file, self.color.as_bytes(), Mode::Usual).unwrap();
             Ok(started)
         }
     }
 
+    struct Pair<'a>(Editor<'a>, Editor<'a>);
+
+    impl Starter for Pair<'_> {
+        fn computer(&self) -> &str {
+            ""
+        }
+
+        fn start(&self, request: &StartRequest<'_>) -> Result<Started, Failed> {
+            if request.first_message.contains(self.0.color) {
+                self.0.start(request)
+            } else {
+                self.1.start(request)
+            }
+        }
+    }
+
     #[derive(Default)]
-    struct Inbox(Mutex<Vec<String>>);
+    struct Inbox(Mutex<Vec<(String, Link, String)>>);
 
     impl Parent for Inbox {
         fn tell(&self, notice: &Notice<'_>) -> Result<String, Failed> {
-            assert_eq!(notice.to, &parent("parent-1"));
-            self.0.lock().unwrap().push(notice.text.to_owned());
+            assert_eq!(notice.to, &parent(&notice.to.thread));
+            self.0.lock().unwrap().push((notice.to.thread.clone(), notice.link.clone(), notice.text.to_owned()));
             Ok(notice.key.to_owned())
         }
     }
@@ -172,67 +190,95 @@ fn a_scheduled_edit_changes_only_its_worktree_and_delivers_the_saved_result_once
     run(&["add", "marker.txt"]);
     run(&["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "Seed the project"]);
 
-    let ask = Make {
-        assistant: world.owner.clone(),
-        folder: world.root.clone(),
-        name: "Change the marker".into(),
-        when: "every 1h".into(),
-        tz: Some("+03:00".into()),
-        brief: "Set marker.txt to indigo".into(),
-        access: Access::Edit,
-        source: parent("parent-1"),
-        quota: Quota::default(),
-    };
-    let id = world.triggers.make(&world.people, &world.tasks, ask, T0).unwrap();
-    rig.run(|process| rig.arm(process, &id, T0));
-    let trial = rig.task_of(&id, 1);
+    let other = world.people.create(Draft {
+        name: "Painter".into(),
+        role: "updates samples".into(),
+        scope: Scope::Personal,
+        host: String::new(),
+        talks: Seat { agent: "claude".into(), model: None },
+        works: Some(Seat { agent: "codex".into(), model: Some("gpt-test".into()) }),
+        allowed: vec![crate::assistants::boundary::grant("", &world.root, 1).unwrap()],
+    }).unwrap();
+    let cases = [(&world.owner, "parent-1", "indigo"), (&other, "parent-2", "teal")];
     let inbox = Inbox::default();
     let dispatcher = |run| Dispatcher::new(&world.tasks, &world.people, &rig.agents, &rig.agents, run).reporting_to(&inbox);
-    assert_eq!(dispatcher("trial").deliver_owed().unwrap().delivered, [trial.clone()]);
+    let ids = cases.map(|(owner, thread, color)| {
+        let ask = Make {
+            assistant: owner.clone(),
+            folder: world.root.clone(),
+            name: "Change the marker".into(),
+            when: "every 1h".into(),
+            tz: Some("+03:00".into()),
+            brief: format!("Set marker.txt to {color}"),
+            access: Access::Edit,
+            source: parent(thread),
+            quota: Quota::default(),
+        };
+        let id = world.triggers.make(&world.people, &world.tasks, ask, T0).unwrap();
+        rig.run(|process| rig.arm(process, &id, T0));
+        assert_eq!(dispatcher("trial").deliver_owed().unwrap().delivered, [rig.task_of(&id, 1)]);
+        assert_eq!(inbox.0.lock().unwrap().last().unwrap().0, thread);
+        id
+    });
     let due = T0 + 3600;
-    let (task, link, file, result) = {
-        let editor = Editor { agents: &rig.agents, project: &world.root };
-        let dispatch = Dispatcher::new(&world.tasks, &world.people, &editor, &rig.agents, "timer").granting(&rig.grants).metered(&rig.budget);
+    let results = {
+        let editor = |color: &'static str| Editor { agents: &rig.agents, project: &world.root, color };
+        let pair = Pair(editor("indigo"), editor("teal"));
+        let dispatch = Dispatcher::new(&world.tasks, &world.people, &pair, &rig.agents, "timer").granting(&rig.grants).metered(&rig.budget);
         let here = Here { facts: world.facts(), account: &rig.account, config: &rig.config };
         let door = TaskDoor { dispatcher: &dispatch, here };
         let driver = Driver::new(&world.triggers, &world.tasks, &door, &rig.sight, &rig.costs, Caps::default());
         assert!(driver.step(due - 1).woke.is_empty());
-        assert_eq!(driver.step(due).woke, [(id.clone(), Woke::Started { n: 2 })]);
-        assert_eq!(rig.receipt(&id, 2).cause, Cause::Time { due });
-        let task = rig.task_of(&id, 2);
-        let op = rig.task(&task);
-        let file = Path::new(&op.place.unwrap().cwd).join("marker.txt");
-        let text = std::fs::read_to_string(&file).unwrap();
-        assert_eq!(text, "indigo");
-        assert_eq!(std::fs::read_to_string(&original).unwrap(), "violet");
-        assert_eq!(std::fs::read_to_string(Path::new(&rig.task(&trial).place.unwrap().cwd).join("marker.txt")).unwrap(), "violet");
-        let result = format!("marker.txt contains {text}");
-        let link = Link { host: op.host, agent: op.executor.agent, thread: op.child.unwrap().native };
-        let done = dispatch.finished(&link, &End { how: Ending::Done, words: &result }).unwrap();
-        assert!(done.fresh && matches!(done.told, Told::Waiting { .. }));
-        (task, link, file, result)
+        let woke = driver.step(due).woke;
+        assert_eq!(woke.len(), 2);
+        // Finish the second assistant first. Both work from the same commit, in different folders.
+        [1, 0].map(|i| {
+            let id = &ids[i];
+            assert!(woke.contains(&(id.clone(), Woke::Started { n: 2 })));
+            assert_eq!(rig.receipt(id, 2).cause, Cause::Time { due });
+            let task = rig.task_of(id, 2);
+            let op = rig.task(&task);
+            assert_eq!(&op.owner, cases[i].0);
+            let file = Path::new(&op.place.unwrap().cwd).join("marker.txt");
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert_eq!(text, cases[i].2);
+            assert_eq!(std::fs::read_to_string(&original).unwrap(), "violet");
+            let trial = rig.task(&rig.task_of(id, 1));
+            assert_eq!(std::fs::read_to_string(Path::new(&trial.place.unwrap().cwd).join("marker.txt")).unwrap(), "violet");
+            let result = format!("marker.txt contains {text}");
+            let link = Link { host: op.host, agent: op.executor.agent, thread: op.child.unwrap().native };
+            let done = dispatch.finished(&link, &End { how: Ending::Done, words: &result }).unwrap();
+            assert!(done.fresh && matches!(done.told, Told::Waiting { .. }));
+            (i, task, link, file, result)
+        })
     };
-
+    assert_ne!(results[0].3, results[1].3);
     let again = dispatcher("reopened");
     again.restore().unwrap();
-    assert_eq!(again.deliver_owed().unwrap().delivered, [task.clone()]);
-    let duplicate = again.finished(&link, &End { how: Ending::Done, words: "late duplicate" }).unwrap();
-    assert!(!duplicate.fresh && matches!(duplicate.told, Told::Already { .. }));
+    let delivered = again.deliver_owed().unwrap().delivered;
+    assert_eq!(delivered.len(), 2);
+    for (_, task, link, _, _) in &results {
+        assert!(delivered.contains(task));
+        let duplicate = again.finished(link, &End { how: Ending::Done, words: "late duplicate" }).unwrap();
+        assert!(!duplicate.fresh && matches!(duplicate.told, Told::Already { .. }));
+    }
     assert!(dispatcher("reopened-again").deliver_owed().unwrap().delivered.is_empty());
-    let received = inbox.0.lock().unwrap();
-    assert_eq!(received.len(), 2, "one trial and one scheduled result");
-    assert_eq!(received[1], result);
-    drop(received);
     for now in [due, due + 1] {
         assert!(rig.run(|process| process.driver.step(now)).woke.is_empty());
     }
-    assert_eq!(rig.agents.asked(), 2);
-    assert_eq!(world.tasks.read().all().len(), 2);
-    let rows = history(&rig);
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].outcome, Outcome::Finished);
-    assert_eq!(rows[0].because, result);
-    assert_eq!(rows[0].source.as_ref().unwrap().thread, link.thread);
-    assert_eq!(std::fs::read_to_string(file).unwrap(), "indigo");
+    assert_eq!(rig.agents.asked(), 4);
+    assert_eq!(world.tasks.read().all().len(), 4);
+    let received = inbox.0.lock().unwrap();
+    assert_eq!(received.len(), 4, "one trial and one scheduled result per assistant");
+    for (i, _, link, file, result) in results {
+        let (owner, thread, color) = cases[i];
+        assert!(received[2..].contains(&(thread.to_string(), link.clone(), result.clone())));
+        let rows = rows(&rig.book(), world.tasks.read().all(), &world.people.read(), owner);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].outcome, Outcome::Finished);
+        assert_eq!(rows[0].because, result);
+        assert_eq!(rows[0].source.as_ref().unwrap().thread, link.thread);
+        assert_eq!(std::fs::read_to_string(file).unwrap(), color);
+    }
     assert_eq!(std::fs::read_to_string(original).unwrap(), "violet");
 }
