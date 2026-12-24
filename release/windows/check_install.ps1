@@ -16,7 +16,7 @@ A snapshot is a text file of lines, each `KIND|WHERE|...`, sorted:
   reg      with -Registry: the keys and values that cursio.iss writes (read, never written; the value Path of the Environment key whole, as it is written and of the kind it is, the names
            of the other values of that key and of the Run key and no more), the entry of Apps, and the names of what the machine's Uninstall keys hold, which a setup of one person
            must not change.
-  menu     the entry of the Start menu of this person, and any entry of Cursio in the Start menu of everybody.
+  menu     Cursio entries in the personal and shared Start menus. For files the size and sha-256 cover the shortcut itself, without opening its target.
 
 A compare lists each line that is in one snapshot and not in the other (`-` the first only, `+` the second only). The code is 0 when there is none, 2 when a line of `keep` differs (something of
 a person's own was changed, taken away or added: say so in the report), and 1 when only the others differ, which is what an install or an uninstall is expected to do.
@@ -180,7 +180,14 @@ foreach ($place in @(@('mine', $env:APPDATA), @('everybody', $env:ProgramData)))
     if (-not (Test-Path -LiteralPath $menu -PathType Container)) { $Lines.Add("menu|$($place[0])|no Start menu folder"); continue }
     $found = @(Get-ChildItem -LiteralPath $menu -Force | Where-Object { $_.Name -like 'Cursio*' })
     if ($found.Count -eq 0) { $Lines.Add("menu|$($place[0])|no entry of Cursio") }
-    foreach ($entry in $found) { $Lines.Add("menu|$($place[0])|entry|$(Clean $entry.Name)|$(if ($entry.PSIsContainer) { 'folder' } else { $entry.Length })") }
+    foreach ($entry in $found) {
+        $prefix = "menu|$($place[0])|entry|$(Clean $entry.Name)|"
+        if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { $Lines.Add($prefix + 'link'); continue }
+        if ($entry.PSIsContainer) { $Lines.Add($prefix + 'folder'); continue }
+        # A different target or different arguments can take the same number of bytes.
+        $hash = (Get-FileHash -LiteralPath $entry.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        $Lines.Add("$prefix$($entry.Length)|$hash")
+    }
 }
 
 $Sorted = $Lines.ToArray()

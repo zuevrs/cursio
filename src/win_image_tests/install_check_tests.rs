@@ -375,6 +375,24 @@ mod run {
     }
 
     #[test]
+    fn replacing_a_shortcut_with_one_of_the_same_size_shows_up_in_either_start_menu() {
+        let world = World::new("check-menu-replacement");
+        for (place, base) in [("mine", &world.appdata), ("everybody", &world.program_data)] {
+            let shortcut = base.join("Microsoft").join("Windows").join("Start Menu").join("Programs").join("Cursio.lnk");
+            let before = format!("{place}-before.txt");
+            let after = format!("{place}-after.txt");
+            put(&shortcut, "first");
+            assert_eq!(world.snapshot(&before, false).code, Some(0));
+            put(&shortcut, "other");
+            assert_eq!(world.snapshot(&after, false).code, Some(0));
+            let changed = world.compare(&before, &after);
+            assert_eq!(changed.code, Some(1), "{}", changed.said);
+            assert!(changed.said.contains(&format!("menu|{place}|entry|Cursio.lnk|")), "{}", changed.said);
+            assert_eq!(std::fs::read(shortcut).unwrap(), b"other");
+        }
+    }
+
+    #[test]
     fn the_same_places_written_down_twice_are_the_same_and_the_notes_hold_every_file_and_folder_with_its_size_and_sum() {
         let world = World::new("check-install-same");
         let before = world.files();
