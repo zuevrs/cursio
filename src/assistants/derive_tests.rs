@@ -272,6 +272,20 @@ fn marks_of_markdown_and_blocks_of_code_are_not_words() {
 }
 
 #[test]
+fn the_role_skips_code_examples_with_shorter_or_mixed_fences_and_quoted_blocks() {
+    for example in [
+        "~~~~markdown\n~~~\ncode fragment here\n~~~~",
+        "~~~markdown\n```\ncode fragment here\n~~~",
+        "> ~~~rs\n> code fragment here\n> ~~~",
+        "~~~markdown\n~~~more\ncode fragment here\n~~~",
+        "~~~markdown\n> ~~~\n- ~~~\ncode fragment here\n~~~",
+    ] {
+        let words = format!("{example}\nReview user reports");
+        assert_eq!(from_messages(&[person(&words)]), "Review user reports", "{example}");
+    }
+}
+
+#[test]
 fn a_line_with_too_few_words_gives_way_to_a_longer_one_and_the_longest_is_taken_when_none_is_long_enough() {
     let picked = [person("ok"), person("Triage bugs"), person("Please triage the bug reports")];
     assert_eq!(from_messages(&picked), "Please triage the bug reports");

@@ -72,17 +72,32 @@ pub fn from_messages(picked: &[Said<'_>]) -> String {
 /// The first line of a message that says something, as plain words: lines of a block of code are not words, and the marks of Markdown at the start of a line (a heading, a quote, a bullet, a number) are not
 /// either. Every run of blanks and control characters is one space.
 fn opening(text: &str) -> Option<String> {
-    let mut in_code = false;
+    let mut fence = None;
     for raw in text.lines() {
-        let line = raw.trim();
-        if line.starts_with("```") || line.starts_with("~~~") {
-            in_code = !in_code;
+        let mut body = raw.trim();
+        let mut quotes = 0;
+        while let Some(rest) = body.strip_prefix('>') {
+            body = rest.trim_start();
+            quotes += 1;
+        }
+        // A shorter fence or another marker may be part of the example itself.
+        // Neither it nor a line with trailing code ends the example.
+        if let Some((marker, width, depth)) = fence {
+            if quotes == depth && body.len() >= width && body.trim_start_matches(marker).is_empty() {
+                fence = None;
+            }
             continue;
         }
-        if in_code {
-            continue;
+        let line = unmarked(body);
+        if let Some(marker @ ('`' | '~')) = line.chars().next() {
+            let rest = line.trim_start_matches(marker);
+            let width = line.len() - rest.len();
+            if width >= 3 && (marker != '`' || !rest.contains('`')) {
+                fence = Some((marker, width, quotes));
+                continue;
+            }
         }
-        let plain = unmarked(line).split(|c: char| c.is_whitespace() || c.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+        let plain = line.split(|c: char| c.is_whitespace() || c.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
         if !plain.is_empty() {
             return Some(plain);
         }
