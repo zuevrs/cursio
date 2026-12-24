@@ -161,6 +161,32 @@ fn a_helper_made_with_no_project_is_called_its_own_folder_by_the_head_the_chip_a
 }
 
 #[gpui_kit::test]
+fn a_new_assistant_does_not_inherit_the_private_folder_of_the_one_in_front(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "own-second", &[(TAB, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
+    no_projects(cx, &ws);
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(None, window, cx));
+    type_name(cx, handle, &ws, "Ada");
+    press_save(cx, handle, &ws);
+    let (ada, folders) = the_one_named(&store, "Ada");
+    let own = PathBuf::from(&folders[0]);
+    assert_eq!(crate::assistants::store::owner_of_home(&folders[0]), Some(ada));
+    let front = ws.read_with(cx, |ws, _| ws.front_pane_for_test()).unwrap();
+    let terminal = cx.update(|cx| ws.read(cx).panes[&front].terminal.clone());
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = Some(own.clone())));
+    cx.update(|cx| ws.update(cx, |ws, _| ws.projects.recents = Recents::new(&[own])));
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(None, window, cx));
+    assert!(ws.read_with(cx, |ws, _| ws.assistants.sheet.as_ref().unwrap().fields.folders.is_empty()));
+    type_name(cx, handle, &ws, "Bea");
+    press_save(cx, handle, &ws);
+    let (bea, folders) = the_one_named(&store, "Bea");
+    assert_eq!(folders.len(), 1);
+    assert_eq!(crate::assistants::store::owner_of_home(&folders[0]), Some(bea));
+}
+
+#[gpui_kit::test]
 fn after_the_app_is_opened_again_a_renamed_helper_goes_back_to_the_same_folder_of_its_own_under_its_new_name_and_it_is_called_what_it_is(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
     let file = place("own-restart");

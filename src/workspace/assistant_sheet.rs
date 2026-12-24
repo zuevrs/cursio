@@ -433,9 +433,15 @@ impl Workspace {
         offered
     }
 
-    /// The Projects that the sheet lists: the ones the window knows, then any that the assistant is allowed in and that are not among them.
+    /// A private home may be current or recent, as may a Worktree inside it. Neither gives a new assistant access.
+    fn private_assistant_folder(path: &std::path::Path) -> bool {
+        path.ancestors().any(|dir| dir.to_str().and_then(crate::assistants::store::owner_of_home).is_some())
+    }
+
+    /// Keep explicit choices on an existing assistant, even if they are no longer in the list of Projects.
     fn assistant_folders_offered(&self, allowed: &[PathBuf]) -> Vec<PathBuf> {
         let mut folders = self.known_projects();
+        folders.retain(|folder| !Self::private_assistant_folder(folder));
         for folder in allowed {
             if !folders.contains(folder) {
                 folders.push(folder.clone());
@@ -473,7 +479,7 @@ impl Workspace {
     /// The Project of the folder that the person is in, where the window lists it: they asked from there, and one that goes nowhere is the thing they would have to name first.
     fn assistant_sheet_folder(&self, cx: &gpui_kit::App) -> Option<PathBuf> {
         let known = self.known_projects();
-        self.memory_key_of(self.current_directory(cx).as_deref()).filter(|root| known.contains(root))
+        self.memory_key_of(self.current_directory(cx).as_deref()).filter(|root| known.contains(root) && !Self::private_assistant_folder(root))
     }
 
     /// The assistant that a sheet was to begin from is gone or put away: said, and the list is read again.
@@ -548,7 +554,9 @@ impl Workspace {
             // The one Project is the example's own for a copy of an assistant that is allowed in it: that access was given to the example, so the person chooses (`derive::is_project_of`).
             let example_has = |only: &PathBuf| matches!(&start, Start::Like(id) if base.get(id).is_some_and(|one| derive::is_project_of(one, only)));
             // Picking messages proposes a role only. Even a single known folder needs a separate choice.
-            if !matches!(start, Start::Messages { .. }) && fields.folders.is_empty() && folders.len() == 1 && !example_has(&folders[0]) {
+            if !matches!(start, Start::Messages { .. }) && fields.folders.is_empty() && folders.len() == 1 && !example_has(&folders[0])
+                && !self.current_directory(cx).as_deref().is_some_and(Self::private_assistant_folder)
+            {
                 fields.folders = folders.clone();
             }
         }
