@@ -127,6 +127,16 @@ pub(super) fn question(text: &str) -> bool {
             || w.starts_with("файл") || w.starts_with("проект") || w.starts_with("репозит") || w.starts_with("тред")
             || w.starts_with("приложен") || w.starts_with("терминал")
     }) { return false }
+    // Dictation may return only the normalized expression and omit the introductory question.
+    // Keep commands, paths and flags out of this route even when they start with a number.
+    let expression = text.trim_end_matches(['?', '!', '.']).trim_end();
+    if expression.starts_with(|c: char| c.is_ascii_digit())
+        && expression.ends_with(|c: char| c.is_ascii_digit())
+        && expression.contains(['+', '×', '÷', '−', '*'])
+        && expression.chars().all(|c| c.is_ascii_digit() || matches!(c, ' ' | '.' | ',' | '+' | '×' | '÷' | '−' | '*' | '-'))
+    {
+        return true;
+    }
     let Some(first) = text.split_whitespace().next() else { return false };
     matches!(first, "почему" | "зачем" | "какая" | "сколько" | "когда" | "чем" | "какой" | "как" | "кто" | "что" | "где"
         | "why" | "what" | "who" | "where" | "how" | "when" | "which" | "what's")
@@ -160,6 +170,11 @@ mod tests {
         assert!(Model::new(0, "test").is_none());
         assert!(Model::new(1234, "").is_none());
         assert!(question("Сколько будет восемь плюс девять?"));
+        assert!(question("8 + 9"));
+        assert!(question("2,3 × 10?"));
+        assert!(!question("1 + 2 нажми"));
+        assert!(!question("src/8+9"));
+        assert!(!question("2026-12-24"));
         assert!(!question("Что сейчас на экране?"));
         assert!(!question("Which button opens the window?"));
         assert!(!question("Click the Contacts button"));
