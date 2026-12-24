@@ -1102,7 +1102,7 @@ impl Engine {
             // Stop before Hello, before merging either list and before sending the held turn.
             self.held = None;
             self.queue_paused = true;
-            let words = tr_f!("Could not save the queue. No messages changed. {why}", why = crate::io_words::why(&error));
+            let words = tr_f!("The queue for this Thread did not open. No messages were sent. {why}", why = crate::io_words::why(&error));
             return self.fatal(words, out);
         }
         // The last of what the user said that was told again is whole now.

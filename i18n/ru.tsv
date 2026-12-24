@@ -3177,6 +3177,7 @@ Start a new Thread to try again.	Начните новый Тред, чтобы 
 {who} takes tools at an address: Cursio's tools ({level}) reach it at a private address of this Thread, on this computer only	{who} принимает инструменты по адресу: инструменты Cursio ({level}) доходят до него по закрытому адресу этого Треда, только на этом компьютере
 {names} and {last}	{names} и {last}
 # src/acp/engine/folder.rs
+The queue for this Thread did not open. No messages were sent. {why}	Очередь этого Треда не открылась. Сообщения не отправлены. {why}
 Could not save the queue. No messages changed. {why}	Не удалось сохранить очередь. Сообщения не изменились. {why}
 Could not save the queue. Your message is back in the field. {why}	Не удалось сохранить очередь. Сообщение вернулось в поле ввода. {why}
 The queue is full. Your message is back in the field.	Очередь заполнена. Сообщение вернулось в поле ввода.
