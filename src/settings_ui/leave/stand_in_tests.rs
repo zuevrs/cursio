@@ -241,8 +241,12 @@ impl Machine for Stand {
 
     fn host(&self) -> Host {
         std::fs::create_dir_all(self.home.join("data")).unwrap();
+        // A live command link is removable only when it belongs to this copy of the app.
+        let exe = self.app.as_ref().map(|app| app.join("Contents/MacOS/cursio")).filter(|path| path.is_file());
+        let mut gathered = Gathered::from_process(Some(self.home.clone()), exe);
+        gathered.path = Some(Vec::new());
         Host {
-            gathered: Gathered { binary: None, path: Some(Vec::new()), home: self.home.clone() },
+            gathered,
             disk: Box::new(Inside(self.home.clone())),
             data: self.home.join("data"),
             settings: self.home.join(".config").join("cursio"),
