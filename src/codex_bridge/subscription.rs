@@ -257,7 +257,7 @@ fn history(server: &mut Pipe, source: Option<&str>) -> Result<Vec<Value>> {
     conversation(&server.rpc(11,"thread/turns/list",json!({"threadId":id,"sortDirection":"desc","limit":6,"itemsView":"full"}))?)
 }
 
-const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer the speaker directly, aloud and briefly in their language. Previous messages are context only. Do not delegate, invoke tools, access files or start tasks. If asked to act, explain that this call can only discuss the request.";
+const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer immediately in their language. Lead with the answer, no introduction or repetition. Use one short spoken sentence unless asked for detail. Previous messages are context only. Do not delegate, invoke tools, access files or start tasks. If asked to act, explain that this call can only discuss the request.";
 
 #[derive(Default)]
 struct Signals { question: bool, answer: bool, output: bool }
@@ -361,7 +361,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     else { Err("No voice transcript") }
 }
 
-fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, source: Option<&str>) -> Result<()> {
+fn prepare_server(folder: &Path, home: &Path) -> Result<Pipe> {
     let mut server = Pipe::open(false,folder,home)?;
     server.rpc(1,"initialize",json!({"clientInfo":{"name":"cursio","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}))?;
     server.send(json!({"method":"initialized","params":{}}))?;
@@ -369,6 +369,12 @@ fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&
     let voices = server.rpc(4,"thread/realtime/listVoices",json!({}))?;
     let n = voices["voices"]["v3"].as_array().filter(|v| !v.is_empty()).ok_or("Missing V3 voices")?.len();
     println!("ChatGPT plan available. {n} V3 voices.");
+    Ok(server)
+}
+
+// No device opens during negotiation. Prepare the local offer while checking
+// the account, then join both before any history or SDP may leave the process.
+fn prepare_media(folder: &Path, home: &Path) -> Result<(Pipe, String)> {
     let mut host = Pipe::open(true,folder,home)?;
     let manifest = std::fs::read(Path::new(PACKAGE).join("codex-resources/voice/manifest.json")).map_err(|_| "Voice package")?;
     let meta: Value = serde_json::from_slice(&manifest).map_err(|_| "Voice manifest")?;
@@ -377,8 +383,20 @@ fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&
     let lock = home.join("Library/Application Support/com.openai.codex/voice.lock");
     host.host(json!({"type":"claimVoice","lockPath":{"Unix":lock.as_os_str().as_encoded_bytes()}}),"voiceClaimed")?;
     let offer = host.host(json!({"type":"startTransport"}),"offer")?;
-    let sdp = offer["sdp"].as_str().filter(|s| s.contains("m=audio") && s.len() <= 65536).ok_or("Missing voice offer")?;
+    let sdp = offer["sdp"].as_str().filter(|s| s.contains("m=audio") && s.len() <= 65536).ok_or("Missing voice offer")?.to_owned();
     println!("Local WebRTC audio offer ready");
+    Ok((host, sdp))
+}
+
+fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, source: Option<&str>) -> Result<()> {
+    current(stop)?;
+    let (mut server, (mut host, sdp)) = std::thread::scope(|scope| -> Result<_> {
+        let media = std::thread::Builder::new().name("Voice offer".into())
+            .spawn_scoped(scope, || prepare_media(folder, home)).map_err(|_| "Voice worker")?;
+        let server = prepare_server(folder, home);
+        let offer = media.join().map_err(|_| "Voice offer failed")?;
+        Ok((server?, offer?))
+    })?;
     if !call {
         host.host(json!({"type":"close"}),"closed")?;
         return Ok(())
@@ -386,12 +404,13 @@ fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&
     current(stop)?;
     let items = history(&mut server, source)?;
     current(stop)?;
+    if !items.is_empty() { println!("Thread history prepared: {} messages",items.len()); }
     let thread = server.rpc(5,"thread/start",voice_thread(folder))?;
     if thread["thread"]["ephemeral"] != true { return Err("Missing temporary thread") }
     if thread["modelProvider"] != "openai" { return Err("Wrong provider") }
     let id = thread["thread"]["id"].as_str().filter(|s| !s.is_empty()).ok_or("No voice thread")?;
     check(&mut server,6)?;
-    let result = connect(&mut server,&mut host,id,&session_id()?,sdp,items,stop,ui);
+    let result = connect(&mut server,&mut host,id,&session_id()?,&sdp,items,stop,ui);
     host.until = Instant::now()+SECOND;
     let _ = host.host(json!({"type":"setAudioControls","controls":{"microphoneMuted":true,"speakerSuppressed":true}}),"audioControlsApplied");
     server.until = Instant::now()+SECOND*2;
