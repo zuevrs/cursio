@@ -29,8 +29,9 @@ fn missing_button(text: &str) -> bool {
 }
 
 fn intent(text: &str) -> Option<Local> {
-    let words = text.trim().trim_end_matches(['?', '!', '.', '…']).to_lowercase();
-    if matches!(words.as_str(), "can you hear me" | "are you there" | "ты меня слышишь" | "меня слышно" | "ты здесь" | "ты на связи") { return Some(Local::Check) }
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = words.trim_end_matches(['?', '!', '.', '…']).to_lowercase();
+    if matches!(words.as_str(), "can you hear me" | "are you there" | "ты меня слышишь" | "слышишь меня" | "ты слышишь меня" | "меня слышишь" | "слышишь" | "меня слышно" | "слышно меня" | "слышно" | "ты здесь" | "ты на связи") { return Some(Local::Check) }
     if matches!(words.as_str(), "what are you doing" | "what are you doing now" | "how is it going" | "are you still working" |  "что ты делаешь" | "что ты сейчас делаешь" | "что сейчас делаешь" | "как дела с задачей" | "что с задачей" | "ты ещё работаешь") { return Some(Local::Status) }
     if matches!(words.as_str(), "repeat that" | "repeat the answer" | "повтори ответ" | "повтори последний ответ") { return Some(Local::Repeat) }
     if matches!(words.as_str(), "is my screen shared" | "can you see my window" | "ты видишь окно" | "ты видишь моё окно" | "ты видишь мое окно") { return Some(Local::Window) }

@@ -138,3 +138,14 @@ fn missing_button_titles_are_not_guessed_or_submitted() {
     phrase(&mut b, 500, "Find the button and click it.");
     assert_eq!(b.submitted().len(), 1);
 }
+
+#[test]
+fn a_short_hearing_check_while_working_does_not_leave_a_draft_or_disarm_the_call() {
+    for words in ["Меня слышишь", "Слышишь меня?", "Ты слышишь меня?", "Меня слышно?"] {
+        let (mut b, _) = working();
+        let fx = phrase(&mut b, 4900, words);
+        assert!(fx.iter().any(|f| matches!(f, Effect::Speak { .. })), "{fx:?}");
+        assert_eq!(b.submitted().len(), 1);
+        assert_eq!(b.phase(), Phase::Speaking);
+    }
+}
