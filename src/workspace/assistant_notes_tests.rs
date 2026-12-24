@@ -264,6 +264,68 @@ fn typing_keeps_nothing_and_a_press_on_save_keeps_one_decision_for_this_assistan
 }
 
 #[gpui_kit::test]
+fn a_decision_can_be_required_and_released_without_accepting_a_proposal(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "notes-require", &[(MAIN, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let who = made(cx, &ws, &store, "require", None);
+    let id = propose(&store, &who, "Keep private files local");
+    open_card(cx, handle, &ws, &who.id, View::Decisions);
+    assert!(drawn(cx, handle, &ws, "assistant-notes-require-").is_empty());
+    press(cx, handle, "assistant-notes-keep-0");
+    with(cx, handle, &ws, |ws, _, _| ws.keep_decisions_for_hand_offs());
+    let ask = Ask { project: Some(who.project.clone()), ..Ask::default() };
+    let kind = |cx: &mut TestAppContext| {
+        let rows = ws.read_with(cx, |ws, _| ws.assistants.keeper.read_of(&who.id, &ask)).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, id.as_str());
+        rows[0].kind
+    };
+    assert_eq!(kind(cx), Told::Memory);
+    press(cx, handle, "assistant-notes-require-0");
+    assert_eq!(kind(cx), Told::Constraint);
+    press(cx, handle, "assistant-notes-close");
+    open_card(cx, handle, &ws, &who.id, View::Decisions);
+    assert!(shown(cx, &ws)[0].required);
+    press(cx, handle, "assistant-notes-require-0");
+    assert_eq!(kind(cx), Told::Memory);
+}
+
+#[gpui_kit::test]
+fn the_decisions_card_refuses_a_ninth_rule_and_allows_it_after_one_is_released(cx: &mut TestAppContext) {
+    use crate::handoff::recall::MOST_RECORDS;
+    let (opened, store) = scene(cx, "notes-rule-limit", &[(MAIN, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let who = made(cx, &ws, &store, "rule-limit", None);
+    tall(cx, handle);
+    for n in 0..=MOST_RECORDS {
+        keep(&store, &who, &format!("Keep rule {n}"), None);
+    }
+    open_card(cx, handle, &ws, &who.id, View::Decisions);
+    let press_rule = |cx: &mut TestAppContext, required: bool| {
+        let rows = shown(cx, &ws);
+        let at = rows.iter().position(|row| row.required == required).unwrap();
+        press(cx, handle, &format!("assistant-notes-require-{at}"));
+        rows[at].id.clone()
+    };
+    for _ in 0..MOST_RECORDS {
+        press_rule(cx, false);
+        assert!(fault_of(cx, &ws).is_none());
+    }
+    let old = who.memory.read();
+    let refused = press_rule(cx, false);
+    assert!(fault_of(cx, &ws).is_some());
+    assert_eq!(who.memory.read().revision(), old.revision());
+    assert!(!who.memory.read().get(&refused).unwrap().required);
+    let released = press_rule(cx, true);
+    let at = shown(cx, &ws).iter().position(|row| row.id == refused).unwrap();
+    press(cx, handle, &format!("assistant-notes-require-{at}"));
+    assert!(fault_of(cx, &ws).is_none());
+    let book = who.memory.read();
+    assert!(!book.get(&released).unwrap().required && book.get(&refused).unwrap().required);
+    assert_eq!(book.all().iter().filter(|row| row.required).count(), MOST_RECORDS);
+}
+
+#[gpui_kit::test]
 fn a_proposal_is_told_to_nobody_until_it_is_kept_and_a_dismissed_one_is_gone(cx: &mut TestAppContext) {
     let (opened, store) = scene(cx, "notes-propose", &[(MAIN, "one")]);
     let (_guard, handle, ws, _clock) = opened;

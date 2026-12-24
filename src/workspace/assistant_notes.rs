@@ -514,7 +514,21 @@ impl Workspace {
         };
         let snapshot = self.assistants.store.read();
         let memory = self.assistants.notes.memory.clone();
-        let made = memory.change(|book, moment| change(book, moment, &snapshot, &id, project.as_ref()));
+        let made = memory.change(|book, moment| {
+            use crate::handoff::recall::MOST_RECORDS;
+            // Undoing a narrower scope can also restore a Project rule. Count under the file lock so two
+            // windows cannot fill the last place twice. An older overfull set can still be reduced.
+            let count = |book: &Book| project.as_ref().map_or(0, |place| {
+                book.of(&id, place).filter(|one| one.required && one.is_accepted() && one.reach == Reach::Project).count()
+            });
+            let before = count(book);
+            let result = change(book, moment, &snapshot, &id, project.as_ref())?;
+            let after = count(book);
+            if after > MOST_RECORDS && after > before {
+                return Err(Fault::Text(tr_f!("A task can carry up to {n} rules. Make another rule optional first.", n = MOST_RECORDS)));
+            }
+            Ok(result)
+        });
         // What a Thread of an assistant is told with its first words is made from what the decisions are now, not from what they were when it last looked (`assistant_told.rs`).
         self.assistants.forget_decisions();
         self.notes_reload();
@@ -552,6 +566,17 @@ impl Workspace {
             |book, now, snapshot, who, project| {
                 let at = anchor_of(snapshot, who, project)?;
                 book.accept(&at, &id, seen, now)
+            },
+            cx,
+        );
+    }
+
+    /// Changing the rule keeps its text and source, and invalidates previews of the previous revision.
+    fn notes_require(&mut self, id: DecisionId, seen: u64, required: bool, cx: &mut Context<Self>) {
+        let _ = self.notes_change(
+            |book, now, snapshot, who, project| {
+                let at = anchor_of(snapshot, who, project)?;
+                book.require(&at, &id, seen, required, now)
             },
             cx,
         );
@@ -873,6 +898,8 @@ impl Workspace {
         let mut facts: Vec<String> = Vec::new();
         if one.state == State::Proposed {
             facts.push(tr!("Waiting for your yes").to_string());
+        } else if one.required {
+            facts.push(tr!("Rule to keep").to_string());
         }
         if let Reach::Agent { agent } = &one.reach {
             facts.push(tr_f!("Only for {agent}", agent = agent_name(agent)));
@@ -924,6 +951,13 @@ impl Workspace {
             if in_reach && !one.text.contains('\n') {
                 let edit = id.clone();
                 acts.push(self.notes_button(format!("assistant-notes-edit-{at}"), tr!("Edit"), widgets::Kind::Quiet, cx, move |this, window, cx| this.notes_begin_edit(edit.clone(), window, cx)));
+            }
+            if in_reach && one.is_accepted() && (one.reach == Reach::Project || one.required) {
+                let (rule, require) = (id.clone(), !one.required);
+                let words = if require { tr!("Make required") } else { tr!("Make optional") };
+                acts.push(self.notes_button(format!("assistant-notes-require-{at}"), words, widgets::Kind::Quiet, cx, move |this, _, cx| {
+                    this.notes_require(rule.clone(), seen, require, cx);
+                }));
             }
             // Narrower only: a decision that is for one agent is not offered for another, and an assistant that works with one agent has nothing to narrow it to.
             if in_reach && one.state == State::Accepted && one.reach == Reach::Project && card.agents.len() > 1 {

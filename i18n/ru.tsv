@@ -12289,6 +12289,9 @@ Paused: too many files to look at	На паузе: слишком много ф�
 Paused: what it runs as has changed	На паузе: изменилось то, от чьего имени он работает
 Removed	Убрано
 Save decision	Сохранить решение
+Make required	Сделать обязательным
+Make optional	Сделать необязательным
+A task can carry up to {n} rules. Make another rule optional first.	В поручение можно включить до {n} правил. Сначала сделайте другое правило необязательным.
 Say it once, in a few words	Скажите один раз, в нескольких словах
 Say when it should wake and what it should do	Скажите, когда будить и что делать
 That decision is not there any more: it may have been removed	Этого решения больше нет: возможно, его убрали
