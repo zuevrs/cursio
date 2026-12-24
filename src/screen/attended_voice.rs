@@ -42,7 +42,6 @@ mod wire;
 
 /// Only consulted after the controller took the words. An interruption also
 /// silences the pending spoken answer, without affecting the Thread's record.
-#[cfg(feature = "gui")]
 pub(crate) fn interrupts_reply(text: &str) -> bool {
     matches!(grammar::classify(&grammar::words(text)), Some(grammar::Intent::Pause | grammar::Intent::Stop))
 }
