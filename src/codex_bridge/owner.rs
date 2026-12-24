@@ -101,7 +101,9 @@ impl Owner {
         match method {
             Some("initialize") => {
                 *self = Self::local(self.managed);
-                if (id.is_string() || id.is_number()) && params["clientInfo"]["name"] == "cursio" && params["capabilities"]["experimentalApi"] == true {
+                let client = params.pointer("/clientInfo/name").and_then(Value::as_str);
+                let experimental = params.pointer("/capabilities/experimentalApi").and_then(Value::as_bool);
+                if (id.is_string() || id.is_number()) && client == Some("cursio") && experimental == Some(true) {
                     self.initialize = Some(id.clone());
                 }
             }
