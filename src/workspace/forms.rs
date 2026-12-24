@@ -803,7 +803,7 @@ impl Workspace {
         // the pane stays as it is, with its queue and its field, and says so. Nothing was done to the agent, and the answer to a turn at work that was given is forgotten above, so the next press asks again.
         let waiting = if switch.from == Form::Chat { self.panes.get(&id).map(|pane| waiting_messages_of(pane.terminal.read(cx))).unwrap_or_default() } else { Vec::new() };
         if !waiting.is_empty()
-            && let Err(words) = self.keep_waiting_before_switch(id, session.as_deref(), &waiting, cx)
+            && let Err(words) = self.keep_waiting_before_switch(id, session.as_deref(), &waiting, &switch, cx)
         {
             return self.say_plain_for(id, words, SETTLED, cx);
         }
@@ -916,9 +916,11 @@ impl Workspace {
         {
             super::thread_at_once::words_are_whole(self.machine.as_deref().unwrap_or(""), session, id);
         }
-        let new = self.replace_for_switch(id, format!("{command}\r"), switch.cwd, session.clone(), window, cx);
+        let new = self.replace_for_switch(id, format!("{command}\r"), switch.cwd.clone(), session.clone(), window, cx);
         if let (Some(new), Some(words)) = (new, screen_words) {
-            ChatView::carry_screen_words(self.machine.as_deref().unwrap_or(""), new, session.as_deref().filter(|id| self.plain_draft_session(id)), &words);
+            let session = session.as_deref().filter(|id| self.plain_draft_session(id));
+            let folder = switch.cwd.as_deref().unwrap_or_else(|| Path::new(""));
+            ChatView::carry_screen_words(self.machine.as_deref().unwrap_or(""), new, session, &words, switch.product.spec().key, folder);
         }
         // The pane that was to be let go of is still there where no pane took its place: its Thread goes on with its own words, and what it kept for the switch is not in the way of them (`keep_waiting_for_switch`).
         if new.is_none()
@@ -976,11 +978,15 @@ impl Workspace {
     /// The messages that wait in the queue of the Thread in pane `id` (`waiting`), kept in the draft in front of what is in its field before the pane is let go of, whole or not at all
     /// (`ChatView::keep_waiting_for_switch`). Where they cannot be kept the words say why, and the pane, its queue, its field and every file of its drafts are as they were. A pane with no view
     /// of its Thread has no field: the draft that its keys hold is the one that they are put in front of (`ChatView::carry_waiting_messages`).
-    fn keep_waiting_before_switch(&mut self, id: PaneId, session: Option<&str>, waiting: &[(String, Vec<String>)], cx: &mut Context<Self>) -> Result<(), String> {
+    fn keep_waiting_before_switch(&mut self, id: PaneId, session: Option<&str>, waiting: &[(String, Vec<String>)], switch: &Switch, cx: &mut Context<Self>) -> Result<(), String> {
         let machine = self.machine.clone().unwrap_or_default();
         let kept = match self.panes.get(&id).and_then(|pane| pane.chat.clone()) {
             Some(chat) => chat.update(cx, |chat, cx| chat.keep_waiting_for_switch(&machine, id, session, waiting, cx)),
-            None => ChatView::carry_waiting_messages(&machine, id, session.filter(|id| self.plain_draft_session(id)), waiting).map(|_| ()),
+            None => {
+                let folder = switch.cwd.as_deref().unwrap_or_else(|| Path::new(""));
+                let source = Some((switch.product.spec().key, folder));
+                ChatView::carry_waiting_of(&machine, id, session.filter(|id| self.plain_draft_session(id)), waiting, source).map(|_| ())
+            }
         };
         kept.map_err(|why| not_kept_words(&why))
     }

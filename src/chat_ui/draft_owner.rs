@@ -40,7 +40,16 @@ fn reserve(state: &Path, key: &str, id: u64) -> bool {
 
 fn scoped(state: &Path, key: &str, id: u64) -> String {
     let other = format!("{key}:owner:{id:016x}");
-    if !has_data(state, &other) && reserve(state, key, id) { key.to_owned() } else { other }
+    if !has_data(state, &other) && reserve(state, key, id) {
+        return key.to_owned();
+    }
+    // A restart knows the old pane number before it knows the agent. Record
+    // the suffix as well, so moving a pane twice can still find the draft.
+    if key.starts_with("chat-pane:") {
+        let entry = marker(state, key).with_extension("owners").join(format!("{id:016x}"));
+        let _ = atomic_file::write_new(&entry, &[], atomic_file::PRIVATE);
+    }
+    other
 }
 
 /// Moving pane numbers must move the same owner's records, including delayed
@@ -55,6 +64,26 @@ pub(super) fn destination(state: &Path, from: &str, to: &str) -> Option<String> 
     }
 }
 
+/// Move every occupied slot of this pane with its own owner. In particular,
+/// do not mistake the empty original for the words in a suffixed slot.
+pub(super) fn moves(state: &Path, from: String, to: &str) -> Vec<(String, String)> {
+    let mut keys = Vec::new();
+    if let Ok(files) = std::fs::read_dir(marker(state, &from).with_extension("owners")) {
+        for entry in files.flatten() {
+            let Ok(hex) = entry.file_name().into_string() else { continue };
+            let Ok(id) = u64::from_str_radix(&hex, 16) else { continue };
+            let other = format!("{from}:owner:{id:016x}");
+            if hex.len() == 16 && has_data(state, &other) {
+                keys.push((other, scoped(state, to, id)));
+            }
+        }
+    }
+    if (keys.is_empty() || has_data(state, &from)) && let Some(target) = destination(state, &from, to) {
+        keys.push((from, target));
+    }
+    keys
+}
+
 #[cfg(test)]
 pub(crate) fn test_key(state: &Path, key: &str, agent: &str, folder: &str) -> String {
     scoped(state, key, identity(agent, folder, None))
@@ -66,6 +95,22 @@ fn identity(agent: &str, folder: &str, account: Option<&Path>) -> u64 {
         bytes.extend_from_slice(profile.as_os_str().as_encoded_bytes());
     }
     scrollsave::checksum(&bytes)
+}
+
+/// A switch can happen without a ChatView (a terminal that has just been
+/// brought back). Resolve its keys by the same rule as the ordinary field.
+pub(super) fn for_switch(state: &Path, keys: &mut [String], machine: &str, agent: &str, cwd: &Path) {
+    let profile = profile(agent, Some(cwd), machine.is_empty());
+    let id = identity(agent, &cwd.to_string_lossy(), profile.as_deref());
+    for key in keys {
+        *key = scoped(state, key, id);
+    }
+}
+
+fn profile(agent: &str, folder: Option<&Path>, local: bool) -> Option<PathBuf> {
+    if !local { return None }
+    let product = crate::accounts::product_for_command(&[], agent)?;
+    crate::accounts::active_env_kept(&crate::accounts::accounts_dir(), product, folder).map(|(_, dir)| dir)
 }
 
 #[derive(Default)]
@@ -96,13 +141,7 @@ impl ChatView {
         let mut book = self.draft_owner.bound.borrow_mut();
         if book.as_ref().is_none_or(|b| b.machine != machine || b.agent != agent || b.folder != log.cwd || b.session != session) {
             let folder = log.folder().or_else(|| term.cwd.clone());
-            let profile = if machine.is_empty() && self.local {
-                crate::accounts::product_for_command(&[], agent)
-                    .and_then(|product| crate::accounts::active_env_kept(&crate::accounts::accounts_dir(), product, folder.as_deref()))
-                    .map(|(_, dir)| dir)
-            } else {
-                None
-            };
+            let profile = profile(agent, folder.as_deref(), machine.is_empty() && self.local);
             let id = identity(agent, &log.cwd, profile.as_deref());
             *book = Some(Binding {
                 agent: agent.to_owned(), folder: log.cwd.clone(), machine: machine.to_owned(),
@@ -169,6 +208,29 @@ pub(super) fn reveal(text: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_panes_before_their_sessions_follow_two_renumberings_and_a_switch() {
+        let drafts = crate::testkit::scrollsave::use_test_draft_dir("two-draft-moves");
+        let state = drafts.path();
+        let key = |n: u32, agent: &str| test_key(state, &format!("chat-pane::{n}"), agent, "/work");
+        let read = |n, agent| scrollsave::read_chat_draft_in(state, &[key(n, agent)]).map(|draft| draft.text);
+        for (n, agent) in [(1, "claude"), (2, "codex")] {
+            let draft = scrollsave::ChatDraft { text: agent.to_owned(), ..Default::default() };
+            scrollsave::write_chat_draft_in(state, &[key(n, agent)], &draft).unwrap();
+        }
+        ChatView::carry_drafts_of_a_restart("", &[(1, 2), (2, 1)]);
+        assert_eq!(read(1, "codex").as_deref(), Some("codex"));
+        assert_eq!(read(2, "claude").as_deref(), Some("claude"));
+        ChatView::carry_drafts_of_a_restart("", &[(2, 3), (1, 4)]);
+        assert_eq!(read(3, "claude").as_deref(), Some("claude"));
+        assert_eq!(read(4, "codex").as_deref(), Some("codex"));
+        assert!(read(3, "codex").is_none());
+        assert!(read(4, "claude").is_none());
+        ChatView::carry_screen_words("", 3, None, "unfinished", "codex", Path::new("/work"));
+        assert_eq!(read(3, "codex").as_deref(), Some("unfinished"));
+        assert_eq!(read(3, "claude").as_deref(), Some("claude"));
+    }
 
     #[test]
     fn unknown_drafts_stay_intact_and_two_profiles_can_recover_their_own_words() {

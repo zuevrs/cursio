@@ -759,10 +759,8 @@ impl ChatView {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
             return;
         };
-        let moved: Vec<_> = made.iter().filter(|(old, new)| old != new).filter_map(|(old, new)| {
-            let from = pane_draft_key(machine, *old);
-            let to = draft_owner::destination(&state_dir, &from, &pane_draft_key(machine, *new))?;
-            Some((from, to))
+        let moved: Vec<_> = made.iter().filter(|(old, new)| old != new).flat_map(|(old, new)| {
+            draft_owner::moves(&state_dir, pane_draft_key(machine, *old), &pane_draft_key(machine, *new))
         }).collect();
         let words: Vec<Option<crate::scrollsave::ChatDraft>> =
             moved.iter().map(|(old, _)| crate::scrollsave::read_chat_draft_in(&state_dir, std::slice::from_ref(old))).collect();
@@ -836,16 +834,14 @@ impl ChatView {
             return;
         };
         let ([source], [target]) = (from, to) else { return };
-        let Some(key) = draft_owner::destination(&state_dir, source, target) else { return };
-        let to = std::slice::from_ref(&key);
-        let Some(mut draft) = crate::scrollsave::read_chat_draft_in(&state_dir, from) else {
-            return;
-        };
-        draft.edits.clear();
-        draft.open_edit = None;
-        // The old key is let go of only once the new one has it: a draft that could not be written is not lost.
-        if !draft.is_empty() && crate::scrollsave::write_chat_draft_in(&state_dir, to, &draft).is_ok() {
-            crate::scrollsave::clear_draft_in(&state_dir, from);
+        for (old, new) in draft_owner::moves(&state_dir, source.clone(), target) {
+            let from = std::slice::from_ref(&old);
+            let Some(mut draft) = crate::scrollsave::read_chat_draft_in(&state_dir, from) else { continue };
+            draft.edits.clear();
+            draft.open_edit = None;
+            if !draft.is_empty() && crate::scrollsave::write_chat_draft_in(&state_dir, &[new], &draft).is_ok() {
+                crate::scrollsave::clear_draft_in(&state_dir, from);
+            }
         }
     }
 
@@ -854,7 +850,7 @@ impl ChatView {
     /// Thread that went to the screen stays, and so do its files). The draft is written under the keys that the Thread reads it by, the session's
     /// as well where the session is known, so that an older draft of that session does not stand in front of the words. Nothing is typed into the
     /// agent: the words are copied from its screen into our field, once, and the Thread's view finds them where it finds any draft.
-    pub(crate) fn carry_screen_words(machine: &str, to: u32, session: Option<&str>, words: &str) {
+    pub(crate) fn carry_screen_words(machine: &str, to: u32, session: Option<&str>, words: &str, agent: &str, cwd: &Path) {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
             return;
         };
@@ -863,6 +859,7 @@ impl ChatView {
             keys.push(format!("chat-session:{machine}:{session}"));
         }
         keys.push(pane_draft_key(machine, to));
+        draft_owner::for_switch(&state_dir, &mut keys, machine, agent, cwd);
         let mut draft = crate::scrollsave::read_chat_draft_in(&state_dir, &keys).unwrap_or_default();
         let text = crate::vendors::draft_frame::joined(&draft.text, words);
         if text == draft.text {
@@ -884,11 +881,19 @@ impl ChatView {
     /// These words are the one copy of the messages that outlives the Thread, so they are written whole or not at all (`write_chat_draft_whole_in`): where the words and the messages together are more than a draft
     /// holds, or a folder cannot be written, nothing is cut and nothing is left half done (`NotKept`), and the draft that was there is as it was. `Ok(true)` is that they were written, `Ok(false)` that
     /// nothing came to be put in front (every message blank, with no file) and nothing was.
+    #[cfg(test)]
     pub(crate) fn carry_waiting_messages(machine: &str, to: u32, session: Option<&str>, waiting: &[(String, Vec<String>)]) -> Result<bool, crate::scrollsave::NotKept> {
+        Self::carry_waiting_of(machine, to, session, waiting, None)
+    }
+
+    pub(crate) fn carry_waiting_of(machine: &str, to: u32, session: Option<&str>, waiting: &[(String, Vec<String>)], source: Option<(&str, &Path)>) -> Result<bool, crate::scrollsave::NotKept> {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
             return Ok(false);
         };
-        let keys = keys_for_waiting(machine, to, session);
+        let mut keys = keys_for_waiting(machine, to, session);
+        if let Some((agent, cwd)) = source {
+            draft_owner::for_switch(&state_dir, &mut keys, machine, agent, cwd);
+        }
         let saved = crate::scrollsave::read_chat_draft_in(&state_dir, &own_first(&keys)).unwrap_or_default();
         Self::keep_waiting_in(&state_dir, &keys, saved, waiting)
     }
