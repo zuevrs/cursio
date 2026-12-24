@@ -1239,6 +1239,8 @@ pub struct Engine {
     typed_commands: Vec<String>,
     /// The name of the command that the turn at work (or the last one) began with, none when it began with words (`context_window.rs`, `list_agents.rs`).
     turn_command: Option<String>,
+    /// Which pieces of the current answer are from one /context request.
+    context_reply: Option<context_parts::Reply>,
     /// The window that Claude Code said in its answer to `/context`, with the model that answered, for the usage ring (`context_window.rs`).
     own_window: Option<(Option<String>, u64)>,
     /// The window of each model that the card read from what the agent said when it made the session, as the model's id and its tokens (`VendorAcpQuirks::model_windows`), for the card that shows
@@ -1585,6 +1587,7 @@ impl Engine {
             last_turn_stopped: None,
             typed_commands: Vec::new(),
             turn_command: None,
+            context_reply: None,
             turn_args: String::new(),
             sign_in_line: None,
             own_window: None,

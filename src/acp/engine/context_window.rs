@@ -14,9 +14,6 @@
 
 use super::*;
 
-/// The command whose answer is read.
-const COMMAND: &str = "context";
-
 /// The window that the answer of `/context` says, in tokens: the second number of its line `**Tokens:** 21.6k / 270k (8%)`; none where there is no such line, or its number is not a
 /// plausible window (under a thousand tokens, or over a hundred million).
 fn window_of(answer: &str) -> Option<u64> {
@@ -78,16 +75,7 @@ impl Engine {
     }
 
     /// The answer of `/context` that Claude Code gave to the turn that began with it: its window is kept, and the ring is told again with it where it was told another.
-    pub(super) fn learn_context_window(&mut self, update: &Value, out: &mut Vec<Out>) {
-        if self.turn_command.as_deref() != Some(COMMAND) || text(update, "sessionUpdate") != Some("agent_message_chunk") {
-            return;
-        }
-        if !self.vendor().is_some_and(|card| card.id == crate::vendors::VendorId::Claude) {
-            return;
-        }
-        let Some(answer) = update.get("content").and_then(|content| text(content, "text")) else {
-            return;
-        };
+    pub(super) fn learn_context_window(&mut self, answer: &str, out: &mut Vec<Out>) {
         let Some(window) = window_of(answer) else {
             return;
         };

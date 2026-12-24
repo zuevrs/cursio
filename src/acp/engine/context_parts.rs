@@ -20,6 +20,14 @@ fn reply_of(update: &Value) -> Option<String> {
     (!words.is_empty()).then(|| words.join("\n"))
 }
 
+/// The transcript already joins the words of one answer. A different message, a step, or
+/// clipping its beginning shortens that text, so never read it as the whole report then.
+pub(super) struct Reply {
+    basis: chat::parts::Basis,
+    bytes: usize,
+    split: bool,
+}
+
 impl Engine {
     /// The answer of `/context` that Claude Code or omp gave to the turn that began with it, read into what the context is made of and told to the Thread. Any other turn, any other agent and any
     /// words that are not that answer say nothing.
@@ -30,13 +38,45 @@ impl Engine {
         let Some(vendor) = self.vendor().map(|card| card.id) else {
             return;
         };
-        let snapshot = match (vendor, text(update, "sessionUpdate")) {
-            (VendorId::Claude, Some("agent_message_chunk")) => update.get("content").and_then(|content| text(content, "text")).and_then(claude::read),
-            // omp's own ACP: the whole report is one message of the agent. Its RPC mode has no such message for a command, and a Thread that runs it reads the call below.
-            (VendorId::Omp, Some("agent_message_chunk")) if !self.opts.omp_rpc => update.get("content").and_then(|content| text(content, "text")).and_then(omp::read),
-            (VendorId::Omp, Some("tool_call" | "tool_call_update")) if text(update, "kind") == Some(crate::activity::SLASH) && text(update, "status") == Some("completed") => {
-                reply_of(update).as_deref().and_then(omp::read)
+        match (vendor, text(update, "sessionUpdate")) {
+            (VendorId::Claude | VendorId::Omp, Some("agent_message_chunk")) if vendor == VendorId::Claude || !self.opts.omp_rpc => {
+                let Some(words) = update.get("content").and_then(|content| text(content, "text")).filter(|words| !words.is_empty()) else {
+                    return;
+                };
+                let reply = self.context_reply.get_or_insert_with(|| Reply { basis: self.chat.readout.basis(), bytes: 0, split: false });
+                reply.split = reply.bytes != 0;
+                reply.bytes = reply.bytes.saturating_add(words.len());
+                self.read_context_answer(vendor, words, out);
             }
+            // omp in RPC mode tells the whole report as a finished call, never as the agent's message.
+            (VendorId::Omp, Some("tool_call" | "tool_call_update")) if text(update, "kind") == Some(crate::activity::SLASH) && text(update, "status") == Some("completed") => {
+                if let Some(words) = reply_of(update) {
+                    self.read_context_answer(vendor, &words, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The table header or even a token count can span several updates. Parse the joined
+    /// answer once at the end, not on every keystroke of a streamed report.
+    pub(super) fn finish_context_reply(&mut self, words: &str, out: &mut Vec<Out>) {
+        let Some(reply) = self.context_reply.take() else { return };
+        if !reply.split || reply.bytes != words.len() || reply.basis != self.chat.readout.basis() {
+            return;
+        }
+        if let Some(vendor) = self.vendor().map(|card| card.id) {
+            self.read_context_answer(vendor, words, out);
+        }
+    }
+
+    fn read_context_answer(&mut self, vendor: VendorId, words: &str, out: &mut Vec<Out>) {
+        let snapshot = match vendor {
+            VendorId::Claude => {
+                self.learn_context_window(words, out);
+                claude::read(words)
+            }
+            VendorId::Omp => omp::read(words),
             _ => None,
         };
         let Some(mut snapshot) = snapshot else {

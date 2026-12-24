@@ -320,6 +320,9 @@ impl Engine {
         // An agent that ended the turn well after it said only that it failed (Cursor's `Please sign in to continue`), or after its adapter said
         // that its tries were over (pi's `Retry finished, resuming.`), failed it (`failed.rs`).
         let result = self.ended_in_failure(result);
+        if matches!(&result, Ok(value) if stop_reason_of(value) == "end_turn") && self.cancelling.is_none() {
+            self.finish_context_reply(&said_last, out);
+        }
         // A turn that ends before the snapshot of its start was made (the agent had no tool to ask the window for, or was stopped) has no start to
         // keep any more; what the agent asked meanwhile is answered as given up, and the snapshot is let go of.
         self.keep_start_over(out);

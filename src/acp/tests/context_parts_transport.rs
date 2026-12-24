@@ -111,6 +111,37 @@ fn omps_rpc_mode_says_the_report_as_a_finished_call_and_not_as_the_agents_messag
 }
 
 #[test]
+fn a_context_answer_split_inside_its_header_is_read_once_when_the_turn_ends() {
+    let mut omp = omp_acp();
+    type_in(&mut omp, "/context");
+    for (mut talk, words, free) in [(omp, omp_report(), 146_000), (begun_with(CLAUDE, "/context"), ANSWER.to_string(), 126_800)] {
+        let cut = words.find("category").or_else(|| words.find("window")).unwrap() + 2;
+        let sent = prompts_sent(&talk);
+        talk.update(said(&words[..cut]));
+        talk.update(said(&words[cut..]));
+        assert!(parts_told(&talk.heard()).is_empty());
+        prompt_ends(&mut talk);
+        let parts = parts_told(&talk.heard());
+        assert_eq!(parts.len(), 1);
+        assert_eq!((parts[0].0.window, parts[0].0.free), (Some(200_000), Some(free)));
+        assert_eq!(prompts_sent(&talk), sent, "the table is read from the answer already given");
+    }
+}
+
+#[test]
+fn a_context_answer_never_joins_chunks_from_different_messages() {
+    let mut talk = begun_with(CLAUDE, "/context");
+    let cut = ANSWER.find("category").unwrap() + 2;
+    for (id, words) in [("one", &ANSWER[..cut]), ("two", &ANSWER[cut..])] {
+        let mut frame = said(words);
+        frame["messageId"] = json!(id);
+        talk.update(frame);
+    }
+    prompt_ends(&mut talk);
+    assert!(parts_told(&talk.heard()).is_empty());
+}
+
+#[test]
 fn each_agent_reads_its_own_words_and_the_words_of_the_other_tell_no_parts() {
     let mut claude = begun_with(CLAUDE, "/context");
     claude.update(said(&omp_report()));
