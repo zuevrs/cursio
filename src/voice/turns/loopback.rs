@@ -41,8 +41,11 @@ impl Timed {
 pub(super) struct Link(BufReader<Timed>);
 
 fn accept(key: &str) -> String {
-    let digest = sha1_smol::Sha1::from(format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11")).digest();
-    crate::mcp::base64(&digest.bytes())
+    let mut challenge = sha1_smol::Sha1::from(key.as_bytes());
+    // RFC 6455 specifies the uppercase ASCII spelling of this UUID.
+    const GUID: &[u8] = b"258eafa5-e914-47da-95ca-c5ab0dc85b11";
+    challenge.update(&GUID.to_ascii_uppercase());
+    crate::mcp::base64(&challenge.digest().bytes())
 }
 
 fn upgraded(head: &str, expected: &str) -> Option<()> {
@@ -195,7 +198,7 @@ mod tests {
     fn server(local: TcpListener, extra: &[u8]) -> TcpStream {
         let (mut stream, addr) = local.accept().unwrap();
         assert_eq!(addr.ip(), Ipv4Addr::LOCALHOST);
-        stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        stream.set_read_timeout(Some(crate::testkit::slack_for(Duration::from_secs(3)))).unwrap();
         let mut bytes = Vec::new();
         while !bytes.ends_with(b"\r\n\r\n") {
             let mut next = [0];
@@ -246,7 +249,7 @@ mod tests {
                 }
             }
         });
-        let mut link = Link::connect(port, "a/b&x", Instant::now() + Duration::from_secs(3)).unwrap();
+        let mut link = Link::connect(port, "a/b&x", Instant::now() + crate::testkit::slack_for(Duration::from_secs(3))).unwrap();
         assert_eq!(link.read(), Some(serde_json::json!({"a": 1})));
         link.send(&Value::String("x".repeat(256))).unwrap();
         task.join().unwrap();
@@ -256,9 +259,9 @@ mod tests {
     fn the_turn_deadline_ends_a_partial_event_even_when_the_server_keeps_the_socket_open() {
         let (local, port) = peer();
         let task = std::thread::spawn(move || server(local, b"\x81\x03{"));
-        let mut link = Link::connect(port, "a/b&x", Instant::now() + Duration::from_secs(3)).unwrap();
+        let mut link = Link::connect(port, "a/b&x", Instant::now() + crate::testkit::slack_for(Duration::from_secs(3))).unwrap();
         let _held = task.join().unwrap();
-        link.0.get_mut().until = Instant::now() + Duration::from_millis(50);
+        link.0.get_mut().until = Instant::now() + crate::testkit::slack_for(Duration::from_millis(50));
         assert!(link.read().is_none());
     }
 
@@ -267,7 +270,7 @@ mod tests {
         for bytes in [b"\x81\x01".as_slice(), b"\x81\x7f\x00\x00\x00\x00\x00\x40\x00\x01", b"\x80\x011", b"\xc1\x011", b"\x81\x81\0\0\0\x001", b"\x81\x7e\0\x011"] {
             let (local, port) = peer();
             let task = std::thread::spawn(move || server(local, bytes));
-            let mut link = Link::connect(port, "a/b&x", Instant::now() + Duration::from_secs(5)).unwrap();
+            let mut link = Link::connect(port, "a/b&x", Instant::now() + crate::testkit::slack_for(Duration::from_secs(5))).unwrap();
             let _held = task.join().unwrap();
             if bytes.len() == 2 {
                 let cancel = link.socket().unwrap();
