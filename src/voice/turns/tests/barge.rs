@@ -542,6 +542,12 @@ fn processed_speakers_need_a_proven_route_and_a_fresh_readback_before_cutting_in
     let unknown = Sound { processing: Processing::Unknown, ..on(Route::Speakers) };
     let mut unproven = Bench::new(asked());
     assert!(watch_in(&speaking(&mut unproven, unknown).1).is_none());
+    // The ordinary microphone on the Mac reports Off until replaced by the watch.
+    let mut ordinary = Bench::new(Config { platform: Platform::Mac, hands_free: true, on_device: true, ..Config::default() }.for_system_call());
+    let watch = watch_in(&speaking(&mut ordinary, on(Route::Speakers)).1).unwrap();
+    assert_ne!(ordinary.m.cut_in(), CutIn::On(Way::Cancelled));
+    assert_eq!(ordinary.at(5200, Input::Sound(on(Route::Speakers))), vec![Effect::Unwatch(watch)]);
+    assert!(ordinary.at(5300, Input::Sound(unknown)).is_empty());
     for processing in [Processing::On, Processing::Off, Processing::Unknown] {
         let mut b = Bench::new(Config { proven: &[(Platform::Mac, Way::Cancelled)], ..asked() });
         let (_, effects) = speaking(&mut b, unknown);

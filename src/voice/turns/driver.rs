@@ -568,7 +568,9 @@ impl Turns {
                             if let Err(why) = self.mic.watch(id) {
                                 queue.push_back(Input::OpenFailed { capture: id, why });
                             } else if self.machine.as_ref().is_some_and(|m| m.measuring_speakers()) {
-                                queue.push_front(Input::Sound(self.sound()));
+                                let actual = self.sound();
+                                log::info!("voice interruption monitor: {:?}, processing {:?}", actual.route, actual.processing);
+                                queue.push_front(Input::Sound(actual));
                             }
                         }
                         Access::Undecided => queue.push_back(Input::OpenFailed { capture: id, why: String::new() }),

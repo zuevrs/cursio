@@ -91,7 +91,11 @@ impl Machine {
 
     fn can_measure_processing(&self) -> bool {
         self.cfg.platform == Platform::Mac && self.cfg.interrupt_by_voice && self.mode == Mode::HandsFree
-            && self.sound.watch && self.sound.route == Route::Speakers && self.sound.processing == Processing::Unknown
+            && self.sound.watch && self.sound.route == Route::Speakers
+            // Off can describe the ordinary recognizer we just cancelled. Only the
+            // new watch can establish whether its own echo control is running.
+            && (self.sound.processing == Processing::Unknown || (self.watch.is_none()
+                && self.cfg.proven == super::super::barge::BUILT_IN_CALL && self.sound.processing == Processing::Off))
             && self.shut.is_none() && self.cfg.proven.contains(&(Platform::Mac, Way::Cancelled))
     }
 
