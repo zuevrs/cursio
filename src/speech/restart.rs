@@ -49,6 +49,10 @@ const MOST_HELD: Duration = Duration::from_secs(30);
 const ONSET_REACH: Duration = Duration::from_millis(4000);
 const TAIL: Duration = Duration::from_millis(300);
 
+/// One untimed result can be the beginning of a command. Keep the rest through a short stop, including the pause before the call asks for the final words.
+/// A long silence is still trimmed as usual, since replaying seconds of silence can make the recognizer discard the words altogether.
+const SHORT_STOP: Duration = Duration::from_millis(2500);
+
 /// The same where the system timed the words: a little before the beginning of the first and a little after the end of the last, since that is where the words lie and not where they were shown. A
 /// long quiet at the end of what a request is given is what a recognizer was seen to say none of its words after, so the tail is no longer than the ending of a word needs.
 const LEAD_TIMED: Duration = Duration::from_millis(2000);
@@ -689,7 +693,14 @@ impl<R: Recognizer> Talk<R> {
             return (begins, until.max(begins));
         }
         let begins = self.shown_first.map_or(from, |first| from.max(first.saturating_sub(ONSET_REACH)));
-        let until = self.shown_last.map_or(self.held.end, |last| (last + TAIL).min(self.held.end));
+        let until = self.shown_last.map_or(self.held.end, |last| {
+            let only_result = self.spoken.is_none() && self.shown_first == Some(last);
+            if self.stage == Stage::Stopping && only_result && self.held.end.saturating_sub(last) <= SHORT_STOP {
+                self.held.end
+            } else {
+                (last + TAIL).min(self.held.end)
+            }
+        });
         (begins, until.max(begins))
     }
 
@@ -1838,6 +1849,29 @@ mod tests {
         assert_eq!(trace_of(&Answer::Final { text: String::new(), covered: None }), ("said_in_full", 0, 0));
         assert_eq!(trace_of(&Answer::Failed { why: "x".to_string(), again: false }), ("failed", 0, 0));
         assert_eq!(trace_of(&Answer::Failed { why: "x".to_string(), again: true }), ("failed_as_its_own_end", 0, 0));
+    }
+
+    #[test]
+    fn one_untimed_result_does_not_cut_the_rest_of_a_short_command_off_the_retry() {
+        // The recognizer showed a prefix at 12 s, then failed at the stop at 14.1 s. The next words were still in the microphone buffers.
+        for fails_again in [false, true] {
+            let mut scene = Scene::after_room(560);
+            scene.hear(600);
+            scene.says_so_far(1);
+            scene.hear(105);
+            scene.talk.stop();
+            scene.fails(1, "No speech detected", true);
+            assert_eq!(scene.given(2).blocks, (400..705).collect::<Vec<_>>());
+            if fails_again {
+                scene.fails(2, "No speech detected", true);
+                assert_eq!(scene.last_words(), None, "the preview must never stand in for a final answer");
+            } else {
+                scene.says_its_last(2);
+                assert_eq!(scene.last_words(), Some(format!("{FIRST} {SECOND}").as_str()));
+            }
+            assert_eq!(scene.requests(), 2);
+            assert_eq!(scene.held(), 0);
+        }
     }
 
     #[test]
