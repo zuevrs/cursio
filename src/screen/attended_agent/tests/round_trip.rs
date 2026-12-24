@@ -123,6 +123,25 @@ fn an_element_that_is_off_is_not_acted_on_and_two_that_are_alike_need_an_index()
 }
 
 #[test]
+fn a_recipe_index_and_a_fresh_id_must_agree_before_a_press() {
+    let rig = Rig::new();
+    let (frame, _) = rig.look();
+    let press = |selector: Value| rig.call(json!({ "op": "act", "frame": frame, "selector": selector, "action": { "kind": "press" } }));
+    for selector in [
+        json!({ "role": "button", "name": "Cancel", "index": 1, "id": "b3" }),
+        json!({ "name": "Cancel", "index": 2, "id": "b5" }),
+        json!({ "index": 1, "id": "b5" }),
+    ] {
+        assert_eq!(code(&press(selector)), "no_match");
+    }
+    assert!(rig.desk.asked("act").is_empty());
+    assert_eq!(press(json!({ "role": "button", "name": "Cancel", "index": 1, "id": "b5" }))["ok"], true);
+    let asked = rig.desk.asked("act");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["selector"]["id"], "b5");
+}
+
+#[test]
 fn a_protected_field_is_never_typed_into_and_a_plain_one_is() {
     let rig = Rig::new();
     let (frame, _) = rig.look();

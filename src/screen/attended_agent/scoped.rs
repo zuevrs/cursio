@@ -88,6 +88,14 @@ impl Frame {
             selector.role.as_deref().is_none_or(|role| same(role, &node.role)) && selector.name.as_deref().is_none_or(|name| same(name, &node.name))
         };
         if let Some(id) = &selector.id {
+            // A recipe's index and a fresh frame's id must name the same element before the id goes to the controller.
+            if let Some(index) = selector.index {
+                if selector.role.is_none() && selector.name.is_none() {
+                    return Err(Refused::new("no_match", "an index needs a role or name to count by"));
+                }
+                return self.nodes.iter().filter(|node| fits(node)).nth(index).filter(|node| &node.id == id)
+                    .ok_or_else(|| Refused::new("no_match", "the index and id do not name the same element"));
+            }
             let node = self.nodes.iter().find(|node| &node.id == id);
             return match node {
                 Some(node) if fits(node) => Ok(node),
