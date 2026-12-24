@@ -62,7 +62,7 @@ fn request(port: u16, body: &str) -> Option<Vec<u8>> {
     let deadline = Instant::now() + WAIT;
     let mut socket = TcpStream::connect_timeout(&addr, Duration::from_secs(1)).ok()?;
     socket.set_write_timeout(Some(Duration::from_secs(1))).ok()?;
-    let request = format!("POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", body.len());
+    let request = format!("POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUser-Agent: Cursio\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", body.len());
     socket.write_all(request.as_bytes()).ok()?;
     socket.write_all(body.as_bytes()).ok()?;
     let mut bytes = Vec::new();
@@ -80,20 +80,20 @@ fn request(port: u16, body: &str) -> Option<Vec<u8>> {
 fn chunks(mut data: &[u8]) -> Option<Vec<u8>> {
     let mut body = Vec::new();
     loop {
-        let end = data.iter().position(|&b| b == b'\\r')?;
+        let end = data.iter().position(|&b| b == b'\r')?;
         let size = std::str::from_utf8(&data[..end]).ok()?.split(';').next()?;
         if size.is_empty() || !size.bytes().all(|b| b.is_ascii_hexdigit()) { return None }
         let len = usize::from_str_radix(size, 16).ok()?;
-        data = data[end..].strip_prefix(b"\\r\\n")?;
-        if len == 0 { return (data == b"\\r\\n").then_some(body) }
+        data = data[end..].strip_prefix(b"\r\n")?;
+        if len == 0 { return (data.strip_prefix(b"\r\n")?.is_empty()).then_some(body) }
         let (part, rest) = data.split_at_checked(len)?;
         body.extend_from_slice(part);
-        data = rest.strip_prefix(b"\\r\\n")?;
+        data = rest.strip_prefix(b"\r\n")?;
     }
 }
 
 fn decode(bytes: &[u8]) -> Option<String> {
-    let end = bytes.windows(4).position(|w| w == b"\\r\\n\\r\\n")?;
+    let end = bytes.windows(4).position(|w| w.starts_with(b"\r\n\r\n"))?;
     let headers = std::str::from_utf8(&bytes[..end]).ok()?;
     let data = &bytes[end + 4..];
     if headers.lines().next()?.split_whitespace().nth(1)? != "200" { return None }
@@ -139,14 +139,14 @@ mod tests {
     #[test]
     fn chunk_boundaries_are_not_character_boundaries() {
         let text = r#"{"choices":[{"message":{"content":"Привет."}}]}"#.as_bytes();
-        let mut frame = b"HTTP/1.1 200 OK\\r\\nTransfer-Encoding: chunked\\r\\n\\r\\n".to_vec();
+        let mut frame = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
         for byte in text {
-            frame.extend_from_slice(b"1\\r\\n");
+            frame.extend_from_slice(b"1\r\n");
             frame.push(*byte);
-            frame.extend_from_slice(b"\\r\\n");
+            frame.extend_from_slice(b"\r\n");
         }
         assert!(decode(&frame).is_none());
-        frame.extend_from_slice(b"0\\r\\n\\r\\n");
+        frame.extend_from_slice(b"0\r\n\r\n");
         assert_eq!(decode(&frame).as_deref(), Some("Привет."));
     }
 
