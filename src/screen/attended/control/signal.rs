@@ -69,8 +69,9 @@ impl Controller {
             desk.hold(why, now);
             thread
         };
-        (self.log)(&format!("attended: held back ({what})"));
+        // The adapter can still be walking the element tree. Cancel the press before the log touches disk.
         self.tell_adapter("pause", &Asker::new(thread, Caller::Person));
+        (self.log)(&format!("attended: held back ({what})"));
         true
     }
 
@@ -88,8 +89,8 @@ impl Controller {
             desk.end(why)
         };
         let Some(lease) = ended else { return false };
-        (self.log)(&format!("attended: lease taken away ({what})"));
         self.tell_adapter("stop", &Asker::new(lease.thread, Caller::Person));
+        (self.log)(&format!("attended: lease taken away ({what})"));
         true
     }
 

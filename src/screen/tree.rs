@@ -612,9 +612,14 @@ pub mod mac {
         }
         let element = current.as_CFTypeRef() as AXUIElementRef;
         let identity = read_identity(element);
-        // The person could have switched to another window of this app while the tree was being walked.
-        if !target_pair(window).is_ok_and(|(app, found)| found == ax_win && copy_attr(app.as_CFTypeRef() as AXUIElementRef, "AXFocusedWindow").as_ref() == Some(&found))
-            || !meant(&Found { window_number, window_frame, element: identity }) {
+        // A background app can still report its own focused window. Check both after the slow walk,
+        // then let the interlock reject any interruption that arrived during those reads.
+        let focused = target_pair(window).is_ok_and(|(app, found)| {
+            let app = app.as_CFTypeRef() as AXUIElementRef;
+            let focus = copy_attr(app, "AXFocusedWindow");
+            press_has_focus(&ax_win, &found, focus.as_ref(), attr_bool(app, "AXFrontmost"))
+        });
+        if !focused || !meant(&Found { window_number, window_frame, element: identity }) {
             return Ok(Pressed::Another);
         }
         let action = CFString::from_static_string("AXPress");
@@ -624,6 +629,10 @@ pub mod mac {
         } else {
             Err(format!("AXPress failed on window {} (AXError {err})", window.id))
         }
+    }
+
+    fn press_has_focus<T: PartialEq>(walked: &T, shared: &T, focused: Option<&T>, frontmost: Option<bool>) -> bool {
+        frontmost == Some(true) && walked == shared && focused == Some(shared)
     }
 
     /// A known number wins. Without one, two indistinguishable windows must never be resolved by enumeration order.
@@ -691,7 +700,18 @@ pub mod mac {
 
     #[cfg(test)]
     mod focus_tests {
-        use super::unique_target;
+        use super::{press_has_focus, unique_target};
+
+        #[test]
+        fn a_window_still_selected_in_a_background_app_cannot_be_pressed() {
+            assert!(press_has_focus(&7, &7, Some(&7), Some(true)));
+            for frontmost in [Some(false), None] {
+                assert!(!press_has_focus(&7, &7, Some(&7), frontmost));
+            }
+            assert!(!press_has_focus(&7, &7, Some(&8), Some(true)));
+            assert!(!press_has_focus(&7, &8, Some(&8), Some(true)));
+            assert!(!press_has_focus(&7, &7, None, Some(true)));
+        }
 
         #[test]
         fn a_sibling_cannot_stand_in_for_the_shared_window() {

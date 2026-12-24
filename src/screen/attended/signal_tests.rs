@@ -23,6 +23,24 @@ fn held_for(rig: &Rig) -> Vec<Pause> {
 }
 
 #[test]
+fn an_interruption_reaches_the_window_before_writing_the_log_can_delay_it() {
+    for signal in [Signal::Question { thread: THREAD.into() }, Signal::FocusLost, Signal::Stop, Signal::WindowGone, Signal::EscapeTwice] {
+        let fake = Arc::new(super::fake::Fake::new("Fixture"));
+        let observed = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let controller = super::Controller::new(fake.clone()).with_log({
+            let observed = observed.clone();
+            move |_| observed.locked().push((fake.pauses(), fake.stops()))
+        });
+        controller.thread_began(THREAD).unwrap();
+        controller.grant(THREAD, "w1", super::Scope::Window, Authority::Do, 60_000).unwrap();
+        observed.locked().clear();
+        let expected = if matches!(signal, Signal::Question { .. } | Signal::FocusLost) { (1, 0) } else { (0, 1) };
+        assert!(controller.signal(signal));
+        assert_eq!(observed.locked().first().copied(), Some(expected));
+    }
+}
+
+#[test]
 fn a_hand_on_the_mouse_holds_the_lease_and_the_backend_drops_what_it_had_queued_once() {
     let rig = Rig::new();
     let grant = rig.grant(THREAD, Authority::Do);
