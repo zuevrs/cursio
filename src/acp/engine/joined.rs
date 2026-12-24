@@ -200,13 +200,8 @@ impl Engine {
         // Split needs both the combined message and its originals on disk. Check the same JSON budget as
         // save_queue before replacing anything: otherwise combining two rows can evict an unrelated later draft.
         let joined = Saying { text, files, parts, ..Saying::default() };
-        let items: Vec<_> = self.queue.iter().take(first)
-            .chain(std::iter::once(&joined))
-            .chain(self.queue.iter().skip(last + 1))
-            .filter(|item| !item.wake)
-            .map(Saying::queued_line)
-            .collect();
-        if crate::scrollsave::queue_lines_that_fit(&items).ok() != Some(items.len()) {
+        let after = self.queue.iter().take(first).chain(std::iter::once(&joined)).chain(self.queue.iter().skip(last + 1));
+        if !self.queue_fits(after) {
             return Err(Why::TooLong);
         }
         // Its name is given at the commit (`join_queued`), so that a refusal gives none.

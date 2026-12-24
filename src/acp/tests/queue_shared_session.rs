@@ -194,6 +194,26 @@ fn a_helper_that_reports_while_the_session_loads_takes_nothing_from_what_waited_
 }
 
 #[test]
+fn an_append_while_loading_counts_the_queue_on_disk_before_accepting_text_and_files() {
+    let state = Scratch::new("queue-full-while-loading");
+    let body = "a".repeat(16_000);
+    let lines: Vec<(&str, &[&str])> = vec![(body.as_str(), &[]); 16];
+    drop(at_work(&state, &lines));
+    let mut talk = is_going_back(&state);
+    let text = "b".repeat(9000);
+    talk.says(said(&text, &["/work/project/later.txt"]));
+    let back = talk.heard().into_iter().filter_map(|event| match event {
+        chat::Event::QueueDropped { texts, files } => Some((texts, files)),
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert_eq!(back, [(vec![text], vec![vec![String::from("/work/project/later.txt")]])]);
+    opens_session(&mut talk);
+    assert_eq!(kept(&state, &talk), waiting(&lines));
+    assert_eq!(talk.engine.queued_words().len(), lines.len());
+    assert!(prompts_sent(&talk).is_empty());
+}
+
+#[test]
 fn what_is_said_while_the_session_loads_stands_behind_what_waited_in_it_in_the_queue_the_rows_and_the_list() {
     let state = Scratch::new("queue-said-while-loading");
     let kept_before: &[(&str, &[&str])] = &[("old one", &[]), ("old two", &["/work/project/old.png"])];

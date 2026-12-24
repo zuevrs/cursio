@@ -532,6 +532,60 @@ fn combining_cannot_evict_a_later_draft_and_its_file_on_restart() {
 }
 
 #[test]
+fn split_then_append_or_edit_never_accepts_a_message_that_will_not_survive_restart() {
+    let state = Scratch::new("join-room-edit");
+    let files = files_in(&state, &["last.txt", "new.txt"]);
+    let mut talk = Talk::new(chatty());
+    talk.engine.queue_folder = Some(state.path().to_path_buf());
+    talk.up();
+    talk.says(say("the turn", &[]));
+    talk.says(say("a", &[]));
+    talk.says(say("b", &[]));
+    for _ in 0..15 {
+        talk.says(say(&"c".repeat(16_000), &[]));
+    }
+    talk.says(say(&"d".repeat(15_000), &[&files[0]]));
+    let keys = talk.engine.queue_keys();
+    let mut window = Window::new();
+    window.hears(&mut talk);
+    let first = ids(&window);
+    join(&mut talk, &mut window, &first[..2]);
+    let combined = window.facts()[0].id;
+    talk.says(chat::Input::QueueSplit { id: combined, discard: false });
+    window.hears(&mut talk);
+    assert_eq!(ids(&window), first);
+    let before = read_queue_in(state.path(), &keys);
+    assert_eq!(before.len(), 18);
+    assert_eq!(before.last().unwrap().files, files[..1]);
+    let extra = "д".repeat(6000);
+    talk.says(say(&extra, &[&files[1]]));
+    window.hears(&mut talk);
+    assert_eq!(ids(&window), first);
+    assert_eq!(read_queue_in(state.path(), &keys), before);
+    join(&mut talk, &mut window, &first[..2]);
+    let was = window.facts()[0].id;
+    talk.says(chat::Input::Unqueue { at: 0, text: "a\n\nb".into() });
+    talk.says(chat::Input::SayAgain { text: extra.clone(), files: files[1..].to_vec(), was });
+    window.hears(&mut talk);
+    assert_eq!(ids(&window), first[2..]);
+    assert_eq!(read_queue_in(state.path(), &keys), before[2..]);
+    let back = window.told.iter().filter_map(|event| match event {
+        chat::Event::QueueDropped { texts, files } => Some((texts, files)),
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert_eq!(back.len(), 2);
+    for (texts, attached) in back {
+        assert_eq!(texts, std::slice::from_ref(&extra));
+        assert_eq!(attached, &[files[1..].to_vec()]);
+    }
+    talk.says(say("small", &[&files[1]]));
+    let saved = read_queue_in(state.path(), &keys);
+    assert_eq!(saved[..16], before[2..]);
+    assert_eq!(saved[16].files, files[1..]);
+    assert_eq!(prompts(&talk).len(), 1);
+}
+
+#[test]
 fn a_combination_is_kept_with_what_it_was_made_of_and_is_still_a_combination_after_a_restart_that_sends_nothing() {
     let state = Scratch::new("join-restart");
     let first = {

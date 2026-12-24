@@ -1400,8 +1400,16 @@ impl Engine {
         // none it is shown waiting, as every message is that has to wait, and the place that it takes otherwise is the one its turn begins in (`room.rs`).
         let full = if free && !moved && !self.side_wait && self.model_wait.is_none() { self.takes_a_place().err() } else { None };
         let waits = !free || moved || self.side_wait || self.model_wait.is_some() || full.is_some();
-        self.window(out, chat::Event::User { text: line.clone(), queued: waits, files: files.clone() });
         let mut message = Saying { text: line, files, parts, ..Saying::default() };
+        // Do this before telling the window that the message is waiting, or handing a copy to an agent.
+        // An edited combination carries its original parts too. They must fit alongside the edit.
+        if waits && !self.queue_fits(self.queue.iter().chain(std::iter::once(&message))) {
+            let text = tr!("The queue is full. Your message is back in the field.").to_string();
+            self.window(out, chat::Event::Note { text, bad: true });
+            self.window(out, dropped_event(vec![message.text], vec![message.files]));
+            return;
+        }
+        self.window(out, chat::Event::User { text: message.text.clone(), queued: waits, files: message.files.clone() });
         if !waits {
             self.begin_turn(message, true, false, out);
         } else {

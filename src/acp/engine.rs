@@ -2710,6 +2710,22 @@ impl Engine {
         !self.queue_read && !self.rows_held && (self.opts.resume.is_some() || self.refused_unread_key().is_some())
     }
 
+    /// The file keeps the oldest lines only. Never accept a change that would drop later messages at restart.
+    /// A message said during session/load waits behind the lines on disk even before the window has seen them.
+    fn queue_fits<'a>(&self, waiting: impl Iterator<Item = &'a Saying>) -> bool {
+        if !self.chat.on {
+            return true;
+        }
+        let mut items = if self.queue_unread() {
+            let keys = self.refused_unread_key().map(|key| vec![key]).unwrap_or_else(|| self.queue_keys());
+            crate::scrollsave::read_queue_in(&self.queue_home(), &keys)
+        } else {
+            Vec::new()
+        };
+        items.extend(waiting.filter(|item| !item.wake).map(Saying::queued_line));
+        crate::scrollsave::queue_lines_that_fit(&items).ok() == Some(items.len())
+    }
+
     pub(super) fn save_queue(&self) {
         if !self.chat.on || self.queue_unread() {
             return;
