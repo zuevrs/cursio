@@ -905,7 +905,7 @@ pub fn queue_path(state: &Path, key: &str) -> PathBuf {
 }
 
 /// How many of the lines of `items`, from the oldest, a queue file of `QUEUE_MAX_BYTES` holds: they are sent in that order, so the ones that do not fit are the newest.
-fn queue_lines_that_fit(items: &[QueuedLine]) -> std::io::Result<usize> {
+pub(crate) fn queue_lines_that_fit(items: &[QueuedLine]) -> std::io::Result<usize> {
     // The JSON of a list is its `[`, and each line with the `,` or the `]` after it.
     let mut size = 1u64;
     for (kept, item) in items.iter().enumerate() {

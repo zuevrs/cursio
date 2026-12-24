@@ -635,6 +635,14 @@ struct Saying {
 }
 
 impl Saying {
+    fn queued_line(&self) -> crate::scrollsave::QueuedLine {
+        crate::scrollsave::QueuedLine {
+            text: self.text.clone(),
+            files: self.files.clone(),
+            parts: self.parts.iter().map(|part| crate::scrollsave::QueuedLine { text: part.text.clone(), files: part.files.clone(), parts: Vec::new() }).collect(),
+        }
+    }
+
     fn words(text: String) -> Saying {
         Saying { text, ..Saying::default() }
     }
@@ -2714,11 +2722,7 @@ impl Engine {
             .queue
             .iter()
             .filter(|item| !item.wake)
-            .map(|item| crate::scrollsave::QueuedLine {
-                text: item.text.clone(),
-                files: item.files.clone(),
-                parts: item.parts.iter().map(|part| crate::scrollsave::QueuedLine { text: part.text.clone(), files: part.files.clone(), parts: Vec::new() }).collect(),
-            })
+            .map(Saying::queued_line)
             .collect();
         let _ = crate::scrollsave::write_queue_in(&self.queue_home(), &keys, &items);
         self.refused_written(items.is_empty());

@@ -197,8 +197,20 @@ impl Engine {
         if !left.is_empty() || kept.len() != files.len() || files.iter().any(|file| !std::path::Path::new(file).is_file()) {
             return Err(Why::FileGone);
         }
+        // Split needs both the combined message and its originals on disk. Check the same JSON budget as
+        // save_queue before replacing anything: otherwise combining two rows can evict an unrelated later draft.
+        let joined = Saying { text, files, parts, ..Saying::default() };
+        let items: Vec<_> = self.queue.iter().take(first)
+            .chain(std::iter::once(&joined))
+            .chain(self.queue.iter().skip(last + 1))
+            .filter(|item| !item.wake)
+            .map(Saying::queued_line)
+            .collect();
+        if crate::scrollsave::queue_lines_that_fit(&items).ok() != Some(items.len()) {
+            return Err(Why::TooLong);
+        }
         // Its name is given at the commit (`join_queued`), so that a refusal gives none.
-        Ok((first, Saying { text, files, parts, ..Saying::default() }))
+        Ok((first, joined))
     }
 
     /// Whether the message at this place of the queue is on its way: it was pressed `Send now` (the first lines are those, `Hurry`), or its turn is held while the agent is begun again on

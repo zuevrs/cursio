@@ -504,6 +504,34 @@ fn send_now_on_a_combination_asks_the_turn_to_stop_and_sends_the_combination_as_
 }
 
 #[test]
+fn combining_cannot_evict_a_later_draft_and_its_file_on_restart() {
+    let state = Scratch::new("join-room");
+    let files = files_in(&state, &["заметка.txt"]);
+    let mut talk = Talk::new(chatty());
+    talk.engine.queue_folder = Some(state.path().to_path_buf());
+    talk.up();
+    talk.says(say("the turn", &[]));
+    // The pair is under a single prompt's cap. Its extra copy for Split would push the last row off disk.
+    talk.says(say(&"a".repeat(7800), &[]));
+    talk.says(say(&"b".repeat(7800), &[]));
+    for _ in 0..15 {
+        talk.says(say(&"c".repeat(16_000), &[]));
+    }
+    talk.says(say("keep this", &[&files[0]]));
+    let keys = talk.engine.queue_keys();
+    let before = read_queue_in(state.path(), &keys);
+    assert_eq!(before.len(), 18);
+    assert_eq!(before.last().unwrap().files, files);
+    let mut window = Window::new();
+    window.hears(&mut talk);
+    let picked = ids(&window);
+    join(&mut talk, &mut window, &picked[..2]);
+    assert_eq!(window.refusals(), [(false, Why::TooLong, 0)]);
+    assert_eq!(ids(&window), picked);
+    assert_eq!(read_queue_in(state.path(), &keys), before);
+}
+
+#[test]
 fn a_combination_is_kept_with_what_it_was_made_of_and_is_still_a_combination_after_a_restart_that_sends_nothing() {
     let state = Scratch::new("join-restart");
     let first = {
