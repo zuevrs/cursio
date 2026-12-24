@@ -256,6 +256,8 @@ fn stopping_the_voice_over_the_sentence_stops_it_for_good_and_the_reply_that_was
 #[test]
 fn a_key_pressed_over_the_sentence_stops_it_and_is_the_persons_turn_and_what_is_said_goes_as_it_always_does() {
     let mut rig = Rig::new(Agent::Claude, Config::default());
+    // The window enables conversation handling even when the person holds the key to speak.
+    rig.turns.conversation(0, "");
     reply_is_being_read(&mut rig);
     assert!(rig.turns.sample(SENTENCE, rig.at(1500)));
     let sentence = rig.voice.borrow().last();
@@ -264,6 +266,7 @@ fn a_key_pressed_over_the_sentence_stops_it_and_is_the_persons_turn_and_what_is_
     assert!(rig.voice.borrow().stopped.contains(&sentence), "the sentence is cut at the press");
     assert_eq!(rig.snap(1700).phase, Phase::Listening, "the person talks over the voice, as over a reply");
     assert_eq!(rig.mic.borrow().opened.len(), opened + 1);
+    assert!(!rig.snap(1700).reply_held, "the key ended the sample before the next words were heard");
     rig.hear(1900, Heard::Words("and then the lint".into()));
     rig.turns.key_up(rig.at(2300));
     let sent = rig.hear(2400, Heard::Said("And then the lint.".into())).expect("what was said goes");

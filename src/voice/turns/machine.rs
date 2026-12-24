@@ -723,11 +723,6 @@ impl Machine {
             self.rest(now, Duration::ZERO);
         }
         if self.phase == Phase::Speaking {
-            // The voice that is stopped over its sentence (`sample`) is stopped for good: the reply that was put aside for it, or that came while it was said, is not read in its place. It is in
-            // the Thread to be read.
-            if self.sampling() {
-                self.held = None;
-            }
             self.silence(now, fx);
         }
     }
@@ -1893,6 +1888,11 @@ impl Machine {
 
     /// The voice is stopped by the person: it stops and the microphone waits a moment less than after a reply that was said to its end.
     fn silence(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        // A stop and a push-to-talk press both end a voice sample. Its suspended reply stays in the Thread,
+        // but must neither play over the next phrase nor make the conversation treat that phrase as busy.
+        if self.sampling() {
+            self.held = None;
+        }
         // What a helper had to tell, or a sentence that the person asked to hear the voice by, and the person cut short is not followed by what waits of the helpers' at once: it is all on the
         // screen, and the person asked for quiet.
         if self.talk.as_ref().is_some_and(|talk| talk.kind != Saying::Reply) {
