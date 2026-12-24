@@ -76,6 +76,8 @@ const STEER_LINE_WITHIN: Duration = Duration::from_secs(2);
 
 /// The voice call of Codex itself: the requests that begin or feed one are refused at both doors of the relay, and what a call would need is built only against a synthetic server in tests.
 mod live;
+#[cfg(target_os = "macos")]
+mod subscription;
 
 // ---- WebSocket, the client's half --------------------------------------------------------------
 
@@ -1066,6 +1068,10 @@ impl CommandExec for Command {
 /// `cursio codex-bridge [--resume ID] -- ADAPTER...`: runs the adapter of Codex, as the daemon's client when the daemon
 /// holds the session it is to go back to, and as it always was otherwise.
 pub fn command(args: &[String]) -> i32 {
+    #[cfg(target_os = "macos")]
+    if args == ["--voice-check"] || args == ["--voice-call"] {
+        return subscription::run(args[0] == "--voice-call");
+    }
     let (resume, adapter) = match parse(args) {
         Ok(parsed) => parsed,
         Err(why) => {
