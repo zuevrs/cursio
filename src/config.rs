@@ -7892,6 +7892,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # How the wave button of a Thread begins a spoken conversation: "hands-free" (it listens as soon as you press Start, and after each reply) or "hold" (you hold the key or the button of the
 # strip to talk). The menu of the wave, the gear of the strip and Settings, Dictation, More write it, so the way you chose last is the next one's. Nothing listens until you press the button.
 # call_mode = "hands-free"
+# Optional. Setting both sends general spoken questions and the previous spoken exchange as text to a trusted
+# chat-completions server on 127.0.0.1. The server may forward them. No audio or Thread history is included.
+# conversation_port = 0
+# conversation_model = ""
 # Which recognizer hears you: "system" (the one of this computer, and the default) or "local" (a speech model that runs on this computer and sends nothing). Settings, Dictation shows
 # "local" only where it was shown to work better than what the system has, and downloads the model only when you press Download there. A "local" that cannot be kept (no model yet, a
 # language it does not take) says why: it never goes on with the system's recognizer or a network instead.

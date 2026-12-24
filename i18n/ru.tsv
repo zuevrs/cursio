@@ -12757,3 +12757,12 @@ No folder is listed, so a Manager finds no project there	Папка не ука�
 # src/shell/call/pressed.rs: what a call says of the order to press a button of the window (the words of a press that was made are "Clicked {what}", above)
 Not clicked: {what}	Не нажато: {what}
 Not confirmed: {what}	Не подтверждено: {what}
+I can hear you.	Да, слышу.
+Checking the button in the window.	Проверяю нажатие в окне.
+The agent is still working. I'm listening.	Агент ещё работает. Я слушаю.
+The reply is ready. I'll read it now.	Пришёл ответ. Сейчас прочитаю.
+I'm listening. No task is running here.	Слушаю. Сейчас активных задач нет.
+The window is shared.	Окно подключено.
+No window is shared.	Окно не подключено.
+No answer yet.	Ответа пока нет.
+The voice model didn't reply. Nothing was sent to the Thread.	Голосовая модель не ответила. В Тред ничего не отправлено.

@@ -17,14 +17,11 @@ enum Local { Check, Status, Repeat, Window }
 
 fn intent(text: &str) -> Option<Local> {
     let words = text.trim().trim_end_matches(['?', '!', '.', '…']).to_lowercase();
-    Some(match words.as_str() {
-        "can you hear me" | "are you there" | "ты меня слышишь" | "меня слышно" | "ты здесь" | "ты на связи" => Local::Check,
-        "what are you doing" | "what are you doing now" | "how is it going" | "are you still working"
-        | "что ты делаешь" | "что ты сейчас делаешь" | "что сейчас делаешь" | "как дела с задачей" | "что с задачей" | "ты ещё работаешь" => Local::Status,
-        "repeat that" | "repeat the answer" | "повтори ответ" | "повтори последний ответ" => Local::Repeat,
-        "is my screen shared" | "can you see my window" | "ты видишь окно" | "ты видишь моё окно" | "ты видишь мое окно" => Local::Window,
-        _ => return None,
-    })
+    if matches!(words.as_str(), "can you hear me" | "are you there" | "ты меня слышишь" | "меня слышно" | "ты здесь" | "ты на связи") { return Some(Local::Check) }
+    if matches!(words.as_str(), "what are you doing" | "what are you doing now" | "how is it going" | "are you still working" |  "что ты делаешь" | "что ты сейчас делаешь" | "что сейчас делаешь" | "как дела с задачей" | "что с задачей" | "ты ещё работаешь") { return Some(Local::Status) }
+    if matches!(words.as_str(), "repeat that" | "repeat the answer" | "повтори ответ" | "повтори последний ответ") { return Some(Local::Repeat) }
+    if matches!(words.as_str(), "is my screen shared" | "can you see my window" | "ты видишь окно" | "ты видишь моё окно" | "ты видишь мое окно") { return Some(Local::Window) }
+    None
 }
 
 impl Machine {
@@ -68,25 +65,25 @@ impl Machine {
             return false;
         }
         let ru = text.chars().any(|c| matches!(c, 'А'..='я' | 'ё' | 'Ё'));
-        let say = |r: &str, e: &str| if ru { r.to_owned() } else { e.to_owned() };
+        let say = |key| crate::i18n::spoken(key, ru).to_owned();
         let Some(look) = &self.look else { return false };
         let busy = self.sent.is_some() || look.facts.working;
         let reply = match intent(text) {
-            Some(Local::Check) => say("Да, слышу.", "I can hear you."),
+            Some(Local::Check) => say(tr_const!("I can hear you.")),
             Some(Local::Status) => {
                 if self.sent.as_ref().is_some_and(|s| s.press.is_some()) {
-                    say("Проверяю нажатие в окне.", "Checking the button in the window.")
+                    say(tr_const!("Checking the button in the window."))
                 } else if busy {
-                    say("Агент ещё работает. Я слушаю.", "The agent is still working. I'm listening.")
+                    say(tr_const!("The agent is still working. I'm listening."))
                 } else if self.held.is_some() {
-                    say("Пришёл ответ. Сейчас прочитаю.", "The reply is ready. I'll read it now.")
+                    say(tr_const!("The reply is ready. I'll read it now."))
                 } else {
-                    say("Слушаю. Активных задач в этом разговоре нет.", "I'm listening. No task is running here.")
+                    say(tr_const!("I'm listening. No task is running here."))
                 }
             }
-            Some(Local::Window) if look.facts.lent_under.is_some() => say("Окно подключено.", "The window is shared."),
-            Some(Local::Window) => say("Окно не подключено.", "No window is shared."),
-            Some(Local::Repeat) => self.conversation.last_answer.clone().unwrap_or_else(|| say("Ответа пока нет.", "No answer yet.")),
+            Some(Local::Window) if look.facts.lent_under.is_some() => say(tr_const!("The window is shared.")),
+            Some(Local::Window) => say(tr_const!("No window is shared.")),
+            Some(Local::Repeat) => self.conversation.last_answer.clone().unwrap_or_else(|| say(tr_const!("No answer yet."))),
             None => {
                 let Some(model) = self.conversation.model.as_ref() else { return false };
                 if !companion::question(text) { return false }
@@ -117,10 +114,9 @@ impl Machine {
             self.conversation.previous = Some((question.words, reply.clone()));
             self.conversation.last_answer = Some(reply.clone());
             reply
-        } else if question.words.chars().any(|c| matches!(c, 'А'..='я')) {
-            "Голосовая модель не ответила. В чат ничего не отправлено.".to_owned()
         } else {
-            "The voice model didn't reply. Nothing was sent to the Thread.".to_owned()
+            let ru = question.words.chars().any(|c| matches!(c, 'А'..='я' | 'ё' | 'Ё'));
+            crate::i18n::spoken(tr_const!("The voice model didn't reply. Nothing was sent to the Thread."), ru).to_owned()
         };
         self.say(text, Saying::Announce, now, fx);
     }

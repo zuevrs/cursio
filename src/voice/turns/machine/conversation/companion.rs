@@ -40,7 +40,7 @@ impl Model {
 
     pub fn ask(&self, text: &str, previous: Option<&(String, String)>, now: Instant) -> Question {
         let mut messages = vec![json!({"role":"system","content":
-            "You are a conversational voice in Cursio. Answer in the speaker's language in one or two short sentences. You have no tools or access to the screen or files. Never claim to see, change or authorize anything. For an action ask the user to give the agent a direct instruction."})];
+            include_str!("question.txt").trim()})];
         if let Some((q, a)) = previous {
             messages.push(json!({"role":"user","content":q}));
             messages.push(json!({"role":"assistant","content":a}));
@@ -49,7 +49,7 @@ impl Model {
         let body = json!({"model":self.name, "messages":messages, "max_tokens":160, "stream":false}).to_string();
         let port = self.port;
         let (send, answer) = mpsc::sync_channel(1);
-        let _ = std::thread::Builder::new().name("voice question".into()).spawn(move || {
+        let _ = std::thread::Builder::new().name("voice-question".into()).spawn(move || {
             let _ = send.send(request(port, &body).and_then(|bytes| decode(&bytes)));
         });
         Question { words: text.into(), answer, until: now + WAIT }
@@ -62,8 +62,9 @@ fn request(port: u16, body: &str) -> Option<Vec<u8>> {
     let deadline = Instant::now() + WAIT;
     let mut socket = TcpStream::connect_timeout(&addr, Duration::from_secs(1)).ok()?;
     socket.set_write_timeout(Some(Duration::from_secs(1))).ok()?;
-    let request = format!("POST /v1/chat/completions HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+    let request = format!("POST /v1/chat/completions HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", body.len());
     socket.write_all(request.as_bytes()).ok()?;
+    socket.write_all(body.as_bytes()).ok()?;
     let mut bytes = Vec::new();
     let mut buf = [0; 4096];
     loop {
@@ -94,9 +95,12 @@ pub(super) fn question(text: &str) -> bool {
     if text.len() > 4096 || text.contains(['\n', '\r']) { return false }
     let text = text.trim().to_lowercase();
     // A question about the current work belongs to the agent that can see it.
-    if ["окн", "окош", "экра", "кноп", "файл", "проект", "репозит", "тред", "код ", "приложен", "терминал", "window",
-        "screen", "button", "file", "project", "repo", "this ", "thread", "code", "terminal", " app", "click", "нажми"]
-        .iter().any(|needle| text.contains(needle)) { return false }
+    if text.split(|c: char| !c.is_alphanumeric()).any(|w| {
+        matches!(w, "window" | "screen" | "button" | "file" | "project" | "repo" | "this" | "thread" | "code" | "terminal" | "app" | "click" | "код" | "нажми")
+            || w.starts_with("окн") || w.starts_with("окош") || w.starts_with("экран") || w.starts_with("кноп")
+            || w.starts_with("файл") || w.starts_with("проект") || w.starts_with("репозит") || w.starts_with("тред")
+            || w.starts_with("приложен") || w.starts_with("терминал")
+    }) { return false }
     let Some(first) = text.split_whitespace().next() else { return false };
     matches!(first, "почему" | "зачем" | "какая" | "сколько" | "когда" | "чем" | "какой" | "как" | "кто" | "что" | "где"
         | "why" | "what" | "who" | "where" | "how" | "when" | "which" | "what's")

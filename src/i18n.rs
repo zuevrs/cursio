@@ -287,6 +287,12 @@ pub fn text(key: &'static str) -> &'static str {
     text_in(table(), key)
 }
 
+/// The language of a spoken exchange can differ from the language of the window.
+#[cfg(feature = "gui")]
+pub fn spoken(key: &'static str, russian: bool) -> &'static str {
+    text_in(table_for(if russian { Lang::Ru } else { Lang::En }), key)
+}
+
 fn text_in(table: Option<&Table>, key: &'static str) -> &'static str {
     table.and_then(|table| table.words.get(key)).copied().unwrap_or(key)
 }
