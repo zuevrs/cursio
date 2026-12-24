@@ -65,7 +65,19 @@ pub fn exact_order(text: &str) -> Option<String> {
         .iter()
         .map(|begin| begin.split_whitespace().collect::<Vec<&str>>())
         .find(|lead| words.len() > lead.len() && lead.iter().zip(&words).all(|(want, got)| plain(want) == plain(got)))?;
-    let title = &words[lead.len()..];
+    checked_title(&words[lead.len()..], vocab)
+}
+
+pub(super) fn lookup_order(label: &str) -> Option<String> {
+    let vocab = ORDERS.as_ref()?;
+    let words: Vec<_> = label.split_whitespace().collect();
+    if words.is_empty() || label.chars().count() > MOST_CHARS || vocab.negations.contains(&plain(words[0])) {
+        return None;
+    }
+    checked_title(&words, vocab)
+}
+
+fn checked_title(title: &[&str], vocab: &Vocabulary) -> Option<String> {
     // One name of letters and digits: any other mark inside it (a comma, a colon, a question, three dots) says that more is to come or that the sentence is no order.
     let plain_name = |word: &&str| word.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '\'' | '\u{2019}' | '+' | '_'));
     if title.len() > MOST_TITLE_WORDS || !title.iter().all(plain_name) {

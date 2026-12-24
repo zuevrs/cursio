@@ -29,7 +29,13 @@ impl Machine {
             return None;
         }
         let mark = look.facts.lent_under.as_ref().filter(|mark| window == Some(*mark))?;
-        let title = exact_order(text)?;
+        let title = exact_order(text).or_else(|| {
+            if !self.conversation.enabled { return None }
+            let title = super::goes_on::lookup_title(text)?;
+            // Reject hedges and negations even when a window contains a label
+            // that could look like part of the command.
+            super::super::press::lookup_order(&title)
+        })?;
         Some(Press { title, mark: mark.clone(), cancelled: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)) })
     }
 

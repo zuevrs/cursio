@@ -408,14 +408,26 @@ pub(super) fn is_a_short_order(text: &str) -> bool {
         && !words.iter().any(|word| vocab.joins.contains(*word) || vocab.for_the_person.contains(*word) || vocab.for_the_person_stems.iter().any(|stem| word.starts_with(stem.as_str())))
 }
 
-// A shorter wait never authorizes a press. The original request still goes to the agent.
-pub(super) fn complete_lookup(words: &str) -> bool {
-    let Some(vocab) = ORDERS.as_ref() else { return false };
-    let lower = words.trim().trim_end_matches(['.', '!']).to_lowercase().replace('ё', "е");
-    vocab.lookups.iter().any(|(prefix, suffix, verb)| {
-        lower.strip_prefix(prefix).and_then(|s| s.strip_suffix(suffix))
-            .is_some_and(|title| !title.trim().is_empty() && is_a_short_order(&format!("{verb} {title}")))
+// Keep the original label intact. Only the closed lookup grammar is eligible
+// for the same checks as a direct press, never a partial or a second request.
+pub(super) fn lookup_title(words: &str) -> Option<String> {
+    let vocab = ORDERS.as_ref()?;
+    let text = words.trim();
+    let body = text.strip_suffix(['.', '!']).unwrap_or(text);
+    let lower = body.to_lowercase().replace('ё', "е");
+    vocab.lookups.iter().find_map(|(prefix, suffix, verb)| {
+        let title = lower.strip_prefix(prefix)?.strip_suffix(suffix)?.trim();
+        if title.is_empty() || !is_a_short_order(&format!("{verb} {title}")) {
+            return None;
+        }
+        let original = body.split_whitespace().skip(prefix.split_whitespace().count())
+            .take(title.split_whitespace().count()).collect::<Vec<_>>().join(" ");
+        (original.to_lowercase().replace('ё', "е") == title).then_some(original)
     })
+}
+
+pub(super) fn complete_lookup(words: &str) -> bool {
+    lookup_title(words).is_some()
 }
 
 #[cfg(test)]
