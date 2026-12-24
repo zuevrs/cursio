@@ -536,3 +536,24 @@ fn speaking_over_the_first_phrase_after_the_turn_ended_drops_the_rest_even_if_th
     assert_eq!(b.phase(), Phase::Idle);
     assert_eq!(b.submitted().len(), 1);
 }
+
+#[test]
+fn processed_speakers_need_a_proven_route_and_a_fresh_readback_before_cutting_in() {
+    let unknown = Sound { processing: Processing::Unknown, ..on(Route::Speakers) };
+    let mut unproven = Bench::new(asked());
+    assert!(watch_in(&speaking(&mut unproven, unknown).1).is_none());
+    for processing in [Processing::On, Processing::Off, Processing::Unknown] {
+        let mut b = Bench::new(Config { proven: &[(Platform::Mac, Way::Cancelled)], ..asked() });
+        let watch = watch_in(&speaking(&mut b, unknown).1).unwrap();
+        assert_ne!(b.m.cut_in(), CutIn::On(Way::Cancelled));
+        let fx = b.at(5200, Input::Sound(Sound { processing, ..unknown }));
+        if processing == Processing::On {
+            assert_eq!(b.m.cut_in(), CutIn::On(Way::Cancelled));
+            assert_eq!(b.at(5300, Input::Sound(unknown)), vec![Effect::Unwatch(watch)]);
+        } else {
+            assert_eq!(fx, vec![Effect::Unwatch(watch)]);
+        }
+        assert!(b.at(5400, Input::Sound(unknown)).is_empty());
+        assert_eq!(b.m.watching(), None);
+    }
+}

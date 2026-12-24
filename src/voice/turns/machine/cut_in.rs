@@ -17,7 +17,7 @@
 //!   and where it is the reply's own words. What the voice or the watch says late, by the number of what is no longer, is let go of and counted.
 //! - A cut that no words follow was made for something that is no person: cutting in is shut for the route, and the voice that was cut is not said again.
 
-use super::super::barge::{CutIn, Limit, Route, Sound, Way, decide};
+use super::super::barge::{CutIn, Limit, Platform, Processing, Route, Sound, Way, decide};
 use super::super::onset::{Onset, Sight};
 use super::*;
 
@@ -68,12 +68,29 @@ impl Machine {
             }
             self.named = sound.route;
         }
+        if self.watch.is_some() && self.sound.route == Route::Speakers && sound.route == Route::Speakers
+            && sound.processing != Processing::On && self.shut.is_none()
+        {
+            // No readback from a running input, or processing went away. Never reopen on every tick.
+            self.shut = Some(Limit::Speakers);
+        }
         self.sound = sound;
     }
 
-    /// The microphone is open for its level alone exactly while a person could cut in, and is shut in the very step in which any of it stops being so.
+    // A closed input cannot say whether processing is actually running. A proven
+    // speaker route can open for measurement only. No level is used until readback.
+    pub(crate) fn measuring_speakers(&self) -> bool {
+        self.watch.is_some() && self.sound.route == Route::Speakers
+    }
+
+    fn can_measure_processing(&self) -> bool {
+        self.cfg.platform == Platform::Mac && self.cfg.interrupt_by_voice && self.mode == Mode::HandsFree
+            && self.sound.watch && self.sound.route == Route::Speakers && self.sound.processing == Processing::Unknown
+            && self.shut.is_none() && self.cfg.proven.contains(&(Platform::Mac, Way::Cancelled))
+    }
+
     pub(super) fn sync_watch(&mut self, now: Instant, fx: &mut Vec<Effect>) {
-        let wanted = self.phase == Phase::Speaking && self.can_listen() && self.decision().is_ok();
+        let wanted = self.phase == Phase::Speaking && self.can_listen() && (self.decision().is_ok() || self.can_measure_processing());
         match (self.watch.is_some(), wanted) {
             (false, true) => {
                 self.captures += 1;
@@ -107,6 +124,7 @@ impl Machine {
 
     /// A level of the microphone: a person who begins to speak is counted, and a voice or a room that cannot be told from one shuts the microphone.
     fn watch_level(&mut self, level: f32, now: Instant, fx: &mut Vec<Effect>) {
+        if self.decision().is_err() { return }
         let Some(watch) = &mut self.watch else { return };
         match watch.onset.feed(level, now) {
             Sight::Nothing => {}
