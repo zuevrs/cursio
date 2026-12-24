@@ -3,6 +3,8 @@
 //! A late answer belongs to its receiver alone. It can never become an action or a Thread prompt.
 use super::{Duration, Instant, clean};
 use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use std::net::Shutdown;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -11,11 +13,38 @@ const LIMIT: usize = 96 * 1024;
 const WAIT: Duration = Duration::from_secs(10);
 
 pub(super) struct Model {
-    port: u16,
+    lane: mpsc::SyncSender<Job>,
     name: String,
 }
 
+struct Job {
+    body: String,
+    send: mpsc::SyncSender<Option<String>>,
+    active: Arc<Mutex<Active>>,
+    until: Instant,
+}
+
+#[derive(Default)]
+struct Active {
+    canceled: bool,
+    stream: Option<TcpStream>,
+}
+
+struct Ticket(Arc<Mutex<Active>>);
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        if let Ok(mut active) = self.0.lock() {
+            active.canceled = true;
+            if let Some(stream) = active.stream.take() {
+                let _ = stream.shutdown(Shutdown::Both);
+            }
+        }
+    }
+}
+
 pub(super) struct Question {
+    _ticket: Ticket,
     pub words: String,
     until: Instant,
     answer: Receiver<Option<String>>,
@@ -35,7 +64,15 @@ impl Question {
 impl Model {
     pub fn new(port: u16, name: &str) -> Option<Self> {
         let name = name.trim();
-        (port != 0 && !name.is_empty() && name.len() <= 256).then(|| Self { port, name: name.into() })
+        if port == 0 || name.is_empty() || name.len() > 256 { return None }
+        let (lane, jobs) = mpsc::sync_channel::<Job>(2);
+        std::thread::Builder::new().name("voice-call".into()).spawn(move || {
+            for job in jobs {
+                let answer = request(port, &job);
+                let _ = job.send.send(answer);
+            }
+        }).ok()?;
+        Some(Self { lane, name: name.into() })
     }
 
     pub fn ask(&self, text: &str, previous: Option<&(String, String)>, now: Instant) -> Question {
@@ -46,21 +83,28 @@ impl Model {
             messages.push(json!({"role":"assistant","content":a}));
         }
         messages.push(json!({"role":"user","content":text}));
-        let body = json!({"model":self.name, "messages":messages, "max_tokens":160, "stream":false}).to_string();
-        let port = self.port;
+        let body = json!({"model":self.name, "messages":messages, "max_tokens":160, "stream":true}).to_string();
         let (send, answer) = mpsc::sync_channel(1);
-        let _ = std::thread::Builder::new().name("voice-question".into()).spawn(move || {
-            let _ = send.send(request(port, &body).and_then(|bytes| decode(&bytes)));
-        });
-        Question { words: text.into(), answer, until: now + WAIT }
+        let active = Arc::new(Mutex::new(Active::default()));
+        let until = now + WAIT;
+        let _ = self.lane.try_send(Job { body, send, active: active.clone(), until });
+        Question { words: text.into(), answer, until, _ticket: Ticket(active) }
     }
 }
 
 // Ask the local server to close the connection after this reply. No proxy lookup, redirects or retry.
-fn request(port: u16, body: &str) -> Option<Vec<u8>> {
+fn request(port: u16, job: &Job) -> Option<String> {
+    let deadline = job.until;
+    let body = &job.body;
+    if deadline <= Instant::now() || job.active.lock().ok()?.canceled { return None }
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let deadline = Instant::now() + WAIT;
+
     let mut socket = TcpStream::connect_timeout(&addr, Duration::from_secs(1)).ok()?;
+    {
+        let mut active = job.active.lock().ok()?;
+        if active.canceled { return None }
+        active.stream = Some(socket.try_clone().ok()?);
+    }
     socket.set_write_timeout(Some(Duration::from_secs(1))).ok()?;
     let request = format!("POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUser-Agent: Cursio\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", body.len());
     socket.write_all(request.as_bytes()).ok()?;
@@ -70,16 +114,21 @@ fn request(port: u16, body: &str) -> Option<Vec<u8>> {
     loop {
         socket.set_read_timeout(Some(deadline.checked_duration_since(Instant::now())?)).ok()?;
         let n = socket.read(&mut buf).ok()?;
-        if n == 0 { return Some(bytes) }
+        if n == 0 { return decode(&bytes) }
         if bytes.len() + n > LIMIT { return None }
         bytes.extend_from_slice(&buf[..n]);
+        // A terminal stream event is conclusive even if the router keeps the connection open.
+        if buf[..n].contains(&b'\n') || buf[..n].contains(&b'}') {
+            if let Some(reply) = decode(&bytes) { return Some(reply) }
+        }
     }
 }
 
 // Model servers may split a single character between HTTP chunks. Decode UTF-8 only after joining them.
-fn chunks(mut data: &[u8]) -> Option<Vec<u8>> {
+fn chunks(mut data: &[u8], events: bool) -> Option<Vec<u8>> {
     let mut body = Vec::new();
     loop {
+        if events && data.is_empty() { return Some(body) }
         let end = data.iter().position(|&b| b == b'\r')?;
         let size = std::str::from_utf8(&data[..end]).ok()?.split(';').next()?;
         if size.is_empty() || !size.bytes().all(|b| b.is_ascii_hexdigit()) { return None }
@@ -108,10 +157,38 @@ fn decode(bytes: &[u8]) -> Option<String> {
         }
     }
     if length.is_some_and(|n| chunked || n != data.len()) { return None }
-    let joined = if chunked { Some(chunks(data)?) } else { None };
-    let body: Value = serde_json::from_slice(joined.as_deref().unwrap_or(data)).ok()?;
+    let events = headers.lines().skip(1).filter_map(|line| line.split_once(':')).any(|(key, value)| {
+        key.eq_ignore_ascii_case("content-type") && value.split(';').next().is_some_and(|s| s.trim().eq_ignore_ascii_case("text/event-stream"))
+    });
+    let joined = if chunked { Some(chunks(data, events)?) } else { None };
+    let data = joined.as_deref().unwrap_or(data);
+    if events { return streamed(std::str::from_utf8(data).ok()?) }
+    let body: Value = serde_json::from_slice(data).ok()?;
+    if body.pointer("/choices/0/message/tool_calls").is_some_and(|v| !v.is_null()) { return None }
     if body.pointer("/choices/0/finish_reason").and_then(Value::as_str).is_some_and(|end| end != "stop") { return None }
     let reply = body.pointer("/choices/0/message/content")?.as_str()?.trim();
+    speak(reply)
+}
+
+fn streamed(data: &str) -> Option<String> {
+    let mut reply = String::new();
+    for line in data.split_inclusive('\n') {
+        if !line.ends_with('\n') { return None }
+        let line = line.trim();
+        if line.is_empty() || line.starts_with(':') || line.starts_with("event:") { continue }
+        let event: Value = serde_json::from_str(line.strip_prefix("data:")?.trim()).ok()?;
+        let choice = event.pointer("/choices/0")?;
+        let delta = &choice["delta"];
+        if !delta["tool_calls"].is_null() || !delta["function_call"].is_null() { return None }
+        if let Some(words) = delta["content"].as_str() { reply.push_str(words) }
+        if !choice["finish_reason"].is_null() {
+            return if choice["finish_reason"] == "stop" { speak(reply.trim()) } else { None };
+        }
+    }
+    None
+}
+
+fn speak(reply: &str) -> Option<String> {
     if reply.contains("<think") || reply.contains("</think>") { return None }
     let answer = clean::speakable(reply, 360).text;
     (!answer.is_empty()).then_some(answer)
@@ -146,6 +223,34 @@ pub(super) fn question(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_finished_voice_turn_plays_before_transport_close() {
+        let mut response = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+        let frame = |value: Value| {
+            let data = format!("data: {value}\n\n");
+            format!("{:x}\r\n{data}\r\n", data.len())
+        };
+        response.extend(frame(json!({"choices":[{"delta":{"content":"Привет"}}]})).bytes());
+        assert!(decode(&response).is_none());
+        for reason in ["length", "tool_calls", "stop"] {
+            let mut end = response.clone();
+            end.extend(frame(json!({"choices":[{"delta":{"content":"!"},"finish_reason":reason}]})).bytes());
+            assert_eq!(decode(&end).as_deref(), (reason == "stop").then_some("Привет!"));
+        }
+    }
+
+    #[test]
+    fn cancel_closes_the_active_request() {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut peer, _) = listener.accept().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let active = Arc::new(Mutex::new(Active { canceled: false, stream: Some(socket.try_clone().unwrap()) }));
+        drop(Ticket(active.clone()));
+        assert!(active.lock().unwrap().canceled);
+        assert_eq!(peer.read(&mut [0]).unwrap(), 0);
+    }
+
     #[test]
     fn chunk_boundaries_are_not_character_boundaries() {
         let text = r#"{"choices":[{"message":{"content":"Привет."}}]}"#.as_bytes();

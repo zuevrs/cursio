@@ -585,6 +585,8 @@ impl Turns {
                         }
                         if let Err(why) = self.mic.adopt(watch, id, preroll, &self.language, self.on_device) {
                             queue.push_back(Input::OpenFailed { capture: id, why });
+                        } else {
+                            info!("voice interruption adopted preroll_ms={}", preroll.as_millis());
                         }
                     }
                 }
