@@ -70,7 +70,11 @@ impl Workspace {
         let snapshot = self.assistants.store.read();
         let Some(now) = self.tie_of_pane(pane, &snapshot, cx) else { return };
         let Some(binding) = now.binding.as_ref() else { return };
-        if now.assistant != told.of.assistant || now.project != told.of.project || now.agent != told.of.agent {
+        // The pane can already hold a new conversation of the same assistant. Only a note made before
+        // the first binding was known may acquire one here, and only for the same account and Computer.
+        if now.assistant != told.of.assistant || now.project != told.of.project || now.agent != told.of.agent
+            || now.host != told.of.host || now.account != told.of.account || told.of.binding.as_ref().is_some_and(|old| old != binding)
+        {
             return;
         }
         if self.assistants.notes.memory.given(&told.of.using(binding.as_str()), &told.words).is_ok() {

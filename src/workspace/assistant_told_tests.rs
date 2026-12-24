@@ -195,6 +195,28 @@ fn the_first_message_in_a_helpers_folder_of_its_own_carries_the_rules_kept_there
 }
 
 #[gpui_kit::test]
+fn a_late_receipt_cannot_mark_rules_as_read_by_a_replacement_conversation(cx: &mut TestAppContext) {
+    let Stage { _holds, handle, ws, store, memory } = stage(cx, "late-receipt", &[(TAB, "one")]);
+    let mira = begun(cx, handle, &ws, &store, "Mira");
+    keep(&store, &memory, &mira, "Keep the answers under ten lines");
+    names_the_conversation(cx, &ws, &mira, "conv-before");
+    changed(cx, &ws);
+    let receipt = ws.read_with(cx, |ws, cx| ws.standing_of(mira.pane, cx)).unwrap().told.unwrap();
+
+    store.close_binding(&mira.id, &tie_of(&store, &mira, "conv-before")).expect("closed");
+    tie(&store, &mira.id, std::path::Path::new(&mira.root), "claude", "conv-after");
+    names_the_conversation(cx, &ws, &mira, "conv-after");
+    changed(cx, &ws);
+    let next = tie_of(&store, &mira, "conv-after");
+    ws.read_with(cx, |ws, cx| ws.standing_sent(mira.pane, &receipt, cx));
+    assert_eq!(words_for(&store, &memory, &mira, next.as_str()).items.len(), 1, "the new conversation still needs the rule");
+
+    let current = ws.read_with(cx, |ws, cx| ws.standing_of(mira.pane, cx)).unwrap().told.unwrap();
+    ws.read_with(cx, |ws, cx| ws.standing_sent(mira.pane, &current, cx));
+    assert!(words_for(&store, &memory, &mira, next.as_str()).items.is_empty(), "its own receipt counts");
+}
+
+#[gpui_kit::test]
 fn what_a_message_told_is_marked_for_its_conversation_alone_and_a_changed_rule_is_the_one_told_next(cx: &mut TestAppContext) {
     let Stage { _holds, handle, ws, store, memory } = stage(cx, "marks", &[(TAB, "one")]);
     let mira = begun(cx, handle, &ws, &store, "Mira");
