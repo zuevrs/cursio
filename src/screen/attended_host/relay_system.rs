@@ -127,6 +127,25 @@ pub fn speak_for(path: &Path, call: &str) -> Result<String, Spoke> {
     Ok(answer.trim_end().to_string())
 }
 
+/// The receiver requires the final newline. A cancellation during connect or a blocked write can still withdraw
+/// the whole call until that byte is sent, even when the JSON itself is already at the receiver.
+pub(super) fn write_until(out: &mut impl io::Write, call: &str, give_up: &AtomicBool) -> Result<(), Spoke> {
+    let line = call.trim();
+    if line.contains('\n') {
+        return Err(Spoke::NotSent(io::Error::new(io::ErrorKind::InvalidInput, "expected one window call")));
+    }
+    let check = || {
+        if give_up.load(Ordering::SeqCst) {
+            return Err(Spoke::NotSent(io::Error::new(io::ErrorKind::Interrupted, "the window call was cancelled")));
+        }
+        Ok(())
+    };
+    check()?;
+    out.write_all(line.as_bytes()).map_err(Spoke::NotSent)?;
+    check()?;
+    out.write_all(b"\n").map_err(Spoke::NotSent)
+}
+
 /// What a server of tools says to window control for an agent: `speak_for`, with a bound of its own on the wait for the answer and a way to end the wait. It looks every `LOOK_EVERY` whether
 /// `give_up` is set, and when it is, or when `wait` is over, it returns and the connection is closed: the window's process carries the call out all the same, finds nobody to tell, and keeps what
 /// it came to for the Thread (`Relay::undelivered`), as it does for a program that was stopped.
@@ -134,8 +153,7 @@ pub fn speak_until(path: &Path, call: &str, wait: Duration, give_up: &AtomicBool
     let mut stream = UnixStream::connect(path).map_err(Spoke::NotSent)?;
     stream.set_write_timeout(Some(SAY_WITHIN)).map_err(Spoke::NotSent)?;
     stream.set_read_timeout(Some(LOOK_EVERY.min(wait).max(Duration::from_millis(1)))).map_err(Spoke::NotSent)?;
-    stream.write_all(call.trim().as_bytes()).map_err(Spoke::NotSent)?;
-    stream.write_all(b"\n").map_err(Spoke::NotSent)?;
+    write_until(&mut stream, call, give_up)?;
     let began = Instant::now();
     let mut answer = Vec::new();
     let mut reader = io::BufReader::new((&stream).take(MOST_ANSWER));
@@ -179,7 +197,7 @@ fn serve(relay: &Arc<Relay>, listener: &UnixListener) {
     }
 }
 
-fn call(relay: &Relay, mut stream: UnixStream) {
+pub(super) fn call(relay: &Relay, mut stream: UnixStream) {
     if !crate::peer::same_user(&stream) {
         return;
     }

@@ -32,6 +32,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 mod recovery_tests;
 mod replace_tests;
 mod verified_tests;
+#[cfg(unix)]
+mod socket_tests;
 
 /// How programs came to run: a table of each program and the one that started it.
 struct Tree(HashMap<u32, u32>);
