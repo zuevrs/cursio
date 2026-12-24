@@ -427,10 +427,10 @@ mod parse {
 
     #[test]
     fn only_the_exact_version_and_a_new_window_of_that_build_count() {
-        // Run only the two predicates over plain objects. Never load the installer script or enumerate processes.
+        // Run only the predicates over plain objects. Never load the installer script or enumerate processes.
         let script = super::script();
         let mut check = String::new();
-        for name in ["Test-TerminalVersion", "Test-NewWindow"] {
+        for name in ["Version-Of", "Test-Upgrades", "Test-TerminalVersion", "Test-NewWindow"] {
             let start = script.find(&format!("function {name}(")).expect("the predicate is defined");
             let (body, _) = script[start..].split_once("\n}").expect("the function ends");
             check.push_str(body);
@@ -438,6 +438,19 @@ mod parse {
         }
         check.push_str(r#"
 $ErrorActionPreference = 'Stop'
+$first = Version-Of 'C:\With spaces\cursio-0.1.0-alpha.9-windows-x64-setup.exe'
+$second = Version-Of 'cursio-0.1.0-alpha.10-windows-x64-setup.exe'
+if ($first -ne '0.1.0-alpha.9' -or $second -ne '0.1.0-alpha.10') { throw 'names' }
+if (Version-Of 'cursio-old-windows-x64-setup.exe') { throw 'unknown version' }
+if (Version-Of 'cursio-0.1.0-alpha.09-windows-x64-setup.exe') { throw 'leading zero' }
+if (-not (Test-Upgrades $first $second)) { throw 'numeric upgrade' }
+if (Test-Upgrades $second $first) { throw 'downgrade' }
+if (Test-Upgrades $first $first) { throw 'same version' }
+if (Test-Upgrades '0.1.0' $first) { throw 'older prerelease' }
+if (-not (Test-Upgrades $first '0.1.0')) { throw 'stable release' }
+if (-not (Test-Upgrades '0.1.9' '0.1.10-alpha.1')) { throw 'next patch' }
+if (-not (Test-Upgrades '0.1.0-alpha' $first)) { throw 'extra identifier' }
+if (-not (Test-Upgrades $first '0.1.0-beta.1')) { throw 'next prerelease' }
 $r = [pscustomobject]@{ Code = 0; Said = 'cursio 0.1.0-alpha.1' }
 if (-not (Test-TerminalVersion $r '0.1.0-alpha.1')) { throw 'exact version' }
 if (Test-TerminalVersion $r '0.1.0') { throw 'prerelease' }

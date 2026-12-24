@@ -130,8 +130,33 @@ function Hash-Of([string]$File) {
 
 function Version-Of([string]$File) {
     $name = [IO.Path]::GetFileName($File)
-    if ($name -match '^cursio-(.+)-windows-x64-setup\.exe$') { return $Matches[1] }
+    if ($name -match '^cursio-([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?)-windows-x64-setup\.exe$') {
+        $version = $Matches[1]
+        foreach ($part in $version.Split([char[]]'.-')) {
+            if ($part -match '^0[0-9]+$') { return '' }
+        }
+        return $version
+    }
     return ''
+}
+
+# Compare the version names that make_setup.ps1 accepts. A release follows its
+# prereleases, and e.g. alpha.10 follows alpha.9, even in Windows PowerShell 5.
+function Test-Upgrades([string]$From, [string]$To) {
+    $a = $From.Split([char[]]'.-')
+    $b = $To.Split([char[]]'.-')
+    for ($i = 0; $i -lt [Math]::Min($a.Length, $b.Length); $i++) {
+        $x = $a[$i]
+        $y = $b[$i]
+        if ($x -ceq $y) { continue }
+        $nx = $x -match '^[0-9]+$'
+        $ny = $y -match '^[0-9]+$'
+        if ($nx -ne $ny) { return $nx }
+        if ($nx -and $x.Length -ne $y.Length) { return $x.Length -lt $y.Length }
+        return [string]::CompareOrdinal($x, $y) -lt 0
+    }
+    if ($a.Length -eq 3) { return $false }
+    return ($b.Length -eq 3) -or ($a.Length -lt $b.Length)
 }
 
 # ---- places and names: the ones of cursio.iss ----
@@ -169,7 +194,7 @@ if ($Newer) {
     if (-not (Test-Path -LiteralPath $Newer -PathType Leaf)) { Refuse "$Newer is not a file" }
     $Version2 = Version-Of $Newer
     if (-not $Version2) { Refuse "$Newer is not named as make_setup.ps1 names a setup program: cursio-VERSION-windows-x64-setup.exe" }
-    if ($Version2 -eq $Version1) { Refuse '-Newer is of the same version as -Setup: it is for the update over the first, and has to be a later version' }
+    if (-not (Test-Upgrades $Version1 $Version2)) { Refuse "-Newer ($Version2) must be a later version than -Setup ($Version1)" }
 }
 $Identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 if (([Security.Principal.WindowsPrincipal]$Identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
