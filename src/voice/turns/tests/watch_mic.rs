@@ -329,3 +329,29 @@ fn what_is_not_a_watch_is_not_handed_on_and_nothing_is_opened_for_it() {
     assert_eq!(eyes.opened.get(), 1);
     assert!(eyes.adopted.borrow().is_empty());
 }
+
+#[test]
+fn duplex_listening_keeps_words_private_until_the_same_input_is_adopted() {
+    fn local(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
+        assert!(settings.on_device && settings.keep.is_none());
+        let eyes = eyes();
+        *eyes.sink.borrow_mut() = Some(sink);
+        Ok(Box::new(Staring(eyes)))
+    }
+    let eyes = fresh();
+    eyes.processing.set(Some(true));
+    let mut m = mic().with_processed(local);
+    let watch = id(1);
+    m.watch_reply(watch, "ru-RU", "Слушаю. Сейчас активных задач нет.").unwrap();
+    let send = |words: &str| eyes.sink.borrow().as_ref().unwrap().unbounded_send(Heard::Words(words.into())).unwrap();
+    send("Сейчас активных");
+    assert!(m.poll().is_empty());
+    send("Ты меня слышишь?");
+    assert_eq!(m.poll(), vec![MicEvent::Interruption(watch)]);
+    let talk = id(2);
+    m.adopt(watch, talk, Duration::ZERO, "ru-RU", true).unwrap();
+    assert_eq!(m.poll(), vec![MicEvent::Heard(talk, Heard::Words("Ты меня слышишь?".into()))]);
+    m.cancel(talk);
+    assert!(!m.busy());
+    assert_eq!(eyes.closed.get(), 1);
+}

@@ -101,6 +101,7 @@ pub enum Input {
     /// What the system says of the sound path now: where the voice goes, what is done to the sound of the capture that is open, and whether the microphone can be watched. Only a
     /// conversation that was asked to let the person cut in by speaking takes any notice of it (`barge`).
     Sound(Sound),
+    Interruption(CaptureId),
     // The person, again: where words that were kept for the agent at work may go.
     /// Hand the words that were kept to the Thread to wait behind the turn that is at work. Only the person asks for it, and only where it was offered.
     Queue,
@@ -574,6 +575,7 @@ impl Machine {
             Input::Quit => self.end(End::Quit, &mut fx),
             Input::Tick => self.tick(now, &mut fx),
             Input::Sound(sound) => self.sounded(sound),
+            Input::Interruption(id) => self.recognized_interruption(id, now, &mut fx),
             Input::Queue => self.deliver(Delivery::Queue, now, &mut fx),
             Input::Steer => self.deliver(Delivery::Steer, now, &mut fx),
             Input::Edit => {

@@ -404,3 +404,16 @@ impl Stage {
         at
     }
 }
+
+#[test]
+fn an_independent_phrase_can_cut_in_before_the_level_meter_has_settled() {
+    let mut b = Bench::new(asked());
+    b.m.conversation(0, "");
+    let sound = Sound { processing: Processing::On, ..on(Route::Speakers) };
+    let (_, fx) = speaking(&mut b, sound);
+    let watch = watch_in(&fx).unwrap();
+    let cut = b.at(5320, Input::Interruption(watch));
+    assert!(matches!(cut.as_slice(), [Effect::Silence(_), Effect::Adopt { .. }]));
+    assert!(b.at(5330, Input::Interruption(watch)).is_empty());
+    assert_eq!(b.submitted().len(), 1);
+}

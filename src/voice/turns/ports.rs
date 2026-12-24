@@ -20,6 +20,8 @@ pub enum MicEvent {
     /// The microphone went away from under a capture that was still listening (the input was pulled out, or the default one was changed), and the words that say so. The capture is let go of
     /// with this, nothing is opened in its place, and it is told once: a recognizer that failed or a room that is quiet is never this.
     Lost(CaptureId, String),
+    /// On-device recognition found independent speech during playback. No text leaves the port yet.
+    Interruption(CaptureId),
 }
 
 /// The microphone and the recognizer that listens to it: the system's own, the one that ordinary dictation uses.
@@ -61,6 +63,10 @@ pub trait Microphone {
     fn watch(&mut self, id: CaptureId) -> Result<(), String> {
         let _ = id;
         Err(String::new())
+    }
+    /// Local simultaneous listening, or the ordinary level watch on ports without it.
+    fn watch_reply(&mut self, id: CaptureId, _language: &str, _reply: &str) -> Result<(), String> {
+        self.watch(id)
     }
     /// Closes a watch. One that is not open is no matter.
     fn unwatch(&mut self, id: CaptureId) {

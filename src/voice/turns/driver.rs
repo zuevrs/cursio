@@ -406,6 +406,7 @@ impl Turns {
             inputs.push(match event {
                 MicEvent::Heard(capture, heard) => self.overheard(capture, heard, now),
                 MicEvent::Access(answer) => Input::Access(answer),
+                MicEvent::Interruption(id) => Input::Interruption(id),
                 MicEvent::Lost(capture, why) => Input::MicLost { capture, why },
             });
         }
@@ -566,7 +567,12 @@ impl Turns {
                     Effect::Watch { .. } if voiceless => {}
                     Effect::Watch { id } => match self.mic.access() {
                         Access::Ready => {
-                            if let Err(why) = self.mic.watch(id) {
+                            let reply = self.machine.as_ref().and_then(Machine::duplex_reply).filter(|_| self.on_device);
+                            let start = match reply {
+                                Some(text) => self.mic.watch_reply(id, &self.language, text),
+                                None => self.mic.watch(id),
+                            };
+                            if let Err(why) = start {
                                 queue.push_back(Input::OpenFailed { capture: id, why });
                             } else if self.machine.as_ref().is_some_and(|m| m.measuring_speakers()) {
                                 let actual = self.sound();

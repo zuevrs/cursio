@@ -76,6 +76,17 @@ fn copied(heard: &[String], spoken: &[String], run: usize) -> usize {
 }
 
 /// The words of a text, as the recognizer and the voice would both have them: letters and digits, in lower case, nothing else.
+/// Even a short fragment of the current sentence can be speaker leakage. During playback
+/// require a distinct stop word or at least two words with one absent from the reply.
+pub(super) fn independent(heard: &str, spoken: &str) -> bool {
+    let heard = words(heard);
+    let spoken = words(spoken);
+    let distinct = heard.iter().any(|w| !spoken.contains(w));
+    distinct && (heard.len() >= 2 || heard.first().is_some_and(|w| {
+        matches!(w.as_str(), "stop" | "wait" | "pause" | "стоп" | "подожди" | "погоди" | "хватит")
+    })) && !is_sentence_echo(&heard.join(" "), &spoken.join(" "))
+}
+
 fn words(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_lowercase).collect()
 }

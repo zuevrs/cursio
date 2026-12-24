@@ -1163,7 +1163,7 @@ mod system {
                 let request = SFSpeechAudioBufferRecognitionRequest::new();
                 request.setShouldReportPartialResults(true);
                 request.setTaskHint(SFSpeechRecognitionTaskHint::Dictation);
-                let on_device = self.on_device && self.recognizer.supportsOnDeviceRecognition();
+                let on_device = self.on_device;
                 if on_device {
                     request.setRequiresOnDeviceRecognition(true);
                 }
@@ -1217,7 +1217,7 @@ mod system {
             let (request, on_device) = unsafe {
                 let request = SFSpeechAudioBufferRecognitionRequest::new();
                 request.setShouldReportPartialResults(false);
-                let on_device = self.on_device && self.recognizer.supportsOnDeviceRecognition();
+                let on_device = self.on_device;
                 if on_device {
                     request.setRequiresOnDeviceRecognition(true);
                 }
@@ -1329,6 +1329,11 @@ mod system {
             return Err(tr!(NOT_BUNDLED).to_string());
         }
         let recognizer = recognizer(&settings.language)?;
+        // Never downgrade a local call to network recognition, including a restarted request.
+        // SAFETY: this reads the capability of the recognizer just created for this language.
+        if settings.on_device && !unsafe { recognizer.supportsOnDeviceRecognition() } {
+            return Err(tr!("Speech recognition is not available just now").to_string());
+        }
         let on_device = settings.on_device;
         Ok(Arc::new_cyclic(|talk| {
             restart::Shared::new(Hearing { recognizer, on_device, talk: talk.clone() }, move |told| {

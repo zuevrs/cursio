@@ -6,8 +6,8 @@
 //!   keeps the voice out and that way was tried on real equipment (`barge::decide`), a talk could be begun at this moment (`can_listen`: this Thread is in front and the one the
 //!   conversation was begun for, it is not muted, nothing else has the microphone, the Thread takes words and no question of the agent waits on the screen), and a reply is being said.
 //!   Where any of it stops being so, the microphone is shut in the very step that tells it. It is never opened for any other reason, and never while the conversation is paused.
-//! - It is a watch: the microphone is open for its level alone, with no recognizer behind it. What the port gives for it is a level, and anything else that comes with a watch's number is
-//!   let go of, unread. Words cannot be sent from a watch, because none were made. Nothing of what it hears is kept here: a level is a number that is looked at and forgotten.
+//! - A watch supplies levels. With simultaneous local recognition it may also signal independent speech.
+//!   The microphone port holds the partial until adoption, so the watch cannot send a prompt or a command.
 //! - What is told apart from the voice is a person who begins to speak: a stretch of level well above the room that lasts and swings as speech does (`onset`). A watch that cannot be opened,
 //!   that is lost, that gives no level, or whose room is so loud that nobody could be told from the voice (it leaks) shuts cutting in for the rest of the call or until the route
 //!   changes (a reading that names no route is no change), and the voice goes on being said. The key and the button always cut the voice short, whatever happens to a watch.
@@ -127,6 +127,18 @@ impl Machine {
     /// Whether `id` names the watch that is open now.
     pub(super) fn is_watch(&self, id: CaptureId) -> bool {
         self.watch.as_ref().is_some_and(|watch| watch.id == id)
+    }
+
+    pub(crate) fn duplex_reply(&self) -> Option<&str> {
+        let talk = self.talk.as_ref()?;
+        (self.conversation.enabled && self.measuring_speakers() && talk.kind != Saying::Sample)
+            .then_some(talk.text.as_str())
+    }
+
+    pub(super) fn recognized_interruption(&mut self, id: CaptureId, now: Instant, fx: &mut Vec<Effect>) {
+        if self.is_watch(id) && self.decision().is_ok() && self.can_listen() && self.duplex_reply().is_some() {
+            self.person_cuts_in(now, now, fx);
+        }
     }
 
     /// What the watch says. It has no recognizer: a level is all it gives, and what else it claims to say is let go of, unread.
