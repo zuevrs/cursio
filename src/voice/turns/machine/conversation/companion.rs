@@ -61,6 +61,16 @@ impl Question {
     }
 }
 
+// Keep the low latency setting on the voice lane of the tested model only.
+// Do not change agent reasoning, or send unrecognized fields to other servers.
+fn payload(name: &str, messages: Vec<Value>) -> Value {
+    let mut body = json!({"model":name, "messages":messages, "max_tokens":160, "stream":true});
+    if name == "glm-5.3-flash" {
+        body["thinking"] = json!({"type":"disabled"});
+    }
+    body
+}
+
 impl Model {
     pub fn new(port: u16, name: &str) -> Option<Self> {
         let name = name.trim();
@@ -68,7 +78,10 @@ impl Model {
         let (lane, jobs) = mpsc::sync_channel::<Job>(2);
         std::thread::Builder::new().name("voice-call".into()).spawn(move || {
             for job in jobs {
+                let start = Instant::now();
                 let answer = request(port, &job);
+                log::info!("voice conversation: queue_ms={} request_ms={} answered={}",
+                    start.saturating_duration_since(job.until - WAIT).as_millis(), start.elapsed().as_millis(), answer.is_some());
                 let _ = job.send.send(answer);
             }
         }).ok()?;
@@ -83,7 +96,7 @@ impl Model {
             messages.push(json!({"role":"assistant","content":a}));
         }
         messages.push(json!({"role":"user","content":text}));
-        let body = json!({"model":self.name, "messages":messages, "max_tokens":160, "stream":true}).to_string();
+        let body = payload(&self.name, messages).to_string();
         let (send, answer) = mpsc::sync_channel(1);
         let active = Arc::new(Mutex::new(Active::default()));
         let until = now + WAIT;
@@ -223,6 +236,17 @@ pub(super) fn question(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn flash_has_a_short_voice_turn_without_changing_other_backends() {
+        let messages = vec![json!({"role":"user","content":"How far?"})];
+        let flash = payload("glm-5.3-flash", messages.clone());
+        assert_eq!(flash["thinking"]["type"], "disabled");
+        assert_eq!(flash["messages"], json!(messages));
+        for other in ["other", "custom/glm-5.3-flash"] {
+            assert!(payload(other, messages.clone()).get("thinking").is_none());
+        }
+    }
+
     #[test]
     fn only_a_finished_voice_turn_plays_before_transport_close() {
         let mut response = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
