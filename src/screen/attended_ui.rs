@@ -608,7 +608,7 @@ impl Ui {
     pub(crate) fn changed_button(&self, owner: &str) -> (u64, Option<String>) {
         let title = self.done.as_ref().filter(|done| self.is_of(owner)
             && self.live().is_some_and(|live| live.paused.is_none())
-            && done.action == "press" && done.came == Some(Came::Changed));
+            && matches!(done.action.as_str(), "press" | "click") && done.came == Some(Came::Changed));
         (self.steps_done, title.map(|done| done.label.clone()))
     }
 

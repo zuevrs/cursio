@@ -359,4 +359,10 @@ fn only_the_owner_gets_a_changed_button_for_an_early_confirmation() {
     ui.apply(Event::Worked(Done { came: Some(Came::Changed), ..saved() }));
     assert_eq!(ui.changed_button(THREAD), (2, Some("Save".into())));
     assert_eq!(ui.changed_button("unrelated"), (2, None));
+    // The host normalizes a press to Action::Click before it announces the result.
+    let click = crate::screen::attended::Action::Click.kind().to_owned();
+    ui.apply(Event::Worked(Done { action: click, came: Some(Came::Changed), ..saved() }));
+    assert_eq!(ui.changed_button(THREAD), (3, Some("Save".into())));
+    ui.apply(Event::Worked(Done { action: "type".into(), came: Some(Came::Changed), ..saved() }));
+    assert_eq!(ui.changed_button(THREAD), (4, None));
 }
