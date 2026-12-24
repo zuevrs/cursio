@@ -333,6 +333,7 @@ fn a_spoken_wait_holds_the_screen_but_keeps_the_call_and_rejects_stale_clicks() 
         assert!(done(&ears.said("c1", words)));
         assert!(held(&rig, &grant));
         assert_eq!(code(&rig.click(THREAD, &grant, &frame, "Save")), "paused");
+        rig.wait(500);
         ears.opened("c2", Duration::ZERO);
         assert!(done(&ears.said("c2", "Продолжай")));
         assert_ne!(rig.click(THREAD, &grant, &frame, "Save")["ok"], true);
