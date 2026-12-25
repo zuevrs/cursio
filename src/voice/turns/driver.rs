@@ -105,6 +105,7 @@ impl Turns {
     #[cfg(target_os = "macos")]
     pub(crate) fn realtime(&mut self, voice: &crate::config::VoiceConfig) {
         if let Some(machine) = &mut self.machine {
+            self.speaker.call_voice(voice);
             machine.audio.endpoint = super::realtime::Endpoint::new(voice.realtime_port, &voice.realtime_model, &voice.realtime_voice);
         }
     }

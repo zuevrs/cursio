@@ -11,6 +11,7 @@ const BLOCK: usize = 12_288;
 const LIMIT: usize = 256;
 
 pub(super) struct Output {
+    rate: u32,
     queue: Queue,
     buffers: Vec<*mut Buffer>,
     free: Box<[AtomicBool]>,
@@ -22,8 +23,13 @@ pub(super) struct Output {
 
 impl Output {
     pub(super) fn new() -> Option<Self> {
+        Self::at_rate(RATE)
+    }
+
+    pub(super) fn at_rate(rate: u32) -> Option<Self> {
+        if !(8_000..=48_000).contains(&rate) { return None; }
         let format = Format {
-            rate: RATE as f64,
+            rate: rate as f64,
             id: u32::from_be_bytes(*b"lpcm"),
             flags: (1 << 2) | (1 << 3), // Signed integer, packed, little endian.
             packet_bytes: 2, packet_frames: 1, frame_bytes: 2, channels: 1, bits: 16, reserved: 0,
@@ -35,7 +41,7 @@ impl Output {
             return None;
         }
         let free = (0..LIMIT).map(|_| AtomicBool::new(true)).collect();
-        Some(Self { queue, buffers: Vec::new(), free, low: None, end_sample: None, expected: None, stalled: Cell::new(false) })
+        Some(Self { rate, queue, buffers: Vec::new(), free, low: None, end_sample: None, expected: None, stalled: Cell::new(false) })
     }
 
     fn take(&mut self) -> Option<*mut Buffer> {
@@ -81,7 +87,7 @@ impl Output {
             let samples = (size / 2) as f64;
             self.end_sample = stamp.sample().map(|start| start + samples);
             let now = Instant::now();
-            self.expected = Some(self.expected.unwrap_or(now).max(now) + Duration::from_secs_f64(samples / RATE as f64));
+            self.expected = Some(self.expected.unwrap_or(now).max(now) + Duration::from_secs_f64(samples / self.rate as f64));
             true
         });
         self.low = low;

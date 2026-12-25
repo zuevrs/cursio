@@ -49,3 +49,13 @@ fn the_reference_and_the_template_name_both_keys() {
         assert!(TEMPLATE.contains(key), "{key} in the template");
     }
 }
+
+#[test]
+fn a_local_call_voice_is_opt_in_and_the_two_paths_are_kept_separately() {
+    for config in [Config::default(), Config::parse(TEMPLATE).unwrap()] {
+        assert!(config.voice.piper_binary.is_empty() && config.voice.piper_model.is_empty());
+    }
+    let config = Config::parse("[voice]\npiper_binary = '/opt/piper'\npiper_model = '/voices/my voice.onnx'\n").unwrap();
+    assert_eq!(config.voice.piper_binary, "/opt/piper");
+    assert_eq!(config.voice.piper_model, "/voices/my voice.onnx");
+}

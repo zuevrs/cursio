@@ -493,6 +493,8 @@ pub fn system() -> Box<dyn Speaker> {
 /// The voices of Windows (SAPI). All of it but the calls of the system is built for the tests of every platform, so that it is tried on a Mac as well.
 #[cfg(any(windows, test))]
 mod windows;
+#[cfg(target_os = "macos")]
+mod piper;
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use windows::WindowsStandIn;
 
@@ -691,11 +693,13 @@ mod mac {
         voices: Arc<Voices>,
         /// What is being said, kept for as long as it is the live one.
         utterance: Option<Retained<AVSpeechUtterance>>,
+        local: Option<super::piper::Source>,
+        reading: Option<super::piper::Reply>,
     }
 
     impl MacVoice {
         pub fn new() -> MacVoice {
-            MacVoice { parts: OnceCell::new(), relay: Arc::new(Relay::default()), voices: Arc::new(Voices::default()), utterance: None }
+            MacVoice { parts: OnceCell::new(), relay: Arc::new(Relay::default()), voices: Arc::new(Voices::default()), utterance: None, local: None, reading: None }
         }
 
         fn parts(&self) -> &Parts {
@@ -715,6 +719,7 @@ mod mac {
 
         /// Stops what is said, at once, and forgets it: what the system says of it after this is nothing.
         fn cut(&mut self) {
+            self.reading = None;
             self.relay.forget();
             if self.utterance.take().is_some()
                 && let Some(parts) = self.parts.get()
@@ -726,6 +731,10 @@ mod mac {
     }
 
     impl Speaker for MacVoice {
+        fn call_voice(&mut self, config: &crate::config::VoiceConfig) {
+            self.local = super::piper::Source::from_paths(&config.piper_binary, &config.piper_model);
+        }
+
         fn prepare(&mut self) {
             self.parts();
             self.voices.refresh();
@@ -733,6 +742,11 @@ mod mac {
 
         fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice> {
             let prefs = preferences();
+            if !prefs.anywhere && let Some(local) = self.local.clone() {
+                self.cut();
+                self.reading = Some(local.start(id, text, prefs.pace)?);
+                return Ok(());
+            }
             let choice = choose_for(&prefs, text, language, &self.voices.get());
             self.voices.refresh();
             let choice = choice?;
@@ -760,13 +774,17 @@ mod mac {
         }
 
         fn stop(&mut self, id: SpeechId) {
-            if self.relay.is_live(id) {
+            if self.relay.is_live(id) || self.reading.as_ref().is_some_and(|r| r.id == id) {
                 self.cut();
             }
         }
 
         fn poll(&mut self) -> Vec<(SpeechId, Spoke)> {
-            let ended = self.relay.take();
+            let mut ended = self.relay.take();
+            if let Some(reply) = &mut self.reading && let Some(how) = reply.poll() {
+                ended.push((reply.id, how));
+                self.reading = None;
+            }
             if !ended.is_empty() && self.relay.is_quiet() {
                 self.utterance = None;
             }
@@ -774,11 +792,19 @@ mod mac {
         }
 
         fn began(&mut self) -> Vec<(SpeechId, std::time::Instant)> {
-            self.relay.started()
+            let mut began = self.relay.started();
+            if let Some(reply) = &mut self.reading && let Some(at) = reply.began.take() {
+                began.push((reply.id, at));
+            }
+            began
         }
 
         fn busy(&self) -> bool {
-            self.relay.busy()
+            self.reading.is_some() || self.relay.busy()
+        }
+
+        fn audible(&self) -> bool {
+            self.reading.is_some()
         }
     }
 

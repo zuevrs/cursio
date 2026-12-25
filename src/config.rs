@@ -2439,6 +2439,9 @@ pub struct VoiceConfig {
     /// The installed voice that reads a reply aloud when the reply is in that voice's language, by the system's own name for it. Empty leaves the choice to the Mac, which takes the best voice
     /// of the reply's language. A spoken conversation and reading a passage aloud read it alike.
     pub speech_voice: String,
+    /// Optional local synthesis of text replies in calls on Mac. Both absolute paths are required.
+    pub piper_binary: String,
+    pub piper_model: String,
     /// How fast replies are read aloud.
     pub speech_rate: SpeechRate,
     /// How the next spoken conversation begins from the wave button: `hands-free` (the default) or `hold`. The menu of the wave and the gear of the strip write it, so that the way that was chosen
@@ -2474,6 +2477,8 @@ impl Default for VoiceConfig {
             on_device: true,
             send_words: Vec::new(),
             speech_voice: String::new(),
+            piper_binary: String::new(),
+            piper_model: String::new(),
             speech_rate: SpeechRate::Normal,
             call_mode: CallMode::HandsFree,
             recognizer: VoiceRecognizer::System,
@@ -7894,6 +7899,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # The installed voice that reads a reply aloud when the reply is in its language (Settings, Dictation, Reply voice), by the system's name for it. Empty: the Mac takes the best voice of
 # the reply's language.
 # speech_voice = ""
+# Optional for call replies on Mac. Supply both absolute paths to a trusted local Piper and its
+# .onnx voice with a matching .onnx.json alongside. It reads the reply from standard input.
+# A missing or failed voice leaves the reply silent. Clear both paths for the system voice.
+# piper_binary = ""
+# piper_model = ""
 # How fast replies are read aloud: "slow", "normal" (the system's own pace) or "fast".
 # speech_rate = "normal"
 # How the wave button of a Thread begins a spoken conversation: "hands-free" (it listens as soon as you press Start, and after each reply) or "hold" (you hold the key or the button of the
