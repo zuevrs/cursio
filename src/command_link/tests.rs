@@ -50,6 +50,29 @@ impl Mac {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn repairing_the_command_preserves_an_occupied_staging_name_and_a_new_regular_command() {
+    let mac = Mac::new("link-occupied");
+    let dir = mac.dir("bin");
+    let at = dir.join(LINK_FILE);
+    let occupied = dir.join(format!(".{COMMAND}-link-{}-0", std::process::id()));
+    std::fs::write(&occupied, "other file").unwrap();
+    let serial = std::sync::atomic::AtomicU64::new(0);
+    let staged = stage_link(&mac.binary, &at, &serial).unwrap();
+    assert_eq!(std::fs::read_link(staged).unwrap(), mac.binary);
+    assert_eq!(std::fs::read_to_string(&occupied).unwrap(), "other file");
+
+    // Another program took the command name after the settings row checked it.
+    std::fs::write(&at, "new command").unwrap();
+    assert!(RealDisk.link(&mac.binary, &at).is_err());
+    assert_eq!(std::fs::read_to_string(&at).unwrap(), "new command");
+    std::fs::remove_file(&at).unwrap();
+    symlink(&occupied, &at).unwrap();
+    assert!(RealDisk.link(&mac.binary, &at).is_err());
+    assert_eq!(std::fs::read_link(&at).unwrap(), occupied);
+}
+
 // Stays on Unix: a symbolic link is made, which Windows allows only with Developer Mode or to an administrator (the twin `a_link_that_a_windows_may_not_make_is_said_with_its_reason_and_the_line_to_run_it_by_hand` says what a Windows does).
 #[cfg(unix)]
 #[test]

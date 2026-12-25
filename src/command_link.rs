@@ -143,6 +143,21 @@ fn entry_with(at: &Path, read: &dyn Fn(&Path) -> io::Result<PathBuf>, wait: Dura
 /// The disk of this Mac.
 pub struct RealDisk;
 
+/// Reserve a sibling by creating the link itself. A previous run may have had
+/// the same process id, and any occupied name belongs to someone else.
+fn stage_link(to: &Path, at: &Path, serial: &std::sync::atomic::AtomicU64) -> io::Result<PathBuf> {
+    for _ in 0..32 {
+        let next = serial.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let beside = at.with_file_name(format!(".{COMMAND}-link-{}-{next}", std::process::id()));
+        match crate::os_fs::symlink(to, &beside) {
+            Ok(()) => return Ok(beside),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
 impl Disk for RealDisk {
     fn entry(&self, dir: &Path) -> Entry {
         entry_with(&dir.join(LINK_FILE), &|at| std::fs::read_link(at), HAIR)
@@ -153,22 +168,22 @@ impl Disk for RealDisk {
     }
 
     fn link(&self, to: &Path, at: &Path) -> io::Result<()> {
-        use crate::os_fs::symlink;
-        use std::sync::atomic::{AtomicU64, Ordering};
-        /// What makes the name beside the link unique to this call: two panes of one program start side by side.
+        use std::sync::atomic::AtomicU64;
         static MADE: AtomicU64 = AtomicU64::new(0);
-        if std::fs::symlink_metadata(at).is_err() {
-            match symlink(to, at) {
-                // A second window made it in the moment between: it is a link that is there now, and is put over like any other.
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                done => return done,
-            }
+        match std::fs::symlink_metadata(at) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return crate::os_fs::symlink(to, at),
+            Err(error) => return Err(error),
+            Ok(_) => {}
         }
-        // A link that is there is put over whole: the new one is made beside it under a name of its own and moved onto it.
-        let beside = at.with_file_name(format!(".{COMMAND}-link-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
-        let _ = std::fs::remove_file(&beside);
-        symlink(to, &beside)?;
-        crate::os_fs::rename_over(&beside, at).inspect_err(|_| {
+        let beside = stage_link(to, at, &MADE)?;
+        // The command can change while the new link is being prepared.
+        let replace = || {
+            if !is_cursio_binary(&std::fs::read_link(at)?) {
+                return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+            }
+            crate::os_fs::rename_over(&beside, at)
+        };
+        replace().inspect_err(|_| {
             let _ = std::fs::remove_file(&beside);
         })
     }
