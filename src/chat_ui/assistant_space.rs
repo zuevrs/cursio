@@ -566,7 +566,7 @@ impl ChatView {
             sections.push(div().w_full().flex().flex_col().gap(px(8.0))
                 .child(part_title(theme, tr!("Tasks")))
                 .child(self.nothing_words(tr!("Describe the goal and the result you want. Check Tasks for questions and progress.")))
-                .child(named(div().flex().child(assign), || "assistant-space-assign".to_string())).into_any_element());
+                .child(div().flex().child(named(div().flex_none().child(assign), || "assistant-space-assign".to_string()))).into_any_element());
         }
         let memory_rows: Vec<AnyElement> = space.pinned().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-pinned-{at}"), note, cx)).collect();
         if suggestions == 0 || !memory_rows.is_empty() {
