@@ -1697,15 +1697,15 @@ impl Workspace {
         if self.machine.is_some() {
             return;
         }
-        if let Some(sheet) = self.assistants.sheet.as_mut() {
-            sheet.open = None;
-        }
+        let Some(sheet) = self.assistants.sheet.as_mut() else { return };
+        sheet.open = None;
+        let owner = sheet.name.entity_id();
         let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(tr!("Choose").into()) });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = asked.await
                 && let Some(folder) = paths.into_iter().next()
             {
-                let _ = this.update_in(cx, |this, window, cx| this.assistant_sheet_take_folder(folder, window, cx));
+                let _ = this.update_in(cx, |this, window, cx| this.assistant_sheet_take_folder(owner, folder, window, cx));
             }
         })
         .detach();
@@ -1713,8 +1713,12 @@ impl Workspace {
     }
 
     /// The folder that the dialog gave: a Project of the sheet from now on, and chosen. The one place that the answer of the dialog goes to, and where the tests of the window come.
-    pub(super) fn assistant_sheet_take_folder(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn assistant_sheet_take_folder(&mut self, owner: gpui_kit::EntityId, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let Some(sheet) = self.assistants.sheet.as_mut() else { return };
+        // The native picker can return after another assistant has opened its own form.
+        if sheet.name.entity_id() != owner {
+            return;
+        }
         sheet.take_folder(folder);
         self.assistant_sheet_go(Stop::Projects, window, cx);
     }

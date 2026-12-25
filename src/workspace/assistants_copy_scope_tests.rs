@@ -747,6 +747,22 @@ fn an_example_put_away_while_the_sheet_is_open_does_not_stop_its_copy_and_stays_
 }
 
 #[gpui_kit::test]
+fn a_late_folder_choice_cannot_grant_access_to_a_different_assistant(cx: &mut TestAppContext) {
+    let (opened, _store, _file) = scene_at(cx, "late-folder");
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
+    let folder = project_folder("late-choice");
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.open_assistant_sheet(None, window, cx);
+        let owner = ws.assistants.sheet.as_ref().unwrap().name.entity_id();
+        ws.leave_assistant_sheet(window, cx);
+        ws.open_assistant_sheet(None, window, cx);
+        ws.assistant_sheet_take_folder(owner, folder, window, cx);
+    });
+    assert!(held(cx, &ws).unwrap().0.folders.is_empty());
+}
+
+#[gpui_kit::test]
 fn picked_messages_of_an_assistants_thread_make_one_that_is_told_its_own_note_and_none_of_the_examples_decisions_after_a_restart(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
     let (here, other) = (project_folder("told-here"), project_folder("told-there"));
@@ -776,7 +792,7 @@ fn picked_messages_of_an_assistants_thread_make_one_that_is_told_its_own_note_an
         // The source assistant's Project now requires an explicit choice, even from its own Thread.
         assert_eq!(fields.role, "triages bug reports every morning");
         assert!(fields.folders.is_empty());
-        with(cx, handle, &ws, |ws, window, cx| ws.assistant_sheet_take_folder(here.clone(), window, cx));
+        with(cx, handle, &ws, |ws, window, cx| ws.assistant_sheet_take_folder(ws.assistants.sheet.as_ref().unwrap().name.entity_id(), here.clone(), window, cx));
         assert_eq!(held(cx, &ws).expect("still open").0.folders, vec![here.clone()]);
         click(cx, handle, "assistant-sheet", "assistant-sheet-role");
         type_in_sheet(cx, handle, &ws, "[and tests]");
