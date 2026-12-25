@@ -1200,7 +1200,7 @@ fn quick_item_sig(item: &Item) -> u64 {
         Item::Note { text, bad } => (7u8, text.len(), quick_str_hash(text), *bad).hash(&mut hasher),
         Item::Checkpoint { turn, files, .. } => (8u8, *turn, *files).hash(&mut hasher),
         Item::Undone { turn, again, words, .. } => (9u8, *turn, *again, words.len()).hash(&mut hasher),
-        Item::Report { pane, name, state, said } => (10u8, *pane, name.len(), *state as u8, said.len(), quick_str_hash(said)).hash(&mut hasher),
+        Item::Report { pane, name, state, said, .. } => (10u8, *pane, name.len(), *state as u8, said.len(), quick_str_hash(said)).hash(&mut hasher),
         Item::Failure(failure) => (11u8, failure.id.len(), failure.revision, failure.title.len(), quick_str_hash(&failure.title), failure.details.len(), failure.actions.len()).hash(&mut hasher),
         Item::Git(row) => (11u8, &**row).hash(&mut hasher),
         Item::Help(card) => (12u8, &**card).hash(&mut hasher),

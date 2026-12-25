@@ -587,7 +587,7 @@ fn ask_key(task: &str, seq: u32) -> u64 {
 }
 
 /// What the row of a result says of itself, as the Thread shows it (`Workspace::delegate_tell_here`): its state, and its words with what must not be shown taken out of them. Words that were cut to a bound
-/// before they came here end in the mark that there is more of them in the Thread. A row that stands in a Thread is told from a result by these (`Workspace::delegate_restore_results`).
+/// before they came here end in the mark that there is more of them in the Thread.
 fn row_words(kind: ReportKind, text: &str, cut: bool) -> (crate::wire::AgentState, String) {
     let state = match kind {
         ReportKind::Result => crate::wire::AgentState::Done,
@@ -597,15 +597,12 @@ fn row_words(kind: ReportKind, text: &str, cut: bool) -> (crate::wire::AgentStat
     (state, if cut { format!("{said}\u{2026}") } else { said })
 }
 
-/// The rows of a Thread that tell a result or a helper's end (`Item::Report`), each as its name, its state and its words, in the order of the Thread.
-fn standing_reports(log: &chat::ChatLog) -> Vec<(String, crate::wire::AgentState, String)> {
-    log.items
-        .iter()
-        .filter_map(|item| match item {
-            chat::Item::Report { name, state, said, .. } => Some((name.clone(), *state, said.clone())),
-            _ => None,
-        })
-        .collect()
+/// A helper can say the very same words as a task. Only the original delivery key identifies a task's result.
+fn standing_reports(log: &chat::ChatLog) -> std::collections::HashSet<String> {
+    log.items.iter().filter_map(|item| match item {
+        chat::Item::Report { task_key, .. } => task_key.clone(),
+        _ => None,
+    }).collect()
 }
 
 /// The first lines of a text, as many as a card carries.
@@ -1477,7 +1474,7 @@ impl Workspace {
             return Err(Failed::Nothing(tr!("The Thread that handed it over is not open here").to_string()));
         };
         let (state, said) = row_words(job.kind, &job.text, job.cut);
-        terminal.update(cx, |terminal, cx| terminal.chat_put(chat::Item::Report { pane: child, name: job.title.clone(), state, said: said.clone() }, cx));
+        terminal.update(cx, |terminal, cx| terminal.chat_put(chat::Item::Report { pane: child, name: job.title.clone(), state, said: said.clone(), task_key: Some(job.key.clone()) }, cx));
         let receipt = format!("row-{parent}-{}", job.key);
         self.delegate.shown.insert(job.key.clone(), receipt.clone());
         // What the task changed and which checks were seen to end is looked at once, for this row only (`evidence.rs`).
@@ -1786,13 +1783,11 @@ impl Workspace {
     fn delegate_restore_results(&mut self, pane: PaneId, cx: &mut Context<Self>) -> usize {
         let held = self.delegate_held(pane, cx);
         let Some(terminal) = self.panes.get(&pane).map(|found| found.terminal.clone()) else { return 0 };
-        let Some((replays, mut standing)) = terminal.read(cx).chat().map(|log| (log.replays, standing_reports(log))) else { return 0 };
+        let Some((replays, standing)) = terminal.read(cx).chat().map(|log| (log.replays, standing_reports(log))) else { return 0 };
         let mut put = Vec::new();
         for job in held {
             let (state, said) = row_words(job.kind, &job.text, job.cut);
-            // A row that stands is counted off, so that two results that say the same are two rows, and one that stands is not made again.
-            if let Some(at) = standing.iter().position(|(name, was, words)| *name == job.title && *was == state && *words == said) {
-                standing.swap_remove(at);
+            if standing.contains(&job.key) {
                 self.delegate.shown.entry(job.key.clone()).or_insert_with(|| format!("row-{pane}-{}", job.key));
                 continue;
             }

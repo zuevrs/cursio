@@ -100,7 +100,7 @@ fn rows_that_can_follow_an_answer() -> Vec<(&'static str, Item)> {
         ("a call", tool(ToolState::Running, Vec::new())),
         ("a note", note()),
         ("a red note", Item::Note { text: "it said no".into(), bad: true }),
-        ("what a helper reported", Item::Report { pane: 3, name: "omp".into(), state: crate::wire::AgentState::Done, said: "all done".into() }),
+        ("what a helper reported", Item::Report { task_key: None, pane: 3, name: "omp".into(), state: crate::wire::AgentState::Done, said: "all done".into() }),
         ("the line of a turn that failed", footer(How::Failed)),
         ("the checkpoint of a turn that changed files", kept(2)),
         ("what an undo said", Item::Undone { turn: 1, scope: "s".into(), again: false, words: "Undone".into(), root: "/r".into(), around: None }),

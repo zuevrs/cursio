@@ -364,7 +364,7 @@ fn a_result_that_comes_again_is_one_line_and_one_result_and_the_line_stands_unde
     // A row that an earlier run of the window left in the Thread, of a helper that had the same pane number then, is not this result's.
     cx.update(|cx| {
         let terminal = world.ws.read(cx).panes[&MINE].terminal.clone();
-        terminal.update(cx, |terminal, cx| terminal.chat_put(Item::Report { pane: CHILD, name: "Old helper".into(), state: crate::wire::AgentState::Done, said: "Old words.".into() }, cx));
+        terminal.update(cx, |terminal, cx| terminal.chat_put(Item::Report { task_key: None, pane: CHILD, name: "Old helper".into(), state: crate::wire::AgentState::Done, said: "Old words.".into() }, cx));
     });
 
     deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "Three inputs fail.");

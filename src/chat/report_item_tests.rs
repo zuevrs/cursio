@@ -14,7 +14,7 @@ fn a_report_is_one_row_with_the_pane_the_name_and_the_words_of_the_helper() {
     let log = told(vec![report(4, "builder", AgentState::Done, "Settings page written")]);
     assert_eq!(log.items.len(), 1);
     assert!(
-        matches!(&log.items[0], Item::Report { pane: 4, name, state: AgentState::Done, said } if name == "builder" && said == "Settings page written"),
+        matches!(&log.items[0], Item::Report { task_key: None, pane: 4, name, state: AgentState::Done, said } if name == "builder" && said == "Settings page written"),
         "{:?}",
         log.items
     );

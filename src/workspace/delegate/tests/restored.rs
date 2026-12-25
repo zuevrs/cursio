@@ -313,3 +313,49 @@ fn a_result_that_is_put_back_is_no_news_to_a_conversation_that_went_through_the_
     assert_eq!(fresh.len(), 1, "the new one is news, and the one that was put back is not: {fresh:?}");
     assert!(news(cx, &world, MINE, &known).1.is_empty(), "once");
 }
+
+/// The same title, answer and state can belong to two independent operations, or even to an ordinary helper.
+#[gpui_kit::test]
+fn matching_reports_keep_their_own_operation_and_round_across_a_replay(cx: &mut TestAppContext) {
+    let world = world(cx, "restored-keys");
+    let first = begin_by_press(cx, &world, TITLE);
+    let second = begin_by_press(cx, &world, TITLE);
+    let a = task_of(&world, &first).id;
+    let b = task_of(&world, &second).id;
+    assert_ne!(a, b);
+    work_ends(cx, &world, CHILD, WORDS);
+    work_ends(cx, &world, SECOND, WORDS);
+    shown(cx, &world, &first).unwrap();
+    shown(cx, &world, &second).unwrap();
+    let locate = |cx: &mut TestAppContext, key: String| {
+        let view = chat_of(cx, &world, MINE);
+        cx.update(|cx| view.update(cx, |chat, cx| chat.show_report(&key, cx)))
+    };
+    let check = |cx: &mut TestAppContext| {
+        let items = items_of(cx, &world, MINE);
+        for (key, child) in [(a.report_key(0), CHILD), (b.report_key(0), SECOND)] {
+            let at = locate(cx, key).expect("the exact task result");
+            assert!(matches!(&items[at], Item::Report { pane, .. } if *pane == child));
+        }
+    };
+    check(cx);
+    assert_eq!(locate(cx, a.report_key(1)), None);
+    with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_told_for_test(&first, &a.report_key(1), "Next round.", cx)).unwrap();
+    let next = locate(cx, a.report_key(1)).unwrap();
+    assert!(matches!(&items_of(cx, &world, MINE)[next], Item::Report { said, .. } if said == "Next round."));
+    assert_ne!(locate(cx, a.report_key(0)), Some(next));
+    check(cx);
+
+    // Only round zero was persisted. An ordinary helper with identical words must neither claim nor suppress it.
+    start_again(cx, &world);
+    told_again(cx, &world, MINE, &world.session());
+    feed(cx, &world, MINE, &[Event::Report { pane: CHILD, name: TITLE.into(), state: AgentState::Done, said: WORDS.into() }]);
+    assert_eq!(locate(cx, a.report_key(0)), None);
+    looks(cx, &world);
+    check(cx);
+    assert_eq!(locate(cx, a.report_key(1)), None);
+    assert_eq!(results_in(cx, &world, MINE).len(), 3);
+    shown(cx, &world, &first).unwrap();
+    shown(cx, &world, &second).unwrap();
+    assert_eq!(results_in(cx, &world, MINE).len(), 3);
+}

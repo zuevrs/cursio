@@ -136,7 +136,7 @@ fn a_note_and_a_failure_are_notes_and_say_that_something_went_wrong() {
 
 #[test]
 fn what_a_helper_the_agent_started_said_is_read_after_the_helpers_name() {
-    let report = |state, said: &str| Item::Report { pane: 3, name: "reviewer".into(), state, said: said.into() };
+    let report = |state, said: &str| Item::Report { task_key: None, pane: 3, name: "reviewer".into(), state, said: said.into() };
     assert_eq!(says(&report(AgentState::Waiting, "Run the tests?"), ""), Some((Role::Group, "reviewer needs you: Run the tests?".to_string())));
     assert_eq!(says(&report(AgentState::Waiting, ""), "").map(|(_, name)| name), Some("reviewer needs you".to_string()));
     assert_eq!(says(&report(AgentState::Working, "going on"), ""), None, "a helper at work has nothing to report");

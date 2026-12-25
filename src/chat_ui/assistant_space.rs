@@ -182,15 +182,12 @@ impl ChatView {
         self.assistant_page.given && self.assistant_page.restored && !self.assistant_page.away
     }
 
-    /// The line that told what became of the task `title` is brought into view in the conversation, and the conversation is what the Thread shows: the way from `Done` on the page to the result as it was told.
-    /// The newest line of that name is the one, for a task that went on after it was told has the last. False where the Thread holds no such line (it was told in another Thread, or not yet), and then
-    /// nothing is moved.
-    pub fn show_report(&mut self, title: &str, cx: &mut Context<Self>) -> bool {
-        let told = self.terminal.read(cx).chat().and_then(|log| log.items.iter().rposition(|item| matches!(item, Item::Report { name, .. } if name == title)));
-        let Some(at) = told else { return false };
-        self.leave_space(cx);
+    /// The saved result of this operation and round only. A matching title, helper or quotation cannot identify it.
+    pub fn show_report(&mut self, key: &str, cx: &mut Context<Self>) -> Option<usize> {
+        let log = self.terminal.read(cx).chat()?;
+        let at = log.items.iter().position(|item| matches!(item, Item::Report { task_key: Some(saved), .. } if saved == key))?;
         self.reveal(at, cx);
-        true
+        Some(at)
     }
 
     fn set_space_tab(&mut self, tab: PageTab, cx: &mut Context<Self>) {

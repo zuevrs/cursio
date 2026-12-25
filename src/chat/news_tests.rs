@@ -91,7 +91,7 @@ fn each_telling_of_the_session_from_its_beginning_is_counted_and_a_log_made_anew
 #[test]
 fn a_row_that_the_window_made_for_the_thread_goes_with_the_telling_of_the_session() {
     let mut log = at_work();
-    log.put(Item::Report { pane: 7, name: "Check the parser".into(), state: crate::wire::AgentState::Done, said: "Two inputs fail.".into() });
+    log.put(Item::Report { task_key: None, pane: 7, name: "Check the parser".into(), state: crate::wire::AgentState::Done, said: "Two inputs fail.".into() });
     assert!(log.items.iter().any(|item| matches!(item, Item::Report { .. })), "the row of the window stands");
     log.apply(Event::Reset);
     assert!(!log.items.iter().any(|item| matches!(item, Item::Report { .. })), "the session that is told again has no such row, so what made it has to make it again");

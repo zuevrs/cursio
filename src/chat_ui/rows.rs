@@ -252,7 +252,7 @@ pub(super) fn signature(item: &Item) -> u64 {
         Item::Note { text, bad } => (7u8, text, bad).hash(&mut hasher),
         Item::Checkpoint { turn, files, .. } => (8u8, turn, files).hash(&mut hasher),
         Item::Undone { turn, again, words, around, .. } => (9u8, turn, again, words, around.is_some()).hash(&mut hasher),
-        Item::Report { pane, name, state, said } => (10u8, pane, name, *state as u8, said).hash(&mut hasher),
+        Item::Report { pane, name, state, said, .. } => (10u8, pane, name, *state as u8, said).hash(&mut hasher),
         Item::Failure(failure) => (11u8, &failure.id, failure.revision, &failure.title, &failure.details, failure.kind as u8, failure.error, &failure.actions.iter().map(|action| *action as u8).collect::<Vec<_>>()).hash(&mut hasher),
         Item::Git(row) => (11u8, &**row).hash(&mut hasher),
         Item::Help(card) => (12u8, &**card).hash(&mut hasher),
@@ -697,7 +697,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
             Item::Ask(ask) => ask_dock::row(ask, ix, theme, view, cx),
             Item::Footer { how, words, secs } => footer_row(ix, *how, words, super::list_slots::footer_secs(*secs), slot.fold, theme, mono, view, cx),
             Item::Note { text, bad } => notes::row(ix, text, *bad, theme, view, window, cx),
-            Item::Report { pane, name, state, said } => notes::report_row(ix, *pane, name, *state, said, theme, view, window, cx),
+            Item::Report { pane, name, state, said, .. } => notes::report_row(ix, *pane, name, *state, said, theme, view, window, cx),
             Item::Failure(failure) => notes::failure_row(ix, failure, theme, mono, view, cx),
             Item::Checkpoint { turn, scope, root, files } => {
                 // The line at the end of a turn that changed files has the way back (`Undo All`, through this very checkpoint): a second

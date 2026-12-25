@@ -295,7 +295,11 @@ impl Workspace {
                 None => self.space_says(tr!("The Thread that wrote it is not open here").to_string(), cx),
             },
             _ => {
-                let told = caller.filter(|caller| self.panes.get(caller).and_then(|held| held.chat.clone()).is_some_and(|chat| chat.update(cx, |chat, cx| chat.show_report(&task.title, cx))));
+                let key = task.id.report_key(task.round);
+                let told = caller.filter(|caller| {
+                    let chat = self.panes.get(caller).and_then(|held| held.chat.clone());
+                    task.report.is_some() && chat.is_some_and(|chat| chat.update(cx, |chat, cx| chat.show_report(&key, cx).is_some()))
+                });
                 match (told, helper) {
                     (Some(caller), _) => self.space_go_to(caller, window, cx),
                     (None, Some(helper)) => self.space_go_to(helper, window, cx),

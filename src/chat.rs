@@ -2131,7 +2131,8 @@ pub enum Item {
     /// What an agent that this Thread's agent started said when it stopped for the person, finished or failed (`Event::Report`): one row with the
     /// helper's pane (the number it had when it was told: a Thread that is read again later may have no such pane), its name, how it stands and
     /// what it said, whole. It is no part of the agent's own session, so a Thread that is loaded from the agent's file has none.
-    Report { pane: u32, name: String, state: crate::wire::AgentState, said: String },
+    /// Only locally delivered tasks carry a report key (the operation and round). An agent cannot supply one.
+    Report { pane: u32, name: String, state: crate::wire::AgentState, said: String, task_key: Option<String> },
     /// The agent's own record of a failure (`Event::Failure`): one row for each id of an incident, whose words are the agent's.
     Failure(Failure),
     /// What the commits of a turn did in git, or how the checks of a pull request ended: a row that the window makes from git's own log and what GitHub says (`chat::git_card`,
@@ -3471,7 +3472,7 @@ impl ChatLog {
                 }
             }
             Event::Checkpoint { turn, scope, root, files } => self.add_under_footer(Item::Checkpoint { turn, scope, root, files }),
-            Event::Report { pane, name, state, said } => self.add(Item::Report { pane, name, state, said }),
+            Event::Report { pane, name, state, said } => self.add(Item::Report { pane, name, state, said, task_key: None }),
             Event::Over => {
                 // The program's end cuts the turn that was at work, if one was (work told between turns is no turn of the Thread's), and the turn ends as a stop ends it: with its footer,
                 // so that whatever asks where a turn ends has an answer in a Thread that nothing more can be said to (`run_of`; b5041).

@@ -251,7 +251,7 @@ impl Workspace {
             // How many rows before this one say the same words, of whichever helper: the rows that the window put back after the Thread was told again (`delegate_restore_results`) are the first of them.
             let mut alike: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
             for item in log.items.iter() {
-                let crate::chat::Item::Report { pane: helper, name, state, said } = item else { continue };
+                let crate::chat::Item::Report { pane: helper, name, state, said, .. } = item else { continue };
                 let same = report_key(*helper, *state, name, said);
                 let before = repeats.entry(same).or_insert(0);
                 let key = same.wrapping_add(before.wrapping_mul(0x9E37_79B9_7F4A_7C15));
