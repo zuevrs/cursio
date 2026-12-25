@@ -220,13 +220,23 @@ fn result_calls(log: &chat::ChatLog, round: u32) -> Option<Vec<chat::Item>> {
 }
 
 fn permitted(people: &People, task: &crate::assistant_tasks::record::Operation) -> bool {
+    permitted_for(people, task, false)
+}
+
+fn report_binding(ended: Option<crate::assistants::binding::Ended>, history: bool) -> bool {
+    ended.is_none() || history && matches!(ended, Some(crate::assistants::binding::Ended::Closed))
+}
+
+// Closing a conversation retires its live route. A completed report remains readable
+// by the same assistant identity while its original grant still holds.
+fn permitted_for(people: &People, task: &crate::assistant_tasks::record::Operation, history: bool) -> bool {
     if !task.host.is_empty() || task.caller.host != task.host || people.still(task).is_err() {
         return false;
     }
     let Some(id) = &task.caller.binding else { return true };
     let people = people.read();
     people.get(&task.owner).is_some_and(|one| one.bindings.iter().any(|binding| {
-        binding.id == *id && binding.is_active() && binding.project == task.project && binding.who.host == task.caller.host
+        binding.id == *id && report_binding(binding.retired.map(|r| r.why), history) && binding.project == task.project && binding.who.host == task.caller.host
             && binding.who.agent == task.caller.agent && binding.who.account == task.account
             && binding.conversation.as_deref() == Some(task.caller.thread.as_str())
     }))
@@ -268,7 +278,7 @@ impl Workspace {
 
     pub(in crate::workspace) fn delegate_saved_result(&mut self, pane: PaneId, task: crate::assistant_tasks::record::Operation, cx: &mut Context<Self>) {
         use crate::assistant_tasks::evidence::saved::identity;
-        if !permitted(&self.delegate.stores.people, &task) {
+        if !permitted_for(&self.delegate.stores.people, &task, true) {
             self.say_here(tr!("The assistant may not be used in that folder now").to_string(), true, cx);
             return;
         }
@@ -280,7 +290,7 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let details = cx.background_executor().spawn(async move {
                 identity(&task)?;
-                permitted(&stores.people, &task).then_some(())?;
+                permitted_for(&stores.people, &task, true).then_some(())?;
                 let saved = Proof::read(&task);
                 let legacy = !task.other.contains_key(crate::assistant_tasks::evidence::saved::FIELD);
                 if saved.is_none() && !legacy {
@@ -319,10 +329,10 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 let here = this.tabs.get(this.active).is_some_and(|tab| tab.focused == pane)
                     && this.space_tie(pane, cx).is_some_and(|tie| tie.assistant == original.owner && tie.project == original.project
-                        && tie.host == original.host && tie.account == original.account);
+                        && tie.host == original.host && tie.agent == original.caller.agent && tie.account == original.account);
                 let tasks = this.delegate.stores.tasks.read();
                 let valid = here && identity(&original).is_some() && tasks.get(&original.id).is_some_and(|now| identity(now) == identity(&original)
-                    && permitted(&this.delegate.stores.people, now));
+                    && permitted_for(&this.delegate.stores.people, now, true));
                 let lines = details.filter(|_| valid).unwrap_or_else(|| vec![tr!("That task is not there any more").to_string()]);
                 let key = original.id.as_str().to_string();
                 let title = if valid { crate::report::redact(&original.title) } else { String::new() };
@@ -333,7 +343,7 @@ impl Workspace {
                         let this = handle.read(cx);
                         this.assistants.rereads() == rereads && this.delegate.task_revision.get() == revision
                             && this.space_tie(pane, cx).is_some_and(|tie| tie.assistant == original.owner && tie.project == original.project
-                                && tie.host == original.host && tie.account == original.account)
+                                && tie.host == original.host && tie.agent == original.caller.agent && tie.account == original.account)
                     })
                 });
                 chat.update(cx, |chat, cx| chat.finish_proof(ticket, key, title, lines, allowed, cx));
@@ -642,6 +652,17 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_normal_close_leaves_a_historical_report_readable() {
+        use crate::assistants::binding::Ended::*;
+        assert!(report_binding(None, false));
+        assert!(report_binding(Some(Closed), true));
+        assert!(!report_binding(Some(Closed), false));
+        for why in [Replaced, AccountGone, ProjectTakenBack, AgentChanged] {
+            assert!(!report_binding(Some(why), true));
+        }
+    }
 
     #[test]
     fn saved_paths_are_plain_and_scoped() {
