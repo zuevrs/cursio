@@ -27,11 +27,11 @@ impl ReadingReply {
             if self.speaker.speak(self.id, &line, language).is_err() { return Some(Status::Replied) }
         }
         let trace = std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some();
-        if self.speaker.began().iter().any(|(id,_)| *id == self.id) && trace { println!("Local reply began"); }
+        if self.speaker.began().iter().any(|(id,_)| *id == self.id) && trace { println!("voice_reply_began"); }
         for (id, result) in self.speaker.poll() {
             if id != self.id { continue }
             if matches!(result, Spoke::Finished) {
-                if trace { println!("Local reply finished"); }
+                if trace { println!("voice_reply_finished"); }
                 return Some(Status::Spoken);
             }
             return Some(Status::Check);
