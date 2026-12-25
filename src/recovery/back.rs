@@ -145,7 +145,7 @@ enum Place {
     /// A Mac: the app that runs, the folder that Cursio keeps its files in, where the app that was replaced is kept, and the version of the build that runs.
     App { root: PathBuf, app: PathBuf, previous: PathBuf, here: String, program: PathBuf, identities: [(u64, u64); 3] },
     /// A Windows: the folders of the builds, the build that is current and runs, and the one that `previous` names.
-    Folders { install: Install, here: String, before: String },
+    Folders { install: Install, here: String, before: String, pointers: win_install::beside::Pointers },
 }
 
 /// The same version can be in a different copy by the time the person presses the button.
@@ -209,6 +209,8 @@ pub(crate) fn find_app(root: &Path, app: &Path, running: &Path, facts: &Facts, a
 
 /// A Windows: the build that `previous` names beside the folders of `install`, when the program `running` is the build that is current, looked at as a build to go back to.
 pub(crate) fn find_folders(install: &Install, running: &Path, facts: &Facts, ask: &dyn Fn(&Path) -> Result<String, String>) -> Result<Back, String> {
+    // Setup can change either pointer while the program answers. Remember both lines of a cut switch too.
+    let pointers = win_install::beside::pointers(install);
     let here = win_install::version_that_runs(install.root(), running).ok_or_else(|| "this program is in none of the folders of the builds".to_string())?;
     if install.current().as_deref() != Some(here.as_str()) {
         return Err("this is not the build that is current".to_string());
@@ -221,7 +223,10 @@ pub(crate) fn find_folders(install: &Install, running: &Path, facts: &Facts, ask
         return Err(format!("the program in the folder of {before} says it is {}", theirs.version));
     }
     verdict(&facts.ours, &theirs, facts.layout, facts.held)?;
-    Ok(Back { version: theirs.version, place: Place::Folders { install: install.clone(), here, before } })
+    if win_install::beside::pointers(install) != pointers {
+        return Err("the installed builds changed during the check".to_string());
+    }
+    Ok(Back { version: theirs.version, place: Place::Folders { install: install.clone(), here, before, pointers } })
 }
 
 /// The build that may be gone back to on this computer, if there is one. What kept it from being offered is told to the window's log.
@@ -289,7 +294,12 @@ pub(crate) fn go_with(back: &Back, reopen: &dyn Fn(&Path) -> Result<(), String>,
             }
             back_app(root, app, previous, here, reopen)
         }
-        Place::Folders { install, here, before } => back_folders(install, here, before, start),
+        Place::Folders { install, here, before, pointers } => {
+            if &win_install::beside::pointers(install) != pointers {
+                return Err(tr_f!("the earlier version could not be made current: {why}", why = tr!("the earlier version can no longer be checked")));
+            }
+            back_folders(install, here, before, start)
+        }
     }
 }
 
@@ -329,9 +339,18 @@ fn back_folders_with(
     if let Err(error) = point(win_install::PREVIOUS, here) {
         crate::window_log::note(&format!("the earlier version is current, and the one before it could not be noted: {}", crate::io_words::why(&error)));
     }
+    let switched = win_install::beside::pointers(install);
+    if install.current().as_deref() != Some(before) {
+        return Err(tr!("the earlier version can no longer be checked").to_string());
+    }
     match start(install) {
         Ok(()) => Ok(()),
         Err(words) => {
+            let failure = tr_f!("{words}. The earlier version was not started", words = words.trim_end_matches('.'));
+            // A second window or Setup may have made a newer choice while the launcher was starting.
+            if win_install::beside::pointers(install) != switched {
+                return Err(failure);
+            }
             // Put back in the order that no stop between two writes leaves a pointer naming one build twice or the earlier build forgotten: `previous` first, with the earlier build kept on its second line
             // (`way_back_text`, which `Install::previous` reads where `previous` and `current` name one build), then `current`, then `previous` on one line. A write that is refused (a program holds the
             // pointer) ends the put back where it stands: the ones after it would take the way back away, and the pointers that stand name both builds, whichever of them is current.
@@ -341,7 +360,7 @@ fn back_folders_with(
             if let Err(error) = put_back {
                 crate::window_log::note(&format!("the earlier version was not started, and the pointers could not all be put back as they were: {}", crate::io_words::why(&error)));
             }
-            Err(tr_f!("{words}. The earlier version was not started", words = words.trim_end_matches('.')))
+            Err(failure)
         }
     }
 }

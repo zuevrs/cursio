@@ -93,6 +93,36 @@ fn a_cut_between_the_two_writes_still_offers_the_build_before_and_a_restart_offe
 }
 
 #[test]
+fn a_new_choice_during_the_probe_before_switching_or_on_a_failed_start_is_never_overwritten() {
+    let w = cut_switch("back-cut-changed");
+    let previous = w.install.root().join(win_install::PREVIOUS);
+    let current = w.install.root().join(win_install::CURRENT);
+    // Setup changes only the second line of a cut switch while the program reports its formats.
+    let changed = find_folders(&w.install, &w.running, &facts(), &|program| {
+        std::fs::write(&previous, lines(&[US, OLDEST])).unwrap();
+        ask(program)
+    });
+    assert!(changed.is_err());
+    assert_eq!(pointers(&w), (Some(US.into()), Some(OLDEST.into())));
+
+    let back = look(&w).expect("a new look finds the other build");
+    std::fs::write(&current, lines(&[BEFORE])).unwrap();
+    let seen = (bytes(&w, win_install::CURRENT), bytes(&w, win_install::PREVIOUS));
+    assert!(go_with(&back, &|_| panic!("no app"), &|_| panic!("no start")).is_err());
+    assert_eq!((bytes(&w, win_install::CURRENT), bytes(&w, win_install::PREVIOUS)), seen);
+
+    std::fs::write(&current, lines(&[US])).unwrap();
+    let back = look(&w).expect("a way back");
+    let result = go_with(&back, &|_| panic!("no app"), &|_| {
+        std::fs::write(&previous, lines(&[OLDEST])).unwrap();
+        std::fs::write(&current, lines(&[BEFORE])).unwrap();
+        Err("the launcher could not start".into())
+    });
+    assert!(result.is_err());
+    assert_eq!(pointers(&w), (Some(BEFORE.into()), Some(OLDEST.into())), "keep the new choice after a failed start");
+}
+
+#[test]
 fn going_back_from_a_cut_goes_to_the_build_before_and_a_start_that_fails_leaves_the_way_back_in_place() {
     let w = cut_switch("back-cut-go");
     let back = look(&w).expect("a way back");
