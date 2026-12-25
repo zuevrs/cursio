@@ -69,9 +69,10 @@ pub use ledger::{Ledger, Taken};
 pub use link::Link;
 pub use stand::{Cause, Standing};
 
-// Named by the tests of the engine and by nothing else yet: whatever reads the result of a task takes its names out of this list, and takes the mark off them.
-#[cfg(test)]
+#[cfg(any(test, feature = "gui"))]
 pub use changes::Form;
+
+// Named by the tests of the engine and by nothing else yet: whatever reads the result of a task takes its names out of this list, and takes the mark off them.
 #[cfg(test)]
 pub use check::{Ended, Observed, Told, Visible, is_check};
 #[cfg(test)]

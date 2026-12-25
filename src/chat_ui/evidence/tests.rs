@@ -4,6 +4,14 @@
 use super::*;
 
 #[test]
+fn a_file_git_has_not_counted_is_not_called_binary() {
+    let unknown = uncounted(FileForm::Unread);
+    assert!(unknown.is_some());
+    assert_ne!(unknown, uncounted(FileForm::Binary));
+    assert_ne!(uncounted(FileForm::Text), uncounted(FileForm::Binary));
+}
+
+#[test]
 fn a_check_that_is_tied_to_no_files_is_counted_apart_from_the_ones_that_are_older_than_them() {
     let older = [Currency::AfterEdit, Currency::OtherRevision { was: "abc".into() }, Currency::Changed];
     assert_eq!(stale_split(3, &older), (3, 0), "an edit after it, another commit and other files each make a check older than the files");

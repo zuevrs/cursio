@@ -11,7 +11,7 @@
 
 use super::context_switch::{DOT, warm};
 use super::*;
-use crate::assistant_tasks::evidence::{Assessment, Cause, Currency, Gap, Link as Spot, Outcome, Signal, Standing, Why};
+use crate::assistant_tasks::evidence::{Assessment, Cause, Currency, Form as FileForm, Gap, Link as Spot, Outcome, Signal, Standing, Why};
 use crate::design::{Form, Lit, Shaped};
 use crate::wire::AgentState;
 use std::collections::BTreeMap;
@@ -230,6 +230,18 @@ fn currency_words(currency: &Currency) -> Option<&'static str> {
     }
 }
 
+/// A missing count says nothing about the contents of a file Git does not track.
+fn uncounted(form: FileForm) -> Option<Part> {
+    let words = match form {
+        FileForm::Unread => tr!("Untracked"),
+        FileForm::Binary => tr!("not text"),
+        FileForm::Link => tr!("Link"),
+        FileForm::Submodule => tr!("Submodule"),
+        FileForm::Text => return None,
+    };
+    Some(part(words, Say::Quiet))
+}
+
 /// The rows of the details: the files, the checks and the warnings, each with where it can be read.
 pub(super) fn sections_of(result: &Assessment) -> Vec<Section> {
     let details = &result.details;
@@ -243,7 +255,7 @@ pub(super) fn sections_of(result: &Assessment) -> Vec<Section> {
             .map(|row| {
                 let mut figures = Vec::new();
                 match (row.change.added, row.change.removed) {
-                    (None, None) => figures.push(part(tr!("not text"), Say::Quiet)),
+                    (None, None) => figures.extend(uncounted(row.change.form)),
                     (added, removed) => {
                         if let Some(added) = added.filter(|count| *count > 0) {
                             figures.push(part(format!("+{}", crate::diff::thousands(added)), Say::Plus));
