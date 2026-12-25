@@ -247,6 +247,7 @@ fn only_a_codex_task_edit_can_take_the_workspace_preset_in_place_of_auto() {
     }
     let mut silent = start("Codex", true, "auto", &current);
     silent.later(CHANGE_WITHIN + Duration::from_secs(1));
+    silent.ev(Ev::Tick);
     assert_eq!(silent.exit, Some(1));
     assert_eq!(silent.sent.len(), 3);
     let older = start("Codex", true, "auto", &["read-only", "auto", "workspace-write"]);
