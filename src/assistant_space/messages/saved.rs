@@ -182,7 +182,13 @@ impl Job {
         let rows = record.messages.iter().take(super::MAX_ROWS).enumerate().take_while(|_| !self.stopped()).filter_map(|(row, said)| {
             // Match what the person saw. The anchor still identifies the original row on disk.
             let text = match said.who {
-                session_index::Who::You => crate::chat_restart::displayed_user_text(&said.text),
+                session_index::Who::You => {
+                    let mut visible = crate::chat_restart::displayed_user_text(&said.text);
+                    while let Some(rest) = crate::acp::after_the_note(visible) {
+                        visible = crate::chat_restart::displayed_user_text(rest);
+                    }
+                    visible
+                }
                 session_index::Who::Agent => &said.text,
             };
             if !words.say(text) {
