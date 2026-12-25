@@ -3475,6 +3475,7 @@ Install it, or choose another editor in Settings, Projects	Установите 
 {} cannot open a folder of another computer: Cursor, VS Code and Zed can	{} не может открыть папку другого компьютера: Cursor, VS Code и Zed могут
 No editor was found: Cursor, Zed or VS Code	Редактор не найден: Cursor, Zed или VS Code
 Install one of them, then try again	Установите один из них и повторите попытку
+{} did not confirm the requested access. The task was not sent.	{} не подтвердил запрошенный доступ. Задание не отправлено.
 {} did not start: {}	{} не запустился: {}
 Try opening it yourself, or choose another editor in Settings, Projects	Попробуйте открыть его сами или выберите другой редактор в разделе «Настройки, Проекты»
 {machine} is not connected	{machine} не подключён
