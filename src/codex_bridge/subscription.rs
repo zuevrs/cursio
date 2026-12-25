@@ -317,7 +317,53 @@ fn history(server: &mut Pipe, source: Option<&str>) -> Result<Vec<Value>> {
     conversation(&server.rpc(11,"thread/turns/list",json!({"threadId":id,"sortDirection":"desc","limit":6,"itemsView":"full"}))?)
 }
 
-const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer immediately in their language. Lead with the answer, no introduction or repetition. Use one short spoken sentence unless asked for detail. Previous messages are context only. Do not delegate, invoke tools, access files or start tasks. If asked to act, explain that this call can only discuss the request.";
+const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer immediately in their language. Lead with the answer, no introduction or repetition. Use one short spoken sentence unless asked for detail. If the speaker interrupts, stop speaking immediately, abandon the rest of the answer and follow their latest request. Previous messages are context only. Do not delegate, invoke tools, access files or start tasks. If asked to act, explain that this call can only discuss the request.";
+
+// Optional loopback diagnostics. Match only preset test words, even across delta
+// boundaries. Keep just prefix lengths, never audio or transcript fragments.
+struct ProbeWords {
+    words: Vec<String>,
+    matched: [Vec<usize>; 2],
+}
+
+impl ProbeWords {
+    fn new(words: &str) -> Option<Self> {
+        let words: Vec<_> = words.split_whitespace().map(str::to_lowercase).collect();
+        if words.is_empty() || words.len() > 8 || words.iter().any(|w| w.len() > 64 || !w.chars().all(char::is_alphabetic)) {
+            return None;
+        }
+        Some(Self { matched: [vec![0; words.len()], vec![0; words.len()]], words })
+    }
+
+    fn observe(&mut self, data: &Value, mut found: impl FnMut(&str, usize)) {
+        let params = &data["params"];
+        let (role, side) = match params["role"].as_str() {
+            Some("assistant") => ("assistant", 1),
+            Some("user") => ("user", 0),
+            _ => return,
+        };
+        let done = match data["method"].as_str() {
+            Some("thread/realtime/transcript/done") => true,
+            Some("thread/realtime/transcript/delta") => false,
+            _ => return,
+        };
+        let text = params[if done { "text" } else { "delta" }].as_str().unwrap_or_default();
+        let state = &mut self.matched[side];
+        if done { state.fill(0); }
+        for c in text.chars().flat_map(char::to_lowercase).chain(done.then_some(' ')) {
+            for (i, (word, n)) in self.words.iter().zip(state.iter_mut()).enumerate() {
+                if !c.is_alphabetic() {
+                    if *n == word.len() { found(role, i + 1); }
+                    *n = 0;
+                } else if word.get(*n..).is_some_and(|tail| tail.starts_with(c)) {
+                    *n += c.len_utf8();
+                } else {
+                    *n = usize::MAX;
+                }
+            }
+        }
+    }
+}
 
 #[derive(Default)]
 struct Signals { question: bool, answer: bool, output: bool }
@@ -392,11 +438,19 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     let (mut heard,mut spoke) = (false,false);
     let mut last = None;
     let mut signals = Signals::default();
+    let mut probe = std::env::var("CURSIO_VOICE_PROBE_WORDS").ok().and_then(|v| ProbeWords::new(&v));
+    let mut audible = false;
     while Instant::now() < end {
         current(stop)?;
         loop {
             match server.output.try_recv() {
-                Ok(v) => { event(&v,thread)?; signals.observe(&v); },
+                Ok(v) => {
+                    event(&v,thread)?;
+                    signals.observe(&v);
+                    if let Some(words) = probe.as_mut() {
+                        words.observe(&v, |role, n| println!("Voice marker {role} {n}"));
+                    }
+                },
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => return Err("Voice server disconnected"),
             }
@@ -408,8 +462,13 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
         }
         if state["state"]["speakerPeak"].as_u64().unwrap_or_default() > 80 {
             if !spoke { println!("Speaker signal"); }
+            if probe.is_some() && !audible { println!("Output active"); audible = true; }
             spoke = true;
             last = Some(Instant::now());
+        }
+        if audible && last.is_some_and(|at| at.elapsed() > Duration::from_millis(240)) {
+            println!("Output quiet");
+            audible = false;
         }
         if ui.is_none() && last.is_some_and(|at| at.elapsed() > SECOND * 2) { break }
         std::thread::sleep(Duration::from_millis(80));
@@ -590,6 +649,21 @@ mod tests {
             assert_eq!(pair[1],json!({"role":"assistant","text":format!("reply {}",n+2)}));
         }
         assert!(conversation(&json!({"data":[]})).is_err());
+    }
+
+    #[test]
+    fn loopback_markers_are_whole_words_separate_by_speaker_and_turn() {
+        let mut words = ProbeWords::new("one два").unwrap();
+        let mut seen = Vec::new();
+        for (role, delta) in [("assistant","Д"), ("user","ONE "), ("assistant","ва! someone oneone"),
+                              ("user","два "), ("assistant"," one ")] {
+            let frame = json!({"method":"thread/realtime/transcript/delta","params":{"role":role,"delta":delta}});
+            words.observe(&frame, |role, n| seen.push((role.to_string(), n)));
+        }
+        assert_eq!(seen, [("user".into(),1), ("assistant".into(),2), ("user".into(),2), ("assistant".into(),1)]);
+        let frame = json!({"method":"thread/realtime/transcript/done","params":{"role":"assistant","text":"one"}});
+        words.observe(&frame, |role, n| seen.push((role.to_string(), n)));
+        assert_eq!(seen.last(), Some(&("assistant".to_owned(),1)));
     }
 
     #[test]
