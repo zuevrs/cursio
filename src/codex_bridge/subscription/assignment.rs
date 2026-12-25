@@ -2,8 +2,12 @@
 //! Only a fixed status comes back. Never upload an agent's text or tool output.
 use super::*;
 
+pub(crate) fn tracing() -> bool {
+    std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some()
+}
+
 pub(crate) fn trace_delivery(accepted: bool) {
-    if std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some() {
+    if tracing() {
         println!("{}", if accepted { "voice_thread_task_accepted" } else { "voice_thread_tools_pending" });
     }
 }

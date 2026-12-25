@@ -26,7 +26,7 @@ impl ReadingReply {
         if let Some(line) = self.line.take() {
             if self.speaker.speak(self.id, &line, language).is_err() { return Some(Status::Replied) }
         }
-        let trace = std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some();
+        let trace = crate::codex_bridge::subscription::assignment::tracing();
         if self.speaker.began().iter().any(|(id,_)| *id == self.id) && trace { println!("voice_reply_began"); }
         for (id, result) in self.speaker.poll() {
             if id != self.id { continue }
