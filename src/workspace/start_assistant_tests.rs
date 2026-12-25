@@ -298,7 +298,12 @@ fn sheet_fault(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<String
 
 /// `count` folders of their own that the window lists as its Projects, in the order that it lists them. The window is in none of them.
 fn projects_listed(cx: &mut TestAppContext, ws: &Entity<Workspace>, tag: &str, count: usize) -> Vec<PathBuf> {
-    let made: Vec<PathBuf> = (0..count).map(|n| project_folder(&format!("{tag}-project-{n}"))).collect();
+    // Keep each disk lookup isolated, but give each Project its own name. The shared helper calls every last component "project".
+    let made: Vec<PathBuf> = (0..count).map(|n| {
+        let folder = crate::testkit::scratch::fresh(tag).join(format!("project-{n}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        crate::os_fs::canonical(folder).unwrap()
+    }).collect();
     cx.update(|cx| ws.update(cx, |ws, _| ws.projects.recents = Recents::new(&made)));
     let listed = ws.read_with(cx, |ws, _| ws.known_projects());
     assert_eq!(listed.len(), count, "the window lists each of them: {listed:?}");
@@ -597,14 +602,17 @@ fn a_personal_assistant_and_a_projects_own_keep_the_project_that_was_chosen_thro
     type_in_sheet(cx, handle, &ws, "Wren");
     click(cx, handle, "assistant-sheet", "assistant-sheet-more");
     click(cx, handle, "assistant-sheet", "assistant-sheet-project");
-    pick_project(cx, handle, 0);
+    // Opening Kit may have moved its folder to the top of Recents. Click the original Projects by their current positions.
+    let now = ws.read_with(cx, |ws, _| ws.known_projects());
+    let row = |wanted: usize| now.iter().position(|path| path == &projects[wanted]).expect("the Project is still offered");
+    pick_project(cx, handle, row(0));
     let held = sheet_fields(cx, &ws).expect("the sheet is open");
     assert_eq!((held.reach, held.folders.clone()), (Reach::Project, vec![projects[0].clone()]), "one Project is chosen for a Project's own");
     click(cx, handle, "assistant-sheet", "assistant-sheet-personal");
     let held = sheet_fields(cx, &ws).expect("the sheet is open");
     assert_eq!((held.reach, held.folders.clone()), (Reach::Personal, vec![projects[0].clone()]), "the Project stays through the change of the kind");
     click(cx, handle, "assistant-sheet", "assistant-sheet-project");
-    pick_project(cx, handle, 2);
+    pick_project(cx, handle, row(2));
     let held = sheet_fields(cx, &ws).expect("the sheet is open");
     assert_eq!((held.name.as_str(), held.reach, held.folders.clone()), ("Wren", Reach::Project, vec![projects[2].clone()]), "a Project's own has one Project: the pick replaces it");
     click(cx, handle, "assistant-sheet", "assistant-sheet-save");
