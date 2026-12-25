@@ -320,54 +320,14 @@ fn last_reason(line: &Line) -> Option<String> {
 pub(super) fn lines_of(wake: &Wakes, now: i64) -> Vec<(String, Say)> {
     let status = &wake.status;
     let mut out: Vec<(String, Say)> = Vec::new();
+    if wake.preview.is_ok() {
+        out.push((tr_f!("Trigger: {schedule}", schedule = status.when.as_str()), Say::Plain));
+    }
+    let mut details = Vec::new();
     match &wake.preview {
         Err(fault) => out.push((wake_fault_words(fault), Say::Bad)),
         Ok(preview) => {
             out.push((waits_words(&preview.waits), Say::Plain));
-            match &preview.who {
-                Who::Ready(stand) => {
-                    let agent = match &stand.model {
-                        Some(model) => format!("{} \u{b7} {model}", agent_name(&stand.agent)),
-                        None => agent_name(&stand.agent),
-                    };
-                    let computer = if stand.host.is_empty() { tr!("on this Computer").to_string() } else { tr_f!("on {host}", host = stand.host) };
-                    out.push((
-                        if stand.account.is_empty() {
-                            tr_f!("Runs as {agent} {computer}, in {folder}", agent = agent, computer = computer, folder = stand.folder)
-                        } else {
-                            tr_f!("Runs as {agent}, account {account}, {computer}, in {folder}", agent = agent, account = stand.account, computer = computer, folder = stand.folder)
-                        },
-                        Say::Quiet,
-                    ));
-                }
-                Who::Cannot(barred) => out.push((tr_f!("It cannot run now: {why}", why = barred.words()), Say::Warn)),
-            }
-            if let Some(what) = preview.differs {
-                out.push((tr_f!("What it was turned on for has changed: {what}", what = differs_words(what)), Say::Warn));
-            }
-            out.push((
-                match preview.access {
-                    Access::Read => tr!("It only reads: it changes no file").to_string(),
-                    Access::Edit => tr!("It may change files, in a Worktree of its own and never in the Project's folder").to_string(),
-                },
-                Say::Quiet,
-            ));
-            out.push((
-                match preview.first {
-                    First::Trial => tr!("Nothing runs by itself until you have tried it once and turned it on").to_string(),
-                    First::SwitchOn => tr!("Tried as it is. Nothing runs by itself until you turn it on").to_string(),
-                    First::Running => tr!("It is on: it runs by itself only for an event that passed every check").to_string(),
-                    First::Paused(_) => tr!("Nothing runs by itself while it is paused").to_string(),
-                    First::Over => tr!("It is over: nothing runs").to_string(),
-                },
-                Say::Plain,
-            ));
-            let checks = preview.checks.iter().map(|check| check_name(*check)).collect::<Vec<_>>().join(", ");
-            out.push((tr_f!("Looked at without a model: {checks}. Only an event that passes all of them may ask one", checks = checks), Say::Quiet));
-            out.push(match &preview.charge.by_hand {
-                Ok(()) => (tr!("A run you ask for may start now, and may cost a request").to_string(), Say::Quiet),
-                Err(stop) => (tr_f!("A run you ask for cannot start now: {why}", why = stop.words()), Say::Warn),
-            });
             let usage = &preview.usage;
             out.push((
                 tr_f!(
@@ -379,7 +339,7 @@ pub(super) fn lines_of(wake: &Wakes, now: i64) -> Vec<(String, Say)> {
                     c = usage.person.today,
                     cm = usage.person.per_day
                 ),
-                Say::Quiet,
+                Say::Plain,
             ));
             out.push((
                 tr_f!(
@@ -391,8 +351,55 @@ pub(super) fn lines_of(wake: &Wakes, now: i64) -> Vec<(String, Say)> {
                     c = usage.person.going,
                     cm = usage.person.at_once
                 ),
+                Say::Plain,
+            ));
+
+
+            match &preview.who {
+                Who::Ready(stand) => {
+                    let agent = match &stand.model {
+                        Some(model) => format!("{} \u{b7} {model}", agent_name(&stand.agent)),
+                        None => agent_name(&stand.agent),
+                    };
+                    let computer = if stand.host.is_empty() { tr!("on this Computer").to_string() } else { tr_f!("on {host}", host = stand.host) };
+                    details.push((
+                        if stand.account.is_empty() {
+                            tr_f!("Runs as {agent} {computer}, in {folder}", agent = agent, computer = computer, folder = stand.folder)
+                        } else {
+                            tr_f!("Runs as {agent}, account {account}, {computer}, in {folder}", agent = agent, account = stand.account, computer = computer, folder = stand.folder)
+                        },
+                        Say::Quiet,
+                    ));
+                }
+                Who::Cannot(barred) => details.push((tr_f!("It cannot run now: {why}", why = barred.words()), Say::Warn)),
+            }
+            if let Some(what) = preview.differs {
+                details.push((tr_f!("What it was turned on for has changed: {what}", what = differs_words(what)), Say::Warn));
+            }
+            details.push((
+                match preview.access {
+                    Access::Read => tr!("It only reads: it changes no file").to_string(),
+                    Access::Edit => tr!("It may change files, in a Worktree of its own and never in the Project's folder").to_string(),
+                },
                 Say::Quiet,
             ));
+            details.push((
+                match preview.first {
+                    First::Trial => tr!("Nothing runs by itself until you have tried it once and turned it on").to_string(),
+                    First::SwitchOn => tr!("Tried as it is. Nothing runs by itself until you turn it on").to_string(),
+                    First::Running => tr!("It is on: it runs by itself only for an event that passed every check").to_string(),
+                    First::Paused(_) => tr!("Nothing runs by itself while it is paused").to_string(),
+                    First::Over => tr!("It is over: nothing runs").to_string(),
+                },
+                Say::Plain,
+            ));
+            let checks = preview.checks.iter().map(|check| check_name(*check)).collect::<Vec<_>>().join(", ");
+            details.push((tr_f!("Looked at without a model: {checks}. Only an event that passes all of them may ask one", checks = checks), Say::Quiet));
+            match &preview.charge.by_hand {
+                Ok(()) if pending_run(status.last_run.as_ref()) => {}
+                Ok(()) => details.push((tr!("A run you ask for may start now, and may cost a request").to_string(), Say::Quiet)),
+                Err(stop) => out.push((tr_f!("A run you ask for cannot start now: {why}", why = stop.words()), Say::Warn)),
+            }
         }
     }
     if let Some((why, note)) = &status.paused {
@@ -415,6 +422,13 @@ pub(super) fn lines_of(wake: &Wakes, now: i64) -> Vec<(String, Say)> {
     }
     if let Some(hint) = waiting_hint(status) {
         out.push((hint, Say::Quiet));
+    }
+    if let Some(run) = previous_run(status.last.as_ref(), status.last_run.as_ref()) {
+        let when = crate::elapsed::ago(now.saturating_sub(run.at).max(0));
+        out.push((tr_f!("Last run: {what}, {when}", what = last_words(run), when = when), Say::Plain));
+        if let Some(why) = last_reason(run) {
+            out.push((why, Say::Quiet));
+        }
     }
     if status.counts.skipped > 0 {
         out.push((tr_n!(status.counts.skipped, "{n} event was left without a run", "{n} events were left without a run"), Say::Quiet));
@@ -459,7 +473,16 @@ pub(super) fn lines_of(wake: &Wakes, now: i64) -> Vec<(String, Say)> {
             ));
         }
     }
+    out.extend(details);
     out
+}
+
+fn pending_run(last: Option<&Line>) -> bool {
+    last.is_some_and(|run| run.stage.is_open())
+}
+
+fn previous_run<'a>(event: Option<&Line>, run: Option<&'a Line>) -> Option<&'a Line> {
+    run.filter(|line| event.is_none_or(|latest| latest.n != line.n))
 }
 
 /// What can be asked of one trigger now: only what its state allows and what may start. Turning on, pausing and resuming start nothing, so they do not wait for the limits; a run by hand does, and
@@ -467,11 +490,12 @@ pub(super) fn lines_of(wake: &Wakes, now: i64) -> Vec<(String, Say)> {
 pub(super) fn acts_of(wake: &Wakes) -> Vec<Do> {
     let Ok(preview) = &wake.preview else { return Vec::new() };
     let able = matches!(preview.who, Who::Ready(_));
-    let may = preview.charge.by_hand.is_ok();
+    let open = pending_run(wake.status.last_run.as_ref());
+    let may = preview.charge.by_hand.is_ok() && !open;
     let mut acts = Vec::new();
     match preview.first {
         First::Trial if may => acts.push(Do::Try),
-        First::SwitchOn if able => acts.push(Do::TurnOn),
+        First::SwitchOn if able && !open => acts.push(Do::TurnOn),
         First::Running => {
             acts.push(Do::Pause);
             if wake.status.missed.is_some() && may {
@@ -573,7 +597,9 @@ impl Workspace {
             })
             .chain(removing)
             .collect();
-        // The buttons stand under the name, before what is written: a trigger says a dozen lines, and what a person came for is not to be found at the end of them.
+        // Keep the schedule and run limits visible before a press can enable work.
+        let mut lines = lines.into_iter();
+        let summary = lines.by_ref().take(if wake.preview.is_ok() { 4 } else { 1 }).collect::<Vec<_>>();
         let buttons = (!acts.is_empty()).then(|| div().flex().flex_wrap().items_center().gap(px(design::XS)).children(acts));
         let block = div()
             .id(SharedString::from(format!("assistant-notes-wake-{at}")))
@@ -586,6 +612,7 @@ impl Workspace {
             .bg(design::wash(&theme))
             .shaped(design::Form::Control)
             .child(head)
+            .children(summary)
             .children(buttons)
             .children(lines);
         probe::named(block, move || format!("assistant-notes-wake-{at}")).into_any_element()
@@ -684,6 +711,7 @@ impl Workspace {
             return note(first_talk_words(own), "assistant-notes-wake-first");
         }
         let caption = Self::notes_line(add_words(own, place), theme.text);
+        let guide = Self::notes_line(tr!("Try once opens a preview in the original Thread. Approve the trial there, then turn on the trigger separately.").to_string(), theme.text_dim);
         let when = self.notes_well(&card.when, "assistant-notes-wake-when", window, cx);
         let times: Vec<gpui_kit::AnyElement> = [("weekdays", tr!("Weekdays"), WHEN_WEEKDAYS), ("hourly", tr!("Hourly"), WHEN_HOURLY), ("files", tr!("On file change"), WHEN_FILES)]
             .into_iter()
@@ -702,6 +730,7 @@ impl Workspace {
             .bg(design::wash(&theme))
             .shaped(design::Form::Control)
             .child(caption)
+            .child(guide)
             .child(when)
             .child(div().flex().flex_wrap().items_center().gap(px(design::XS)).children(times))
             .child(div().flex().items_center().gap(px(design::SM)).child(div().flex_1().min_w_0().child(what)).child(add));
@@ -730,3 +759,6 @@ mod remove_tests;
 
 #[cfg(test)]
 mod unsent_tests;
+
+#[cfg(test)]
+mod activity_tests;

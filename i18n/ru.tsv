@@ -12807,3 +12807,6 @@ Open Memory	Открыть память
 Assistant name	Имя помощника
 Role	Роль
 What should it do?	Что ему поручить?
+Trigger: {schedule}	Условие запуска: {schedule}
+Last run: {what}, {when}	Последний запуск: {what}, {when}
+Try once opens a preview in the original Thread. Approve the trial there, then turn on the trigger separately.	«Попробовать один раз» открывает предпросмотр в исходном треде. Подтвердите там пробный запуск, затем отдельно включите триггер.
