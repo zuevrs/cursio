@@ -183,7 +183,7 @@ impl Job {
             // Match what the person saw. The anchor still identifies the original row on disk.
             let text = match said.who {
                 session_index::Who::You => crate::chat_restart::displayed_user_text(&said.text),
-                session_index::Who::Agent => said.text.as_str(),
+                session_index::Who::Agent => &said.text,
             };
             if !words.say(text) {
                 return None;
