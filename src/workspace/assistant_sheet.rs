@@ -580,6 +580,20 @@ impl Workspace {
         let more = !fields.model.is_empty() || executor;
         let at = fields.folders.first().and_then(|chosen| folders.iter().position(|folder| folder == chosen)).unwrap_or(0);
         let focus = cx.focus_handle();
+        // The root binds Tab before key listeners run. Keep both directions inside the sheet that has
+        // focus, just as the palette does, or the next words can land in the Thread behind the sheet.
+        let (mine, this, card) = (window.window_handle(), cx.weak_entity(), focus.clone());
+        typing.push(cx.intercept_keystrokes(move |event, window, cx| {
+            let key = &event.keystroke;
+            let held = key.modifiers;
+            if key.key != "tab" || held.control || held.alt || held.platform || held.function || window.window_handle() != mine {
+                return;
+            }
+            if card.contains_focused(window, cx) {
+                cx.stop_propagation();
+                let _ = this.update(cx, |ws, cx| ws.assistant_sheet_tab(held.shift, window, cx));
+            }
+        }));
         let name_focus = name.read(cx).focus.clone();
         self.assistants.sheet = Some(Sheet {
             form,
@@ -846,8 +860,7 @@ impl Workspace {
         }
     }
 
-    /// Types as the input method would into the field of the sheet that has the keyboard, as the `type` step of a script does (its keys make no text): false where the sheet is shut or the keyboard
-    /// is not in one of its fields, so that the text is for what has it.
+    /// Whether one of the text fields on the sheet took the words of this input event.
     pub(super) fn assistant_sheet_type(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(sheet) = self.assistants.sheet.as_ref() else { return false };
         let Some(field) = sheet.field_of(sheet.stop).filter(|field| field.read(cx).focus.is_focused(window)).cloned() else { return false };

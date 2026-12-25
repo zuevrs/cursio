@@ -91,8 +91,9 @@ impl Workspace {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
-        // The sheet that makes or changes an assistant, when the keyboard is in one of its fields.
-        if self.assistant_sheet_type(text, window, cx) {
+        // An open sheet owns input even between fields. Never type through it into the Thread.
+        if self.assistants.sheet.is_some() {
+            self.assistant_sheet_type(text, window, cx);
             return;
         }
         // A decision belongs to the assistant's card. Even between fields, never send its words to the pane behind it.

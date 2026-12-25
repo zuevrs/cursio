@@ -429,6 +429,16 @@ fn making_an_assistant_from_picked_messages_keeps_only_the_proposed_role_through
 
     // An edit that is cancelled leaves the file as it was, and the Thread as it was.
     type_name(cx, handle, &ws, "Wren");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-role");
+    cx.simulate_keystrokes(handle, "tab");
+    with(cx, handle, &ws, |ws, window, cx| ws.type_text("Ask before grouping", window, cx));
+    cx.run_until_parked();
+    assert_eq!(held(cx, &ws).unwrap().0.conversation_rules, "Ask before grouping");
+    cx.simulate_keystrokes(handle, "shift-tab");
+    with(cx, handle, &ws, |ws, window, cx| ws.type_text("kind", window, cx));
+    cx.run_until_parked();
+    assert!(held(cx, &ws).unwrap().0.role.contains("kind"));
+    assert_eq!(chat.read_with(cx, |chat, cx| chat.draft(cx)), "half a thought");
     with(cx, handle, &ws, |ws, _, _| {
         let sheet = ws.assistants.sheet.as_mut().expect("the sheet is open");
         sheet.fields.role = "answers my email".to_string();
