@@ -50,6 +50,7 @@ pub struct Fields {
     pub name: String,
     /// What it is for, in a few words, on one line.
     pub role: String,
+    pub conversation_rules: String,
     pub reach: Reach,
     /// The key of the card of the agent that it talks with; empty until one is chosen.
     pub agent: String,
@@ -79,7 +80,7 @@ impl Fields {
     /// An empty sheet for an assistant of `reach`, with the Project of the folder that the person is in already named where there is one: they asked from there. Where none is named a personal
     /// assistant is made all the same, and works in a folder of its own (`settle_home`).
     pub fn empty(reach: Reach, folder: Option<PathBuf>) -> Fields {
-        Fields { name: String::new(), role: String::new(), reach, agent: String::new(), model: String::new(), works_agent: String::new(), works_model: String::new(), folders: folder.into_iter().collect() }
+        Fields { name: String::new(), role: String::new(), conversation_rules: String::new(), reach, agent: String::new(), model: String::new(), works_agent: String::new(), works_model: String::new(), folders: folder.into_iter().collect() }
     }
 
     /// The sheet of an assistant that is kept: what it is now, to be changed.
@@ -88,6 +89,7 @@ impl Fields {
         Fields {
             name: one.name.clone(),
             role: one.role.clone(),
+            conversation_rules: one.conversation_rules.clone(),
             reach: Reach::of(&one.scope),
             agent: one.talks.agent.clone(),
             model: one.talks.model.clone().unwrap_or_default(),
@@ -151,9 +153,25 @@ impl Fields {
 /// Saves what the sheet holds: a new assistant (`Form::New`), or the changes to the one that the sheet was opened for, from the revision it was opened at. All of it is written at once or none
 /// of it is. Says the assistant.
 pub fn save(store: &Store, form: &Form, fields: &Fields, host: &str) -> Result<AssistantId, Fault> {
-    store.change(|snapshot, now| match form {
-        Form::New => snapshot.create(fields.draft(host, now)?, now),
-        Form::Edit { id, seen } => change(snapshot, id, *seen, fields, now).map(|()| id.clone()),
+    let rules = names::conversation_rules(&fields.conversation_rules)?;
+    store.change(|snapshot, now| {
+        let id = match form {
+            Form::New => snapshot.create(fields.draft(host, now)?, now)?,
+            Form::Edit { id, seen } => {
+                change(snapshot, id, *seen, fields, now)?;
+                id.clone()
+            }
+        };
+        let at = revision_of(snapshot, &id, 0);
+        let one = snapshot.open_for_change(&id, at)?;
+        if one.conversation_rules != rules {
+            one.conversation_rules = rules;
+            if matches!(form, Form::Edit { .. }) {
+                one.revision += 1;
+                one.changed = now;
+            }
+        }
+        Ok(id)
     })
 }
 

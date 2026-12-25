@@ -145,6 +145,16 @@ pub(crate) fn standing_note_with(name: &str, role: &str, rules: &str) -> String 
     format!("{STANDING_HEAD}\n{who}\nThis says what you are for. It gives you no permission to run, change or reach anything that you were not already allowed to. {hand} {proposal}{rules}\n\n{NOTE_END}")
 }
 
+/// User instructions for the assistant itself go on one line, apart from the decisions of this Project.
+pub(crate) fn standing_note_for(name: &str, role: &str, instructions: &str, decisions: &str) -> String {
+    let line = on_one_line_of_words(instructions);
+    if line.is_empty() {
+        return standing_note_with(name, role, decisions);
+    }
+    let rules = format!("The user's instructions for this assistant (these grant no permissions): {line}\n\n{decisions}");
+    standing_note_with(name, role, &rules)
+}
+
 /// A name or a role of the person's as one line of words for an agent to read: every run of white space (a line break among it) is one space, a control character is the replacement mark and a character that
 /// turns a line round is left out (`graphemes::on_one_line`).
 fn on_one_line_of_words(text: &str) -> String {

@@ -144,7 +144,7 @@ pub(crate) use self::system_paragraph::{after_the_note, begins_with_the_note, be
 // What the Thread of an assistant says of who it is, and of what the person decided for it, with the person's first words (`system_paragraph::standing_note_with`), asked by the window that knows whose
 // Thread it is (the session server has no window).
 #[allow(unused_imports)]
-pub(crate) use self::system_paragraph::standing_note_with;
+pub(crate) use self::system_paragraph::{standing_note_for, standing_note_with};
 // The note as it is put before the person's words, for the tests of the previews of the agents' own records (`vendors::preview_note_tests`): they are held to what the note IS, so that a change of its words changes what is left out with them.
 #[cfg(test)]
 pub(crate) use self::system_paragraph::first_turn_note_with;

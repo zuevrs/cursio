@@ -58,7 +58,8 @@ impl Workspace {
         let one = look.snapshot.get(&of.assistant)?;
         let key = of.binding.as_ref().map_or("", BindingId::as_str);
         let words = self.decisions_seen().context(&look.snapshot, &of.using(key));
-        let note = crate::acp::standing_note_with(&one.name, &one.role, &words.text);
+        // A rule typed for the assistant is not something learned from a Project. Only the latter is marked as told.
+        let note = crate::acp::standing_note_for(&one.name, &one.role, &one.conversation_rules, &words.text);
         let told = (!words.items.is_empty()).then(|| Told { of, words });
         Some(Made { note, told })
     }

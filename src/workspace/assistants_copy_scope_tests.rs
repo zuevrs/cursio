@@ -445,12 +445,17 @@ fn making_an_assistant_from_picked_messages_keeps_only_the_proposed_role_through
     let (again, _) = held(cx, &ws).expect("the sheet is open again");
     assert_eq!((again.role.as_str(), again.model.as_str()), ("triages bug reports every morning", ""));
     assert!(again.name.is_empty() && again.folders.is_empty());
+    assert!(again.conversation_rules.is_empty());
+    with(cx, handle, &ws, |ws, _, _| {
+        ws.assistants.sheet.as_mut().unwrap().fields.conversation_rules = "Use the issue number".into();
+    });
 
     // A name that is taken refuses it and keeps what was typed; then the person chooses a Project, and another name.
     type_name(cx, handle, &ws, "Mira");
     click(cx, handle, "assistant-sheet", "assistant-sheet-save");
     let (fault, typed) = refused(cx, &ws);
     assert!(fault.is_some(), "the refusal is said");
+    assert_eq!(typed.conversation_rules, "Use the issue number");
     assert_eq!((typed.name.as_str(), typed.role.as_str()), ("Mira", "triages bug reports every morning"), "and what was typed stays");
     assert_eq!(std::fs::read(&file).expect("the file is there"), kept, "nothing was written by the refusal");
     found_agents(cx, &ws, &[]);
@@ -466,6 +471,7 @@ fn making_an_assistant_from_picked_messages_keeps_only_the_proposed_role_through
     let after = store_at(&file).read();
     assert_eq!(after.all().len(), 2, "one assistant was made, not two");
     let wren = after.active().find(|one| one.name == "Wren").expect("Wren is kept");
+    assert_eq!(wren.conversation_rules, "Use the issue number");
     assert_eq!((wren.role.as_str(), wren.talks.clone(), wren.works.clone()), ("triages bug reports every morning", crate::testkit::assistants::seat("claude"), None));
     assert_eq!(wren.scope, Scope::Personal);
     assert_eq!(roots_of(wren), [other.to_string_lossy().to_string()], "allowed in the one Project that was chosen, and not in the one that the sheet began with");

@@ -25,7 +25,12 @@ pub fn standing_of(one: &Assistant) -> String {
         Scope::Personal => "personal".to_string(),
         Scope::Project { project } => format!("project:{}", project.as_str()),
     };
-    let who = [one.id.as_str(), one.role.as_str(), one.host.as_str(), scope.as_str(), works.agent.as_str(), works.model.as_deref().unwrap_or("")].join("\0");
+    let mut who = [one.id.as_str(), one.role.as_str(), one.host.as_str(), scope.as_str(), works.agent.as_str(), works.model.as_deref().unwrap_or("")].join("\0");
+    // Existing approvals keep their exact identity until the person changes this assistant's instructions.
+    if !one.conversation_rules.is_empty() {
+        who.push('\0');
+        who.push_str(&one.conversation_rules);
+    }
     let mut allowed: Vec<&str> = one.allowed.iter().map(|allowed| allowed.project.as_str()).collect();
     allowed.sort_unstable();
     format!("v1|who:{}|allowed:{}", short(&who), short(&allowed.join("\0")))

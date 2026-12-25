@@ -11734,6 +11734,7 @@ Model that does its work	Модель, которая выполняет его 
 Not in its list	Нет в его списке
 New assistant	Новый ассистент
 Role (optional)	Роль (необязательно)
+Rules for new Threads (optional)	Правила для новых Тредов (необязательно)
 Opens its Thread with {agent}	Открывает его Тред с {agent}
 {count} more…	Ещё {count}…
 Put away	Убрать

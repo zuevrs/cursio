@@ -62,6 +62,7 @@ pub(super) enum Typed {
     Role,
     /// The words that narrow the list of models that is open.
     Search,
+    Rules,
 }
 
 /// Where the keys are in the sheet: the name and the role have a field, which has the keyboard, and so has the head of a list of models while one is open; at the others the arrows choose.
@@ -78,6 +79,7 @@ pub(super) enum Stop {
     WorksModel,
     /// The line that says whether another agent does its work: the one pair of agent and model is what an assistant has until a person sets another up.
     Executor,
+    Rules,
 }
 
 /// An agent that the sheet offers: the key of its card, its name and, where it is not simply ready, the one word that says how it stands.
@@ -119,6 +121,7 @@ pub(super) struct Sheet {
     base: Rc<Snapshot>,
     pub(super) name: Entity<Field>,
     role: Entity<Field>,
+    rules: Entity<Field>,
     /// The field at the head of the list of models, whichever of the two is open: only one is, so one field serves both.
     search: Entity<Field>,
     /// What narrows the list of models that is open: the text of `search`, kept here so that a change is told from the field being made empty again.
@@ -152,9 +155,19 @@ pub(super) struct Sheet {
 }
 
 impl Sheet {
+    /// A copy starts with its own blank rules. A saved instruction stays visible even as its text is being cleared.
+    fn shows_rules(&self) -> bool {
+        self.began.is_some() || self.more || !self.fields.conversation_rules.is_empty()
+            || matches!(&self.form, Which::Edit { id, .. } if self.base.get(id).is_some_and(|one| !one.conversation_rules.is_empty()))
+    }
+
     /// The parts that the keys go through, in order.
     fn ring(&self) -> Vec<Stop> {
-        let mut stops = vec![Stop::Name, Stop::Role, Stop::Agent];
+        let mut stops = vec![Stop::Name, Stop::Role];
+        if self.shows_rules() {
+            stops.push(Stop::Rules);
+        }
+        stops.push(Stop::Agent);
         // The Project of a Project's own assistant is the one it was made for: it is not chosen again.
         if matches!(self.form, Which::New) || self.fields.reach == Reach::Personal {
             stops.push(Stop::Projects);
@@ -176,6 +189,7 @@ impl Sheet {
         match stop {
             Stop::Name => Some(&self.name),
             Stop::Role => Some(&self.role),
+            Stop::Rules => Some(&self.rules),
             // The keyboard is in the head of the list while it is open, and on the line when it is not.
             Stop::Model | Stop::WorksModel if self.open == Some(stop) => Some(&self.search),
             _ => None,
@@ -183,7 +197,7 @@ impl Sheet {
     }
 
     fn in_a_field(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        [&self.name, &self.role, &self.search].iter().any(|field| field.read(cx).focus.is_focused(window))
+        [&self.name, &self.role, &self.rules, &self.search].iter().any(|field| field.read(cx).focus.is_focused(window))
     }
 
     /// The agent whose models the line `stop` lists, and the model that is set there: the one it talks with for the first line, and for the second the one that does its work, or the one it talks with
@@ -532,10 +546,11 @@ impl Workspace {
         };
         let name = make(tr!("Name"), &fields.name, window, cx);
         let role = make(tr!("Role (optional)"), &fields.role, window, cx);
+        let rules = make(tr!("Rules for new Threads (optional)"), &fields.conversation_rules, window, cx);
         // The head of the list of models: it is made with the sheet and shown only while a list is open.
         let search = cx.new(|cx| Field::new(tr!("Search models"), theme, 12.5, window, cx));
         let mut typing = Vec::new();
-        for (which, field) in [(Typed::Name, &name), (Typed::Role, &role), (Typed::Search, &search)] {
+        for (which, field) in [(Typed::Name, &name), (Typed::Role, &role), (Typed::Rules, &rules), (Typed::Search, &search)] {
             typing.push(cx.subscribe(field, move |this, field, _: &FieldEvent, cx| {
                 let text = field.read(cx).text().to_string();
                 this.assistant_sheet_typed(which, text, cx);
@@ -573,6 +588,7 @@ impl Workspace {
             base,
             name,
             role,
+            rules,
             search,
             query: String::new(),
             pick: 0,
@@ -601,6 +617,7 @@ impl Workspace {
         match which {
             Typed::Name => sheet.fields.name = text,
             Typed::Role => sheet.fields.role = text,
+            Typed::Rules => sheet.fields.conversation_rules = text,
             // Words that narrow a list are no change of what the assistant is: a refusal that was said stays, and the keys begin again at the first row that is left.
             Typed::Search => {
                 if sheet.query != text {
@@ -1115,6 +1132,7 @@ impl Workspace {
 
         let name = self.assistant_well(Stop::Name, &sheet.name, "assistant-sheet-name", window, cx);
         let role = self.assistant_well(Stop::Role, &sheet.role, "assistant-sheet-role", window, cx);
+        let rules = sheet.shows_rules().then(|| self.assistant_well(Stop::Rules, &sheet.rules, "assistant-sheet-rules", window, cx));
 
         // The agent it talks with: one line with the agent's mark, and the standing of the agent under it only where it is not simply ready.
         let chosen_agent = sheet.agents.iter().find(|offered| offered.key == sheet.fields.agent);
@@ -1406,9 +1424,10 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap(px(design::SM))
-            .when(sheet.more, |body| body.overflow_y_scroll().max_h(px((room - 2.0 * anatomy::SHEET_PAD - 96.0).max(120.0))))
+            .when(sheet.shows_rules(), |body| body.overflow_y_scroll().max_h(px((room - 2.0 * anatomy::SHEET_PAD - 96.0).max(120.0))))
             .child(name)
             .child(role)
+            .children(rules)
             .child(line(tr!("Agent"), div().flex_1().min_w_0().flex().flex_col().gap(px(design::XS)).child(agent_line).children(standing).into_any_element()))
             .child(line(tr!("Project"), project_line))
             .child(more)

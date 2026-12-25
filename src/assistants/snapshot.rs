@@ -106,6 +106,7 @@ impl Snapshot {
             id: id.clone(),
             name,
             role,
+            conversation_rules: String::new(),
             scope,
             host,
             talks,

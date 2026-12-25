@@ -70,6 +70,9 @@ pub struct Assistant {
     /// What it is for, in a few words; may be empty.
     #[serde(default)]
     pub role: String,
+    /// Instructions typed for this assistant alone. Neither a Project decision nor permission to do its work.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub conversation_rules: String,
     pub scope: Scope,
     /// The Computer its agents run on, by the name that the person gave it (`[[machine]]`); empty for this one. A Project it is allowed in is on this Computer too.
     #[serde(default)]

@@ -107,8 +107,17 @@ pub fn clean(raw: &str) -> Result<String, NameFault> {
 /// A line of words that is none of a name's rules apply to and may be empty (a role), or not (an agent's key): `raw` trimmed and in the one form, or why it cannot be kept. `what` says
 /// which words these are, for the person who reads the fault.
 pub fn line(raw: &str, what: &'static str, may_be_empty: bool) -> Result<String, Fault> {
+    line_up_to(raw, what, may_be_empty, MOST_WORD)
+}
+
+/// A person can give several instructions on one line. The same byte bound as the other fields still applies.
+pub(super) fn conversation_rules(raw: &str) -> Result<String, Fault> {
+    line_up_to(raw, "assistant instruction", true, 600)
+}
+
+fn line_up_to(raw: &str, what: &'static str, may_be_empty: bool, limit: usize) -> Result<String, Fault> {
     if raw.len() > MOST_WORD_BYTES {
-        return Err(Fault::Text(format!("the {what} has more than {MOST_WORD} letters")));
+        return Err(Fault::Text(format!("the {what} has more than {limit} letters")));
     }
     let text = crate::fold::form(raw.trim()).into_owned();
     if text.is_empty() && !may_be_empty {
@@ -120,8 +129,8 @@ pub fn line(raw: &str, what: &'static str, may_be_empty: bool) -> Result<String,
     if has_hidden(&text) {
         return Err(Fault::Text(format!("the {what} has a character in it that cannot be seen")));
     }
-    if graphemes::clusters(&text).count() > MOST_WORD {
-        return Err(Fault::Text(format!("the {what} has more than {MOST_WORD} letters")));
+    if graphemes::clusters(&text).count() > limit {
+        return Err(Fault::Text(format!("the {what} has more than {limit} letters")));
     }
     Ok(text)
 }

@@ -49,6 +49,39 @@ fn named(fields: Fields, name: &str) -> Fields {
 }
 
 #[test]
+fn the_copy_keeps_only_its_own_instructions_and_a_change_retires_an_approval() {
+    use crate::assistant_grants::rule::standing_of;
+
+    let (one, _) = project_folders("instructions");
+    let store = store_at(&place("instructions"));
+    let id = worn(&store, &one);
+    let source = store.read().get(&id).unwrap().clone();
+    let mut edit = Fields::of(&source);
+    edit.conversation_rules = "Leave invoices alone".into();
+    save(&store, &Form::Edit { id: id.clone(), seen: source.revision }, &edit, "").unwrap();
+    let original = store.read().get(&id).unwrap().clone();
+    assert_ne!(standing_of(&source), standing_of(&original));
+    assert_ne!(source.revision, original.revision);
+    let mut copy = like(&original, None);
+    assert!(copy.conversation_rules.is_empty());
+    assert!(of_role(&original.role, None).conversation_rules.is_empty());
+    copy.name = "Bea".into();
+    copy.conversation_rules = "Use grouped totals".into();
+    let made = save(&store, &Form::New, &copy, "").unwrap();
+    let bea = store.read().get(&made).unwrap().clone();
+    assert_eq!(Fields::of(&bea), copy);
+    let form = Form::Edit { id: made.clone(), seen: bea.revision };
+    copy.role = "reviews estimates".into();
+    copy.conversation_rules = "first\nsecond".into();
+    assert!(matches!(save(&store, &form, &copy, ""), Err(Fault::Text(_))));
+    assert_eq!(store.read().get(&made), Some(&bea));
+    copy.conversation_rules.clear();
+    save(&store, &form, &copy, "").unwrap();
+    assert!(store.read().get(&made).unwrap().conversation_rules.is_empty());
+    assert_eq!(store.read().get(&id), Some(&original));
+}
+
+#[test]
 fn a_sheet_that_begins_from_an_assistant_has_its_role_and_agents_and_no_name_and_no_project() {
     let (one, _) = project_folders("fill");
     let store = store_at(&place("fill"));
