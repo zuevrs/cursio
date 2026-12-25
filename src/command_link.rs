@@ -128,7 +128,13 @@ fn entry_with(at: &Path, read: &dyn Fn(&Path) -> io::Result<PathBuf>, wait: Dura
                     Err(_) => break PathBuf::new(),
                 }
             };
-            Entry::Link { to, works: std::fs::metadata(at).is_ok() }
+            // A missing app leaves a stale command we can remove. A loop or denied access
+            // tells us nothing about the owner, just like a link that could not be read.
+            match std::fs::metadata(at) {
+                Ok(_) => Entry::Link { to, works: true },
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Entry::Link { to, works: false },
+                Err(_) => Entry::Link { to: PathBuf::new(), works: false },
+            }
         }
         Ok(_) => Entry::Other,
     }

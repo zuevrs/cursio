@@ -455,6 +455,33 @@ fn a_run_of_the_mac_that_ends_after_the_link_is_finished_by_the_next_without_doi
 
 #[cfg(unix)]
 #[test]
+fn retry_leaves_a_link_to_an_install_that_cannot_be_checked() {
+    let (_scratch, mut host, first) = world("retry-unreadable");
+    let (second, refused, tried) = with_a_second_link_that_is_refused(&mut host);
+    let sim = Sim::new(&[]);
+    let mut ticks = run(&host, &sim, &[], STEPS.len());
+    assert_eq!(failed_at(&ticks), [LINK_AT]);
+    assert!(!still_there(&first) && still_there(&second));
+
+    // The failed link now belongs to a different copy. A loop makes the target unreadable even for a test
+    // running with permission to read every file. An unreadable target is not proof that the app is gone.
+    let other = host.home().join("Applications/Cursio Beta.app/Contents/MacOS/cursio");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    crate::os_fs::symlink(&other, &other).unwrap();
+    std::fs::remove_file(&second).unwrap();
+    crate::os_fs::symlink(&other, &second).unwrap();
+    refused.borrow_mut().clear();
+    assert_eq!(try_again(&host, &sim, &mut ticks), [(LINK_AT, Vec::new())]);
+    assert_eq!(ticks[LINK_AT].came, Came::Skipped, "{:?}", ticks[LINK_AT]);
+    assert!(!ticks[LINK_AT].lines.is_empty());
+    assert_eq!(std::fs::read_link(&second).unwrap(), other);
+    assert_eq!(*tried.borrow(), [first, second]);
+    assert_eq!(sim.events(), ["login item off", "end server"]);
+    assert!(try_again(&host, &sim, &mut ticks).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
 fn a_link_that_became_somebody_elses_before_the_try_is_left_where_it_is() {
     for becomes in ["a link to another program", "a plain file"] {
         let (_scratch, mut host, _first_link) = world("retry-changed");
