@@ -226,6 +226,7 @@ fn the_strip_tells_twins_apart_and_renaming_a_tab_cannot_move_a_reply(cx: &mut T
     let sheet = seen(cx, &opened);
     assert_ne!(titles[1], titles[2]);
     assert_eq!((&sheet.rows[0].0, &sheet.rows[1].0), (&titles[1], &titles[2]));
+    write(cx, &opened, WORDS);
     press_row(cx, &opened, 0);
     cx.update(|cx| opened.2.update(cx, |ws, cx| {
         ws.tabs[1].name = Some(titles[2].clone());
@@ -233,7 +234,6 @@ fn the_strip_tells_twins_apart_and_renaming_a_tab_cannot_move_a_reply(cx: &mut T
         ws.reply_refresh(cx);
     }));
     assert_eq!(seen(cx, &opened).rows[1].0, titles[2]);
-    write(cx, &opened, WORDS);
     send(cx, &opened);
     assert_eq!(said(), [("s-second".to_string(), WORDS.to_string())]);
 }
@@ -252,8 +252,8 @@ fn hiding_a_private_model_keeps_the_same_recipient_and_setting(cx: &mut TestAppC
         assert_eq!(view.reply_settings(false, cx), model);
     }));
     open_for_tabs(cx, &opened, &[701, 702]);
-    press_row(cx, &opened, 1);
     write(cx, &opened, WORDS);
+    press_row(cx, &opened, 1);
     send(cx, &opened);
     assert_eq!(said(), [("s-alpha".to_string(), WORDS.to_string())]);
 }

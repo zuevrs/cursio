@@ -254,13 +254,13 @@ impl Workspace {
     }
 
     /// The Thread in `pane` as a row of the list: who it is, where it works, what it runs on and how it stands, all read from the Thread itself. None for a pane that is no Thread.
-    fn reply_candidate(&self, pane: PaneId, with_files: bool, titles: &[String], cx: &gpui_kit::App) -> Option<Candidate> {
+    fn reply_candidate(&self, pane: PaneId, with_files: bool, titles: &[(String, Option<String>)], cx: &gpui_kit::App) -> Option<Candidate> {
         let chat = self.reply_thread_of(pane, cx)?;
         let found = self.panes.get(&pane)?;
         let view = chat.read(cx);
         let terminal = found.terminal.read(cx);
         let first_choice = view.first_choice_of(self.isolation_for(pane), cx);
-        let tab = self.tab_of_pane(pane).and_then(|ix| titles.get(ix)).cloned().unwrap_or_default();
+        let tab = self.tab_of_pane(pane).and_then(|ix| titles.get(ix)).map(|(name, _)| name.clone()).unwrap_or_default();
         Some(Candidate {
             pane,
             who: view.reply_who(cx),
@@ -295,8 +295,18 @@ impl Workspace {
             return;
         }
         // Use the same names as the strip and Board once, before the person chooses. A later title change must not change who a row is for.
-        let titles = self.tab_titles(&self.agents(cx), cx);
+        let titles = self.strip_tab_words(&self.agents(cx), cx).1;
         let mut candidates: Vec<Candidate> = panes.iter().filter_map(|pane| self.reply_candidate(*pane, false, &titles, cx)).collect();
+        // The strip numbers even tabs that a person named alike in different projects. Let the list tell those apart by folder first.
+        for at in 0..candidates.len() {
+            let one = &candidates[at];
+            if candidates.iter().any(|other| other.tab == one.tab && other.folder != one.folder) {
+                continue;
+            }
+            if let Some(words) = self.tab_of_pane(one.pane).and_then(|ix| titles.get(ix)) {
+                candidates[at].tab = tabs::title_for_card(words.clone());
+            }
+        }
         candidates.extend(far);
         // Only mask the display names. Delivery and retry still use the original computer, folder and conversation in who.
         if self.config.hide_private {
