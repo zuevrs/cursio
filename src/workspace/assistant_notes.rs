@@ -1146,14 +1146,13 @@ impl Workspace {
             .child(pick(View::Background, VIEW_STOPS[1], tr!("Background"), cx))
             .child(pick(View::History, VIEW_STOPS[2], tr!("History"), cx));
 
-        let mut body: Vec<gpui_kit::AnyElement> = match card.view {
+        let body: Vec<gpui_kit::AnyElement> = match card.view {
             View::Decisions => self.notes_decisions_view(card, window, cx),
             View::Background => self.notes_background_view(card, window, cx),
             View::History => self.notes_history_view(card, cx),
         };
-        if let Some(words) = &card.fault {
-            body.push(Self::notes_line(words.clone(), theme.danger));
-        }
+        // A refusal belongs with the controls, even when the last decision is several screens away.
+        let fault = card.fault.as_ref().map(|words| div().flex_none().child(Self::notes_line(words.clone(), theme.danger)));
 
         // The head is a name and one line. Where the decisions are kept and who has them come first: that they are the Project's and this assistant's alone is not left to be guessed. What is told
         // of them, and that none of it gives a permission, is said where the line is rested on, and is the line itself where there is no Project to name.
@@ -1210,6 +1209,7 @@ impl Workspace {
             .child(head.flex_none())
             .child(div().flex().flex_none().child(views))
             .child(scroll)
+            .children(fault)
             .children(pinned)
             .child(anatomy::foot(foot).flex_none());
         Some(
