@@ -12815,3 +12815,8 @@ Send once to each Thread. If only one assistant is available, review its draft b
 No new decisions for this Thread	Для этого треда нет новых решений
 Memory preview unavailable	Предпросмотр памяти недоступен
 Rules and memory are checked again at send time. This review grants no access.	При отправке правила и память проверяются заново. Просмотр не даёт прав доступа.
+Decisions changed. Review the list before clearing it.	Решения изменились. Проверьте список перед очисткой.
+Save or cancel your edit before switching Projects.	Сохраните или отмените правку перед сменой Проекта.
+Project {id}	Проект {id}
+Open message {n}	Открыть сообщение {n}
+Remove {n} decision	Удалить {n} решение	Удалить {n} решения	Удалить {n} решений

@@ -129,8 +129,8 @@ pub(super) struct Card {
     pub(super) edit: Option<Edit>,
     /// An open choice of agent, tied to the decision rather than its position in the list.
     choosing: Option<DecisionId>,
-    /// `Clear all` was pressed once: the next press does it.
-    asked_to_clear: bool,
+    /// Confirmation applies only to the displayed Project and its displayed revisions.
+    clearing: Option<ProjectId>,
     /// What the last change was refused for, in words; gone with the next thing that is typed or pressed.
     pub(super) fault: Option<String>,
     focus: FocusHandle,
@@ -470,7 +470,7 @@ impl Workspace {
             what,
             edit: None,
             choosing: None,
-            asked_to_clear: false,
+            clearing: None,
             fault: None,
             focus,
             _typing: typing,
@@ -497,7 +497,7 @@ impl Workspace {
     fn assistant_notes_typed(&mut self, cx: &mut Context<Self>) {
         if let Some(card) = self.assistants.notes.card.as_mut() {
             card.fault = None;
-            card.asked_to_clear = false;
+            card.clearing = None;
         }
         cx.notify();
     }
@@ -515,6 +515,7 @@ impl Workspace {
         card.history = wake.rows(&card.id);
         card.base = base;
         card.book = book;
+        card.clearing = None;
         card.choosing = None;
     }
 
@@ -560,6 +561,9 @@ impl Workspace {
     /// Saves what was typed as a decision, said yes to by this press and by nothing else. A refusal keeps what was typed.
     pub(super) fn notes_save_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        if card.edit.is_some() || card.clearing.is_some() {
+            return;
+        }
         let (draft, words) = (card.draft.clone(), card.draft.read(cx).text().to_string());
         if words.trim().is_empty() {
             return;
@@ -618,7 +622,7 @@ impl Workspace {
     fn notes_choose_agent(&mut self, choice: Option<DecisionId>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         card.choosing = choice;
-        card.asked_to_clear = false;
+        card.clearing = None;
         window.focus(&card.focus, cx);
         cx.notify();
     }
@@ -649,26 +653,46 @@ impl Workspace {
     pub(super) fn notes_clear(&mut self, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         card.choosing = None;
-        if !card.asked_to_clear {
-            card.asked_to_clear = true;
+        let Some(project) = card.project().cloned() else { return };
+        if card.view != View::Decisions || card.edit.is_some() {
+            return;
+        }
+        if card.clearing.take().as_ref() != Some(&project) {
+            card.clearing = Some(project);
             cx.notify();
             return;
         }
-        card.asked_to_clear = false;
-        if let Ok(gone) = self.notes_change(|book, _, _, who, project| Ok(project.map_or(0, |project| book.clear(who, project))), cx) {
+        // Check the exact set under the write lock, including edits that leave the count unchanged.
+        let revisions = |book: &Book, who: &AssistantId| {
+            let mut rows: Vec<_> = book.of(who, &project).map(|one| (one.id.clone(), one.revision)).collect();
+            rows.sort_unstable();
+            rows
+        };
+        let expected = revisions(&card.book, &card.id);
+        if let Ok(gone) = self.notes_change(|book, _, _, who, _| {
+            if revisions(book, who) != expected {
+                return Err(Fault::Text(tr!("Decisions changed. Review the list before clearing it.").to_string()));
+            }
+            Ok(book.clear(who, &project))
+        }, cx) {
             self.say_plain_here(tr_n!(gone, "Removed {n} decision", "Removed {n} decisions"), cx);
         }
     }
 
     /// A press on the line that corrects a decision: its words are in the line, and nothing is changed until it is saved.
     pub(super) fn notes_begin_edit(&mut self, id: DecisionId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((seen, text)) = self.assistants.notes.card.as_ref().and_then(|card| card.book.get(&id)).map(|one| (one.revision, one.text.clone())) else { return };
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        if card.edit.is_some() {
+            return;
+        }
+        let Some((seen, text)) = card.book.get(&id).map(|one| (one.revision, one.text.clone())) else { return };
         let theme = self.theme;
         let field = cx.new(|cx| Field::new(tr!("What to keep"), theme, 13.0, window, cx));
         field.update(cx, |field, cx| field.preset(&text, window, cx));
         let focus = field.read(cx).focus.clone();
         if let Some(card) = self.assistants.notes.card.as_mut() {
             card.choosing = None;
+            card.clearing = None;
             card.edit = Some(Edit { id, seen, field });
             card.fault = None;
         }
@@ -700,6 +724,9 @@ impl Workspace {
     pub(super) fn notes_end_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         card.edit = None;
+        if card.fault.as_deref() == Some(tr!("Save or cancel your edit before switching Projects.")) {
+            card.fault = None;
+        }
         let focus = card.draft.read(cx).focus.clone();
         window.focus(&focus, cx);
         cx.notify();
@@ -712,7 +739,7 @@ impl Workspace {
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         card.view = view;
         card.choosing = None;
-        card.asked_to_clear = false;
+        card.clearing = None;
         let focus = match (view, card.edit.as_ref()) {
             (View::Decisions, Some(edit)) => edit.field.read(cx).focus.clone(),
             (View::Decisions, None) if card.project().is_some() => card.draft.read(cx).focus.clone(),
@@ -738,12 +765,21 @@ impl Workspace {
     pub(super) fn notes_pick_place(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let on_a_choice = self.notes_keyboard_on_a_choice(window, cx);
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        if let Some(edit) = &card.edit {
+            let focus = edit.field.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            if card.at() == at {
+                return;
+            }
+            card.fault = Some(tr!("Save or cancel your edit before switching Projects.").to_string());
+            cx.notify();
+            return;
+        }
         let lines_were = card.whose_lines();
         let draft_was = card.project().cloned();
         card.at = at;
         card.choosing = None;
-        card.asked_to_clear = false;
-        card.edit = None;
+        card.clearing = None;
         card.fault = None;
         let focus = if card.project().is_some() { card.draft.read(cx).focus.clone() } else { card.focus.clone() };
         if !on_a_choice {
@@ -819,7 +855,7 @@ impl Workspace {
 
     /// The keys of the card: Escape ends a correction, then a question about clearing, then leaves; Return saves what is being typed (not while a key is held down).
     fn assistant_notes_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((editing, asked, view)) = self.assistants.notes.card.as_ref().map(|card| (card.edit.is_some(), card.asked_to_clear, card.view)) else { return };
+        let Some((editing, asked, view)) = self.assistants.notes.card.as_ref().map(|card| (card.edit.is_some(), card.clearing.is_some(), card.view)) else { return };
         match event.keystroke.key.as_str() {
             "escape" => {
                 cx.stop_propagation();
@@ -830,7 +866,7 @@ impl Workspace {
                     self.notes_end_edit(window, cx);
                 } else if asked {
                     if let Some(card) = self.assistants.notes.card.as_mut() {
-                        card.asked_to_clear = false;
+                        card.clearing = None;
                     }
                     cx.notify();
                 } else {
@@ -947,6 +983,7 @@ impl Workspace {
             facts.push(tr_f!("Only for {agent}", agent = agent_name(agent)));
         }
         if !in_reach {
+            facts.push(tr_f!("Project {id}", id = one.project.as_str()));
             facts.push(match card.base.get(&one.owner).map(|owner| owner.is_active()) {
                 Some(false) => tr!("Out of reach: the assistant is put away").to_string(),
                 _ => tr!("Out of reach: the assistant is not allowed in its Project any more").to_string(),
@@ -981,14 +1018,14 @@ impl Workspace {
             };
             let words = tr_f!("From {title}", title = title);
             let jump = match message {
-                Some(number) => tr_f!("Message {n}", n = number),
+                Some(number) => tr_f!("Open message {n}", n = number),
                 None => tr!("Open Thread").to_string(),
             };
             let task = source.task.clone();
             let button = self.notes_button(format!("assistant-notes-source-{at}"), jump, widgets::Kind::Secondary, cx, move |this, window, cx| {
                 this.notes_open_place(task.clone(), agent.clone(), session.clone(), message, window, cx);
             });
-            let label = anatomy::sub(theme.text_dim).flex_1().truncate().id(SharedString::from(format!("assistant-notes-origin-{at}")))
+            let label = anatomy::sub(theme.text_dim).flex_1().min_w_0().truncate().id(SharedString::from(format!("assistant-notes-origin-{at}")))
                 .tooltip(widgets::tip_of(words.clone(), None, theme)).child(SharedString::from(words));
             Some(div().w_full().min_w_0().flex().items_center().gap(px(design::SM)).child(label).child(button))
         } else {
@@ -1018,7 +1055,7 @@ impl Workspace {
                 let keep = id.clone();
                 acts.push(self.notes_button(format!("assistant-notes-keep-{at}"), tr!("Keep"), widgets::Kind::Primary, cx, move |this, _, cx| this.notes_accept(keep.clone(), seen, cx)));
             }
-            if in_reach && !one.text.contains('\n') {
+            if in_reach && card.edit.is_none() && !one.text.contains('\n') {
                 let edit = id.clone();
                 acts.push(self.notes_button(format!("assistant-notes-edit-{at}"), tr!("Edit"), widgets::Kind::Quiet, cx, move |this, window, cx| this.notes_begin_edit(edit.clone(), window, cx)));
             }
@@ -1064,13 +1101,19 @@ impl Workspace {
     /// One Project of the chips that choose which decisions are shown.
     fn notes_place_chip(&self, card: &Card, at: usize, name: String, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let id = format!("assistant-notes-place-{at}");
-        let chip = controls::chip(SharedString::from(id.clone()), name, self.theme).on(Tone::Floating).selected(card.at() == at);
+        let chip = controls::chip(SharedString::from(id.clone()), name.clone(), self.theme).on(Tone::Floating).selected(card.at() == at);
         // The press is the box round the chip's, so that Return and Space on the stop of the Tab key press it as a click does.
         let stop = self.assistants.stop_of(&id, cx);
-        let boxed = div().id(SharedString::from(format!("{id}-stop"))).flex_none().child(chip).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-            cx.stop_propagation();
-            this.notes_pick_place(at, window, cx);
-        }));
+        let boxed = div()
+            .id(SharedString::from(format!("{id}-stop")))
+            .max_w_full()
+            .overflow_hidden()
+            .tooltip(widgets::tip_of(name, None, self.theme))
+            .child(chip)
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.notes_pick_place(at, window, cx);
+            }));
         probe::named(controls::key_stop(boxed, &stop, id.clone(), &self.theme), move || id).into_any_element()
     }
 
@@ -1138,12 +1181,21 @@ impl Workspace {
                     Kind::Unchanged | Kind::Unavailable | Kind::Stopped => theme.text_faint,
                 };
                 let what = if row.what.is_empty() { tr!("Background work that was removed").to_string() } else { row.what.clone() };
+                let title = div()
+                    .id(SharedString::from(format!("assistant-notes-history-title-{at}")))
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.5))
+                    .text_color(theme.text)
+                    .tooltip(widgets::tip_of(what.clone(), None, theme))
+                    .child(SharedString::from(what));
                 let mut lines = vec![
                     div()
                         .flex()
                         .items_center()
                         .gap(px(design::SM))
-                        .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(what)))
+                        .child(title)
                         .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(crate::elapsed::ago((moment - row.at).max(0)))))
                         .into_any_element(),
                     Self::notes_line(outcome_words(row.outcome), ink),
@@ -1160,7 +1212,7 @@ impl Workspace {
                     let task = row.source.as_ref().and_then(|source| source.task.clone());
                     lines.push(self.notes_button(
                         format!("assistant-notes-history-thread-{at}"),
-                        tr!("Open its Thread"),
+                        message.map_or_else(|| tr!("Open its Thread").to_string(), |number| tr_f!("Open message {n}", n = number)),
                         widgets::Kind::Quiet,
                         cx,
                         move |this, window, cx| this.notes_open_place(task.clone(), agent.clone(), session.clone(), message, window, cx),
@@ -1221,7 +1273,7 @@ impl Workspace {
         // The head is a name and one line. Where the decisions are kept and who has them come first: that they are the Project's and this assistant's alone is not left to be guessed. What is told
         // of them, and that none of it gives a permission, is said where the line is rested on, and is the line itself where there is no Project to name.
         let promise = tr!("Only what you say yes to is told to its new work, and it never gives permission to do anything");
-        let (about, tip): (String, Option<String>) = match (card.view, card.places.get(card.at())) {
+        let (about_text, tip): (String, Option<String>) = match (card.view, card.places.get(card.at())) {
             // The folder that Cursio made for the assistant alone is no Project that the person named, so it is not named by its folder.
             (View::Decisions, Some(_)) if card.in_its_own_folder() => (tr!("In its own folder on this Computer, for this assistant alone").to_string(), Some(promise.to_string())),
             (View::Decisions, Some(place)) => (tr_f!("In {project} on this Computer, for this assistant alone", project = place.name), Some(promise.to_string())),
@@ -1229,10 +1281,12 @@ impl Workspace {
             (View::Background, _) => (tr!("What wakes it without you. Nothing runs by itself until you have tried it and turned it on").to_string(), None),
             (View::History, _) => (tr!("What it did in the background: one row for each run, and for each event that was left").to_string(), None),
         };
-        let about = anatomy::sub(theme.text_dim).id("assistant-notes-about").child(SharedString::from(about));
+        let about = anatomy::sub(theme.text_dim);
+        let about = if tip.is_some() { about.truncate() } else { about };
+        let about = about.id("assistant-notes-about").child(SharedString::from(about_text.clone()));
         let about = match tip {
-            Some(tip) => about.tooltip(widgets::tip_of(tip, None, theme)),
-            None => about,
+            Some(tip) => about.tooltip(widgets::tip_of(format!("{about_text}\n{tip}"), None, theme)),
+            None => about.tooltip(widgets::tip_of(about_text, None, theme)),
         };
         let head = anatomy::head(&theme, card.name.clone(), []).child(probe::named(about, || "assistant-notes-about".to_string()));
         // The list is what scrolls. The head, the line of a new decision and the foot keep their places, and the list gives way to them: the cap is a little under what is left, and the frame is
@@ -1247,16 +1301,35 @@ impl Workspace {
             .max_h(px((room - 2.0 * anatomy::SHEET_PAD - 250.0).max(96.0)))
             .children(body);
         let scroll = probe::named(scroll, || "assistant-notes-body".to_string());
-        let pinned = if card.view == View::Decisions { self.notes_new_decision(card, window, cx) } else { None };
+        let pinned = if card.view == View::Decisions && card.edit.is_none() && card.clearing.is_none() {
+            self.notes_new_decision(card, window, cx)
+        } else {
+            None
+        };
 
         let close = self.notes_button("assistant-notes-close".to_string(), tr!("Close"), widgets::Kind::Quiet, cx, |this, window, cx| this.leave_assistant_notes(window, cx));
         let mut foot: Vec<gpui_kit::AnyElement> = Vec::new();
         let kept = card.shown().len();
-        if card.view == View::Decisions && card.project().is_some() && kept > 0 {
-            let words = if card.asked_to_clear { tr_n!(kept, "Press again to remove {n} decision", "Press again to remove all {n} decisions") } else { tr!("Clear all").to_string() };
+        if card.view == View::Decisions && card.project().is_some() && kept > 0 && card.edit.is_none() {
+            let words = if card.clearing.is_some() {
+                tr_n!(kept, "Remove {n} decision", "Remove {n} decisions")
+            } else {
+                tr!("Clear all").to_string()
+            };
             foot.push(self.notes_button("assistant-notes-clear".to_string(), words, widgets::Kind::Quiet, cx, |this, _, cx| this.notes_clear(cx)));
+            // Keep Cancel under the pointer after the first press.
+            if card.clearing.is_some() {
+                foot.push(self.notes_button("assistant-notes-clear-cancel".to_string(), tr!("Cancel"), widgets::Kind::Quiet, cx, |this, _, cx| {
+                    if let Some(card) = this.assistants.notes.card.as_mut() {
+                        card.clearing = None;
+                    }
+                    cx.notify();
+                }));
+            }
         }
-        foot.push(close);
+        if card.clearing.is_none() {
+            foot.push(close);
+        }
 
         let frame = anatomy::sheet_frame(&theme)
             .absolute()
@@ -1271,11 +1344,11 @@ impl Workspace {
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(head.flex_none())
-            .child(div().flex().flex_none().child(views))
+            .child(div().id("assistant-notes-view-strip").flex().flex_none().min_w_0().overflow_x_scroll().child(views))
             .child(scroll)
             .children(fault)
             .children(pinned)
-            .child(anatomy::foot(foot).flex_none());
+            .child(anatomy::foot(foot).flex_wrap().flex_none());
         Some(
             div()
                 .id("assistant-notes-layer")

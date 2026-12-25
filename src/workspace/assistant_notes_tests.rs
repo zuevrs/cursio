@@ -388,6 +388,30 @@ fn a_correction_can_be_undone_and_one_made_from_an_old_view_is_refused_and_the_l
 }
 
 #[gpui_kit::test]
+fn clear_can_be_cancelled_and_refuses_a_changed_revision_even_at_the_same_count(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "notes-clear-race", &[(MAIN, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let who = made(cx, &ws, &store, "clear-race", None);
+    let id = keep(&store, &who, "Use tabs", None);
+    open_card(cx, handle, &ws, &who.id, View::Decisions);
+    press(cx, handle, "assistant-notes-clear");
+    press(cx, handle, "assistant-notes-clear-cancel");
+    press(cx, handle, "assistant-notes-clear");
+    assert!(who.memory.read().get(&id).is_some());
+
+    let at = anchor(&store, &who);
+    who.memory.change(|book, moment| {
+        let seen = book.get(&id).expect("kept").revision;
+        book.edit(&at, &id, seen, "Use spaces", moment)
+    }).expect("another window edited the decision");
+    press(cx, handle, "assistant-notes-clear");
+    assert!(fault_of(cx, &ws).is_some());
+    assert_eq!(shown(cx, &ws)[0].text, "Use spaces");
+    press(cx, handle, "assistant-notes-clear");
+    assert!(who.memory.read().get(&id).is_some(), "the refreshed list needs fresh confirmation");
+}
+
+#[gpui_kit::test]
 fn a_removal_says_how_many_earlier_threads_were_told_and_clear_all_asks_before_it_removes(cx: &mut TestAppContext) {
     let (opened, store) = scene(cx, "notes-remove", &[(MAIN, "one")]);
     let (_guard, handle, ws, _clock) = opened;

@@ -261,3 +261,23 @@ fn two_projects_of_one_name_are_told_apart_on_the_chips_and_each_decision_is_kep
     assert!(kept.contains(&("Keep the ZIP".to_string(), projects[0].clone())), "the first in the first folder: {kept:?}");
     assert!(kept.contains(&("Use the staging bucket".to_string(), projects[1].clone())), "and the second in the second folder, though both are called repo: {kept:?}");
 }
+
+#[gpui_kit::test]
+fn switching_projects_cannot_discard_or_redirect_an_edit(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "notes-edit-place", &[(MAIN, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    tall(cx, handle);
+    let who = made_personal(cx, &ws, &store, "edit-place");
+    allowed_again(&store, &who, "edit-place-second");
+    keep(&store, &who, "Keep the ZIP", None);
+    open_card(cx, handle, &ws, &who.id, View::Decisions);
+    press(cx, handle, "assistant-notes-place-0");
+    type_in(cx, handle, &ws, "Draft");
+    press(cx, handle, "assistant-notes-edit-0");
+    retype(cx, handle, &ws, "Keep the archive");
+    press(cx, handle, "assistant-notes-place-1");
+    assert!(fault_of(cx, &ws).is_some());
+    press(cx, handle, "assistant-notes-edit-save-0");
+    assert_eq!(kept_words(&who), [("Keep the archive".to_string(), who.project.clone())]);
+    assert_eq!(draft_text(cx, &ws), "Draft");
+}
