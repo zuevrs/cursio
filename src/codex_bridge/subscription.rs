@@ -1002,7 +1002,7 @@ mod tests {
         assert_eq!(v["approvalPolicy"], "untrusted");
         let flag = Arc::new(AtomicBool::new(false));
         let (_, events) = mpsc::channel();
-        drop(Preview { stop: flag.clone(), events });
+        drop(Preview { stop: flag.clone(), events, attach: mpsc::sync_channel(1).0 });
         assert!(current(&flag).is_err());
     }
 
