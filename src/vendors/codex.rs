@@ -601,6 +601,11 @@ const RECAP_ABOUT: &str = "Recap this session in a few lines";
 const RECAP_WORDS: &str = "Recap this session so far in a few short lines: what we set out to do, what has been done, and what comes next. Answer in words only and run no tool.";
 
 impl VendorAcpQuirks for CodexQuirks {
+    // The later approval presets name the workspace sandbox explicitly. Its on-request policy is no wider than auto.
+    fn task_edit_alias(&self, mode: &str) -> Option<&'static str> {
+        (mode == "auto").then_some("workspace-write")
+    }
+
     /// Told that the client takes the output of a command as it is printed. SEEN on `codex-acp` 2.12.1 and 2.13.0 (the adapter run alone, one `echo`): told only the AIR extensions it sends the command's `tool_call`
     /// and its `tool_call_update` with `terminal_exit` and no output anywhere; told `_meta.terminal_output_delta` as well, the same update carries `terminal_output_delta {data, terminal_id}`.
     fn says_terminal_output_delta(&self) -> bool {

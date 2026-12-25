@@ -130,11 +130,18 @@ pub fn take_parsed_model() -> Option<String> {
 thread_local! {
     /// The effort and the mode that a start by a profile asks for (`--effort`, `--mode`, `profiles.rs`), kept as the model is: beside the options, so that
     /// no list of `Options` that a test writes out has to grow. The engine takes each once its session is up (`apply_initial_choice`).
+    static PARSED_TASK_EDIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static PARSED_CHOICES: std::cell::RefCell<(Option<String>, Option<String>)> = const { std::cell::RefCell::new((None, None)) };
 }
 
 pub fn remember_parsed_choices(effort: Option<String>, mode: Option<String>) {
+    PARSED_TASK_EDIT.with(|cell| cell.set(false));
     PARSED_CHOICES.with(|cell| *cell.borrow_mut() = (effort, mode));
+}
+
+/// Only the start of a delegated edit can negotiate the id of its preset with the installed adapter.
+pub(super) fn take_task_edit() -> bool {
+    PARSED_TASK_EDIT.with(|cell| cell.replace(false))
 }
 
 /// The effort and the mode asked for, and none from then on.
@@ -436,6 +443,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     let mut project_ids: Vec<String> = Vec::new();
     let mut warm_asked: Option<WarmWord> = None;
     let mut held_asked = false;
+    let mut task_edit = false;
     let mut prompt_file: Option<String> = None;
     let (mut effort_asked, mut mode_asked): (Option<String>, Option<String>) = (None, None);
     let mut options = Options {
@@ -549,6 +557,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
             "--once" => options.once = true,
             "--unspoken" => options.unspoken = true,
             "--held" => held_asked = true,
+            "--task-edit" => task_edit = true,
             "--list" => options.list = true,
             "--thoughts" => options.thoughts = true,
             "--omp-rpc" => options.omp_rpc = true,
@@ -642,6 +651,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         return Err("--warm-take is for a Thread: it takes no --list".to_string());
     }
     remember_parsed_choices(effort_asked, mode_asked);
+    PARSED_TASK_EDIT.with(|cell| cell.set(task_edit));
     remember_parsed_dirs(added_dirs);
     remember_parsed_project_folders(project_ids);
     remember_parsed_warm(warm_asked);

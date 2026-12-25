@@ -1254,6 +1254,11 @@ pub enum AdapterLine {
 
 /// Single-agent ACP wire quirks, custom JSON-RPC methods, settings synthesis, and option-label overrides.
 pub trait VendorAcpQuirks: Send + Sync {
+    /// Another adapter's id for the edit mode chosen by Cursio for a task in its own Worktree. Never a replacement for a person's choice.
+    fn task_edit_alias(&self, _mode: &str) -> Option<&'static str> {
+        None
+    }
+
     /// Handles a vendor-specific incoming JSON-RPC request (`id.is_some()`) or notification (`id.is_none()`).
     fn handle_custom_rpc(
         &self,

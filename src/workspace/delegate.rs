@@ -1400,6 +1400,10 @@ impl Workspace {
         };
         let start = crate::agents::StartLine::Thread(entry.start_line());
         let line = match crate::profiles::line_with(start, card, job.model.as_deref(), None, Some(mode)) {
+            // Keep the exact mode on the line for the power check. Only a task that was approved for editing may use the adapter's other preset id.
+            Ok((line, true)) if job.access == Access::Edit && card.spec().acp_quirks.task_edit_alias(mode).is_some() => {
+                line.replacen(" -- ", " --task-edit -- ", 1)
+            }
             Ok((line, _)) => line,
             Err(why) => {
                 let _ = back.send(Err(nothing(why)));

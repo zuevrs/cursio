@@ -211,3 +211,39 @@ fn the_usage_says_the_three_words_that_a_profile_is() {
         assert!(USAGE.contains(said), "{said}");
     }
 }
+
+#[test]
+fn only_a_codex_task_edit_can_take_the_workspace_preset_in_place_of_auto() {
+    fn start(name: &str, task: bool, mode: &str, offered: &[&str]) -> Talk {
+        let mut line = vec!["--name", name, "--mode", mode];
+        if task {
+            line.push("--task-edit");
+        }
+        line.extend(["--", "fake-agent"]);
+        let args: Vec<_> = line.into_iter().map(String::from).collect();
+        let opts = parse_args(&args, true, false, 80).unwrap();
+        let mut talk = Talk::new(Options { chat: true, prompt: Some("review the example".into()), ..opts });
+        talk.ev(Ev::Start);
+        talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": PROTOCOL, "agentInfo": {"name": name}}}));
+        let choices: Vec<_> = offered.iter().map(|value| (*value, *value)).collect();
+        talk.hears(session_with(vec![select("mode", "Mode", "mode", "read-only", &choices)]));
+        talk
+    }
+
+    let current = ["read-only", "workspace-write", "full-access"];
+    let job = start("Codex", true, "auto", &current);
+    assert_eq!(job.exit, None);
+    assert_eq!(set_of(&job.sent[2]), ("mode".into(), "workspace-write".into()));
+    assert_eq!(job.sent[3]["method"], "session/prompt");
+    let older = start("Codex", true, "auto", &["read-only", "auto", "workspace-write"]);
+    assert_eq!(set_of(&older.sent[2]), ("mode".into(), "auto".into()));
+    for refused in [
+        start("Codex", false, "auto", &current),
+        start("Codex", true, "auto", &["read-only", "agent", "full-access"]),
+        start("Codex", true, "read-only", &["workspace-write", "full-access"]),
+        start("Claude Code", true, "auto", &current),
+    ] {
+        assert_eq!(refused.exit, Some(1));
+        assert_eq!(refused.sent.len(), 2, "no mode change or prompt on refusal: {:?}", refused.sent);
+    }
+}

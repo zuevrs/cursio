@@ -1159,7 +1159,21 @@ impl Engine {
             return;
         }
         // A profile's effort and mode (`cursio acp --effort E --mode D`), after the model and before anything is said.
-        let (effort, mode) = super::options::take_parsed_choices();
+        let (effort, mut mode) = super::options::take_parsed_choices();
+        // An automatic edit in a Worktree may have a different preset id on this adapter. Require both exact ids on its card, at the same level,
+        // and the new id among the actual choices. A missing preset still stops the start before any prompt.
+        if super::options::take_task_edit()
+            && self.opts.side.is_none() && self.opts.resume.is_none() && self.opts.fork.is_none()
+            && let Some(requested) = mode.as_deref()
+            && let Some(card) = self.vendor()
+            && let Some(alias) = card.acp_quirks.task_edit_alias(requested)
+            && [requested, alias].iter().all(|id| crate::vendors::power::mode_row(card, id).is_some_and(|row| row.level == crate::vendors::power::Level::Edits))
+            && let Some(setting) = self.settings.iter().find(|setting| setting.id == "mode" || setting.category == "mode")
+            && !setting.choices.iter().any(|choice| choice.value == requested)
+            && setting.choices.iter().any(|choice| choice.value == alias)
+        {
+            mode = Some(alias.to_string());
+        }
         if !self.apply_initial_choice(effort, "effort", false, model_wait::is_effort, out)
             || !self.apply_initial_choice(mode, "mode", true, |setting| setting.id == "mode" || setting.category == "mode", out)
         {
