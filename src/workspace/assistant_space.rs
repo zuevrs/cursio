@@ -405,7 +405,24 @@ impl Workspace {
                         return this.space_says(tr!("That Thread is not there any more.").to_string(), cx);
                     };
                     if let Ok(holder) = this.assistant_holder(&hit.id, &key.scope.who.agent, cx) {
-                        this.open_found_words(&hit, false, false, window, cx);
+                        // A closed Thread belongs to the configured adapter, just as when reopened from the assistant itself.
+                        // A live holder needs no launch, even if the entry is no longer available.
+                        let line = if holder.is_none() {
+                            let Some(entry) = this.assistant_entry(&key.scope.who.agent) else {
+                                return this.space_says(tr!("That Thread is not there any more.").to_string(), cx);
+                            };
+                            if entry.own {
+                                let Some(line) = entry.resume_line(&hit.id) else {
+                                    return this.space_says(tr!("That Thread is not there any more.").to_string(), cx);
+                                };
+                                Some(line)
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        };
+                        this.open_found_message(&hit, false, line, false, false, window, cx);
                         if let Some(holder) = holder {
                             this.space_leave(holder, cx);
                         }

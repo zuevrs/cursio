@@ -884,14 +884,15 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_found_message(hit, false, own_screen, beside, window, cx);
+        self.open_found_message(hit, false, None, own_screen, beside, window, cx);
     }
 
     /// `open_found_words`, where `account_judged` says that the door of a task has judged the account of the hit just now (`found_is_gone`).
-    fn open_found_message(
+    pub(super) fn open_found_message(
         &mut self,
         hit: &session_index::Hit,
         account_judged: bool,
+        resume_line: Option<String>,
         own_screen: bool,
         beside: bool,
         window: &mut Window,
@@ -941,7 +942,7 @@ impl Workspace {
             return;
         }
         let as_chat = !own_screen && hit.product.resume_as_chat(&hit.id).is_some();
-        if let Some(pane) = self.resume_found_pane(&past, as_chat, beside, window, cx) {
+        if let Some(pane) = self.resume_found_with(&past, resume_line, as_chat, beside, window, cx) {
             self.goto.found_in = Some(pane);
             if as_chat {
                 self.goto.hit_waits(pane, hit.words.clone(), hit.nth);
@@ -1017,7 +1018,7 @@ impl Workspace {
         let gone = match opened {
             // The door judged the account of the task a moment ago, against the account in use now (`Tasks::open`).
             Ok(Source::Message(found)) => {
-                self.open_found_message(&found, true, own_screen, beside, window, cx);
+                self.open_found_message(&found, true, None, own_screen, beside, window, cx);
                 let pane = self.goto.found_in.take();
                 self.keep_the_search(search, pane, on);
                 return;
