@@ -441,9 +441,9 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 Stage::Failed | Stage::AccountChanged => tr!("Codex Voice stopped"),
             };
             let said = match stage {
-                Stage::Offer if *window => tr!("Control this window. Say “Agent, …” to send a task to this Thread. Codex receives audio and task status without history."),
-                Stage::Offer if *history => tr!("Codex receives audio and task status. History adds up to 6 messages. With window control, say “Agent, …” to send a task to this Thread."),
-                Stage::Offer => tr!("Codex receives audio without history. With window control, say “Agent, …” to send a task to this Thread and share its status."),
+                Stage::Offer if *window => tr!("When you allow control of this window, spoken tasks go to this Thread. Codex receives audio and task status. No history."),
+                Stage::Offer if *history => tr!("With control, spoken tasks go to this Thread. Codex receives audio and task status. Includes up to 6 messages."),
+                Stage::Offer => tr!("With control, spoken tasks go to this Thread. Codex receives audio and task status. No history."),
                 Stage::AccountChanged => tr!("The ChatGPT account check failed. Check the Codex account and try again."),
                 Stage::Failed => tr!("Check the Codex login, plan limit and microphone. You can still talk in this Thread."),
                 _ => "",

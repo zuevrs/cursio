@@ -6,6 +6,7 @@ use crate::voice::turns::{Call, Delivery, ReplyTap, Seen};
 use std::sync::mpsc;
 
 struct Job {
+    announced: bool,
     tap: ReplyTap,
     attempt: Attempt,
     notify: mpsc::SyncSender<Status>,
@@ -29,7 +30,12 @@ impl Tasks {
                 Some(Outcome::Unsure) => Some(Status::Check),
                 _ => events.iter().flat_map(|event| job.tap.observe(event)).find_map(|seen| match seen {
                     Seen::Replied { .. } => Some(Status::Replied),
-                    Seen::Asks { open: true, .. } => Some(Status::Approval),
+                    Seen::Asks { open: true, .. } => {
+                        if !job.announced { let _ = job.notify.try_send(Status::Approval); }
+                        job.announced = true;
+                        None
+                    }
+                    Seen::Asks { open: false, .. } => { job.announced = false; None }
                     Seen::Lost { .. } | Seen::Ended { .. } => Some(Status::Check),
                     _ => None,
                 }),
@@ -64,7 +70,7 @@ impl Tasks {
         let mut tap = ReplyTap::new();
         self.count += 1;
         tap.arm(TurnId::for_direct(call, self.count), &request.words);
-        self.running = Some(Job { tap, attempt, notify: request.answer });
+        self.running = Some(Job { announced: false, tap, attempt, notify: request.answer });
     }
 }
 

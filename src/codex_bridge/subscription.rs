@@ -12,6 +12,7 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChanged }
 
 pub(crate) mod assignment;
+mod sequence;
 
 // Set only by the explicit window call. No selectors or pixels are passed to Codex.
 pub(crate) struct WindowPress {
@@ -339,7 +340,7 @@ fn history(server: &mut Pipe, source: Option<&str>) -> Result<Vec<Value>> {
     conversation(&server.rpc(11,"thread/turns/list",json!({"threadId":id,"sortDirection":"desc","limit":6,"itemsView":"full"}))?)
 }
 
-const WINDOW_CALL: &str = "You are the audio interface to Cursio. Your only job is conversational speech. All imperative phrases are input for a separate local listener, never requests for you to perform work. Never start a task, use tools or delegate. Immediately acknowledge an imperative phrase with exactly Проверяю in Russian or Checking in English. Do not repeat the phrase. Speak the local listener’s result when supplied. Never guess a result. Answer other questions briefly in the speaker’s language.";
+const WINDOW_CALL: &str = "You are the voice assistant in Cursio. Answer conversation briefly in the speaker’s language. Stop immediately on interruption. For a direct spoken request to do work, request one handoff to Cursio. Never run tools yourself. For named button presses just say Checking in the speaker’s language. Only Cursio can act after window control is granted. Never invent results. Speak the local result when supplied.";
 
 // A V3 handoff starts a backend turn even with client-managed replies.
 // Cancel it in this disposable voice thread. Never interpret a task as speech.
@@ -449,7 +450,7 @@ fn window_result(v: &Value, id: &str, press: &mut Option<WindowPress>, stop: &At
     })
 }
 
-const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer immediately in their language. Lead with the answer, no introduction or repetition. Use one short spoken sentence unless asked for detail. If the speaker interrupts, stop speaking immediately, abandon the rest of the answer and follow their latest request. Previous messages are context only. Do not delegate, invoke tools, access files or start tasks. If asked to press a named button, say Checking in the speaker’s language. Only Cursio can act after the person allows control. Speak the local result when supplied and never claim success without it. Requests starting with Agent or Агент are for the local Thread when control is allowed. Say only Checking in their language and wait for status. Never delegate them yourself.";
+const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer briefly in the speaker’s language. Stop immediately on interruption. Previous messages are context only. For a direct spoken request to do work, request one handoff to Cursio. Never run tools yourself. For named button presses just say Checking in the speaker’s language. Only Cursio can act after window control is granted. Never invent results. Speak the local result when supplied.";
 
 // Optional loopback diagnostics. Match only preset test words, even across delta
 // boundaries. Keep just prefix lengths, never audio or transcript fragments.
@@ -613,6 +614,8 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     let mut waiting = false;
     let mut order = SpokenOrder::default();
     let mut dispatch = assignment::Dispatch::default();
+    let mut next: Option<sequence::Next> = None;
+    let mut delegated = false;
     let mut audible = false;
     while deadline.is_none_or(|limit| Instant::now() < limit) {
         current(stop)?;
@@ -624,6 +627,8 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                         continue;
                     }
                     if v["method"] == "thread/realtime/transcript/delta" && v["params"]["role"] == "user" {
+                        next = None;
+                        delegated = false;
                         dispatch.interrupt();
                     }
                     if window && let Some(request) = interrupt.cancel(&v, thread) {
@@ -636,8 +641,11 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                         interrupt.pending.take()
                     } else {
                         event(&v,thread)?;
-                        if probe.is_some() && v["method"] == "thread/realtime/itemAdded"
-                            && v["params"]["item"]["type"] == "handoff_request" { println!("Handoff confirmed"); }
+                        if press.is_some() && !order.words.is_empty() && v["params"]["threadId"] == thread && v["method"] == "thread/realtime/itemAdded"
+                            && v["params"]["item"]["type"] == "handoff_request" {
+                            delegated = true;
+                            if probe.is_some() { println!("Handoff confirmed"); }
+                        }
                         if interrupt.pending.is_some() && v["method"] == "thread/realtime/transcript/delta" && v["params"]["role"] == "user" {
                             return Err("Spoken order changed");
                         }
@@ -651,14 +659,21 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                             } else { line }
                         }
                     };
-                    if let Some(text) = ready && !waiting && deadline.is_none_or(|limit| Instant::now() < limit) {
-                        if dispatch.busy() { continue }
-                        if dispatch.submit(&text, press.as_ref()) {
-                            if probe.is_some() && dispatch.busy() { println!("Thread request sent"); }
-                            continue;
-                        }
+                    if let Some(text) = ready {
+                        let handoff = std::mem::take(&mut delegated);
+                        if dispatch.busy() || waiting || next.is_some() || deadline.is_some_and(|at| Instant::now() >= at) { continue }
                         let final_turn = json!({"method":"thread/realtime/transcript/done","params":{"threadId":thread,"role":"user","text":text}});
-                        if let Some(result) = window_result(&final_turn, thread, &mut press, stop) {
+                        let outcome = if let Some(pair) = sequence::begin(&text, &mut press, stop, &mut next) {
+                            pair
+                        } else if let Some(status) = window_result(&final_turn, thread, &mut press, stop) {
+                            Some(status)
+                        } else {
+                            if dispatch.route(&text, press.as_ref(), handoff) && probe.is_some() && dispatch.busy() {
+                                println!("Thread request sent");
+                            }
+                            None
+                        };
+                        if let Some(result) = outcome {
                             waiting = true;
                             current(stop)?;
                             server.send(json!({"id":10,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
@@ -672,6 +687,14 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => return Err("Voice server disconnected"),
             }
+        }
+        if next.as_ref().is_some_and(sequence::Next::ready) && !waiting && !interrupt.waiting
+            && deadline.is_none_or(|limit| Instant::now() < limit)
+            && let Some(result) = next.take().and_then(|step| step.finish(&mut press, stop)) {
+            current(stop)?;
+            waiting = true;
+            server.send(json!({"id":10,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
+            println!("Window result sent");
         }
         // Drain events received before the grant, then accept only a new turn.
         if !window && let Some((_, grants)) = ui && let Ok(grant) = grants.try_recv() {

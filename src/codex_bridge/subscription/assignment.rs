@@ -61,12 +61,25 @@ pub(super) struct Dispatch {
 impl Dispatch {
     pub(super) fn busy(&self) -> bool { self.pending.is_some() }
 
-    pub(super) fn submit(&mut self, line: &str, window: Option<&WindowPress>) -> bool {
-        let Some((task, ru)) = addressed(line) else { return false };
+    #[cfg(test)]
+    fn submit(&mut self, line: &str, window: Option<&WindowPress>) -> bool {
+        self.route(line, window, false)
+    }
+
+    pub(super) fn route(&mut self, line: &str, window: Option<&WindowPress>, handoff: bool) -> bool {
+        let line = line.trim();
+        let (task, ru) = match addressed(line) {
+            Some(explicit) => explicit,
+            None if handoff && !line.is_empty() && line.len() <= 512 && !line.contains(char::is_control)
+                && !line.starts_with(['/', '!', '@']) && !line.ends_with('?')
+                && !matches!(line.split_whitespace().next().unwrap_or("").trim_end_matches([',',':']).to_lowercase().as_str(), "agent" | "агент")
+                => (line, line.contains(['а','е','и','о','у','я'])),
+            _ => return false,
+        };
         let Some(send) = window.and_then(|w| w.task.as_ref()) else { return true };
         let key = task.trim_end_matches(['.', '!', '?']).to_lowercase();
         if self.busy() || key.is_empty() || self.used.contains(&key) { return true }
-        let (answer, result) = mpsc::sync_channel(1);
+        let (answer, result) = mpsc::sync_channel(2);
         self.used.push(key);
         let cancelled = Arc::new(AtomicBool::new(false));
         let _ = send.try_send(Request {
@@ -88,7 +101,7 @@ impl Dispatch {
             Err(mpsc::TryRecvError::Empty) => return None,
         };
         let say = status.speech(*ru);
-        self.pending = None;
+        if status != Status::Approval { self.pending = None; }
         Some(say)
     }
 }
@@ -109,6 +122,16 @@ mod tests {
         for line in ["Did the agent finish?", "Агент, /exit", "Agent: ", "Agent, !cmd", "agent: a\nb"] {
             assert!(!d.submit(line, Some(&w)));
         }
+        let natural = "Открой список и выбери второй пункт.";
+        assert!(!d.route(natural,Some(&w),false));
+        assert!(!d.route("/exit",Some(&w),true));
+        assert!(d.route(natural,Some(&w),true));
+        let req = receive.try_recv().unwrap();
+        assert_eq!(req.words, natural);
+        req.answer.send(Status::Approval).unwrap();
+        req.answer.send(Status::Replied).unwrap();
+        assert!(d.result().is_some() && d.busy());
+        assert!(d.result().is_some() && !d.busy());
         let ask = "Агент, выбери второй и затем первый.";
         d.submit(ask, None);
         assert!(receive.try_recv().is_err());
