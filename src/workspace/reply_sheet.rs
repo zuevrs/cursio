@@ -254,13 +254,13 @@ impl Workspace {
     }
 
     /// The Thread in `pane` as a row of the list: who it is, where it works, what it runs on and how it stands, all read from the Thread itself. None for a pane that is no Thread.
-    fn reply_candidate(&self, pane: PaneId, with_files: bool, cx: &gpui_kit::App) -> Option<Candidate> {
+    fn reply_candidate(&self, pane: PaneId, with_files: bool, titles: &[String], cx: &gpui_kit::App) -> Option<Candidate> {
         let chat = self.reply_thread_of(pane, cx)?;
         let found = self.panes.get(&pane)?;
         let view = chat.read(cx);
         let terminal = found.terminal.read(cx);
         let first_choice = view.first_choice_of(self.isolation_for(pane), cx);
-        let tab = self.tab_of_pane(pane).map(|ix| self.tab_label(ix, cx).0).unwrap_or_default();
+        let tab = self.tab_of_pane(pane).and_then(|ix| titles.get(ix)).cloned().unwrap_or_default();
         Some(Candidate {
             pane,
             who: view.reply_who(cx),
@@ -294,7 +294,9 @@ impl Workspace {
             window.focus(&sheet.focus, cx);
             return;
         }
-        let mut candidates: Vec<Candidate> = panes.iter().filter_map(|pane| self.reply_candidate(*pane, false, cx)).collect();
+        // Use the same names as the strip and Board once, before the person chooses. A later title change must not change who a row is for.
+        let titles = self.tab_titles(&self.agents(cx), cx);
+        let mut candidates: Vec<Candidate> = panes.iter().filter_map(|pane| self.reply_candidate(*pane, false, &titles, cx)).collect();
         candidates.extend(far);
         if candidates.is_empty() {
             self.say_here(tr!("There is no Thread there to write to").to_string(), true, cx);
@@ -444,7 +446,7 @@ impl Workspace {
                 looks.push((at, None));
                 continue;
             };
-            let candidate = self.reply_candidate(pane, with_files, cx);
+            let candidate = self.reply_candidate(pane, with_files, &[], cx);
             let stand = candidate.as_ref().map_or(reply_group::Stand::Blocked(Block::NotThread), |cand| cand.stand);
             // The pane holds another conversation, agent, folder or computer than the one that was listed: what waited in that one is not asked of this one's rows.
             let moved = candidate.as_ref().is_some_and(|cand| row.cand.who.moved_to(&cand.who).is_some());

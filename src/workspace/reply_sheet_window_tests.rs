@@ -213,6 +213,32 @@ fn two_tabs_of_one_conversation_are_one_row_and_two_tabs_with_one_name_are_told_
 }
 
 #[gpui_kit::test]
+fn the_strip_tells_twins_apart_and_renaming_a_tab_cannot_move_a_reply(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let one = thread("work", 701, "Codex", "one", "s-first");
+    let two = thread("work", 702, "Codex", "one", "s-second");
+    let opened = open(cx, &[one, two]);
+    let titles = cx.update(|cx| {
+        let ws = opened.2.read(cx);
+        ws.tab_titles(&ws.agents(cx), cx)
+    });
+    open_for_tabs(cx, &opened, &[701, 702]);
+    let sheet = seen(cx, &opened);
+    assert_ne!(titles[1], titles[2]);
+    assert_eq!((&sheet.rows[0].0, &sheet.rows[1].0), (&titles[1], &titles[2]));
+    press_row(cx, &opened, 0);
+    cx.update(|cx| opened.2.update(cx, |ws, cx| {
+        ws.tabs[1].name = Some(titles[2].clone());
+        ws.tabs[2].name = Some(titles[1].clone());
+        ws.reply_refresh(cx);
+    }));
+    assert_eq!(seen(cx, &opened).rows[1].0, titles[2]);
+    write(cx, &opened, WORDS);
+    send(cx, &opened);
+    assert_eq!(said(), [("s-second".to_string(), WORDS.to_string())]);
+}
+
+#[gpui_kit::test]
 fn each_ticked_thread_gets_the_words_alone_and_a_thread_that_was_left_out_gets_nothing(cx: &mut TestAppContext) {
     let _link = crate::terminal::pretend_link_up();
     let opened = open(cx, &[alpha(), beta(), gamma()]);
