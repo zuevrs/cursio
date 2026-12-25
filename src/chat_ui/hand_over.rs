@@ -92,6 +92,25 @@ fn without(draft: &str, gone: &[std::ops::Range<usize>]) -> String {
     out
 }
 
+/// Keep the names when they are part of the sentence. Removing every mention from
+/// "Compare @Mira with @Kit" would send the incomplete instruction "Compare with".
+fn group_words(draft: &str, spans: &mut [std::ops::Range<usize>]) -> String {
+    spans.sort_by_key(|span| span.start);
+    let mut at = 0;
+    let mut fragments = 0;
+    for span in spans.iter() {
+        if draft.get(at..span.start).is_some_and(|text| !text.trim().is_empty()) {
+            fragments += 1;
+        }
+        at = span.end;
+    }
+    if fragments > 1 {
+        draft.trim().to_owned()
+    } else {
+        without(draft, spans).trim().to_owned()
+    }
+}
+
 impl ChatView {
     /// Gives the Thread the window's answer to which assistants a message can be handed to from here.
     pub fn set_assistants_source(&mut self, source: Source) {
@@ -132,7 +151,7 @@ impl ChatView {
                 self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Choose an assistant from the list"), cx));
                 return;
             }
-            let words = without(&draft, &spans).trim().to_string();
+            let words = group_words(&draft, &mut spans);
             self.hand_over_pair(row, &range, &draft, beside, words, cx);
             return;
         }
@@ -277,6 +296,8 @@ mod group_tests {
         assert_eq!(names.iter().map(|one| one.name.as_str()).collect::<Vec<_>>(), ["Mira", "Helper two", "Kit"]);
         let spans: Vec<_> = names.iter().map(|one| span_of(draft, one.at, &one.word)).collect();
         assert_eq!(without(draft, &spans), "check with and now mail@host");
+        assert_eq!(group_words(draft, &mut spans.clone()), draft);
+        assert_eq!(group_words("@A check @B", &mut [9..11, 0..3]), "check");
     }
 
     #[test]
