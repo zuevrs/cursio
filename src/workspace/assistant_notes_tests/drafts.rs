@@ -237,6 +237,16 @@ fn two_projects_of_one_name_are_told_apart_on_the_chips_and_each_decision_is_kep
     assert_ne!(names[0], names[1], "two chips that read the same would leave a person to guess: {names:?}");
     assert!(names[0].contains("one") && names[1].contains("two"), "each says where its folder is: {names:?}");
 
+    // The conversation belongs to the second repo even while the first folder is current.
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.leave_assistant_notes(window, cx);
+        ws.open_assistant_notes_in(who.id.clone(), View::Decisions, Some(&project("/unrelated")), window, cx);
+        assert!(ws.assistants.notes.card.is_none(), "a missing Project must not fall back to the first folder");
+        ws.open_assistant_notes_in(who.id.clone(), View::Decisions, Some(&projects[1]), window, cx);
+    });
+    let selected = ws.read_with(cx, |ws, _| ws.assistants.notes.card.as_ref().and_then(|card| card.project().cloned()));
+    assert_eq!(selected.as_ref(), Some(&projects[1]));
+
     // A different decision is saved in each, and each is kept in the Project that was shown when it was saved.
     press(cx, handle, "assistant-notes-place-0");
     type_in(cx, handle, &ws, "Keep the ZIP");

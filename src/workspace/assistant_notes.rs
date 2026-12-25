@@ -392,6 +392,10 @@ impl Workspace {
     /// Opens the card of the assistant `id` on `view`. The decisions, the assistants and what wakes the assistant are read once, now; nothing is started. Where the assistant is not there (or is
     /// put away) the corner of the pane says so and no card opens.
     pub(super) fn open_assistant_notes(&mut self, id: AssistantId, view: View, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_assistant_notes_in(id, view, None, window, cx);
+    }
+
+    pub(super) fn open_assistant_notes_in(&mut self, id: AssistantId, view: View, project: Option<&ProjectId>, window: &mut Window, cx: &mut Context<Self>) {
         if self.machine.is_some() {
             self.say_here(tr!("Not available while this window shows another Computer").to_string(), true, cx);
             return;
@@ -416,9 +420,17 @@ impl Workspace {
         // What was typed for a Project that the assistant may not work in any more is not kept for it: access that was taken back takes the words along.
         let allowed: Vec<&ProjectId> = one.allowed.iter().map(|allowed| &allowed.project).collect();
         self.assistants.notes.unsaved.keep_in(&id, &allowed);
-        // The Project of the folder that the person is in comes first, where the assistant is allowed there.
-        let here = self.memory_key_of(self.current_directory(cx).as_deref());
-        let at = here.and_then(|here| one.allowed.iter().position(|allowed| Path::new(&allowed.root) == here.as_path())).unwrap_or(0);
+        // A Thread keeps its own Project even if the current folder has changed.
+        let at = if let Some(project) = project {
+            let Some(at) = one.allowed.iter().position(|allowed| &allowed.project == project) else {
+                self.say_here(tr!("Out of reach: the assistant is not allowed in its Project any more").to_string(), true, cx);
+                return;
+            };
+            at
+        } else {
+            let here = self.memory_key_of(self.current_directory(cx).as_deref());
+            here.and_then(|here| one.allowed.iter().position(|allowed| Path::new(&allowed.root) == here.as_path())).unwrap_or(0)
+        };
         let mut agents = vec![one.seat_for(Part::Talks).agent.clone()];
         let works = one.seat_for(Part::Works).agent.clone();
         if !agents.contains(&works) {

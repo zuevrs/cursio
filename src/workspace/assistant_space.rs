@@ -261,7 +261,7 @@ impl Workspace {
                 let revision = self.assistants_seen().snapshot.get(&tie.assistant).map_or(0, |one| one.revision);
                 self.open_assistant_menu(tie.assistant.clone(), revision, at, window, cx);
             }
-            SpaceAct::Open(Go::Decisions) => self.open_assistant_notes(tie.assistant.clone(), super::assistant_notes::View::Decisions, window, cx),
+            SpaceAct::Open(Go::Decisions) => self.open_assistant_notes_in(tie.assistant.clone(), super::assistant_notes::View::Decisions, Some(&tie.project), window, cx),
             SpaceAct::Open(Go::Task(key)) => self.space_open_task(&tie, &key, window, cx),
             SpaceAct::Open(Go::Conversation(binding)) => self.space_open_conversation(pane, &tie, &binding, window, cx),
             SpaceAct::Open(Go::Nowhere) => {}
