@@ -5,7 +5,44 @@ use crate::codex_bridge::subscription::assignment::{Request, Status};
 use crate::voice::turns::{Call, Delivery, ReplyTap, Seen};
 use std::sync::mpsc;
 
+use crate::voice::turns::{SpeechId, Speaker, Spoke};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+struct ReadingReply {
+    speaker: Box<dyn Speaker>,
+    id: SpeechId,
+    line: Option<String>,
+    since: Instant,
+}
+
+impl Drop for ReadingReply {
+    fn drop(&mut self) { self.speaker.stop(self.id); }
+}
+
+impl ReadingReply {
+    fn step(&mut self, muted: bool, language: &str) -> Option<Status> {
+        if self.since.elapsed() > Duration::from_secs(22) { return Some(Status::Check) }
+        if !muted { return None }
+        if let Some(line) = self.line.take() {
+            if self.speaker.speak(self.id, &line, language).is_err() { return Some(Status::Replied) }
+        }
+        let trace = std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some();
+        if self.speaker.began().iter().any(|(id,_)| *id == self.id) && trace { println!("Local reply began"); }
+        for (id, result) in self.speaker.poll() {
+            if id != self.id { continue }
+            if matches!(result, Spoke::Finished) {
+                if trace { println!("Local reply finished"); }
+                return Some(Status::Spoken);
+            }
+            return Some(Status::Check);
+        }
+        None
+    }
+}
+
 struct Job {
+    muted: Arc<AtomicBool>,
+    reading: Option<ReadingReply>,
     announced: bool,
     tap: ReplyTap,
     attempt: Attempt,
@@ -21,33 +58,49 @@ struct Tasks {
 }
 
 impl Tasks {
-    fn step(&mut self, seat: &Seat, thread: &str, cx: &mut Context<Shell>) {
+    fn step(&mut self, seat: &Seat, thread: &str, config: &crate::config::VoiceConfig, cx: &mut Context<Shell>) {
         let (space, pane) = (&seat.workspace, seat.pane);
         if let Some(job) = self.running.as_mut() {
-            let events = space.update(cx, |ws, cx| ws.voice_events(pane, cx));
-            let status = match space.read(cx).voice_outcome(pane, job.attempt, cx) {
-                Some(Outcome::NotSent) => Some(Status::Refused),
-                Some(Outcome::Unsure) => Some(Status::Check),
-                _ => events.iter().flat_map(|event| job.tap.observe(event)).find_map(|seen| match seen {
-                    Seen::Replied { .. } => Some(Status::Replied),
-                    Seen::Asks { open: true, .. } => {
-                        if !job.announced { let _ = job.notify.try_send(Status::Approval); }
-                        job.announced = true;
-                        None
-                    }
-                    Seen::Asks { open: false, .. } => { job.announced = false; None }
-                    Seen::Lost { .. } | Seen::Ended { .. } => Some(Status::Check),
-                    _ => None,
-                }),
+            let status = if let Some(reading) = job.reading.as_mut() {
+                reading.step(job.muted.load(Ordering::Acquire), &config.language)
+            } else {
+                let events = space.update(cx, |ws, cx| ws.voice_events(pane, cx));
+                match space.read(cx).voice_outcome(pane, job.attempt, cx) {
+                    Some(Outcome::NotSent) => Some(Status::Refused),
+                    Some(Outcome::Unsure) => Some(Status::Check),
+                    _ => events.iter().flat_map(|event| job.tap.observe(event)).find_map(|seen| match seen {
+                        Seen::Replied { text, .. } => {
+                            let line = crate::voice::turns::speakable(&text, 180).text;
+                            if line.trim().is_empty() { return Some(Status::Replied) }
+                            let mut speaker = crate::voice::turns::system_voice();
+                            speaker.call_voice(config);
+                            speaker.prepare();
+                            job.reading = Some(ReadingReply {
+                                speaker, id: SpeechId::in_reading(Call(seat.number), self.count),
+                                line: Some(line), since: Instant::now(),
+                            });
+                            Some(Status::Local)
+                        }
+                        Seen::Asks { open: true, .. } => {
+                            if !job.announced { let _ = job.notify.try_send(Status::Approval); }
+                            job.announced = true;
+                            None
+                        }
+                        Seen::Asks { open: false, .. } => { job.announced = false; None }
+                        Seen::Lost { .. } | Seen::Ended { .. } => Some(Status::Check),
+                        _ => None,
+                    }),
+                }
             };
             if let Some(result) = status {
                 let _ = job.notify.try_send(result);
+                if result == Status::Local { return }
                 self.running = None;
                 space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
             }
             return;
         }
-        // These tasks belong to a single WindowCall. Losing the grant drops
+        // These tasks belong to one confirmed Thread or window. Losing the grant drops
         // the inbox and any waiting phrase. Never continue under a new grant.
         let first = self.waiting.is_none();
         let Some(request) = self.waiting.take().or_else(|| self.incoming.as_ref()?.try_recv().ok()) else { return };
@@ -70,7 +123,7 @@ impl Tasks {
         let mut tap = ReplyTap::new();
         self.count += 1;
         tap.arm(TurnId::for_direct(call, self.count), &request.words);
-        self.running = Some(Job { announced: false, tap, attempt, notify: request.answer });
+        self.running = Some(Job { muted: request.muted, reading: None, announced: false, tap, attempt, notify: request.answer });
     }
 }
 
@@ -191,7 +244,9 @@ impl Direct {
         };
         self.checked = Some(now);
         if self.channel.is_none() {
-            self.channel = Preview::begin_in_thread(owner);
+            let (send, inbox) = mpsc::sync_channel(1);
+            self.tasks.incoming = Some(inbox);
+            self.channel = Preview::begin_in_thread(owner, send);
             if self.channel.is_none() { self.fail() }
         }
     }
@@ -276,7 +331,7 @@ impl Shell {
         // A call may acquire a window after audio starts, but only through
         // the picker of this call and an explicit switch under its own grant.
         if direct.stage == Stage::Listening && direct.control.is_none()
-            && let Some(thread) = owner
+            && let Some(thread) = owner.clone()
             && share::with(|ui| ui.call_of(&thread) == Some(seat.number) && ui.handed_to(&thread)
                 && ui.live().is_some_and(|live| live.reach == share::Reach::Work && live.listening
                     && live.paused.is_none() && !live.scope.is_display()))
@@ -331,8 +386,10 @@ impl Shell {
                 direct.checked = None;
             }
         }
-        if direct.stage == Stage::Listening && let Some(control) = &direct.control && control.current() {
-            direct.tasks.step(seat, &control.thread, cx);
+        if direct.stage == Stage::Listening && let Some(thread) = owner.as_deref()
+            && (direct.control.as_ref().is_some_and(|c| c.current() && c.thread == thread)
+                || (direct.control.is_none() && direct.checked.is_some() && direct.context.is_some())) {
+            direct.tasks.step(seat, thread, &self.config.voice, cx);
         }
         // Dismissing a finished call later must not add the time spent reading it.
         if seat.begun.is_some() && !direct.busy() { seat.over.get_or_insert(now); }

@@ -12,6 +12,7 @@ pub(crate) struct Request {
     expires: Instant,
     cancelled: Arc<AtomicBool>,
     pub words: String,
+    pub muted: Arc<AtomicBool>,
     pub answer: mpsc::SyncSender<Status>,
 }
 
@@ -22,11 +23,12 @@ impl Request {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Status { Replied, Refused, Check, Approval }
+pub(crate) enum Status { Local, Spoken, Replied, Refused, Check, Approval }
 
 impl Status {
     fn speech(self, ru: bool) -> &'static str {
         match (self, ru) {
+            (Self::Local | Self::Spoken, _) => unreachable!(),
             (Self::Replied, true) => "Агент ответил в треде.",
             (Self::Replied, false) => "The agent replied in the Thread.",
             (Self::Refused, true) => "Не удалось передать поручение агенту.",
@@ -66,6 +68,9 @@ fn to_current_thread(line: &str) -> &str {
 #[derive(Default)]
 pub(super) struct Dispatch {
     used: Vec<String>,
+    pub(super) thread: Option<mpsc::SyncSender<Request>>,
+    pub(super) muted: Arc<AtomicBool>,
+    pub(super) reading: bool,
     pending: Option<(Receiver<Status>, bool, Arc<AtomicBool>)>,
 }
 
@@ -89,13 +94,15 @@ impl Dispatch {
         };
         let task = to_current_thread(task);
         if task.is_empty() || task.starts_with(['/', '!', '@']) { return false }
-        let Some(send) = window.and_then(|w| w.task.as_ref()) else { return true };
+        let Some(send) = window.and_then(|w| w.task.as_ref()).or(self.thread.as_ref()) else { return true };
         let key = task.trim_end_matches(['.', '!', '?']).to_lowercase();
         if self.busy() || key.is_empty() || self.used.contains(&key) { return true }
         let (answer, result) = mpsc::sync_channel(2);
         self.used.push(key);
         let cancelled = Arc::new(AtomicBool::new(false));
+        self.muted = Arc::new(AtomicBool::new(false));
         let _ = send.try_send(Request {
+            muted: self.muted.clone(),
             words: task.to_string(), answer, cancelled: cancelled.clone(), expires: Instant::now() + SECOND * 4,
         });
         self.pending = Some((result, ru, cancelled));
@@ -113,6 +120,15 @@ impl Dispatch {
             Err(mpsc::TryRecvError::Disconnected) => Status::Refused,
             Err(mpsc::TryRecvError::Empty) => return None,
         };
+        if status == Status::Local {
+            self.reading = true;
+            return None;
+        }
+        self.reading = false;
+        if status == Status::Spoken {
+            self.pending = None;
+            return None;
+        }
         let say = status.speech(*ru);
         if status != Status::Approval { self.pending = None; }
         Some(say)
@@ -126,6 +142,21 @@ impl Drop for Dispatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_thread_task_can_finish_locally_without_a_window_or_sending_reply_text() {
+        let (send, receive) = mpsc::sync_channel(1);
+        let mut d = Dispatch::default();
+        d.thread = Some(send);
+        assert!(!d.route("Hello", None, false));
+        assert!(d.route("Run the tests", None, true));
+        let req = receive.try_recv().unwrap();
+        assert!(!req.muted.load(Ordering::Acquire));
+        req.answer.send(Status::Local).unwrap();
+        assert!(d.result().is_none() && d.reading && d.busy());
+        req.answer.send(Status::Spoken).unwrap();
+        assert!(d.result().is_none() && !d.reading && !d.busy());
+    }
 
     #[test]
     fn only_a_direct_request_with_a_window_goes_to_the_thread_once() {

@@ -38,15 +38,15 @@ pub(crate) fn available() -> bool {
 
 impl Preview {
     pub(crate) fn begin() -> Option<Self> {
-        Self::launch(None, None)
+        Self::launch(None, None, None)
     }
 
-    pub(crate) fn begin_in_thread(thread: super::ConfirmedThread) -> Option<Self> {
-        Self::launch(Some(thread.thread_id), None)
+    pub(crate) fn begin_in_thread(thread: super::ConfirmedThread, tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
+        Self::launch(Some(thread.thread_id), None, Some(tasks))
     }
 
     pub(crate) fn for_window(press: WindowPress) -> Option<Self> {
-        Self::launch(None, Some(press))
+        Self::launch(None, Some(press), None)
     }
 
     // A window can be lent once during a call. A change of lease ends the
@@ -55,14 +55,14 @@ impl Preview {
         self.attach.try_send(press).is_ok()
     }
 
-    fn launch(source: Option<String>, press: Option<WindowPress>) -> Option<Self> {
+    fn launch(source: Option<String>, press: Option<WindowPress>, tasks: Option<mpsc::SyncSender<assignment::Request>>) -> Option<Self> {
         if crate::flavour::scripted() || !available() { return None }
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let (tx, events) = mpsc::channel();
         let (attach, grants) = mpsc::sync_channel(1);
         std::thread::Builder::new().name("Codex voice preview".into()).spawn(move || {
-            let stage = perform(true, &flag, Some((&tx, &grants)), source.as_deref(), press);
+            let stage = perform(true, &flag, Some((&tx, &grants, tasks.as_ref())), source.as_deref(), press);
             let _ = tx.send(stage);
         }).ok()?;
         Some(Self { stop, events, attach })
@@ -340,7 +340,7 @@ fn history(server: &mut Pipe, source: Option<&str>) -> Result<Vec<Value>> {
     conversation(&server.rpc(11,"thread/turns/list",json!({"threadId":id,"sortDirection":"desc","limit":6,"itemsView":"full"}))?)
 }
 
-const WINDOW_CALL: &str = "You are the voice assistant in Cursio. Answer conversation briefly in the speaker’s language. Stop immediately on interruption. If asked to work without window control, ask the speaker to grant control. Never run tools yourself. For named button presses just say Checking in the speaker’s language. Only Cursio can act after window control is granted. Never invent results. Speak the local result when supplied.";
+const WINDOW_CALL: &str = "You are the voice assistant in Cursio. Answer conversation briefly in the speaker’s language. Stop immediately on interruption. If asked to work without window control, ask the speaker to grant control. Never run tools yourself. Acknowledge work briefly. The Thread reads its own result aloud. Never repeat an assignment or guess its result. Only Cursio can act on a window after separate consent. Never invent results. Speak the local result when supplied.";
 
 // A V3 handoff starts a backend turn even with client-managed replies.
 // Cancel it in this disposable voice thread. Never interpret a task as speech.
@@ -467,7 +467,7 @@ fn window_result(v: &Value, id: &str, press: &mut Option<WindowPress>, stop: &At
     })
 }
 
-const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer briefly in the speaker’s language. Stop immediately on interruption. Previous messages are context only. If asked to work without window control, ask the speaker to grant control. Never run tools yourself. For named button presses just say Checking in the speaker’s language. Only Cursio can act after window control is granted. Never invent results. Speak the local result when supplied.";
+const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer briefly in the speaker’s language. Stop immediately on interruption. Previous messages are context only. If asked to work without window control, ask the speaker to grant control. Never run tools yourself. Acknowledge work briefly. The Thread reads its own result aloud. Never repeat an assignment or guess its result. Only Cursio can act on a window after separate consent. Never invent results. Speak the local result when supplied.";
 
 // Optional loopback diagnostics. Match only preset test words, even across delta
 // boundaries. Keep just prefix lengths, never audio or transcript fragments.
@@ -565,7 +565,7 @@ impl Handover {
     }
 }
 
-type CallUi<'a> = (&'a mpsc::Sender<Stage>, &'a Receiver<WindowPress>);
+type CallUi<'a> = (&'a mpsc::Sender<Stage>, &'a Receiver<WindowPress>, Option<&'a mpsc::SyncSender<assignment::Request>>);
 
 // Only a diagnostic call has a lifetime budget. The handshake and each
 // transport exchange keep separate deadlines even when the call stays up.
@@ -579,7 +579,8 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     let deadline = call_deadline(Instant::now(), ui.is_none() || std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some());
     server.until = end;
     host.until = end;
-    let instruction = if press.is_some() { WINDOW_CALL } else { CONVERSATION };
+    let tasks = ui.and_then(|(_, _, tasks)| tasks);
+    let instruction = if press.is_some() || tasks.is_some() { WINDOW_CALL } else { CONVERSATION };
     println!("Starting Codex Voice V3");
     server.send(json!({"id":8,"method":"thread/realtime/start","params":{
         "threadId":thread,"version":"v3","outputModality":"audio","realtimeSessionId":session,
@@ -619,7 +620,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     current(stop)?;
     if end.saturating_duration_since(Instant::now()) < SECOND * 4 { return Err("Call time limit") }
     host.host(json!({"type":"setAudioControls","controls":{"microphoneMuted":false,"speakerSuppressed":false}}),"audioControlsApplied")?;
-    if let Some((tx, _)) = ui { tx.send(Stage::Listening).map_err(|_| "Cancelled")?; }
+    if let Some((tx, _, _)) = ui { tx.send(Stage::Listening).map_err(|_| "Cancelled")?; }
     println!("Listening");
     let (mut heard,mut spoke) = (false,false);
     let mut last = None;
@@ -631,6 +632,8 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     let mut waiting = false;
     let mut order = SpokenOrder::default();
     let mut dispatch = assignment::Dispatch::default();
+    dispatch.thread = tasks.cloned();
+    let mut muted = false;
     let mut next: Option<sequence::Next> = None;
     let mut delegated = false;
     let mut audible = false;
@@ -658,7 +661,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                         interrupt.pending.take()
                     } else {
                         event(&v,thread)?;
-                        if press.is_some() && !order.words.is_empty() && v["params"]["threadId"] == thread && v["method"] == "thread/realtime/itemAdded"
+                        if (press.is_some() || tasks.is_some()) && !order.words.is_empty() && v["params"]["threadId"] == thread && v["method"] == "thread/realtime/itemAdded"
                             && v["params"]["item"]["type"] == "handoff_request" {
                             delegated = true;
                             if probe.is_some() { println!("Handoff confirmed"); }
@@ -667,7 +670,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                             return Err("Spoken order changed");
                         }
                         signals.observe(&v);
-                        if !handover.observe(&v) || press.is_none() { None } else {
+                        if !handover.observe(&v) || (press.is_none() && tasks.is_none()) { None } else {
                             let line = order.complete(&v, thread, session);
                             if line.is_some() && probe.is_some() { println!("Window turn complete"); }
                             if interrupt.waiting {
@@ -705,7 +708,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
             println!("Window result sent");
         }
         // Drain events received before the grant, then accept only a new turn.
-        if !window && let Some((_, grants)) = ui && let Ok(grant) = grants.try_recv() {
+        if !window && let Some((_, grants, _)) = ui && let Ok(grant) = grants.try_recv() {
             window = true;
             press = Some(grant);
             handover.grant();
@@ -718,6 +721,14 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
             if probe.is_some() { println!("Thread status sent"); }
         }
         if deadline.is_none() { host.until = Instant::now() + SECOND * 12; }
+        // The local voice is not part of the WebRTC echo reference. Do not feed
+        // a Thread reply back to the microphone as a new user instruction.
+        if muted != dispatch.reading && (!dispatch.reading || !audible) {
+            muted = dispatch.reading;
+            host.host(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":muted}}),"audioControlsApplied")?;
+            dispatch.muted.store(muted, Ordering::Release);
+            if probe.is_some() { println!("Local playback {}", if muted { "ready" } else { "released" }); }
+        }
         let state = host.host(json!({"type":"inspectAudio"}),"audioState")?;
         if !heard && state["state"]["microphonePeak"].as_u64().unwrap_or_default() > 80 {
             println!("Microphone signal");

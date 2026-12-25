@@ -425,7 +425,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 if *window {
                     ways.push(Pressing { probe: "call-codex-window", label: tr!("Allow control and talk"), event: Some(CallPanelEvent::DirectWindow), main: true, danger: false });
                 } else if *history {
-                    ways.push(Pressing { probe: "call-codex-history", label: tr!("With history"), event: Some(CallPanelEvent::DirectWithHistory), main: true, danger: false });
+                    ways.push(Pressing { probe: "call-codex-history", label: tr!("Talk with agent"), event: Some(CallPanelEvent::DirectWithHistory), main: true, danger: false });
                 }
                 let label = if *history { tr!("Without history") } else { tr!("Start Codex Voice") };
                 ways.push(Pressing { probe: "call-codex", label, event: Some(CallPanelEvent::Direct), main: !*history, danger: false });
@@ -441,8 +441,8 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 Stage::Failed | Stage::AccountChanged => tr!("Codex Voice stopped"),
             };
             let said = match stage {
-                Stage::Offer if *window => tr!("When you allow control of this window, spoken tasks go to this Thread. Codex receives audio and task status. No history."),
-                Stage::Offer if *history => tr!("With control, spoken tasks go to this Thread. Codex receives audio and task status. Includes up to 6 messages."),
+                Stage::Offer if *window => tr!("Allow this Thread to control the window. Codex receives audio and task status. This Mac reads replies."),
+                Stage::Offer if *history => tr!("Talk with agent sends up to 6 messages and audio to Codex. Tasks go to this Thread. Replies are read on this Mac."),
                 Stage::Offer => tr!("With control, spoken tasks go to this Thread. Codex receives audio and task status. No history."),
                 Stage::AccountChanged => tr!("The ChatGPT account check failed. Check the Codex account and try again."),
                 Stage::Failed => tr!("Check the Codex login, plan limit and microphone. You can still talk in this Thread."),

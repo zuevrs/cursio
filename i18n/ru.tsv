@@ -12791,9 +12791,9 @@ Codex Voice ended	Звонок с Codex завершён
 Codex Voice stopped	Звонок с Codex прерван
 With control, spoken tasks go to this Thread. Codex receives audio and task status. No history.	При управлении окном поручения идут в Тред. Codex получает звук и статус поручений. Без истории.
 Check the Codex login, plan limit and microphone. You can still talk in this Thread.	Проверьте вход в Codex, лимит подписки и микрофон. Можно продолжить разговор в этом Треде.
-With history	С историей
+Talk with agent	Говорить с агентом
 Without history	Без истории
-With control, spoken tasks go to this Thread. Codex receives audio and task status. Includes up to 6 messages.	При управлении окном поручения идут в Тред. Codex получает звук и статус поручений. Передаются до 6 сообщений.
+Talk with agent sends up to 6 messages and audio to Codex. Tasks go to this Thread. Replies are read on this Mac.	Разговор с агентом передаёт Codex звук и до 6 сообщений. Поручения идут в Тред. Ответы озвучивает этот Mac.
 The ChatGPT account check failed. Check the Codex account and try again.	Не удалось подтвердить, что аккаунт ChatGPT остался прежним. Проверьте аккаунт в Codex и повторите попытку.
 Allow control and talk	Разрешить управление и начать разговор
-When you allow control of this window, spoken tasks go to this Thread. Codex receives audio and task status. No history.	При управлении этим окном поручения идут в Тред. Codex получает звук и статус поручений. Без истории.
+Allow this Thread to control the window. Codex receives audio and task status. This Mac reads replies.	Разрешите Треду управлять окном. Codex получает звук и статус поручений. Ответы озвучивает этот Mac.
