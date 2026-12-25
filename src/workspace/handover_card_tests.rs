@@ -303,6 +303,11 @@ fn the_list_the_card_and_the_hand_over_are_alike_for_three_agents_and_each_goes_
         let id = store.create(Draft { talks: seat(key), ..of_project(&format!("Helper {key}"), &root.to_string_lossy()) }).expect("made");
         tie(&store, &id, &root, key, &format!("conv-{key}"));
         pane_says(cx, &ws, pane, &format!("conv-{key}"), AgentState::Done);
+        // The session must belong to this provider. The common pane fixture always reports Claude.
+        let terminal = ws.read_with(cx, |ws, _| ws.panes[&pane].terminal.clone());
+        cx.update(|cx| terminal.update(cx, |terminal, _| {
+            terminal.status.as_mut().unwrap().agent = Some((*key).to_string());
+        }));
         ids.push(id);
     }
     changed(cx, &ws);
