@@ -38,7 +38,8 @@ fn an_answer_in_the_assistants_own_folder_proposes_once_with_a_source_and_waits_
     assert_eq!(first.len(), 1);
     assert_eq!(crate::acp::after_the_note(&first[0]), Some(QUESTION));
     assert!(ws.read_with(cx, |ws, _| ws.assistants.notes.turns.contains_key(&vera.pane)), "a live prompt started a watch");
-    answer(cx, &ws, &vera, vec![asked(&first[0]), said(ANSWER)]);
+    // Codex can send a model notice between the user row and the proposal.
+    answer(cx, &ws, &vera, vec![asked(&first[0]), Event::Note { text: "Model metadata unavailable".into(), bad: false }, said(ANSWER)]);
     assert!(memory.read().all().is_empty(), "a partial reply is not a decision");
     in_front(cx, handle, &ws, &bo);
     assert!(ws.read_with(cx, |ws, _| ws.assistants.notes.turns.contains_key(&vera.pane)), "a tab switch keeps the watch on Vera");

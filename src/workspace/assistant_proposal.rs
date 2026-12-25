@@ -43,7 +43,9 @@ impl Turn {
         if log.author_of(self.at) != log.who || !files.is_empty() || crate::chat_restart::fork_at::fingerprint(text) != self.fingerprint {
             return None;
         }
-        let mut rows = log.items.iter().skip(self.at + 1).skip_while(|row| matches!(row, Item::Thought(_)));
+        // An adapter can announce missing model metadata before the first word.
+        // The notice itself must never become the source of a decision.
+        let mut rows = log.items.iter().skip(self.at + 1).skip_while(|row| matches!(row, Item::Thought(_) | Item::Note { bad: false, .. }));
         let Item::Said(reply) = rows.next()? else { return None };
         if !matches!(rows.next()?, Item::Footer { how: How::Fine, .. }) {
             return None;
