@@ -25,7 +25,7 @@ pub(super) struct Choice {
     pub(super) project: Option<ProjectId>,
     /// The notes, by the name that their keeper knows them by, each at the revision that was looked at when it was added.
     pub(super) notes: BTreeMap<String, u64>,
-    /// The rules that must be kept: all of them or none. They go together, so that a rule that applies is never the one that was left out, and they come with any note whether or not this is set.
+    /// Keep the rules on this assignment even if its last optional decision becomes stale.
     pub(super) rules: bool,
 }
 
@@ -38,41 +38,45 @@ impl Choice {
     /// A person added the decision `id` at `revision` in `project` (`add`) or took it back, where `rule` says it is a rule that must be kept. A choice that was made in another Project is let go of
     /// first, whole: it is not a choice of this one.
     pub(super) fn apply(&mut self, project: &ProjectId, rule: bool, id: &str, revision: u64, add: bool) {
+        if !add && (rule || self.project.as_ref() != Some(project) || self.notes.get(id) != Some(&revision)) {
+            return;
+        }
         if self.project.as_ref() != Some(project) {
             *self = Choice { project: Some(project.clone()), ..Choice::default() };
         }
-        if rule {
-            self.rules = add;
-        } else if add {
-            self.notes.insert(id.to_string(), revision);
+        if add {
+            self.rules = true;
+            if !rule {
+                self.notes.insert(id.to_string(), revision);
+            }
         } else {
             self.notes.remove(id);
         }
     }
 
     /// A restored preview does not say whether its rules were picked before the notes. Removing the
-    /// last note must leave those rules on the card until the person removes the group separately.
+    /// last note must leave those rules on the card even after a restart.
     pub(super) fn leave_out(&mut self, project: &ProjectId, shown: &[Carried], id: &str, revision: u64) -> bool {
         if self.project.as_ref() != Some(project) {
             return false;
         }
         let Some(row) = shown.iter().find(|one| one.id == id && one.revision == revision) else { return false };
-        if row.rule && shown.iter().any(|one| !one.rule) {
+        if row.rule || self.notes.get(id) != Some(&revision) {
             return false;
         }
         self.apply(project, row.rule, id, revision, false);
-        if !row.rule && self.notes.is_empty() {
+        if self.notes.is_empty() {
             self.rules = shown.iter().any(|one| one.rule);
         }
         true
     }
 }
 
-/// What a preview already carries, as a choice again, in `project`: the notes that it has, each at its revision, and, where it has no note, the rules. It is how a card that was asked before this
+/// What a preview already carries, as a choice again, in `project`: the notes that it has, each at its revision, and the rules that were shown. It is how a card that was asked before this
 /// window began is made again with what was chosen on it.
 pub(super) fn choice_of(project: &ProjectId, carried: &[Carried]) -> Choice {
     let notes: BTreeMap<String, u64> = carried.iter().filter(|one| !one.rule).map(|one| (one.id.clone(), one.revision)).collect();
-    let rules = notes.is_empty() && carried.iter().any(|one| one.rule);
+    let rules = carried.iter().any(|one| one.rule);
     if notes.is_empty() && !rules {
         return Choice::default();
     }
@@ -110,21 +114,34 @@ pub(super) fn fits(used: usize, carried: &[Carried]) -> bool {
 /// The decisions as the card lists them: each that the keeper offers, in the order that it offers them (rules first), as the preview stands for it, then any that the preview carries and the keeper
 /// does not offer now. What a decision's words are, where it goes along, is what the PREVIEW says, since that is what would be sent.
 pub(super) fn notes_of(carried: &[Carried], offered: &[Record]) -> Vec<DelegateNote> {
-    let notes_go = carried.iter().any(|one| !one.rule);
-    let stand_of = |one: &Carried| if one.rule && notes_go { DelegateStand::Rule } else { DelegateStand::Chosen };
+    let stand_of = |one: &Carried| if one.rule { DelegateStand::Rule } else { DelegateStand::Chosen };
     let mut rows: Vec<DelegateNote> = Vec::new();
     for record in offered {
         // An untitled Thread is still a source, just as on the Decisions card. Its session ID stays private.
-        let from = record.origin.as_ref().map(|origin| if origin.title.trim().is_empty() { tr!("a Thread").to_string() } else { origin.title.clone() });
+        let from = record.origin.as_ref().map(|origin| {
+            let title = origin.title.trim();
+            if title.is_empty() || title.chars().any(char::is_control) || crate::report::redact(title) != title {
+                tr!("a Thread").to_string()
+            } else {
+                title.to_string()
+            }
+        });
         rows.push(match carried.iter().find(|one| one.id == record.id) {
-            Some(one) => DelegateNote { id: one.id.clone(), rule: one.rule, revision: one.revision, text: one.text.clone(), from, stand: stand_of(one) },
-            None => DelegateNote { id: record.id.clone(), rule: record.kind == Kind::Constraint, revision: record.revision, text: record.text.clone(), from, stand: DelegateStand::Out },
+            Some(one) => {
+                let current = matches_record(one, record);
+                DelegateNote { id: one.id.clone(), rule: one.rule, revision: one.revision, text: one.text.clone(), from: from.filter(|_| current), stale: !current, stand: stand_of(one) }
+            }
+            None => DelegateNote { id: record.id.clone(), rule: record.kind == Kind::Constraint, revision: record.revision, text: record.text.clone(), from, stale: false, stand: DelegateStand::Out },
         });
     }
     for one in carried.iter().filter(|one| !offered.iter().any(|record| record.id == one.id)) {
-        rows.push(DelegateNote { id: one.id.clone(), rule: one.rule, revision: one.revision, text: one.text.clone(), from: None, stand: stand_of(one) });
+        rows.push(DelegateNote { id: one.id.clone(), rule: one.rule, revision: one.revision, text: one.text.clone(), from: None, stale: true, stand: stand_of(one) });
     }
     rows
+}
+
+fn matches_record(one: &Carried, record: &Record) -> bool {
+    record.id == one.id && record.revision == one.revision && record.text == one.text && (record.kind == Kind::Constraint) == one.rule
 }
 
 /// Whether what a preview carries is still what the keeper offers: each decision with the revision and the words that were shown, and every rule that applies now among them. Where it is not the answer
@@ -135,7 +152,7 @@ pub(super) fn hold(carried: &[Carried], now: &Result<Vec<Record>, Unread>) -> Re
         return Ok(());
     }
     let Ok(offered) = now else { return Err(BTreeSet::new()) };
-    let same = |one: &Carried| offered.iter().any(|record| record.id == one.id && record.revision == one.revision && record.text == one.text && (record.kind == Kind::Constraint) == one.rule);
+    let same = |one: &Carried| offered.iter().any(|record| matches_record(one, record));
     let rules_all_in = offered.iter().filter(|record| record.kind == Kind::Constraint).all(|record| carried.iter().any(|one| one.rule && one.id == record.id));
     if rules_all_in && carried.iter().all(same) {
         return Ok(());
@@ -228,7 +245,7 @@ mod tests {
         assert!(one.notes.contains_key("note-a") && one.rules && one.project == Some(here()));
         one.apply(&here(), false, "note-a", 1, false);
         one.apply(&here(), true, "rule-b", 1, false);
-        assert!(one.is_none(), "a rule that is taken back takes every rule with it");
+        assert_eq!(ids(&carried(&offered(), &here(), &one)), ["rule-a", "rule-b"]);
     }
 
     #[test]
@@ -236,19 +253,37 @@ mod tests {
         let mut one = choice(&["note-a", "note-b"], false);
         one.apply(&elsewhere(), false, "note-c", 3, true);
         assert_eq!((one.project.clone(), one.notes.keys().map(String::as_str).collect::<Vec<_>>(), one.notes["note-c"]), (Some(elsewhere()), vec!["note-c"], 3));
-        assert!(!one.rules);
+        let local = [record("rule-c", Kind::Constraint, "Use a branch."), record("note-c", Kind::Memory, "Run the suite.")];
         let mut rules = choice(&[], true);
         rules.apply(&elsewhere(), false, "note-c", 1, true);
-        assert!(!rules.rules, "the rules that were chosen in another Project are not chosen here");
+        assert!(carried(&offered(), &here(), &rules).is_empty());
+        assert_eq!(ids(&carried(&local, &elsewhere(), &rules)), ["rule-c", "note-c"]);
     }
 
     #[test]
     fn a_choice_that_a_preview_already_carries_is_made_again_the_same() {
         let first = carried(&offered(), &here(), &choice(&["note-a"], false));
-        assert_eq!(choice_of(&here(), &first), choice(&["note-a"], false), "the rules that came with a note are not a choice of their own");
+        assert_eq!(choice_of(&here(), &first), choice(&["note-a"], true));
         let rules = carried(&offered(), &here(), &choice(&[], true));
         assert_eq!(choice_of(&here(), &rules), choice(&[], true));
         assert_eq!(choice_of(&here(), &[]), Choice::default());
+    }
+
+    #[test]
+    fn refresh_after_restart_keeps_required_rules_when_the_last_note_changed() {
+        let mut live = Choice::default();
+        live.apply(&here(), false, "note-a", 1, true);
+        let preview = carried(&offered(), &here(), &live);
+        let mut updated = offered();
+        updated[2].revision += 1;
+        let kept = hold(&preview, &Ok(updated.clone())).unwrap_err();
+        for mut task in [live, choice_of(&here(), &preview)] {
+            task.notes.retain(|id, _| kept.contains(id));
+            let next = carried(&updated, &here(), &task);
+            assert_eq!(ids(&next), ["rule-a", "rule-b"]);
+            assert!(hold(&next, &Ok(updated.clone())).is_ok());
+            assert!(carried(&updated, &elsewhere(), &task).is_empty());
+        }
     }
 
     #[test]
@@ -262,8 +297,8 @@ mod tests {
         assert!(picked.leave_out(&here(), &list, "note-a", 1));
         let rules = carried(&offered(), &here(), &picked);
         assert_eq!(ids(&rules), ["rule-a", "rule-b"]);
-        assert!(picked.leave_out(&here(), &rules, "rule-b", 1));
-        assert!(picked.is_none(), "the person can still take back the whole group");
+        assert!(!picked.leave_out(&here(), &rules, "rule-b", 1));
+        assert_eq!(carried(&offered(), &here(), &picked), rules);
     }
 
     #[test]
@@ -291,7 +326,7 @@ mod tests {
         let rows = notes_of(&[], &offered());
         assert!(rows.iter().all(|row| row.stand == DelegateStand::Out), "none goes along by default and the card says so for each");
         let alone = notes_of(&carried(&offered(), &here(), &choice(&[], true)), &offered());
-        assert_eq!(alone[0].stand, DelegateStand::Chosen, "rules that were added alone can be taken back");
+        assert_eq!(alone[0].stand, DelegateStand::Rule);
     }
 
     #[test]
@@ -331,6 +366,40 @@ mod tests {
         assert!(rows[..2].iter().all(|row| row.stand == DelegateStand::Rule));
         assert_eq!(ids(&sent), ["rule-a", "rule-b", "note-a"]);
         assert_eq!(sent[2].text, records[2].text, "only the decision itself goes into the brief");
+    }
+
+    #[test]
+    fn a_stale_press_cannot_remove_a_newer_pick_or_clear_another_project() {
+        let mut picked = choice(&["note-a"], false);
+        let old = carried(&offered(), &here(), &picked);
+        picked.apply(&here(), false, "note-a", 2, true);
+        let before = picked.clone();
+        assert!(!picked.leave_out(&here(), &old, "note-a", 1));
+        picked.apply(&elsewhere(), false, "note-a", 2, false);
+        assert_eq!(picked, before);
+    }
+
+    #[test]
+    fn source_disclosure_follows_the_preview_revision_and_hides_private_titles() {
+        let mut records = offered();
+        let list = carried(&records, &here(), &choice(&["note-a"], false));
+        records[2].origin = Some(Origin {
+            agent: "claude".into(),
+            session: "private-session".into(),
+            title: "sk-abcdefghijklmnopqrstuvwxyz123456".into(),
+            spot: Spot { marks: Vec::new(), nth: 0, of: 0, before: 0 },
+            link: crate::handoff::recall::Link::Stale,
+        });
+        let rows = notes_of(&list, &records);
+        let title = rows[2].from.as_deref().unwrap();
+        assert!(!title.contains("sk-") && !title.contains("private-session"));
+        records[2].revision += 1;
+        records[2].origin.as_mut().unwrap().title = "Later source".into();
+        let stale = notes_of(&list, &records);
+        assert!(stale[2].stale && stale[2].from.is_none());
+        assert!(!stale[0].stale && !stale[3].stale);
+        assert!(notes_of(&list, &[]).iter().all(|row| row.stale));
+        assert!(hold(&list, &Ok(records)).is_err());
     }
 
     #[test]

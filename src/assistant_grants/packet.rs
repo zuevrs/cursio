@@ -339,6 +339,10 @@ impl Preview {
                 return Err(Unfit::Line("the words of a decision are told on one line".to_string()));
             }
             if looks_secret(&one.text) {
+                // An optional omission cannot turn into permission to work without a required rule.
+                if one.rule {
+                    return Err(Unfit::Secret("rule"));
+                }
                 omitted.push(Omitted { what: Omitted::decision(at + 1), why: Left::Secret });
                 continue;
             }

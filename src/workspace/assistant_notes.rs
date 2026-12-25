@@ -963,7 +963,7 @@ impl Workspace {
             let tie = self.tie_of_pane(pane, &card.base, cx)?;
             if tie.binding.is_none() || tie.assistant != one.owner || tie.project != one.project || tie.agent != agent { return None }
             let title = log.title.as_deref()?.trim();
-            (!title.is_empty() && !crate::typeahead::looks_secret(title) && !crate::elicit::says_secret(title)).then(|| title.to_string())
+            (!title.is_empty() && !title.chars().any(char::is_control) && crate::report::redact(title) == title && !crate::typeahead::looks_secret(title) && !crate::elicit::says_secret(title)).then(|| title.to_string())
         })
     }
 
@@ -1009,8 +1009,8 @@ impl Workspace {
             .then(|| anatomy::sub(if warn { theme.warn } else { theme.text_dim }).flex_1().min_w(px(SAID_LEAST)).child(SharedString::from(facts.join(JOINT))));
         // A long Thread title used to push Keep and Dismiss beyond the card. Only the title can shrink.
         let origin = if let (Way::Open { agent, session, message }, Some(source)) = (came, one.source.as_ref()) {
-            let title = if !source.title.is_empty() {
-                source.title.clone()
+            let title = if !source.title.trim().is_empty() && !source.title.chars().any(char::is_control) && crate::report::redact(&source.title) == source.title {
+                source.title.trim().to_string()
             } else if source.task.is_none() {
                 self.notes_live_title(card, one, &session, &agent, cx).unwrap_or_else(|| tr!("a Thread").to_string())
             } else {

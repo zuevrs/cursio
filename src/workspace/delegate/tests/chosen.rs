@@ -84,7 +84,7 @@ fn removing_the_last_note_after_restart_still_sends_the_rules_picked_for_this_ta
     press(cx, &world, DelegateAct::Note { key: both.op, id: note.id, revision: note.revision, add: false });
     let rules = card(cx, &world).expect("the rules remain on the restored card");
     assert_eq!(note_of(&rules, "note-parser").stand, DelegateStand::Out);
-    assert_eq!(note_of(&rules, "rule-parser").stand, DelegateStand::Chosen);
+    assert_eq!(note_of(&rules, "rule-parser").stand, DelegateStand::Rule);
     assert!(world.wires.begun().is_empty());
     yes(cx, &world);
     let begun = world.wires.begun();
@@ -202,4 +202,23 @@ fn a_preview_made_again_twice_after_a_restart_is_one_task_on_the_page_and_every_
     assert_eq!((one.state, one.replaced_by.as_deref()), ("withdrawn", Some(second.op.as_str())));
     assert_eq!((two.state, two.replaced_by.as_deref()), ("withdrawn", Some(third.op.as_str())));
     assert_eq!((last.state, last.replaced_by), ("complete", None));
+}
+
+#[gpui_kit::test]
+fn a_forged_removal_after_restore_cannot_strip_the_last_rule(cx: &mut TestAppContext) {
+    let (world, kept, first) = standing(cx, "delegate-required-only", vec![written("rule-parser", Kind::Constraint, 1, "Use local files only.")]);
+    let row = note_of(&first, "rule-parser");
+    press(cx, &world, DelegateAct::Note { key: first.key, id: row.id.clone(), revision: row.revision, add: true });
+    let saved = card(cx, &world).expect("a preview with a rule");
+    cx.update(|cx| world.ws.update(cx, |ws, _| ws.delegate.extras.clear()));
+    press(cx, &world, DelegateAct::Note { key: saved.op.clone(), id: row.id.clone(), revision: row.revision, add: false });
+    let restored = card(cx, &world).expect("the saved preview");
+    assert_eq!(restored.digest, saved.digest);
+    assert_eq!(note_of(&restored, "rule-parser").stand, DelegateStand::Rule);
+    kept.change(Vec::new());
+    yes(cx, &world);
+    assert!(world.wires.begun().is_empty());
+    let fresh = card(cx, &world).expect("review the task without the deleted rule");
+    assert!(fresh.notice.is_some() && fresh.notes.is_empty());
+    assert_ne!(fresh.digest, restored.digest);
 }

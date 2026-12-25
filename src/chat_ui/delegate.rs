@@ -77,7 +77,7 @@ pub enum Stand {
     Out,
     /// It goes along because a person chose it for this task, and may be taken back.
     Chosen,
-    /// A rule that goes along because a note does: a rule that applies is never left out of a task that takes decisions along, so there is no way to take it back while a note goes.
+    /// A required rule stays on the task even after the last optional decision is left out.
     Rule,
 }
 
@@ -94,6 +94,8 @@ pub struct Note {
     pub text: String,
     /// The name of the Thread it was written in, where that is known.
     pub from: Option<String>,
+    /// The saved preview no longer matches an available decision.
+    pub stale: bool,
     pub stand: Stand,
 }
 
@@ -344,7 +346,8 @@ impl ChatView {
         let said = offer_words(offer);
         // Where it runs and with which model, in names only.
         let note = [Some(offer.project.clone()), offer.computer.clone(), offer.model.clone()].into_iter().flatten().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
-        let sign = if offer.notice.is_some() { Sign::Warn } else { Sign::Dot };
+        let warn = offer.notice.is_some() || offer.notes.iter().any(|note| note.stale);
+        let sign = if warn { Sign::Warn } else { Sign::Dot };
         let (key, op, digest) = (offer.key.clone(), offer.op.clone(), offer.digest.clone());
         let go = {
             let way = Way::new(
@@ -379,7 +382,7 @@ impl ChatView {
             Way::new("chat-delegate-no", tr!("Don't hand over"), cx.listener(move |this, _: &ClickEvent, _, cx| this.delegate_act(Act::Decline { key: key.clone(), op: op.clone() }, cx)))
         };
         let ways: Vec<Way> = if busy { vec![details, go] } else if wide { vec![no, details, go] } else { vec![later, details, go] };
-        let mut card = FootCard::new(theme, "chat-delegate", sign, tr_f!("Hand this to {name}?", name = name)).said(said.join(" ")).said_warns(offer.notice.is_some());
+        let mut card = FootCard::new(theme, "chat-delegate", sign, tr_f!("Hand this to {name}?", name = name)).said(said.join(" ")).said_warns(warn);
         if !note.is_empty() {
             card = card.note(note);
         }
@@ -487,16 +490,16 @@ impl ChatView {
         row
     }
 
-    /// One decision of the assistant under the row of memory: whether it is a rule or a note, a piece of what it says and how it stands for this task. A rule has the lock. A note, and a rule that a
-    /// person added by itself, has the button that adds it or takes it back; a rule that goes along because a note does has none, for it cannot be left out. All of its words and where it was written
-    /// are under it where it is open.
+    /// One decision of the assistant under the row of memory: whether it is a rule or a note, a piece of what it says and how it stands for this task. A rule has the lock. Once added, a rule stays on this task.
+    /// Opening a row shows the full text and its source.
     #[allow(clippy::too_many_arguments)]
     fn note_row(&self, n: usize, key: &str, note: &Note, id: &str, open: bool, room: f32, theme: Theme, cx: &mut Context<Self>) -> Row {
         let slug = crate::probe::slug(&note.id, || "note".to_string());
-        let words = match (note.stand, note.rule) {
-            (Stand::Out, _) => tr!("not sent"),
-            (_, true) => tr!("always goes along"),
-            (_, false) => tr!("goes along"),
+        let words = match (note.stale, note.stand, note.rule) {
+            (true, _, _) => tr!("Changed"),
+            (_, Stand::Out, _) => tr!("not sent"),
+            (_, _, true) => tr!("always goes along"),
+            (_, _, false) => tr!("goes along"),
         };
         let figures = div()
             .flex_none()
@@ -521,7 +524,7 @@ impl ChatView {
         if note.stand == Stand::Out {
             row = row.quiet();
         }
-        if note.stand != Stand::Rule {
+        if !note.stale && note.stand != Stand::Rule {
             let ways = PieceWays {
                 n,
                 group: SharedString::from(format!("delegate-note-{n}-row")),
@@ -539,6 +542,9 @@ impl ChatView {
         if open {
             let mut body = div().w_full().min_w_0().flex().flex_col().gap(px(2.0)).pl(px(thread_card::SIDE + thread_card::SIGN + thread_card::GAP)).pr(px(thread_card::SIDE)).pb(px(S1));
             body = body.child(div().w_full().min_w_0().text_size(px(thread_card::FIGURE)).text_color(theme.text_dim).child(SharedString::from(note.text.clone())));
+            if note.stand == Stand::Chosen && !note.stale {
+                body = body.child(div().w_full().text_size(px(thread_card::FIGURE)).text_color(theme.text_dim).child(tr!("Leaving this out affects only this task.")));
+            }
             if let Some(title) = &note.from {
                 body = body.child(div().w_full().min_w_0().text_size(px(thread_card::FIGURE)).text_color(theme.text_faint).child(SharedString::from(tr_f!("From {title}", title = title))));
             }
@@ -676,6 +682,9 @@ fn offer_words(offer: &Offer) -> Vec<String> {
     let mut said = Vec::new();
     if let Some(notice) = &offer.notice {
         said.push(notice.clone());
+    }
+    if offer.notes.iter().any(|note| note.stale) {
+        said.push(tr!("Memory changed. Press the handover button to refresh the preview, then review it before sending.").to_string());
     }
     said.push(tr_f!("{assistant} asks: \u{201c}{title}\u{201d}.", assistant = offer.recipient, title = offer.title));
     said.push(rights_words(offer));

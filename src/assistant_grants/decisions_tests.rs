@@ -384,3 +384,12 @@ fn a_start_with_other_words_than_the_decisions_that_were_shown_reaches_no_agent(
     assert!(start_with(&brief).is_ok(), "what was shown is what starts");
     assert_eq!(rig.agents.seen().len(), 1);
 }
+
+#[test]
+fn a_private_rule_blocks_the_whole_brief_without_disclosing_its_words() {
+    let world = Setup::new("private-rule");
+    let private = rule("r-1", "Deploy with sk-abcdefghijklmnopqrstuvwxyz123456");
+    for chosen in [vec![private.clone()], vec![note("n-1", "Use tabs."), private]] {
+        assert!(matches!(carrying(&world, &chosen), Err(Unfit::Secret(_))));
+    }
+}
