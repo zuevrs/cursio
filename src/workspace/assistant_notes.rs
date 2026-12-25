@@ -127,6 +127,8 @@ pub(super) struct Card {
     pub(super) when: Entity<Field>,
     pub(super) what: Entity<Field>,
     pub(super) edit: Option<Edit>,
+    /// An open choice of agent, tied to the decision rather than its position in the list.
+    choosing: Option<DecisionId>,
     /// `Clear all` was pressed once: the next press does it.
     asked_to_clear: bool,
     /// What the last change was refused for, in words; gone with the next thing that is typed or pressed.
@@ -455,6 +457,7 @@ impl Workspace {
             when,
             what,
             edit: None,
+            choosing: None,
             asked_to_clear: false,
             fault: None,
             focus,
@@ -500,6 +503,7 @@ impl Workspace {
         card.history = wake.rows(&card.id);
         card.base = base;
         card.book = book;
+        card.choosing = None;
     }
 
     /// Makes `change` to the decisions as the file and the assistants are NOW, under the turn that two windows take, and reads everything again after it, whatever came of it. What it was refused
@@ -598,6 +602,15 @@ impl Workspace {
         }
     }
 
+    /// Showing the possible recipients does not change the stored rule or the draft.
+    fn notes_choose_agent(&mut self, choice: Option<DecisionId>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        card.choosing = choice;
+        card.asked_to_clear = false;
+        window.focus(&card.focus, cx);
+        cx.notify();
+    }
+
     /// A press on `Only for {agent}`: the decision holds for that agent's work alone, and never again for more.
     pub(super) fn notes_narrow(&mut self, id: DecisionId, seen: u64, agent: String, cx: &mut Context<Self>) {
         let _ = self.notes_change(
@@ -623,6 +636,7 @@ impl Workspace {
     /// A press on `Clear all`: the first asks again (the label says how many go), the second takes every decision of this assistant in this Project, the proposals too.
     pub(super) fn notes_clear(&mut self, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        card.choosing = None;
         if !card.asked_to_clear {
             card.asked_to_clear = true;
             cx.notify();
@@ -642,6 +656,7 @@ impl Workspace {
         field.update(cx, |field, cx| field.preset(&text, window, cx));
         let focus = field.read(cx).focus.clone();
         if let Some(card) = self.assistants.notes.card.as_mut() {
+            card.choosing = None;
             card.edit = Some(Edit { id, seen, field });
             card.fault = None;
         }
@@ -684,6 +699,7 @@ impl Workspace {
         let on_a_choice = self.notes_keyboard_on_a_choice(window, cx);
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         card.view = view;
+        card.choosing = None;
         card.asked_to_clear = false;
         let focus = match (view, card.edit.as_ref()) {
             (View::Decisions, Some(edit)) => edit.field.read(cx).focus.clone(),
@@ -713,6 +729,7 @@ impl Workspace {
         let lines_were = card.whose_lines();
         let draft_was = card.project().cloned();
         card.at = at;
+        card.choosing = None;
         card.asked_to_clear = false;
         card.edit = None;
         card.fault = None;
@@ -795,7 +812,9 @@ impl Workspace {
             "escape" => {
                 cx.stop_propagation();
                 // A correction that was left open while another list was looked at is not what Escape ends there: it leaves.
-                if editing && view == View::Decisions {
+                if self.assistants.notes.card.as_ref().is_some_and(|card| card.choosing.is_some()) {
+                    self.notes_choose_agent(None, window, cx);
+                } else if editing && view == View::Decisions {
                     self.notes_end_edit(window, cx);
                 } else if asked {
                     if let Some(card) = self.assistants.notes.card.as_mut() {
@@ -964,9 +983,24 @@ impl Workspace {
             None
         };
         let mut acts: Vec<gpui_kit::AnyElement> = Vec::new();
+        let can_limit = in_reach && one.is_accepted() && one.reach == Reach::Project && card.agents.len() > 1;
         if editing.is_some() {
             acts.push(self.notes_button(format!("assistant-notes-edit-save-{at}"), tr!("Save"), widgets::Kind::Primary, cx, |this, window, cx| this.notes_save_edit(window, cx)));
             acts.push(self.notes_button(format!("assistant-notes-edit-cancel-{at}"), tr!("Cancel"), widgets::Kind::Quiet, cx, |this, window, cx| this.notes_end_edit(window, cx)));
+        } else if can_limit && card.choosing.as_ref() == Some(&id) {
+            for agent in &card.agents {
+                let (narrow, key) = (id.clone(), agent.clone());
+                acts.push(self.notes_button(
+                    format!("assistant-notes-narrow-{at}-{key}"),
+                    tr_f!("Only for {agent}", agent = agent_name(agent)),
+                    widgets::Kind::Quiet,
+                    cx,
+                    move |this, _, cx| this.notes_narrow(narrow.clone(), seen, key.clone(), cx),
+                ));
+            }
+            acts.push(self.notes_button(format!("assistant-notes-scope-cancel-{at}"), tr!("Cancel"), widgets::Kind::Quiet, cx, |this, window, cx| {
+                this.notes_choose_agent(None, window, cx);
+            }));
         } else {
             if in_reach && one.state == State::Proposed {
                 let keep = id.clone();
@@ -983,18 +1017,11 @@ impl Workspace {
                     this.notes_require(rule.clone(), seen, require, cx);
                 }));
             }
-            // Narrower only: a decision that is for one agent is not offered for another, and an assistant that works with one agent has nothing to narrow it to.
-            if in_reach && one.state == State::Accepted && one.reach == Reach::Project && card.agents.len() > 1 {
-                for agent in &card.agents {
-                    let (narrow, key) = (id.clone(), agent.clone());
-                    acts.push(self.notes_button(
-                        format!("assistant-notes-narrow-{at}-{key}"),
-                        tr_f!("Only for {agent}", agent = agent_name(agent)),
-                        widgets::Kind::Quiet,
-                        cx,
-                        move |this, _, cx| this.notes_narrow(narrow.clone(), seen, key.clone(), cx),
-                    ));
-                }
+            if can_limit {
+                let rule = id.clone();
+                acts.push(self.notes_button(format!("assistant-notes-scope-{at}"), tr!("Scope"), widgets::Kind::Quiet, cx, move |this, window, cx| {
+                    this.notes_choose_agent(Some(rule.clone()), window, cx);
+                }));
             }
             if in_reach && !one.before.is_empty() {
                 let back = id.clone();

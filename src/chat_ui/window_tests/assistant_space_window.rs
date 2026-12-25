@@ -152,6 +152,25 @@ fn a_line_that_is_pressed_asks_the_window_to_go_where_it_leads_and_the_page_stay
 }
 
 #[gpui_kit::test]
+fn a_suggestion_can_be_reviewed_from_today_before_any_rule_is_kept(cx: &mut TestAppContext) {
+    let (_guard, handle, _view, heard) = up_with(cx, View::default(), || {
+        let mut space = empty_page();
+        let page = Rc::make_mut(&mut space);
+        let mut suggestion = line("n1", "Check the path", Stand::NeedsYou(Need::Yes));
+        suggestion.go = Go::Decisions;
+        page.notes.push(Note { key: suggestion.key.clone(), words: suggestion.title.clone(), waits: true, required: false, at: suggestion.at });
+        page.today.items.push(suggestion);
+        space
+    });
+    let names = drawn(cx, handle);
+    assert!(!names.iter().any(|name| name.starts_with("assistant-space-pinned-")));
+    press(cx, handle, "assistant-space-today-0");
+    assert_eq!(heard.acts.borrow().last(), Some(&SpaceAct::Open(Go::Decisions)));
+    press(cx, handle, "assistant-space-tab-memory");
+    assert!(drawn(cx, handle).iter().any(|name| name == "assistant-space-memory-add"));
+}
+
+#[gpui_kit::test]
 fn the_memory_tab_draws_a_way_to_add_where_nothing_is_kept_and_it_asks_for_the_card_of_the_decisions(cx: &mut TestAppContext) {
     let (_guard, handle, view, heard) = up_with(cx, View { tab: Tab::Memory, away: false }, empty_page);
     let names = drawn(cx, handle);

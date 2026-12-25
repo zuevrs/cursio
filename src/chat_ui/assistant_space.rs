@@ -237,7 +237,11 @@ impl ChatView {
     fn note_line(&self, name: String, note: &Note, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let pin = glyph(assets::PIN, crate::controls::ICON_SMALL, dim(theme)).into_any_element();
-        let right = note.waits.then(|| (tr!("Suggested").to_string(), theme.warn));
+        let right = if note.waits {
+            Some((tr!("Suggested").to_string(), theme.warn))
+        } else {
+            note.required.then(|| (tr!("Required").to_string(), dim(theme)))
+        };
         self.page_line(name, Some(pin), note.words.clone(), right, Some(Go::Decisions), cx)
     }
 
@@ -378,26 +382,44 @@ impl ChatView {
     /// Today, the memory that the Overview pins and the conversations: each of them from the records, and in words of its own where there is nothing.
     fn space_overview(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
-        let today_rows: Vec<AnyElement> = space.today.items.iter().enumerate().map(|(at, task)| self.task_line(format!("assistant-space-today-{at}"), task, cx)).collect();
-        let today = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .child(part_title(theme, tr!("Today")))
-            .child(named(
-                div().w_full().px(px(S2)).text_size(px(WORDS)).text_color(theme.text).child(SharedString::from(space.today.line.clone())),
-                || "assistant-space-today-line".to_string(),
-            ))
-            .child(lines(theme, today_rows));
+        let mut sections = Vec::new();
+        // Suggestions ask for a decision in Today. Until one is kept, an empty Memory section beneath them is misleading.
+        let suggestions = space.notes.iter().filter(|note| note.waits).count();
+        let just_rules = space.tasks.is_empty() && !space.notes.is_empty();
+        if !just_rules || suggestions > 0 {
+            let today_rows = space.today.items.iter().enumerate().map(|(at, item)| {
+                let name = format!("assistant-space-today-{at}");
+                if item.go == Go::Decisions {
+                    let mark = stand_mark(item.stand, &item.key, theme);
+                    self.page_line(name, Some(mark), item.title.clone(), Some((tr!("Suggested").to_string(), theme.warn)), Some(Go::Decisions), cx)
+                } else {
+                    self.task_line(name, item, cx)
+                }
+            }).collect();
+            let today = div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .child(part_title(theme, tr!("Today")))
+                .when(!just_rules || suggestions > 1, |column| column.child(named(
+                    div().w_full().px(px(S2)).text_size(px(WORDS)).text_color(theme.text).child(SharedString::from(space.today.line.clone())),
+                    || "assistant-space-today-line".to_string(),
+                )))
+                .child(lines(theme, today_rows));
+            sections.push(today.into_any_element());
+        }
         let memory_rows: Vec<AnyElement> = space.pinned().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-pinned-{at}"), note, cx)).collect();
-        let memory = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .child(self.memory_head(tr!("View all"), "assistant-space-memory-all", cx))
-            .child(if memory_rows.is_empty() { self.nothing_words(crate::assistant_space::empty_words(PageTab::Memory)) } else { lines(theme, memory_rows).into_any_element() });
+        if suggestions == 0 || !memory_rows.is_empty() {
+            let memory = div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .child(self.memory_head(tr!("View all"), "assistant-space-memory-all", cx))
+                .child(if memory_rows.is_empty() { self.nothing_words(crate::assistant_space::empty_words(PageTab::Memory)) } else { lines(theme, memory_rows).into_any_element() });
+            sections.push(memory.into_any_element());
+        }
         let chat_rows: Vec<AnyElement> =
             space.chats.iter().take(crate::assistant_space::MOST_CHATS).enumerate().map(|(at, chat)| self.chat_line(format!("assistant-space-chat-{at}"), chat, cx)).collect();
         let chats = div()
@@ -407,7 +429,8 @@ impl ChatView {
             .gap(px(8.0))
             .child(part_title(theme, tr!("Recent Threads")))
             .child(if chat_rows.is_empty() { self.nothing_words(tr!("No Thread yet. What you write below begins one.")) } else { lines(theme, chat_rows).into_any_element() });
-        vec![today.into_any_element(), memory.into_any_element(), chats.into_any_element()]
+        sections.push(chats.into_any_element());
+        sections
     }
 
     /// The tasks of the assistant in the Project, as many as the tab says.

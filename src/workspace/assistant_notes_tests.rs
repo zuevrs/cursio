@@ -425,6 +425,17 @@ fn a_decision_can_be_narrowed_to_one_agent_and_is_then_told_to_that_agents_work_
     let who = made(cx, &ws, &store, "narrow", Some("codex"));
     let one = keep(&store, &who, "Keep the ZIP", None);
     open_card(cx, handle, &ws, &who.id, View::Decisions);
+    // The agents are offered only after opening Scope. Neither opening it nor backing out changes the decision.
+    let before = who.memory.read();
+    assert!(drawn(cx, handle, &ws, "assistant-notes-narrow-").is_empty());
+    press(cx, handle, "assistant-notes-scope-0");
+    keystroke(cx, handle, "escape");
+    assert!(card_is_open(cx, &ws));
+    assert!(drawn(cx, handle, &ws, "assistant-notes-narrow-").is_empty());
+    press(cx, handle, "assistant-notes-scope-0");
+    press(cx, handle, "assistant-notes-scope-cancel-0");
+    assert_eq!(who.memory.read().all(), before.all());
+    press(cx, handle, "assistant-notes-scope-0");
     let offered = drawn(cx, handle, &ws, "assistant-notes-narrow-");
     assert_eq!(offered, ["assistant-notes-narrow-0-claude", "assistant-notes-narrow-0-codex"], "one choice for each agent that it works with");
     assert_eq!((told(&store, &who, "claude", "k1"), told(&store, &who, "codex", "k2")), (1, 1), "before: told to the work of both");
@@ -433,6 +444,7 @@ fn a_decision_can_be_narrowed_to_one_agent_and_is_then_told_to_that_agents_work_
     assert_eq!(who.memory.read().get(&one).map(|one| one.reach.clone()), Some(Reach::Agent { agent: "codex".into() }));
     assert_eq!((told(&store, &who, "claude", "k3"), told(&store, &who, "codex", "k4")), (0, 1), "after: told to that agent's work alone");
     assert!(drawn(cx, handle, &ws, "assistant-notes-narrow-").is_empty(), "and never offered for more again");
+    assert!(drawn(cx, handle, &ws, "assistant-notes-scope-").is_empty());
 }
 
 #[gpui_kit::test]
