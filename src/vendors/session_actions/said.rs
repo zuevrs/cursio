@@ -116,9 +116,20 @@ impl Said {
         Said { run, agent: agent.to_string(), route, ..Said::default() }
     }
 
-    /// What an account is called here: the NAME of its folder, cut short, and never the path to it or anything inside it.
+    /// The account folder's name alone. Never let a shared prefix stand for two different logins.
     pub fn account_name(folder: &Path) -> String {
-        folder.file_name().map(|name| crate::graphemes::head(&name.to_string_lossy(), MOST_WORDS).to_string()).unwrap_or_default()
+        use sha2::{Digest as _, Sha256};
+
+        let Some(name) = folder.file_name() else { return String::new() };
+        let name = name.to_string_lossy();
+        if name.len() < MOST_WORDS || !name.is_ascii() {
+            return crate::graphemes::head(&name, MOST_WORDS).to_string();
+        }
+        // Managed names are ASCII and never contain '~'. At the old cutoff use a bounded, distinct label.
+        // Its full length keeps both new and old readers from treating the label as a path component.
+        let digest = Sha256::digest(name.as_bytes());
+        let mark: String = digest[..16].iter().map(|byte| format!("{byte:02x}")).collect();
+        format!("{}~{mark}", crate::graphemes::head(&name, MOST_WORDS - 1 - mark.len()))
     }
 
     /// A profile label at the cutoff could name two different folders. Never use it to choose a file to edit.

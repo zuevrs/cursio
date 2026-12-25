@@ -57,6 +57,10 @@ fn a_thread_is_on_the_account_that_its_run_names_and_the_own_login_is_the_one_th
     let told = crate::vendors::session_actions::Said::account_name(Path::new(&long));
     assert!(told.len() < long.len(), "the name that a run tells is cut");
     assert!(on(&long).is_on("Codex", Some(&told)));
+    let other = format!("{long}b");
+    assert!(!on(&other).is_on("Codex", Some(&told)), "a shared prefix is not a shared reset");
+    assert!(!on(&long).is_on("Codex", Some(&long[..64])), "an older, ambiguous label proves no account");
+    assert!(!crate::vendors::session_actions::Said::full_account_name(&told));
 }
 
 #[test]

@@ -179,19 +179,32 @@ fn the_old_thread_of_the_first_account_cannot_set_a_message_for_a_reset_while_th
 
 #[gpui_kit::test]
 fn the_clock_cannot_send_to_the_next_account_while_the_log_still_names_the_first(cx: &mut TestAppContext) {
-    let store = two_accounts(Product::Codex, "thread-clock-moved");
+    account_change_at_send(cx, "thread-clock-moved", "first", "second");
+}
+
+#[gpui_kit::test]
+fn the_clock_holds_a_message_when_two_accounts_share_the_first_64_letters(cx: &mut TestAppContext) {
+    let first = "a".repeat(64);
+    account_change_at_send(cx, "thread-clock-names", &first, &format!("{first}b"));
+}
+
+fn account_change_at_send(cx: &mut TestAppContext, label: &str, first: &str, second: &str) {
+    let store = crate::testkit::scratch::fresh(label);
+    for name in [first, second] {
+        crate::accounts::add_in(&store, Product::Codex, name, NOW).unwrap();
+    }
     let _held = crate::testkit::accounts::accounts_dir_for_test(&store);
-    let (_drafts, _guard, handle, _terminal, view) = codex_thread(cx, "thread-clock-moved", "first");
+    let (_drafts, _guard, handle, _terminal, view) = codex_thread(cx, label, first);
     cx.update_window(handle, |_, window, cx| {
         set_for(&view, "read the project", "in 30m", window, cx).unwrap();
         ticks(&view, NOW, NOW + 1800, cx);
-        turn_to(&store, Product::Codex, "second");
+        turn_to(&store, Product::Codex, second);
         look(&view, NOW + 1800, cx);
         assert_eq!(held(&view, cx), Some(Held::Moved { place: crate::send_later::Place::Account }));
         let id = view.read(cx).later_item().unwrap().id.clone();
         view.update(cx, |view, cx| view.later_say_now(&id, cx));
         assert!(said_words().is_empty());
-        turn_to(&store, Product::Codex, "first");
+        turn_to(&store, Product::Codex, first);
         view.update(cx, |view, cx| view.later_say_now(&id, cx));
         assert_eq!(said_words(), ["read the project"]);
     })
