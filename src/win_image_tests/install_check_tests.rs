@@ -524,7 +524,15 @@ mod run {
         }
         let ran = world.snapshot("linked.txt", false);
         let lines = world.lines("linked.txt");
+        // A junction given as a root, or above the note, is never walked.
+        let note = world.note("refused.txt");
+        let read = world.check(&[OsStr::new("-Snapshot"), note.as_os_str(), OsStr::new("-Keep"), link.as_os_str()]);
+        let write = world.check(&[OsStr::new("-Snapshot"), link.join("refused.txt").as_os_str(), OsStr::new("-Keep"), outside.as_os_str()]);
         crate::os_exec::command(system_program("cmd.exe")).arg("/c").arg("rmdir").arg(&link).output().unwrap();
+        for refusal in [read, write] {
+            assert_eq!(refusal.code, Some(1), "{}", refusal.said);
+        }
+        assert!(!note.exists() && !outside.join("refused.txt").exists());
         assert_eq!(ran.code, Some(0), "{}", ran.said);
         assert!(lines.iter().any(|line| line.starts_with("keep|") && line.ends_with("|link|linked")), "{lines:#?}");
         assert!(!lines.iter().any(|line| line.contains("secret.txt")), "the folder that a link leads to was walked: {lines:#?}");

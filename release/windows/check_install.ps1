@@ -89,6 +89,16 @@ if ($Compare.Count -gt 0) {
 function Plain([string]$Path) {
     $full = [IO.Path]::GetFullPath($Path)
     if ($full.Length -gt 3) { $full = $full.TrimEnd('\') }
+    # A junction above a root bypasses the check in Add-Tree. It could also put the note in a folder that must be left alone.
+    $parts = New-Object 'System.Collections.Generic.Stack[string]'
+    for ($part = $full; $part; $part = [IO.Path]::GetDirectoryName($part)) { $parts.Push($part) }
+    while ($parts.Count -gt 0) {
+        $part = $parts.Pop()
+        try { $attributes = [IO.File]::GetAttributes($part) }
+        catch [IO.FileNotFoundException] { break }
+        catch [IO.DirectoryNotFoundException] { break }
+        if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Fail "a link is in the path: $part" }
+    }
     return $full
 }
 $Lines = New-Object 'System.Collections.Generic.List[string]'
@@ -146,11 +156,11 @@ $SnapshotPath = Plain $Snapshot
 if ((Test-Path -LiteralPath $SnapshotPath) -and -not $Force) { Fail "$SnapshotPath is there already, and a snapshot is not written over another (-Force says that it may be)" }
 $KeepFolders = @(Pieces $Keep | ForEach-Object { Plain $_ })
 foreach ($folder in $KeepFolders) {
-    if ($SnapshotPath -ieq $folder -or $SnapshotPath.StartsWith("$folder\", [StringComparison]::OrdinalIgnoreCase)) { Fail "the snapshot $SnapshotPath would be written in $folder, which is to be left as it is: write it somewhere else" }
+    if ($SnapshotPath -ieq $folder -or $SnapshotPath.StartsWith($folder.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { Fail "the snapshot $SnapshotPath would be written in $folder, which is to be left as it is: write it somewhere else" }
 }
 if ($Install) {
     $installTop = Plain $Install
-    if ($SnapshotPath -ieq $installTop -or $SnapshotPath.StartsWith("$installTop\", [StringComparison]::OrdinalIgnoreCase)) { Fail "the snapshot $SnapshotPath would be written in $installTop, which the setup program takes away: write it somewhere else" }
+    if ($SnapshotPath -ieq $installTop -or $SnapshotPath.StartsWith($installTop.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { Fail "the snapshot $SnapshotPath would be written in $installTop, which the setup program takes away: write it somewhere else" }
 }
 
 foreach ($folder in $KeepFolders) { Add-Tree 'keep' $folder }
