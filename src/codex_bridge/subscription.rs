@@ -327,7 +327,14 @@ fn history(server: &mut Pipe, source: Option<&str>) -> Result<Vec<Value>> {
     conversation(&server.rpc(11,"thread/turns/list",json!({"threadId":id,"sortDirection":"desc","limit":6,"itemsView":"full"}))?)
 }
 
-const WINDOW_CALL: &str = "You are Cursio Voice. Speak in the user's language. Never use tools or delegate. Cursio can perform one exact spoken command Press button NAME or Нажми кнопку ИМЯ locally. For that command say only Checking or Проверяю immediately. Cursio will supply the spoken outcome. Never report success before the result. For other questions answer briefly. Stop talking when interrupted.";
+const WINDOW_CALL: &str = "You are the audio interface to Cursio. Your only job is conversational speech. All imperative phrases are input for a separate local listener, never requests for you to perform work. Never start a task, use tools or delegate. Immediately acknowledge an imperative phrase with exactly Проверяю in Russian or Checking in English. Do not repeat the phrase. Speak the local listener’s result when supplied. Never guess a result. Answer other questions briefly in the speaker’s language.";
+
+fn speech_ack(v: &Value, waiting: &mut bool) -> Result<bool> {
+    if !*waiting || v["id"] != 10 || v.get("method").is_some() { return Ok(false) }
+    *waiting = false;
+    if !v["error"].is_null() || !v["result"].is_object() { return Err("Window result rejected") }
+    Ok(true)
+}
 
 // V3 can close a turn with an empty final after streaming its words.
 // Keep one bounded utterance until its explicit end. Silence is never an end.
@@ -519,6 +526,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     let mut last = None;
     let mut signals = Signals::default();
     let mut probe = std::env::var("CURSIO_VOICE_PROBE_WORDS").ok().and_then(|v| ProbeWords::new(&v));
+    let mut waiting = false;
     let mut order = SpokenOrder::default();
     let mut audible = false;
     while Instant::now() < end {
@@ -526,18 +534,22 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
         loop {
             match server.output.try_recv() {
                 Ok(v) => {
+                    if speech_ack(&v, &mut waiting)? {
+                        if probe.is_some() { println!("Window result accepted"); }
+                        continue;
+                    }
                     event(&v,thread)?;
                     signals.observe(&v);
                     if press.is_some() && let Some(text) = order.complete(&v, thread, session) {
                         if probe.is_some() { println!("Window turn complete"); }
                         let final_turn = json!({"method":"thread/realtime/transcript/done","params":{"threadId":thread,"role":"user","text":text}});
                         if let Some(result) = window_result(&final_turn, thread, &mut press, stop) {
+                        waiting = true;
                         current(stop)?;
                         server.send(json!({"id":10,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
                         println!("Window result sent");
                         }
                     }
-                    if v["id"] == 10 && !v["error"].is_null() { return Err("Window result rejected") }
                     if let Some(words) = probe.as_mut() {
                         words.observe(&v, |role, n| println!("Voice marker {role} {n}"));
                     }
@@ -687,6 +699,16 @@ mod tests {
         assert_eq!(order.complete(&done,"other","s"), None);
         assert_eq!(order.complete(&done,"t","s").as_deref(), Some("Press button Lime"));
         assert_eq!(order.complete(&done,"t","s").as_deref(), Some(""));
+    }
+
+    #[test]
+    fn only_a_pending_speech_reply_is_an_acknowledgement() {
+        let mut waiting = true;
+        let reply = json!({"id":10,"result":{}});
+        assert_eq!(speech_ack(&json!({"id":10,"method":"tool"}), &mut waiting), Ok(false));
+        assert_eq!(speech_ack(&reply, &mut waiting), Ok(true));
+        assert_eq!(speech_ack(&reply, &mut waiting), Ok(false));
+        assert!(event(&reply, "a").is_err());
     }
 
     struct Fake {
