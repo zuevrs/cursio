@@ -154,7 +154,8 @@ fn one_confirmation_sends_once_per_assistant_without_forwarding_replies(cx: &mut
     let (a, b) = (rows_of(cx, &ws, MIRA), rows_of(cx, &ws, KIT));
     assert_eq!(a.person, [WORDS]);
     assert_eq!(a.agent.len(), 1);
-    assert_eq!(b.person, [WORDS]);
+    // The test adapter emits the user row only when it receives the dispatch below.
+    assert!(b.person.is_empty());
     assert!(b.agent.is_empty());
     assert_eq!(said_all().len(), 2, "an answer cannot dispatch another request");
     assert!(two.heard.is_empty(), "Kit's agent heard nothing");
@@ -214,7 +215,7 @@ fn two_mentions_reopen_with_one_reply_each_in_reverse_order_without_another_send
         for (pane, voice, own, other) in [(MIRA, "Mira", MIRA_RULE, KIT_RULE), (KIT, "Kit", KIT_RULE, MIRA_RULE)] {
             let press = delivery_for(if pane == MIRA { "conv-claude" } else { "conv-codex" });
             let [(Some(session), message)] = press.as_slice() else { panic!("one delivery per specialist") };
-            assert!(message.contains(own) && !message.contains(other));
+            assert!(message.contains(own) && !message.contains(other), "{voice} must receive only its rule: {message:?}");
             assert!(!message.contains("@Mira") && !message.contains("@Kit"));
             let mut adapter = Adapter::new(pane, voice);
             adapter.answers(cx, &ws, message);

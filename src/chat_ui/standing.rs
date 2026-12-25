@@ -31,6 +31,21 @@ impl ChatView {
         }
     }
 
+    /// Both recipients can be behind another tab. Refresh their own standing even if neither has rendered yet.
+    pub(crate) fn send_handover_after(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let words = self.draft(cx);
+        let files: Vec<_> = self.files.iter().map(|file| file.path.clone()).collect();
+        cx.defer_in(window, move |this, window, cx| {
+            if this.draft(cx) != words || this.editing.is_some()
+                || !this.files.iter().map(|file| &file.path).eq(files.iter()) {
+                return;
+            }
+            this.look_for_standing(cx);
+            this.send_written(window, cx);
+            this.look_for_standing(cx);
+        });
+    }
+
     /// The Thread is an assistant's and has told nothing of who it is: the note goes in front of the message that is said next, where nothing else of the window's goes in front of it. A command
     /// of the agent goes alone and the note waits for words that are none (`chat_restart::take_prelude`).
     pub(super) fn take_up_the_standing(&mut self) {
