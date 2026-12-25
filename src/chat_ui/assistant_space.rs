@@ -53,6 +53,7 @@ pub enum Act {
 #[derive(Default)]
 pub(super) struct Shown {
     tab: PageTab,
+    task_filter: Option<Stand>,
     pub(super) search: Option<Entity<Field>>,
     away: bool,
     /// The saved view was taken (once, when a page is first given).
@@ -172,6 +173,7 @@ impl ChatView {
         if !self.assistant_page.given || self.assistant_page.away {
             return;
         }
+        self.assistant_page.task_filter = None;
         self.assistant_page.search = None;
         self.assistant_page.away = true;
         self.page_moved(cx);
@@ -194,6 +196,7 @@ impl ChatView {
         if self.assistant_page.tab == tab {
             return;
         }
+        self.assistant_page.task_filter = None;
         self.assistant_page.search = None;
         self.assistant_page.tab = tab;
         self.page_moved(cx);
@@ -449,9 +452,44 @@ impl ChatView {
     /// The tasks of the assistant in the Project, as many as the tab says.
     fn space_tasks(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
-        let rows: Vec<AnyElement> = space.tasks.iter().enumerate().map(|(at, task)| self.task_line(format!("assistant-space-task-{at}"), task, cx)).collect();
-        let body = if rows.is_empty() { self.nothing_words(crate::assistant_space::empty_words(PageTab::Tasks)) } else { lines(theme, rows).into_any_element() };
-        vec![div().w_full().flex().flex_col().gap(px(8.0)).child(part_title(theme, tr!("Tasks"))).child(body).into_any_element()]
+        let active = self.assistant_page.task_filter;
+        let same = |a: Stand, b: Stand| a == b || (a.asks_you() && b.asks_you());
+        let rows: Vec<AnyElement> = space.tasks.iter().enumerate()
+            .filter(|(_, task)| active.is_none_or(|stand| same(stand, task.stand)))
+            .map(|(at, task)| self.task_line(format!("assistant-space-task-{at}"), task, cx)).collect();
+        let body = if rows.is_empty() {
+            self.nothing_words(if active.is_some() { tr!("No matches") } else { crate::assistant_space::empty_words(PageTab::Tasks) })
+        } else { lines(theme, rows).into_any_element() };
+        // One chip for every kind of decision. Keep All reachable if the last matching task just finished.
+        let states = [
+            ("needs", Stand::NeedsYou(crate::assistant_space::Need::Answer)), ("working", Stand::Working),
+            ("blocked", Stand::Blocked), ("failed", Stand::Failed), ("done", Stand::Done), ("stopped", Stand::Stopped),
+        ];
+        let chip = |key: &str, choice: Option<Stand>, count: usize, cx: &mut Context<Self>| {
+            let id = format!("assistant-tasks-filter-{key}");
+            let label = choice.map(Stand::words).unwrap_or_else(|| tr!("All"));
+            let button = crate::controls::chip(SharedString::from(id.clone()), format!("{label} {count}"), theme)
+                .selected(choice == active).on(Tone::Raised)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.assistant_page.task_filter = choice;
+                    cx.notify();
+                }));
+            named(button, move || id)
+        };
+        let mut filters = Vec::new();
+        for (key, state) in states {
+            let count = space.tasks.iter().filter(|task| same(task.stand, state)).count();
+            if count > 0 || active == Some(state) {
+                filters.push(chip(key, Some(state), count, cx));
+            }
+        }
+        let heading = if filters.len() > 1 || active.is_some() {
+            div().w_full().flex().flex_wrap().gap(px(S2)).child(chip("all", None, space.tasks.len(), cx)).children(filters).into_any_element()
+        } else {
+            part_title(theme, tr!("Tasks")).into_any_element()
+        };
+        vec![div().w_full().flex().flex_col().gap(px(8.0)).child(heading).child(body).into_any_element()]
     }
 
     /// The decisions of the assistant in the Project, the ones that wait for a yes first. The card that changes them is one press away, at the head of the part, and the first decision is made with the

@@ -152,6 +152,22 @@ fn a_tab_that_is_pressed_shows_the_tasks_that_the_count_says_and_is_told_to_the_
 }
 
 #[gpui_kit::test]
+fn filtering_tasks_keeps_the_original_operation_and_reset_restores_the_list(cx: &mut TestAppContext) {
+    let (_guard, handle, _, heard) = up(cx, View::default());
+    drawn(cx, handle);
+    press(cx, handle, "assistant-space-tab-tasks");
+    press(cx, handle, "assistant-tasks-filter-done");
+    let names = drawn(cx, handle);
+    assert!(!names.iter().any(|name| name == "assistant-space-task-0"));
+    press(cx, handle, "assistant-space-task-1");
+    assert_eq!(heard.acts.borrow().last(), Some(&SpaceAct::Open(Go::Task("t2".into()))));
+    press(cx, handle, "assistant-tasks-filter-needs");
+    assert!(!drawn(cx, handle).iter().any(|name| name == "assistant-space-task-1"));
+    press(cx, handle, "assistant-tasks-filter-all");
+    assert_eq!(drawn(cx, handle).iter().filter(|name| name.starts_with("assistant-space-task-")).count(), 2);
+}
+
+#[gpui_kit::test]
 fn a_line_that_is_pressed_asks_the_window_to_go_where_it_leads_and_the_page_stays_until_it_has(cx: &mut TestAppContext) {
     let (_guard, handle, view, heard) = up(cx, View::default());
     drawn(cx, handle);
