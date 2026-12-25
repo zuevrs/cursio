@@ -44,7 +44,7 @@ impl Tasks {
         let Some((chat, false)) = space.read(cx).voice_chat_to_say(pane, cx) else { return };
         if crate::screen::attended::thread_name(chat.entity_id().as_u64()) != thread { return }
         if station::tool_wait_of(Agent::Codex.key(), thread).0 {
-            if std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some() { println!("voice_thread_tools_pending"); }
+            crate::codex_bridge::subscription::assignment::trace_delivery(false);
             return;
         }
         let call = Call(seat.number);
@@ -54,7 +54,7 @@ impl Tasks {
             space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
             return;
         };
-        if std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some() { println!("voice_thread_task_accepted"); }
+        crate::codex_bridge::subscription::assignment::trace_delivery(true);
         let mut tap = ReplyTap::new();
         self.count += 1;
         tap.arm(TurnId::for_direct(call, self.count), &request.words);
