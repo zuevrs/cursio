@@ -128,11 +128,14 @@ pub(super) fn read_with(path: &Path, name: &str, between: impl FnOnce()) -> Resu
     if bytes.len() as u64 > MOST_FILE {
         return Err(Refusal::TooBig);
     }
-    // The file that was opened and the file that is at the path now are both as they were: a write in place moves the first, a rename over it moves the second.
+    // A replacement may keep both the length and the time of the old file. Compare the open file to the one at the name, as a save does.
+    let held = crate::quick_edit::held_identity_of(&file, &before);
     let unmoved = |now: &std::fs::Metadata| now.len() == before.len() && now.modified().ok() == before.modified().ok();
     let after = file.metadata().map_err(unreadable)?;
     let at_path = std::fs::metadata(path).ok();
-    if bytes.len() as u64 != before.len() || !unmoved(&after) || !at_path.as_ref().is_some_and(unmoved) {
+    if bytes.len() as u64 != before.len() || !unmoved(&after)
+        || !at_path.as_ref().is_some_and(|meta| unmoved(meta) && crate::quick_edit::identity_of(meta, path) == held)
+    {
         return Err(Refusal::Changed);
     }
     let text = String::from_utf8(bytes).map_err(|_| Refusal::NotText)?;

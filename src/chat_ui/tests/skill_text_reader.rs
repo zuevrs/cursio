@@ -115,6 +115,17 @@ fn a_file_that_changes_while_it_is_read_is_refused_whether_it_is_written_in_plac
         std::fs::rename(&other, &path).unwrap();
     });
     assert_eq!(replaced, Err(Refusal::Changed), "another file came to its place");
+    let same_size = skill_file(&dir, "same", "old");
+    let modified = std::fs::metadata(&same_size).unwrap().modified().unwrap();
+    let replaced = skill_text::read_with(&same_size, "same", || {
+        let other = same_size.with_file_name("SKILL.new");
+        std::fs::write(&other, "new").unwrap();
+        std::fs::File::options().write(true).open(&other).unwrap().set_modified(modified).unwrap();
+        std::fs::rename(&other, &same_size).unwrap();
+        assert_eq!(std::fs::metadata(&same_size).unwrap().modified().unwrap(), modified);
+    });
+    assert_eq!(replaced, Err(Refusal::Changed), "the file changed without changing the length or time");
+    assert_eq!(skill_text::read(&same_size, "same").as_deref(), Ok("new"));
     let grown = skill_file(&dir, "grow", "---\nname: grow\n---\nsmall");
     let outgrown = skill_text::read_with(&grown, "grow", || {
         std::fs::write(&grown, "x".repeat(crate::library::MAX_NATIVE_FILE as usize + 10)).unwrap();

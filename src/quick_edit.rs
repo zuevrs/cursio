@@ -211,7 +211,7 @@ pub(crate) fn identity_of(meta: &Metadata, path: &Path) -> Option<(u64, u64)> {
 
 /// The same for a file that is held open (`meta` is what it said of itself): the number of the file whose bytes are being read, which is not the number of what its name leads to if another program puts
 /// another file at the name meanwhile. A save checks the file at the name against the number, the size and the time that were taken down, so the number must be that of the file that was read.
-fn held_identity_of(file: &std::fs::File, meta: &Metadata) -> Option<(u64, u64)> {
+pub(crate) fn held_identity_of(file: &std::fs::File, meta: &Metadata) -> Option<(u64, u64)> {
     #[cfg(unix)]
     {
         let _ = file;
