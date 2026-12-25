@@ -315,6 +315,8 @@ fn the_role_keeps_the_request_after_a_code_example_in_a_return_separated_message
 #[test]
 fn the_role_skips_code_examples_with_shorter_or_mixed_fences_and_quoted_blocks() {
     for example in [
+        "-\t```rust\ncode fragment here\n```",
+        "1.\t~~~\ncode fragment here\n~~~",
         "~~~~markdown\n~~~\ncode fragment here\n~~~~",
         "~~~markdown\n```\ncode fragment here\n~~~",
         "> ~~~rs\n> code fragment here\n> ~~~",

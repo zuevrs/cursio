@@ -357,12 +357,15 @@ fn making_another_like_an_assistant_keeps_only_its_role_and_agents_through_cance
     with(cx, handle, &ws, |ws, _, _| {
         let sheet = ws.assistants.sheet.as_mut().expect("the sheet is open");
         sheet.fields.role = "triages bug reports".to_string();
+        assert!(sheet.fields.conversation_rules.is_empty());
+        sheet.fields.conversation_rules = "Group by severity".into();
         sheet.fields.works_model = "large".to_string();
         sheet.fields.folders = vec![elsewhere.clone()];
     });
     click(cx, handle, "assistant-sheet", "assistant-sheet-save");
     let (fault, typed) = refused(cx, &ws);
     assert!(fault.is_some(), "the refusal is said in words");
+    assert_eq!(typed.conversation_rules, "Group by severity");
     assert_eq!((typed.name.as_str(), typed.role.as_str(), typed.works_model.as_str(), typed.folders.clone()), ("Mira", "triages bug reports", "large", vec![elsewhere.clone()]), "and what was typed stays");
     assert_eq!(std::fs::read(&file).expect("the file is there"), kept, "nothing was written by the refusal");
 
@@ -380,6 +383,7 @@ fn making_another_like_an_assistant_keeps_only_its_role_and_agents_through_cance
     assert_eq!(after.all().len(), 2, "one assistant was made, not two");
     let wren = after.active().find(|one| one.name == "Wren").expect("Wren is kept");
     assert_ne!(wren.id, source, "an identity of its own");
+    assert_eq!(wren.conversation_rules, "Group by severity");
     assert_eq!(wren.role, "triages bug reports", "the role that was typed");
     assert_eq!((wren.talks.clone(), wren.works.clone()), (seat_with("claude", "opus"), Some(seat_with("codex", "large"))), "the agents of the example, and the model that was changed");
     assert_eq!(wren.scope, Scope::Personal);

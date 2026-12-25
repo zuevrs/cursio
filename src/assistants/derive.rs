@@ -113,9 +113,9 @@ fn unmarked(line: &str) -> &str {
         let hashes = rest.trim_start_matches('#');
         let next = if let Some(after) = rest.strip_prefix('>') {
             after
-        } else if hashes.len() < rest.len() && hashes.starts_with(' ') {
+        } else if hashes.len() < rest.len() && hashes.starts_with([' ', '\t']) {
             hashes
-        } else if let Some(after) = ['-', '*', '+'].iter().find_map(|mark| rest.strip_prefix(*mark)).filter(|after| after.starts_with(' ')) {
+        } else if let Some(after) = ['-', '*', '+'].iter().find_map(|mark| rest.strip_prefix(*mark)).filter(|after| after.starts_with([' ', '\t'])) {
             after
         } else if let Some(after) = numbered(rest) {
             after
@@ -130,7 +130,7 @@ fn unmarked(line: &str) -> &str {
 fn numbered(line: &str) -> Option<&str> {
     let digits = line.chars().take_while(char::is_ascii_digit).count();
     let after = line.get(digits..).filter(|_| (1..=3).contains(&digits))?;
-    after.strip_prefix(['.', ')']).filter(|after| after.starts_with(' '))
+    after.strip_prefix(['.', ')']).filter(|after| after.starts_with([' ', '\t']))
 }
 
 /// `line` as a role that fits: all of it where it has no more letters than a role may, or else its first words, with `\u{2026}` where they end, so that the cut is seen.
