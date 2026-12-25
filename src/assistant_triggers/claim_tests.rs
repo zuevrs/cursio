@@ -248,6 +248,29 @@ fn a_change_of_files_that_is_held_stays_a_change_and_is_said_once() {
 }
 
 #[test]
+fn held_pull_requests_stay_consumed_when_capacity_returns() {
+    let mut book = bare();
+    let id = bare_trigger(&mut book, &someone(), "on github pr_opened", plenty());
+    let news = |number| Want {
+        cause: Cause::Github { event: "pr_opened".to_string(), number },
+        key: github_key(PrEvent::Opened, number),
+        advance: Advance::Nothing,
+        memory: GITHUB_MEMORY,
+        ..time_want(&book, &id, 0)
+    };
+    let deliveries = [news(7), news(8)];
+    let full = Caps { person_at_once: 0, ..Caps::default() };
+    for want in &deliveries {
+        assert!(matches!(book.decide(want, &full, T0).unwrap(), Decision::Held(_)));
+    }
+    for want in &deliveries {
+        assert_eq!(book.decide(want, &Caps::default(), T0 + 1).unwrap(), Decision::Duplicate);
+    }
+    assert_eq!(skipped(&book), 2);
+    assert!(matches!(book.decide(&deliveries[0], &Caps::default(), T0 + GITHUB_MEMORY).unwrap(), Decision::Go(_)));
+}
+
+#[test]
 fn news_of_a_pull_request_that_is_heard_again_is_the_same_news() {
     let mut book = bare();
     let id = bare_trigger(&mut book, &someone(), "on github pr_opened", plenty());

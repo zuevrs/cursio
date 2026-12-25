@@ -143,14 +143,17 @@ impl Book {
         if trigger.revision != want.seen {
             return Ok(Decision::Quiet(CHANGED_SINCE));
         }
-        let duplicate = self.is_handled(at, &want.advance)
-            || (want.memory > 0 && self.receipts_of(&trigger.id).any(|receipt| receipt.is_run() && receipt.key == want.key && (now - receipt.at).max(0) < want.memory));
-        if duplicate {
-            if want.memory > 0
-                && let Some(first) = self.receipts.iter().rposition(|receipt| receipt.trigger == trigger.id && receipt.is_run() && receipt.key == want.key)
-            {
-                self.receipt_mut(first).repeats += 1;
-            }
+        if self.is_handled(at, &want.advance) {
+            return Ok(Decision::Duplicate);
+        }
+        // A held delivery consumes the event too, even if the limit clears before it is delivered again.
+        if want.memory > 0
+            && let Some(slot) = self.receipts.iter().rposition(|line| {
+                line.trigger == trigger.id && line.key == want.key && now.saturating_sub(line.at) < want.memory
+            })
+        {
+            let line = self.receipt_mut(slot);
+            line.repeats = line.repeats.saturating_add(1);
             return Ok(Decision::Duplicate);
         }
         if let Err(held) = limits::check(self, &trigger, &want.active, caps, now) {
@@ -161,7 +164,7 @@ impl Book {
             let last = self.receipts.iter().rposition(|line| line.trigger == trigger.id);
             let same = last.filter(|slot| {
                 let line = &self.receipts[*slot];
-                line.stage == Stage::Skipped && line.skip == Some(held.skip()) && line.why == words
+                want.memory == 0 && line.stage == Stage::Skipped && line.skip == Some(held.skip()) && line.why == words
             });
             match same {
                 // The same hold, still: one line however many moments it covers, which says how many came after the first (and a change of files, which is looked at again and again, writes nothing).

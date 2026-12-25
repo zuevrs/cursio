@@ -259,6 +259,7 @@ fn a_check_by_hand_is_allowed_while_a_trigger_is_off_and_counts_like_any_other_r
     rig.run(|process| process.driver.disable(&id, T0 + 10)).unwrap();
     let woke = rig.run(|process| process.driver.run_now(&id, Cause::Manual, T0 + 20).unwrap());
     assert_eq!(woke, Woke::Started { n: 2 });
+    assert_eq!(rig.run(|process| process.driver.run_now(&id, Cause::Manual, T0 + 20).unwrap()), Woke::Duplicate);
     assert_eq!(rig.book().get(&id).unwrap().state, State::Disabled);
     assert_eq!(shown(&rig, T0 + 30).counts.today, 2, "the trial and the check count in the day");
     assert!(rig.run(|process| process.driver.run_now(&id, Cause::Files, T0 + 40)).is_err(), "only a person's own run is made this way");

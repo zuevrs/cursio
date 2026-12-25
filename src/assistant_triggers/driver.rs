@@ -498,7 +498,7 @@ impl<'a> Driver<'a> {
             cause,
             key: format!("hand:{now}"),
             advance: Advance::Nothing,
-            memory: 0,
+            memory: 1,
             defer: false,
             active: Active::default(),
             passed: 0,
