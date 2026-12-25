@@ -138,7 +138,7 @@ impl ChatView {
         }
 
         let mut details = Vec::new();
-        if let Some(log) = log.filter(|log| !log.agentless && !log.over && !log.asleep && !log.waking && agent.is_some() && self.local) {
+        if let Some(log) = self.terminal.read(cx).chat().filter(|log| !log.agentless && !log.over && !log.asleep && !log.waking && agent.is_some() && self.local) {
             let omitted = log.quiet_of(chat::QuietKey::Tools).map(|_| "");
             // Calls in carried history cannot establish a connection for the new agent.
             let seen = if log.voices.is_empty() && !log.carried_by_fork && log.brief_rows == 0 {
