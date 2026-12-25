@@ -86,8 +86,10 @@ impl Workspace {
             return;
         }
         let Some((one, binding)) = base.sole_holder_of(&turn.session) else { return };
+        // ACP shortens the home folder to ~ in the greeting. Check the actual local folder against the current grant.
+        let Some(folder) = log.folder() else { return };
         if binding.part != Part::Talks || one.revision != turn.revision || one.talks.agent != turn.of.agent
-            || !one.check_use("", std::path::Path::new(&log.cwd)).is_ok_and(|clear| clear.project == turn.of.project)
+            || !one.check_use("", &folder).is_ok_and(|clear| clear.project == turn.of.project)
         {
             return;
         }

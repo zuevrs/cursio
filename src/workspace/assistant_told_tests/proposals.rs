@@ -27,6 +27,37 @@ fn done(how: How) -> Event {
 }
 
 #[gpui_kit::test]
+fn an_answer_under_the_home_folder_rechecks_the_project_before_proposing(cx: &mut TestAppContext) {
+    let Stage { _holds, handle, ws, store, memory } = stage(cx, "suggest-home", &[(TAB, "one")]);
+    let mut ada = begun(cx, handle, &ws, &store, "Ada");
+    let root = std::path::PathBuf::from(&ada.root);
+    let _home = crate::procinfo::pin_home_in_test(root.parent().unwrap().to_path_buf());
+    ada.root = format!("~/{}", root.file_name().unwrap().to_str().unwrap());
+    names_the_conversation(cx, &ws, &ada, "conv-ada");
+    changed(cx, &ws);
+    let reply = "Предлагаю запомнить правило проекта: Группировать примеры по дате.";
+    let asked_once = says(cx, handle, &ws, &ada, &format!("Ответь ровно одной строкой: {reply}"));
+    answer(cx, &ws, &ada, vec![
+        asked(&asked_once[0]),
+        Event::Note { text: "Model metadata unavailable".into(), bad: false },
+        Event::Thought { text: "Checking the rule".into() },
+        said(reply),
+        done(How::Fine),
+    ]);
+    let book = memory.read();
+    assert_eq!(book.all().len(), 1);
+    let one = &book.all()[0];
+    assert_eq!((&one.owner, &one.project, one.state), (&ada.id, &ada.project, State::Proposed));
+    assert_eq!(one.text, "Группировать примеры по дате.");
+    assert!(matches!(way(&store.read(), one, ""), Way::Open { session, message: Some(1), .. } if session == "conv-ada"));
+
+    let next = says(cx, handle, &ws, &ada, QUESTION);
+    let _moved = crate::procinfo::pin_home_in_test(project_folder("suggest-elsewhere"));
+    answer(cx, &ws, &ada, vec![asked(&next[0]), said(ANSWER), done(How::Fine)]);
+    assert_eq!(memory.read().all(), book.all(), "the same shortened name outside the grant is refused");
+}
+
+#[gpui_kit::test]
 fn an_answer_in_the_assistants_own_folder_proposes_once_with_a_source_and_waits_for_keep(cx: &mut TestAppContext) {
     let Stage { _holds, handle, ws, store, memory } = stage(cx, "suggest", &[(TAB, "one")]);
     let vera = begun(cx, handle, &ws, &store, "Vera");

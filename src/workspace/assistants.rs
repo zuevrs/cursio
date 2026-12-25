@@ -590,7 +590,7 @@ impl Workspace {
                 .filter(|(_, tie)| tie.is_active() && tie.part == Part::Talks && tie.who.host.is_empty()
                     && tie.who.agent == agent && tie.conversation.as_deref() == Some(session));
             let (one, tie) = matching.next()?;
-            if matching.next().is_some() || !one.check_use("", std::path::Path::new(&terminal.chat()?.cwd)).is_ok_and(|clear| clear.project == tie.project) {
+            if matching.next().is_some() || !one.check_use("", &terminal.chat()?.folder()?).is_ok_and(|clear| clear.project == tie.project) {
                 return None;
             }
             return Some(format!("{}:{}", one.id.as_str(), tie.project.as_str()));
