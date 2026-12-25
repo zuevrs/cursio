@@ -328,41 +328,72 @@ if ($NoThirdParty) {
 # commit (the same tree is the same zip).
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$Zip = Join-Path $Dest $ZipName
-if (Test-Path -LiteralPath $Zip) { Remove-Item -LiteralPath $Zip -Force }
-$files = New-Object 'System.Collections.Generic.SortedDictionary[string,string]' -ArgumentList ([StringComparer]::Ordinal)
-foreach ($file in Get-ChildItem -LiteralPath $Stage -Recurse -File) { $files[$file.FullName.Substring($Stage.Length + 1).Replace('\', '/')] = $file.FullName }
-$stream = [IO.File]::Open($Zip, [IO.FileMode]::Create, [IO.FileAccess]::Write)
-try {
-    $archive = New-Object IO.Compression.ZipArchive -ArgumentList $stream, ([IO.Compression.ZipArchiveMode]::Create)
+function Write-Archive([string]$Zip) {
+    $files = New-Object 'System.Collections.Generic.SortedDictionary[string,string]' -ArgumentList ([StringComparer]::Ordinal)
+    foreach ($file in Get-ChildItem -LiteralPath $Stage -Recurse -File) { $files[$file.FullName.Substring($Stage.Length + 1).Replace('\', '/')] = $file.FullName }
+    $stream = [IO.File]::Open($Zip, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
     try {
-        foreach ($name in $files.Keys) {
-            $made = $archive.CreateEntry($name, [IO.Compression.CompressionLevel]::Optimal)
-            $made.LastWriteTime = $when
-            $into = $made.Open()
-            try {
-                $from = [IO.File]::OpenRead($files[$name])
-                try { $from.CopyTo($into) } finally { $from.Dispose() }
-            } finally { $into.Dispose() }
+        $archive = New-Object IO.Compression.ZipArchive -ArgumentList $stream, ([IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($name in $files.Keys) {
+                $made = $archive.CreateEntry($name, [IO.Compression.CompressionLevel]::Optimal)
+                $made.LastWriteTime = $when
+                $into = $made.Open()
+                try {
+                    $from = [IO.File]::OpenRead($files[$name])
+                    try { $from.CopyTo($into) } finally { $from.Dispose() }
+                } finally { $into.Dispose() }
+            }
+        } finally { $archive.Dispose() }
+    } finally { $stream.Dispose() }
+
+    # What was written is read back: every entry is the file it came from.
+    $read = [IO.Compression.ZipFile]::OpenRead($Zip)
+    try {
+        if ($read.Entries.Count -ne $files.Count) { Fail "the zip has $($read.Entries.Count) entries and $($files.Count) files were meant for it" }
+        foreach ($made in $read.Entries) {
+            $one = $made.Open()
+            try { $hash = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($one)) -replace '-', '').ToLowerInvariant() } finally { $one.Dispose() }
+            if ($hash -ne (Get-FileHash -LiteralPath $files[$made.FullName] -Algorithm SHA256).Hash.ToLowerInvariant()) { Fail "the entry $($made.FullName) is not the file it was made from" }
+            Say ('  {0,12}  {1}' -f $made.Length, $made.FullName)
         }
-    } finally { $archive.Dispose() }
-} finally { $stream.Dispose() }
+    } finally { $read.Dispose() }
 
-# What was written is read back: every entry is the file it came from.
-$read = [IO.Compression.ZipFile]::OpenRead($Zip)
-try {
-    if ($read.Entries.Count -ne $files.Count) { Fail "the zip has $($read.Entries.Count) entries and $($files.Count) files were meant for it" }
-    foreach ($made in $read.Entries) {
-        $one = $made.Open()
-        try { $hash = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($one)) -replace '-', '').ToLowerInvariant() } finally { $one.Dispose() }
-        if ($hash -ne (Get-FileHash -LiteralPath $files[$made.FullName] -Algorithm SHA256).Hash.ToLowerInvariant()) { Fail "the entry $($made.FullName) is not the file it was made from" }
-        Say ('  {0,12}  {1}' -f $made.Length, $made.FullName)
+    # The checksum file: HEX, two spaces, the name; a line feed.
+    $zipHash = (Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText("$Zip.sha256", "$zipHash  $ZipName`n", $ascii)
+    return $zipHash
+}
+
+# A file in the stage can still be open, or the disk can fill up. Check the new zip and write its checksum
+# before touching a previous build. Keep the old zip until both names have moved into place.
+function Save-Archive([string]$Zip) {
+    $work = "$Zip.$([Guid]::NewGuid().ToString('N')).tmp"
+    $backup = "$work.previous"
+    try {
+        $hash = Write-Archive $work
+        $hadZip = [IO.File]::Exists($Zip)
+        if ($hadZip) { [IO.File]::Replace($work, $Zip, $backup) }
+        else { [IO.File]::Move($work, $Zip) }
+        try {
+            if ([IO.File]::Exists("$Zip.sha256")) { [IO.File]::Replace("$work.sha256", "$Zip.sha256", "$backup.sha256") }
+            else { [IO.File]::Move("$work.sha256", "$Zip.sha256") }
+        } catch {
+            if ($hadZip) { [IO.File]::Replace($backup, $Zip, $work) }
+            else { [IO.File]::Delete($Zip) }
+            throw
+        }
+        [IO.File]::Delete($backup)
+        [IO.File]::Delete("$backup.sha256")
+        return $hash
+    } finally {
+        [IO.File]::Delete($work)
+        [IO.File]::Delete("$work.sha256")
     }
-} finally { $read.Dispose() }
+}
 
-# The checksum file: HEX, two spaces, the name; a line feed.
-$zipHash = (Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash.ToLowerInvariant()
-[IO.File]::WriteAllText("$Zip.sha256", "$zipHash  $ZipName`n", $ascii)
+$Zip = Join-Path $Dest $ZipName
+$zipHash = Save-Archive $Zip
 Say "$Zip ($((Get-Item -LiteralPath $Zip).Length) bytes)"
 Say "sha256 $zipHash"
 Say 'UNSIGNED: Windows SmartScreen asks about it (More info, Run anyway)'
