@@ -366,7 +366,19 @@ impl ChatView {
         });
         let sub = div().min_w_0().flex().items_center().gap(px(8.0)).text_size(px(THREAD_ROW)).text_color(dim(theme)).children(role).children(apart).children(project);
         // Keep the current conversation within reach even when older Threads fill the Overview.
-        let thread = widgets::button("assistant-space-open-thread", tr!("Open Thread"), widgets::Kind::Primary, theme)
+        let current = space.chats.iter().position(|chat| chat.here);
+        let label = current.map(|at| space.chats[at].title.trim()).filter(|title| !title.is_empty() && *title != tr!("Thread"))
+            .map(str::to_owned).unwrap_or_else(|| tr_f!("Talk to {name}", name = space.name));
+        let thread = div()
+            .id("assistant-space-open-thread")
+            .flex_1().min_w_0().flex().items_center().gap(px(S2))
+            .px(px(S2)).min_h(px(LINE_LEAST)).shaped(Form::Control)
+            .bg(mix(theme.chip, theme.text, 0.07))
+            .cursor_pointer()
+            .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Raised)))
+            .child(glyph(assets::CHAT, crate::controls::ICON_SMALL, theme.text))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text).child(SharedString::from(label)))
+            .child(glyph(assets::ARROW_RIGHT, crate::controls::ICON_SMALL, dim(theme)))
             .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 view.leave_space(cx);
@@ -381,8 +393,7 @@ impl ChatView {
                 cx.emit(ChatEvent::AssistantSpace(Act::Menu(event.position())));
             },
         ));
-        div()
-            .w_full()
+        let identity = div().w_full()
             .pt(px(28.0))
             .pb(px(14.0))
             .flex()
@@ -403,8 +414,17 @@ impl ChatView {
                     .child(sub)
                     .children(agent),
             )
-            .child(named(div().flex_none().child(thread), || "assistant-space-open-thread".to_string()))
-            .child(named(div().flex_none().child(more), || "assistant-space-more".to_string()))
+            .child(named(div().flex_none().child(more), || "assistant-space-more".to_string()));
+        let thread = named(thread, move || current.map_or_else(|| "assistant-space-talk".to_string(), |at| format!("assistant-space-chat-{at}")));
+        let fresh = widgets::button("assistant-space-new", tr!("New Thread"), widgets::Kind::Secondary, theme)
+            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                cx.emit(ChatEvent::AssistantSpace(Act::NewConversation));
+            }));
+        div().w_full().flex().flex_col().child(identity)
+            .child(div().w_full().flex().items_center().gap(px(S2))
+                .child(named(thread, || "assistant-space-open-thread".to_string()))
+                .child(named(div().flex_none().child(fresh), || "assistant-space-new".to_string())))
             .into_any_element()
     }
 
@@ -418,7 +438,8 @@ impl ChatView {
             let button = div()
                 .id(SharedString::from(format!("assistant-space-tab-{}", tab.key())))
                 .h(px(36.0))
-                .px(px(S3))
+                .min_w_0()
+                .px(px(S2))
                 .flex()
                 .items_center()
                 .gap(px(6.0))
@@ -427,7 +448,7 @@ impl ChatView {
                 .text_color(if on { theme.text } else { dim(theme) })
                 .when(on, |button| button.border_b_2().border_color(theme.text))
                 .when(!on, |button| button.pb(px(2.0)))
-                .child(tab.words())
+                .child(div().min_w_0().truncate().child(tab.words()))
                 .children(count.map(|count| {
                     div()
                         .h(px(16.0))
@@ -473,61 +494,31 @@ impl ChatView {
         div().w_full().flex().items_center().justify_between().child(part_title(theme, tr!("Memory"))).child(named(control, move || probe.to_string())).into_any_element()
     }
 
-    /// Keep the current Thread accessible even when newer conversations displace it.
+    /// The current conversation already has a direct link in the header.
     fn overview_threads(&self, space: &Space, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let fresh = widgets::button("assistant-space-new", tr!("New Thread"), widgets::Kind::Secondary, theme)
-            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                cx.emit(ChatEvent::AssistantSpace(Act::NewConversation));
-            }));
-        let current = space.chats.iter().position(|chat| chat.here);
-        let others = (0..space.chats.len()).filter(|at| Some(*at) != current);
-        let mut rows: Vec<_> = current.into_iter().chain(others)
+        let rows: Vec<_> = space.chats.iter().enumerate()
+            .filter(|(_, chat)| !chat.here)
             .take(crate::assistant_space::MOST_CHATS)
-            .map(|at| self.chat_line(format!("assistant-space-chat-{at}"), &space.chats[at], cx))
+            .map(|(at, chat)| self.chat_line(format!("assistant-space-chat-{at}"), chat, cx))
             .collect();
-        if current.is_none() {
-            let talk = div()
-                .id("assistant-space-talk")
-                .w_full()
-                .min_h(px(LINE_LEAST))
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .px(px(S2))
-                .cursor_pointer()
-                .shaped(Form::Control)
-                .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Raised)))
-                .text_size(px(WORDS))
-                .text_color(theme.text)
-                .child(glyph(assets::BOT, crate::controls::ICON_SMALL, dim(theme)))
-                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(tr_f!("Talk to {name}", name = space.name))))
-                .child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, dim(theme)))
-                .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    view.leave_space(cx);
-                }));
-            rows.insert(0, named(talk, || "assistant-space-talk".to_string()).into_any_element());
-        }
         div().w_full().flex().flex_col().gap(px(8.0))
-            .child(div().w_full().flex().items_center().justify_between()
-                .child(part_title(theme, tr!("Recent Threads")))
-                .child(named(div().flex_none().child(fresh), || "assistant-space-new".to_string())))
+            .child(part_title(theme, tr!("Recent Threads")))
             .child(lines(theme, rows))
             .into_any_element()
     }
 
     fn space_overview(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
-        let mut sections = vec![self.overview_threads(space, cx)];
+        let mut sections = Vec::new();
         let recent = space.today.items.is_empty() && !space.tasks.iter().any(|task| task.stand == Stand::Working);
 
         // Suggestions ask for a decision in Today. Until one is kept, an empty Memory section beneath them is misleading.
-        let suggestions = space.notes.iter().filter(|note| note.waits).count();
-        let items = if recent { &space.tasks } else { &space.today.items };
-        if !recent || !items.is_empty() {
-            let today_rows = items.iter().take(crate::assistant_space::MOST_TODAY).enumerate().map(|(at, item)| {
+        let suggestions = space.notes.iter().any(|note| note.waits);
+        let items = starter::highlights(&space.today.items, &space.tasks,
+            |item| item.stand.asks_you() || item.stand == Stand::Working, crate::assistant_space::MOST_TODAY);
+        if !items.is_empty() {
+            let today_rows = items.into_iter().enumerate().map(|(at, item)| {
                 let name = format!("assistant-space-today-{at}");
                 if item.go == Go::Decisions {
                     let mark = stand_mark(item.stand, &item.key, theme);
@@ -546,7 +537,7 @@ impl ChatView {
                     div().w_full().px(px(S2)).text_size(px(WORDS)).text_color(theme.text).child(SharedString::from(space.today.line.clone())),
                     || "assistant-space-today-line".to_string(),
                 )))
-                .when(!items.is_empty(), |column| column.child(lines(theme, today_rows)));
+                .child(lines(theme, today_rows));
             sections.push(today.into_any_element());
         }
         if space.tasks.is_empty() && space.today.items.is_empty() {
@@ -568,8 +559,11 @@ impl ChatView {
                 .child(self.nothing_words(tr!("Describe the goal and the result you want. Check Tasks for questions and progress.")))
                 .child(div().flex().child(named(div().flex_none().child(assign), || "assistant-space-assign".to_string()))).into_any_element());
         }
+        if space.chats.iter().any(|chat| !chat.here) {
+            sections.push(self.overview_threads(space, cx));
+        }
         let memory_rows: Vec<AnyElement> = space.pinned().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-pinned-{at}"), note, cx)).collect();
-        if suggestions == 0 || !memory_rows.is_empty() {
+        if !memory_rows.is_empty() || (!suggestions && !space.tasks.is_empty()) {
             let memory = div()
                 .w_full()
                 .flex()

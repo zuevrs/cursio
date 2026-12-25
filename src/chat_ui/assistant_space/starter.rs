@@ -8,6 +8,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn overnight_work_survives_a_busy_day_without_repeating_live_tasks() {
+        let tasks = [1, 2, 3, 4, 5];
+        let select = |today: &[i32], limit| highlights(today, &tasks, |n| *n < 3, limit).into_iter().copied().collect::<Vec<_>>();
+        assert_eq!(select(&[0, 1, 3, 4], 4), [0, 1, 2, 3]);
+        assert_eq!(select(&[3, 4, 5], 2), [1, 2]);
+        assert!(select(&[0], 0).is_empty());
+        assert_eq!(select(&[], 8), tasks);
+    }
+
+    #[test]
     fn only_a_blank_unclaimed_draft_accepts_a_starter() {
         assert!(can_seed("", false, false));
         for draft in [" ", "\n", "π", "a pending task"] {
@@ -16,4 +26,20 @@ mod tests {
         assert!(!can_seed("", true, false));
         assert!(!can_seed("", false, true));
     }
+}
+
+/// Today's feed includes decisions and can omit work started on an earlier day.
+/// Keep pending decisions ahead of running tasks and recent outcomes.
+pub(super) fn highlights<'a, T: PartialEq>(today: &'a [T], tasks: &'a [T], active: impl Fn(&T) -> bool, limit: usize) -> Vec<&'a T> {
+    let mut rows = Vec::new();
+    for item in today.iter().chain(tasks).filter(|item| active(item)) {
+        if rows.len() == limit {
+            return rows;
+        }
+        if !rows.contains(&item) {
+            rows.push(item);
+        }
+    }
+    rows.extend(tasks.iter().filter(|item| !active(item)).take(limit - rows.len()));
+    rows
 }

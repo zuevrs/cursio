@@ -185,6 +185,9 @@ impl Workspace {
             None,
         );
         // Where two share one name, what tells them apart is the last thing a narrow row gives up: the name is cut at its end and whose it is stays whole.
+        let role = (line.repair.is_none() && line.pulse != Pulse::Quiet && !line.role.trim().is_empty())
+            .then(|| div().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text_dim)
+                .child(SharedString::from(format!(" · {}", line.role))));
         let first_line = div()
             .min_w_0()
             .flex()
@@ -193,6 +196,7 @@ impl Workspace {
             .text_color(theme.text)
             .font_weight(crate::theme::medium())
             .child(div().min_w_0().truncate().child(SharedString::from(line.name.clone())))
+            .children(role)
             .children(whose.map(|whose| div().flex_none().whitespace_nowrap().child(SharedString::from(format!(" \u{b7} {whose}")))));
         let second_line = div()
             .min_w_0()
