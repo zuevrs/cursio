@@ -991,6 +991,7 @@ impl Workspace {
         };
         probe::named(
             controls::field_well(&theme, state)
+                .when(matches!(stop, Stop::Name | Stop::Role), |well| well.flex_1().min_w_0())
                 .id(name)
                 .cursor_text()
                 .on_mouse_down(
