@@ -33,6 +33,7 @@ use crate::design::{self, Surface as _, Tone, card as anatomy};
 use crate::field::{Field, FieldEvent};
 use crate::keymap::modes;
 use crate::vendors;
+use std::collections::BTreeMap;
 
 /// How wide the sheet is: kept inside the window by the room of its margins.
 const CARD_WIDTH: f32 = 340.0;
@@ -117,6 +118,9 @@ pub(super) struct Sheet {
     /// Where its words came from, for a new assistant that began from something.
     pub(super) began: Option<Began>,
     pub(super) fields: Fields,
+    /// Choices put aside while trying another agent on this sheet. Only the two current models are saved.
+    talk_models: BTreeMap<String, String>,
+    work_models: BTreeMap<String, String>,
     /// What the assistant was when the sheet was opened: what the words of a change are made from.
     base: Rc<Snapshot>,
     pub(super) name: Entity<Field>,
@@ -224,9 +228,30 @@ impl Sheet {
         self.refused = None;
     }
 
-    /// Chooses the agent that it talks with.
+    /// Model ids belong to the agent that offered them. Remember even a typed id, but never offer it to a different agent on a switch.
+    fn switch_model(aside: &mut BTreeMap<String, String>, model: &mut String, from: &str, to: &str) {
+        if from != to {
+            aside.insert(from.to_string(), std::mem::take(model));
+            *model = aside.remove(to).unwrap_or_default();
+        }
+    }
+
+    /// The work follows the change only when the person chose the same agent for it.
     fn choose_agent(&mut self, key: &str) {
+        Self::switch_model(&mut self.talk_models, &mut self.fields.model, &self.fields.agent, key);
+        if self.fields.works_agent.is_empty() {
+            Self::switch_model(&mut self.work_models, &mut self.fields.works_model, &self.fields.agent, key);
+        }
         self.fields.agent = key.to_string();
+        self.fault = None;
+        self.refused = None;
+    }
+
+    fn choose_works(&mut self, key: &str) {
+        let from = if self.fields.works_agent.is_empty() { &self.fields.agent } else { &self.fields.works_agent };
+        let to = if key.is_empty() { self.fields.agent.as_str() } else { key };
+        Self::switch_model(&mut self.work_models, &mut self.fields.works_model, from, to);
+        self.fields.works_agent = key.to_string();
         self.fault = None;
         self.refused = None;
     }
@@ -259,7 +284,7 @@ impl Sheet {
         keys.extend(self.agents.iter().map(|offered| offered.key.clone()));
         let now = keys.iter().position(|key| *key == self.fields.works_agent).unwrap_or(0);
         let to = if forward { (now + 1).min(keys.len() - 1) } else { now.saturating_sub(1) };
-        self.fields.works_agent = keys[to].clone();
+        self.choose_works(&keys[to]);
     }
 
     fn set_reach(&mut self, reach: Reach) {
@@ -361,6 +386,7 @@ impl Sheet {
         if !on {
             self.fields.works_agent.clear();
             self.fields.works_model.clear();
+            self.work_models.clear();
             if self.open == Some(Stop::WorksModel) {
                 self.open = None;
             }
@@ -599,6 +625,8 @@ impl Workspace {
             form,
             began,
             fields,
+            talk_models: BTreeMap::new(),
+            work_models: BTreeMap::new(),
             base,
             name,
             role,
@@ -1577,7 +1605,7 @@ impl Workspace {
 
     fn assistant_sheet_pick_works(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(sheet) = self.assistants.sheet.as_mut() {
-            sheet.fields.works_agent = key.to_string();
+            sheet.choose_works(key);
         }
         self.assistant_sheet_go(Stop::WorksAgent, window, cx);
     }

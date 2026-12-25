@@ -140,6 +140,37 @@ fn a_model_is_picked_with_the_keys_or_typed_and_the_choice_of_the_agent_is_a_pic
 }
 
 #[gpui_kit::test]
+fn choosing_another_agent_never_gives_it_the_previous_agents_model(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "models-switch", &[(BASE, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude", "codex"]);
+    let root = project_folder("models-switch");
+    let draft = Draft { talks: seat_with("claude", "opus"), works: Some(seat_with("codex", "custom/gpt")), ..of_project("Kit", &root.to_string_lossy()) };
+    let id = store.create(draft).expect("made");
+    changed(cx, &ws);
+    let before = counts(cx, &ws);
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(Some(id.clone()), window, cx));
+    arrived(cx, handle, "assistant-sheet");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-works-same");
+    assert_eq!(held(cx, &ws), Some(("opus".into(), String::new())), "Claude cannot inherit the Codex model");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-agent");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-agent-codex");
+    assert_eq!(held(cx, &ws), Some((String::new(), "custom/gpt".into())), "same follows the conversation agent, each part with its own choice");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-works-claude");
+    assert_eq!(held(cx, &ws), Some((String::new(), String::new())), "choosing Claude to work does not choose its conversation model");
+    press_key(cx, handle, "left");
+    press_key(cx, handle, "left");
+    assert_eq!(held(cx, &ws), Some((String::new(), "custom/gpt".into())), "back to the same agent with the keys");
+    with(cx, handle, &ws, |ws, window, cx| ws.save_assistant_sheet(window, cx));
+    let kept = store.read();
+    let one = kept.get(&id).expect("kept");
+    assert_eq!(one.talks, Seat { agent: "codex".into(), model: None });
+    assert_eq!(one.works, Some(seat_with("codex", "custom/gpt")));
+    assert_eq!(counts(cx, &ws), before, "the sheet did not open a Thread");
+}
+
+#[gpui_kit::test]
 fn a_saved_model_that_no_list_has_stays_as_it_was_written_until_the_person_picks_another(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
     let (opened, store) = scene(cx, "models-kept", &[(BASE, "one")]);
