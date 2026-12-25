@@ -2,7 +2,7 @@
 //! messages takes its own press and a fresh check of the same relay on this pane.
 use super::*;
 use crate::codex_bridge::ConfirmedThread;
-use crate::codex_bridge::subscription::{Preview, Stage};
+use crate::codex_bridge::subscription::{Preview, Stage, WindowPress};
 use crate::voice::turns::{Agent, Binding};
 
 use crate::screen::attended_ui as share;
@@ -16,7 +16,7 @@ struct WindowCall {
 
 impl WindowCall {
     fn current(&self) -> bool {
-        station::tool_wait_of("Codex", &self.thread).1.as_ref() == Some(&self.mark)
+        station::tool_wait_of(Agent::Codex.key(), &self.thread).1.as_ref() == Some(&self.mark)
     }
 }
 
@@ -143,7 +143,7 @@ impl Shell {
         if direct.stage != Stage::Offer { return }
         let Some(command) = direct.offer.take() else { return };
         if share::with(|ui| ui.work_and_front(&thread)).as_ref() != Some(&command) { return }
-        let Some(mark) = station::tool_wait_of("Codex", &thread).1 else { return };
+        let Some(mark) = station::tool_wait_of(Agent::Codex.key(), &thread).1 else { return };
         direct.checking = None;
         direct.context = None;
         direct.checked = None;
@@ -195,9 +195,10 @@ impl Shell {
             }
             if handed && direct.channel.is_none() {
                 let (owner, mark) = (control.thread.clone(), control.mark.clone());
-                direct.channel = Preview::for_window(Box::new(move |title, stop| {
-                    station::voice_press(&owner, &mark, title, stop)
-                }));
+                direct.channel = Preview::for_window(WindowPress {
+                    parse: crate::voice::turns::exact_order,
+                    apply: Box::new(move |title, stop| station::voice_press(&owner, &mark, title, stop)),
+                });
                 if direct.channel.is_none() { direct.fail(); }
             }
         }

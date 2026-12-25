@@ -12,7 +12,10 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChanged }
 
 // Set only by the explicit window call. No selectors or pixels are passed to Codex.
-type WindowPress = Box<dyn FnOnce(&str, &AtomicBool) -> Option<bool> + Send>;
+pub(crate) struct WindowPress {
+    pub parse: fn(&str) -> Option<String>,
+    pub apply: Box<dyn FnOnce(&str, &AtomicBool) -> Option<bool> + Send>,
+}
 
 pub(crate) struct Preview {
     stop: Arc<AtomicBool>,
@@ -36,7 +39,6 @@ impl Preview {
         Self::launch(Some(thread.thread_id), None)
     }
 
-    #[cfg(feature = "gui")]
     pub(crate) fn for_window(press: WindowPress) -> Option<Self> {
         Self::launch(None, Some(press))
     }
@@ -335,19 +337,14 @@ fn window_result(v: &Value, id: &str, press: &mut Option<WindowPress>, stop: &At
         || params["threadId"] != id || params["role"] != "user" {
         return None;
     }
-    #[cfg(not(feature = "gui"))]
-    { None }
-    #[cfg(feature = "gui")]
-    {
-        let title = crate::voice::turns::exact_order(params["text"].as_str()?)?;
-        let answer = press.take()?(&title, stop);
-        if stop.load(Ordering::Acquire) { return None }
-        Some(match answer {
-            Some(true) => "Cursio result: button pressed and the window changed. Tell me now in my language.",
-            Some(false) => "Cursio result: button not pressed. Tell me now in my language.",
-            None => "Cursio result: could not verify the press. Tell me now in my language.",
-        })
-    }
+    let title = (press.as_ref()?.parse)(params["text"].as_str()?)?;
+    let answer = (press.take()?.apply)(&title, stop);
+    if stop.load(Ordering::Acquire) { return None }
+    Some(match answer {
+        Some(true) => "Cursio result: button pressed and the window changed. Tell me now in my language.",
+        Some(false) => "Cursio result: button not pressed. Tell me now in my language.",
+        None => "Cursio result: could not verify the press. Tell me now in my language.",
+    })
 }
 
 const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer immediately in their language. Lead with the answer, no introduction or repetition. Use one short spoken sentence unless asked for detail. If the speaker interrupts, stop speaking immediately, abandon the rest of the answer and follow their latest request. Previous messages are context only. Do not delegate, invoke tools, access files or start tasks. If asked to act, explain that this call can only discuss the request.";
@@ -605,13 +602,15 @@ fn perform(call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, sour
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(feature = "gui")]
     #[test]
     fn only_a_final_spoken_order_in_this_call_can_press_once() {
-        let mut action: Option<WindowPress> = Some(Box::new(|title, _| {
-            assert_eq!(title, "Лимон");
-            None
-        }));
+        let mut action: Option<WindowPress> = Some(WindowPress {
+            parse: |words| (words == "Нажми кнопку Лимон.").then(|| "Лимон".into()),
+            apply: Box::new(|title, _| {
+                assert_eq!(title, "Лимон");
+                None
+            }),
+        });
         let stop = AtomicBool::new(false);
         let mut v = json!({"method":"thread/realtime/transcript/delta","params":{"threadId":"a","role":"user","text":"Нажми кнопку Лимон."}});
         assert!(window_result(&v, "a", &mut action, &stop).is_none());
