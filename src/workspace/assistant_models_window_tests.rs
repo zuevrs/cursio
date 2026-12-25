@@ -139,6 +139,48 @@ fn a_model_is_picked_with_the_keys_or_typed_and_the_choice_of_the_agent_is_a_pic
     assert_eq!(held(cx, &ws), Some((String::new(), "my-gateway/x-1".to_string())), "a list that is put away with Esc changes nothing");
 }
 
+#[test]
+fn a_conversation_agent_needs_a_confined_mode_before_it_can_take_work() {
+    use super::assistant_sheet::offers_work;
+    assert!(offers_work("codex") && offers_work("claude"));
+    assert!(!offers_work("pi"), "no approval step");
+    assert!(!offers_work("no-such-agent"), "no card");
+}
+
+#[gpui_kit::test]
+fn an_unavailable_specialist_stays_on_its_owner_but_is_never_chosen_for_a_new_one(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "models-held", &[(BASE, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["pi", "codex"]);
+    let root = project_folder("models-held");
+    let draft = Draft { talks: seat_with("pi", "talk"), works: Some(seat_with("pi", "work")), ..of_project("Kit", &root.to_string_lossy()) };
+    let id = store.create(draft).expect("made");
+    changed(cx, &ws);
+    let before = counts(cx, &ws);
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(Some(id.clone()), window, cx));
+    arrived(cx, handle, "assistant-sheet");
+    assert!(drawn(cx, handle, "assistant-sheet-works-pi").is_empty());
+    assert!(drawn(cx, handle, "assistant-sheet-works-same").is_empty(), "the conversation agent is no exception");
+    assert!(drawn(cx, handle, "assistant-sheet-works-model").is_empty());
+    click(cx, handle, "assistant-sheet", "assistant-sheet-save");
+    assert!(ws.read_with(cx, |ws, _| ws.assistants.sheet.is_none()));
+    assert_eq!(store.read().get(&id).unwrap().works, Some(seat_with("pi", "work")));
+
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet_like(id.clone(), window, cx));
+    arrived(cx, handle, "assistant-sheet");
+    type_in_sheet(cx, handle, &ws, "Ada");
+    with(cx, handle, &ws, |ws, window, cx| ws.save_assistant_sheet(window, cx));
+    assert_eq!(store.read().active().count(), 1, "the copy still needs a compatible specialist");
+    press_key(cx, handle, "right");
+    assert_eq!(ws.read_with(cx, |ws, _| ws.assistants.sheet.as_ref().unwrap().fields.works_agent.clone()), "codex");
+    press_key(cx, handle, "left");
+    assert_eq!(ws.read_with(cx, |ws, _| ws.assistants.sheet.as_ref().unwrap().fields.works_agent.clone()), "codex", "the arrows cannot bring back pi");
+    assert_eq!(held(cx, &ws), Some(("talk".into(), String::new())));
+    click(cx, handle, "assistant-sheet", "assistant-sheet-cancel");
+    assert_eq!(counts(cx, &ws), before);
+}
+
 #[gpui_kit::test]
 fn choosing_another_agent_never_gives_it_the_previous_agents_model(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();

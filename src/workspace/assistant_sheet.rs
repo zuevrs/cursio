@@ -19,6 +19,8 @@
 use super::assistant_models as models;
 use super::assistants::{next_words, why_words};
 use super::*;
+use crate::assistant_grants::confine::Cards;
+use crate::assistant_tasks::record::Access;
 use crate::assistants::agent::{self, Facts, Next, Part, Standing};
 use crate::assistants::derive;
 use crate::assistants::id::AssistantId;
@@ -89,6 +91,15 @@ struct Offered {
     key: String,
     name: String,
     word: Option<&'static str>,
+    work: bool,
+}
+
+/// A conversation may be possible even when no task can be handed over. This consults only the cards.
+/// The hand-off still checks the chosen access, account and actual session when there is a task.
+pub(super) fn offers_work(key: &str) -> bool {
+    let seat = Seat { agent: key.to_string(), model: None };
+    matches!(agent::resolve(&seat, Part::Works, &Facts::default()), Standing::Ready(_))
+        && [Access::Read, Access::Edit].into_iter().any(|access| Cards::mode_for(key, access).is_ok())
 }
 
 /// What a sheet that makes an assistant began from, where it did not begin empty: said in its head, so that a person sees where the words came from and what did not come, before anything is made.
@@ -183,7 +194,10 @@ impl Sheet {
             }
             stops.extend([Stop::Model, Stop::Executor]);
             if self.shows_executor() {
-                stops.extend([Stop::WorksAgent, Stop::WorksModel]);
+                stops.push(Stop::WorksAgent);
+                if self.can_choose_work(&self.fields.works_agent) {
+                    stops.push(Stop::WorksModel);
+                }
             }
         }
         stops
@@ -247,7 +261,21 @@ impl Sheet {
         self.refused = None;
     }
 
+    fn can_choose_work(&self, key: &str) -> bool {
+        let key = if key.is_empty() { self.fields.agent.as_str() } else { key };
+        self.agents.iter().any(|entry| entry.work && entry.key == key)
+    }
+
+    /// The empty key follows the conversation agent. Neither it nor a saved choice bypasses the check.
+    fn work_choices(&self) -> impl Iterator<Item = Offered> + '_ {
+        let same = self.can_choose_work("").then(|| Offered { key: String::new(), name: tr!("The same agent").to_string(), word: None, work: true });
+        same.into_iter().chain(self.agents.iter().filter(|entry| entry.work).cloned())
+    }
+
     fn choose_works(&mut self, key: &str) {
+        if !self.can_choose_work(key) {
+            return;
+        }
         let from = if self.fields.works_agent.is_empty() { &self.fields.agent } else { &self.fields.works_agent };
         let to = if key.is_empty() { self.fields.agent.as_str() } else { key };
         Self::switch_model(&mut self.work_models, &mut self.fields.works_model, from, to);
@@ -280,10 +308,16 @@ impl Sheet {
 
     /// The agent that does the work: the same one as it talks with (empty), or another.
     fn step_works(&mut self, forward: bool) {
-        let mut keys: Vec<String> = vec![String::new()];
-        keys.extend(self.agents.iter().map(|offered| offered.key.clone()));
-        let now = keys.iter().position(|key| *key == self.fields.works_agent).unwrap_or(0);
-        let to = if forward { (now + 1).min(keys.len() - 1) } else { now.saturating_sub(1) };
+        let keys: Vec<_> = self.work_choices().map(|offered| offered.key).collect();
+        if keys.is_empty() {
+            return;
+        }
+        let to = match keys.iter().position(|key| *key == self.fields.works_agent) {
+            None if forward => 0,
+            None => keys.len() - 1,
+            Some(at) if forward => (at + 1).min(keys.len() - 1),
+            Some(at) => at.saturating_sub(1),
+        };
         self.choose_works(&keys[to]);
     }
 
@@ -463,11 +497,11 @@ impl Workspace {
                 AgentStanding::NeedsSignIn | AgentStanding::Failed(_) => Some(state.short_word()),
                 _ => None,
             };
-            offered.push(Offered { key: spec.key.to_string(), name: spec.display_name.to_string(), word });
+            offered.push(Offered { key: spec.key.to_string(), name: spec.display_name.to_string(), word, work: offers_work(spec.key) });
         }
         for key in keep.iter().filter(|key| !key.is_empty()) {
             if !offered.iter().any(|have| have.key == *key) {
-                offered.push(Offered { key: key.to_string(), name: agent_name(key), word: Some(tr!("Not here")) });
+                offered.push(Offered { key: key.to_string(), name: agent_name(key), word: Some(tr!("Not here")), work: offers_work(key) });
             }
         }
         offered
@@ -720,6 +754,18 @@ impl Workspace {
             sheet.refused = Some(stop);
             self.assistant_sheet_go(stop, window, cx);
             return;
+        }
+        // A saved specialist can be absent today. Preserve it on unrelated edits, but never give it to a new assistant by copying.
+        if sheet.shows_executor() && !sheet.can_choose_work(&sheet.fields.works_agent) {
+            let unchanged = matches!(&sheet.form, Which::Edit { id, .. } if sheet.base.get(id).and_then(|one| one.works.as_ref())
+                .is_some_and(|seat| seat.agent == sheet.fields.works_agent && seat.model.as_deref().unwrap_or_default() == sheet.fields.works_model));
+            if !unchanged {
+                sheet.more = true;
+                sheet.fault = Some(tr!("Choose an agent").to_string());
+                sheet.refused = Some(Stop::WorksAgent);
+                self.assistant_sheet_go(Stop::WorksAgent, window, cx);
+                return;
+            }
         }
         // What the sheet was opened for decides what comes after the save; what a press writes is the assistant that an earlier press went half through with, where there was one (`Sheet::retry`).
         let (asked, form, fields) = (sheet.form.clone(), sheet.retry.clone().unwrap_or_else(|| sheet.form.clone()), sheet.fields.clone());
@@ -1398,8 +1444,7 @@ impl Workspace {
             }
             parts.extend([section(label(tr!("Model it talks with"), Stop::Model), model), executor]);
             if separate {
-                let works: Vec<gpui_kit::AnyElement> = std::iter::once(Offered { key: String::new(), name: tr!("The same agent").to_string(), word: None })
-                    .chain(sheet.agents.iter().cloned())
+                let works: Vec<gpui_kit::AnyElement> = sheet.work_choices()
                     .map(|offered| {
                         let key = offered.key.clone();
                         let id = format!("assistant-sheet-works-{}", if offered.key.is_empty() { "same" } else { offered.key.as_str() });
@@ -1413,11 +1458,18 @@ impl Workspace {
                         probe::named(chip, move || id).into_any_element()
                     })
                     .collect();
-                let works_model = self.assistant_model_line(Stop::WorksModel, "assistant-sheet-works-model", model_width, cx);
-                parts.extend([
-                    section(label(tr!("Agent that does its work"), Stop::WorksAgent), div().flex().flex_wrap().gap(px(design::XS)).children(works).into_any_element()),
-                    section(label(tr!("Model that does its work"), Stop::WorksModel), works_model),
-                ]);
+                let mut choices = div().flex().flex_wrap().gap(px(design::XS)).children(works);
+                let ready = sheet.can_choose_work(&sheet.fields.works_agent);
+                if !ready {
+                    let key = if sheet.fields.works_agent.is_empty() { &sheet.fields.agent } else { &sheet.fields.works_agent };
+                    let reason = if key.is_empty() { tr!("Choose an agent").to_string() } else { format!("{} · {}", agent_name(key), tr!("Not available")) };
+                    choices = choices.child(note(reason, theme.warn));
+                }
+                parts.push(section(label(tr!("Agent that does its work"), Stop::WorksAgent), choices.into_any_element()));
+                if ready {
+                    let works_model = self.assistant_model_line(Stop::WorksModel, "assistant-sheet-works-model", model_width, cx);
+                    parts.push(section(label(tr!("Model that does its work"), Stop::WorksModel), works_model));
+                }
             }
             parts
         } else {
