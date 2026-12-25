@@ -508,18 +508,28 @@ impl<'a> Driver<'a> {
         Ok(self.wake(one, want, None, now))
     }
 
-    /// Switches the trigger on for what it would run as now. It must have been tried by hand as it is.
-    pub fn enable(&self, id: &TriggerId, now: i64) -> Result<(), Fault> {
+    /// Check access outside the file lock, then bind the approval to the same revision inside it.
+    fn approve_current(&self, id: &TriggerId, apply: impl FnOnce(&mut Book, Stand) -> Result<(), Fault>) -> Result<(), Fault> {
         let one = self.triggers.read().get(id).cloned().ok_or_else(|| Fault::Unknown(id.clone()))?;
         let stand = self.door.stand(&one).map_err(|barred| Fault::Scope(barred.words().to_string()))?;
-        self.triggers.change(|book| book.enable(id, stand, now))
+        self.triggers.change(|book| {
+            if let Some(current) = book.get(id)
+                && current.revision != one.revision
+            {
+                return Err(Fault::Stale { revision: current.revision });
+            }
+            apply(book, stand)
+        })
+    }
+
+    /// Switches the trigger on for what it would run as now. It must have been tried by hand as it is.
+    pub fn enable(&self, id: &TriggerId, now: i64) -> Result<(), Fault> {
+        self.approve_current(id, |book, stand| book.enable(id, stand, now))
     }
 
     /// Puts a paused trigger back on, for what it would run as now: a person's yes to the changes that paused it.
     pub fn resume(&self, id: &TriggerId, now: i64) -> Result<(), Fault> {
-        let one = self.triggers.read().get(id).cloned().ok_or_else(|| Fault::Unknown(id.clone()))?;
-        let stand = self.door.stand(&one).map_err(|barred| Fault::Scope(barred.words().to_string()))?;
-        self.triggers.change(|book| book.resume(id, stand, now))
+        self.approve_current(id, |book, stand| book.resume(id, stand, now))
     }
 
     /// Switches the trigger off by a person's word. A run that is going is left to go on.

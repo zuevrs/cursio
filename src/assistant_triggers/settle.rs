@@ -17,7 +17,7 @@ use super::Fault;
 use super::book::Book;
 use super::landing::set_stage;
 use super::one_line;
-use super::record::{Cause, Receipt, Spent, Stage, TriggerId};
+use super::record::{Cause, Receipt, Spent, Stage, State, TriggerId};
 use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::phase::{Outcome, Phase, Reason};
 use crate::assistant_tasks::record::{AskState, Operation};
@@ -149,9 +149,20 @@ impl Book {
             line.spent = update.spent;
         }
         // A trial that waited for a person's yes and then started a Thread is a trial like any other: it showed what the trigger does, as it is (a trigger is not changed while a run of it is open).
-        let showed = line.cause == Cause::Trial && line.native.is_some() && matches!(update.stage, Stage::Running | Stage::NeedsYou | Stage::Finished | Stage::Blocked);
+        let trial = line.cause == Cause::Trial;
+        let showed = trial && line.native.is_some() && update.stage.shows_trial();
         if showed && self.get(&update.trigger).is_some_and(|one| !one.trial_current()) {
             self.tried(&update.trigger, update.n, now)?;
+        }
+        // Approval can arrive while a trial is running. Revoke only the approval tied to this receipt.
+        if trial && !update.stage.is_open() && update.stage != Stage::Finished {
+            let at = self.slot(&update.trigger)?;
+            if self.triggers[at].trial.as_ref().is_some_and(|trial| trial.n == update.n) {
+                self.trigger_mut(at).trial = None;
+                if matches!(self.triggers[at].state, State::Enabled { .. } | State::Paused { .. }) {
+                    self.disable(&update.trigger, now)?;
+                }
+            }
         }
         if matches!(update.stage, Stage::Failed | Stage::TimedOut) {
             self.guard(&update.trigger, now)?;

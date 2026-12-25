@@ -47,7 +47,7 @@ pub(super) enum Do {
     TurnOn,
     Pause,
     Resume,
-    /// One check now, for the moments that passed while the Computer was off or asleep.
+    /// One check after a missed event or before resuming.
     Check,
 }
 
@@ -310,9 +310,6 @@ fn last_words(line: &Line) -> String {
 
 /// The record's own line of why, where the last wake has one: what stands after the first colon of the words that the status made of it.
 fn last_reason(line: &Line) -> Option<String> {
-    if line.stage == Stage::Skipped && line.skip.is_some() {
-        return None;
-    }
     line.words.split_once(": ").map(|(_, why)| sentence(why))
 }
 
@@ -491,18 +488,27 @@ pub(super) fn acts_of(wake: &Wakes) -> Vec<Do> {
     let Ok(preview) = &wake.preview else { return Vec::new() };
     let able = matches!(preview.who, Who::Ready(_));
     let open = pending_run(wake.status.last_run.as_ref());
-    let may = preview.charge.by_hand.is_ok() && !open;
+    available(preview.first, able, open, preview.charge.by_hand.is_ok(), wake.status.missed.is_some(), wake.status.failures)
+}
+
+fn available(first: First, able: bool, open: bool, within_limits: bool, missed: bool, failures: usize) -> Vec<Do> {
+    let may = able && within_limits && !open;
     let mut acts = Vec::new();
-    match preview.first {
+    match first {
         First::Trial if may => acts.push(Do::Try),
         First::SwitchOn if able && !open => acts.push(Do::TurnOn),
         First::Running => {
             acts.push(Do::Pause);
-            if wake.status.missed.is_some() && may {
+            if missed && may {
                 acts.push(Do::Check);
             }
         }
-        First::Paused(_) if able => acts.push(Do::Resume),
+        First::Paused(why) if able && !open => {
+            if may && (why == Pause::Failures && failures > 0 || missed) {
+                acts.push(Do::Check);
+            }
+            acts.push(Do::Resume);
+        }
         _ => {}
     }
     acts
@@ -598,8 +604,13 @@ impl Workspace {
             .chain(removing)
             .collect();
         // Keep the schedule and run limits visible before a press can enable work.
+        let visible = match &wake.preview {
+            Err(_) => 1,
+            Ok(preview) if preview.charge.by_hand.is_err() || wake.status.paused.is_some() => lines.len(),
+            Ok(_) => 4,
+        };
         let mut lines = lines.into_iter();
-        let summary = lines.by_ref().take(if wake.preview.is_ok() { 4 } else { 1 }).collect::<Vec<_>>();
+        let summary = lines.by_ref().take(visible).collect::<Vec<_>>();
         let buttons = (!acts.is_empty()).then(|| div().flex().flex_wrap().items_center().gap(px(design::XS)).children(acts));
         let block = div()
             .id(SharedString::from(format!("assistant-notes-wake-{at}")))

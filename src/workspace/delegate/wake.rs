@@ -101,6 +101,8 @@ pub(in crate::workspace) struct Clock {
 pub(in crate::workspace) struct Fresh {
     /// The trigger that the run is of.
     trigger: TriggerId,
+    /// A pause and resume can restore the same settings while retiring this offer.
+    revision: u64,
     /// The task of the run.
     operation: String,
     /// Whether a rule that a person made gave the yes already: the window begins that run itself, and any other waits for the press of its card.
@@ -143,7 +145,9 @@ impl Clock {
     /// and the use of the rule that it took goes back to the rule. A run whose trigger or task cannot be read is not begun either.
     pub(in crate::workspace) fn held(&self, run: &Fresh) -> bool {
         let Ok(operation) = OperationId::try_from(run.operation.clone()) else { return false };
-        let approved = self.triggers.read().get(&run.trigger).filter(|one| one.is_enabled()).and_then(|one| one.approved.clone());
+        let approved = self.triggers.read().get(&run.trigger)
+            .filter(|one| one.is_enabled() && one.revision == run.revision)
+            .and_then(|one| one.approved.clone());
         let held = match (approved, self.stores.tasks.read().get(&operation)) {
             (Some(approved), Some(task)) => drifted(task, &approved).is_none(),
             _ => false,
@@ -220,7 +224,7 @@ impl Wake for Engine {
         };
         let name = name_of(&ask.brief);
         let made = Make { assistant: who.clone(), folder, name, when: ask.when, tz: None, brief: ask.brief, access: Access::Read, source, quota: Quota::default() };
-        self.triggers.make(&self.stores.people, &self.stores.tasks, made, now)
+        self.triggers.make_once(&self.stores.people, &self.stores.tasks, made, now)
     }
 }
 
@@ -405,7 +409,12 @@ impl Door for OfferDoor<'_> {
                     return Launched::Refused(barred);
                 }
                 if offer.fresh {
-                    lock(&self.fresh).push(Fresh { trigger: trigger.id.clone(), operation: offer.operation.to_string(), by_rule: offer.by_rule.is_some() });
+                    lock(&self.fresh).push(Fresh {
+                        trigger: trigger.id.clone(),
+                        revision: trigger.revision,
+                        operation: offer.operation.to_string(),
+                        by_rule: offer.by_rule.is_some(),
+                    });
                 }
                 Launched::Waiting { task: offer.operation, why: one_line(&Refused::NotYet.to_string()) }
             }

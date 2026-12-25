@@ -309,3 +309,23 @@ fn the_three_moments_shown_across_the_night_the_clocks_go_back_wake_it_once_each
     assert_eq!(runs_at(&rig, &id, next[1]), vec![3]);
     assert_eq!(runs_at(&rig, &id, next[2]), vec![4]);
 }
+
+#[test]
+fn a_second_card_cannot_add_another_copy_of_the_same_watch() {
+    let rig = Rig::new("recipient-copy");
+    let world = &rig.world;
+    let add = |ask| world.triggers.make_once(&world.people, &world.tasks, ask, T0);
+    let mut ask = draft(&rig, "every 1h", None);
+    add(ask.clone()).unwrap();
+    let before = rig.book().revision();
+    ask.brief.push(' ');
+    assert!(matches!(add(ask.clone()), Err(Fault::Text(_))));
+    assert_eq!(rig.book().revision(), before);
+    ask.when = "every 2h".into();
+    add(ask).unwrap();
+    let files = draft(&rig, super::event::WHEN_FILES, None);
+    add(files.clone()).unwrap();
+    assert!(matches!(add(files), Err(Fault::Text(_))));
+    assert_eq!(rig.book().all().len(), 3);
+    assert_eq!(rig.agents.asked(), 0);
+}

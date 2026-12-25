@@ -6,7 +6,7 @@
 
 use super::book::Book;
 use super::event::Source;
-use super::record::{Cursor, Pause, Quota, Stage, Stand, State, Trial, Trigger, TriggerId};
+use super::record::{Cause, Cursor, Pause, Quota, Stand, State, Trial, Trigger, TriggerId};
 use super::store::Triggers;
 use super::{Fault, MOST_BRIEF, MOST_PER_ASSISTANT, MOST_TRIGGERS, one_line};
 use crate::assistant_tasks::record::{Access, Caller};
@@ -214,6 +214,13 @@ impl Book {
         Ok(())
     }
 
+    /// Older books can still point at a trial that failed after its Thread started.
+    pub(super) fn has_trial(&self, one: &Trigger) -> bool {
+        let Some(trial) = one.trial.as_ref().filter(|_| one.trial_current()) else { return false };
+        let Some(receipt) = self.receipt(&one.id, trial.n) else { return false };
+        receipt.cause == Cause::Trial && receipt.native.is_some() && receipt.stage.shows_trial()
+    }
+
     /// Switches the trigger on, for what `stand` says it would run as now. It has to have been tried by hand as it is (a Thread was started by the trial and the trigger has not changed since); a one-time
     /// moment that has gone by is refused. From here the trigger is looked at: what happened before this moment is none of its business (the first look at files is only a look, not an event).
     pub fn enable(&mut self, id: &TriggerId, stand: Stand, now: i64) -> Result<(), Fault> {
@@ -225,8 +232,7 @@ impl Book {
             State::Paused { .. } => return Err(state_fault(have, "switched on: resume it")),
             State::Done { .. } => return Err(state_fault(have, "switched on")),
         }
-        let trial = have.trial.as_ref().filter(|trial| trial.digest == have.digest()).ok_or(Fault::NotTrialled)?;
-        if !self.receipt(id, trial.n).is_some_and(|receipt| receipt.native.is_some() && receipt.stage != Stage::Skipped) {
+        if !self.has_trial(have) {
             return Err(Fault::NotTrialled);
         }
         let zone = zone_of(have.tz.as_deref())?;
@@ -308,6 +314,15 @@ impl Triggers {
     /// Makes the trigger that `ask` says, SWITCHED OFF. The assistant is asked first (it has to be in use, and allowed in the folder, which is looked at on the disk now), and so is the Thread it is made
     /// in: it must be this assistant's own conversation or a Thread that belongs to no assistant, and never the Thread of a task, which makes no triggers.
     pub fn make(&self, people: &People, tasks: &Tasks, ask: Make, now: i64) -> Result<TriggerId, Fault> {
+        self.make_checked(people, tasks, ask, now, false)
+    }
+
+    /// The card has no separate name for two copies of the same request. Check under the write lock across windows.
+    pub(crate) fn make_once(&self, people: &People, tasks: &Tasks, ask: Make, now: i64) -> Result<TriggerId, Fault> {
+        self.make_checked(people, tasks, ask, now, true)
+    }
+
+    fn make_checked(&self, people: &People, tasks: &Tasks, ask: Make, now: i64, unique: bool) -> Result<TriggerId, Fault> {
         let zone = zone_of(ask.tz.as_deref())?;
         let source = caller_ok(&ask.source)?;
         if tasks.read().child_of_thread(&source.host, &source.agent, &source.thread).is_some() {
@@ -332,6 +347,15 @@ impl Triggers {
             source,
             quota: ask.quota,
         };
-        self.change(|book| book.create(draft, now, &zone))
+        self.change(|book| {
+            if unique && book.of_assistant(&draft.assistant).any(|one| {
+                one.project == draft.project && one.folder == draft.folder && one.access == draft.access
+                    && one.when == draft.when.trim() && one.tz == draft.tz && one.brief.trim() == draft.brief.trim()
+                    && !matches!(one.state, State::Done { .. })
+            }) {
+                return Err(Fault::Text("This assistant already has that trigger. Check its schedule and last run.".into()));
+            }
+            book.create(draft, now, &zone)
+        })
     }
 }

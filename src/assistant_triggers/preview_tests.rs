@@ -207,3 +207,25 @@ fn a_budget_that_is_spent_is_why_nothing_can_start_and_no_limit_is_blamed() {
     assert!(matches!(seen.charge.by_hand, Err(Stop::Cannot(Barred::Budget(_)))));
     assert_eq!(seen.usage.trigger.today, 0, "a spent budget is not a run that was used");
 }
+
+#[test]
+fn a_failed_trial_requires_a_new_success_before_activation() {
+    let rig = Rig::new("preview-retry");
+    let id = rig.trigger("every 1h");
+    rig.run(|process| {
+        process.driver.run_now(&id, Cause::Trial, T0).unwrap();
+        rig.end(&rig.task_of(&id, 1), How::Failed("build failed"));
+        process.driver.settle(T0 + 5);
+        assert_eq!(process.driver.enable(&id, T0 + 6), Err(super::Fault::NotTrialled));
+    });
+    assert_eq!(shown(&rig, &id, T0 + 7).first, First::Trial);
+    rig.run(|process| {
+        process.driver.run_now(&id, Cause::Trial, T0 + 10).unwrap();
+        rig.end(&rig.task_of(&id, 2), How::Done("checked"));
+        process.driver.settle(T0 + 15);
+    });
+    assert_eq!(shown(&rig, &id, T0 + 16).first, First::SwitchOn);
+    assert!(!rig.book().get(&id).unwrap().is_enabled());
+    rig.run(|process| process.driver.enable(&id, T0 + 20)).unwrap();
+    assert_eq!(rig.agents.asked(), 2);
+}

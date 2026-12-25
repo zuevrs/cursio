@@ -461,3 +461,16 @@ fn a_trial_that_started_after_a_yes_still_shows_what_the_trigger_does() {
     assert!(book.apply(&update, T0 + 60).unwrap());
     assert!(book.get(&id).unwrap().trial_current(), "the person said yes, the Thread ran, and the trial counts");
 }
+
+#[test]
+fn a_trial_requires_a_thread_and_loses_credit_on_an_unsuccessful_end() {
+    for stage in [Stage::Running, Stage::NeedsYou, Stage::Finished] {
+        assert!(stage.shows_trial());
+    }
+    for stage in [
+        Stage::Claimed, Stage::Waiting, Stage::Blocked, Stage::Failed, Stage::TimedOut, Stage::Stopped,
+        Stage::Interrupted, Stage::Unproven, Stage::Offline, Stage::Skipped,
+    ] {
+        assert!(!stage.shows_trial(), "{stage:?}");
+    }
+}

@@ -610,3 +610,26 @@ fn a_thread_that_a_run_started_makes_no_triggers() {
     assert_eq!(rig.world.triggers.make(&rig.world.people, &rig.world.tasks, ask, T0 + HOUR), Err(Fault::Recursion));
     assert_eq!(rig.book().all().len(), 1);
 }
+
+#[test]
+fn an_approved_trial_that_later_fails_cannot_keep_waking_by_itself() {
+    let rig = Rig::with_grants("trial-failed-after-yes", Grants::none());
+    let id = rig.trigger("every 1h");
+    rig.run(|process| {
+        process.driver.run_now(&id, Cause::Trial, T0).unwrap();
+        rig.grants.allow();
+        let task = rig.task_of(&id, 1);
+        process.dispatcher.approve(&task, &process.here).unwrap();
+        process.dispatcher.dispatch(&task, &process.here).unwrap();
+        process.driver.settle(T0 + 1);
+        process.driver.enable(&id, T0 + 2).unwrap();
+        rig.end(&task, How::Failed("failed after approval"));
+        process.driver.settle(T0 + 3);
+    });
+    let book = rig.book();
+    let one = book.get(&id).unwrap();
+    assert_eq!(one.state, State::Disabled);
+    assert!(!one.trial_current());
+    assert!(started(&stepped(&rig, T0 + 2 * HOUR)).is_empty());
+    assert_eq!(rig.agents.asked(), 1);
+}

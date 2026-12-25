@@ -390,6 +390,11 @@ pub enum Stage {
 }
 
 impl Stage {
+    /// A preview alone cannot show the work. A later failure also takes the trial back.
+    pub(super) fn shows_trial(self) -> bool {
+        matches!(self, Stage::Running | Stage::NeedsYou | Stage::Finished)
+    }
+
     /// Whether the wake still holds the trigger's place: a new event waits for it.
     pub fn is_open(self) -> bool {
         matches!(self, Stage::Claimed | Stage::Waiting | Stage::Running | Stage::NeedsYou)

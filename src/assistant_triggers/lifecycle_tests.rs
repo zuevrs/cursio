@@ -84,12 +84,16 @@ impl<F: FnOnce() + Send> Door for Meanwhile<'_, F> {
 
 /// One step of a program, with `between` done after the step has read the triggers and before it acts on what it read.
 fn stepped_meanwhile(rig: &Rig, now: i64, between: impl FnOnce() + Send) -> Stepped {
+    with_change(rig, between, |driver| driver.step(now))
+}
+
+fn with_change<T>(rig: &Rig, between: impl FnOnce() + Send, action: impl FnOnce(&Driver<'_>) -> T) -> T {
     let dispatcher = Dispatcher::new(&rig.world.tasks, &rig.world.people, &rig.agents, &rig.agents, "run-test").granting(&rig.grants).metered(&rig.budget);
     let here = Here { facts: rig.world.facts(), account: &rig.account, config: &rig.config };
     let door = TaskDoor { dispatcher: &dispatcher, here };
     let meanwhile = Meanwhile { door: &door, between: Mutex::new(Some(between)) };
     let driver = Driver::new(&rig.world.triggers, &rig.world.tasks, &meanwhile, &rig.sight, &rig.costs, Caps::default());
-    driver.step(now)
+    action(&driver)
 }
 
 #[test]
@@ -262,4 +266,20 @@ fn a_refusal_that_was_read_before_the_rule_was_switched_off_leaves_the_rule_and_
         assert_eq!(rig.book().receipts_of(id).count(), 1, "and no line of left moments was written for it: only its trial is there");
     }
     assert_eq!(rig.agents.asked(), 2, "the two trials");
+}
+
+#[test]
+fn resuming_cannot_approve_a_different_revision_that_was_paused_again() {
+    let rig = Rig::new("resume-revision");
+    let id = armed(&rig, "every 1h");
+    rig.run(|process| process.driver.pause(&id, T0 + 1)).unwrap();
+    let between = || {
+        rig.run(|process| {
+            process.driver.resume(&id, T0 + 2).unwrap();
+            process.driver.pause(&id, T0 + 3).unwrap();
+        });
+    };
+    let result = with_change(&rig, between, |driver| driver.resume(&id, T0 + 4));
+    assert_eq!(result, Err(Fault::Stale { revision: rig.book().get(&id).unwrap().revision }));
+    assert!(matches!(rig.book().get(&id).unwrap().state, State::Paused { .. }));
 }

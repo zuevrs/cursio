@@ -187,9 +187,9 @@ fn waits_of(one: &Trigger, now: i64) -> Waits {
     }
 }
 
-fn first_of(one: &Trigger) -> First {
+fn first_of(book: &Book, one: &Trigger) -> First {
     match &one.state {
-        State::Disabled if one.trial_current() => First::SwitchOn,
+        State::Disabled if book.has_trial(one) => First::SwitchOn,
         State::Disabled => First::Trial,
         State::Enabled { .. } => First::Running,
         State::Paused { why, .. } => First::Paused(*why),
@@ -234,7 +234,7 @@ impl Preview {
             },
             checks: checks_of(&waits),
             waits,
-            first: first_of(one),
+            first: first_of(book, one),
             charge: Charge { by_hand, by_itself },
             usage: limits::usage(book, one, active, caps, now),
             made_in: one.source.clone(),

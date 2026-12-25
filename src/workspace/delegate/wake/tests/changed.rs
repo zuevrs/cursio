@@ -101,11 +101,18 @@ enum Since {
     Paused,
     SwitchedOff,
     PutBackForAnotherModel,
+    PutBackUnchanged,
 }
 
 #[test]
 fn a_run_that_a_rule_gave_its_yes_to_is_begun_only_while_its_trigger_is_on_for_what_it_was_written_for() {
-    for (tag, since) in [("held-nothing", Since::Nothing), ("held-paused", Since::Paused), ("held-off", Since::SwitchedOff), ("held-other", Since::PutBackForAnotherModel)] {
+    for (tag, since) in [
+        ("held-nothing", Since::Nothing),
+        ("held-paused", Since::Paused),
+        ("held-off", Since::SwitchedOff),
+        ("held-other", Since::PutBackForAnotherModel),
+        ("held-resumed", Since::PutBackUnchanged),
+    ] {
         let rig = rig(tag);
         let file = rig.source_file("fn parse() {}\n");
         let id = rig.make_for(r#"on file_changed "src/**/*.rs" debounce 1s"#, Quota { at_once: 2, ..Quota::default() });
@@ -123,6 +130,10 @@ fn a_run_that_a_rule_gave_its_yes_to_is_begun_only_while_its_trigger_is_on_for_w
             Since::Nothing => {}
             Since::Paused => rig.engine.act(&id, Do::Pause, NOW + 31).expect("a pause is taken"),
             Since::SwitchedOff => rig.triggers.change(|book| book.disable(&id, NOW + 31)).expect("it is switched off"),
+            Since::PutBackUnchanged => {
+                rig.engine.act(&id, Do::Pause, NOW + 31).unwrap();
+                rig.engine.act(&id, Do::Resume, NOW + 32).unwrap();
+            }
             Since::PutBackForAnotherModel => {
                 rig.engine.act(&id, Do::Pause, NOW + 31).expect("a pause is taken");
                 retune(&rig.stores.people, &rig.mira);
