@@ -16,6 +16,8 @@ use crate::assistants::id::{AssistantId, ProjectId};
 use crate::assistants::record::Assistant;
 use crate::zone::Zone;
 
+pub mod messages;
+
 /// The most tasks, notes and events that a tab keeps. What is past it is not drawn, and the count of the Tasks tab is the count of what is drawn.
 pub const MOST: usize = 100;
 /// The most lines that Today shows.
@@ -181,7 +183,7 @@ pub enum Go {
     Task(String),
     /// The conversation of a binding, by its id.
     Conversation(String),
-    Message(crate::assistant_find::messages::Target),
+    Message(crate::assistant_space::messages::Target),
     /// The card of the decisions.
     Decisions,
     /// A line that records something and leads nowhere: it was only told.

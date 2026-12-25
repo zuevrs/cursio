@@ -315,10 +315,10 @@ impl Workspace {
     }
 
     /// The frame already supplied the snapshot. Never ask the store or Sessions for search text.
-    pub(super) fn space_messages(&self, pane: PaneId, words: &[String], cx: &gpui_kit::App) -> Vec<crate::assistant_find::messages::Hit> {
+    pub(super) fn space_messages(&self, pane: PaneId, words: &[String], cx: &gpui_kit::App) -> Vec<crate::assistant_space::messages::Hit> {
         let Some(snapshot) = self.assistants.pages.borrow().snapshot.clone() else { return Vec::new() };
         let Some(owner) = self.tie_of_pane(pane, &snapshot, cx) else { return Vec::new() };
-        let mut search = crate::assistant_find::messages::Search::new(words);
+        let mut search = crate::assistant_space::messages::Search::new(words);
         for id in std::iter::once(pane).chain(self.panes.keys().copied().filter(|id| *id != pane)).take(64) {
             if search.done() {
                 break;
@@ -349,7 +349,7 @@ impl Workspace {
         Some((binding.id.as_str(), log))
     }
 
-    fn space_open_message(&mut self, pane: PaneId, target: &crate::assistant_find::messages::Target, window: &mut Window, cx: &mut Context<Self>) {
+    fn space_open_message(&mut self, pane: PaneId, target: &crate::assistant_space::messages::Target, window: &mut Window, cx: &mut Context<Self>) {
         let snapshot = self.assistants.store.read();
         let found = self.tie_of_pane(pane, &snapshot, cx).and_then(|owner| {
             let (binding, log) = self.space_log(target.pane, &owner, &snapshot, cx)?;

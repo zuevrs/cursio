@@ -56,7 +56,7 @@ pub(super) struct Shown {
     tab: PageTab,
     task_filter: Option<Stand>,
     pub(super) search: Option<Entity<Field>>,
-    messages: Option<Rc<dyn Fn(&[String], &App) -> Vec<crate::assistant_find::messages::Hit>>>,
+    messages: Option<Rc<dyn Fn(&[String], &App) -> Vec<crate::assistant_space::messages::Hit>>>,
     folded_history: std::collections::HashSet<String>,
     away: bool,
     /// The saved view was taken (once, when a page is first given).
@@ -120,7 +120,7 @@ impl ChatView {
         self.space_source = Some(source);
     }
 
-    pub(crate) fn set_message_search(&mut self, source: Rc<dyn Fn(&[String], &App) -> Vec<crate::assistant_find::messages::Hit>>) {
+    pub(crate) fn set_message_search(&mut self, source: Rc<dyn Fn(&[String], &App) -> Vec<crate::assistant_space::messages::Hit>>) {
         self.assistant_page.messages = Some(source);
     }
 

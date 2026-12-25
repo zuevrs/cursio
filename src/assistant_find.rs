@@ -16,8 +16,6 @@
 pub mod access;
 pub mod engine;
 pub mod library;
-#[cfg(feature = "gui")]
-pub mod messages;
 pub mod query;
 
 #[cfg(test)]
