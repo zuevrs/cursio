@@ -177,7 +177,7 @@ pub fn folder_of_uri(uri: &str) -> Option<String> {
         return None;
     }
     let decoded = unescape(path)?;
-    if decoded.chars().any(char::is_control) {
+    if decoded.starts_with("//") || decoded.starts_with("/\\") || decoded.chars().any(char::is_control) {
         return None;
     }
     let trimmed = if decoded.len() > 1 { decoded.trim_end_matches('/') } else { decoded.as_str() };
@@ -185,10 +185,14 @@ pub fn folder_of_uri(uri: &str) -> Option<String> {
         return None;
     }
     let bytes = trimmed.as_bytes();
-    let drive = bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' && (bytes.len() == 3 || bytes[3] == b'/');
+    let drive = bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' && (bytes.len() == 3 || matches!(bytes[3], b'/' | b'\\'));
     let text = if drive {
         let letter = char::from(bytes[1]).to_ascii_uppercase();
         let tail = trimmed[3..].replace('/', "\\");
+        // A percent escape may have introduced a separator of Windows. On a Mac the same character can be part of a name.
+        if tail.split('\\').any(|part| part == "." || part == "..") {
+            return None;
+        }
         format!("{letter}:{}", if tail.is_empty() { "\\".to_string() } else { tail })
     } else {
         trimmed.to_string()
@@ -242,6 +246,7 @@ fn jetbrains_path(word: &str, home: &Path) -> Option<String> {
     let text = xml_text(word)?;
     let text = text.trim();
     let expanded = match text.strip_prefix("$USER_HOME$") {
+        Some(rest) if !rest.is_empty() && !rest.starts_with(['/', '\\']) => return None,
         Some(rest) => format!("{}{rest}", home.to_string_lossy().trim_end_matches(['/', '\\'])),
         None => text.to_string(),
     };
@@ -298,7 +303,7 @@ pub fn rows(listed: &[Listed], home: Option<&Path>, usable: impl Fn(&Path) -> bo
             continue;
         }
         let spelled = real(&path);
-        if real_home.as_ref() == Some(&spelled) || !seen.insert(spelled) {
+        if spelled.parent().is_none() || real_home.as_ref() == Some(&spelled) || !seen.insert(spelled) {
             continue;
         }
         out.push(Folder::from_editor(&path, home, one.editor.name()));

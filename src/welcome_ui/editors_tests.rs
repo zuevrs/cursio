@@ -73,6 +73,9 @@ fn an_address_of_a_file_is_a_folder_of_a_mac_or_of_windows_from_its_text_alone()
         ("  file:///tmp/a  ", "/tmp/a"),
         ("file:///c%3A/Users/me/work", "C:\\Users\\me\\work"),
         ("file:///c:/Users/me/work/", "C:\\Users\\me\\work"),
+        ("file:///c%3A%5CUsers%5Cme%5Cwork", "C:\\Users\\me\\work"),
+        ("file:///C:/Users/me/..more", "C:\\Users\\me\\..more"),
+        ("file:///tmp/name%5C..", "/tmp/name\\.."),
         ("file:///D%3A/My%20Work/%D0%A2%D0%B5%D1%81%D1%82", "D:\\My Work\\\u{422}\u{435}\u{441}\u{442}"),
         ("file:///e:/", "E:\\"),
         ("file:///e%3A", "E:\\"),
@@ -91,6 +94,10 @@ fn an_address_that_is_not_a_plain_folder_of_this_computer_is_none() {
         "https://x/y",
         "file:relative",
         "file://fileserver/share/team",
+        "file:////fileserver/share/team",
+        "file:///%5Cfileserver/share/team",
+        "file:///C:/work%5C..%5Cother",
+        "file:///C%3A%5Cwork%5C./other",
         "file://localhostile/x",
         "file:///tmp/%zz",
         "file:///tmp/%2",
@@ -146,6 +153,8 @@ const RECENT: &str = r#"<application>
 
 #[test]
 fn jetbrains_lists_the_keys_of_its_map_and_its_older_list_with_the_home_and_the_entities_read() {
+    let windows = r#"<entry key="$USER_HOME$other/skip"/><entry key="$USER_HOME$\keep"/>"#;
+    assert_eq!(jetbrains_folders(windows, Path::new(r"C:\Users\me")), [r"C:\Users\me\keep"]);
     assert_eq!(
         jetbrains_folders(RECENT, Path::new("/Users/me")),
         ["/Users/me/IdeaProjects/demo", "/Volumes/Work/R&D/app", "C:\\Users\\me\\work\\win-app", "/Users/me/older-one"],
@@ -361,6 +370,17 @@ fn a_folder_of_the_disk_of_this_mac_is_local_and_one_that_is_not_there_is_not() 
     let rows = read_under_listing(&fixture, &[&fixture.work]);
     assert_eq!(rows, ["work"], "the disk of a scratch folder is a local one");
     assert!(read_under_listing(&fixture, &[&fixture.work.join("not-there")]).is_empty());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_link_to_the_disk_or_home_is_not_a_project_but_a_link_to_a_project_still_works() {
+    let fixture = fixture("editors-alias");
+    let (disk, home, app) = (fixture.work.join("disk"), fixture.work.join("home"), fixture.work.join("app"));
+    std::os::unix::fs::symlink("/", &disk).unwrap();
+    std::os::unix::fs::symlink(&fixture.home, &home).unwrap();
+    std::os::unix::fs::symlink(&fixture.work, &app).unwrap();
+    assert_eq!(read_under_listing(&fixture, &[&disk, &home, &app, &fixture.work]), ["app"]);
 }
 
 /// The rows that the read makes of a list that names `folders`, written as the storage of VS Code.
