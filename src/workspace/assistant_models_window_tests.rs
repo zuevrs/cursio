@@ -170,7 +170,11 @@ fn an_unavailable_specialist_stays_on_its_owner_but_is_never_chosen_for_a_new_on
     with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet_like(id.clone(), window, cx));
     arrived(cx, handle, "assistant-sheet");
     type_in_sheet(cx, handle, &ws, "Ada");
-    with(cx, handle, &ws, |ws, window, cx| ws.save_assistant_sheet(window, cx));
+    // Copies never inherit the example's Project. Choose one so that only the specialist can stop this save.
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.assistants.sheet.as_mut().unwrap().fields.folders = vec![project_folder("models-copy")];
+        ws.save_assistant_sheet(window, cx);
+    });
     assert_eq!(store.read().active().count(), 1, "the copy still needs a compatible specialist");
     press_key(cx, handle, "right");
     assert_eq!(ws.read_with(cx, |ws, _| ws.assistants.sheet.as_ref().unwrap().fields.works_agent.clone()), "codex");
