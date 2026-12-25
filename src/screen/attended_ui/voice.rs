@@ -119,7 +119,7 @@ pub enum Command {
 }
 
 impl Ui {
-    #[cfg(all(feature = "gui", target_os = "macos"))]
+    #[allow(dead_code)]
     pub(crate) fn bind_window_call(&mut self, thread: &str, command: &Command, id: u64) -> bool {
         if self.call.is_some() || self.work_and_front(thread).as_ref() != Some(command) { return false }
         self.call = Some(id);
