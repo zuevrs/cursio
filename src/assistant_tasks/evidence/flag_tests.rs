@@ -163,6 +163,27 @@ fn removing_a_namespaced_test_warns_unless_the_task_moved_it() {
 }
 
 #[test]
+fn a_rust_test_behind_a_guard_counts_on_either_side_of_a_move() {
+    let list = changes(vec![change("src/a.rs", Kind::Modified), change("src/b.rs", Kind::Modified)]);
+    let gone = removed("src/a.rs", 12, &[
+        "#[cfg(test)] #[test] fn guards() {}",
+        "#[allow(unused)] #[gpui_kit::test] fn window() {}",
+    ]);
+    let fewer = format!("{gone}{}", added("src/b.rs", 4, &[
+        "#[test_helper] fn helper() {}",
+        r##"#[doc = "see ] #[test]"] fn example() {}"##,
+        r##"#[doc = "see #[gpui_kit::test]"] fn another() {}"##,
+    ]));
+    let flags = flag::read(&list, &patch(&fewer), None);
+    assert_eq!(signals(&flags), [("src/a.rs", &Signal::FewerTests { removed: 2, added: 0 })]);
+    let moved = format!("{gone}{}", added("src/b.rs", 4, &[
+        "# [test] fn guards() {}",
+        "#[cfg(test)] #[gpui_kit::test] fn window() {}",
+    ]));
+    assert!(flag::read(&list, &patch(&moved), None).is_empty());
+}
+
+#[test]
 fn what_only_looks_like_a_mark_is_not_one() {
     let cases = [
         ("src/lib.rs", "// #[ignore]"),

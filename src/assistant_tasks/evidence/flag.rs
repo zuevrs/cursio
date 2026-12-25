@@ -198,16 +198,12 @@ fn conditional_ignore(attribute: &str) -> bool {
     false
 }
 
-/// Read consecutive attributes, so an ignore after a test on the same line counts, but a string
-/// containing an example of the marker (including a quoted reason in another attribute) does not.
-fn rust_ignore(mut line: &str) -> Option<&'static str> {
+/// Visit consecutive Rust attributes. A bracket in a quoted example does not end an attribute.
+fn rust_attribute<T>(mut line: &str, inspect: impl Fn(&str) -> Option<T>) -> Option<T> {
     while let Some(body) = line.trim_start().strip_prefix('#').and_then(|rest| rest.trim_start().strip_prefix('[')) {
         let attr = body.trim_start();
-        if attr.strip_prefix("ignore").is_some_and(|tail| tail.trim_start().starts_with([']', '='])) {
-            return Some("#[ignore");
-        }
-        if conditional_ignore(attr) {
-            return Some("ignore");
+        if let Some(value) = inspect(attr) {
+            return Some(value);
         }
         let mut depth = 1usize;
         let (mut quoted, mut escaped) = (false, false);
@@ -228,6 +224,25 @@ fn rust_ignore(mut line: &str) -> Option<&'static str> {
         line = &attr[end.0 + 1..];
     }
     None
+}
+
+fn rust_ignore(line: &str) -> Option<&'static str> {
+    rust_attribute(line, |attr| {
+        if attr.strip_prefix("ignore").is_some_and(|tail| tail.trim_start().starts_with([']', '='])) {
+            return Some("#[ignore");
+        }
+        conditional_ignore(attr).then_some("ignore")
+    })
+}
+
+/// A test can follow a platform guard on the same line. A helper named test_support is not a test.
+fn rust_test(line: &str) -> bool {
+    rust_attribute(line, |attr| {
+        let (name, _) = attr.split_once(['(', ']'])?;
+        let mut path = name.rsplit("::").map(str::trim);
+        let test = matches!(path.next()?, "test" | "rstest" | "test_case" | "test_matrix");
+        (test && path.all(|part| part.chars().all(is_identifier))).then_some(())
+    }).is_some()
 }
 
 /// The mark that a line puts in that turns a test off, if it has one: a line of a comment has none.
@@ -267,9 +282,7 @@ fn declares(family: Family, text: &str) -> bool {
     let line = text.trim();
     let starts = |marks: &[&str]| marks.iter().any(|mark| line.starts_with(mark));
     match family {
-        Family::Rust => starts(&["#[test", "#[rstest"]) || line.strip_prefix("#[").is_some_and(|attr| {
-            attr.split(['(', ']']).next().is_some_and(|name| name.trim_end().ends_with("::test"))
-        }),
+        Family::Rust => rust_test(line),
         Family::Script => starts(&["it(", "test(", "it.each", "test.each"]),
         Family::Python => starts(&["def test", "async def test"]),
         Family::Go => starts(&["func Test"]),
