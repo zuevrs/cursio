@@ -311,6 +311,12 @@ fn a_trigger_is_tried_allowed_and_turned_on_and_then_a_change_is_one_run_no_chan
     let begun = world.wires.begun();
     assert_eq!(begun.len(), 2, "the yes begins the Thread of the run");
     assert!(begun[1].first_message.contains(BRIEF) && begun[1].first_message.contains("changed in this project"), "{}", begun[1].first_message);
+    // Keep the card open as the run ends. There is no new offer to refresh it.
+    open(cx, &world, &watch);
+    let shown_stage = |cx: &mut TestAppContext| {
+        world.ws.read_with(cx, |ws, _| ws.assistants.notes.card.as_ref()?.wakes.first()?.status.last.as_ref().map(|line| line.stage))
+    };
+    assert!(shown_stage(cx).is_some_and(|stage| stage.is_open()));
     finish(cx, &world, SECOND, "One file now stops with a todo.");
     let told = world.wires.told();
     assert_eq!(told.len(), 2, "the result of the run came back, once: {told:?}");
@@ -318,9 +324,9 @@ fn a_trigger_is_tried_allowed_and_turned_on_and_then_a_change_is_one_run_no_chan
     tick(cx, &clock, 10);
     assert_eq!(watch.triggers.read().receipts().len(), 2, "the history is the trial and the run of the change");
     assert_eq!(open_runs(&watch), 0, "and both are over");
+    assert_eq!(shown_stage(cx), Some(crate::assistant_triggers::record::Stage::Finished));
 
     // A pause is the end of it: the window stops waiting for the trigger, and a change after it wakes nothing.
-    open(cx, &world, &watch);
     assert_eq!(buttons(cx, &world), ["assistant-notes-wake-0-pause"]);
     press_on_card(cx, &world, "assistant-notes-wake-0-pause");
     leave(cx, &world);

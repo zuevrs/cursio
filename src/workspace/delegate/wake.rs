@@ -120,15 +120,22 @@ impl Clock {
         owners
     }
 
-    /// One step at `now`: what came due, and the files that changed, are offered as a try is, and the runs that were written down for it are told.
-    pub(in crate::workspace) fn step(&self, now: i64, wheres: &Wheres) -> Vec<Fresh> {
+    /// Tests of the offers alone do not need to redraw the card.
+    #[cfg(test)]
+    fn step(&self, now: i64, wheres: &Wheres) -> Vec<Fresh> {
+        self.advance(now, wheres).0
+    }
+
+    /// The card may need the result of a previous run, a pause or a skipped run even when this step makes no new offer.
+    fn advance(&self, now: i64, wheres: &Wheres) -> (Vec<Fresh>, bool) {
         let door = OfferDoor { stores: &self.stores, run: &self.run, wheres, fresh: Mutex::new(Vec::new()) };
         let past = lock(&self.kept).take().unwrap_or_default();
         let driver = Driver::new(&self.triggers, &self.stores.tasks, &door, &Disk, &Unreported, Caps::default()).remembering(past);
-        driver.step(now);
+        let step = driver.step(now);
+        let changed = step.settled > 0 || step.missed > 0 || !step.woke.is_empty();
         *lock(&self.kept) = Some(driver.into_remembered());
         let fresh = std::mem::take(&mut *lock(&door.fresh));
-        fresh
+        (fresh, changed)
     }
 
     /// Whether a run that a rule of a person's gave its yes to may be begun now. The yes was given when the run was offered, which is a step ago: the trigger has to be on still, and for what the run was
@@ -261,10 +268,10 @@ impl Workspace {
         self.assistants.notes.in_step = true;
         let wheres = Wheres { of: owners.iter().map(|owner| (owner.clone(), self.delegate_where(owner))).collect(), rest: Look::default().get() };
         let now = self.notes_now();
-        let work = cx.background_executor().spawn(async move { clock.step(now, &wheres) });
+        let work = cx.background_executor().spawn(async move { clock.advance(now, &wheres) });
         cx.spawn_in(window, async move |this, cx| {
-            let fresh = work.await;
-            this.update_in(cx, |this, window, cx| this.triggers_stepped(fresh, window, cx)).ok();
+            let (fresh, changed) = work.await;
+            this.update_in(cx, |this, window, cx| this.triggers_stepped(fresh, changed, window, cx)).ok();
         })
         .detach();
         true
@@ -272,9 +279,13 @@ impl Workspace {
 
     /// A step is over. The runs that it wrote down are on the card of the Thread that made the trigger at once (and in the list of the card of background work, where that is open), and a run that a
     /// rule of a person's own gave its yes to is begun, once, as any request that nobody spoke is, while its trigger is on for it (`Clock::held`). Every other run waits for the press of its card.
-    fn triggers_stepped(&mut self, fresh: Vec<Fresh>, window: &mut Window, cx: &mut Context<Self>) {
+    fn triggers_stepped(&mut self, fresh: Vec<Fresh>, changed: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.assistants.notes.in_step = false;
         if fresh.is_empty() {
+            if changed && self.assistants.notes.card.is_some() {
+                self.notes_reload();
+                cx.notify();
+            }
             return;
         }
         self.delegate.forget();
