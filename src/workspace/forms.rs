@@ -1077,10 +1077,18 @@ impl Workspace {
 
     /// `new_chat_here`, and the pane that took the place of `id`.
     pub(super) fn new_chat_in_place(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
-        let switch = self.switch_of(id, cx)?;
-        let recorded = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat_command().map(str::to_string));
-        let command = self.chat_command_for(switch.product, recorded.as_deref(), None)?;
-        let cwd = self.begun_again_in(id, cx).or(switch.cwd);
+        let (command, cwd) = if self.assistant_waits_for_tie(id) {
+            let Some((line, folder)) = self.assistant_restart_target(id) else {
+                self.say_here(tr!("Wait until the assistant is idle and try again.").to_string(), true, cx);
+                return None;
+            };
+            (line, Some(folder))
+        } else {
+            let switch = self.switch_of(id, cx)?;
+            let recorded = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat_command().map(str::to_string));
+            let command = self.chat_command_for(switch.product, recorded.as_deref(), None)?;
+            (command, self.begun_again_in(id, cx).or(switch.cwd))
+        };
         let new = self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx)?;
         self.assistant_restart_in(id, new);
         Some(new)

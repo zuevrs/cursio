@@ -732,10 +732,7 @@ impl Workspace {
             }
             Opening::Begin { talks, cleared, .. } => match self.assistant_entry(&talks.agent) {
                 Some(entry) => {
-                    let line = match talks.model.as_deref() {
-                        Some(model) => entry.start_line_with_model(model),
-                        None => entry.start_line_with_starts(&self.config),
-                    };
+                    let line = self.assistant_launch_line(&entry, &talks);
                     Act::Begin { name: one.name.clone(), id, entry, line, cleared, talks }
                 }
                 None => Act::Refuse(tr_f!("{name} cannot be started as a Thread here", name = one.name)),
@@ -904,6 +901,28 @@ impl Workspace {
             }
             Err(fault) => self.say_here(tr_f!("The assistant could not be tied to this Thread: {fault}", fault = fault.to_string()), true, cx),
         }
+    }
+
+    fn assistant_launch_line(&self, entry: &catalogue::Entry, talks: &Seat) -> String {
+        match talks.model.as_deref() {
+            Some(model) => entry.start_line_with_model(model),
+            None => entry.start_line_with_starts(&self.config),
+        }
+    }
+
+    /// The product alone cannot identify a configured ACP adapter. Resolve the same
+    /// entry and folder as the original assistant before replacing its conversation.
+    pub(super) fn assistant_restart_target(&self, pane: PaneId) -> Option<(String, std::path::PathBuf)> {
+        let pending = self.assistants.pending.iter().find(|one| one.pane == pane)?;
+        let snapshot = self.assistants.store.read();
+        let one = snapshot.get(&pending.id).filter(|one| one.is_active())?;
+        let talks = one.seat_for(Part::Talks);
+        let cleared = one.check_use(&pending.who.host, &pending.cleared.folder).ok()?;
+        if talks.agent != pending.who.agent || cleared.project != pending.cleared.project {
+            return None;
+        }
+        let entry = self.assistant_entry(&talks.agent)?;
+        Some((self.assistant_launch_line(&entry, talks), cleared.folder))
     }
 
     /// Only the explicit new conversation with the same agent inherits a pending attachment.
