@@ -192,3 +192,22 @@ pub(crate) fn listing_probe(stand: &Arc<Stand>) -> impl Fn() -> bool + use<> {
         listed
     }
 }
+
+#[test]
+fn the_window_door_advertises_the_session_needed_for_list_changes() {
+    let stand = Stand::lent();
+    stand.lend(false);
+    let Some((door, _)) = lent_door(&stand) else { return };
+    let reply = post(&door, &json!({"jsonrpc":"2.0","id":9,"method":"initialize","params":{
+        "protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"stand-in","version":"0"}
+    }}));
+    let session = reply.header("mcp-session-id").expect("the client needs a session to subscribe");
+    let list = |id: &str| {
+        let mut headers = usual(&door);
+        headers.push(("Mcp-Session-Id".to_string(), id.to_string()));
+        raw(&door, &request("POST", "/mcp", &headers, &listing().to_string()))
+    };
+    assert_eq!(list(session).status, 200);
+    assert_eq!(list("different-session").status, 404);
+    assert!(!is_listed(&door));
+}

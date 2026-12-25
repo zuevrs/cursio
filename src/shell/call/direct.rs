@@ -42,8 +42,11 @@ impl Tasks {
         }
         let Some(request) = self.incoming.as_ref().and_then(|inbox| inbox.try_recv().ok()) else { return };
         let Some((chat, false)) = space.read(cx).voice_chat_to_say(pane, cx) else { return };
-        if crate::screen::attended::thread_name(chat.entity_id().as_u64()) != thread
-            || station::tool_wait_of(Agent::Codex.key(), thread).0 { return }
+        if crate::screen::attended::thread_name(chat.entity_id().as_u64()) != thread { return }
+        if station::tool_wait_of(Agent::Codex.key(), thread).0 {
+            if std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some() { println!("Thread waiting for tools"); }
+            return;
+        }
         let call = Call(seat.number);
         space.update(cx, |ws, cx| ws.voice_tap(pane, true, cx));
         let result = chat.update(cx, |chat, cx| chat.say_by_voice_placed(&request.words, false, Delivery::Turn, Some(call), cx));
@@ -51,6 +54,7 @@ impl Tasks {
             space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
             return;
         };
+        if std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some() { println!("Thread accepted task"); }
         let mut tap = ReplyTap::new();
         self.count += 1;
         tap.arm(TurnId::for_direct(call, self.count), &request.words);

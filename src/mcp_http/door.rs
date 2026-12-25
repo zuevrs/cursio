@@ -171,6 +171,9 @@ pub struct Wish {
 
 /// What the listener, the connections and the door's owner share.
 struct Shared {
+    // rmcp opens its stream of list changes only for a session. This id is
+    // independent of the bearer and never grants access to the door.
+    events_id: Option<String>,
     server: Server,
     address: SocketAddr,
     /// Who may use the door: its name, and the key that was made for it.
@@ -337,10 +340,16 @@ pub(crate) fn open_with_window(wish: Wish, runner: Box<dyn Runner>, limits: Limi
     let closed = Arc::new(AtomicBool::new(false));
     // The window's process knows the Thread by its pane and not by its session, so a connection that this door took and that speaks after the door was shut, and after the window was lent to the
     // Thread's next session, would be given what was lent to that one: the door asks for the window only while it is open (`mcp::window::held_until`).
+    let events_id = if window.is_some() {
+        let mut bytes = [0u8; 16];
+        crate::os_fs::random_bytes(&mut bytes).ok_or(NO_RANDOM_NUMBERS)?;
+        Some(u128::from_be_bytes(bytes).to_string())
+    } else { None };
     let window = window.map(|window| held_until(Arc::clone(&closed), window));
     // What `initialize` says of `tools.listChanged` is so here: a client that opens the stream of events (`stream_notices`) is told when the list changes, and one that does not asks for the list again.
     let server = Server::new(&options, runner).in_pane(wish.pane).with_asker(wish.asker).with_hold(Some(limits.hold)).with_window(window);
     let shared = Arc::new(Shared {
+        events_id,
         server,
         address,
         access: Access::new(key, address.port()),
@@ -444,6 +453,13 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
         Verdict::Forbidden => return wire::respond(&mut stream, 403, None, &[], b""),
         Verdict::Unauthorized => return wire::respond(&mut stream, 401, None, &[("WWW-Authenticate", "Bearer")], b""),
     }
+    if let Some(id) = &shared.events_id {
+        match incoming.head.header("mcp-session-id") {
+            Has::No => {}
+            Has::One(value) if value == id => {}
+            _ => return wire::respond(&mut stream, 404, None, &[], b""),
+        }
+    }
     if incoming.head.target != PATH {
         return wire::respond(&mut stream, 404, None, &[], b"");
     }
@@ -474,9 +490,13 @@ fn serve(mut stream: TcpStream, shared: &Shared) {
     // Even simultaneous requests with the same JSON-RPC id have distinct responses.
     let receipt = Mutex::new(None);
     match answers(shared, &stream, &message, &receipt) {
-        Some(answer) => wire::respond_then(&mut stream, 200, Some("application/json"), &[], answer.to_string().as_bytes(), |written| {
-            shared.server.settle_receipt(&receipt, written && !shared.is_closed());
-        }),
+        Some(answer) => {
+            let session = shared.events_id.as_deref().filter(|_| message["method"] == "initialize" && answer.get("result").is_some());
+            let header = session.map(|id| ("Mcp-Session-Id", id));
+            wire::respond_then(&mut stream, 200, Some("application/json"), header.as_slice(), answer.to_string().as_bytes(), |written| {
+                shared.server.settle_receipt(&receipt, written && !shared.is_closed());
+            })
+        }
         // What was only told to the server, or answered an answer of its own: accepted, with nothing to say.
         None => wire::respond(&mut stream, 202, None, &[], b""),
     }
