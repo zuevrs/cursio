@@ -151,10 +151,24 @@ const RECENT: &str = r#"<application>
   </component>
 </application>"#;
 
+/// Keep the same structure as the file, so an unrelated map cannot be mistaken for recent projects.
+fn projects(entries: &str) -> String {
+    format!(r#"<application><component name="RecentProjectsManager"><option name="additionalInfo"><map>{entries}</map></option></component></application>"#)
+}
+
+#[test]
+fn jetbrains_only_takes_projects_from_their_own_map() {
+    let file = projects(r#"<!-- <entry key="/comment"/> --><entry other="1" key='/work/app'><value><map><entry key="/metadata"/></map></value></entry>"#);
+    assert_eq!(jetbrains_folders(&file, Path::new("/Users/me")), ["/work/app"]);
+    let unrelated = file.replace("additionalInfo", "other");
+    assert!(jetbrains_folders(&unrelated, Path::new("/Users/me")).is_empty());
+    assert!(jetbrains_folders(file.trim_end_matches("</application>"), Path::new("/Users/me")).is_empty());
+}
+
 #[test]
 fn jetbrains_lists_the_keys_of_its_map_and_its_older_list_with_the_home_and_the_entities_read() {
     let windows = r#"<entry key="$USER_HOME$other/skip"/><entry key="$USER_HOME$\keep"/>"#;
-    assert_eq!(jetbrains_folders(windows, Path::new(r"C:\Users\me")), [r"C:\Users\me\keep"]);
+    assert_eq!(jetbrains_folders(&projects(windows), Path::new(r"C:\Users\me")), [r"C:\Users\me\keep"]);
     assert_eq!(
         jetbrains_folders(RECENT, Path::new("/Users/me")),
         ["/Users/me/IdeaProjects/demo", "/Volumes/Work/R&D/app", "C:\\Users\\me\\work\\win-app", "/Users/me/older-one"],
@@ -287,8 +301,8 @@ fn the_read_takes_the_two_lists_of_each_editor_and_no_other_file_of_it() {
     put(&code.join("User").join("globalStorage").join("state.vscdb"), &uri(&secret));
     // Two products of JetBrains, the older one first on the disk; the newer one is looked at first. Another file of a product names a folder that must not be read either.
     let jetbrains = fixture.support.join("JetBrains");
-    put(&jetbrains.join("IntelliJIdea2023.3").join("options").join("recentProjects.xml"), &format!(r#"<application><entry key="{}"/></application>"#, alpha.display()));
-    put(&jetbrains.join("PyCharm2024.1").join("options").join("recentProjects.xml"), &format!(r#"<application><entry key="{}"/></application>"#, beta.display()));
+    put(&jetbrains.join("IntelliJIdea2023.3").join("options").join("recentProjects.xml"), &projects(&format!(r#"<entry key="{}"/>"#, alpha.display())));
+    put(&jetbrains.join("PyCharm2024.1").join("options").join("recentProjects.xml"), &projects(&format!(r#"<entry key="{}"/>"#, beta.display())));
     put(&jetbrains.join("PyCharm2024.1").join("options").join("ide.general.xml"), &format!(r#"<entry key="{}"/>"#, secret.display()));
     put(&jetbrains.join("consent").join("accepted"), &format!(r#"<entry key="{}"/>"#, secret.display()));
     let listed = read(&fixture.support, &fixture.home);
@@ -345,7 +359,7 @@ fn at_most_the_newest_twelve_products_of_jetbrains_are_looked_through() {
     let fixture = fixture("editors-jetbrains-many");
     for version in 0..15 {
         let name = format!("IntelliJIdea20{:02}.1", 10 + version);
-        put(&fixture.support.join("JetBrains").join(&name).join("options").join("recentProjects.xml"), &format!(r#"<entry key="/work/{name}"/>"#));
+        put(&fixture.support.join("JetBrains").join(&name).join("options").join("recentProjects.xml"), &projects(&format!(r#"<entry key="/work/{name}"/>"#)));
     }
     let listed = read(&fixture.support, &fixture.home);
     assert_eq!(listed.len(), 12);

@@ -219,32 +219,35 @@ fn unescape(word: &str) -> Option<String> {
 /// The folders that the `recentProjects.xml` of a JetBrains editor lists, as text, in the order that the file has them: the keys of the entries of its map of projects (`additionalInfo`) and the
 /// values of its older list (`recentPaths`). `$USER_HOME$` is `home`; a path that has another macro in it, a `.` or `..` part or a control character is not listed.
 pub fn jetbrains_folders(text: &str, home: &Path) -> Vec<String> {
-    let mut raw: Vec<&str> = quoted_after(text, "<entry key=\"");
-    if let Some(at) = text.find("name=\"recentPaths\"") {
-        let list = &text[at..];
-        let list = &list[..list.find("</list>").unwrap_or(list.len())];
-        raw.extend(quoted_after(list, "<option value=\""));
+    let Ok(doc) = roxmltree::Document::parse(text) else { return Vec::new() };
+    let root = doc.root_element();
+    if !root.has_tag_name("application") {
+        return Vec::new();
     }
-    raw.into_iter().filter_map(|word| jetbrains_path(word, home)).collect()
+    let mut folders = Vec::new();
+    for component in root.children().filter(|node| node.has_tag_name("component")) {
+        // An entry in a project's metadata or a commented-out item is not itself a project.
+        for option in component.children().filter(|node| node.has_tag_name("option")) {
+            let Some(name) = option.attribute("name") else { continue };
+            let (container, item, attr) = if name == "additionalInfo" {
+                ("map", "entry", "key")
+            } else if name == "recentPaths" {
+                ("list", "option", "value")
+            } else {
+                continue;
+            };
+            for list in option.children().filter(|node| node.has_tag_name(container)) {
+                let paths = list.children().filter(|node| node.has_tag_name(item)).filter_map(|node| node.attribute(attr));
+                folders.extend(paths.filter_map(|path| jetbrains_path(path, home)));
+            }
+        }
+    }
+    folders
 }
 
-/// What stands between a quote and the next one, after each place in `text` that begins with `start` (which ends with the quote that opens it).
-fn quoted_after<'a>(text: &'a str, start: &str) -> Vec<&'a str> {
-    let mut out = Vec::new();
-    let mut rest = text;
-    while let Some(at) = rest.find(start) {
-        let after = &rest[at + start.len()..];
-        let Some(end) = after.find('"') else { break };
-        out.push(&after[..end]);
-        rest = &after[end..];
-    }
-    out
-}
-
-/// One path of a list of JetBrains, with its entities read and its macro expanded; none where it is not a plain path.
+/// One path of a list of JetBrains after XML decoding, with its macro expanded; none where it is not a plain path.
 fn jetbrains_path(word: &str, home: &Path) -> Option<String> {
-    let text = xml_text(word)?;
-    let text = text.trim();
+    let text = word.trim();
     let expanded = match text.strip_prefix("$USER_HOME$") {
         Some(rest) if !rest.is_empty() && !rest.starts_with(['/', '\\']) => return None,
         Some(rest) => format!("{}{rest}", home.to_string_lossy().trim_end_matches(['/', '\\'])),
@@ -259,36 +262,6 @@ fn jetbrains_path(word: &str, home: &Path) -> Option<String> {
     let path = if drive { expanded.replace('/', "\\") } else { expanded };
     let parts_ok = !path.split(['/', '\\']).any(|part| part == "." || part == "..");
     parts_ok.then_some(path)
-}
-
-/// The text of an attribute of XML with its entities read (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#38;`, `&#x26;`); none where an entity is not one of those.
-fn xml_text(raw: &str) -> Option<String> {
-    let mut out = String::with_capacity(raw.len());
-    let mut rest = raw;
-    while let Some(at) = rest.find('&') {
-        out.push_str(&rest[..at]);
-        let after = &rest[at + 1..];
-        let end = after.find(';')?;
-        let entity = &after[..end];
-        let ch = match entity {
-            "amp" => '&',
-            "lt" => '<',
-            "gt" => '>',
-            "quot" => '"',
-            "apos" => '\'',
-            number => {
-                let code = match number.strip_prefix("#x").or_else(|| number.strip_prefix("#X")) {
-                    Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-                    None => number.strip_prefix('#')?.parse().ok()?,
-                };
-                char::from_u32(code)?
-            }
-        };
-        out.push(ch);
-        rest = &after[end + 1..];
-    }
-    out.push_str(rest);
-    Some(out)
 }
 
 /// The rows that what the editors list makes, at most `most`: each folder in the order it was listed, as long as `usable` says that it is a folder of this computer that answers, it is spelled from the

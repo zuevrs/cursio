@@ -43,6 +43,8 @@ log = { version = "0.4", optional = true }
 # there becomes a link and so a chip, and the tests of `chat_ui::table_rows` read a table through it as the window does. A newer one here
 # would be a second parser that reads the same words differently, and those tests would need to be read again.
 markdown = { version = "=1.0.0", optional = true }
+# Recent projects in the JetBrains XML list. The window already uses this parser for SVG.
+roxmltree = { version = "0.20", optional = true }
 # The files of a project, as `git` would list them: what its `.gitignore` leaves out is left out.
 # A computer with no window needs it too: it tells the files of its projects to a window on another.
 ignore = "0.4"
@@ -94,6 +96,7 @@ gui = [
     "dep:metal",
     "dep:notify",
     "dep:regex",
+    "dep:roxmltree",
     "dep:block2",
     "dep:objc2",
     "dep:objc2-app-kit",

@@ -1305,6 +1305,7 @@ dependencies = [
  "objc2-speech",
  "raw-window-handle",
  "regex",
+ "roxmltree 0.20.0",
  "ruzstd",
  "serde",
  "serde_json",
