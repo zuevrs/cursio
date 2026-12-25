@@ -122,7 +122,9 @@ impl ChatView {
         let owner = self.share_owner(cx);
         let view = cx.entity().downgrade();
         let (stand, asking) = share::with(|ui| (stand(ui, &owner), matches!(ui.step(), share::Step::Preview(_))));
-        let rows = screen_choose::listed(view.clone(), agent.clone(), theme, stand, asking);
+        // Both forms of the picker belong to the call that offered them. Never adopt an earlier share.
+        let call = self.screen_call();
+        let rows = screen_choose::listed(view.clone(), agent.clone(), theme, stand, asking, call);
         let name = || "chat-screen".to_string();
         let button = if stand == Stand::Mine {
             let words = if asking { tr!("Cancel").to_string() } else { tr!("Stop showing").to_string() };
@@ -137,7 +139,7 @@ impl ChatView {
             let none = gpui_kit::transparent_black();
             let look = ButtonCustomVariant::new(cx).color(none).foreground(ink).hover(design::hover(&theme, Tone::Raised)).active(design::pressed(&theme, Tone::Raised));
             let tip = widgets::tip_of(tr_f!("Show a window to {agent}", agent = agent), None, theme);
-            let list = screen_choose::list(view, agent, theme, stand, None);
+            let list = screen_choose::list(view, agent, theme, stand, call);
             named(widgets::list_button("chat-screen-list", screen_base().custom(look), Anchor::BottomRight, list, tip), name).into_any_element()
         };
         Some(Entry::new(Slot::Screen, button).listed(rows))

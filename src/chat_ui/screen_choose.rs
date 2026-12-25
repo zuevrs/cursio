@@ -167,9 +167,9 @@ pub(super) fn list(view: WeakEntity<ChatView>, agent: String, theme: Theme, stan
 }
 
 /// The button as rows of the overflow's list, for a bar that has no room for it: the same rows, or the one thing to do where this Thread holds the share.
-pub(super) fn listed(view: WeakEntity<ChatView>, agent: String, theme: Theme, stand: Stand, asking: bool) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+pub(super) fn listed(view: WeakEntity<ChatView>, agent: String, theme: Theme, stand: Stand, asking: bool, call: Option<u64>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, window, cx| match stand {
-        Stand::Free => rows(menu, &view, &agent, None, theme, window, cx),
+        Stand::Free => rows(menu, &view, &agent, call, theme, window, cx),
         Stand::Taken => menu.item(taken_row(&view, "chat-more-screen")),
         Stand::Mine => {
             let (words, intent) = if asking { (tr!("Cancel").to_string(), share::Intent::Cancel) } else { (tr!("Stop showing").to_string(), share::Intent::Stop) };

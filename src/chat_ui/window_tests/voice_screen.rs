@@ -223,12 +223,34 @@ fn another_window_chosen_in_the_head_ends_what_was_lent_and_asks_for_a_new_go(cx
 
 #[gpui_kit::test]
 fn a_window_shown_from_the_call_strip_is_taken_back_when_that_call_ends(cx: &mut TestAppContext) {
+    hand_over_during_call(cx, "call-screen");
+}
+
+#[gpui_kit::test]
+fn the_composer_can_hand_over_a_window_for_the_current_call_only(cx: &mut TestAppContext) {
+    hand_over_during_call(cx, "chat-screen");
+}
+
+#[gpui_kit::test]
+fn ending_a_call_cancels_the_composer_choice_before_consent(cx: &mut TestAppContext) {
+    let held = Connected::held();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
+    show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
+    opened(cx, handle, "chat-screen");
+    pressed(cx, handle, "chat-screen-window");
+    assert!(matches!(step(), share::Step::Preview(_)));
+    show(cx, handle, &view, None);
+    assert_eq!(step(), share::Step::Idle);
+    assert!(held.asked().is_empty());
+}
+
+fn hand_over_during_call(cx: &mut TestAppContext, control: &str) {
     let held = Connected::held();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
     show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
     cx.update_window(handle, |_, window, cx| {
         drawn_in(window, cx, 860.0);
-        click_on(window, cx, "call-screen");
+        click_on(window, cx, control);
         drawn_again(window, cx);
         click_on(window, cx, "chat-screen-window");
     })
