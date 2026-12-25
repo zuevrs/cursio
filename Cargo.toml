@@ -114,10 +114,8 @@ gui = [
 # engine, where a plugin of Luau code stands failed: the Windows check from a Mac asks for that build, as Luau is C++ and a Mac has no C++ compiler with the headers of Windows
 # (release/windows/README.md).
 luau = ["dep:mlua"]
-# The draft drawn as what it says (`src/chat_ui/view_styled.rs`): the stars of a mark and the brackets of a link are left out of the drawing, the words take their looks, and a block of
-# code has a ground. It needs a text field that can leave characters out of its layout and give a text area decorations, which the kit that this program is built on has not: the
-# feature is for a build whose kit has them. The reading of the words (`src/chat_ui/draft_styles.rs`) has no such need and is always built. Without the feature the draft is drawn as
-# the Markdown it is and the choice of a look is not offered.
+# The app packages use tools/textarea/build.py to add the textarea APIs to the
+# locked kit. A direct Cargo build with the stock kit keeps the Markdown source.
 kit-styles = ["gui"]
 # For testing: a scripted run can draw a frame straight to a PNG, which works
 # when the window is hidden, the display is asleep or the screen is locked.

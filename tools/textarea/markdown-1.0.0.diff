@@ -1,0 +1,61 @@
+--- a/src/construct/list_item.rs
++++ b/src/construct/list_item.rs
+@@ -384,5 +384,18 @@
+         if event.name == Name::ListItem {
+             if event.kind == Kind::Enter {
+-                let end = skip::opt(&tokenizer.events, index, &[Name::ListItem]) - 1;
++                // A fence may own the newline. Stop at this item's exit even
++                // if the next item starts there with a different marker.
++                let mut end = index;
++                let mut depth = 1;
++                while depth > 0 {
++                    end += 1;
++                    if tokenizer.events[end].name == Name::ListItem {
++                        if tokenizer.events[end].kind == Kind::Enter {
++                            depth += 1;
++                        } else {
++                            depth -= 1;
++                        }
++                    }
++                }
+                 let marker = skip::to(&tokenizer.events, index, &[Name::ListItemMarker]);
+                 // Guaranteed to be a valid ASCII byte.
+--- a/src/construct/heading_setext.rs
++++ b/src/construct/heading_setext.rs
+@@ -187,4 +187,5 @@
+     let mut enter = skip::to(&tokenizer.events, 0, &[Name::HeadingSetextUnderline]);
+
++    let mut moved = None;
+     while enter < tokenizer.events.len() {
+         let exit = skip::to(
+@@ -209,4 +210,10 @@
+             );
+
++            // A preceding underline may already have moved this paragraph's
++            // start. The old start is still in events until the edits apply.
++            let paragraph_enter = match moved {
++                Some((old, new)) if old == paragraph_enter => new,
++                _ => paragraph_enter,
++            };
+             // Change types of Enter:Paragraph, Exit:Paragraph.
+             tokenizer.events[paragraph_enter].name = Name::HeadingSetextText;
+@@ -242,4 +249,5 @@
+                 // Remove *including* HeadingSetextUnderline:Exit, until the line ending.
+                 tokenizer.map.add(enter + 1, exit - enter, vec![]);
++                moved = Some((exit + 3, enter));
+                 // Remove old Paragraph:Enter.
+                 tokenizer.map.add(exit + 3, 1, vec![]);
+--- a/src/construct/document.rs
++++ b/src/construct/document.rs
+@@ -428,6 +428,9 @@
+     }
+
+-    // Reset “piercing”.
+-    child.pierce = false;
++    // The final flush still belongs to this line. Do not retry its
++    // pending constructs as a continuation of the previous container.
++    if tokenizer.current.is_some() {
++        child.pierce = false;
++    }
+
+     if child.lazy

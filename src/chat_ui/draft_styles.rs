@@ -2,7 +2,7 @@
 //!
 //! The field's text is the Markdown that is sent (`prompt_marks.rs` writes the marks and says where they are), and nothing here changes it. What the field draws is a reading of that
 //! text: the words between `**` and `**` in bold with the stars not drawn, the words of a link in the colour of a link with the brackets and the address not drawn, a block of code
-//! on a ground of its own with its fences quiet. A mark that does not pair up (`**bold` with no end) is not a mark, so it is drawn as the characters it is, and nothing is looked for
+//! on a ground of its own with its paired fences hidden. A mark that does not pair up (`**bold` with no end) is not a mark, so it is drawn as the characters it is, and nothing is looked for
 //! inside a block of code. What is drawn as a mark, a quote, a bullet or a fence is what the Thread draws as one when the draft is sent (`Confirmed`): where the two read a line
 //! differently, the characters are left as they were typed. The other look, `Look::Markdown`, draws the text as it is, in the same field.
 //!
@@ -49,10 +49,10 @@ struct Confirmed {
     links: HashSet<(usize, usize)>,
     /// The places of blocks and runs of code and of formulas, where the words of a mark are not read as a mark.
     code: Vec<Range<usize>>,
-    /// The places of the quotes and of the items of lists, and the first byte of every block of code.
+    /// The places of the quotes and of the items of lists, and the bounds of every block of code.
     quotes: Vec<Range<usize>>,
     items: Vec<Range<usize>>,
-    blocks: Vec<usize>,
+    blocks: Vec<Range<usize>>,
 }
 
 impl Confirmed {
@@ -85,7 +85,7 @@ impl Confirmed {
                         found.code.push(at);
                     }
                     Node::Code(_) => {
-                        found.blocks.push(at.start);
+                        found.blocks.push(at.clone());
                         found.code.push(at);
                     }
                     Node::Math(_) | Node::InlineMath(_) => found.code.push(at),
@@ -102,19 +102,18 @@ impl Confirmed {
         Some(found)
     }
 
-    /// Whether a quote of the reader holds the mark `lead` that the grammar takes for a quote's.
-    fn holds_quote(&self, lead: &Range<usize>) -> bool {
-        self.quotes.iter().any(|quote| quote.start < lead.end && lead.start < quote.end)
+    /// A quote can contain indented code or a fenced block with its own literal >. Only the leading marks
+    /// that belong to actual levels of quoting are replaced by the bar.
+    fn quote_prefix(&self, text: &str, lead: &Range<usize>) -> Option<Range<usize>> {
+        let levels = self.quotes.iter().filter(|quote| quote.start < lead.end && lead.start < quote.end).count();
+        let end = text[lead.clone()].match_indices('>').take(levels).last()?.0;
+        Some(lead.start..lead.start + end + 1)
     }
 
-    /// Whether an item of the reader holds the marker `lead` that the grammar takes for an item's.
-    fn holds_item(&self, lead: &Range<usize>) -> bool {
-        self.items.iter().any(|item| item.start < lead.end && lead.start < item.end)
-    }
-
-    /// Whether the reader starts a block of code on the line of the fence `open` that the grammar takes for one.
-    fn starts_block(&self, open: &Range<usize>) -> bool {
-        self.blocks.iter().any(|start| open.contains(start))
+    /// The line must begin an item. A dash in indented code can lie within an earlier item's full range.
+    fn holds_item(&self, text: &str, lead: &Range<usize>) -> bool {
+        self.items.iter().any(|item| item.start <= lead.start && lead.end <= item.end
+            && text[item.start..lead.start].bytes().all(|b| matches!(b, b' ' | b'\t')))
     }
 
     /// Whether the reader finds the mark `span` where the grammar does. The underline is not Markdown (the Thread draws it from its tags), so it stands wherever it is not in code.
@@ -165,8 +164,8 @@ impl Ink {
     /// Code inside a line: a small ground of its own behind the letters.
     pub(super) const CODE: Ink = Ink(1 << 4);
     pub(super) const LINK: Ink = Ink(1 << 5);
-    /// What is there to be seen but is not the words: the fences of a block of code, the quote marks, the markers of a list.
-    pub(super) const QUIET: Ink = Ink(1 << 6);
+    /// A quote or list marker. The bar or dot occupies the original glyph's place, including its cursor stops.
+    pub(super) const MARKER: Ink = Ink(1 << 6);
     const BITS: u8 = 7;
 
     /// Whether every look of `other` is in this set. Only the field that can draw them asks, and the tests.
@@ -200,6 +199,9 @@ pub(super) enum Shape {
     Block,
     /// A quoted line: a bar at the left edge of its rows.
     Quote,
+    /// An unordered item's marker, or the stop after an explicit number.
+    Bullet,
+    Stop,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -265,27 +267,40 @@ impl Styled {
         }
         let mut bands = Vec::new();
         for quote in &found.quotes {
-            if !confirmed.holds_quote(quote) {
-                continue;
-            }
-            inks.push((quote.clone(), Ink::QUIET));
+            let Some(prefix) = confirmed.quote_prefix(text, quote).filter(&clear) else { continue };
+            inks.push((prefix, Ink::MARKER));
             let end = prompt_marks::line_end(text, quote.end);
             bands.push(Band { range: quote.start..end, shape: Shape::Quote });
         }
         for item in &found.items {
-            if confirmed.holds_item(item) {
-                inks.push((item.clone(), Ink::QUIET));
+            if clear(item) && confirmed.holds_item(text, item) {
+                // Keep the author's number. Both numbered forms (1. and 1)) get the same stop.
+                let shape = if item.len() == 1 { Shape::Bullet } else { Shape::Stop };
+                let mark = item.end - 1..item.end;
+                inks.push((mark.clone(), Ink::MARKER));
+                bands.push(Band { range: mark, shape });
             }
         }
         for block in &found.fenced {
-            if !confirmed.starts_block(&block.open) {
-                continue;
-            }
-            inks.push((block.open.clone(), Ink::QUIET));
-            if let Some(close) = &block.close {
-                inks.push((close.clone(), Ink::QUIET));
-            }
+            let Some(actual) = confirmed.blocks.iter().find(|at| block.open.contains(&at.start)) else { continue };
             let end = block.close.as_ref().map_or(block.code.end.max(block.open.end), |close| close.end);
+            // Collapse only paired strokes. Keep the language and indentation editable, and every line break in
+            // the field. Taking the entire block brings both fences back, just as selecting a bold phrase does.
+            if let Some(close) = &block.close
+                && actual.end == close.end
+            {
+                let strokes = |line: &Range<usize>| {
+                    let words = text[line.clone()].trim_start_matches(' ');
+                    let start = line.end - words.len();
+                    start..start + words.bytes().take_while(|b| Some(b) == words.as_bytes().first()).count()
+                };
+                let (open, close) = (strokes(&block.open), strokes(close));
+                if clear(&open) && clear(&close) {
+                    hidden.push(open.clone());
+                    hidden.push(close.clone());
+                    groups.push(Group { inner: open.end..close.start, open, close });
+                }
+            }
             bands.push(Band { range: block.open.start..end, shape: Shape::Block });
         }
         bands.sort_by_key(|band| band.range.start);

@@ -43,13 +43,14 @@ fn nothing_inside_a_fenced_block_is_a_mark() {
     let text = "```rust\nlet a = **b**;\n- not a list\n```\n**real**";
     let drawn = styled(text);
     let real = text.find("**real**").unwrap();
-    assert_eq!(drawn.hidden, vec![real..real + 2, real + 6..real + 8]);
+    // Paired fences are part of the selection. The language and the whole body stay editable.
+    assert_eq!(drawn.hidden, vec![0..3, real - 4..real - 1, real..real + 2, real + 6..real + 8]);
+    assert_eq!(seen(text), "rust\nlet a = **b**;\n- not a list\n\nreal");
     assert_eq!(drawn.bands.iter().map(|band| band.shape).collect::<Vec<_>>(), vec![Shape::Block]);
     let block = &drawn.bands[0].range;
     assert_eq!(&text[block.clone()], "```rust\nlet a = **b**;\n- not a list\n```");
-    // The two fences are drawn quietly and the code between them as it is.
-    let quiet: Vec<&str> = drawn.runs.iter().filter(|run| run.ink.has(Ink::QUIET)).map(|run| &text[run.range.clone()]).collect();
-    assert_eq!(quiet, vec!["```rust", "```"]);
+    assert_eq!(drawn.settled(3..real - 4), *block);
+    assert_eq!(&text[drawn.settled(8..21)], "let a = **b**");
 }
 
 #[test]
@@ -62,14 +63,47 @@ fn a_block_of_code_that_is_never_closed_runs_to_the_end_and_stays_literal() {
 }
 
 #[test]
-fn quotes_and_lists_are_quiet_marks_and_their_words_keep_their_marks() {
-    let text = "> a **b**\n- item *i*\n1. one";
+fn a_quote_and_list_keep_their_source_cells_and_number_when_the_marker_is_replaced() {
+    // The marker is now drawn by the field in its original cell. The source remains available to keyboard edits and Copy.
+    let text = "> a **b**\n- item *i*\n12) one";
     let drawn = styled(text);
-    let quiet: Vec<&str> = drawn.runs.iter().filter(|run| run.ink.has(Ink::QUIET)).map(|run| &text[run.range.clone()]).collect();
-    assert_eq!(quiet, vec!["> ", "-", "1."]);
-    assert_eq!(seen(text), "> a b\n- item i\n1. one");
-    assert_eq!(drawn.bands.iter().map(|band| band.shape).collect::<Vec<_>>(), vec![Shape::Quote]);
+    let marks: Vec<&str> = drawn.runs.iter().filter(|run| run.ink.has(Ink::MARKER)).map(|run| &text[run.range.clone()]).collect();
+    assert_eq!(marks, vec![">", "-", ")"]);
+    assert_eq!(seen(text), "> a b\n- item i\n12) one");
+    assert_eq!(drawn.bands.iter().map(|band| band.shape).collect::<Vec<_>>(), vec![Shape::Quote, Shape::Bullet, Shape::Stop]);
     assert_eq!(&text[drawn.bands[0].range.clone()], "> a **b**");
+    for run in drawn.runs.iter().filter(|run| run.ink.has(Ink::MARKER)) {
+        assert_eq!(drawn.cut(text, run.range.end, true), run.range);
+        assert_eq!(drawn.cut(text, run.range.start, false), run.range);
+    }
+    assert_eq!(drawn.settled(0..text.len()), 0..text.len());
+    assert_eq!(Styled::of(text, Look::Markdown, &[]), Styled::default());
+}
+
+#[test]
+fn markers_in_a_chip_or_in_code_under_a_list_or_quote_are_left_alone() {
+    for (s, content) in [("- a\n\n      - code", "- code"), ("> ```\n> >literal\n> ```", ">literal"), (">     > literal", "> literal")] {
+        let literal = s.find(content).unwrap();
+        assert!(!styled(s).runs.iter().any(|run| run.ink.has(Ink::MARKER) && run.range.contains(&literal)), "{s:?}");
+    }
+    for text in ["- item", "> quote", "1. item", "```\ncode\n```"] {
+        let drawn = Styled::of(text, Look::Formatted, &[0..1]);
+        assert!(drawn.hidden.is_empty() && drawn.runs.is_empty(), "{text:?}");
+    }
+}
+
+#[test]
+fn closed_fences_keep_the_language_line_breaks_and_markdown_when_copied() {
+    for newline in ["\n", "\r\n"] {
+        let text = ["~~~rust", "  println!(*args);", "~~~~"].join(newline);
+        let drawn = styled(&text);
+        let close = text.len() - 4;
+        assert_eq!(drawn.hidden, [0..3, close..text.len()]);
+        assert_eq!(drawn.settled(3..close), 0..text.len());
+        assert_eq!(drawn.cut(&text, 3, false), 3..4);
+        assert_eq!(drawn.cut(&text, close, true), close - newline.len()..close);
+        assert_eq!(Styled::of(&text, Look::Markdown, &[]), Styled::default());
+    }
 }
 
 #[test]

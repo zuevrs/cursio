@@ -228,16 +228,38 @@ impl Workspace {
         view.update(cx, |view, cx| view.type_input(text, cx));
     }
 
-    /// Composes text in the terminal in front, as an input method does (the `ime` step), or ends the composition with
-    /// the text (`commit`).
+    /// Deliver both stages of a scripted IME sequence to the actual input handler.
+    /// A visible Thread covers the Terminal even when its field has lost focus.
+    fn ime_thread(&self, text: &str, marked_caret: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        use gpui_kit::EntityInputHandler;
+        let Some(pane) = self.focused_pane().filter(|pane| pane.shows_chat()) else {
+            return false;
+        };
+        if let Some(chat) = pane.chat.as_ref() {
+            let field = chat.read(cx).composer.clone();
+            if gpui_kit::Focusable::focus_handle(&field, cx).is_focused(window) {
+                field.update(cx, |input, cx| match marked_caret {
+                    Some(caret) => input.replace_and_mark_text_in_range(None, text, Some(caret..caret), window, cx),
+                    None => input.replace_text_in_range(None, text, window, cx),
+                });
+            }
+        }
+        true
+    }
+
     pub fn compose_text(&mut self, text: &str, caret: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(view) = self.focused_pane().map(|pane| pane.view.clone()) {
+        let end = caret.unwrap_or_else(|| text.encode_utf16().count());
+        if !self.ime_thread(text, Some(end), window, cx)
+            && let Some(view) = self.focused_pane().map(|pane| pane.view.clone())
+        {
             view.update(cx, |view, cx| view.compose_input(text, caret, window, cx));
         }
     }
 
     pub fn commit_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(view) = self.focused_pane().map(|pane| pane.view.clone()) {
+        if !self.ime_thread(text, None, window, cx)
+            && let Some(view) = self.focused_pane().map(|pane| pane.view.clone())
+        {
             view.update(cx, |view, cx| view.commit_input(text, window, cx));
         }
     }

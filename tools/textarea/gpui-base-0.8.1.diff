@@ -1,0 +1,456 @@
+diff --git a/src/input/base/element.rs b/src/input/base/element.rs
+index 20b2b6d..2db3dbf 100644
+--- a/src/input/base/element.rs
++++ b/src/input/base/element.rs
+@@ -919,6 +919,69 @@ impl<M: InputModeKind> TextElement<M> {
+                         fills.push((path, color));
+                     }
+                 }
++                RangeDecorationStyle::Bullet | RangeDecorationStyle::Stop => {
++                    // Draw in the marker's own cell, including after an indent or a quote.
++                    let Some(corners) = Self::layout_range_corners(decoration.range(), last_layout)
++                    else {
++                        continue;
++                    };
++                    let row = &corners[0];
++                    let stop = decoration.style() == RangeDecorationStyle::Stop;
++                    let width = row.top_right.x - row.top_left.x;
++                    let height = row.bottom_left.y - row.top_left.y;
++                    let radius = (width * 0.4).min(height * if stop { 0.055 } else { 0.11 });
++                    if radius <= px(0.) {
++                        continue;
++                    }
++                    let center = bounds.origin + row.top_left
++                        + point(last_layout.line_number_width + width * 0.5, height * if stop { 0.71 } else { 0.52 });
++                    let radii = point(radius, radius);
++                    let left = point(center.x - radius, center.y);
++                    let right = point(center.x + radius, center.y);
++                    let mut builder = gpui::PathBuilder::fill();
++                    builder.move_to(left);
++                    builder.arc_to(radii, px(0.), false, true, right);
++                    builder.arc_to(radii, px(0.), false, true, left);
++                    builder.close();
++                    if let Ok(path) = builder.build() {
++                        fills.push((path, decoration.color().unwrap_or(state.editor_style.foreground)));
++                    }
++                }
++                RangeDecorationStyle::Band | RangeDecorationStyle::Bar => {
++                    let color = decoration
++                        .color()
++                        .unwrap_or(state.editor_style.foreground.opacity(0.12));
++                    let Some(mut corners) =
++                        Self::layout_range_corners(decoration.range(), last_layout)
++                    else {
++                        continue;
++                    };
++                    let right = if decoration.style() == RangeDecorationStyle::Bar {
++                        px(3.)
++                    } else {
++                        last_layout.wrap_width.unwrap_or(last_layout.content_width)
++                    };
++                    for row in &mut corners {
++                        row.top_left.x = px(0.);
++                        row.bottom_left.x = px(0.);
++                        row.top_right.x = right;
++                        row.bottom_right.x = right;
++                    }
++                    let points = frame_outline_points(&corners);
++                    let origin = bounds.origin + point(last_layout.line_number_width, px(0.));
++                    let mut builder = gpui::PathBuilder::fill();
++                    let Some(first) = points.first() else {
++                        continue;
++                    };
++                    builder.move_to(origin + *first);
++                    for point in points.iter().skip(1) {
++                        builder.line_to(origin + *point);
++                    }
++                    builder.close();
++                    if let Ok(path) = builder.build() {
++                        fills.push((path, color));
++                    }
++                }
+                 RangeDecorationStyle::Frame => {
+                     let color = decoration.color().unwrap_or(state.editor_style.foreground);
+                     let Some(corners) = Self::layout_range_corners(decoration.range(), last_layout)
+@@ -1808,7 +1871,10 @@ impl<M: InputModeKind> TextElement<M> {
+         }
+         self.state.update(cx, |state, cx| {
+             let mut cache = state.token_layout_cache.take().unwrap_or_default();
+-            let mut changed = cache.key.as_ref() != Some(&key) || cache.revision != revision;
++            let hidden = state.extras.hidden_ranges().to_vec();
++            let mut changed = cache.key.as_ref() != Some(&key)
++                || cache.revision != revision
++                || cache.hidden != hidden;
+             if cache.key.as_ref() != Some(&key) {
+                 cache.widths.clear();
+             }
+@@ -1822,7 +1888,7 @@ impl<M: InputModeKind> TextElement<M> {
+                 let tokens: std::collections::HashSet<_> =
+                     spans.iter().map(|s| s.token()).collect();
+                 cache.widths.retain(|token, _| tokens.contains(token));
+-                cache.metrics = spans
++                let mut pieces: Vec<(Range<usize>, Pixels)> = spans
+                     .iter()
+                     .filter_map(|span| {
+                         cache
+@@ -1831,11 +1897,28 @@ impl<M: InputModeKind> TextElement<M> {
+                             .map(|width| (span.range(), *width))
+                     })
+                     .collect();
++                if !hidden.is_empty() {
++                    // A hidden range is a piece with no width. One that
++                    // overlaps a token or another piece is left out.
++                    pieces.extend(hidden.iter().map(|range| (range.clone(), px(0.))));
++                    pieces.sort_by_key(|(range, _)| (range.start, range.end));
++                    let mut ends = 0;
++                    pieces.retain(|(range, _)| {
++                        let fits = range.start >= ends;
++                        if fits {
++                            ends = range.end;
++                        }
++                        fits
++                    });
++                }
++                cache.metrics = pieces.into();
++                cache.hidden = hidden;
+                 cache.revision = revision;
+                 if state.is_single_line() || !state.soft_wrap {
+-                    let mut rows: Vec<_> = spans
++                    let pieces = cache.metrics.clone();
++                    let mut rows: Vec<_> = pieces
+                         .iter()
+-                        .map(|s| state.text.offset_to_point(s.range().start).row)
++                        .map(|(range, _)| state.text.offset_to_point(range.start).row)
+                         .collect();
+                     rows.push(state.display_map.longest_row());
+                     rows.sort_unstable();
+@@ -1847,12 +1930,12 @@ impl<M: InputModeKind> TextElement<M> {
+                             let text = state.text.slice_line(row).to_string();
+                             let mut offset = 0;
+                             let mut width = px(0.);
+-                            let first = spans.partition_point(|s| s.range().end <= start);
+-                            for span in spans[first..]
++                            let first = pieces.partition_point(|(r, _)| r.end <= start);
++                            for (piece, piece_width) in pieces[first..]
+                                 .iter()
+-                                .take_while(|s| s.range().start < start + text.len())
++                                .take_while(|(r, _)| r.start < start + text.len())
+                             {
+-                                let local = span.range().start - start..span.range().end - start;
++                                let local = piece.start - start..piece.end - start;
+                                 let part = &text[offset..local.start];
+                                 width += window
+                                     .text_system()
+@@ -1863,8 +1946,7 @@ impl<M: InputModeKind> TextElement<M> {
+                                         None,
+                                     )
+                                     .width;
+-                                width +=
+-                                    cache.widths.get(span.token()).copied().unwrap_or_default();
++                                width += *piece_width;
+                                 offset = local.end;
+                             }
+                             let part = &text[offset..];
+@@ -1905,11 +1987,12 @@ impl<M: InputModeKind> TextElement<M> {
+         window: &mut Window,
+     ) -> Vec<LineLayout> {
+         use crate::input::display_map::{InlineFragment, InputLine};
+-        let spans = state.token_spans();
+         let cache = state
+             .token_layout_cache
+             .as_ref()
+             .expect("tokens measured before shaping");
++        // Tokens and hidden ranges, in document order, with their widths.
++        let pieces = cache.metrics.clone();
+         let mut run_offset = 0;
+         last_layout
+             .visible_buffer_lines
+@@ -1933,12 +2016,12 @@ impl<M: InputModeKind> TextElement<M> {
+                     let mut offset = range.start;
+                     let mut x = px(0.);
+                     let first =
+-                        spans.partition_point(|s| s.range().end <= line_start + range.start);
+-                    for span in spans[first..]
++                        pieces.partition_point(|(r, _)| r.end <= line_start + range.start);
++                    for (piece, piece_width) in pieces[first..]
+                         .iter()
+-                        .take_while(|s| s.range().start < line_start + range.end)
++                        .take_while(|(r, _)| r.start < line_start + range.end)
+                     {
+-                        let local = span.range().start - line_start..span.range().end - line_start;
++                        let local = piece.start - line_start..piece.end - line_start;
+                         if offset < local.start {
+                             let part = offset..local.start;
+                             let shaped = window.text_system().shape_line(
+@@ -1956,7 +2039,7 @@ impl<M: InputModeKind> TextElement<M> {
+                             });
+                             x += width;
+                         }
+-                        let width = cache.widths.get(span.token()).copied().unwrap_or_default();
++                        let width = *piece_width;
+                         fragments.push(InlineFragment {
+                             range: local.start - range.start..local.end - range.start,
+                             x,
+diff --git a/src/input/base/kind.rs b/src/input/base/kind.rs
+index f3c7eff..2f90e90 100644
+--- a/src/input/base/kind.rs
++++ b/src/input/base/kind.rs
+@@ -83,6 +83,14 @@ pub trait InputExtras: Default + 'static {
+         Vec::new()
+     }
+
++    /// Byte ranges of the text that are laid out with no width and not drawn:
++    /// sorted, disjoint, on char boundaries, and none of them holds a line
++    /// break. The text is still in the document, so offsets, selections and
++    /// the clipboard see it; only the drawing leaves it out.
++    fn hidden_ranges(&self) -> &[std::ops::Range<usize>] {
++        &[]
++    }
++
+     /// Geometric decorations intersecting visible, non-folded buffer spans.
+     fn range_decorations(&self, _ranges: &[std::ops::Range<usize>]) -> Vec<&RangeDecoration> {
+         Vec::new()
+@@ -343,8 +351,58 @@ impl InputModeKind for InputMode {
+ impl InputModeKind for TextareaMode {
+     const MULTI_LINE: bool = true;
+
+-    /// Ordinary multi-line text needs nothing beyond the shared engine.
+-    type Extras = ();
++    /// Ordinary multi-line text, with the decorations and hidden ranges its owner sets.
++    type Extras = TextareaExtras;
++
++    fn reset_annotations(state: &mut InputBaseState<Self>) {
++        state.extras.decorations.clear();
++        state.extras.hidden.clear();
++        state.extras.bands.clear();
++    }
++
++    fn adjust_annotations(
++        state: &mut InputBaseState<Self>,
++        range: &std::ops::Range<usize>,
++        new_len: usize,
++    ) {
++        state.extras.adjust_for_edit(range, new_len);
++    }
++}
++
++/// What a textarea adds: one layer of text decorations, such as inline marks,
++/// and ranges of text that are not drawn. Both follow edits as an editor's
++/// decoration collections do.
++#[derive(Default)]
++pub struct TextareaExtras {
++    pub(crate) decorations: Vec<TextDecoration>,
++    pub(crate) hidden: Vec<std::ops::Range<usize>>,
++    pub(crate) bands: Vec<RangeDecoration>,
++}
++
++impl InputExtras for TextareaExtras {
++    fn decoration_layers(&self) -> Vec<&[TextDecoration]> {
++        if self.decorations.is_empty() {
++            Vec::new()
++        } else {
++            vec![&self.decorations[..]]
++        }
++    }
++
++    fn hidden_ranges(&self) -> &[std::ops::Range<usize>] {
++        &self.hidden
++    }
++
++    fn range_decorations(&self, ranges: &[std::ops::Range<usize>]) -> Vec<&RangeDecoration> {
++        self.bands
++            .iter()
++            .filter(|band| {
++                let range = band.range();
++                ranges
++                    .iter()
++                    .any(|span| range.start < span.end && span.start < range.end)
++            })
++            .collect()
++    }
+ }
+ // `EditorMode`'s implementation lives with the editor code, next to the
+ // language features it dispatches to.
+diff --git a/src/input/base/token_presentation.rs b/src/input/base/token_presentation.rs
+index 43b4b99..530804c 100644
+--- a/src/input/base/token_presentation.rs
++++ b/src/input/base/token_presentation.rs
+@@ -1,5 +1,5 @@
+ //! Presentation callbacks and measured geometry. None of this enters document history.
+-use super::{InlineToken, InlineTokenSpan, InputBaseState, InputModeKind, rope_ext::RopeExt as _};
++use super::{InlineToken, InlineTokenSpan, InputBaseState, InputModeKind, kind::InputExtras as _, rope_ext::RopeExt as _};
+ use gpui::{AnyElement, App, Bounds, ClickEvent, Font, IntoElement, Pixels, Window};
+ use std::{collections::HashMap, ops::Range, rc::Rc};
+
+@@ -175,8 +175,12 @@ pub(super) struct TokenLayoutCache {
+     pub(super) key: Option<(Font, Pixels, Pixels, Pixels, bool)>,
+     pub(super) revision: u64,
+     pub(super) unwrapped_width: Pixels,
++    /// Every inline piece in document order, tokens with their widths and
++    /// hidden ranges with none: what the wrapper and the row layout read.
+     pub(super) metrics: Rc<[(Range<usize>, Pixels)]>,
+     pub(super) widths: HashMap<InlineToken, Pixels>,
++    /// The hidden ranges `metrics` was made from.
++    pub(super) hidden: Vec<Range<usize>>,
+ }
+
+ impl<M: InputModeKind> InputBaseState<M> {
+@@ -214,7 +218,7 @@ impl<M: InputModeKind> InputBaseState<M> {
+         !self.masked
+             && !self.token_presentation.secret
+             && self.mask_pattern.is_none()
+-            && !self.token_spans().is_empty()
++            && (!self.token_spans().is_empty() || !self.extras.hidden_ranges().is_empty())
+     }
+     pub(super) fn token_context(
+         &self,
+diff --git a/src/input/editor/decorations.rs b/src/input/editor/decorations.rs
+index e3965f0..afc3493 100644
+--- a/src/input/editor/decorations.rs
++++ b/src/input/editor/decorations.rs
+@@ -1,4 +1,4 @@
+-use crate::input::EditorMode;
++use crate::input::{EditorMode, TextareaExtras, TextareaMode};
+ use std::{collections::BTreeMap, ops::Range};
+
+ use gpui::{App, Context, HighlightStyle, Hsla, WeakEntity};
+@@ -16,6 +16,15 @@ pub enum RangeDecorationStyle {
+     /// Draw a continuous one-pixel frame around the visual range.
+     #[default]
+     Frame,
++    /// Fill every visual row the range touches from the left edge of the text
++    /// to the right edge of the wrap width, so that lines make one block.
++    Band,
++    /// Fill a narrow strip at the left edge of every visual row the range touches.
++    Bar,
++    /// A dot in the cell of a list marker.
++    Bullet,
++    /// A stop after an item's number.
++    Stop,
+ }
+
+ /// A geometric decoration over a UTF-8 byte range.
+@@ -493,6 +502,109 @@ fn normalize<T: TrackedDecoration>(text: &Rope, decorations: Vec<T>) -> Vec<T> {
+         .collect()
+ }
+
++/// Ranges of a textarea that are not drawn: clipped to char boundaries, sorted by start, and
++/// merged where they overlap or touch, so that what is left is disjoint. Empty ranges and ranges
++/// that hold a line break are dropped, because a line is never hidden, only part of one.
++fn normalize_hidden(text: &Rope, ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
++    let mut ranges: Vec<Range<usize>> = ranges
++        .into_iter()
++        .filter(|range| range.start < range.end)
++        .map(|range| {
++            text.clip_offset(range.start, Bias::Left)..text.clip_offset(range.end, Bias::Right)
++        })
++        .filter(|range| !range.is_empty())
++        .collect();
++    ranges.sort_unstable_by_key(|range| (range.start, range.end));
++    let mut merged: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
++    for range in ranges {
++        match merged.last_mut() {
++            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
++            _ => merged.push(range),
++        }
++    }
++    merged.retain(|range| {
++        text.slice(range.clone())
++            .chars()
++            .all(|c| c != '\n' && c != '\r')
++    });
++    merged
++}
++
++impl TextareaExtras {
++    pub(crate) fn adjust_for_edit(&mut self, edited_range: &Range<usize>, inserted_len: usize) {
++        self.decorations.retain_mut(|decoration| {
++            decoration.range = adjust_range_for_edit(&decoration.range, edited_range, inserted_len);
++            !decoration.range.is_empty()
++        });
++        self.hidden.retain_mut(|range| {
++            *range = adjust_range_for_edit(range, edited_range, inserted_len);
++            range.start < range.end
++        });
++        self.bands.retain_mut(|band| {
++            band.range = adjust_range_for_edit(&band.range, edited_range, inserted_len);
++            !band.range.is_empty()
++        });
++    }
++}
++
++impl InputBaseState<TextareaMode> {
++    /// Replace the textarea's text decorations, as UTF-8 byte ranges into
++    /// [`Self::value`]. Ranges follow later edits like an editor's decoration
++    /// collections, and one whose text is deleted is dropped.
++    pub fn set_decorations(&mut self, decorations: Vec<TextDecoration>, cx: &mut Context<Self>) {
++        let decorations = normalize(&self.text, decorations);
++        if self.extras.decorations != decorations {
++            self.extras.decorations = decorations;
++            cx.notify();
++        }
++    }
++
++    /// The textarea's text decorations, as last set and moved by edits since.
++    pub fn decorations(&self) -> &[TextDecoration] {
++        &self.extras.decorations
++    }
++
++    /// Replace the ranges of text that are laid out with no width and not drawn, as UTF-8 byte
++    /// ranges into [`Self::value`]. The text stays in the document: the offsets, the selection,
++    /// the history and the clipboard are what they were, and only the drawing and the wrapping
++    /// leave it out. Where two ranges overlap they are one; a range that holds a line break is
++    /// ignored. Ranges follow later edits (insertion at an edge does not grow one), and one whose
++    /// text is replaced is dropped, so the owner sets them again after a change. Nothing is
++    /// recorded in the history.
++    pub fn set_hidden_ranges(&mut self, ranges: Vec<Range<usize>>, cx: &mut Context<Self>) {
++        let ranges = normalize_hidden(&self.text, ranges);
++        if self.extras.hidden != ranges {
++            self.extras.hidden = ranges;
++            cx.notify();
++        }
++    }
++
++    /// The ranges that are not drawn, as last set and moved by edits since.
++    pub fn hidden_ranges(&self) -> &[Range<usize>] {
++        &self.extras.hidden
++    }
++
++    /// Replace the geometric decorations the textarea paints behind its text: fills, bands and
++    /// bars over UTF-8 byte ranges into [`Self::value`]. They follow later edits as the text
++    /// decorations do, and change neither the layout nor the hit testing.
++    pub fn set_range_decorations(
++        &mut self,
++        decorations: Vec<RangeDecoration>,
++        cx: &mut Context<Self>,
++    ) {
++        let decorations = normalize(&self.text, decorations);
++        if self.extras.bands != decorations {
++            self.extras.bands = decorations;
++            cx.notify();
++        }
++    }
++
++    /// The geometric decorations, as last set and moved by edits since.
++    pub fn range_decorations(&self) -> &[RangeDecoration] {
++        &self.extras.bands
++    }
++}
++
+ impl InputBaseState<EditorMode> {
+     /// Create an independently owned collection of geometric range decorations.
+     ///
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index 9ce0317..9610ce4 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -103,7 +103,8 @@ pub use highlighting::{
+ pub use indent::TabSize;
+ pub use input::{Input, InputState};
+ pub use kind::{
+-    EditorExtras, EditorMode, InputExtras, InputMode, InputModeKind, MultiLineMode, TextareaMode,
++    EditorExtras, EditorMode, InputExtras, InputMode, InputModeKind, MultiLineMode, TextareaExtras,
++    TextareaMode,
+ };
+ pub(crate) use language::EditorLanguage;
+ pub use language::{LanguageProvider, set_language_config, set_language_provider};

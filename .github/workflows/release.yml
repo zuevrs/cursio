@@ -169,7 +169,8 @@ jobs:
           if [ "$CURSIO_MAC_ARCH" = x86_64 ]; then target_flag="--target x86_64-apple-darwin"; fi
           # The features of the app are the ones that bundle.sh builds it with: another set is another build for cargo (the feature swaps the whole renderer for GPUI Fast),
           # and bundle.sh would compile the program, and the crates under it, a second time.
-          cargo build --locked --release --features native-browser $target_flag
+          styles=$(python3 tools/textarea/build.py prepare)
+          cargo build --locked --release --features native-browser $target_flag --features kit-styles --config "$styles"
 
       - name: Pick Xcode 26 for the icon
         shell: bash

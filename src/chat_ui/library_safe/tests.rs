@@ -90,9 +90,24 @@ fn a_text_that_the_library_panics_on_is_set_as_the_lines_it_was_written_in() {
 }
 
 #[test]
-fn the_library_still_panics_on_some_of_these_texts() {
-    // When a release of the library reads all of them the guard has nothing left to do: the list, `library_safe` and its wires are for going then (the version is in `Cargo.toml`).
-    assert!(HOSTILE.iter().any(|(_, text)| library_panics(text)), "the library reads every one of the hostile texts now: the guard is no longer needed");
+fn the_styled_parser_reads_the_blocks_that_still_need_the_guard_in_stock_builds() {
+    // Mended for the block fixes. Keep the guard for other texts, and keep checking that the stock build exercises it.
+    if cfg!(feature = "kit-styles") {
+        for (what, text) in HOSTILE {
+            assert!(!library_panics(text), "{what}: {text:?}");
+            assert_eq!(instead(text), None, "{what}: the original blocks should reach the view");
+        }
+        for (text, list) in [("a||\n-|-\n* --", true), ("a||\n-|-\n>--", false)] {
+            let tree = to_mdast(text, &ParseOptions::gfm()).unwrap();
+            match &tree.children().unwrap()[..] {
+                [Node::Table(_), Node::List(_)] if list => {}
+                [Node::Table(_), Node::Blockquote(_)] if !list => {}
+                _ => panic!("{text:?}: {tree:?}"),
+            }
+        }
+    } else {
+        assert!(HOSTILE.iter().any(|(_, text)| library_panics(text)), "the stock library reads every one of the hostile texts now");
+    }
 }
 
 /// Whether `after` is the same string as `before` for a view that reads a string again when it is another one. A `SharedString` holds a short string inside itself (23 bytes or fewer: it is a `SmolStr`), and
@@ -118,10 +133,16 @@ fn a_text_that_the_library_reads_is_given_to_it_as_it_is() {
 #[test]
 fn what_is_set_in_place_of_a_text_is_the_same_string_at_each_frame() {
     for (what, text) in HOSTILE {
-        let first = shared(SharedString::from(*text));
-        let second = shared(SharedString::from(*text));
-        // MENDED to the new fact: the same words for a short string, the same pointer for a longer one (`is_the_same`).
-        assert!(is_the_same(&first, &second), "{what}: a string that is another one each frame is read again by the view each time");
+        let words = SharedString::from(*text);
+        let other = SharedString::from(*text);
+        let first = shared(words.clone());
+        let second = shared(other.clone());
+        // The styled parser reads some of these texts. Keep the original allocation for each one it reads.
+        if instead(text).is_none() {
+            assert!(is_the_same(&words, &first) && is_the_same(&other, &second), "{what}: both originals pass through");
+        } else {
+            assert!(is_the_same(&first, &second), "{what}: the replacement keeps its address from one frame to the next");
+        }
     }
 }
 

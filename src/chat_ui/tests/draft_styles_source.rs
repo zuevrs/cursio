@@ -228,6 +228,17 @@ fn left_out_by_the_thread(text: &str) -> Option<HashSet<usize>> {
                 Node::Emphasis(_) => strokes(1).into(),
                 Node::Delete(_) => strokes(text[start..].bytes().take_while(|b| *b == b'~').count().min(2)).into(),
                 Node::InlineCode(_) => strokes(text[start..].bytes().take_while(|b| *b == b'`').count()).into(),
+                // Paired fence strokes belong to a Code node, never an InlineCode node. Do not count
+                // the language, either line break, or ticks anywhere in the body as delimiters.
+                Node::Code(_) if text[start..end].starts_with(['`', '~']) => {
+                    let marker = text.as_bytes()[start] as char;
+                    let first = text[start..end].chars().take_while(|c| *c == marker).count();
+                    let last = text[start..end].trim_end();
+                    let n = last.len() - last.trim_end_matches(marker).len();
+                    if first >= 3 && n >= first && last.contains('\n') {
+                        vec![start..start + first, start + last.len() - n..start + last.len()]
+                    } else { Vec::new() }
+                }
                 Node::Link(link) => match (link.children.first().and_then(Node::position), link.children.last().and_then(Node::position)) {
                     (Some(first), Some(last)) => vec![start..first.start.offset, last.end.offset..end],
                     _ => Vec::new(),
@@ -249,25 +260,26 @@ fn left_out_by_the_thread(text: &str) -> Option<HashSet<usize>> {
     Some(out)
 }
 
-/// Where the Thread puts the quotes, the first byte of each block of code, in `text`; none where the library panics.
-fn blocks_of_the_thread(text: &str) -> Option<(Vec<Range<usize>>, Vec<usize>)> {
+/// The quotes, block starts and list items in the Thread's reading of `text`.
+fn blocks_of_the_thread(text: &str) -> Option<(Vec<Range<usize>>, Vec<usize>, Vec<Range<usize>>)> {
     let mut options = ParseOptions::gfm();
     options.constructs.math_text = true;
     options.constructs.math_flow = true;
     let tree = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| to_mdast(text, &options))).ok()?.ok()?;
-    let (mut quotes, mut codes) = (Vec::new(), Vec::new());
+    let (mut quotes, mut codes, mut items) = (Vec::new(), Vec::new(), Vec::new());
     let mut open = vec![&tree];
     while let Some(node) = open.pop() {
         if let Some(at) = node.position() {
             match node {
                 Node::Blockquote(_) => quotes.push(at.start.offset..at.end.offset),
                 Node::Code(_) => codes.push(at.start.offset),
+                Node::ListItem(_) => items.push(at.start.offset..at.end.offset),
                 _ => {}
             }
         }
         open.extend(node.children().into_iter().flatten());
     }
-    Some((quotes, codes))
+    Some((quotes, codes, items))
 }
 
 /// The bytes of the tags of an underline in `text`, which the Thread draws by its own reading and not by Markdown.
@@ -326,11 +338,12 @@ fn the_draft_leaves_out_no_character_that_the_thread_draws_when_it_is_sent() {
         for at in drawn.hidden.iter().flat_map(|range| range.clone()) {
             assert!(theirs.contains(&at) || tags.contains(&at), "{text:?} leaves out the byte {at}, which the Thread draws ({:?})", drawn.hidden);
         }
-        // A ground behind lines is laid only where the Thread has the quote or the block of code.
-        let (quotes, codes) = blocks_of_the_thread(&text).expect("the library read it above");
+        // Every bar, dot and block belongs to the same structure as in the Thread.
+        let (quotes, codes, items) = blocks_of_the_thread(&text).expect("the library read it above");
         for band in &drawn.bands {
             let held = match band.shape {
                 Shape::Quote => quotes.iter().any(|quote| quote.start < band.range.end && band.range.start < quote.end),
+                Shape::Bullet | Shape::Stop => items.iter().any(|item| item.contains(&band.range.start)),
                 Shape::Block => codes.iter().any(|start| band.range.contains(start)),
             };
             assert!(held, "{text:?} lays a {:?} ground on {:?}, which is no such block for the Thread", band.shape, band.range);
@@ -348,7 +361,8 @@ fn a_quote_a_bullet_or_a_fence_that_is_only_indented_code_is_not_drawn_as_one() 
     // Where the Thread has them they are drawn.
     for block in ["> quoted\n", "- bullet\n", "1. number\n", "```\ncode\n```\n", "   > quote, three spaces in\n", "- item\n  ```\n  code\n  ```\n"] {
         let drawn = styled(block);
-        assert!(!drawn.runs.is_empty(), "{block:?} draws nothing");
+        // Fences now hide their paired strokes, whereas bullets and bars occupy the original marker cell.
+        assert!(!drawn.bands.is_empty(), "{block:?} draws nothing");
     }
     assert_eq!(styled("> quoted\n").bands.len(), 1);
     assert_eq!(styled("```\ncode\n```\n").bands.len(), 1);
@@ -359,8 +373,8 @@ fn a_block_of_code_that_is_indented_or_quoted_keeps_every_star_it_has() {
     // The grammar knows a fence and not the four spaces. A line that starts with them, in a quote or in a bullet too, is code to the Thread: its stars and ticks are its own.
     for code in ["    x = a **b** c\n", "\tTabbed **t** and `c`\n", "intro\n\n    indented *y*\n", ">     quoted code **f**\n", "- item\n\n      code **z** and ~~s~~\n", "    [l](http://x)\n"] {
         let drawn = styled(code);
-        // The mark of a quote or a bullet is quiet, and that is all that is drawn of such a line.
-        assert!(drawn.hidden.is_empty() && drawn.runs.iter().all(|run| run.ink == Ink::QUIET), "{code:?} hides {:?} and draws {:?}", drawn.hidden, drawn.runs);
+        // The mark of a quote or a bullet is replaced, and that is all that is drawn of such a line.
+        assert!(drawn.hidden.is_empty() && drawn.runs.iter().all(|run| run.ink == Ink::MARKER), "{code:?} hides {:?} and draws {:?}", drawn.hidden, drawn.runs);
     }
     // The words beside it are read as marks as they were.
     assert_eq!(styled("**a** intro\n\n    code **b**\n").hidden, vec![0..2, 3..5]);
@@ -403,16 +417,34 @@ fn the_words_of_a_formula_are_not_marks() {
 fn an_underline_is_not_drawn_where_the_words_are_code() {
     assert_eq!(styled("a <u>x</u>").hidden, vec![2..5, 6..10]);
     assert!(styled("    <u>x</u>").hidden.is_empty());
-    assert!(styled("```\n<u>x</u>\n```").hidden.is_empty());
+    // The pair of fences is now hidden. The literal tags between them are still part of the code.
+    assert_eq!(styled("```\n<u>x</u>\n```").hidden, [0..3, 13..16]);
     assert!(styled("`<u>x</u>`").hidden.iter().all(|range| range.len() == 1));
 }
 
 #[test]
 fn words_that_the_library_cannot_read_are_drawn_as_written() {
-    // These make `to_mdast` panic; the Thread sets such words as plain lines, so the draft draws none of their marks.
-    for panics in ["- ~~~\n2)", "* <script\n2)", "0. $$\n+", "y\n-\n--\ny\n-"] {
-        let text = format!("**b** and *i*\n\n{panics}");
-        assert!(styled(&text).is_plain(), "{text:?} is drawn in place: {:?}", styled(&text).hidden);
+    // Mended for the styled build, whose parser now reads adjacent lists and successive underlined headings.
+    for block in ["- ~~~\n2)", "* <script\n2)", "0. $$\n+", "y\n-\n--\ny\n-"] {
+        let text = format!("**b** and *i*\n\n{block}");
+        if !cfg!(feature = "kit-styles") {
+            assert!(styled(&text).is_plain(), "{text:?} is drawn in place: {:?}", styled(&text).hidden);
+            continue;
+        }
+        let mut options = ParseOptions::gfm();
+        options.constructs.math_text = true;
+        options.constructs.math_flow = true;
+        let tree = to_mdast(block, &options).unwrap();
+        match &tree.children().unwrap()[..] {
+            [Node::List(a), Node::List(b)] if !block.starts_with('y') => {
+                assert_eq!(a.ordered, block.starts_with('0'));
+                assert_ne!(a.ordered, b.ordered);
+                assert_eq!((a.children.len(), b.children.len()), (1, 1));
+            }
+            [Node::Heading(_), Node::Heading(_)] if block.starts_with('y') => {}
+            _ => panic!("{block:?}: {tree:?}"),
+        }
+        assert_eq!(styled(&text).hidden, [0..2, 3..5, 10..11, 12..13], "{text:?}");
     }
 }
 

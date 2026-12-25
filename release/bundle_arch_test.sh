@@ -36,6 +36,18 @@ TMPDIR="$builder" clang -g -arch x86_64 -o "$standin/x86_64" "$tmp/main.c"
 lipo -create "$standin/arm64" "$standin/x86_64" -output "$standin/universal"
 printf 'a program for Linux\n' > "$standin/linux"
 
+# Architecture checks do not need Cargo's crate cache or source overrides.
+cat > "$tmp/bin/python3" <<'PYTHON'
+#!/bin/sh
+if [ "$*" = "tools/textarea/build.py prepare" ]; then
+    echo paths.toml
+else
+    exec "$REAL_PYTHON" "$@"
+fi
+PYTHON
+chmod +x "$tmp/bin/python3"
+REAL_PYTHON=$(command -v python3)
+export REAL_PYTHON
 # cargo: one line for each start (what it was told), and the program it was asked for, in the place that cargo writes it: target/release for the
 # build of this Mac, target/TRIPLE/release for a build with --target. MADE_HOST and MADE_X86 name the program that comes out of those two ways.
 cat > "$tmp/bin/cargo" <<'CARGO'
@@ -122,23 +134,22 @@ app_cpu() {
 }
 
 run
-# The app is built with the feature that shows the Browser's own pages (`native-browser`), which is what `browser_view` is where the file says nothing; the words below are the old ones
-# with that feature added, and CURSIO_NATIVE_BROWSER=0 is the way to the old words.
-expect "nothing said: cargo is run with the feature of the native page, and with no --target" "$rc $calls" "0 build --release --features native-browser"
+# Every app includes the styled field. CURSIO_NATIVE_BROWSER=0 leaves out only the system Browser.
+expect "nothing said: cargo is run with the feature of the native page, and with no --target" "$rc $calls" "0 build --release --locked --features native-browser --features kit-styles --config paths.toml"
 run CURSIO_NATIVE_BROWSER=0
-expect "CURSIO_NATIVE_BROWSER=0: cargo is run as it was before the native page was the default" "$rc $calls" "0 build --release"
+expect "CURSIO_NATIVE_BROWSER=0: only the Browser feature is left out" "$rc $calls" "0 build --release --locked --features kit-styles --config paths.toml"
 run
 expect "nothing said: the app has the program of target/release" "$(app_cpu)" arm64
 run MADE_HOST=x86_64
-expect "nothing said on an Intel Mac: its own build is bundled and nothing is checked" "$rc $calls $(app_cpu)" "0 build --release --features native-browser x86_64"
+expect "nothing said on an Intel Mac: its own build is bundled and nothing is checked" "$rc $calls $(app_cpu)" "0 build --release --locked --features native-browser --features kit-styles --config paths.toml x86_64"
 run CURSIO_MAC_ARCH=
-expect "an empty CURSIO_MAC_ARCH says nothing" "$rc $calls $(app_cpu)" "0 build --release --features native-browser arm64"
+expect "an empty CURSIO_MAC_ARCH says nothing" "$rc $calls $(app_cpu)" "0 build --release --locked --features native-browser --features kit-styles --config paths.toml arm64"
 
 run CURSIO_MAC_ARCH=arm64
-expect "arm64: the same cargo, the program of target/release" "$rc $calls $(app_cpu)" "0 build --release --features native-browser arm64"
+expect "arm64: the same cargo, the program of target/release" "$rc $calls $(app_cpu)" "0 build --release --locked --features native-browser --features kit-styles --config paths.toml arm64"
 run CURSIO_MAC_ARCH=x86_64
 expect "x86_64: cargo is given the Intel target, and the app has the program of that target, not the arm64 one that lay in target/release" \
-    "$rc $calls $(app_cpu)" "0 build --release --features native-browser --target x86_64-apple-darwin x86_64"
+    "$rc $calls $(app_cpu)" "0 build --release --locked --features native-browser --target x86_64-apple-darwin --features kit-styles --config paths.toml x86_64"
 
 run CURSIO_MAC_ARCH=x86_64 MADE_X86=arm64
 expect "x86_64 asked, an arm64 program made: refused" "$rc" 1
@@ -193,14 +204,14 @@ expect "an empty CURSIO_RELEASE_REPO is no release: no flag, no strip" "$envs $(
 
 run CURSIO_RELEASE_REPO=owner/name
 expect "a release: cargo is given the remap of the cargo home, one flag" "$rc $envs" "0 $home_flag STRIP=unset"
-expect "a release: cargo is started with the same words as any build" "$calls" "build --release --features native-browser"
+expect "a release: cargo is started with the same words as any build" "$calls" "build --release --locked --features native-browser --features kit-styles --config paths.toml"
 expect "a release: the program in the app names no folder of the builder" "$(says "$(app_program)")" "names no folder"
 expect "a release: the program that cargo made is as it was, which is how the check above can fail" "$(says "$(cargo_made)")" "names the builder's folder"
 expect "a release: the program in the app is still arm64" "$(app_cpu)" arm64
 expect "a release: the app is signed after the strip" "$(codesign --verify --deep --strict "$target/Cursio.app" 2>&1 && echo signed)" signed
 run CURSIO_RELEASE_REPO=owner/name CURSIO_MAC_ARCH=x86_64
 expect "a release for Intel: the flag, the Intel target, and an Intel program with no folder of the builder" "$rc $envs $calls $(app_cpu) $(says "$(app_program)")" \
-    "0 $home_flag STRIP=unset build --release --features native-browser --target x86_64-apple-darwin x86_64 names no folder"
+    "0 $home_flag STRIP=unset build --release --locked --features native-browser --target x86_64-apple-darwin --features kit-styles --config paths.toml x86_64 names no folder"
 run CURSIO_RELEASE_REPO=owner/name CARGO_HOME=/somewhere/cargo
 expect "a release: the flag names the cargo home that the build uses" "$envs" "RUSTFLAGS=--remap-path-prefix=/somewhere/cargo=/cargo STRIP=unset"
 
@@ -237,7 +248,7 @@ printf 'MZ the program of a Windows computer\n' > "$standin/windows.exe"
 printf 'a page that a download kept in place of the program\n' > "$standin/page.html"
 remote_of() { ls "$target/Cursio.app/Contents/Resources/remote" 2>/dev/null | tr '\n' ' '; }
 run CURSIO_WINDOWS_EXE="$standin/windows.exe"
-expect "CURSIO_WINDOWS_EXE: the app has the program for Windows in its remote folder and nothing else is built for it" "$rc $(remote_of)| $calls" "0 cursio-windows-x86_64.exe | build --release --features native-browser"
+expect "CURSIO_WINDOWS_EXE: the app has the program for Windows in its remote folder and nothing else is built for it" "$rc $(remote_of)| $calls" "0 cursio-windows-x86_64.exe | build --release --locked --features native-browser --features kit-styles --config paths.toml"
 expect "the program for Windows is put in as it is" "$(cmp -s "$standin/windows.exe" "$target/Cursio.app/Contents/Resources/remote/cursio-windows-x86_64.exe" && echo same || echo different)" same
 has "the build says that the program for Windows is in the app, with its size" "$said" "the program for Windows is in the app: $(wc -c < "$standin/windows.exe" | tr -d ' ') bytes"
 run CURSIO_WINDOWS_EXE="$standin/windows.exe" CURSIO_LINUX=1 INSTALLED="$linux_libs"

@@ -80,7 +80,8 @@ if [ -n "$speech_program" ]; then
         exit 1
     }
 fi
-cargo build --release $features ${cargo_target:+--target "$cargo_target"}
+styles=$(python3 tools/textarea/build.py prepare)
+cargo build --release --locked $features ${cargo_target:+--target "$cargo_target"} --features kit-styles --config "$styles"
 if [ -n "$arch" ] && [ "$(lipo -archs "$program" 2>/dev/null)" != "$arch" ]; then
     echo "bundle.sh: the program is $(lipo -archs "$program" 2>/dev/null || echo 'not there'), and CURSIO_MAC_ARCH says $arch" >&2
     exit 1

@@ -1,8 +1,9 @@
 //! The draft drawn as what it says: the window's side of `draft_styles.rs`, which reads the words.
 //!
 //! The field's text stays the Markdown that is sent. After every change of the words, of the look or of the theme the text is read again (`DraftLook::read`) and the field is given what
-//! to leave out of its drawing, what to draw the words with and the grounds to lay behind whole lines (`kit::give`). That needs a text field that can do those things, which the kit the
-//! program is built on does not (`DRAWS`): without the feature `kit-styles` nothing is given, the draft is drawn as the Markdown it is and the choice of a look is not offered.
+//! to leave out of its drawing, what to draw the words with and the grounds to lay behind whole lines (`kit::give`).
+//! The app packages use tools/textarea/build.py to provide the extra APIs. Stock
+//! Cargo builds without those APIs keep the source view and omit the switch.
 //!
 //! `kit::give` calls three methods that the locked kit (`gpui-base` 0.8.1) has on no `TextareaState`: `set_hidden_ranges` (a byte range that takes no width in the wrapper and in the rows),
 //! `set_decorations` (the looks of the words) and `set_range_decorations` (a band behind whole lines, in a `RangeDecorationStyle` that has `Fill` and `Frame` and no band or bar). The kit has
@@ -107,7 +108,7 @@ mod kit {
     }
 
     /// The reading, in the colours of the theme: bold and italic are the font's own, a link has the colour of what can be pressed, code has the chip that the Thread gives it, and what only
-    /// writes a mark (a fence, a quote's `>`, a list's marker) is in the quiet words of the look.
+    /// writes a structural marker gives its place to a bar or dot.
     pub(super) fn give(field: &mut TextareaState, styled: &Styled, theme: Theme, cx: &mut Context<TextareaState>) {
         let decorations = styled
             .runs
@@ -129,8 +130,8 @@ mod kit {
                 if run.ink.has(Ink::LINK) {
                     style.color = Some(crate::widgets::action_ink(theme));
                 }
-                if run.ink.has(Ink::QUIET) {
-                    style.color = Some(super::super::code_blocks::dim(theme));
+                if run.ink.has(Ink::MARKER) {
+                    style.fade_out = Some(1.0);
                 }
                 TextDecoration::new(run.range.clone(), style)
             })
@@ -145,6 +146,8 @@ mod kit {
         grounds.extend(styled.bands.iter().map(|band| match band.shape {
             Shape::Block => RangeDecoration::new(band.range.clone()).with_style(RangeDecorationStyle::Band).with_color(mix(crate::design::block_fill(&theme), theme.text, 0.06)),
             Shape::Quote => RangeDecoration::new(band.range.clone()).with_style(RangeDecorationStyle::Bar).with_color(theme.text_faint),
+            Shape::Bullet => RangeDecoration::new(band.range.clone()).with_style(RangeDecorationStyle::Bullet).with_color(theme.text),
+            Shape::Stop => RangeDecoration::new(band.range.clone()).with_style(RangeDecorationStyle::Stop).with_color(theme.text),
         }));
         field.set_hidden_ranges(styled.hidden.clone(), cx);
         field.set_decorations(decorations, cx);

@@ -33,7 +33,7 @@ OWNER/NAME of the repository that the app asks for newer builds (CURSIO_RELEASE_
 program never asks, as with bundle.sh.
 
 .PARAMETER Python
-python.exe, for release\gen_notices.py, which writes THIRD-PARTY-LICENSES.txt. Default: the first of python, python3 and py on the PATH.
+python.exe for the draft renderer and release\gen_notices.py, which writes THIRD-PARTY-LICENSES.txt. Default: the first of python, python3 and py on the PATH.
 
 .PARAMETER NoThirdParty
 Leave THIRD-PARTY-LICENSES.txt out (a zip for a look, never a release).
@@ -177,6 +177,18 @@ if (-not $target) { $target = 'target' }
 $Exe = [IO.Path]::GetFullPath([IO.Path]::Combine($Root, $target, 'release', 'cursio.exe'))
 # The second program of the package (release\windows\cursio_launch.rs): the same build command makes it.
 $Stub = [IO.Path]::GetFullPath([IO.Path]::Combine($Root, $target, 'release', 'cursio-launch.exe'))
+if (-not $SkipBuild -or -not $NoThirdParty) {
+    if (-not $Python) {
+        foreach ($name in 'python', 'python3', 'py') {
+            # The python.exe in WindowsApps is the Store's stand-in, which opens the Store and runs nothing.
+            $one = Get-Command "$name.exe" -ErrorAction SilentlyContinue | Where-Object { $_.Source -notmatch '\\WindowsApps\\' } | Select-Object -First 1
+            if ($one) { $Python = $one.Source; break }
+        }
+    }
+    if (-not $Python) { Fail 'no Python for the draft renderer or licence list: give -Python' }
+    $env:PYTHONUTF8 = '1'
+}
+
 if ($SkipBuild) {
     Say "no build: $Exe and $Stub as they are"
 } else {
@@ -185,12 +197,16 @@ if ($SkipBuild) {
     # bundle.sh does on a Mac. CURSIO_NATIVE_BROWSER=0 leaves it out, and the Browser then draws pictures only.
     Push-Location $Root
     try {
+        $prepared = & $Python (Join-Path $Root 'tools\textarea\build.py') prepare --json
+        if ($LASTEXITCODE -ne 0) { Fail 'Could not prepare the draft renderer' }
+        $styles = ConvertFrom-Json -InputObject $prepared
+        if (-not (Test-Path -LiteralPath $styles -PathType Leaf)) { Fail 'Missing draft renderer build paths' }
         if ($env:CURSIO_NATIVE_BROWSER -eq '0') {
-            Say 'cargo build --locked --release (CURSIO_NATIVE_BROWSER=0: the program has no page of the system for the Browser)'
-            Run { & cargo build --locked --release }
+            Say 'cargo build --locked --release --features kit-styles (CURSIO_NATIVE_BROWSER=0: the program has no page of the system for the Browser)'
+            Run { & cargo build --locked --release --features kit-styles --config $styles }
         } else {
-            Say 'cargo build --locked --release --features native-browser'
-            Run { & cargo build --locked --release --features native-browser }
+            Say 'cargo build --locked --release --features native-browser --features kit-styles'
+            Run { & cargo build --locked --release --features native-browser --features kit-styles --config $styles }
         }
     } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { Fail "cargo build failed (exit $LASTEXITCODE)" }
@@ -302,15 +318,6 @@ Say "manifest: PerMonitorV2 and the rest of GPUI's, with longPathAware, in the a
 if ($NoThirdParty) {
     Say 'THIRD-PARTY-LICENSES.txt is left out: this is no release'
 } else {
-    if (-not $Python) {
-        foreach ($name in 'python', 'python3', 'py') {
-            # The python.exe in WindowsApps is the Store's stand-in, which opens the Store and runs nothing.
-            $one = Get-Command "$name.exe" -ErrorAction SilentlyContinue | Where-Object { $_.Source -notmatch '\\WindowsApps\\' } | Select-Object -First 1
-            if ($one) { $Python = $one.Source; break }
-        }
-    }
-    if (-not $Python) { Fail 'no python on the PATH for release\gen_notices.py: give -Python, or -NoThirdParty for a zip that is no release' }
-    $env:PYTHONUTF8 = '1'
     Push-Location $Root
     try { Run { & $Python (Join-Path $Root 'release\gen_notices.py') --target x86_64-pc-windows-msvc --out (Join-Path $Folder 'THIRD-PARTY-LICENSES.txt') } } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { Fail "gen_notices.py failed (exit $LASTEXITCODE)" }
