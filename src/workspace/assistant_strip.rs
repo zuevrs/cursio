@@ -307,7 +307,14 @@ impl Workspace {
         self.assistant_thread_left(pane, cx);
         // A failed store write leaves the old binding in place.
         if self.assistant_waits_for_tie(pane) {
+            // The replacement reads the saved view on its first frame. New Thread goes
+            // directly to the conversation and keeps the selected tab for the way back.
+            let prior = self.assistants.views.borrow().get(id).unwrap_or_default();
+            self.assistants.views.borrow_mut().set(id, crate::assistant_space::View { away: true, ..prior });
             self.new_thread_with_brief(pane, window, cx);
+            if self.panes.contains_key(&pane) {
+                self.assistants.views.borrow_mut().set(id, prior);
+            }
         }
     }
 
