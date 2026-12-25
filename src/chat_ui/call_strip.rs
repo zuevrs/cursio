@@ -719,6 +719,7 @@ impl ChatView {
             "call-main",
             "call-settings",
             "call-end",
+            "call-direct-end",
             "call-screen",
             "chat-call-lines",
             "chat-call-empty",
@@ -773,7 +774,7 @@ impl ChatView {
             })
         });
         // The end stands last; the pictures that are added stand before it.
-        let tail = ways.iter().rev().take_while(|way| way.probe == "call-end").count();
+        let tail = ways.iter().rev().take_while(|way| matches!(way.probe, "call-end" | "call-direct-end")).count();
         let mut ways: Vec<Way> = details
             .into_iter()
             .chain(ways.into_iter().map(|pressing| {
@@ -787,7 +788,7 @@ impl ChatView {
                         return Way::icon(pressing.probe, assets::CLOSE, pressing.label, move |_: &ClickEvent, window, cx| say(window, cx));
                     }
                     // The end of a conversation that goes on is a picture beside the microphone, and says what it does when it is rested on; it is in the danger's ink (`danger`).
-                    Some(event) if pressing.probe == "call-end" && event == CallPanelEvent::End => {
+                    Some(event) if matches!(pressing.probe, "call-end" | "call-direct-end") && event == CallPanelEvent::End => {
                         let stop = self.stop_handle(pressing.probe, cx);
                         let say = tell(event);
                         Way::icon(pressing.probe, assets::CALL_END, pressing.label, move |_: &ClickEvent, window, cx| say(window, cx)).stop(stop)

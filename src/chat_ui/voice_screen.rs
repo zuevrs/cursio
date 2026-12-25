@@ -191,7 +191,7 @@ impl ChatView {
 
     /// Whether a spoken conversation is tied to this Thread: the middle of the screen stands only then.
     fn in_conversation(&self) -> bool {
-        self.call.as_ref().is_some_and(|model| matches!(model.what, What::Call { .. }))
+        self.screen_call().is_some() || self.call.as_ref().is_some_and(|model| matches!(model.what, What::Call { .. }))
     }
 
     /// What the middle of the screen shows, where it is up: the screen stands and a conversation is tied to the Thread. Where it is up the middle takes the place of the list and holds the
