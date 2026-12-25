@@ -340,7 +340,7 @@ fn history(server: &mut Pipe, source: Option<&str>) -> Result<Vec<Value>> {
     conversation(&server.rpc(11,"thread/turns/list",json!({"threadId":id,"sortDirection":"desc","limit":6,"itemsView":"full"}))?)
 }
 
-const WINDOW_CALL: &str = "You are the voice assistant in Cursio. Answer conversation briefly in the speaker’s language. Stop immediately on interruption. For a direct spoken request to do work, request one handoff to Cursio. Never run tools yourself. For named button presses just say Checking in the speaker’s language. Only Cursio can act after window control is granted. Never invent results. Speak the local result when supplied.";
+const WINDOW_CALL: &str = "You are the voice assistant in Cursio. Answer conversation briefly in the speaker’s language. Stop immediately on interruption. If asked to work without window control, ask the speaker to grant control. Never run tools yourself. For named button presses just say Checking in the speaker’s language. Only Cursio can act after window control is granted. Never invent results. Speak the local result when supplied.";
 
 // A V3 handoff starts a backend turn even with client-managed replies.
 // Cancel it in this disposable voice thread. Never interpret a task as speech.
@@ -415,6 +415,30 @@ impl SpokenOrder {
     }
 }
 
+fn spoken_title(raw: &str, press: &Option<WindowPress>) -> Option<String> {
+    let parse = press.as_ref()?.parse;
+    parse(raw).or_else(|| {
+        let line = raw.trim_end_matches(['.', '!']);
+        let (lead, rest) = line.split_once('«').or_else(|| line.split_once('"'))?;
+        let name = rest.strip_suffix(if line.contains('«') { '»' } else { '"' })?;
+        if !lead.ends_with(' ') || name.is_empty() { return None }
+        parse(&format!("{lead}{name}"))
+    })
+}
+
+fn route_order(text: &str, thread: &str, press: &mut Option<WindowPress>, stop: &AtomicBool,
+    next: &mut Option<sequence::Next>, dispatch: &mut assignment::Dispatch, handoff: bool) -> Option<&'static str> {
+    if stop.load(Ordering::Acquire) || dispatch.busy() || next.is_some() { return None }
+    if let Some(pair) = sequence::begin(text, press, stop, next) { return pair }
+    // A replay, a cancellation or a refusal must never fall through to a second executor.
+    if spoken_title(text.trim(), press).is_some() {
+        let turn = json!({"method":"thread/realtime/transcript/done","params":{"threadId":thread,"role":"user","text":text}});
+        return window_result(&turn, thread, press, stop)
+    }
+    dispatch.route(text, press.as_ref(), handoff);
+    None
+}
+
 // One command per completed utterance. Do not retry a target in the same call,
 // including on a second representation of the same spoken turn.
 fn window_result(v: &Value, id: &str, press: &mut Option<WindowPress>, stop: &AtomicBool) -> Option<&'static str> {
@@ -425,14 +449,7 @@ fn window_result(v: &Value, id: &str, press: &mut Option<WindowPress>, stop: &At
     }
     let raw = params["text"].as_str()?.trim();
     let russian = raw.starts_with(['Н','н']);
-    let parse = press.as_ref()?.parse;
-    let title = parse(raw).or_else(|| {
-        let line = raw.trim_end_matches(['.', '!']);
-        let (lead, rest) = line.split_once('«').or_else(|| line.split_once('"'))?;
-        let name = rest.strip_suffix(if line.contains('«') { '»' } else { '"' })?;
-        if !lead.ends_with(' ') || name.is_empty() { return None }
-        parse(&format!("{lead}{name}"))
-    })?;
+    let title = spoken_title(raw, press)?;
     let action = press.as_mut()?;
     let key = title.to_lowercase().replace('ё', "е");
     if action.used.contains(&key) { return None }
@@ -450,7 +467,7 @@ fn window_result(v: &Value, id: &str, press: &mut Option<WindowPress>, stop: &At
     })
 }
 
-const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer briefly in the speaker’s language. Stop immediately on interruption. Previous messages are context only. For a direct spoken request to do work, request one handoff to Cursio. Never run tools yourself. For named button presses just say Checking in the speaker’s language. Only Cursio can act after window control is granted. Never invent results. Speak the local result when supplied.";
+const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer briefly in the speaker’s language. Stop immediately on interruption. Previous messages are context only. If asked to work without window control, ask the speaker to grant control. Never run tools yourself. For named button presses just say Checking in the speaker’s language. Only Cursio can act after window control is granted. Never invent results. Speak the local result when supplied.";
 
 // Optional loopback diagnostics. Match only preset test words, even across delta
 // boundaries. Keep just prefix lengths, never audio or transcript fragments.
@@ -631,7 +648,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                         delegated = false;
                         dispatch.interrupt();
                     }
-                    if window && let Some(request) = interrupt.cancel(&v, thread) {
+                    if let Some(request) = interrupt.cancel(&v, thread) {
                         server.send(request)?;
                         if probe.is_some() { println!("Turn cancelling"); }
                         continue;
@@ -662,17 +679,8 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                     if let Some(text) = ready {
                         let handoff = std::mem::take(&mut delegated);
                         if dispatch.busy() || waiting || next.is_some() || deadline.is_some_and(|at| Instant::now() >= at) { continue }
-                        let final_turn = json!({"method":"thread/realtime/transcript/done","params":{"threadId":thread,"role":"user","text":text}});
-                        let outcome = if let Some(pair) = sequence::begin(&text, &mut press, stop, &mut next) {
-                            pair
-                        } else if let Some(status) = window_result(&final_turn, thread, &mut press, stop) {
-                            Some(status)
-                        } else {
-                            if dispatch.route(&text, press.as_ref(), handoff) && probe.is_some() && dispatch.busy() {
-                                println!("Thread request sent");
-                            }
-                            None
-                        };
+                        let outcome = route_order(&text, thread, &mut press, stop, &mut next, &mut dispatch, handoff);
+                        if probe.is_some() && dispatch.busy() { println!("Thread request sent"); }
                         if let Some(result) = outcome {
                             waiting = true;
                             current(stop)?;
@@ -899,6 +907,20 @@ mod tests {
         assert!(!i.waiting);
         assert!(i.cancel(&v,"t").is_none());
         assert!(event(&v,"t").is_err());
+    }
+
+    #[test]
+    fn handoff_never_retries_a_local_button() {
+        let (send, receive) = mpsc::sync_channel(1);
+        let mut press = Some(WindowPress {
+            used: vec!["lime".into()], task: Some(send),
+            parse: |s| s.strip_prefix("Press button ").map(str::to_owned),
+            apply: Box::new(|_,_| panic!()),
+        });
+        let mut dispatch = assignment::Dispatch::default();
+        let stop = AtomicBool::new(false);
+        assert!(route_order("Press button Lime", "a", &mut press, &stop, &mut None, &mut dispatch, true).is_none());
+        assert!(!dispatch.busy() && receive.try_recv().is_err());
     }
 
     #[test]
