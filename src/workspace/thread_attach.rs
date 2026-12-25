@@ -541,18 +541,19 @@ impl Workspace {
         self.thread_standing(stamp.tab, cx).ok_or(Refusal::Changed)?.still(stamp)?;
         let place = target_of(looked)?;
         let source = self.panes.get(&pane).ok_or(Refusal::Changed)?.terminal.clone();
-        let (line, above, title, visits, dims, who) = {
+        let (line, above, title, visits, dims, who, profile) = {
             let terminal = source.read(cx);
             let who = terminal.chat().map(|log| log.who.clone()).unwrap_or_default();
             let line = line_for_project(terminal.chat_command(), &who, &stamp.session).ok_or(Refusal::NotOpened)?;
-            (line, terminal.held_above(), terminal.title.clone(), terminal.visits().clone(), terminal.dimensions(), who)
+            let profile = terminal.chat().and_then(|log| log.account_told()).unwrap_or_default().to_owned();
+            (line, terminal.held_above(), terminal.title.clone(), terminal.visits().clone(), terminal.dimensions(), who, profile)
         };
         if !super::return_trip::can_go_back(&line, &who) {
             return Err(Refusal::NotOpened);
         }
         // What the agent last said the Thread's access was is kept for the session under the folder that the Thread works in. The program that is begun in the project looks for it under that folder and
         // judges what the agent comes up with by it, as it does for a session that it goes back to: the access is not carried by the picks (`commit_continuation`), and the project may word it otherwise.
-        crate::acp::carry_access(&stamp.folder, &place, &stamp.session, &who);
+        crate::acp::carry_access(&stamp.folder, &place, &stamp.session, &who, &profile);
         let (id, terminal, _, _) = self.make_pane_terminal(Some(place.clone()), Some(format!("{line}\r")), None, cx);
         terminal.update(cx, |terminal, _| {
             terminal.copy_dimensions(dims);

@@ -809,6 +809,43 @@ fn a_session_begun_again_for_another_account_is_judged_like_any_other_and_what_t
 }
 
 #[test]
+fn same_session_id_in_two_managed_profiles_keeps_each_access_at_restart() {
+    let profiles = Profiles::new("access-two-profiles", Product::Codex);
+    let state = Scratch::new("access-profile-queue");
+    let open = |profile: &str, resume: bool, mode: &str| {
+        profiles.switch_to(profile);
+        let mut options = codex_in(&std::env::temp_dir());
+        if resume { options.resume = Some("s1".into()); }
+        let mut talk = Talk::new(options);
+        talk.engine.queue_folder = Some(state.path().to_path_buf());
+        talk.engine.watch_account(profiles.base.clone(), Product::Codex, Some(profiles.dir(profile)));
+        up_with(&mut talk, comes_back());
+        let id = talk.sent.last().unwrap()["id"].clone();
+        talk.hears(json!({"jsonrpc":"2.0", "id":id, "result":said_in(mode, &[])}));
+        talk
+    };
+    let mut alpha = open("alpha", false, "read-only");
+    say(&mut alpha, "first");
+    say(&mut alpha, "waiting");
+    drop(alpha);
+    let mut work = open("work", false, "agent");
+    assert!(access_notes(&work.heard()).is_empty());
+    assert!(work.engine.queued_words().is_empty());
+    drop(work);
+    let mut alpha = open("alpha", true, "agent");
+    let notes = access_notes(&alpha.heard());
+    assert_eq!(notes.len(), 1);
+    assert!(notes[0].1);
+    assert_eq!(alpha.engine.queued_words(), ["waiting"]);
+    assert!(prompts_sent(&alpha).is_empty());
+    alpha.says(chat::Input::SendNow { at: 0, text: "waiting".into() });
+    assert_eq!(prompts_sent(&alpha), ["waiting"]);
+    let mut work = open("work", true, "agent");
+    assert!(access_notes(&work.heard()).is_empty());
+    assert!(work.engine.queued_words().is_empty());
+}
+
+#[test]
 fn a_session_of_another_account_that_refuses_the_access_the_thread_had_holds_what_waited_for_the_account() {
     let profiles = Profiles::new("access-account-codex", Product::Codex);
     let mut talk = Talk::new(thread_of(VendorId::Codex));

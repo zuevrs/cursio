@@ -154,6 +154,14 @@ fn scope_file(home: &Path, cwd: &Path, session: &str, agent: &str) -> PathBuf {
     scope_file_keyed(home, &format!("scope-agent:{}:{agent}:{}:{place}:{session}", agent.len(), place.len()))
 }
 
+// A managed profile can issue the same session id as another profile or the
+// default login. Use the complete folder name, never a shortened menu label.
+fn profile_file(home: &Path, cwd: &Path, session: &str, agent: &str, profile: &str) -> PathBuf {
+    let place = crate::os_fs::place_text(cwd);
+    let key = format!("scope-profile:{}:{agent}:{}:{profile}:{}:{place}:{session}", agent.len(), profile.len(), place.len());
+    scope_file_keyed(home, &key)
+}
+
 /// Where a record was kept before the place of the folder was the key: by the folder as it was spelled (the old place key on systems with one spelling). It is read, so that a Thread that was left under an
 /// earlier build is held to what it had, and never written again.
 fn spelled_file(home: &Path, cwd: &Path, session: &str) -> PathBuf {
@@ -181,15 +189,22 @@ fn read_kept(home: &Path, cwd: &Path, session: &str, agent: &str) -> Option<Scop
     read_scope(&place, agent).or_else(|| if spelled == place { None } else { read_scope(&spelled, agent) })
 }
 
+fn profile_record(home: &Path, cwd: &Path, session: &str, agent: &str, profile: &str) -> Option<Scope> {
+    read_scope(&profile_file(home, cwd, session, agent, profile), agent)
+        .or_else(|| if profile.is_empty() { read_kept(home, cwd, session, agent) } else { None })
+}
+
 /// What `agent` last said the access of the session `session` was, in the folder `cwd`: the id of the value of its `mode` setting, as the engine of that Thread kept it in the state folder `home`. It is
 /// what the Thread had, and the only word of it: the chip of a window shows also a pick that the agent never answered, or took back, or answered late. None where nothing was kept.
+#[cfg(test)]
 pub(crate) fn kept_access_in(home: &Path, cwd: &Path, session: &str, agent: &str) -> Option<String> {
-    read_kept(home, cwd, session, agent).map(|record| record.value)
+    profile_record(home, cwd, session, agent, "").map(|record| record.value)
 }
 
 /// `kept_access_in` in the state folder of this computer: what a window asks before it gives a Thread that goes on from another the access that the other had.
-pub(crate) fn kept_access(cwd: &Path, session: &str, agent: &str) -> Option<String> {
-    kept_access_in(&crate::config::data_dir(), cwd, session, agent)
+pub(crate) fn kept_access(cwd: &Path, session: &str, agent: &str, profile: &str) -> Option<String> {
+    if !crate::vendors::session_actions::Said::full_account_name(profile) { return None }
+    profile_record(&crate::config::data_dir(), cwd, session, agent, profile).map(|record| record.value)
 }
 
 /// The ways a folder may be spelled in the key of a record: as it was given, and as the system spells it. A program reads its own working folder, which the system spells with the links resolved, and a
@@ -207,13 +222,18 @@ fn spelled(folder: &Path) -> Vec<PathBuf> {
 /// What `agent` last said the access of the session `session` was in the folder `from`, kept for the same session in the folder `to` of the state folder `home`: a Thread that goes on in another
 /// folder (`Continue in project`) is a program that is begun there for the session, and it looks for what the Thread had under the folder that it works in. It is judged by it as a session that is gone back to is.
 /// True where the record was there and is kept under the new folder; nothing is copied where `agent` kept none for the session in `from`, and a record that was kept under `to` already is written over.
+#[cfg(test)]
 pub(crate) fn carry_access_in(home: &Path, from: &Path, to: &Path, session: &str, agent: &str) -> bool {
-    let Some(record) = spelled(from).iter().find_map(|folder| read_kept(home, folder, session, agent)) else { return false };
+    carry_profile(home, from, to, session, agent, "")
+}
+
+fn carry_profile(home: &Path, from: &Path, to: &Path, session: &str, agent: &str, profile: &str) -> bool {
+    let Some(record) = spelled(from).iter().find_map(|folder| profile_record(home, folder, session, agent, profile)) else { return false };
     let Ok(bytes) = serde_json::to_vec(&record) else { return false };
     let mut kept = false;
     let mut written: Vec<PathBuf> = Vec::new();
     for folder in spelled(to) {
-        let path = scope_file(home, &folder, session, agent);
+        let path = profile_file(home, &folder, session, agent, profile);
         // Two spellings of a folder that are one place (Windows) are one file.
         if written.contains(&path) {
             continue;
@@ -224,15 +244,16 @@ pub(crate) fn carry_access_in(home: &Path, from: &Path, to: &Path, session: &str
         }
         written.push(path);
     }
-    if let Some(folder) = scope_file(home, to, session, agent).parent() {
+    if let Some(folder) = profile_file(home, to, session, agent, profile).parent() {
         prune(folder);
     }
     kept
 }
 
 /// `carry_access_in` in the state folder of this computer: what the window asks before it begins the program that goes on in another folder.
-pub(crate) fn carry_access(from: &Path, to: &Path, session: &str, agent: &str) -> bool {
-    carry_access_in(&crate::config::data_dir(), from, to, session, agent)
+pub(crate) fn carry_access(from: &Path, to: &Path, session: &str, agent: &str, profile: &str) -> bool {
+    if !crate::vendors::session_actions::Said::full_account_name(profile) { return false }
+    carry_profile(&crate::config::data_dir(), from, to, session, agent, profile)
 }
 
 /// The records past `KEPT`, the oldest, are taken away.
@@ -345,6 +366,7 @@ impl Engine {
     /// keeps the id and the name of a value and changes what is behind it says so only in its line, and that is no value that the Thread had. Two ids that the card names are as the card ranks them.
     /// Anything else, a name that was changed included, is not known to be narrower.
     fn scope_shift(&self, was: &Scope, now: Option<&Scope>) -> Shift {
+        if was.value.is_empty() { return Shift::Unclear }
         let Some(now) = now else { return Shift::Unclear };
         if was.value == now.value {
             return if worded_apart(was, now) { Shift::Unclear } else { Shift::Same };
@@ -640,14 +662,25 @@ impl Engine {
         None
     }
 
-    /// Where the record of the access of a session is kept: by the agent, folder and session, in the state folder (a test's own, for a test).
+    fn scope_profile(&self) -> String {
+        self.account_folder().as_deref().and_then(Path::file_name).map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+    }
+
     fn scope_path(&self, session: &str) -> PathBuf {
-        scope_file(&self.queue_home(), &self.opts.cwd, session, &self.who)
+        profile_file(&self.queue_home(), &self.opts.cwd, session, &self.who, &self.scope_profile())
     }
 
     /// What the access of the session `session` was when it was last said, kept on disk: none where nothing was kept, where it cannot be read, or where another agent said it.
     fn scope_read(&self, session: &str) -> Option<Scope> {
-        read_kept(&self.queue_home(), &self.opts.cwd, session, &self.who)
+        let home = self.queue_home();
+        let profile = self.scope_profile();
+        let record = profile_record(&home, &self.opts.cwd, session, &self.who, &profile);
+        // Old records do not identify a managed account. Require a decision
+        // without applying or disclosing another profile's access.
+        if record.is_none() && !profile.is_empty() && read_kept(&home, &self.opts.cwd, session, &self.who).is_some() {
+            return Some(Scope { agent: self.who.clone(), value: String::new(), name: tr!("Unknown").to_string(), words: String::new() });
+        }
+        record
     }
 
     /// What the agent last said of the access is kept under the session, once for each value. A record that cannot be written is the Thread's loss only: what comes of it is that a Thread

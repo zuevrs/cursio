@@ -158,7 +158,7 @@ fn held_to_kept(settings: &mut [Setting], card: &VendorSpec, kept: Option<&str>)
 /// What the agent of the Thread in `log` last said its access was, from the record that its engine keeps (`acp::kept_access`). The record is read where the agent runs on this computer (`here`); a Thread of
 /// another computer has no record that this window can read.
 fn kept_of(log: &chat::ChatLog, here: bool) -> Option<String> {
-    log.session.as_deref().filter(|_| here).zip(log.folder()).and_then(|(session, folder)| crate::acp::kept_access(&folder, session, &log.who))
+    log.session.as_deref().filter(|_| here).zip(log.folder()).and_then(|(session, folder)| crate::acp::kept_access(&folder, session, &log.who, log.account_told().unwrap_or_default()))
 }
 
 /// The access that the chip of a Thread shows, where a session that goes on from the Thread cannot be told to have it: the window has no word of what the agent confirmed (`kept`: a Thread of another computer,

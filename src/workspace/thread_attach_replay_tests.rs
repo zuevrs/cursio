@@ -252,7 +252,7 @@ fn keeps_access(folder: &Path, session: &str, agent: &str, value: &str) {
 fn the_access_that_the_agent_last_said_is_kept_for_the_project_before_its_program_is_begun_and_a_move_that_is_given_up_changes_none_of_it(cx: &mut TestAppContext) {
     let scene = scene(cx, "replay-kept", "Codex");
     let session = session_of_thread(cx, &scene);
-    let kept = |folder: &Path| crate::acp::kept_access(folder, &session, "Codex");
+    let kept = |folder: &Path| crate::acp::kept_access(folder, &session, "Codex", "");
     // A Thread whose agent said nothing of its access carries nothing: the project has no record, and a program there is judged by none.
     assert_eq!(kept(&scene.other), None);
     let (given_up, terminal) = pick(cx, &scene, &scene.other).expect("a program was begun");
