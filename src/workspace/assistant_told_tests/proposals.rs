@@ -31,7 +31,7 @@ fn an_answer_under_the_home_folder_rechecks_the_project_before_proposing(cx: &mu
     let Stage { _holds, handle, ws, store, memory } = stage(cx, "suggest-home", &[(TAB, "one")]);
     let mut ada = begun(cx, handle, &ws, &store, "Ada");
     let root = std::path::PathBuf::from(&ada.root);
-    let _home = crate::procinfo::pin_home_in_test(root.parent().unwrap().to_path_buf());
+    let _home = crate::testkit::procinfo::pin_home_in_test(root.parent().unwrap().to_path_buf());
     ada.root = format!("~/{}", root.file_name().unwrap().to_str().unwrap());
     names_the_conversation(cx, &ws, &ada, "conv-ada");
     changed(cx, &ws);
@@ -52,7 +52,7 @@ fn an_answer_under_the_home_folder_rechecks_the_project_before_proposing(cx: &mu
     assert!(matches!(way(&store.read(), one, ""), Way::Open { session, message: Some(1), .. } if session == "conv-ada"));
 
     let next = says(cx, handle, &ws, &ada, QUESTION);
-    let _moved = crate::procinfo::pin_home_in_test(project_folder("suggest-elsewhere"));
+    let _moved = crate::testkit::procinfo::pin_home_in_test(project_folder("suggest-elsewhere"));
     answer(cx, &ws, &ada, vec![asked(&next[0]), said(ANSWER), done(How::Fine)]);
     assert_eq!(memory.read().all(), book.all(), "the same shortened name outside the grant is refused");
 }
