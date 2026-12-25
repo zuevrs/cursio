@@ -21,9 +21,13 @@ fn handover_memory_is_private_to_the_recipient_and_dismissal_records_nothing(cx:
     for name in ["Mira", "Kit"] {
         let id = store.create(Draft {
             talks: seat("claude"),
-            conversation_rules: format!("Keep {name} safe"),
             ..of_project(name, &root.to_string_lossy())
         }).unwrap();
+        use crate::assistants::sheet::{Fields, Form, save};
+        let original = store.read().get(&id).unwrap().clone();
+        let mut fields = Fields::of(&original);
+        fields.conversation_rules = format!("Keep {name} safe");
+        save(&store, &Form::Edit { id: id.clone(), seen: original.revision }, &fields, "").unwrap();
         let snapshot = store.read();
         let project = &snapshot.get(&id).unwrap().allowed[0].project;
         let anchor = Anchor::check(&snapshot, &id, project).unwrap();
