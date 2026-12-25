@@ -12812,3 +12812,6 @@ Last run: {what}, {when}	Последний запуск: {what}, {when}
 Try once opens a preview in the original Thread. Approve the trial there, then turn on the trigger separately.	«Попробовать один раз» открывает предпросмотр в исходном треде. Подтвердите там пробный запуск, затем отдельно включите триггер.
 Message skipped: finish the draft in this Thread first	Сообщение пропущено. Сначала закончите черновик в этом Треде
 Send once to each Thread. If only one assistant is available, review its draft before sending.	Отправить по одному сообщению в каждый Тред. Если доступен только один ассистент, проверьте его черновик перед отправкой.
+No new decisions for this Thread	Для этого треда нет новых решений
+Memory preview unavailable	Предпросмотр памяти недоступен
+Rules and memory are checked again at send time. This review grants no access.	При отправке правила и память проверяются заново. Просмотр не даёт прав доступа.

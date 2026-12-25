@@ -74,6 +74,7 @@ pub(super) struct Card {
     /// The assistant was not as it was when the card was first shown: this is how it is now, and it has not been handed anything.
     pub(super) changed: bool,
     /// Tab and Shift-Tab, asked for before the window root's binding of them is, for as long as the card is open (`handover_tab`).
+    memory: [Option<(String, String)>; 2],
     _tab: Subscription,
 }
 
@@ -268,7 +269,8 @@ impl Workspace {
                 cx.stop_propagation();
             }
         });
-        self.assistants.handing = Some(Card { pane, preview, handing, also, beside, focus, stand: Stand::Hand, changed, _tab: tab });
+        let memory = [self.handover_memory(&preview, cx), also.as_ref().and_then(|other| self.handover_memory(&other.preview, cx))];
+        self.assistants.handing = Some(Card { memory, pane, preview, handing, also, beside, focus, stand: Stand::Hand, changed, _tab: tab });
         cx.notify();
     }
 
@@ -298,6 +300,7 @@ impl Workspace {
                 let again = self.handover_now(card.pane, &id, cx, |snapshot, folder, facts| handover::show(snapshot, &id, "", folder, card.preview.parcel.clone(), facts));
                 match again {
                     Ok(preview) => {
+                        card.memory[0] = self.handover_memory(&preview, cx);
                         card.preview = preview;
                         card.changed = true;
                         window.focus(&card.focus, cx);
@@ -473,6 +476,58 @@ impl Workspace {
         }
     }
 
+    /// Resolve the destination without opening it. Only the first send can mark decisions as given.
+    fn handover_memory(&self, preview: &Preview, cx: &gpui_kit::App) -> Option<(String, String)> {
+        use crate::assistant_memory::context::Use;
+        let cover = &preview.cover;
+        let look = self.assistants_seen();
+        let snapshot = &look.snapshot;
+        let one = snapshot.get(&cover.id)?;
+        if one.revision != cover.revision {
+            return None;
+        }
+        let of = match self.assistant_act(cover.id.as_str(), cx) {
+            Act::Front(pane) => self.tie_of_pane(pane, snapshot, cx)?,
+            Act::Resume { binding, .. } => {
+                let tied = one.bindings.iter().find(|tie| tie.id == binding)?;
+                super::assistants::Of {
+                    assistant: cover.id.clone(),
+                    project: tied.project.clone(),
+                    host: tied.who.host.clone(),
+                    agent: tied.who.agent.clone(),
+                    account: tied.who.account.clone(),
+                    binding: Some(binding),
+                }
+            }
+            Act::Begin { cleared, talks, .. } => super::assistants::Of {
+                assistant: cover.id.clone(),
+                project: cleared.project,
+                host: String::new(),
+                agent: talks.agent,
+                account: String::new(),
+                binding: None,
+            },
+            _ => return None,
+        };
+        if of.assistant != cover.id || of.agent != one.talks.agent
+            || !one.allowed.iter().any(|place| place.project == of.project && place.root == cover.project)
+        {
+            return None;
+        }
+        let who = Use {
+            assistant: &of.assistant,
+            project: &of.project,
+            host: &of.host,
+            agent: &of.agent,
+            account: &of.account,
+            key: of.binding.as_ref().map_or("", |id| id.as_str()),
+            binding: of.binding.as_ref(),
+        };
+        let memory = self.assistants.notes.memory.read().context(snapshot, &who);
+        memory.held_back.is_none().then(|| (one.conversation_rules.clone(), memory.text))
+    }
+
+
     pub(super) fn render_handover_card(&self, size: (f32, f32), cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let Some(card) = &self.assistants.handing else {
             probe::forget_named("handover-card");
@@ -508,7 +563,7 @@ impl Workspace {
         };
 
         // Who gets it and where it works, once for each assistant that the card is for. Where there are two, what changed of one stands under it and not at the foot, so that it says whose it is.
-        let recipient = |preview: &Preview, changed: bool| -> Vec<gpui_kit::AnyElement> {
+        let recipient = |preview: &Preview, changed: bool, second: bool| -> Vec<gpui_kit::AnyElement> {
             let cover = &preview.cover;
             let place = crate::procinfo::home().map_or_else(|| cover.project.clone(), |home| crate::agent_sheet::tilde_in(&home, Path::new(&cover.project)));
             let works = match cover.reach {
@@ -520,6 +575,21 @@ impl Workspace {
                 None => format!("{} \u{b7} {}", cover.name, cover.agent),
             };
             let mut facts: Vec<gpui_kit::AnyElement> = vec![fact(tr!("To"), line(who, theme.text)), fact(tr!("Works in"), line(works, theme.text))];
+            if let Some((rules, memory)) = &card.memory[usize::from(second)] {
+                if !rules.trim().is_empty() {
+                    let id = if second { "handover-rules-second" } else { "handover-rules" };
+                    facts.push(fact(tr!("Rules"), shown(id, rules)));
+                }
+                let id = if second { "handover-memory-second" } else { "handover-memory" };
+                let body = if memory.is_empty() {
+                    line(tr!("No new decisions for this Thread").to_string(), theme.text_dim)
+                } else {
+                    shown(id, memory)
+                };
+                facts.push(fact(tr!("Memory"), body));
+            } else {
+                facts.push(line(tr!("Memory preview unavailable").to_string(), theme.warn));
+            }
             if preview.unconfirmed {
                 facts.push(line(tr!("Found here. Its sign-in is checked when its Thread starts").to_string(), theme.text_dim));
             }
@@ -528,10 +598,11 @@ impl Workspace {
             }
             facts
         };
-        let mut facts = recipient(&card.preview, card.also.is_some() && card.changed);
+        let mut facts = recipient(&card.preview, card.also.is_some() && card.changed, false);
         if let Some(second) = &card.also {
-            facts.extend(recipient(&second.preview, second.changed));
+            facts.extend(recipient(&second.preview, second.changed, true));
         }
+        facts.push(line(tr!("Rules and memory are checked again at send time. This review grants no access.").to_string(), theme.text_dim));
         if !parcel.words.trim().is_empty() {
             facts.push(fact(tr!("Your words"), shown("handover-words", parcel.words.trim())));
         }
@@ -632,3 +703,8 @@ impl Workspace {
         )
     }
 }
+
+
+#[cfg(test)]
+#[path = "handover_memory_tests.rs"]
+mod handover_memory_tests;
