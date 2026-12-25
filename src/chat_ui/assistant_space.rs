@@ -11,6 +11,7 @@ use super::*;
 use crate::assistant_space::{Chat, Event as Happened, Go, Ink, Item as Task, Note, Space, Stand, Tab as PageTab, View};
 use std::rc::Rc;
 
+mod connections;
 mod history;
 
 /// The size of the picture in the head of the page.
@@ -522,7 +523,11 @@ impl ChatView {
         let search = self.assistant_page.search.as_ref().map(|field| self.history_bar(field, cx));
         let top = in_column(div().w_full().px(px(margin)).flex().flex_col().child(self.space_head(space, cx)).child(self.space_tabs(space, cx)).children(search));
         let body = match tab {
-            PageTab::Overview => self.space_overview(space, cx),
+            PageTab::Overview => {
+                let mut sections = self.space_overview(space, cx);
+                sections.push(self.space_connections(cx));
+                sections
+            }
             PageTab::Tasks => self.space_tasks(space, cx),
             PageTab::Memory => self.space_memory(space, cx),
             PageTab::History => self.space_history(space, cx),
