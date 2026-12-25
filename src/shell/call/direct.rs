@@ -255,7 +255,7 @@ impl Shell {
             return false;
         }
         let owner = self.call_thread_in_front(cx);
-        let (Some(direct), Some(seat)) = (&mut self.talk.direct, &self.talk.seat) else { return false };
+        let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return false };
         // A call may acquire a window after audio starts, but only through
         // the picker of this call and an explicit switch under its own grant.
         if direct.stage == Stage::Listening && direct.control.is_none()
