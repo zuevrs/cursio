@@ -441,7 +441,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 Stage::Failed | Stage::AccountChanged => tr!("Voice preview stopped"),
             };
             let said = match stage {
-                Stage::Offer if *window => tr!("Allow this Thread to control the shared window for 25 seconds. Codex receives audio and the result of one button press. No history."),
+                Stage::Offer if *window => tr!("Allow this Thread to control the shared window for 25 seconds. Codex receives audio and button results. One press per button. No history."),
                 Stage::Offer if *history => tr!("25 seconds on your default ChatGPT plan. Codex receives audio. With history also shares up to 6 recent messages. No tools or screen."),
                 Stage::Offer => tr!("Try a separate 25-second call. Audio goes to Codex using your default ChatGPT plan. No Thread history."),
                 Stage::AccountChanged => tr!("The ChatGPT account check failed. Check the Codex account and try again."),

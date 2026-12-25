@@ -204,6 +204,7 @@ impl Shell {
                 };
                 control.mark = Some(mark.clone());
                 direct.channel = Preview::for_window(WindowPress {
+                    used: Vec::new(),
                     parse: crate::voice::turns::exact_order,
                     apply: Box::new(move |title, stop| station::voice_press(&owner, &mark, title, stop)),
                 });

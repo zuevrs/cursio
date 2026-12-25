@@ -14,7 +14,8 @@ pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChan
 // Set only by the explicit window call. No selectors or pixels are passed to Codex.
 pub(crate) struct WindowPress {
     pub parse: fn(&str) -> Option<String>,
-    pub apply: Box<dyn FnOnce(&str, &AtomicBool) -> Option<bool> + Send>,
+    pub used: Vec<String>,
+    pub apply: Box<dyn FnMut(&str, &AtomicBool) -> Option<bool> + Send>,
 }
 
 pub(crate) struct Preview {
@@ -333,18 +334,19 @@ const WINDOW_CALL: &str = "You are the audio interface to Cursio. Your only job 
 // Cancel it in this disposable voice thread. Never interpret a task as speech.
 #[derive(Default)]
 struct Interrupt {
-    sent: bool,
+    sent: Vec<String>,
     waiting: bool,
     pending: Option<String>,
 }
 
 impl Interrupt {
     fn cancel(&mut self, v: &Value, id: &str) -> Option<Value> {
-        if self.sent || v["method"] != "turn/started" || !v["id"].is_null() || v["params"]["threadId"] != id {
+        if self.waiting || v["method"] != "turn/started" || !v["id"].is_null() || v["params"]["threadId"] != id {
             return None;
         }
         let turn = v["params"]["turn"]["id"].as_str().filter(|s| !s.is_empty())?;
-        self.sent = true;
+        if self.sent.iter().any(|old| old == turn) { return None }
+        self.sent.push(turn.to_owned());
         self.waiting = true;
         Some(json!({"id":12,"method":"turn/interrupt","params":{"threadId":id,"turnId":turn}}))
     }
@@ -401,8 +403,8 @@ impl SpokenOrder {
     }
 }
 
-// Only complete microphone turns from this call qualify. Consume the single
-// action before dispatch, including on an uncertain or refused press.
+// One command per completed utterance. Do not retry a target in the same call,
+// including on a second representation of the same spoken turn.
 fn window_result(v: &Value, id: &str, press: &mut Option<WindowPress>, stop: &AtomicBool) -> Option<&'static str> {
     let params = &v["params"];
     if press.is_none() || stop.load(Ordering::Acquire) || v["method"] != "thread/realtime/transcript/done"
@@ -419,7 +421,12 @@ fn window_result(v: &Value, id: &str, press: &mut Option<WindowPress>, stop: &At
         if !lead.ends_with(' ') || name.is_empty() { return None }
         parse(&format!("{lead}{name}"))
     })?;
-    let answer = (press.take()?.apply)(&title, stop);
+    let action = press.as_mut()?;
+    let key = title.to_lowercase().replace('ё', "е");
+    if action.used.contains(&key) { return None }
+    action.used.push(key);
+    let answer = (action.apply)(&title, stop);
+    if answer != Some(true) { *press = None; }
     if stop.load(Ordering::Acquire) { return None }
     Some(match (answer, russian) {
         (Some(true), true) => "Кнопка нажата.",
@@ -593,7 +600,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                             } else { line }
                         }
                     };
-                    if let Some(text) = ready {
+                    if let Some(text) = ready && !waiting && Instant::now() < end {
                         let final_turn = json!({"method":"thread/realtime/transcript/done","params":{"threadId":thread,"role":"user","text":text}});
                         if let Some(result) = window_result(&final_turn, thread, &mut press, stop) {
                             waiting = true;
@@ -723,6 +730,7 @@ mod tests {
     #[test]
     fn only_a_final_spoken_order_in_this_call_can_press_once() {
         let mut action: Option<WindowPress> = Some(WindowPress {
+            used: Vec::new(),
             parse: |words| (words == "Нажми кнопку Лимон.").then(|| "Лимон".into()),
             apply: Box::new(|title, _| {
                 assert_eq!(title, "Лимон");
@@ -776,6 +784,29 @@ mod tests {
         assert!(!i.waiting);
         assert!(i.cancel(&v,"t").is_none());
         assert!(event(&v,"t").is_err());
+    }
+
+    #[test]
+    fn separate_spoken_targets_require_a_verified_previous_press() {
+        let stop = AtomicBool::new(false);
+        let mut press = Some(WindowPress {
+            used: Vec::new(),
+            parse: |s| s.strip_prefix("Press button ").map(str::to_owned),
+            apply: Box::new(|title, _| Some(title == "Lime")),
+        });
+        let mut say = |name| window_result(&json!({"method":"thread/realtime/transcript/done",
+            "params":{"threadId":"t","role":"user","text":format!("Press button {name}")}}), "t", &mut press, &stop);
+        assert!(say("Lime").is_some());
+        assert!(say("lime").is_none());
+        assert!(say("Apple").is_some());
+        assert!(say("Pear").is_none());
+        let mut i = Interrupt::default();
+        for turn in ["one","two"] {
+            let v = json!({"method":"turn/started","params":{"threadId":"a","turn":{"id":turn}}});
+            assert!(i.cancel(&v,"a").is_some());
+            assert!(i.acknowledged(&json!({"id":12,"result":{}})).unwrap());
+            assert!(i.cancel(&v,"a").is_none());
+        }
     }
 
     struct Fake {
