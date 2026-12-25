@@ -274,6 +274,7 @@ impl<'a> Driver<'a> {
             // look and is kept while the clock runs on.
             if now < mind.stepped {
                 mind.next_look = now;
+                mind.pending = None;
             }
             mind.stepped = now;
             if now < mind.next_look {
@@ -305,13 +306,7 @@ impl<'a> Driver<'a> {
             let absorb = std::mem::take(&mut mind.absorb) || (busy && one.access == Access::Edit);
             let ready = news
                 && !absorb
-                && match &mind.pending {
-                    Some((pending, since)) if *pending == fingerprint => now - *since >= debounce,
-                    _ => {
-                        mind.pending = Some((fingerprint.clone(), now));
-                        debounce == 0
-                    }
-                };
+                && event::stable_change(&mut mind.pending, &fingerprint, now, debounce);
             (absorb, ready)
         };
         if baseline.is_none() || (news && absorb) {

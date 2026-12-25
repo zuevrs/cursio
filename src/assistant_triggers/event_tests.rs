@@ -107,6 +107,33 @@ fn a_one_time_moment_is_due_once() {
 }
 
 #[test]
+fn file_changes_wait_again_after_a_clock_correction_or_another_edit() {
+    let mut pending = None;
+    let mut ready = |key, now| super::event::stable_change(&mut pending, key, now, 30);
+    assert!(!ready("first", T0 + 3600));
+    assert!(!ready("first", T0));
+    assert!(!ready("first", T0 + 29));
+    assert!(!ready("second", T0 + 30));
+    assert!(!ready("second", T0 + 59));
+    assert!(ready("second", T0 + 60));
+    assert!(super::event::stable_change(&mut None, "fresh", T0, 0));
+}
+
+#[test]
+fn a_restart_at_the_grace_boundary_keeps_only_the_latest_due_time() {
+    let hourly = spec_of("every 1h");
+    let due = T0 + 4 * 3600;
+    let last = moment(&hourly, &zone(), T0, due + ON_TIME).unwrap();
+    assert_eq!((last.due, last.passed), (due, 3));
+    assert!(last.on_time());
+    assert!(!moment(&hourly, &zone(), T0, due + ON_TIME + 1).unwrap().on_time());
+    assert_eq!(moment(&hourly, &zone(), last.due, due + ON_TIME + 1), None);
+
+    let once = spec_of("at 2027-01-15 11:01");
+    assert_eq!(moment(&once, &zone(), T0, T0 + 131).unwrap().due, T0 + 60);
+}
+
+#[test]
 fn what_a_screen_says_is_next_counts_from_where_the_cursor_stands() {
     let spec = spec_of("every 1h");
     assert_eq!(next_due(&spec, &zone(), T0, T0 + 10), Some(T0 + 3600));

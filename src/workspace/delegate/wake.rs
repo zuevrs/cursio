@@ -26,7 +26,7 @@ use crate::assistant_triggers::driver::{Driver, Meter, Remembered, Woke};
 use crate::assistant_triggers::event::Source;
 use crate::assistant_triggers::limits::{Caps, Held};
 use crate::assistant_triggers::make::Make;
-use crate::assistant_triggers::record::{Cause, Quota, Spent, Stand, Trigger, TriggerId, press_of};
+use crate::assistant_triggers::record::{Cause, Quota, Spent, Stage, Stand, State, Trigger, TriggerId, press_of};
 use crate::assistant_triggers::store::Triggers;
 use crate::assistant_triggers::watch::Disk;
 use crate::assistant_triggers::{Fault as WakeFault, history, one_line};
@@ -105,6 +105,7 @@ pub(in crate::workspace) struct Fresh {
     revision: u64,
     /// The task of the run.
     operation: String,
+    number: u64,
     /// Whether a rule that a person made gave the yes already: the window begins that run itself, and any other waits for the press of its card.
     by_rule: bool,
 }
@@ -120,6 +121,12 @@ impl Clock {
             }
         }
         owners
+    }
+
+    /// A one-time wake consumes its moment before dispatch. Keep following the task until it ends.
+    fn needs_step(&self) -> bool {
+        let book = self.triggers.read();
+        book.all().iter().any(Trigger::is_enabled) || book.receipts().iter().any(|line| line.stage.is_open())
     }
 
     /// Tests of the offers alone do not need to redraw the card.
@@ -140,13 +147,22 @@ impl Clock {
         (fresh, changed)
     }
 
-    /// Whether a run that a rule of a person's gave its yes to may be begun now. The yes was given when the run was offered, which is a step ago: the trigger has to be on still, and for what the run was
+    /// Whether a run that a rule of a person's gave its yes to may be begun now. The yes was given when the run was offered, which is a step ago: the trigger must still cover the run it was
     /// written for. A person who paused it or switched it off since, or put it back for another agent, model, account or folder, has not said yes to this run, so it is not begun: its offer is taken back,
     /// and the use of the rule that it took goes back to the rule. A run whose trigger or task cannot be read is not begun either.
     pub(in crate::workspace) fn held(&self, run: &Fresh) -> bool {
         let Ok(operation) = OperationId::try_from(run.operation.clone()) else { return false };
-        let approved = self.triggers.read().get(&run.trigger)
-            .filter(|one| one.is_enabled() && one.revision == run.revision)
+        let book = self.triggers.read();
+        let approved = book.get(&run.trigger)
+            .filter(|one| one.revision == run.revision)
+            .filter(|one| {
+                // Claiming a single due time closes the schedule. Only its own pending task may still start.
+                book.receipt(&run.trigger, run.number).is_some_and(|line| {
+                    line.task.as_ref() == Some(&operation) && line.stage == Stage::Waiting
+                        && (one.is_enabled() || matches!((&one.state, &line.cause),
+                            (State::Done { at }, Cause::Time { due }) if *at == line.at && one.cursor.handled == Some(*due)))
+                })
+            })
             .and_then(|one| one.approved.clone());
         let held = match (approved, self.stores.tasks.read().get(&operation)) {
             (Some(approved), Some(task)) => drifted(task, &approved).is_none(),
@@ -234,11 +250,10 @@ impl Workspace {
         *self.assistants.notes.look.0.borrow_mut() = Some(self.delegate_where(owner));
     }
 
-    /// Steps the triggers that are on every `STEP_EVERY` seconds for as long as one is on, once: where the clock runs already, or no trigger is on, nothing is begun. It is asked for when a window is
-    /// made and when a press turns a trigger on or puts it back, so a window with no trigger on has no timer.
+    /// One timer per window, while a trigger is enabled or a previous run still needs settlement.
     pub(in crate::workspace) fn keep_triggers_stepped(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let notes = &mut self.assistants.notes;
-        if notes.stepping || notes.wake.clock().is_none_or(|clock| clock.owners().is_empty()) {
+        if notes.stepping || notes.wake.clock().is_none_or(|clock| !clock.needs_step()) {
             return;
         }
         notes.stepping = true;
@@ -258,12 +273,11 @@ impl Workspace {
         .detach();
     }
 
-    /// One step of the clock, if a trigger is on: what is due is looked at on a worker, and what came of it is told here (`triggers_stepped`). Says whether a trigger is on, so whether another step is wanted.
-    /// A step does not begin while the one before is on its worker.
+    /// Poll on a worker, including outstanding tasks after the last due time. Only one step may be in flight.
     pub(in crate::workspace) fn step_triggers(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(clock) = self.assistants.notes.wake.clock() else { return false };
         let owners = clock.owners();
-        if owners.is_empty() {
+        if owners.is_empty() && !clock.needs_step() {
             return false;
         }
         if self.assistants.notes.in_step {
@@ -282,7 +296,7 @@ impl Workspace {
     }
 
     /// A step is over. The runs that it wrote down are on the card of the Thread that made the trigger at once (and in the list of the card of background work, where that is open), and a run that a
-    /// rule of a person's own gave its yes to is begun, once, as any request that nobody spoke is, while its trigger is on for it (`Clock::held`). Every other run waits for the press of its card.
+    /// rule of a person's own gave its yes to is begun, once, as any request that nobody spoke is, while its approval holds (`Clock::held`). Every other run waits for the press of its card.
     fn triggers_stepped(&mut self, fresh: Vec<Fresh>, changed: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.assistants.notes.in_step = false;
         if fresh.is_empty() {
@@ -294,7 +308,7 @@ impl Workspace {
         }
         self.delegate.forget();
         self.notes_reload();
-        // The yes of the rule was given at the offer, and what a person did to the trigger since is looked at once more right before the begin: a run is begun only while its trigger is on for what it was written for.
+        // The yes of the rule was given at the offer, and what a person did to the trigger since is looked at once more right before the begin: a run is begun only while its approval holds.
         let clock = self.assistants.notes.wake.clock();
         for run in fresh.iter().filter(|run| run.by_rule) {
             if clock.as_ref().is_some_and(|clock| clock.held(run)) {
@@ -412,6 +426,7 @@ impl Door for OfferDoor<'_> {
                     lock(&self.fresh).push(Fresh {
                         trigger: trigger.id.clone(),
                         revision: trigger.revision,
+                        number: shot.run,
                         operation: offer.operation.to_string(),
                         by_rule: offer.by_rule.is_some(),
                     });

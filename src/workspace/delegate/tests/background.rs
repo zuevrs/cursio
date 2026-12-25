@@ -346,24 +346,52 @@ fn a_trigger_is_tried_allowed_and_turned_on_and_then_a_change_is_one_run_no_chan
     assert_eq!(said(cx, &world), None);
 }
 
+fn allow_runs(cx: &mut TestAppContext, world: &World, watch: &Watch) {
+    // The trial, and the yes that the person kept apart from giving it: a rule for a few runs of this trigger.
+    open(cx, world, watch);
+    press_on_card(cx, world, "assistant-notes-wake-0-try");
+    leave(cx, world);
+    yes(cx, world);
+    let keep = cx.update(|cx| world.ws.read(cx).delegation_of(MINE, cx)).keep.clone().expect("the question of a rule stands apart");
+    press(cx, world, DelegateAct::Keep { grant: keep.grant.clone() });
+    assert_eq!(world.stores.grants.read().rules().len(), 1, "one rule, made by that press");
+    finish(cx, world, CHILD, "The build is quiet.");
+    open(cx, world, watch);
+    press_on_card(cx, world, "assistant-notes-wake-0-on");
+    leave(cx, world);
+}
+
+#[gpui_kit::test]
+fn a_single_due_time_dispatches_once_and_the_window_follows_it_until_it_finishes(cx: &mut TestAppContext) {
+    let world = world(cx, "wake-once");
+    let watch = watching_when(cx, &world, "at 2027-01-15 11:01");
+    let clock = on_clock(cx, &world, MOMENT + 1);
+
+    allow_runs(cx, &world, &watch);
+    tick(cx, &clock, 40);
+    assert_eq!(world.wires.begun().len(), 1);
+    // The window slept through the due minute, but came back inside the grace period.
+    tick(cx, &clock, 90);
+    assert_eq!(world.wires.begun().len(), 2);
+    assert_eq!(open_runs(&watch), 1);
+    tick(cx, &clock, 10);
+    assert!(stepping(cx, &world));
+    finish(cx, &world, SECOND, "The build passed.");
+    for _ in 0..3 {
+        tick(cx, &clock, 10);
+    }
+    assert_eq!(open_runs(&watch), 0);
+    assert!(!stepping(cx, &world));
+    assert_eq!((tasks_kept(&world), world.wires.begun().len()), (2, 2));
+}
+
 #[gpui_kit::test]
 fn a_rule_that_a_person_made_has_the_run_of_a_change_begin_by_itself_once_and_a_rule_taken_back_covers_nothing(cx: &mut TestAppContext) {
     let world = world(cx, "wake-rule");
     let watch = watching_when(cx, &world, CHANGE);
     let clock = on_clock(cx, &world, MOMENT + 1);
 
-    // The trial, and the yes that the person kept apart from giving it: a rule for a few runs of this trigger.
-    open(cx, &world, &watch);
-    press_on_card(cx, &world, "assistant-notes-wake-0-try");
-    leave(cx, &world);
-    yes(cx, &world);
-    let keep = cx.update(|cx| world.ws.read(cx).delegation_of(MINE, cx)).keep.clone().expect("the question of a rule stands apart");
-    press(cx, &world, DelegateAct::Keep { grant: keep.grant.clone() });
-    assert_eq!(world.stores.grants.read().rules().len(), 1, "one rule, made by that press");
-    finish(cx, &world, CHILD, "The build is quiet.");
-    open(cx, &world, &watch);
-    press_on_card(cx, &world, "assistant-notes-wake-0-on");
-    leave(cx, &world);
+    allow_runs(cx, &world, &watch);
 
     // A change is one run, and the rule that the person made gave its yes: it is begun, once, with no card and no press.
     for _ in 0..3 {

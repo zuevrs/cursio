@@ -164,6 +164,15 @@ pub fn time_key(due: i64) -> String {
     format!("time:{due}")
 }
 
+/// A new fingerprint must stay put for the full quiet period. A clock set back starts that wait again.
+pub(super) fn stable_change(pending: &mut Option<(String, i64)>, fingerprint: &str, now: i64, debounce: i64) -> bool {
+    if let Some((seen, since)) = pending && seen == fingerprint && now >= *since {
+        return now.saturating_sub(*since) >= debounce;
+    }
+    *pending = Some((fingerprint.to_string(), now));
+    debounce == 0
+}
+
 /// The key of a change of files: the start of its fingerprint, which is of the CONTENT of the files and nothing else.
 pub fn files_key(fingerprint: &str) -> String {
     format!("files:{}", fingerprint.get(..24).unwrap_or(fingerprint))
