@@ -53,6 +53,17 @@ pub(super) fn height(lines: usize, can_make: bool) -> f32 {
     TOP + HEAD + lines.min(MOST) as f32 * ROW + if lines > MOST { LINE } else { 0.0 } + AFTER
 }
 
+/// Keep the alphabetical prefix stable when a pick from the full list is beyond it.
+fn visible_rows(count: usize, selected: Option<usize>) -> impl Iterator<Item = usize> {
+    let end = count.min(MOST);
+    let pinned = selected.filter(|&index| index >= end && index < count);
+    (0..end - usize::from(pinned.is_some())).chain(pinned)
+}
+
+fn can_begin(pulse: Pulse) -> bool {
+    !matches!(pulse, Pulse::Working | Pulse::Waiting)
+}
+
 impl Workspace {
     /// The section above the tabs: the heading and a row for each of `lines`, named `side-assistants` and, for each, `side-assistant-NAME`. With no line it is the heading alone where an assistant can be made
     /// (`assistants_can_be_made`), and None in the window of another Computer, where no name is left behind.
@@ -64,7 +75,8 @@ impl Workspace {
         }
         let front = self.assistant_in_front(cx);
         let mut rows: Vec<gpui_kit::AnyElement> = vec![self.assistant_head(cx)];
-        rows.extend(lines.iter().take(MOST).map(|line| self.assistant_row(line, front.as_ref() == Some(&line.id), cx)));
+        let selected = lines.iter().position(|line| front.as_ref() == Some(&line.id));
+        rows.extend(visible_rows(lines.len(), selected).map(|index| self.assistant_row(&lines[index], selected == Some(index), cx)));
         if lines.len() > MOST {
             rows.push(self.assistant_more_row(lines.len() - MOST, cx));
         }
@@ -130,13 +142,17 @@ impl Workspace {
         // What a script presses it by: the name, with whose it is where two share one.
         let named = format!("side-assistant-{}", probe::slug(&title, || "assistant".to_string()));
         let tip = {
-            let mut said = vec![tr_f!("Opens its Thread with {agent}", agent = line.agent)];
+            let mut said = vec![line.agent.clone()];
+            if !line.role.is_empty() {
+                said.push(line.role.clone());
+            }
             if let Some(blocked) = &line.repair {
                 said.insert(0, super::assistants::why_words(&blocked.why, &line.agent));
             }
             said.join(". ")
         };
         let (id, repair) = (line.id.clone(), line.repair.as_ref().map(|blocked| blocked.next));
+        let key_id = line.id.clone();
         let (menu_id, revision) = (line.id.clone(), line.revision);
         // The `...` that opens the same menu as a right press does, shown while the pointer is on the row: where the menu is, and that it is there, is no secret of the right button. Its room is
         // kept at rest, so that nothing of the row moves when it comes.
@@ -208,6 +224,12 @@ impl Workspace {
             .child(div().flex_1().min_w_0().flex().flex_col().justify_center().child(first_line).child(second_line))
             .child(more)
             .tooltip(widgets::tip_with(title, tip, theme))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "contextmenu" || (event.keystroke.key == "f10" && event.keystroke.modifiers.shift) {
+                    cx.stop_propagation();
+                    this.open_assistant_menu(key_id.clone(), revision, window.mouse_position(), window, cx);
+                }
+            }))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 match repair {
@@ -235,7 +257,7 @@ impl Workspace {
     /// The last line, where there are more assistants than the section names: it opens the list of all of them.
     fn assistant_more_row(&self, more: usize, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let words = tr_f!("{count} more\u{2026}", count = more);
+        let words = format!("{} · {}", tr!("Show all"), more + MOST);
         let row = div()
             .id("side-assistants-more")
             .w_full()
@@ -262,14 +284,49 @@ impl Workspace {
         self.assistant_repair(id, next, &key, window, cx);
     }
 
+    fn strip_thread(&self, id: &AssistantId, cx: &gpui_kit::App) -> Option<PaneId> {
+        let pane = self.tabs.get(self.active)?.focused;
+        let held = self.panes.get(&pane)?;
+        held.chat.as_ref()?;
+        if self.assistant_in_front(cx).as_ref() != Some(id) {
+            return None;
+        }
+        let line = self.assistant_lines(cx).into_iter().find(|line| &line.id == id)?;
+        (line.repair.is_none() && can_begin(line.pulse)).then_some(pane)
+    }
+
     /// The menu of a row: change it, make another like it, or put it away. `revision` is what it was when the row was drawn: a change from somewhere else meanwhile is refused and said.
     pub(super) fn open_assistant_menu(&mut self, id: AssistantId, revision: u64, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
+        let current = self.strip_thread(&id, cx);
         let popup = crate::controls::build_menu(window, cx, Some(240.0), move |menu, _, _| {
             let (notes, notes_id) = (this.clone(), id.clone());
             let (edit, like, put) = (this.clone(), this.clone(), this.clone());
             let (edit_id, like_id, put_id) = (id.clone(), id.clone(), id.clone());
-            menu.min_w(px(180.0))
+            let menu = menu.min_w(px(180.0));
+            let menu = if let Some(pane) = current {
+                let (owner, assistant) = (this.clone(), id.clone());
+                menu.item(
+                    crate::controls::menu_item(move |_, _| {
+                        let look = controls::MenuLook { icon: Some(assets::CHAT), ..Default::default() };
+                        probe::named(controls::menu_line(tr!("New Thread"), look, true, theme), || "assistant-menu-new-thread".to_string())
+                    })
+                    .on_click(move |_, window, cx| {
+                        owner.update(cx, |this, cx| {
+                            this.close_tab_menu(window, cx);
+                            // The focused pane or its activity can change while the menu is up.
+                            if this.strip_thread(&assistant, cx) == Some(pane) {
+                                this.assistant_thread_left(pane, cx);
+                                this.new_thread_with_brief(pane, window, cx);
+                            }
+                        })
+                        .ok();
+                    }),
+                )
+            } else {
+                menu
+            };
+            menu
                 .item(
                     crate::controls::menu_item(move |_, _| {
                         let look = controls::MenuLook { icon: Some(assets::PENCIL), ..Default::default() };
@@ -330,6 +387,28 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pick_from_overflow_keeps_the_prefix_and_appears_once() {
+        let rows = |selected| visible_rows(MOST + 8, selected).collect::<Vec<_>>();
+        let prefix = (0..MOST).collect::<Vec<_>>();
+        assert_eq!(rows(None), prefix);
+        assert_eq!(rows(Some(1)), prefix);
+        assert_eq!(rows(Some(MOST + 8)), prefix);
+        let mut picked = prefix;
+        picked[MOST - 1] = MOST + 6;
+        assert_eq!(rows(Some(MOST + 6)), picked);
+        assert_eq!(visible_rows(0, None).count(), 0);
+    }
+
+    #[test]
+    fn a_new_conversation_cannot_interrupt_work_or_a_question() {
+        assert!(!can_begin(Pulse::Working));
+        assert!(!can_begin(Pulse::Waiting));
+        assert!(can_begin(Pulse::Quiet));
+        assert!(can_begin(Pulse::Done));
+        assert!(can_begin(Pulse::Failed));
+    }
 
     /// Mended to the new fact: the strip that stood at the foot of the sidebar counted its own rows and the line of the rest, and this section (a title with a plus, the rows, the line of the rest) now stands
     /// above the list. What the window sets aside for it is still the sum of what is drawn in it. Mended again: where nobody has made an assistant it used to take no room in any window, and it is now the
