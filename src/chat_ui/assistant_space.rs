@@ -511,7 +511,7 @@ impl ChatView {
                 return self.history_hits(space, &words, cx);
             }
         }
-        let rows: Vec<AnyElement> = space.events.iter().enumerate().map(|(at, event)| self.event_line(format!("assistant-space-event-{at}"), event, cx)).collect();
+        let rows = self.history_rows(space, cx);
         let body = if rows.is_empty() { self.nothing_words(crate::assistant_space::empty_words(PageTab::History)) } else { lines(theme, rows).into_any_element() };
         vec![div().w_full().flex().flex_col().gap(px(8.0)).child(part_title(theme, tr!("History"))).child(body).into_any_element()]
     }

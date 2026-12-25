@@ -1,6 +1,15 @@
 //! Search only the conversations and tasks that this assistant's page is already allowed to show.
 use super::*;
 
+/// Keep the original indices for navigation and probes even when a group is folded.
+fn related<'a>(tasks: &'a [Task], binding: &str) -> Vec<(usize, &'a Task)> {
+    tasks.iter().enumerate().filter(|(_, task)| belongs(task.caller.as_deref(), binding)).collect()
+}
+
+fn belongs(caller: Option<&str>, binding: &str) -> bool {
+    !binding.is_empty() && caller == Some(binding)
+}
+
 impl ChatView {
     pub(in crate::chat_ui) fn prepare_history_search(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !shown || self.assistant_page.tab != PageTab::History {
@@ -43,6 +52,55 @@ impl ChatView {
         named(row, || "assistant-history-search".to_string()).into_any_element()
     }
 
+    /// Place each group at its newest event. The start of a long conversation can fall outside the event limit.
+    pub(super) fn history_rows(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut rows = Vec::new();
+        let mut shown = std::collections::HashSet::new();
+        let mut seen_tasks = std::collections::HashSet::new();
+        for (at, event) in space.events.iter().enumerate() {
+            let parent = match &event.go {
+                Go::Conversation(binding) => Some(binding.as_str()),
+                Go::Task(key) => {
+                    if !seen_tasks.insert(key.as_str()) {
+                        continue;
+                    }
+                    space.tasks.iter().find(|task| task.key == *key).and_then(|task| task.caller.as_deref())
+                }
+                _ => None,
+            };
+            let name = format!("assistant-space-event-{at}");
+            if let Some(binding) = parent {
+                if let Some(chat) = space.chats.iter().find(|chat| belongs(Some(binding), &chat.binding)) {
+                    let work = related(&space.tasks, binding);
+                    if !work.is_empty() {
+                        if shown.insert(binding) {
+                            let talk = self.chat_line(name, chat, cx);
+                            rows.push(self.history_group(binding, talk, work, cx));
+                        }
+                        continue;
+                    }
+                }
+            }
+            rows.push(self.event_line(name, event, cx));
+        }
+        for (index, chat) in space.chats.iter().enumerate() {
+            if shown.insert(chat.binding.as_str()) {
+                let work = related(&space.tasks, &chat.binding);
+                if !work.is_empty() {
+                    let talk = self.chat_line(format!("assistant-space-chat-{index}"), chat, cx);
+                    rows.push(self.history_group(&chat.binding, talk, work, cx));
+                }
+            }
+        }
+        // The task and event lists have independent limits.
+        for (index, task) in space.tasks.iter().enumerate() {
+            if !task.caller.as_deref().is_some_and(|id| shown.contains(id)) && seen_tasks.insert(task.key.as_str()) {
+                rows.push(self.worker_hit(index, task, cx));
+            }
+        }
+        rows
+    }
+
     /// A task can point back only to its recorded caller, never to a similar title or to the current Thread by default.
     pub(super) fn history_hits(&self, space: &Space, words: &[String], cx: &mut Context<Self>) -> Vec<AnyElement> {
         let matches = |title: &str, agent: &str| {
@@ -53,13 +111,8 @@ impl ChatView {
         let mut linked = std::collections::HashSet::new();
         for (index, chat) in space.chats.iter().enumerate() {
             let found = matches(&chat.title, &chat.agent);
-            let mut work = Vec::new();
-            for (at, task) in space.tasks.iter().enumerate() {
-                if task.caller.as_deref() == Some(chat.binding.as_str()) && !chat.binding.is_empty() && (found || matches(&task.title, &task.executor)) {
-                    linked.insert(at);
-                    work.push((at, task));
-                }
-            }
+            let mut work = related(&space.tasks, &chat.binding);
+            work.retain(|(at, task)| (found || matches(&task.title, &task.executor)) && linked.insert(*at));
             if found || !work.is_empty() {
                 let binding = &chat.binding;
                 let talk = self.chat_line(format!("assistant-history-chat-{index}"), chat, cx);
@@ -115,5 +168,21 @@ impl ChatView {
         let mark = stand_mark(task.stand, &task.key, self.theme);
         let status = format!("{} · {}", task.executor, task.stand.words());
         self.page_line(format!("assistant-history-task-{at}"), Some(mark), task.title.clone(), Some((status, colour(task.ink(), self.theme))), Some(task.go.clone()), cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::belongs;
+
+    #[test]
+    fn history_groups_only_exact_nonempty_callers() {
+        let callers = [Some("first"), None, Some("second"), Some("first"), Some("")];
+        let indices = |binding: &str| callers.iter().enumerate()
+            .filter_map(|(at, caller)| belongs(*caller, binding).then_some(at)).collect::<Vec<_>>();
+        assert_eq!(indices("first"), [0, 3]);
+        assert_eq!(indices("second"), [2]);
+        assert!(indices("").is_empty());
+        assert!(indices("First").is_empty());
     }
 }
