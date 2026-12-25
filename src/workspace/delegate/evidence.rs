@@ -28,7 +28,7 @@
 //! before it, in this run and in the next. A record that kept none (a result from before it was kept, or a disk that tells no folder from another) is held to the first look as before.
 
 use super::*;
-use crate::assistant_tasks::evidence::{Assessment, Facts as Told, Gap, GitWitness, Ledger, Link as Spot, Reach, Stamp, Taken, WorktreeId, assess};
+use crate::assistant_tasks::evidence::{Assessment, Facts as Told, Gap, GitWitness, Ledger, Link as Spot, Reach, Stamp, Standing, Tally, Taken, WorktreeId, assess};
 use crate::chat_ui::{EvidenceAct, Evidenced, Evidences};
 use std::collections::BTreeMap;
 use std::path::Component;
@@ -50,6 +50,7 @@ struct Row {
 pub(super) struct Looked {
     /// One result for each task, as taken in: a look that makes the same result again changes nothing.
     ledger: Ledger,
+    rounds: BTreeMap<String, u32>,
     /// The rows that results were told as, by the Thread that was told and the Thread of the helper that did the work.
     rows: BTreeMap<(PaneId, PaneId), Row>,
     /// Where each task stood when the result that is told now first came: a later look is told from it, so that a result that stood and stands no more does not stand again because it was looked at once
@@ -86,6 +87,7 @@ impl Looked {
             let Some(oldest) = self.rows.iter().min_by_key(|(_, row)| row.order).map(|(key, _)| *key) else { break };
             if let Some(row) = self.rows.remove(&oldest) {
                 self.ledger.forget(&row.task);
+                self.rounds.remove(row.task.as_str());
                 self.base.remove(row.task.as_str());
                 self.reported.remove(row.task.as_str());
                 self.roots.remove(row.task.as_str());
@@ -163,7 +165,86 @@ impl Reach for Shut {
     }
 }
 
+fn same_round(saved: Option<u32>, round: u32) -> bool {
+    saved == Some(round)
+}
+
+fn current_checks(mut checks: Tally, same_files: bool) -> Tally {
+    if !same_files {
+        checks = Tally { stale: checks.stale + checks.counted(), ..Tally::default() };
+    }
+    checks
+}
+
+fn saved_checks(checks: Tally, same_files: bool) -> String {
+    let checks = current_checks(checks, same_files);
+    let mut parts: Vec<String> = Vec::new();
+    if checks.failed > 0 {
+        parts.push(tr_n!(checks.failed, "{n} check failed", "{n} checks failed").to_string());
+    }
+    if checks.passed > 0 {
+        parts.push(tr_n!(checks.passed, "{n} check passed", "{n} checks passed").to_string());
+    }
+    if checks.stale > 0 {
+        parts.push(tr_n!(checks.stale, "{n} stale or unverified check", "{n} stale or unverified checks").to_string());
+    }
+    if checks.skipped > 0 {
+        parts.push(tr_n!(checks.skipped, "{n} check skipped", "{n} checks skipped").to_string());
+    }
+    if checks.not_run > 0 {
+        parts.push(tr_n!(checks.not_run, "{n} check not run", "{n} checks not run").to_string());
+    }
+    if checks.unknown > 0 {
+        parts.push(tr_n!(checks.unknown, "{n} check with no result told", "{n} checks with no result told").to_string());
+    }
+    if parts.is_empty() {
+        return tr!("No checks recorded").to_string();
+    }
+    parts.join(" · ")
+}
+
 impl Workspace {
+    /// A closed Thread cannot supply calls. Only reuse counts from this round after comparing the files again.
+    pub(in crate::workspace) fn delegate_saved_result(&mut self, pane: PaneId, task: crate::assistant_tasks::record::Operation, cx: &mut Context<Self>) {
+        let looked = &self.delegate.evidence;
+        let key = task.id.as_str();
+        let saved = looked.ledger.get(&task.id)
+            .filter(|_| same_round(looked.rounds.get(key).copied(), task.round) && looked.reported.get(key) == task.report.as_ref())
+            .map(|result| (result.stamp.clone(), result.summary.checks));
+        let folder = task.tree.or_else(|| looked.folders.get(key).copied().filter(|_| saved.is_some()));
+        let (now, reach) = (self.delegate.stores.tasks.now(), self.delegate.stores.people.clone());
+        let (kept, checks) = saved.unwrap_or_default();
+        let original = task.clone();
+        cx.spawn(async move |this, cx| {
+            let words = cx.background_executor().spawn(async move {
+                if folder.is_none() || !task.host.is_empty() {
+                    return format!("{} · {}", tr!("Changed files unavailable"), saved_checks(checks, false));
+                }
+                let facts = Told { kept: kept.as_ref(), folder, ..Told::default() };
+                let result = assess(&task, now, &reach, &GitWitness::default(), &facts);
+                let same = matches!(result.summary.standing, Standing::Current)
+                    && kept.as_ref().zip(result.stamp.as_ref()).is_some_and(|(old, new)| old.binding == new.binding && old.anchor == new.anchor);
+                let files = result.summary.files.files;
+                let changed = match result.summary.standing {
+                    Standing::Unavailable { .. } => tr!("Changed files unavailable").to_string(),
+                    Standing::Stale { .. } => tr_n!(files, "{n} file changed · Stale result", "{n} files changed · Stale result").to_string(),
+                    Standing::Unproven => tr!("Changes unverified").to_string(),
+                    Standing::Current => tr_n!(files, "{n} file changed", "{n} files changed").to_string(),
+                };
+                format!("{changed} · {}", saved_checks(checks, same))
+            }).await;
+            let _ = this.update(cx, |this, cx| {
+                let here = this.tabs.get(this.active).is_some_and(|tab| tab.focused == pane)
+                    && this.space_tie(pane, cx).is_some_and(|tie| tie.assistant == original.owner && tie.project == original.project);
+                let unchanged = this.delegate.stores.tasks.read().get(&original.id) == Some(&original);
+                if here && unchanged && this.delegate_may_read(&original.id) {
+                    this.say_here(words, false, cx);
+                }
+            });
+        }).detach();
+    }
+
+
     /// What the Thread at `parent` is told of the results that were told to it: nothing where none was looked at.
     pub(in crate::workspace) fn delegate_evidences(&self, parent: PaneId) -> Rc<Evidences> {
         self.delegate.evidence.told.get(&parent).cloned().unwrap_or_default()
@@ -214,6 +295,7 @@ impl Workspace {
             Some((terminal.session()?.to_string(), calls_of(terminal.chat()?)))
         });
         let kept = self.delegate.evidence.base.get(task_id.as_str()).cloned();
+        let round = task.round;
         let was = self.delegate.evidence.folders.get(task_id.as_str()).copied();
         let (now, reach) = (self.delegate.stores.tasks.now(), self.delegate.stores.people.clone());
         let looked = &mut self.delegate.evidence;
@@ -232,14 +314,14 @@ impl Workspace {
                     (result, root, folder)
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| this.delegate_looked(parent, child, ticket, (result, root, folder), cx));
+            let _ = this.update(cx, |this, cx| this.delegate_looked(parent, child, ticket, round, (result, root, folder), cx));
         })
         .detach();
     }
 
     /// A look came back, with the folder of the Worktree as it was found. It is let go of when the row is gone, when another look was asked for the row after it, or when it is not of the task that the
     /// row was told for. Otherwise it is taken in, and the Thread is told only when that changes what it was told.
-    fn delegate_looked(&mut self, parent: PaneId, child: PaneId, ticket: u64, (result, root, folder): (Assessment, Option<PathBuf>, Option<WorktreeId>), cx: &mut Context<Self>) {
+    fn delegate_looked(&mut self, parent: PaneId, child: PaneId, ticket: u64, round: u32, (result, root, folder): (Assessment, Option<PathBuf>, Option<WorktreeId>), cx: &mut Context<Self>) {
         let looked = &self.delegate.evidence;
         if looked.asked.get(&(parent, child)) != Some(&ticket) {
             return;
@@ -269,6 +351,7 @@ impl Workspace {
             Some(root) => looked.roots.insert(task.as_str().to_string(), root),
             None => looked.roots.remove(task.as_str()),
         };
+        looked.rounds.insert(task.as_str().to_string(), round);
         let taken = looked.ledger.take(result);
         if taken == Taken::Same && looked.shows(parent, child, &said) {
             return;
@@ -448,6 +531,28 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_follow_up_with_identical_words_cannot_reuse_the_previous_round() {
+        assert!(!same_round(None, 0));
+        assert!(!same_round(Some(0), 1));
+        assert!(same_round(Some(1), 1));
+    }
+
+    #[test]
+    fn missing_checks_and_old_passes_do_not_say_that_the_files_passed() {
+        assert_eq!(current_checks(Tally::default(), true).counted(), 0);
+        let checks = Tally { passed: 2, failed: 1, stale: 1, ..Tally::default() };
+        assert_eq!(current_checks(checks, true), checks);
+        assert_eq!(current_checks(checks, false), Tally { stale: 4, ..Tally::default() });
+    }
+
+    #[test]
+    fn unrun_and_unknown_checks_are_never_passes() {
+        let checks = Tally { not_run: 1, unknown: 1, ..Tally::default() };
+        assert_eq!(current_checks(checks, true), checks);
+        assert_eq!(current_checks(checks, false).passed, 0);
+    }
 
     #[test]
     fn a_path_that_a_result_names_is_below_the_worktree_or_it_is_none() {

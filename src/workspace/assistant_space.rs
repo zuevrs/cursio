@@ -104,7 +104,7 @@ impl Pages {
 
 impl Workspace {
     /// The assistant that the Thread of `pane` is, with the Project, the binding and who it is for, as the one place that says it (`tie_of_pane`). None in a window of another Computer, which has no assistants.
-    fn space_tie(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<super::assistants::Of> {
+    pub(super) fn space_tie(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<super::assistants::Of> {
         if self.machine.is_some() {
             return None;
         }
@@ -262,7 +262,7 @@ impl Workspace {
                 self.open_assistant_menu(tie.assistant.clone(), revision, at, window, cx);
             }
             SpaceAct::Open(Go::Decisions) => self.open_assistant_notes_in(tie.assistant.clone(), super::assistant_notes::View::Decisions, Some(&tie.project), window, cx),
-            SpaceAct::Open(Go::Task(key)) => self.space_open_task(&tie, &key, window, cx),
+            SpaceAct::Open(Go::Task(key)) => self.space_open_task(pane, &tie, &key, window, cx),
             SpaceAct::Open(Go::Conversation(binding)) => self.space_open_conversation(pane, &tie, &binding, window, cx),
             SpaceAct::Open(Go::Nowhere) => {}
         }
@@ -271,7 +271,7 @@ impl Workspace {
     /// A line of a task was pressed: the record is read again, and only a task that this assistant still owns in this Project is gone to. A question is asked in the Thread of the task. A yes, or what became of a
     /// start that cannot be proven, stands as a card over the field of the conversation that handed the task over. A result, or how the work stands, is the line that the conversation told it by, where
     /// that conversation is open here, and else the Thread of the task.
-    fn space_open_task(&mut self, tie: &super::assistants::Of, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn space_open_task(&mut self, pane: PaneId, tie: &super::assistants::Of, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let task = OperationId::parse(key).and_then(|id| self.delegate.stores.tasks.read().get(&id).cloned());
         let Some(task) = task else {
             return self.space_says(tr!("That task is not there any more").to_string(), cx);
@@ -303,6 +303,7 @@ impl Workspace {
                 match (told, helper) {
                     (Some(caller), _) => self.space_go_to(caller, window, cx),
                     (None, Some(helper)) => self.space_go_to(helper, window, cx),
+                    (None, None) if task.report.is_some() => self.delegate_saved_result(pane, task, cx),
                     (None, None) => self.space_says(tr!("There is nothing to open for this task").to_string(), cx),
                 }
             }

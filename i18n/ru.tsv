@@ -12798,3 +12798,8 @@ Allow control and talk	Разрешить управление и начать �
 Allow this Thread to control the window. Codex receives audio and task status. Replies are read locally.	Разрешите Треду управлять окном. Codex получает звук и статус поручений. Ответы озвучиваются на устройстве.
 
 With history	С историей
+Changed files unavailable	Список изменений недоступен
+Changes unverified	Изменения не проверены
+No checks recorded	Нет данных о проверках
+{n} stale or unverified check	{n} устаревшая или неподтверждённая проверка	{n} устаревшие или неподтверждённые проверки	{n} устаревших или неподтверждённых проверок
+{n} file changed · Stale result	Изменён {n} файл · Результат устарел	Изменены {n} файла · Результат устарел	Изменено {n} файлов · Результат устарел
