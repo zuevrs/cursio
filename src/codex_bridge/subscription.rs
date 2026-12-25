@@ -41,6 +41,10 @@ impl Preview {
         Self::launch(None, None, None)
     }
 
+    pub(crate) fn for_tasks(tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
+        Self::launch(None, None, Some(tasks))
+    }
+
     pub(crate) fn begin_in_thread(thread: super::ConfirmedThread, tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
         Self::launch(Some(thread.thread_id), None, Some(tasks))
     }

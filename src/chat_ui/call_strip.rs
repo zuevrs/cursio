@@ -425,10 +425,13 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 if *window {
                     ways.push(Pressing { probe: "call-codex-window", label: tr!("Allow control and talk"), event: Some(CallPanelEvent::DirectWindow), main: true, danger: false });
                 } else if *history {
-                    ways.push(Pressing { probe: "call-codex-history", label: tr!("Talk with agent"), event: Some(CallPanelEvent::DirectWithHistory), main: true, danger: false });
+                    ways.push(Pressing { probe: "call-codex-history", label: tr!("With history"), event: Some(CallPanelEvent::DirectWithHistory), main: false, danger: false });
                 }
-                let label = if *history { tr!("Without history") } else { tr!("Start Codex Voice") };
-                ways.push(Pressing { probe: "call-codex", label, event: Some(CallPanelEvent::Direct), main: !*history, danger: false });
+                if !*window {
+                    ways.push(Pressing { probe: "call-codex-task", label: tr!("Talk with agent"), event: Some(CallPanelEvent::DirectTask), main: true, danger: false });
+                }
+                let label = tr!("Start Codex Voice");
+                ways.push(Pressing { probe: "call-codex", label, event: Some(CallPanelEvent::Direct), main: false, danger: false });
             }
             if busy {
                 ways.push(Pressing { probe: "call-direct-end", label: tr!("End"), event: Some(CallPanelEvent::End), main: false, danger: true });
@@ -442,8 +445,8 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
             };
             let said = match stage {
                 Stage::Offer if *window => tr!("Allow this Thread to control the window. Codex receives audio and task status. Replies are read locally."),
-                Stage::Offer if *history => tr!("Talk with agent sends up to 6 messages and audio to Codex. Tasks go to this Thread. Replies are read locally."),
-                Stage::Offer => tr!("With control, spoken tasks go to this Thread. Codex receives audio and task status. No history."),
+                Stage::Offer if *history => tr!("Talk with agent sends tasks to this Thread. With history also shares up to 6 messages with Codex alongside audio."),
+                Stage::Offer => tr!("Talk with agent sends tasks to this Thread. Codex receives audio. Replies are read locally."),
                 Stage::AccountChanged => tr!("The ChatGPT account check failed. Check the Codex account and try again."),
                 Stage::Failed => tr!("Check the Codex login, plan limit and microphone. You can still talk in this Thread."),
                 _ => "",

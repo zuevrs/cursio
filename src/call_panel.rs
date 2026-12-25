@@ -63,6 +63,8 @@ pub enum CallPanelEvent {
     DirectWithHistory,
     #[cfg(target_os = "macos")]
     DirectWindow,
+    #[cfg(target_os = "macos")]
+    DirectTask,
 }
 
 /// What the gear of the strip lets a person do with a conversation that is going, besides the ways that the strip has: the language and the voice are the settings' own and are written where the

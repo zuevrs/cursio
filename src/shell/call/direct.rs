@@ -158,6 +158,7 @@ impl Drop for WindowCall {
 
 pub(super) struct Direct {
     tasks: Tasks,
+    recipient: Option<String>,
     local_intro: Option<Intro>,
     offer: Option<share::Command>,
     control: Option<WindowCall>,
@@ -181,7 +182,7 @@ impl Direct {
     }
 
     pub(super) fn new(owner: Binding) -> Self {
-        Self { tasks: Tasks::default(), local_intro: None, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
+        Self { tasks: Tasks::default(), recipient: None, local_intro: None, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
     }
 
     pub(super) fn restore_local(self, seat: &mut Seat) {
@@ -297,23 +298,32 @@ impl Shell {
         self.call_beat_on(window, cx);
     }
 
-    pub(super) fn direct_begin(&mut self, history: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn direct_begin(&mut self, history: bool, tasks: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !self.direct_here(window, cx) {
             self.end_call(window, cx);
             return;
         }
+        let recipient = if tasks {
+            let Some(thread) = self.call_thread_in_front(cx) else { return };
+            Some(thread)
+        } else { None };
         let now = self.call_clock();
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return };
         if direct.stage != Stage::Offer { return }
         direct.stage = Stage::Connecting;
         direct.local_intro = seat.intro.take();
         seat.focus = Some(true);
+        direct.recipient = recipient;
         if history {
             if direct.context.is_none() || !direct.ask(seat, now, cx) { direct.fail() }
         } else {
             direct.context = None;
             direct.checking = None;
-            direct.channel = Preview::begin();
+            direct.channel = if tasks {
+                let (send, inbox) = mpsc::sync_channel(1);
+                direct.tasks.incoming = Some(inbox);
+                Preview::for_tasks(send)
+            } else { Preview::begin() };
             if direct.channel.is_none() { direct.fail() }
         }
         self.call_refresh(now, cx);
@@ -328,6 +338,10 @@ impl Shell {
         }
         let owner = self.call_thread_in_front(cx);
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return false };
+        if direct.recipient.is_some() && direct.recipient != owner {
+            self.end_call(window, cx);
+            return false;
+        }
         // A call may acquire a window after audio starts, but only through
         // the picker of this call and an explicit switch under its own grant.
         if direct.stage == Stage::Listening && direct.control.is_none()
@@ -388,7 +402,7 @@ impl Shell {
         }
         if direct.stage == Stage::Listening && let Some(thread) = owner.as_deref()
             && (direct.control.as_ref().is_some_and(|c| c.current() && c.thread == thread)
-                || (direct.control.is_none() && direct.checked.is_some() && direct.context.is_some())) {
+                || (direct.control.is_none() && direct.recipient.as_deref() == Some(thread))) {
             direct.tasks.step(seat, thread, &self.config.voice, cx);
         }
         // Dismissing a finished call later must not add the time spent reading it.

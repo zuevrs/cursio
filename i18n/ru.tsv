@@ -12789,11 +12789,12 @@ Connecting to Codex Voice…	Подключение к Codex Voice…
 Codex Voice	Codex Voice
 Codex Voice ended	Звонок с Codex завершён
 Codex Voice stopped	Звонок с Codex прерван
-With control, spoken tasks go to this Thread. Codex receives audio and task status. No history.	При управлении окном поручения идут в Тред. Codex получает звук и статус поручений. Без истории.
+Talk with agent sends tasks to this Thread. Codex receives audio. Replies are read locally.	Задачи передаются агенту в Тред. Codex получает звук. Ответы озвучиваются на устройстве.
 Check the Codex login, plan limit and microphone. You can still talk in this Thread.	Проверьте вход в Codex, лимит подписки и микрофон. Можно продолжить разговор в этом Треде.
 Talk with agent	Говорить с агентом
-Without history	Без истории
-Talk with agent sends up to 6 messages and audio to Codex. Tasks go to this Thread. Replies are read locally.	Разговор с агентом передаёт Codex звук и до 6 сообщений. Задачи идут в Тред. Ответы озвучиваются на устройстве.
+Talk with agent sends tasks to this Thread. With history also shares up to 6 messages with Codex alongside audio.	Задачи передаются агенту в Тред. С историей Codex получает звук и до 6 сообщений.
 The ChatGPT account check failed. Check the Codex account and try again.	Не удалось подтвердить, что аккаунт ChatGPT остался прежним. Проверьте аккаунт в Codex и повторите попытку.
 Allow control and talk	Разрешить управление и начать разговор
 Allow this Thread to control the window. Codex receives audio and task status. Replies are read locally.	Разрешите Треду управлять окном. Codex получает звук и статус поручений. Ответы озвучиваются на устройстве.
+
+With history	С историей

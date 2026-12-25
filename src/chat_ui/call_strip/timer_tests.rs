@@ -87,6 +87,7 @@ fn the_codex_preview_requires_its_own_press_and_can_end_while_connecting() {
         let has = |event| card.ways.iter().any(|button| button.event.as_ref() == Some(&event));
         assert_eq!(has(CallPanelEvent::Direct), stage == Stage::Offer);
         assert!(!has(CallPanelEvent::DirectWithHistory));
+        assert_eq!(has(CallPanelEvent::DirectTask), stage == Stage::Offer);
         assert_eq!(has(CallPanelEvent::End), matches!(stage, Stage::Connecting | Stage::Listening));
         assert_eq!(has(CallPanelEvent::Begin), !has(CallPanelEvent::End));
         assert_eq!(card.live, stage == Stage::Listening);

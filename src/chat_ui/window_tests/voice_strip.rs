@@ -151,6 +151,7 @@ fn a_press_for_codex_voice_does_not_send_the_draft_or_start_the_thread_call(cx: 
     for (stage, button, expected) in [
         (Stage::Offer, "call-codex", CallPanelEvent::Direct),
         (Stage::Offer, "call-codex-window", CallPanelEvent::DirectWindow),
+        (Stage::Offer, "call-codex-task", CallPanelEvent::DirectTask),
         (Stage::Offer, "call-codex-history", CallPanelEvent::DirectWithHistory),
         (Stage::Connecting, "call-direct-end", CallPanelEvent::End),
         (Stage::Listening, "call-direct-end", CallPanelEvent::End),
