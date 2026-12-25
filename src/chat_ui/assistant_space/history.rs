@@ -129,7 +129,7 @@ impl ChatView {
         let tasks: Vec<_> = space.tasks.iter().enumerate().filter(|(at, task)| !linked.contains(at) && matches(&task.title, &task.executor))
             .map(|(at, task)| self.worker_hit(at, task, cx)).collect();
         let mut sections = Vec::new();
-        for (title, items) in [(tr!("Threads"), rows), (tr!("Tasks"), tasks)] {
+        for (title, items) in [(tr!("Threads"), rows), (tr!("Tasks"), tasks), (tr!("Messages"), self.message_hits(words, cx))] {
             if !items.is_empty() {
                 sections.push(div().w_full().flex().flex_col().gap(px(S2)).child(part_title(self.theme, title)).child(lines(self.theme, items)).into_any_element());
             }
