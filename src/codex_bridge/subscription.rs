@@ -327,7 +327,44 @@ fn history(server: &mut Pipe, source: Option<&str>) -> Result<Vec<Value>> {
     conversation(&server.rpc(11,"thread/turns/list",json!({"threadId":id,"sortDirection":"desc","limit":6,"itemsView":"full"}))?)
 }
 
-const WINDOW_CALL: &str = "You are Cursio Voice. Speak in the user's language. Never use tools or delegate. Cursio can perform one exact spoken command Press button NAME or Нажми кнопку ИМЯ locally. For that command wait silently for Cursio's result, then say only the result in one short sentence. Never report success before the result. For other questions answer briefly. Stop talking when interrupted.";
+const WINDOW_CALL: &str = "You are Cursio Voice. Speak in the user's language. Never use tools or delegate. Cursio can perform one exact spoken command Press button NAME or Нажми кнопку ИМЯ locally. For that command say only Checking or Проверяю immediately. Cursio will supply the spoken outcome. Never report success before the result. For other questions answer briefly. Stop talking when interrupted.";
+
+// V3 can close a turn with an empty final after streaming its words.
+// Keep one bounded utterance until its explicit end. Silence is never an end.
+#[derive(Default)]
+struct SpokenOrder {
+    words: String,
+    overflow: bool,
+}
+
+impl SpokenOrder {
+    fn complete(&mut self, v: &Value, id: &str, session: &str) -> Option<String> {
+        let p = &v["params"];
+        if p["threadId"] != id { return None }
+        match v["method"].as_str()? {
+            "thread/realtime/transcript/delta" if p["role"] == "user" => {
+                match p["delta"].as_str() {
+                    Some(d) if self.words.len() + d.len() <= 512 => self.words.push_str(d),
+                    _ => self.overflow = true,
+                }
+                None
+            }
+            "thread/realtime/transcript/done" if p["role"] == "user" => {
+                let pending = std::mem::take(self);
+                let text = p["text"].as_str()?;
+                if !text.is_empty() { Some(text.to_owned()) }
+                else { (!pending.overflow).then_some(pending.words) }
+            }
+            "thread/realtime/item/completed" if p["item"]["type"] == "transcriptSegment"
+                && p["item"]["role"] == "user" && p["item"]["realtimeSessionId"] == session => {
+                let text = p["item"]["text"].as_str()?;
+                if self.overflow || self.words.trim() != text.trim() { return None }
+                Some(text.to_owned())
+            }
+            _ => None,
+        }
+    }
+}
 
 // Only complete microphone turns from this call qualify. Consume the single
 // action before dispatch, including on an uncertain or refused press.
@@ -337,13 +374,25 @@ fn window_result(v: &Value, id: &str, press: &mut Option<WindowPress>, stop: &At
         || params["threadId"] != id || params["role"] != "user" {
         return None;
     }
-    let title = (press.as_ref()?.parse)(params["text"].as_str()?)?;
+    let raw = params["text"].as_str()?.trim();
+    let russian = raw.starts_with(['Н','н']);
+    let parse = press.as_ref()?.parse;
+    let title = parse(raw).or_else(|| {
+        let line = raw.trim_end_matches(['.', '!']);
+        let (lead, rest) = line.split_once('«').or_else(|| line.split_once('"'))?;
+        let name = rest.strip_suffix(if line.contains('«') { '»' } else { '"' })?;
+        if !lead.ends_with(' ') || name.is_empty() { return None }
+        parse(&format!("{lead}{name}"))
+    })?;
     let answer = (press.take()?.apply)(&title, stop);
     if stop.load(Ordering::Acquire) { return None }
-    Some(match answer {
-        Some(true) => "Cursio result: button pressed and the window changed. Tell me now in my language.",
-        Some(false) => "Cursio result: button not pressed. Tell me now in my language.",
-        None => "Cursio result: could not verify the press. Tell me now in my language.",
+    Some(match (answer, russian) {
+        (Some(true), true) => "Кнопка нажата.",
+        (Some(false), true) => "Кнопка не нажата.",
+        (None, true) => "Не удалось проверить результат.",
+        (Some(true), false) => "Button pressed.",
+        (Some(false), false) => "Button not pressed.",
+        (None, false) => "Could not verify the press.",
     })
 }
 
@@ -470,6 +519,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     let mut last = None;
     let mut signals = Signals::default();
     let mut probe = std::env::var("CURSIO_VOICE_PROBE_WORDS").ok().and_then(|v| ProbeWords::new(&v));
+    let mut order = SpokenOrder::default();
     let mut audible = false;
     while Instant::now() < end {
         current(stop)?;
@@ -478,10 +528,14 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                 Ok(v) => {
                     event(&v,thread)?;
                     signals.observe(&v);
-                    if let Some(result) = window_result(&v, thread, &mut press, stop) {
+                    if press.is_some() && let Some(text) = order.complete(&v, thread, session) {
+                        if probe.is_some() { println!("Window turn complete"); }
+                        let final_turn = json!({"method":"thread/realtime/transcript/done","params":{"threadId":thread,"role":"user","text":text}});
+                        if let Some(result) = window_result(&final_turn, thread, &mut press, stop) {
                         current(stop)?;
-                        server.send(json!({"id":10,"method":"thread/realtime/appendText","params":{"threadId":thread,"text":result}}))?;
+                        server.send(json!({"id":10,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
                         println!("Window result sent");
+                        }
                     }
                     if v["id"] == 10 && !v["error"].is_null() { return Err("Window result rejected") }
                     if let Some(words) = probe.as_mut() {
@@ -622,6 +676,17 @@ mod tests {
         assert!(window_result(&v, "a", &mut action, &AtomicBool::new(true)).is_none());
         assert!(window_result(&v, "a", &mut action, &stop).is_some());
         assert!(window_result(&v, "a", &mut action, &stop).is_none());
+    }
+
+    #[test]
+    fn streamed_order_waits_for_a_final_and_cannot_replay() {
+        let mut order = SpokenOrder::default();
+        let delta = json!({"method":"thread/realtime/transcript/delta","params":{"threadId":"t","role":"user","delta":"Press button Lime"}});
+        let done = json!({"method":"thread/realtime/transcript/done","params":{"threadId":"t","role":"user","text":""}});
+        assert_eq!(order.complete(&delta,"t","s"), None);
+        assert_eq!(order.complete(&done,"other","s"), None);
+        assert_eq!(order.complete(&done,"t","s").as_deref(), Some("Press button Lime"));
+        assert_eq!(order.complete(&done,"t","s").as_deref(), Some(""));
     }
 
     struct Fake {
