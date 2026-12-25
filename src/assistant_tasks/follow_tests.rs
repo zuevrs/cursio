@@ -235,3 +235,30 @@ fn a_message_that_a_restart_cut_short_cannot_be_told_and_is_left_for_a_person() 
     assert!(matches!(refused, Refused::Fault(Fault::FollowUnproven)), "{refused}");
     assert!(rig.agents.messages().is_empty());
 }
+
+#[test]
+fn a_late_follow_acknowledgement_preserves_the_result_after_restart() {
+    let rig = Rig::new("follow-after-result");
+    let (id, native) = rig.running("press-1");
+    rig.world.tasks.change(|book, now| book.claim_follow(&id, "run-a", "f-1", "check again", now)).unwrap();
+    rig.ended(&id, Outcome::Done);
+    with_result(&rig, &id, &native, Delivery::Owed);
+    let next = rig.dispatcher("run-b");
+    next.restore().unwrap();
+    next.settle_follow(&id, "f-1", true).unwrap();
+    let task = rig.op(&id);
+    assert_eq!((task.phase, task.round, task.delivery), (Phase::Ended, 0, Delivery::Owed));
+    assert_eq!(task.report.unwrap().link.thread, native);
+    assert!(matches!(task.follows[0].state, FollowState::Sent { .. }));
+}
+
+#[test]
+fn a_follow_cannot_start_while_the_child_is_being_stopped() {
+    let rig = Rig::new("follow-during-stop");
+    let (id, _) = rig.running("press-1");
+    rig.world.tasks.change(|book, now| book.claim_stop(&id, "run-a", now)).unwrap();
+    let result = rig.dispatcher("run-a").follow_up(&say(&id, "f-1", "check again"), &rig.here());
+    assert!(matches!(result, Err(Refused::Fault(Fault::StopBusy))));
+    assert!(rig.op(&id).follows.is_empty());
+    assert!(rig.agents.messages().is_empty());
+}

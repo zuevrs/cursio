@@ -112,8 +112,16 @@ impl Dispatcher<'_> {
             }
             match self.parent.shown(&op.caller, &op.id.report_key(op.round)) {
                 #[cfg(any(test, not(feature = "gui")))]
-                Shown::Has { receipt } => match self.tasks.change(|book, now| book.delivered(&op.id, &receipt, now)) {
-                    Ok(()) => done.delivered.push(op.id.clone()),
+                Shown::Has { receipt } => match self.tasks.change(|book, now| {
+                    let current = &book.operations[book.slot(&op.id)?];
+                    if current.round != op.round || current.delivery != op.delivery || current.caller != op.caller || current.owner != op.owner {
+                        return Ok(false);
+                    }
+                    book.delivered(&op.id, &receipt, now)?;
+                    Ok(true)
+                }) {
+                    Ok(true) => done.delivered.push(op.id.clone()),
+                    Ok(false) => {}
                     Err(Fault::Phase { .. } | Fault::NotClaimed(_)) => {}
                     Err(fault) => return Err(fault),
                 },

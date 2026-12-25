@@ -81,6 +81,9 @@ impl Book {
                 FollowState::Refused { .. } => {}
             }
         }
+        if one.stopping.is_some() {
+            return Err(Fault::StopBusy);
+        }
         if let Some(busy) = one.follows.iter().find(|have| have.state == FollowState::Claimed) {
             return Err(Fault::Following { here: busy.run == run });
         }
@@ -125,16 +128,23 @@ impl Book {
             FollowState::Refused { .. } => return Err(Fault::Choice("that message was refused at the door: nothing was sent")),
         }
         let phase = one.phase;
-        let taken_up = matches!(phase, Phase::Interrupted | Phase::Ended);
-        if taken_up {
+        // A stop or result may have won while the message was in flight. Record
+        // its acknowledgement without reopening that task or losing its report.
+        let sent_at = one.follows[slot].at;
+        let resume = match phase {
+            Phase::Interrupted => sent_at >= one.changed,
+            Phase::Ended => !one.owes_delivery() && one.report.as_ref().is_some_and(|report| sent_at >= report.at),
+            _ => false,
+        };
+        if resume {
             self.go(at, Phase::Running, "followed up", now)?;
         }
         let one = self.op_mut(at);
-        if taken_up {
+        if resume {
             one.reason = None;
             one.note = None;
         }
-        if phase == Phase::Ended {
+        if resume && phase == Phase::Ended {
             one.round += 1;
             one.outcome = None;
             one.report = None;
