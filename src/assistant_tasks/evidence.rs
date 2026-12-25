@@ -56,7 +56,7 @@ mod look;
 mod stand;
 
 pub use anchor::{Anchor, Binding, Dirty, Mismatch, Stamp, WorktreeId};
-pub use changes::{Change, Changes, Held, Totals};
+pub use changes::{Change, Changes, Form, Held, Totals};
 pub use check::{Check, Currency, Outcome, RunRecord, Source, Tally, check_command, from_pull, from_runs, from_thread, settle, tally};
 pub use claim::{Claim, Verdict, claims};
 pub use look::{Found, Look, Patch, Reach, Seen, Witness, look};
@@ -68,9 +68,6 @@ pub use git::GitWitness;
 pub use ledger::{Ledger, Taken};
 pub use link::Link;
 pub use stand::{Cause, Standing};
-
-#[cfg(any(test, feature = "gui"))]
-pub use changes::Form;
 
 // Named by the tests of the engine and by nothing else yet: whatever reads the result of a task takes its names out of this list, and takes the mark off them.
 #[cfg(test)]
