@@ -69,7 +69,13 @@ fn recipients<const N: usize>(cx: &mut TestAppContext, tag: &str, members: [(&st
     }
     let mut ids = Vec::new();
     for (name, key, who, pane) in members {
-        let id = store.create(Draft { talks: seat(key), ..of_project(name, &root.to_string_lossy()) }).expect("made");
+        // Project assistants cannot lose their own folder. Give the middle recipient
+        // a revocable grant so the test exercises the change between review and send.
+        let mut draft = of_project(name, &root.to_string_lossy());
+        if N > 2 && pane == KIT {
+            draft.scope = crate::assistants::record::Scope::Personal;
+        }
+        let id = store.create(Draft { talks: seat(key), ..draft }).expect("made");
         let conversation = format!("conv-{key}");
         tie(&store, &id, &root, key, &conversation);
         let hello = Event::Hello { who: who.into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: Some(conversation.clone()) };
