@@ -201,6 +201,25 @@ impl ChatView {
                     }),
                 ));
             }
+            if let Some(mark) = seen.filter(|_| range.from) {
+                let on = view.clone();
+                lines.push((
+                    MSG_MENU_ON,
+                    crate::controls::menu_item(move |_, _| {
+                        named(
+                            crate::controls::menu_line(tr!("Make an assistant\u{2026}"), crate::controls::MenuLook::default(), true, theme),
+                            move || format!("msg-menu-assistant-{ix}"),
+                        )
+                    })
+                    .on_click(move |_, window, cx| {
+                        on.update(cx, |this, cx| {
+                            this.close_msg_menu(window, cx);
+                            this.assistant_from_message(ix, mark, cx);
+                        })
+                        .ok();
+                    }),
+                ));
+            }
             // The draft of an Automation from the person's own message stands with the lines that carry it on. It opens the form in the settings, and saves nothing.
             if automate {
                 let on = view.clone();

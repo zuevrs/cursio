@@ -367,3 +367,22 @@ fn a_secret_that_stands_in_the_words_is_hidden_and_what_the_sheet_would_refuse_i
     assert!(!role.contains(key) && role.contains("review pull requests"), "{role}");
     assert_eq!(from_messages(&[person("Review\u{200b} my diffs for races")]), "", "a character that cannot be seen is a role that the sheet refuses, so none is proposed");
 }
+
+#[test]
+fn trying_examples_on_a_copy_never_imports_access_or_replaces_its_seats() {
+    let (one, _) = project_folders("examples");
+    let store = store_at(&place("examples"));
+    let id = worn(&store, &one);
+    let source = store.read().get(&id).unwrap().clone();
+    let mut fields = like(&source, Some(one));
+    let before = fields.clone();
+    let mut draft = super::derive::examples::Draft::default();
+    for index in [Some(0), Some(2), None] {
+        draft.choose(index, &mut fields.role, &mut fields.conversation_rules);
+        assert!(fields.folders.is_empty());
+        assert_eq!(fields.role, source.role);
+        assert_eq!(!fields.conversation_rules.is_empty(), index.is_some());
+    }
+    assert_eq!(fields, before);
+    assert_eq!(store.read().all().len(), 1);
+}

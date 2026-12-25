@@ -83,6 +83,7 @@ pub(super) enum Stop {
     /// The line that says whether another agent does its work: the one pair of agent and model is what an assistant has until a person sets another up.
     Executor,
     Rules,
+    Example(usize),
 }
 
 /// An agent that the sheet offers: the key of its card, its name and, where it is not simply ready, the one word that says how it stands.
@@ -135,6 +136,7 @@ pub(super) struct Sheet {
     /// What the assistant was when the sheet was opened: what the words of a change are made from.
     base: Rc<Snapshot>,
     pub(super) name: Entity<Field>,
+    example: derive::examples::Draft,
     role: Entity<Field>,
     rules: Entity<Field>,
     /// The field at the head of the list of models, whichever of the two is open: only one is, so one field serves both.
@@ -173,7 +175,7 @@ pub(super) struct Sheet {
 impl Sheet {
     /// A copy starts with its own blank rules. A saved instruction stays visible even as its text is being cleared.
     fn shows_rules(&self) -> bool {
-        self.began.is_some() || self.more || !self.fields.conversation_rules.is_empty()
+        self.example.selected.is_some() || self.began.is_some() || self.more || !self.fields.conversation_rules.is_empty()
             || matches!(&self.form, Which::Edit { id, .. } if self.base.get(id).is_some_and(|one| !one.conversation_rules.is_empty()))
     }
 
@@ -199,6 +201,12 @@ impl Sheet {
                 if self.can_choose_work(&self.fields.works_agent) {
                     stops.push(Stop::WorksModel);
                 }
+            }
+        }
+        if matches!(self.form, Which::New) {
+            stops.extend((0..3).map(Stop::Example));
+            if self.example.selected.is_some() {
+                stops.push(Stop::Example(3));
             }
         }
         stops
@@ -270,7 +278,11 @@ impl Sheet {
     /// The empty key follows the conversation agent. Neither it nor a saved choice bypasses the check.
     fn work_choices(&self) -> impl Iterator<Item = Offered> + '_ {
         let same = self.can_choose_work("").then(|| Offered { key: String::new(), name: tr!("The same agent").to_string(), word: None, work: true });
-        same.into_iter().chain(self.agents.iter().filter(|entry| entry.work).cloned())
+        // An explicitly pinned agent stays visible when the conversation moves to it.
+        let others = self.agents.iter().filter(|entry| {
+            entry.work && (entry.key != self.fields.agent || entry.key == self.fields.works_agent)
+        });
+        same.into_iter().chain(others.cloned())
     }
 
     fn choose_works(&mut self, key: &str) {
@@ -666,6 +678,7 @@ impl Workspace {
             talk_models: BTreeMap::new(),
             work_models: BTreeMap::new(),
             base,
+            example: Default::default(),
             name,
             role,
             rules,
@@ -697,8 +710,14 @@ impl Workspace {
         let Some(sheet) = self.assistants.sheet.as_mut() else { return };
         match which {
             Typed::Name => sheet.fields.name = text,
-            Typed::Role => sheet.fields.role = text,
-            Typed::Rules => sheet.fields.conversation_rules = text,
+            Typed::Role => {
+                sheet.example.edit_role(&sheet.fields.role, &text);
+                sheet.fields.role = text;
+            }
+            Typed::Rules => {
+                sheet.example.edit_rules(&sheet.fields.conversation_rules, &text);
+                sheet.fields.conversation_rules = text;
+            }
             // Words that narrow a list are no change of what the assistant is: a refusal that was said stays, and the keys begin again at the first row that is left.
             Typed::Search => {
                 if sheet.query != text {
@@ -853,6 +872,24 @@ impl Workspace {
         Some(agent::resolve(&seat, Part::Talks, &facts))
     }
 
+    fn assistant_example(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sheet) = self.assistants.sheet.as_mut() else { return };
+        if !matches!(sheet.form, Which::New) {
+            return;
+        }
+        let fields = &mut sheet.fields;
+        let choice = (index < 3).then_some(index);
+        sheet.example.choose(choice, &mut fields.role, &mut fields.conversation_rules);
+        for (field, value) in [(&sheet.role, &fields.role), (&sheet.rules, &fields.conversation_rules)] {
+            if field.read(cx).text() != value.as_str() {
+                field.update(cx, |field, cx| field.preset(value, window, cx));
+            }
+        }
+        sheet.fault = None;
+        sheet.refused = None;
+        self.assistant_sheet_go(Stop::Role, window, cx);
+    }
+
     /// The keys of the sheet. A key that a field edits with is the field's; what is left to the sheet is Esc, Return, Tab, and the arrows and Space where no field has the keyboard.
     fn assistant_sheet_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // A list of models that is open takes the arrows and Return wherever the keyboard is in the sheet: the words go to the field at its head, and Return takes the row that the arrows are on.
@@ -882,6 +919,8 @@ impl Workspace {
                     self.assistant_sheet_choose_folder(window, cx);
                 } else if sheet.open.take().is_some() {
                     self.assistant_sheet_go(stop, window, cx);
+                } else if let Stop::Example(index) = stop {
+                    self.assistant_example(index, window, cx);
                 } else if stop == Stop::More && !typing {
                     self.assistant_sheet_more(window, cx);
                 } else if stop == Stop::Executor && !typing {
@@ -908,6 +947,16 @@ impl Workspace {
                 cx.stop_propagation();
                 let forward = matches!(key, "right" | "down");
                 match stop {
+                    Stop::Example(index) if key != "space" => {
+                        let last = if sheet.example.selected.is_some() { 3 } else { 2 };
+                        let next = if forward { (index + 1).min(last) } else { index.saturating_sub(1) };
+                        self.assistant_sheet_go(Stop::Example(next), window, cx);
+                        return;
+                    }
+                    Stop::Example(index) => {
+                        self.assistant_example(index, window, cx);
+                        return;
+                    }
                     Stop::Agent if key == "space" => sheet.flip_list(Stop::Agent),
                     Stop::Agent => sheet.step_agent(forward),
                     Stop::Reach if key != "space" => sheet.set_reach(if forward { Reach::Project } else { Reach::Personal }),
@@ -1540,6 +1589,28 @@ impl Workspace {
             .gap(px(design::SM))
             .child(div().flex_1().min_w_0().child(anatomy::head(&theme, title, head_lines)))
             .child(cancel);
+        let examples = (!editing).then(|| {
+            let mut row = div().flex().flex_wrap().gap(px(design::XS));
+            for (index, (id, words)) in [
+                ("assistant-example-review", tr!("Review")),
+                ("assistant-example-plan", tr!("Plan")),
+                ("assistant-example-guide", tr!("Docs")),
+                ("assistant-example-clear", tr!("Clear example")),
+            ].into_iter().enumerate() {
+                if index == 3 && sheet.example.selected.is_none() {
+                    continue;
+                }
+                let chip = controls::chip(id, words, theme)
+                    .on(Tone::Floating)
+                    .selected(mine(Stop::Example(index)) || sheet.example.selected == Some(index))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.assistant_example(index, window, cx);
+                    }));
+                row = row.child(probe::named(chip, move || id.to_string()));
+            }
+            line(tr!("Examples"), row.flex_1().min_w_0().into_any_element())
+        });
         let body = div()
             .id("assistant-sheet-body")
             .flex()
@@ -1550,6 +1621,7 @@ impl Workspace {
             .child(line(tr!("Name"), name))
             .child(line(tr!("Role"), role))
             .children(rules)
+            .children(examples)
             .child(line(tr!("Agent"), div().flex_1().min_w_0().flex().flex_col().gap(px(design::XS)).child(agent_line).children(standing).into_any_element()))
             .child(line(tr!("Project"), project_line))
             .child(more)

@@ -626,3 +626,34 @@ fn a_personal_assistant_and_a_projects_own_keep_the_project_that_was_chosen_thro
 
 // What the lines and lists of the sheet do: closing a list of ticks, no Project, a folder from the system dialog and another agent for the work.
 mod lists;
+
+#[gpui_kit::test]
+fn examples_change_only_the_unedited_parts_of_a_draft_and_escape_discards_it(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (_guard, handle, ws, store) = here(cx, TabsLayout::Horizontal, NewTabOpens::Thread, "example-edits");
+    click(cx, handle, "", "new-tab");
+    cx.run_until_parked();
+    press_the_tile(cx, handle);
+    type_in_sheet(cx, handle, &ws, "Ada");
+    let before = sheet_fields(cx, &ws).unwrap();
+    press_key(cx, handle, "shift-tab");
+    press_key(cx, handle, "enter");
+    let mut expected = before.clone();
+    let first = sheet_fields(cx, &ws).unwrap();
+    assert!(!first.role.is_empty() && !first.conversation_rules.is_empty());
+    type_in_sheet(cx, handle, &ws, " privately");
+    expected.role = sheet_fields(cx, &ws).unwrap().role;
+    assert_ne!(expected.role, first.role);
+    click(cx, handle, "assistant-sheet", "assistant-example-plan");
+    cx.run_until_parked();
+    let next = sheet_fields(cx, &ws).unwrap();
+    assert_ne!(first.conversation_rules, next.conversation_rules);
+    click(cx, handle, "assistant-sheet", "assistant-example-clear");
+    cx.run_until_parked();
+    assert_eq!(sheet_fields(cx, &ws), Some(expected));
+    press_key(cx, handle, "escape");
+    assert!(!sheet_is_open(cx, &ws));
+    assert!(store.read().all().is_empty());
+    press_the_tile(cx, handle);
+    assert_eq!(sheet_fields(cx, &ws), Some(Fields { name: String::new(), ..before }));
+}

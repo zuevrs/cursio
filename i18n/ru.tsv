@@ -12821,3 +12821,5 @@ Add a decision to Memory so it can guide future Threads in this Project.	Доб�
 Wait until the assistant is idle and try again.	Дождитесь, пока ассистент освободится, и повторите попытку.
 Agent replied in this Thread	Агент ответил в этом Треде
 Shared agent settings	Общие настройки агента
+Examples	Примеры
+Clear example	Убрать пример

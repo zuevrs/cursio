@@ -96,6 +96,18 @@ impl ChatView {
         Offers { from: message, to: message && self.range.pick.as_ref().is_some_and(|pick| !pick.gone) }
     }
 
+    /// A single finished message can supply a role without changing a pending copy range.
+    pub(super) fn assistant_from_message(&mut self, ix: usize, mark: u64, cx: &mut Context<Self>) {
+        if self.message_mark(ix, cx) != Some(mark) {
+            self.quiet_once(&super::plugin_acts::message_changed_words(), cx);
+            return;
+        }
+        let Some(log) = self.terminal.read(cx).chat() else { return };
+        let Some(one) = log.items.get(ix).and_then(said_of) else { return };
+        let role = from_messages(&[one]);
+        cx.emit(ChatEvent::AssistantFromMessages { role, picked: 1 });
+    }
+
     /// `Copy range from here...`: the message at `ix` is the first end of a range, and any range that was being picked is put aside for it.
     pub(super) fn range_from(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(log) = self.terminal.read(cx).chat() else { return };

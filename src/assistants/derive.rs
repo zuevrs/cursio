@@ -9,6 +9,8 @@
 //! From messages: ONE line of words made of the messages that were picked and of nothing else. No model is asked, no file is read and nothing is sent: the same messages give the same words, and the
 //! person edits them in the field of the role before anything is made.
 
+pub mod examples;
+
 use super::boundary;
 use super::names;
 use super::record::Assistant;

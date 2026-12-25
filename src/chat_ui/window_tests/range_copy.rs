@@ -438,3 +438,28 @@ fn a_range_that_is_cancelled_or_gone_proposes_nothing_and_has_no_press_for_it(cx
     cx.run_until_parked();
     assert!(heard.borrow().is_empty(), "nothing was proposed to the window at any point");
 }
+
+#[gpui_kit::test]
+fn the_message_menu_proposes_only_that_message_and_leaves_the_copy_range_alone(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = window_over(cx, turns_that_ask_for_three_things());
+    let (heard, _subscription) = proposals(cx, &view);
+    cx.update_window(handle, |_, window, cx| {
+        press_in_menu(window, cx, &view, 0, "range-from");
+        press_in_menu(window, cx, &view, 3, "assistant");
+        assert_eq!(phase(&view, cx), "start");
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let expected = cx.update(|cx| match &terminal.read(cx).chat().unwrap().items[3] {
+        crate::chat::Item::User { text, .. } => text.clone(),
+        _ => panic!("expected the second request"),
+    });
+    assert_eq!(&*heard.borrow(), &[(expected, 1)]);
+    cx.update_window(handle, |_, _, cx| {
+        let stale = view.read(cx).message_mark(0, cx).unwrap();
+        view.update(cx, |this, cx| this.assistant_from_message(3, stale, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(heard.borrow().len(), 1);
+}
