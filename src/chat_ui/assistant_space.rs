@@ -285,6 +285,15 @@ impl ChatView {
                 .child(div().min_w_0().truncate().child(SharedString::from(space.project.clone())))
         });
         let sub = div().min_w_0().flex().items_center().gap(px(8.0)).text_size(px(THREAD_ROW)).text_color(dim(theme)).children(role).children(apart).children(project);
+        // Keep the current conversation within reach even when older Threads fill the Overview.
+        let thread = widgets::button("assistant-space-open-thread", tr!("Open Thread"), widgets::Kind::Secondary, theme)
+            .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                view.leave_space(cx);
+            }));
+        let agent = space.chats.iter().find(|chat| chat.here && !chat.agent.is_empty()).map(|chat| {
+            div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(chat.agent.clone()))
+        });
         let more = crate::controls::small_button("assistant-space-more", assets::MORE, theme).on(Tone::Raised).tip_said(tr!("More"), None).on_click(cx.listener(
             |_, event: &ClickEvent, _, cx| {
                 cx.stop_propagation();
@@ -312,6 +321,8 @@ impl ChatView {
                     ))
                     .child(sub),
             )
+            .children(agent)
+            .child(named(div().flex_none().child(thread), || "assistant-space-open-thread".to_string()))
             .child(named(div().flex_none().child(more), || "assistant-space-more".to_string()))
             .into_any_element()
     }

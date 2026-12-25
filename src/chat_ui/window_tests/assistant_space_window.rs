@@ -111,6 +111,17 @@ fn the_page_stands_in_place_of_the_list_and_the_field_stays_at_the_foot(cx: &mut
 }
 
 #[gpui_kit::test]
+fn the_assistant_can_return_to_the_thread_from_memory_without_sending(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _heard) = up(cx, View::default());
+    drawn(cx, handle);
+    press(cx, handle, "assistant-space-tab-memory");
+    let before = view_of(cx, &view);
+    press(cx, handle, "assistant-space-open-thread");
+    assert!(!drawn(cx, handle).iter().any(|name| name == "assistant-space"));
+    assert_eq!(view_of(cx, &view), View { away: true, ..before });
+}
+
+#[gpui_kit::test]
 fn a_thread_that_has_said_nothing_has_the_page_and_none_of_the_empty_room(cx: &mut TestAppContext) {
     let (_guard, handle, view, _heard) = up(cx, View::default());
     assert!(cx.update(|cx| view.read(cx).states.read(cx).plain_fresh(cx)), "nothing was said in this Thread: it is the plain empty room that offers a start");
