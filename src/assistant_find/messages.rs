@@ -1,0 +1,147 @@
+//! Search only resident rows. Dereferencing a filed Rows would load the whole Thread.
+use crate::chat::{Item, Rows, RowsMark};
+
+const MAX_ROWS: usize = 4096;
+const MAX_BYTES: usize = 512 * 1024;
+const MAX_MESSAGE: usize = 32 * 1024;
+const MAX_HITS: usize = 24;
+const CONTEXT: usize = 144;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub(crate) pane: crate::layout::PaneId,
+    pub(crate) binding: String,
+    row: usize,
+    mark: RowsMark,
+}
+
+impl Target {
+    pub(crate) fn resolve(&self, rows: &Rows) -> Option<usize> {
+        if rows.is_filed() || rows.first_changed_since(self.mark) <= self.row || self.row >= rows.len() {
+            return None;
+        }
+        Some(self.row)
+    }
+}
+
+pub struct Hit {
+    pub snippet: String,
+    pub target: Target,
+}
+
+pub(crate) struct Search<'a> {
+    words: &'a [String],
+    remaining: usize,
+    bytes: usize,
+    pub hits: Vec<Hit>,
+}
+
+impl<'a> Search<'a> {
+    pub fn new(words: &'a [String]) -> Self {
+        let valid = (1..=12).contains(&words.len()) && words.iter().all(|word| !word.is_empty() && word.len() <= 256);
+        Self { words, remaining: if valid { MAX_ROWS } else { 0 }, bytes: MAX_BYTES, hits: Vec::new() }
+    }
+
+    pub fn done(&self) -> bool {
+        self.remaining == 0 || self.bytes == 0 || self.hits.len() >= MAX_HITS
+    }
+
+    pub fn scan(&mut self, pane: crate::layout::PaneId, binding: &str, rows: &Rows) {
+        if self.done() || rows.is_filed() {
+            return;
+        }
+        for (at, item) in rows.iter().enumerate().rev() {
+            if self.done() {
+                break;
+            }
+            self.remaining -= 1;
+            let text = match item {
+                Item::User { text, queued: false, .. } | Item::Said(text) => text,
+                _ => continue,
+            };
+            if text.len() > MAX_MESSAGE || text.len() > self.bytes {
+                continue;
+            }
+            self.bytes -= text.len();
+            let folded = crate::fold::lower(text);
+            let Some(at_word) = folded.find(&self.words[0]) else { continue };
+            if !self.words[1..].iter().all(|word| folded.contains(word)) {
+                continue;
+            }
+            self.hits.push(Hit {
+                snippet: snippet(text, &folded, at_word, &self.words[0]),
+                target: Target { pane, binding: binding.to_owned(), row: at, mark: rows.mark() },
+            });
+        }
+    }
+}
+
+fn snippet(original: &str, folded: &str, at: usize, word: &str) -> String {
+    // Normalisation can move byte boundaries. Keep the original spelling when the match still lines up.
+    let len = word.len();
+    let text = match original.get(at..at + len) {
+        Some(found) if crate::fold::lower(found) == word => original,
+        _ => folded,
+    };
+    let before = crate::graphemes::tail(&text[..at], 44);
+    let start = at - before.len();
+    let part = crate::graphemes::head(&text[start..], CONTEXT.max(before.chars().count() + text[at..at + len].chars().count()));
+    let left = if start > 0 { "…" } else { "" };
+    let right = if start + part.len() < text.len() { "…" } else { "" };
+    format!("{left}{}{right}", crate::graphemes::on_one_line(part))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_sent_messages_and_replies_match_in_one_row() {
+        let mut rows = Rows::new(vec![
+            Item::User { text: "Alpha Beta".into(), queued: false, files: vec![] },
+            Item::Thought("alpha beta".into()),
+            Item::User { text: "alpha beta".into(), queued: true, files: vec![] },
+            Item::Said("alpha".into()),
+            Item::Said(format!("{}БЕТА Alpha", "x".repeat(800))),
+        ]);
+        let words = ["alpha".into(), "бета".into()];
+        let mut search = Search::new(&words);
+        search.scan(1, "a", &rows);
+        assert_eq!(search.hits.len(), 1);
+        let hit = &search.hits[0];
+        assert!(hit.snippet.contains("БЕТА Alpha"));
+        assert_eq!(hit.target.resolve(&rows), Some(4));
+        rows.push(Item::Said("later".into()));
+        assert_eq!(hit.target.resolve(&rows), Some(4));
+        rows.remove(4);
+        assert_eq!(hit.target.resolve(&rows), None);
+    }
+
+    #[test]
+    fn separate_words_in_different_messages_and_private_work_do_not_match() {
+        let rows = Rows::new(vec![
+            Item::User { text: "one".into(), queued: false, files: vec![] },
+            Item::Said("two".into()),
+            Item::Thought("one two".into()),
+            Item::User { text: "one two".into(), queued: true, files: vec![] },
+            Item::Said(format!("one two {}", "a".repeat(MAX_MESSAGE))),
+        ]);
+        let words = ["one".into(), "two".into()];
+        let mut search = Search::new(&words);
+        search.scan(1, "a", &rows);
+        assert!(search.hits.is_empty());
+    }
+
+    #[test]
+    fn newest_first_and_one_budget_across_threads() {
+        let rows = Rows::new((0..50).map(|i| Item::Said(format!("hit {i}"))).collect());
+        let words = ["hit".into()];
+        let mut search = Search::new(&words);
+        search.scan(2, "a", &rows);
+        search.scan(3, "b", &rows);
+        assert_eq!(search.hits.len(), MAX_HITS);
+        assert_eq!(search.hits[0].snippet, "hit 49");
+        assert!(search.hits.iter().all(|hit| hit.target.pane == 2));
+        assert!(Search::new(&[]).done());
+    }
+}

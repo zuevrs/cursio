@@ -106,6 +106,7 @@ impl Workspace {
             let addressed = workspace.clone();
             // What the page of the assistant of this Thread shows, in place of the list until the person goes on into the conversation (`chat_ui::assistant_space`).
             let paged = workspace.clone();
+            let searching = workspace.clone();
             // What the assistant of this Thread is told of who it is and of what its person decided for it, with the first message that is said in it (`chat_ui::standing`).
             let standing_here = workspace.clone();
             // How many Threads a restart cut and that are offered to go on: with two or more the strip of each says `Continue all 3` (`chat_ui::continue_where`).
@@ -137,6 +138,10 @@ impl Workspace {
                     assistants_here.upgrade().map(|workspace| workspace.read(cx).assistant_mentions(id, typed, cx)).unwrap_or_default()
                 }));
                 chat.set_addressee_source(std::rc::Rc::new(move |cx: &gpui_kit::App| addressed.upgrade()?.read(cx).addressee_of(id, cx)));
+                chat.set_message_search(std::rc::Rc::new(move |words, cx| {
+                    let Some(workspace) = searching.upgrade() else { return Vec::new() };
+                    workspace.read(cx).space_messages(id, words, cx)
+                }));
                 chat.set_space_source(std::rc::Rc::new(move |cx: &gpui_kit::App, wanted: bool| paged.upgrade()?.read(cx).space_of(id, wanted, cx)));
                 chat.set_standing_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
                     let made = standing_here.upgrade()?.read(cx).standing_of(id, cx)?;

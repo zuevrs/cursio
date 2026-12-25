@@ -83,10 +83,12 @@ impl Views {
 #[derive(Default)]
 pub(super) struct Pages {
     by: HashMap<String, (Instant, Rc<page::Space>)>,
+    snapshot: Option<Rc<crate::assistants::snapshot::Snapshot>>,
 }
 
 impl Pages {
     pub(super) fn clear(&mut self) {
+        self.snapshot = None;
         self.by.clear();
     }
 
@@ -121,6 +123,7 @@ impl Workspace {
         // A press on the row of the assistant asked for the page before this Thread was up: that, and not the way it was left, is the first thing it shows.
         let saved = if self.assistants.asked.borrow_mut().remove(&pane) { View { away: false, ..saved } } else { saved };
         let space = wanted.then(|| {
+            self.assistants.pages.borrow_mut().snapshot = Some(look.snapshot.clone());
             // Keep unnamed panes separate and refresh the page after each handoff, question or result.
             let binding = tie.binding.as_ref().map_or_else(|| format!("pane-{pane}"), |binding| binding.as_str().to_string());
             let key = format!("{}/{}/{}/{}", tie.assistant, tie.project, binding, self.delegate.task_revision.get());
@@ -264,6 +267,7 @@ impl Workspace {
             SpaceAct::Open(Go::Decisions) => self.open_assistant_notes_in(tie.assistant.clone(), super::assistant_notes::View::Decisions, Some(&tie.project), window, cx),
             SpaceAct::Open(Go::Task(key)) => self.space_open_task(pane, &tie, &key, window, cx),
             SpaceAct::Open(Go::Conversation(binding)) => self.space_open_conversation(pane, &tie, &binding, window, cx),
+            SpaceAct::Open(Go::Message(target)) => self.space_open_message(pane, &target, window, cx),
             SpaceAct::Open(Go::Nowhere) => {}
         }
     }
@@ -308,6 +312,59 @@ impl Workspace {
                 }
             }
         }
+    }
+
+    /// The frame already supplied the snapshot. Never ask the store or Sessions for search text.
+    pub(super) fn space_messages(&self, pane: PaneId, words: &[String], cx: &gpui_kit::App) -> Vec<crate::assistant_find::messages::Hit> {
+        let Some(snapshot) = self.assistants.pages.borrow().snapshot.clone() else { return Vec::new() };
+        let Some(owner) = self.tie_of_pane(pane, &snapshot, cx) else { return Vec::new() };
+        let mut search = crate::assistant_find::messages::Search::new(words);
+        for id in std::iter::once(pane).chain(self.panes.keys().copied().filter(|id| *id != pane)).take(64) {
+            if search.done() {
+                break;
+            }
+            if let Some((binding, log)) = self.space_log(id, &owner, &snapshot, cx) {
+                search.scan(id, binding, &log.items);
+            }
+        }
+        search.hits
+    }
+
+    fn space_log<'a>(&self, id: PaneId, owner: &super::assistants::Of, snapshot: &'a crate::assistants::snapshot::Snapshot,
+        cx: &'a gpui_kit::App) -> Option<(&'a str, &'a crate::chat::ChatLog)> {
+        let held = self.panes.get(&id)?;
+        held.chat.as_ref()?;
+        let terminal = held.terminal.read(cx);
+        let log = terminal.chat()?;
+        let session = log.session.as_deref()?;
+        if session.is_empty() || log.carried_by_fork || log.brief_rows != 0 || !log.voices.is_empty() {
+            return None;
+        }
+        let (one, binding) = snapshot.sole_holder_of(session)?;
+        if one.id != owner.assistant || binding.project != owner.project || !matches!(binding.part, Part::Talks)
+            || binding.who.host != owner.host || binding.who.account != owner.account || self.assistant_waits_for_tie(id)
+            || !Self::assistant_agent_matches(terminal, &binding.who.agent) {
+            return None;
+        }
+        Some((binding.id.as_str(), log))
+    }
+
+    fn space_open_message(&mut self, pane: PaneId, target: &crate::assistant_find::messages::Target, window: &mut Window, cx: &mut Context<Self>) {
+        let snapshot = self.assistants.store.read();
+        let found = self.tie_of_pane(pane, &snapshot, cx).and_then(|owner| {
+            let (binding, log) = self.space_log(target.pane, &owner, &snapshot, cx)?;
+            if binding != target.binding {
+                return None;
+            }
+            Some((self.panes.get(&target.pane)?.chat.clone()?, target.resolve(&log.items)?))
+        });
+        let Some((chat, at)) = found else {
+            return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
+        };
+        if target.pane != pane {
+            self.space_go_to(target.pane, window, cx);
+        }
+        chat.update(cx, |chat, cx| chat.show_history_message(at, cx));
     }
 
     /// A line of a conversation was pressed: the assistant's own records are read again, and only a conversation that is one of its bindings in this Project is opened, as that very conversation. The one this

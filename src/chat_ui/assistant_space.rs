@@ -56,6 +56,7 @@ pub(super) struct Shown {
     tab: PageTab,
     task_filter: Option<Stand>,
     pub(super) search: Option<Entity<Field>>,
+    messages: Option<Rc<dyn Fn(&[String], &App) -> Vec<crate::assistant_find::messages::Hit>>>,
     folded_history: std::collections::HashSet<String>,
     away: bool,
     /// The saved view was taken (once, when a page is first given).
@@ -117,6 +118,21 @@ impl ChatView {
     /// Gives the Thread the window's answer to what its page shows. A Thread with none has no page.
     pub fn set_space_source(&mut self, source: Source) {
         self.space_source = Some(source);
+    }
+
+    pub(crate) fn set_message_search(&mut self, source: Rc<dyn Fn(&[String], &App) -> Vec<crate::assistant_find::messages::Hit>>) {
+        self.assistant_page.messages = Some(source);
+    }
+
+    fn message_hits(&self, words: &[String], cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(search) = &self.assistant_page.messages else { return Vec::new() };
+        search(words, cx).into_iter().enumerate().map(|(index, hit)| {
+            self.page_line(format!("assistant-history-message-{index}"), None, hit.snippet, None, Some(Go::Message(hit.target)), cx)
+        }).collect()
+    }
+
+    pub(crate) fn show_history_message(&mut self, at: usize, cx: &mut Context<Self>) {
+        self.reveal(at, cx);
     }
 
     /// What the window says of the page now, with what it shows only where the page is the one that is drawn.

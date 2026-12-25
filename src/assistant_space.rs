@@ -181,6 +181,7 @@ pub enum Go {
     Task(String),
     /// The conversation of a binding, by its id.
     Conversation(String),
+    Message(crate::assistant_find::messages::Target),
     /// The card of the decisions.
     Decisions,
     /// A line that records something and leads nowhere: it was only told.
