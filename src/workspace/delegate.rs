@@ -802,7 +802,11 @@ impl Workspace {
                 .collect(),
         };
         let folder = self.folder_leaf_named(preview.folder()).unwrap_or_else(|| preview.folder().to_string());
-        let mode = Cards::mode_for(&preview.executor().agent, preview.access()).ok().map(|mode| mode.name.to_string());
+        // The adapter picks the name of the edit preset at start. Until then only the rights and the separate Worktree are known.
+        let agent = &preview.executor().agent;
+        let mode = Cards::mode_for(agent, preview.access()).ok().filter(|mode| {
+            preview.access() != Access::Edit || crate::vendors::by_key(agent).is_none_or(|card| card.spec().acp_quirks.task_edit_alias(mode.id).is_none())
+        }).map(|mode| mode.name.to_string());
         let notice = extra.and_then(|extra| extra.notice.clone()).or(note.map(|note| tr_f!("The last try came to nothing: {why}", why = note)));
         let notes = self.delegate_notes_of(grant, preview);
         Some(DelegateOffer {
