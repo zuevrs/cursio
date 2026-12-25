@@ -487,7 +487,17 @@ fn previous_run<'a>(event: Option<&Line>, run: Option<&'a Line>) -> Option<&'a L
 pub(super) fn acts_of(wake: &Wakes) -> Vec<Do> {
     let Ok(preview) = &wake.preview else { return Vec::new() };
     let able = matches!(preview.who, Who::Ready(_));
-    let open = pending_run(wake.status.last_run.as_ref());
+    // A real running Thread proves that the trial started. Changing the schedule
+    // must not start another run or approve a pending offer.
+    let last = wake.status.last_run.as_ref();
+    if able && last.is_some_and(|line| line.stage == Stage::Running && line.native.is_some()) {
+        match preview.first {
+            First::SwitchOn => return vec![Do::TurnOn],
+            First::Paused(Pause::Manual) => return vec![Do::Resume],
+            _ => {}
+        }
+    }
+    let open = pending_run(last);
     available(preview.first, able, open, preview.charge.by_hand.is_ok(), wake.status.missed.is_some(), wake.status.failures)
 }
 
