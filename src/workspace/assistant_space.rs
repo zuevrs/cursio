@@ -342,7 +342,9 @@ impl Workspace {
             if !scope.permits(&snapshot, &thread) {
                 continue;
             }
-            if let Some(id) = holder {
+            // Reopening an ended conversation does not reactivate its binding. Search its
+            // scoped record as before, and let navigation focus the already open pane.
+            if let Some(id) = holder && binding.is_active() {
                 let Some((key, log)) = self.space_log(id, &owner, &snapshot, cx) else { continue };
                 if key != thread.binding {
                     continue;
