@@ -111,11 +111,15 @@ impl Workspace {
     fn assistant_row(&self, line: &Line, front: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let stem = format!("side-assistant-{}", line.id.as_str());
-        // What the second line says: what to do where the agent cannot be used, else what the assistant is for, else the agent that it talks with.
-        let (second, ink) = match (&line.repair, line.role.is_empty()) {
-            (Some(blocked), _) => (next_words(blocked.next).to_string(), theme.warn),
-            (None, false) => (line.role.clone(), theme.text_dim),
-            (None, true) => (line.agent.clone(), theme.text_faint),
+        // A repair changes what a press does. Otherwise show the same state as the Thread,
+        // keeping the role or agent for quiet conversations.
+        let (second, ink) = match &line.repair {
+            Some(blocked) => (next_words(blocked.next).to_string(), theme.warn),
+            None => match look_of(line.pulse).state() {
+                Some(state) => (crate::activity::state_word(Some(state)).to_string(), theme.text_dim),
+                None if !line.role.is_empty() => (line.role.clone(), theme.text_dim),
+                None => (line.agent.clone(), theme.text_faint),
+            },
         };
         // Two assistants of one name are told apart by whose they are.
         let whose = line.twin.then(|| super::assistants::whose_words(line.reach, &line.place));
