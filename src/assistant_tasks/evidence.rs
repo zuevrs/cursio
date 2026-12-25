@@ -74,8 +74,9 @@ pub use stand::{Cause, Standing};
 pub use check::{Ended, Observed, Told, Visible, is_check};
 #[cfg(test)]
 pub use claim::{Said, judge, statements};
+pub use flag::Agreed;
 #[cfg(test)]
-pub use flag::{Agreed, Flag, Level, is_test_path};
+pub use flag::{Flag, Level, is_test_path};
 #[cfg(test)]
 pub use look::{NoReach, NoWitness};
 

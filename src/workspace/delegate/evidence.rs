@@ -28,7 +28,7 @@
 //! before it, in this run and in the next. A record that kept none (a result from before it was kept, or a disk that tells no folder from another) is held to the first look as before.
 
 use super::*;
-use crate::assistant_tasks::evidence::{Assessment, Facts as Told, Gap, GitWitness, Ledger, Link as Spot, Reach, Stamp, Standing, Tally, Taken, WorktreeId, assess};
+use crate::assistant_tasks::evidence::{Currency, Outcome, Assessment, Facts as Told, Gap, GitWitness, Ledger, Link as Spot, Reach, Stamp, Standing, Tally, Taken, WorktreeId, assess};
 use crate::chat_ui::{EvidenceAct, Evidenced, Evidences};
 use std::collections::BTreeMap;
 use std::path::Component;
@@ -50,6 +50,8 @@ struct Row {
 pub(super) struct Looked {
     /// One result for each task, as taken in: a look that makes the same result again changes nothing.
     ledger: Ledger,
+    // Preserve the first complete look across refreshes without a helper log.
+    saved: Ledger,
     rounds: BTreeMap<String, u32>,
     /// The rows that results were told as, by the Thread that was told and the Thread of the helper that did the work.
     rows: BTreeMap<(PaneId, PaneId), Row>,
@@ -87,6 +89,7 @@ impl Looked {
             let Some(oldest) = self.rows.iter().min_by_key(|(_, row)| row.order).map(|(key, _)| *key) else { break };
             if let Some(row) = self.rows.remove(&oldest) {
                 self.ledger.forget(&row.task);
+                self.saved.forget(&row.task);
                 self.rounds.remove(row.task.as_str());
                 self.base.remove(row.task.as_str());
                 self.reported.remove(row.task.as_str());
@@ -203,39 +206,103 @@ fn saved_checks(checks: Tally, same_files: bool) -> String {
     parts.join(" · ")
 }
 
+fn saved_paths<'a>(root: &str, scope: Option<&crate::assistant_tasks::evidence::Agreed>, paths: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    paths.filter(|path| {
+        !path.contains(['\\', ':'])
+            && !path.chars().any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+            && path.split('/').all(|part| !matches!(part, "" | "." | "..") && !part.eq_ignore_ascii_case(".git"))
+            && inside(root, path).is_some()
+            && scope.is_none_or(|scope| scope.holds(path))
+    }).collect()
+}
+
 impl Workspace {
-    /// A closed Thread cannot supply calls. Only reuse counts from this round after comparing the files again.
+    /// Compare this round’s evidence with the Worktree before showing checks as current.
     pub(in crate::workspace) fn delegate_saved_result(&mut self, pane: PaneId, task: crate::assistant_tasks::record::Operation, cx: &mut Context<Self>) {
         let looked = &self.delegate.evidence;
         let key = task.id.as_str();
-        let saved = looked.ledger.get(&task.id)
-            .filter(|_| same_round(looked.rounds.get(key).copied(), task.round) && looked.reported.get(key) == task.report.as_ref())
-            .map(|result| (result.stamp.clone(), result.summary.checks));
+        let saved = looked.saved.get(&task.id)
+            .filter(|result| result.binding == crate::assistant_tasks::evidence::Binding::of(&task) && same_round(looked.rounds.get(key).copied(), task.round) && looked.reported.get(key) == task.report.as_ref())
+            .cloned();
         let folder = task.tree.or_else(|| looked.folders.get(key).copied().filter(|_| saved.is_some()));
         let (now, reach) = (self.delegate.stores.tasks.now(), self.delegate.stores.people.clone());
-        let (kept, checks) = saved.unwrap_or_default();
+        let kept = saved.as_ref().and_then(|result| result.stamp.clone());
+        let checks = saved.as_ref().map(|result| result.summary.checks).unwrap_or_default();
         let original = task.clone();
         cx.spawn(async move |this, cx| {
             let words = cx.background_executor().spawn(async move {
-                if folder.is_none() || !task.host.is_empty() {
+                if folder.is_none() || !task.host.is_empty() || task.report.is_none() || reach.still(&task).is_err() || WorktreeId::of_task(&task) != folder {
                     return format!("{} · {}", tr!("Changed files unavailable"), saved_checks(checks, false));
                 }
                 let facts = Told { kept: kept.as_ref(), folder, ..Told::default() };
                 let result = assess(&task, now, &reach, &GitWitness::default(), &facts);
-                let same = matches!(result.summary.standing, Standing::Current)
+                let same = saved.as_ref().is_some_and(|old| matches!(old.summary.standing, Standing::Current) && !old.summary.gaps.contains(&Gap::Partly))
+                    && !result.summary.gaps.contains(&Gap::Partly)
+                    && matches!(result.summary.standing, Standing::Current)
                     && kept.as_ref().zip(result.stamp.as_ref()).is_some_and(|(old, new)| old.binding == new.binding && old.anchor == new.anchor);
-                let files = result.summary.files.files;
+                let snapshot = saved.as_ref().filter(|old| matches!(old.summary.standing, Standing::Current));
+                let source = snapshot.unwrap_or(&result);
+                let files = source.summary.files.files;
                 let changed = match result.summary.standing {
                     Standing::Unavailable { .. } => tr!("Changed files unavailable").to_string(),
+                    Standing::Stale { .. } if snapshot.is_none() => tr!("Changed files unavailable").to_string(),
                     Standing::Stale { .. } => tr_n!(files, "{n} file changed · Stale result", "{n} files changed · Stale result").to_string(),
                     Standing::Unproven => tr!("Changes unverified").to_string(),
                     Standing::Current => tr_n!(files, "{n} file changed", "{n} files changed").to_string(),
                 };
-                format!("{changed} · {}", saved_checks(checks, same))
+                let mut words = format!("{changed} · {}", saved_checks(checks, same));
+                if !matches!(result.summary.standing, Standing::Unavailable { .. } | Standing::Unproven)
+                    && (snapshot.is_some() || matches!(result.summary.standing, Standing::Current))
+                {
+                    let Some(place) = task.place.as_ref() else { return words };
+                    let scope = crate::assistant_tasks::evidence::Agreed::of(place);
+                    if scope.is_none() && Path::new(&place.cwd) != Path::new(&place.path) {
+                        return words;
+                    }
+                    let paths = source.details.files.rows.iter().map(|row| row.change.path.as_str());
+                    let names = saved_paths(&source.binding.path, scope.as_ref(), paths);
+                    if !names.is_empty() {
+                        words.push_str(" · ");
+                        words.push_str(&names.join(", "));
+                    }
+                    if names.len() != files || source.summary.gaps.contains(&Gap::Partly) {
+                        words.push_str(" · ");
+                        words.push_str(&tr!("Changes unverified"));
+                    }
+                }
+                if let Some(old) = &saved {
+                    for row in &old.details.checks.rows {
+                        let check = &row.check;
+                        let status = if !same {
+                            tr!("Changes unverified")
+                        } else if check.currency == Currency::Unplaced {
+                            tr!("not tied to any files")
+                        } else if check.currency == Currency::Superseded {
+                            tr!("replaced by a later run")
+                        } else if check.currency != Currency::Current {
+                            tr!("older than the files")
+                        } else {
+                            match check.outcome {
+                                Outcome::Passed => tr!("passed"),
+                                Outcome::Failed => tr!("did not pass"),
+                                Outcome::Skipped => tr!("skipped"),
+                                Outcome::NotRun => tr!("not run"),
+                                Outcome::Unknown => tr!("no result told"),
+                            }
+                        };
+                        words.push_str(&format!(" · {} — {status}", check.seen.name.escape_debug()));
+                    }
+                    if old.details.checks.more > 0 {
+                        let more = old.details.checks.more;
+                        words.push_str(" · ");
+                        words.push_str(&tr_n!(more, "and {n} more", "and {n} more"));
+                    }
+                }
+                words
             }).await;
             let _ = this.update(cx, |this, cx| {
                 let here = this.tabs.get(this.active).is_some_and(|tab| tab.focused == pane)
-                    && this.space_tie(pane, cx).is_some_and(|tie| tie.assistant == original.owner && tie.project == original.project);
+                    && this.space_tie(pane, cx).is_some_and(|tie| tie.assistant == original.owner && tie.project == original.project && tie.host == original.host);
                 let unchanged = this.delegate.stores.tasks.read().get(&original.id) == Some(&original);
                 if here && unchanged && this.delegate_may_read(&original.id) {
                     this.say_here(words, false, cx);
@@ -253,8 +320,8 @@ impl Workspace {
     /// The result of the task `task` was told in the Thread `parent` as the row that said `said`, and the helper that did it has the Thread `child`: the task is looked at, off the thread that draws.
     /// A helper that has no pane here is looked at by no one: its Thread is where the checks are read, and a Worktree alone does not say which task it was for.
     pub(super) fn delegate_note_result(&mut self, parent: PaneId, child: PaneId, task: &OperationId, said: &str, cx: &mut Context<Self>) {
-        let held = self.delegate.stores.tasks.read().get(task).map(|held| (held.report.clone(), held.tree));
-        let Some((report, tree)) = held else { return };
+        let held = self.delegate.stores.tasks.read().get(task).map(|held| (held.report.clone(), held.tree, held.round));
+        let Some((report, tree, round)) = held else { return };
         if child == 0 {
             return;
         }
@@ -265,7 +332,10 @@ impl Workspace {
         // Another result for the same task is the answer to a follow-up, after the helper worked on: it stands from its own first look and not from where the round before it stood, which the helper was
         // asked to move on from. The same result told again (the Thread of the assistant came back from its history and tells its rows) is not another: it keeps what it was seen to stand on, so that a
         // result that is out of date is not made current by being told once more.
-        if looked.reported.get(task.as_str()) != report.as_ref() {
+        if looked.reported.get(task.as_str()) != report.as_ref() || looked.rounds.get(task.as_str()).is_some_and(|old| *old != round) {
+            looked.saved.forget(task);
+            looked.ledger.forget(task);
+            looked.rounds.remove(task.as_str());
             looked.base.remove(task.as_str());
             looked.folders.remove(task.as_str());
             // The folder that the Worktree was when the task ended, where its record kept it, is the one that every look and every press is held to from the start: a result that this window gets to
@@ -352,6 +422,14 @@ impl Workspace {
             None => looked.roots.remove(task.as_str()),
         };
         looked.rounds.insert(task.as_str().to_string(), round);
+        if matches!(result.summary.standing, Standing::Current)
+            && !result.summary.gaps.contains(&Gap::Withheld)
+            && !result.summary.gaps.contains(&Gap::NoThread)
+            && !result.summary.gaps.iter().any(|gap| matches!(gap, Gap::ThreadMismatch { .. }))
+            && looked.saved.get(&task).is_none_or(|old| old.summary.checks == Tally::default())
+        {
+            looked.saved.take(result.clone());
+        }
         let taken = looked.ledger.take(result);
         if taken == Taken::Same && looked.shows(parent, child, &said) {
             return;
@@ -531,6 +609,13 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_paths_are_plain_and_scoped() {
+        let scope = crate::assistant_tasks::evidence::Agreed::named(&["src"]).unwrap();
+        let paths = ["src/a.rs", "src2/b", "src/../b", "src/.git/config", "src/a\nb", "src/a:b", "src/./b", "src/a\\b", "/src/b"];
+        assert_eq!(saved_paths("/tree", Some(&scope), paths.into_iter()), ["src/a.rs"]);
+    }
 
     #[test]
     fn a_follow_up_with_identical_words_cannot_reuse_the_previous_round() {
