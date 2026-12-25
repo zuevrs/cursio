@@ -86,6 +86,23 @@ fn two_assistants_of_one_agent_with_two_roles_are_each_told_their_own_name_and_r
     assert_eq!(told(cx, HELD), Some(crate::acp::standing_note_with("Mira", "reviews diffs", "")), "the Thread of Mira is told hers");
     assert_eq!(told(cx, TALKED), Some(crate::acp::standing_note_with("Wren", "writes the changelog", "")), "and the Thread of the other assistant of the same agent is told its own");
     assert_eq!(told(cx, BLANK), None, "a Thread that holds no assistant's conversation is told nothing");
+    for (pane, expected) in [(HELD, "Mira"), (TALKED, "Wren")] {
+        let terminal = cx.update(|cx| ws.read(cx).panes[&pane].terminal.clone());
+        cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.seed_chat_meta("Claude Code".into(), root_text.clone(), cx)));
+        // The shared tab fixture assigns a manual title. Remove it to exercise the provider fallback.
+        cx.update(|cx| ws.update(cx, |ws, _| {
+            let ix = ws.tab_of_pane(pane).unwrap();
+            ws.tabs[ix].name = None;
+            let _ = ws.assistants_seen();
+        }));
+        let label = |cx: &mut TestAppContext| ws.read_with(cx, |ws, cx| ws.tab_label(ws.tab_of_pane(pane).unwrap(), cx).0);
+        assert_eq!(label(cx), expected);
+        cx.update(|cx| ws.update(cx, |ws, _| {
+            let ix = ws.tab_of_pane(pane).unwrap();
+            ws.tabs[ix].name = Some("Review".into());
+        }));
+        assert_eq!(label(cx), "Review");
+    }
     cx.update(|cx| ws.update(cx, |ws, _| ws.machine = Some("far".to_string())));
     assert_eq!(told(cx, HELD), None, "and a window of another Computer has no assistants to be with");
 }

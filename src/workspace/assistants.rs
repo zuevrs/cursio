@@ -289,6 +289,17 @@ fn pulse_of(pane: &Pane, terminal: &Terminal) -> Pulse {
 }
 
 impl Workspace {
+    /// Tab labels use only the snapshot already loaded for the assistants list.
+    pub(super) fn assistant_tab_name(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let seen = self.assistants.seen.try_borrow().ok()?;
+        let snapshot = &seen.look.as_ref()?.snapshot;
+        let owner = self.tie_of_pane(pane, snapshot, cx)?;
+        Some(snapshot.get(&owner.assistant)?.name.clone())
+    }
+
     /// The assistants that are in use, the lines that say them and the ones that were put away, as of a look that is at most a second old. The file is read again when it is not as it was (another
     /// window wrote it) and the agents are looked at again each time, which costs nothing: what the window already holds is read, and no program is run.
     pub(super) fn assistants_seen(&self) -> Look {

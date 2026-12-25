@@ -804,9 +804,10 @@ impl Workspace {
         };
         // The pane that names the tab is the one in front, or the one a float floats over while the float has the keyboard: focusing a float
         // never renames its tab. A page is never that pane while another pane of the tab is none (`naming_pane`).
+        let naming = self.naming_pane(tab);
         let running = self
             .panes
-            .get(&self.naming_pane(tab))
+            .get(&naming)
             .map(|pane| {
                 // A Browser's tab is called by its page, and has no folder: the shell under it is nobody's business (`browser_view::pane`).
                 if pane.browser.is_some() {
@@ -816,6 +817,13 @@ impl Workspace {
                 // A pane that is switched keeps the name it had until the other form has drawn (`switch_cover`). A tab whose panes are all pages that nothing was chosen on is a
                 // `New tab`: their Threads are warm under them, and an agent's name is the tab's only when a tile is chosen.
                 let name = if self.is_new_tab(tab) { tr!(crate::chat_ui::start_page::NEW_TAB).to_string() } else { pane.held().map_or_else(|| self.heading_of(terminal), |held| held.name.clone()) };
+                let name = if tab.name.is_none() && pane.held().is_none() && !self.is_new_tab(tab)
+                    && terminal.chat().is_some_and(|chat| chat.who.trim() == name)
+                {
+                    self.assistant_tab_name(naming, cx).unwrap_or(name)
+                } else {
+                    name
+                };
                 let folder = self.folder_word_of(terminal).filter(|folder| *folder != name);
                 (name, folder)
             })
