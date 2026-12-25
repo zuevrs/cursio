@@ -3,7 +3,7 @@ use crate::vendors::customize::Kind;
 
 impl ChatView {
     /// Customize owns the inventory. Use the same agent filter as /skills and /mcp.
-    fn space_connections(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn space_connections(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let agent = self.terminal.read(cx).chat().and_then(|chat| crate::vendors::by_name(&chat.who));
         let actions = [
