@@ -261,7 +261,7 @@ fn resolve_generation_in_entry(entry: &Path) -> Option<PathBuf> {
 
 /// Parses `session.v<N>.jsonl.zstd` / `session.jsonl.zstd` / `.jsonl.zst` / `.jsonl` into `(version, format_rank)`.
 fn parse_generation_filename(name: &str) -> Option<(u32, u8)> {
-    let rest = name.strip_prefix("session.")?;
+    let rest = name.strip_prefix("session")?;
     let (version_part, ext_rank) = if let Some(v) = rest.strip_suffix(".jsonl.zstd") {
         (v, 3u8)
     } else if let Some(v) = rest.strip_suffix(".jsonl.zst") {
@@ -273,7 +273,7 @@ fn parse_generation_filename(name: &str) -> Option<(u32, u8)> {
     if version_part.is_empty() {
         return Some((0, ext_rank));
     }
-    let digits = version_part.strip_prefix('v')?;
+    let digits = version_part.strip_prefix(".v")?;
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -850,6 +850,30 @@ mod tests {
         }
         std::fs::write(&file, bytes).unwrap();
         file
+    }
+
+    #[test]
+    fn a_session_with_no_generation_in_its_filename_replays_until_a_numbered_log_exists() {
+        let home = crate::testkit::scratch::Scratch::new("dsh-unnumbered");
+        let cwd = "/project";
+        let turn = "{\"type\":\"user/message\",\"seq\":1,\"data\":{\"source\":{\"kind\":\"user\"},\"content\":[{\"type\":\"text\",\"text\":\"first question\"}]}}\n";
+        for (index, filename) in ["session.jsonl", "session.jsonl.zst", "session.jsonl.zstd"].into_iter().enumerate() {
+            let root = home.create().join(index.to_string());
+            if filename == "session.jsonl" {
+                let folder = root.join(crate::asked::dsh_project_key(cwd)).join(crate::asked::dsh_segment("example"));
+                std::fs::create_dir_all(&folder).unwrap();
+                std::fs::write(folder.join(filename), turn).unwrap();
+            } else {
+                write_session_frames(&root, cwd, "example", filename, &[turn]);
+            }
+            let history = load_from(&root, "example", Path::new(cwd)).expect("the log of the resumed session");
+            assert_eq!(history.updates[0]["content"]["text"], "first question");
+            let newest = write_session_frames(&root, cwd, "example", "session.v3.jsonl", &[turn]);
+            assert_eq!(find_session_file(&root, "example", Path::new(cwd)), Some(newest));
+        }
+        for other in ["sessionv3.jsonl", "session..jsonl", "session.v.jsonl"] {
+            assert!(parse_generation_filename(other).is_none());
+        }
     }
 
     #[test]
