@@ -573,14 +573,18 @@ type CallUi<'a> = (&'a mpsc::Sender<Stage>, &'a Receiver<WindowPress>, Option<&'
 
 // Only a diagnostic call has a lifetime budget. The handshake and each
 // transport exchange keep separate deadlines even when the call stays up.
-fn call_deadline(start: Instant, diagnostic: bool) -> Option<Instant> {
-    diagnostic.then(|| start + SECOND * 25)
+fn call_deadline(start: Instant, diagnostic: bool, ui_probe: bool) -> Option<Instant> {
+    diagnostic.then(|| start + SECOND * if ui_probe { 105 } else { 25 })
 }
 
 fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, items: Vec<Value>, stop: &AtomicBool, ui: Option<CallUi<'_>>, mut press: Option<WindowPress>) -> Result<()> {
     current(stop)?;
     let end = Instant::now() + SECOND * 25;
-    let deadline = call_deadline(Instant::now(), ui.is_none() || std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some());
+    // A multi-action trial needs time for the agent's own approval review.
+    // The CLI, ordinary calls and short probes retain their existing budgets.
+    let probe = std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some();
+    let long = ui.is_some() && probe && std::env::var("CURSIO_VOICE_PROBE_CHAIN").as_deref() == Ok("1");
+    let deadline = call_deadline(Instant::now(), ui.is_none() || probe, long);
     server.until = end;
     host.until = end;
     let tasks = ui.and_then(|(_, _, tasks)| tasks);
@@ -724,7 +728,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
             server.send(json!({"id":10,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
             if probe.is_some() { println!("Thread status sent"); }
         }
-        if deadline.is_none() { host.until = Instant::now() + SECOND * 12; }
+        host.until = deadline.unwrap_or_else(|| Instant::now() + SECOND * 12).min(Instant::now() + SECOND * 12);
         // The local voice is not part of the WebRTC echo reference. Do not feed
         // a Thread reply back to the microphone as a new user instruction.
         if muted != dispatch.reading && (!dispatch.reading || !audible) {
@@ -860,8 +864,9 @@ mod tests {
     #[test]
     fn a_user_call_outlives_the_diagnostic_limit() {
         let start = Instant::now();
-        assert_eq!(call_deadline(start, true), Some(start + SECOND * 25));
-        assert_eq!(call_deadline(start, false), None);
+        assert_eq!(call_deadline(start, true, false), Some(start + SECOND * 25));
+        assert_eq!(call_deadline(start, false, false), None);
+        assert_eq!(call_deadline(start, true, true), Some(start + SECOND * 105));
     }
 
     #[test]
