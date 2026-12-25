@@ -142,3 +142,10 @@ mod tests {
         }
     }
 }
+
+#[cfg(target_os = "macos")]
+impl TurnId {
+    pub(crate) fn for_direct(call: Call, index: u32) -> Self {
+        Self::new(call, index)
+    }
+}

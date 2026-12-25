@@ -11,8 +11,11 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChanged }
 
+pub(crate) mod assignment;
+
 // Set only by the explicit window call. No selectors or pixels are passed to Codex.
 pub(crate) struct WindowPress {
+    pub task: Option<mpsc::SyncSender<assignment::Request>>,
     pub parse: fn(&str) -> Option<String>,
     pub used: Vec<String>,
     pub apply: Box<dyn FnMut(&str, &AtomicBool) -> Option<bool> + Send>,
@@ -446,7 +449,7 @@ fn window_result(v: &Value, id: &str, press: &mut Option<WindowPress>, stop: &At
     })
 }
 
-const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer immediately in their language. Lead with the answer, no introduction or repetition. Use one short spoken sentence unless asked for detail. If the speaker interrupts, stop speaking immediately, abandon the rest of the answer and follow their latest request. Previous messages are context only. Do not delegate, invoke tools, access files or start tasks. If asked to press a named button, say Checking in the speaker’s language. Only Cursio can act after the person allows control. Speak the local result when supplied and never claim success without it. For other tasks ask the person to use Talk in Thread.";
+const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer immediately in their language. Lead with the answer, no introduction or repetition. Use one short spoken sentence unless asked for detail. If the speaker interrupts, stop speaking immediately, abandon the rest of the answer and follow their latest request. Previous messages are context only. Do not delegate, invoke tools, access files or start tasks. If asked to press a named button, say Checking in the speaker’s language. Only Cursio can act after the person allows control. Speak the local result when supplied and never claim success without it. Requests starting with Agent or Агент are for the local Thread when control is allowed. Say only Checking in their language and wait for status. Never delegate them yourself.";
 
 // Optional loopback diagnostics. Match only preset test words, even across delta
 // boundaries. Keep just prefix lengths, never audio or transcript fragments.
@@ -609,6 +612,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     let mut interrupt = Interrupt::default();
     let mut waiting = false;
     let mut order = SpokenOrder::default();
+    let mut dispatch = assignment::Dispatch::default();
     let mut audible = false;
     while deadline.is_none_or(|limit| Instant::now() < limit) {
         current(stop)?;
@@ -645,6 +649,11 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                         }
                     };
                     if let Some(text) = ready && !waiting && deadline.is_none_or(|limit| Instant::now() < limit) {
+                        if dispatch.busy() { continue }
+                        if dispatch.submit(&text, press.as_ref()) {
+                            if probe.is_some() && dispatch.busy() { println!("Thread request sent"); }
+                            continue;
+                        }
                         let final_turn = json!({"method":"thread/realtime/transcript/done","params":{"threadId":thread,"role":"user","text":text}});
                         if let Some(result) = window_result(&final_turn, thread, &mut press, stop) {
                             waiting = true;
@@ -667,6 +676,12 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
             press = Some(grant);
             handover.grant();
             order = SpokenOrder::default();
+        }
+        if !waiting && !interrupt.waiting && let Some(result) = dispatch.result() {
+            current(stop)?;
+            waiting = true;
+            server.send(json!({"id":10,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
+            if probe.is_some() { println!("Thread status sent"); }
         }
         if deadline.is_none() { host.until = Instant::now() + SECOND * 12; }
         let state = host.host(json!({"type":"inspectAudio"}),"audioState")?;
@@ -803,7 +818,7 @@ mod tests {
     #[test]
     fn only_a_final_spoken_order_in_this_call_can_press_once() {
         let mut action: Option<WindowPress> = Some(WindowPress {
-            used: Vec::new(),
+            used: Vec::new(), task: None,
             parse: |words| (words == "Нажми кнопку Лимон.").then(|| "Лимон".into()),
             apply: Box::new(|title, _| {
                 assert_eq!(title, "Лимон");
@@ -826,6 +841,7 @@ mod tests {
     #[test]
     fn streamed_order_waits_for_a_final_and_cannot_replay() {
         let mut order = SpokenOrder::default();
+    let mut dispatch = assignment::Dispatch::default();
         let delta = json!({"method":"thread/realtime/transcript/delta","params":{"threadId":"t","role":"user","delta":"Press button Lime"}});
         let done = json!({"method":"thread/realtime/transcript/done","params":{"threadId":"t","role":"user","text":""}});
         assert_eq!(order.complete(&delta,"t","s"), None);
@@ -863,7 +879,7 @@ mod tests {
     fn separate_spoken_targets_require_a_verified_previous_press() {
         let stop = AtomicBool::new(false);
         let mut press = Some(WindowPress {
-            used: Vec::new(),
+            used: Vec::new(), task: None,
             parse: |s| s.strip_prefix("Press button ").map(str::to_owned),
             apply: Box::new(|title, _| Some(title == "Lime")),
         });

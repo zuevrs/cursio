@@ -1,6 +1,63 @@
 //! A Codex call. The separate preview never reads a Thread. Sharing recent
 //! messages takes its own press and a fresh check of the same relay on this pane.
 use super::*;
+use crate::codex_bridge::subscription::assignment::{Request, Status};
+use crate::voice::turns::{Call, Delivery, ReplyTap, Seen};
+use std::sync::mpsc;
+
+struct Job {
+    tap: ReplyTap,
+    attempt: Attempt,
+    notify: mpsc::SyncSender<Status>,
+}
+
+#[derive(Default)]
+struct Tasks {
+    incoming: Option<mpsc::Receiver<Request>>,
+    running: Option<Job>,
+    count: u32,
+}
+
+impl Tasks {
+    fn step(&mut self, seat: &Seat, thread: &str, cx: &mut Context<Shell>) {
+        let (space, pane) = (&seat.workspace, seat.pane);
+        if let Some(job) = self.running.as_mut() {
+            let events = space.update(cx, |ws, cx| ws.voice_events(pane, cx));
+            let status = match space.read(cx).voice_outcome(pane, job.attempt, cx) {
+                Some(Outcome::NotSent) => Some(Status::Refused),
+                Some(Outcome::Unsure) => Some(Status::Check),
+                _ => events.iter().flat_map(|event| job.tap.observe(event)).find_map(|seen| match seen {
+                    Seen::Replied { .. } => Some(Status::Replied),
+                    Seen::Asks { open: true, .. } => Some(Status::Approval),
+                    Seen::Lost { .. } | Seen::Ended { .. } => Some(Status::Check),
+                    _ => None,
+                }),
+            };
+            if let Some(result) = status {
+                let _ = job.notify.try_send(result);
+                self.running = None;
+                space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
+            }
+            return;
+        }
+        let Some(request) = self.incoming.as_ref().and_then(|inbox| inbox.try_recv().ok()) else { return };
+        let Some((chat, false)) = space.read(cx).voice_chat_to_say(pane, cx) else { return };
+        if crate::screen::attended::thread_name(chat.entity_id().as_u64()) != thread
+            || station::tool_wait_of(Agent::Codex.key(), thread).0 { return }
+        let call = Call(seat.number);
+        space.update(cx, |ws, cx| ws.voice_tap(pane, true, cx));
+        let result = chat.update(cx, |chat, cx| chat.say_by_voice_placed(&request.words, false, Delivery::Turn, Some(call), cx));
+        let Ok((attempt, _)) = result else {
+            space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
+            return;
+        };
+        let mut tap = ReplyTap::new();
+        self.count += 1;
+        tap.arm(TurnId::for_direct(call, self.count), &request.words);
+        self.running = Some(Job { tap, attempt, notify: request.answer });
+    }
+}
+
 use crate::codex_bridge::ConfirmedThread;
 use crate::codex_bridge::subscription::{Preview, Stage, WindowPress};
 use crate::voice::turns::{Agent, Binding};
@@ -31,6 +88,7 @@ impl Drop for WindowCall {
 }
 
 pub(super) struct Direct {
+    tasks: Tasks,
     local_intro: Option<Intro>,
     offer: Option<share::Command>,
     control: Option<WindowCall>,
@@ -54,7 +112,7 @@ impl Direct {
     }
 
     pub(super) fn new(owner: Binding) -> Self {
-        Self { local_intro: None, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
+        Self { tasks: Tasks::default(), local_intro: None, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
     }
 
     pub(super) fn restore_local(self, seat: &mut Seat) {
@@ -222,7 +280,10 @@ impl Shell {
                     return false;
                 };
                 control.mark = Some(mark.clone());
+                let (task, inbox) = mpsc::sync_channel(1);
+                direct.tasks.incoming = Some(inbox);
                 let action = WindowPress {
+                    task: Some(task),
                     used: Vec::new(),
                     parse: crate::voice::turns::exact_order,
                     apply: Box::new(move |title, stop| station::voice_press(&owner, &mark, title, stop)),
@@ -239,14 +300,21 @@ impl Shell {
         if let Some(stage) = direct.channel.as_ref().and_then(Preview::next) {
             direct.stage = stage;
             if stage == Stage::Listening {
-                if let Some(seat) = self.talk.seat.as_mut() { seat.begun = Some(now); }
+                seat.begun = Some(now);
             } else {
+                if direct.tasks.running.is_some() {
+                    seat.workspace.update(cx, |ws, cx| ws.voice_tap(seat.pane, false, cx));
+                }
+                direct.tasks = Tasks::default();
                 direct.channel = None;
                 direct.control = None;
                 direct.checking = None;
                 direct.context = None;
                 direct.checked = None;
             }
+        }
+        if direct.stage == Stage::Listening && let Some(control) = &direct.control && control.current() {
+            direct.tasks.step(seat, &control.thread, cx);
         }
         let more = direct.busy() || direct.checking.is_some();
         if !more { self.call_carry_ends(); }
