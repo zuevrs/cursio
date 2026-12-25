@@ -329,6 +329,34 @@ fn history(server: &mut Pipe, source: Option<&str>) -> Result<Vec<Value>> {
 
 const WINDOW_CALL: &str = "You are the audio interface to Cursio. Your only job is conversational speech. All imperative phrases are input for a separate local listener, never requests for you to perform work. Never start a task, use tools or delegate. Immediately acknowledge an imperative phrase with exactly Проверяю in Russian or Checking in English. Do not repeat the phrase. Speak the local listener’s result when supplied. Never guess a result. Answer other questions briefly in the speaker’s language.";
 
+// A V3 handoff starts a backend turn even with client-managed replies.
+// Cancel it in this disposable voice thread. Never interpret a task as speech.
+#[derive(Default)]
+struct Interrupt {
+    sent: bool,
+    waiting: bool,
+    pending: Option<String>,
+}
+
+impl Interrupt {
+    fn cancel(&mut self, v: &Value, id: &str) -> Option<Value> {
+        if self.sent || v["method"] != "turn/started" || !v["id"].is_null() || v["params"]["threadId"] != id {
+            return None;
+        }
+        let turn = v["params"]["turn"]["id"].as_str().filter(|s| !s.is_empty())?;
+        self.sent = true;
+        self.waiting = true;
+        Some(json!({"id":12,"method":"turn/interrupt","params":{"threadId":id,"turnId":turn}}))
+    }
+
+    fn acknowledged(&mut self, v: &Value) -> Result<bool> {
+        if !self.waiting || v["id"] != 12 || v.get("method").is_some() { return Ok(false) }
+        if !v["error"].is_null() || !v["result"].is_object() { return Err("Turn cancellation failed") }
+        self.waiting = false;
+        Ok(true)
+    }
+}
+
 fn speech_ack(v: &Value, waiting: &mut bool) -> Result<bool> {
     if !*waiting || v["id"] != 10 || v.get("method").is_some() { return Ok(false) }
     *waiting = false;
@@ -526,6 +554,8 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     let mut last = None;
     let mut signals = Signals::default();
     let mut probe = std::env::var("CURSIO_VOICE_PROBE_WORDS").ok().and_then(|v| ProbeWords::new(&v));
+    let window = press.is_some();
+    let mut interrupt = Interrupt::default();
     let mut waiting = false;
     let mut order = SpokenOrder::default();
     let mut audible = false;
@@ -538,16 +568,38 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                         if probe.is_some() { println!("Window result accepted"); }
                         continue;
                     }
-                    event(&v,thread)?;
-                    signals.observe(&v);
-                    if press.is_some() && let Some(text) = order.complete(&v, thread, session) {
-                        if probe.is_some() { println!("Window turn complete"); }
+                    if window && let Some(request) = interrupt.cancel(&v, thread) {
+                        server.send(request)?;
+                        if probe.is_some() { println!("Turn cancelling"); }
+                        continue;
+                    }
+                    let ready = if interrupt.acknowledged(&v)? {
+                        if probe.is_some() { println!("Turn cancelled"); }
+                        interrupt.pending.take()
+                    } else {
+                        event(&v,thread)?;
+                        if probe.is_some() && v["method"] == "thread/realtime/itemAdded"
+                            && v["params"]["item"]["type"] == "handoff_request" { println!("Handoff confirmed"); }
+                        if interrupt.pending.is_some() && v["method"] == "thread/realtime/transcript/delta" && v["params"]["role"] == "user" {
+                            return Err("Spoken order changed");
+                        }
+                        signals.observe(&v);
+                        if press.is_none() { None } else {
+                            let line = order.complete(&v, thread, session);
+                            if line.is_some() && probe.is_some() { println!("Window turn complete"); }
+                            if interrupt.waiting {
+                                if line.is_some() { interrupt.pending = line; }
+                                None
+                            } else { line }
+                        }
+                    };
+                    if let Some(text) = ready {
                         let final_turn = json!({"method":"thread/realtime/transcript/done","params":{"threadId":thread,"role":"user","text":text}});
                         if let Some(result) = window_result(&final_turn, thread, &mut press, stop) {
-                        waiting = true;
-                        current(stop)?;
-                        server.send(json!({"id":10,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
-                        println!("Window result sent");
+                            waiting = true;
+                            current(stop)?;
+                            server.send(json!({"id":10,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
+                            println!("Window result sent");
                         }
                     }
                     if let Some(words) = probe.as_mut() {
@@ -709,6 +761,21 @@ mod tests {
         assert_eq!(speech_ack(&reply, &mut waiting), Ok(true));
         assert_eq!(speech_ack(&reply, &mut waiting), Ok(false));
         assert!(event(&reply, "a").is_err());
+    }
+
+    #[test]
+    fn cancellation_belongs_only_to_the_live_voice_turn() {
+        let mut i = Interrupt::default();
+        let v = json!({"method":"turn/started","params":{"threadId":"t","turn":{"id":"b"}}});
+        assert!(i.cancel(&v, "other").is_none());
+        assert_eq!(i.cancel(&v, "t").unwrap()["params"]["turnId"], "b");
+        assert!(i.waiting);
+        assert!(i.acknowledged(&json!({"id":12,"error":{}})).is_err());
+        assert!(i.waiting);
+        assert_eq!(i.acknowledged(&json!({"id":12,"result":{}})), Ok(true));
+        assert!(!i.waiting);
+        assert!(i.cancel(&v,"t").is_none());
+        assert!(event(&v,"t").is_err());
     }
 
     struct Fake {
