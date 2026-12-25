@@ -89,6 +89,13 @@ fn a_list_of_ticked_projects_is_put_away_by_done_by_a_press_beside_it_and_by_esc
     assert!(!projects_open(cx, handle) && sheet_is_open(cx, &ws), "a press on the sheet beside the list puts the list away and leaves the sheet");
     assert_eq!(ticked(cx), Some(projects.clone()), "and ticks nothing and unticks nothing");
 
+    // Space reopens the picker without silently removing the last tick.
+    press_key(cx, handle, "space");
+    assert!(projects_open(cx, handle));
+    assert_eq!(ticked(cx), Some(projects.clone()));
+    press_key(cx, handle, "enter");
+    assert!(!projects_open(cx, handle) && sheet_is_open(cx, &ws));
+
     // Esc puts the list away and no more; the next Esc leaves the sheet, and nothing was written.
     click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
     assert!(projects_open(cx, handle));
@@ -245,7 +252,8 @@ fn another_folder_comes_from_the_system_dialog_as_a_step_of_its_own_and_a_dialog
 
     // The row asks the dialog for one folder, and the dialog is closed with none: nothing changes.
     click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
-    click(cx, handle, "assistant-sheet", "assistant-sheet-folder-other");
+    press_key(cx, handle, "end");
+    press_key(cx, handle, "enter");
     assert!(cx.did_prompt_for_paths(), "the system's dialog was asked for");
     cx.simulate_path_prompt_response(|options| {
         assert!(options.directories && !options.files && !options.multiple, "one folder: {options:?}");

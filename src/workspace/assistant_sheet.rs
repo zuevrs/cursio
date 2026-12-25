@@ -38,7 +38,7 @@ use crate::vendors;
 use std::collections::BTreeMap;
 
 /// How wide the sheet is: kept inside the window by the room of its margins.
-const CARD_WIDTH: f32 = 340.0;
+const CARD_WIDTH: f32 = 384.0;
 
 /// How far the left edge of a sheet that stands over a plus at the foot lies before the press: the plus is at the right of the list, and the card reaches over its pane.
 const ANCHOR_BACK: f32 = 100.0;
@@ -56,7 +56,7 @@ const MODEL_ROWS: f32 = 7.0;
 const PICK: f32 = controls::CONTROL;
 const PICK_TALL: f32 = 44.0;
 /// How wide the word before a choice is.
-const PICK_WORD: f32 = 56.0;
+const PICK_WORD: f32 = 68.0;
 
 /// The fields of the sheet that are typed in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +145,7 @@ pub(super) struct Sheet {
     pick: usize,
     /// How the list of models is scrolled, so that the row that the keys are on is in sight.
     scroll: ScrollHandle,
+    folder_scroll: ScrollHandle,
     /// What the last press of Save was refused for, in words; empty until then and gone with the next thing that is typed or chosen.
     pub(super) fault: Option<String>,
     /// The part that is refused, for the field to say it.
@@ -378,7 +379,10 @@ impl Sheet {
                 self.at = at;
                 self.fields.folders = vec![self.folders[at].clone()];
             }
-            None => self.fields.folders.clear(),
+            None => {
+                self.at = 0;
+                self.fields.folders.clear();
+            }
         }
         self.fault = None;
         self.refused = None;
@@ -604,8 +608,8 @@ impl Workspace {
             }
             field
         };
-        let name = make(tr!("Name"), &fields.name, window, cx);
-        let role = make(tr!("Role (optional)"), &fields.role, window, cx);
+        let name = make(tr!("Assistant name"), &fields.name, window, cx);
+        let role = make(tr!("What should it do?"), &fields.role, window, cx);
         let rules = make(tr!("Rules for new Threads (optional)"), &fields.conversation_rules, window, cx);
         // The head of the list of models: it is made with the sheet and shown only while a list is open.
         let search = cx.new(|cx| Field::new(tr!("Search models"), theme, 12.5, window, cx));
@@ -669,6 +673,7 @@ impl Workspace {
             query: String::new(),
             pick: 0,
             scroll: ScrollHandle::new(),
+            folder_scroll: ScrollHandle::new(),
             fault: None,
             refused: None,
             retry: None,
@@ -873,8 +878,10 @@ impl Workspace {
             }
             "enter" => {
                 cx.stop_propagation();
-                if sheet.open.take().is_some() {
-                    cx.notify();
+                if sheet.open == Some(Stop::Projects) && sheet.at == sheet.folders.len() {
+                    self.assistant_sheet_choose_folder(window, cx);
+                } else if sheet.open.take().is_some() {
+                    self.assistant_sheet_go(stop, window, cx);
                 } else if stop == Stop::More && !typing {
                     self.assistant_sheet_more(window, cx);
                 } else if stop == Stop::Executor && !typing {
@@ -891,6 +898,12 @@ impl Workspace {
                 cx.stop_propagation();
                 self.assistant_sheet_tab(key == "up", window, cx);
             }
+            "end" if sheet.open == Some(Stop::Projects) => {
+                cx.stop_propagation();
+                sheet.at = sheet.folders.len();
+                sheet.folder_scroll.scroll_to_item(sheet.at + usize::from(sheet.fields.reach == Reach::Personal));
+                cx.notify();
+            }
             "left" | "right" | "up" | "down" | "space" if !typing => {
                 cx.stop_propagation();
                 let forward = matches!(key, "right" | "down");
@@ -905,13 +918,21 @@ impl Workspace {
                         return;
                     }
                     // Where the Project is ONE choice the arrows choose it, as they choose the agent; where the Projects are ticks the arrows walk and Space ticks.
+                    Stop::Projects if key == "space" && sheet.open.is_none() => {
+                        self.assistant_sheet_open_list(stop, window, cx);
+                        return;
+                    }
+                    Stop::Projects if key == "space" && sheet.at == sheet.folders.len() => {
+                        self.assistant_sheet_choose_folder(window, cx);
+                        return;
+                    }
                     Stop::Projects if sheet.one_project() => match key {
                         "space" => sheet.flip_list(Stop::Projects),
                         _ => sheet.step_project(forward),
                     },
                     Stop::Projects => match key {
                         "up" => sheet.at = sheet.at.saturating_sub(1),
-                        "down" => sheet.at = (sheet.at + 1).min(sheet.folders.len().saturating_sub(1)),
+                        "down" => sheet.at = (sheet.at + 1).min(sheet.folders.len()),
                         "space" => {
                             let at = sheet.at;
                             sheet.toggle_folder(at);
@@ -927,6 +948,12 @@ impl Workspace {
                         return;
                     }
                     _ => {}
+                }
+                if sheet.open == Some(Stop::Projects) {
+                    let offset = usize::from(sheet.fields.reach == Reach::Personal);
+                    let no_project = sheet.one_project() && sheet.fields.folders.is_empty() && sheet.at < sheet.folders.len();
+                    let row = if no_project { 0 } else { sheet.at + offset };
+                    sheet.folder_scroll.scroll_to_item(row);
                 }
                 cx.notify();
             }
@@ -1317,7 +1344,7 @@ impl Workspace {
                 None,
                 None,
                 false,
-                false,
+                mine(Stop::Projects) && sheet.at == sheet.folders.len(),
                 |this, window, cx| this.assistant_sheet_choose_folder(window, cx),
                 cx,
             );
@@ -1331,7 +1358,7 @@ impl Workspace {
                 }));
                 probe::named(button, || id.to_string()).into_any_element()
             });
-            self.assistant_pick_card_of("assistant-sheet-folders", line_width, None, None, FOLDER_ROWS, rows, done)
+            self.assistant_pick_card_of("assistant-sheet-folders", line_width, None, Some(&sheet.folder_scroll), FOLDER_ROWS, rows, done)
         });
         let (project_title, project_place, project_ink) = match ticked.as_slice() {
             [] if none_allowed => (tr!("No Project").to_string(), Some(tr!("It works in a folder of its own").to_string()), theme.text_dim),
@@ -1517,9 +1544,10 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap(px(design::SM))
-            .when(sheet.shows_rules(), |body| body.overflow_y_scroll().max_h(px((room - 2.0 * anatomy::SHEET_PAD - 96.0).max(120.0))))
-            .child(name)
-            .child(role)
+            .overflow_y_scroll()
+            .max_h(px((room - 2.0 * anatomy::SHEET_PAD - 96.0).max(120.0)))
+            .child(line(tr!("Name"), name))
+            .child(line(tr!("Role"), role))
             .children(rules)
             .child(line(tr!("Agent"), div().flex_1().min_w_0().flex().flex_col().gap(px(design::XS)).child(agent_line).children(standing).into_any_element()))
             .child(line(tr!("Project"), project_line))
@@ -1585,6 +1613,11 @@ impl Workspace {
         let opening = self.assistants.sheet.as_ref().is_some_and(|sheet| sheet.open != Some(stop));
         if let Some(sheet) = self.assistants.sheet.as_mut() {
             sheet.flip_list(stop);
+            if opening && stop == Stop::Projects {
+                sheet.at = sheet.fields.folders.first().and_then(|chosen| sheet.folders.iter().position(|folder| folder == chosen)).unwrap_or(0);
+                let offset = usize::from(sheet.fields.reach == Reach::Personal);
+                sheet.folder_scroll.scroll_to_item(if sheet.fields.folders.is_empty() { 0 } else { sheet.at + offset });
+            }
         }
         if opening && matches!(stop, Stop::Model | Stop::WorksModel) {
             if let Some(sheet) = self.assistants.sheet.as_mut() {
@@ -1632,7 +1665,7 @@ impl Workspace {
                 }
                 None => {
                     sheet.open = None;
-                    cx.notify();
+                    self.assistant_sheet_go(stop, window, cx);
                 }
             },
         }
