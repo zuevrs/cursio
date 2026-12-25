@@ -21,7 +21,7 @@ const TITLE: &str = "Check the parser";
 fn request(title: &str) -> crate::assistant_hand::Request {
     crate::assistant_hand::Request {
         title: title.to_string(),
-        statement: format!("Run the parser on these inputs:\n{}Do not change the parser.", "odd input\n".repeat(30)),
+        statement: format!("Run the parser on the odd inputs and say which of them it cannot read.\n{}Do not change the parser.", "odd input\n".repeat(30)),
         passages: vec![crate::assistant_hand::Passage { source: "the failing log".to_string(), text: "unexpected token at line 4\nunexpected token at line 9".to_string() }],
         files: vec!["src/parser.rs".to_string()],
         access: "read".to_string(),
@@ -181,7 +181,8 @@ fn a_copy_in_the_project_of_an_example_with_a_rule_asks_again_and_none_of_its_ru
     assert_eq!(begun.len(), began + 1, "one more Thread, begun by the press and by nothing else");
     let one = &begun[began];
     assert_eq!((one.agent.as_str(), one.access, one.folder.as_path(), one.name.as_str()), ("codex", Access::Read, world.root.as_path(), TITLE), "the agent, the right, the folder and the name that the card showed");
-    assert!(one.first_message.contains("Run the parser on the odd inputs") && one.first_message.contains("src/parser.rs"), "what the card said goes: {}", one.first_message);
+    // The preview now includes the full multi-line task, including its last constraint.
+    assert!(one.first_message.contains(request(TITLE).statement.as_str()) && one.first_message.contains("src/parser.rs"), "what the card said goes: {}", one.first_message);
     for memory in [DECISION, "DELC-NOTE", "Decisions that were written down", "## Decisions"] {
         assert!(!one.first_message.contains(memory), "none of what was decided for the example goes along: {}", one.first_message);
     }
