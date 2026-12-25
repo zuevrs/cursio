@@ -121,7 +121,7 @@ pub fn make(bin: &Path, exe: &Path, disk: &dyn Disk) -> Result<Linked, Left> {
             if !disk.mine(bin) {
                 return Err(Left::NotMine);
             }
-            disk.link(exe, &at).map(|()| Linked::Mended).map_err(|_| Left::Closed)
+            disk.pane_link(exe, &at).map(|()| Linked::Mended).map_err(|_| Left::Closed)
         }
         Entry::Other => Err(Left::Stranger),
         Entry::Nothing => {
@@ -129,7 +129,7 @@ pub fn make(bin: &Path, exe: &Path, disk: &dyn Disk) -> Result<Linked, Left> {
                 return Err(Left::NotMine);
             }
             disk.make_dir(bin).map_err(|_| Left::Closed)?;
-            disk.link(exe, &at).map(|()| Linked::Made).map_err(|_| Left::Closed)
+            disk.pane_link(exe, &at).map(|()| Linked::Made).map_err(|_| Left::Closed)
         }
     }
 }

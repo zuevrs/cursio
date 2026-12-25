@@ -97,6 +97,10 @@ pub trait Disk {
     /// Puts a link at `at` that points to `to`, in place of a link that is there, whole: a second program that looks at `at` finds the name there,
     /// as the old link or the new one, never gone (on APFS a lookup that follows it in the hair of the move can fail once).
     fn link(&self, to: &Path, at: &Path) -> io::Result<()>;
+    /// The private bin of a pane also accepts build names and the remote current link.
+    fn pane_link(&self, to: &Path, at: &Path) -> io::Result<()> {
+        self.link(to, at)
+    }
     /// Takes the link at `at` away (only what is a link: the caller has looked).
     fn unlink(&self, at: &Path) -> io::Result<()>;
     /// Makes the folder `dir`, and the ones above it that are not there. Only Cursio's own folder for the panes is made (`panes`); the places of the
@@ -158,16 +162,8 @@ fn stage_link(to: &Path, at: &Path, serial: &std::sync::atomic::AtomicU64) -> io
     Err(io::ErrorKind::AlreadyExists.into())
 }
 
-impl Disk for RealDisk {
-    fn entry(&self, dir: &Path) -> Entry {
-        entry_with(&dir.join(LINK_FILE), &|at| std::fs::read_link(at), HAIR)
-    }
-
-    fn writable(&self, dir: &Path) -> bool {
-        crate::os_fs::can_write_into(dir, true)
-    }
-
-    fn link(&self, to: &Path, at: &Path) -> io::Result<()> {
+impl RealDisk {
+    fn put_link(&self, to: &Path, at: &Path, accepts: fn(&Path) -> bool) -> io::Result<()> {
         use std::sync::atomic::AtomicU64;
         static MADE: AtomicU64 = AtomicU64::new(0);
         match std::fs::symlink_metadata(at) {
@@ -178,7 +174,11 @@ impl Disk for RealDisk {
         let beside = stage_link(to, at, &MADE)?;
         // The command can change while the new link is being prepared.
         let replace = || {
-            if !is_cursio_binary(&std::fs::read_link(at)?) {
+            let dir = at.parent().unwrap_or(Path::new("/"));
+            let Entry::Link { to, .. } = self.entry(dir) else {
+                return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+            };
+            if to.as_os_str().is_empty() || !accepts(&resolved(dir, &to)) {
                 return Err(io::Error::from(io::ErrorKind::AlreadyExists));
             }
             crate::os_fs::rename_over(&beside, at)
@@ -186,6 +186,24 @@ impl Disk for RealDisk {
         replace().inspect_err(|_| {
             let _ = std::fs::remove_file(&beside);
         })
+    }
+}
+
+impl Disk for RealDisk {
+    fn entry(&self, dir: &Path) -> Entry {
+        entry_with(&dir.join(LINK_FILE), &|at| std::fs::read_link(at), HAIR)
+    }
+
+    fn writable(&self, dir: &Path) -> bool {
+        crate::os_fs::can_write_into(dir, true)
+    }
+
+    fn link(&self, to: &Path, at: &Path) -> io::Result<()> {
+        self.put_link(to, at, is_cursio_binary)
+    }
+
+    fn pane_link(&self, to: &Path, at: &Path) -> io::Result<()> {
+        self.put_link(to, at, panes::is_a_cursio_program)
     }
 
     fn unlink(&self, at: &Path) -> io::Result<()> {
