@@ -98,6 +98,7 @@ struct Delivery {
     handing: Handing,
     /// The word of the other assistant that was named in the same field, where one was.
     beside: Option<Handing>,
+    send: bool,
     sendable: handover::Sendable,
 }
 
@@ -326,12 +327,12 @@ impl Workspace {
             return;
         }
         let quoted = !card.preview.parcel.selection.is_empty();
-        self.put_handed_message(Delivery { act, source: card.pane, quoted, handing: card.handing, beside: card.beside, sendable }, window, cx);
+        self.put_handed_message(Delivery { act, source: card.pane, quoted, handing: card.handing, beside: card.beside, send: false, sendable }, window, cx);
     }
 
     /// One message goes to the Thread of its assistant, which `delivery.act` opens, and is put on the line of that Thread once the Thread is up.
     fn put_handed_message(&mut self, delivery: Delivery, window: &mut Window, cx: &mut Context<Self>) {
-        let Delivery { act, source, quoted, handing, beside, sendable } = delivery;
+        let Delivery { act, source, quoted, handing, beside, send, sendable } = delivery;
         if matches!(self.assistant_do(act, window, cx), Said::Refused(_)) {
             return;
         }
@@ -346,6 +347,11 @@ impl Workspace {
                 // The person may have gone on to write in another pane while the Thread came up: the words are in its field all the same, and the keyboard stays where it is, for a caret put in a
                 // field takes it.
                 let keyboard_here = this.panes.get(&target).is_some_and(|found| found.holds_keyboard(window, cx));
+                // Recheck after startup so a draft written while waiting cannot go with the approved message.
+                if send && (target == source || chat.read(cx).has_draft(cx) || chat.read(cx).editing_draft(cx).is_some()) {
+                    this.say_for(target, tr!("Message skipped: finish the draft in this Thread first").to_string(), true, SETTLED, cx);
+                    return;
+                }
                 chat.update(cx, |chat, cx| {
                     if keyboard_here {
                         chat.add_text(&message, window, cx);
@@ -353,8 +359,13 @@ impl Workspace {
                         chat.add_text_apart(&message, window, cx);
                     }
                     chat.attach(&files, cx);
+                    if send {
+                        chat.send_written(window, cx);
+                    }
                 });
-                this.say_for(target, tr!("Handed over: look at it, then send").to_string(), false, SETTLED, cx);
+                if !send {
+                    this.say_for(target, tr!("Handed over: look at it, then send").to_string(), false, SETTLED, cx);
+                }
                 // The word that named the assistant leaves the field that it was typed in, where that field still says what it said.
                 if let Some(from) = this.panes.get(&source).and_then(|pane| pane.chat.clone()) {
                     match &beside {
@@ -389,9 +400,10 @@ impl Workspace {
             }
         }
         let delivered = ready.len();
+        let send = delivered == 2;
         // The Threads are begun or brought forward from the last to the first, so that the Thread of the one named first is the one in front.
         for (at, act, sendable) in ready.into_iter().rev() {
-            let delivery = Delivery { act, source: pane, quoted, handing: handings[at].clone(), beside: Some(handings[1 - at].clone()), sendable };
+            let delivery = Delivery { act, source: pane, quoted, send, handing: handings[at].clone(), beside: Some(handings[1 - at].clone()), sendable };
             self.put_handed_message(delivery, window, cx);
         }
         // What changed is looked at again, and the card opens again for it as it is now, alone where the other went its own way.
@@ -554,7 +566,7 @@ impl Workspace {
         let (title, said) = match &card.also {
             Some(second) => (
                 tr_f!("Hand over to {first} and {second}", first = cover.name, second = second.preview.cover.name),
-                tr!("Each gets only what is listed here, and nothing of the other. Nothing is sent: it waits on the line of its own Thread."),
+                tr!("Send once to each Thread. If only one assistant is available, review its draft before sending."),
             ),
             None => (tr_f!("Hand over to {name}", name = cover.name), tr!("Only what is listed here goes. Nothing is sent: it waits on the line of its Thread.")),
         };
@@ -573,7 +585,7 @@ impl Workspace {
                 cx.stop_propagation();
                 this.leave_handover_card(window, cx);
             }));
-        let hand = widgets::button("handover-confirm", tr!("Hand over"), widgets::Kind::Primary, theme)
+        let hand = widgets::button("handover-confirm", if card.also.is_some() { tr!("Send") } else { tr!("Hand over") }, widgets::Kind::Primary, theme)
             .when(card.stand == Stand::Hand, |button| button.shadow(design::focus_ring(&theme)))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();

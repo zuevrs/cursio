@@ -1,8 +1,4 @@
-//! What comes after the card of two assistants (`handover_pair_tests.rs`). The two messages that it put in the Threads are drafts: each goes only when the person presses Send in its own Thread, as Return does
-//! it (`ChatView::send_written`), and then to the agent of that Thread alone, once. The answer that comes back is that Thread's own; a Send that the link refuses leaves its message in the field and sends
-//! nothing later by itself; and nothing that one assistant was told, said or is tied to reaches the other. The agents are two stand-ins that live in memory (`Adapter`): each hears only what the Thread of its
-//! own conversation told (`ChatView::said_by_threads`: no program is there, and the link is made to take what is said) and answers through the pane's program (`Terminal::hears`), as an agent does. Nothing
-//! is started or sent anywhere, and the assistants and the decisions kept for them are in files of the test's own.
+//! Confirming a pair sends once per conversation through stand-in links. Replies stay in their own Threads.
 
 use super::*;
 use crate::assistant_memory::scope::Anchor;
@@ -124,26 +120,12 @@ fn rules_kept(cx: &mut TestAppContext, ws: &Entity<Workspace>, store: &Store, ta
     }
 }
 
-/// The card of two is pressed: each message stands in the field of its own Thread as a draft, and nothing was sent to anyone.
-fn drafts_in_place(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, ws: &Entity<Workspace>, mira: &AssistantId, kit: &AssistantId) {
-    show_both(cx, handle, ws, mira, kit);
-    assert!(card_is_open(cx, ws), "the card of the two is open");
-    // An open card approves nothing and hands nothing over: it is the person's press on it that puts the drafts in the Threads.
-    assert_has(cx, ws, MIRA, "Kit", 0);
-    assert_has(cx, ws, KIT, "Mira", 0);
-    assert!(said_all().is_empty(), "an open card sent nothing: {:?}", said_all());
-    with(cx, handle, ws, |ws, window, cx| ws.confirm_handover(window, cx));
-    settle(cx);
-    cx.run_until_parked();
-    assert!(!card_is_open(cx, ws), "the card is done with");
-    assert_has(cx, ws, MIRA, "Kit", 1);
-    assert_has(cx, ws, KIT, "Mira", 1);
-    assert!(said_all().is_empty(), "the card sent nothing: {:?}", said_all());
-    assert!(!answered_a_question(), "and answered nothing");
+fn delivery_for(session: &str) -> Vec<(Option<String>, String)> {
+    said_all().into_iter().filter(|(id, _)| id.as_deref() == Some(session)).collect()
 }
 
 #[gpui_kit::test]
-fn a_press_on_send_in_each_thread_sends_its_message_to_its_own_agent_once_and_each_agent_answers_in_its_own_words(cx: &mut TestAppContext) {
+fn one_confirmation_sends_once_per_assistant_without_forwarding_replies(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
     let _link = crate::terminal::pretend_link_up();
     let (opened, store, mira, kit) = world(cx, "send-both");
@@ -153,40 +135,37 @@ fn a_press_on_send_in_each_thread_sends_its_message_to_its_own_agent_once_and_ea
     ChatView::forget_told();
     let (mut one, mut two) = (Adapter::new(MIRA, "Mira"), Adapter::new(KIT, "Kit"));
 
-    // The card was pressed: the messages are drafts, and neither Thread holds a message or an answer yet.
-    drafts_in_place(cx, handle, &ws, &mira, &kit);
-    let (a, b) = (rows_of(cx, &ws, MIRA), rows_of(cx, &ws, KIT));
-    assert!(a.person.is_empty() && a.agent.is_empty() && b.person.is_empty() && b.agent.is_empty(), "nothing is in the conversations yet: {a:?} {b:?}");
-
-    // Mira's Thread: Send is pressed there, and Mira's agent hears the message once, with the rule kept for her and nothing of Kit's.
-    let first = press_send(cx, handle, &ws, MIRA);
-    assert!(first.went, "the field gave the message up: it was taken");
-    assert_eq!(first.told.len(), 1, "one message went: {:?}", first.told);
-    let (session, told) = &first.told[0];
+    show_both(cx, handle, &ws, &mira, &kit);
+    assert!(said_all().is_empty());
+    crate::workspace::popover_kit::click(cx, handle, "handover-", "handover-confirm");
+    steps::settle(cx, handle);
+    assert_eq!(said_all().len(), 2);
+    assert_has(cx, &ws, MIRA, "Kit", 0);
+    assert_has(cx, &ws, KIT, "Mira", 0);
+    let first = delivery_for("conv-claude");
+    assert_eq!(first.len(), 1, "one message went: {:?}", first);
+    let (session, told) = &first[0];
     assert_eq!(session.as_deref(), Some("conv-claude"), "to the conversation of Mira's Thread and to no other");
     assert_eq!(told.matches(WORDS).count(), 1, "with the words once: {told:?}");
     assert!(told.contains(MIRA_RULE), "and the rule that is kept for Mira: {told:?}");
     assert!(!told.contains("Kit") && !told.contains(KIT_RULE), "and nothing of Kit's: {told:?}");
     one.answers(cx, &ws, told);
 
-    // Her answer is in her Thread alone, and nothing went to Kit's agent by itself: his message waits in his field for his own press.
     let (a, b) = (rows_of(cx, &ws, MIRA), rows_of(cx, &ws, KIT));
-    assert_eq!(a.person, [WORDS], "Mira's Thread shows the message once, as the person's own");
-    assert!(a.agent.len() == 1 && a.agent[0].starts_with("Mira"), "and one answer, which is Mira's: {:?}", a.agent);
-    assert!(b.person.is_empty() && b.agent.is_empty(), "Kit's Thread holds nothing of it: {b:?}");
-    assert_has(cx, &ws, KIT, "Mira", 1);
-    assert_eq!(said_all().len(), 1, "nothing was told to Kit's agent by the answer of Mira's agent, or by anything else: {:?}", said_all());
+    assert_eq!(a.person, [WORDS]);
+    assert_eq!(a.agent.len(), 1);
+    assert_eq!(b.person, [WORDS]);
+    assert!(b.agent.is_empty());
+    assert_eq!(said_all().len(), 2, "an answer cannot dispatch another request");
     assert!(two.heard.is_empty(), "Kit's agent heard nothing");
 
     // A second press in Mira's Thread, or a key that is held down, finds the field empty and sends nothing.
     let again = press_send(cx, handle, &ws, MIRA);
     assert!(again.told.is_empty(), "a second Send in Mira's Thread sent nothing: {:?}", again.told);
 
-    // Kit's Thread: Send is pressed there, and Kit's agent hears the message once, with the rule kept for him and nothing of Mira's.
-    let second = press_send(cx, handle, &ws, KIT);
-    assert!(second.went, "the field gave the message up: it was taken");
-    assert_eq!(second.told.len(), 1, "one message went: {:?}", second.told);
-    let (session, told) = &second.told[0];
+    let second = delivery_for("conv-codex");
+    assert_eq!(second.len(), 1, "one message went: {:?}", second);
+    let (session, told) = &second[0];
     assert_eq!(session.as_deref(), Some("conv-codex"), "to the conversation of Kit's Thread and to no other");
     assert_eq!(told.matches(WORDS).count(), 1, "with the words once: {told:?}");
     assert!(told.contains(KIT_RULE), "and the rule that is kept for Kit: {told:?}");
@@ -230,12 +209,11 @@ fn two_mentions_reopen_with_one_reply_each_in_reverse_order_without_another_send
         assert!(card_is_open(cx, &ws));
         with(cx, handle, &ws, |ws, window, cx| ws.confirm_handover(window, cx));
         steps::settle(cx, handle);
-        assert!(said_all().is_empty());
+        assert_eq!(said_all().len(), 2);
         assert_eq!(draft_of(cx, &ws, SOURCE).trim(), WORDS);
         for (pane, voice, own, other) in [(MIRA, "Mira", MIRA_RULE, KIT_RULE), (KIT, "Kit", KIT_RULE, MIRA_RULE)] {
-            let press = press_send(cx, handle, &ws, pane);
-            assert!(press.went);
-            let [(Some(session), message)] = press.told.as_slice() else { panic!("one delivery per specialist") };
+            let press = delivery_for(if pane == MIRA { "conv-claude" } else { "conv-codex" });
+            let [(Some(session), message)] = press.as_slice() else { panic!("one delivery per specialist") };
             assert!(message.contains(own) && !message.contains(other));
             assert!(!message.contains("@Mira") && !message.contains("@Kit"));
             let mut adapter = Adapter::new(pane, voice);
@@ -300,7 +278,12 @@ fn a_send_that_the_link_refuses_in_the_second_thread_stays_in_its_field_and_an_e
     let ties = (ties_of(&store, &mira), ties_of(&store, &kit));
     ChatView::forget_told();
     let (mut one, mut two) = (Adapter::new(MIRA, "Mira"), Adapter::new(KIT, "Kit"));
-    drafts_in_place(cx, handle, &ws, &mira, &kit);
+    // Stage separately to disconnect the link between the two explicit sends.
+    for id in [&mira, &kit] {
+        with(cx, handle, &ws, |ws, window, cx| ws.show_handover(SOURCE, alone(id, WORDS), window, cx));
+        with(cx, handle, &ws, |ws, window, cx| ws.confirm_handover(window, cx));
+        steps::settle(cx, handle);
+    }
 
     // Mira's Send goes, and her agent answers.
     let first = press_send(cx, handle, &ws, MIRA);
@@ -396,4 +379,21 @@ fn a_second_that_was_refused_at_the_card_is_sent_nothing_and_naming_it_again_alo
     assert!(b.agent.len() == 1 && b.agent[0].starts_with("Kit"), "Kit has his one answer: {:?}", b.agent);
     assert!(!answered_a_question(), "nothing answered a question for the person");
     assert_eq!((ties_of(&store, &mira), ties_of(&store, &kit)), ties, "no tie was moved");
+}
+
+#[gpui_kit::test]
+fn pair_confirmation_preserves_an_unrelated_draft(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let _link = crate::terminal::pretend_link_up();
+    let (opened, _store, mira, kit) = world(cx, "occupied");
+    let (_guard, handle, ws, _clock) = opened;
+    ChatView::forget_told();
+    let chat = ws.read_with(cx, |ws, _| ws.panes[&KIT].chat.clone().unwrap());
+    with(cx, handle, &ws, |_, window, cx| chat.update(cx, |chat, cx| chat.add_text_apart("private draft", window, cx)));
+    show_both(cx, handle, &ws, &mira, &kit);
+    with(cx, handle, &ws, |ws, window, cx| ws.confirm_handover(window, cx));
+    steps::settle(cx, handle);
+    assert_eq!(draft_of(cx, &ws, KIT), "private draft");
+    assert_eq!(said_all().len(), 1);
+    assert_eq!(said_all()[0].0.as_deref(), Some("conv-claude"));
 }
