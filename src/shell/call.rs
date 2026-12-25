@@ -1054,7 +1054,7 @@ impl Shell {
         let seat = self.talk.seat.as_ref()?;
         #[cfg(target_os = "macos")]
         if let Some(direct) = &self.talk.direct {
-            let elapsed = seat.begun.map(|t| Duration::from_secs(now.saturating_duration_since(t).as_secs()));
+            let elapsed = seat.begun.map(|t| Duration::from_secs(seat.over.unwrap_or(now).saturating_duration_since(t).as_secs()));
             return Some(Model { agent: seat.agent.clone(), thread: seat.thread.clone(), computer: seat.computer.clone(),
                 key: String::new(), toggles: false, what: direct.what(seat.number), elapsed });
         }

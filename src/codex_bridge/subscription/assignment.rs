@@ -52,6 +52,17 @@ fn addressed(line: &str) -> Option<(&str, bool)> {
     Some((task, ru))
 }
 
+// The current Thread is already the addressee. Keep the actual request,
+// including its original spelling and constraints. Never strip a named agent.
+fn to_current_thread(line: &str) -> &str {
+    for lead in ["попроси агента в треде ", "передай агенту в треде ", "ask the agent in this thread to ", "ask the agent in the thread to "] {
+        if line.get(..lead.len()).is_some_and(|s| s.to_lowercase() == lead) {
+            return line[lead.len()..].trim_start();
+        }
+    }
+    line
+}
+
 #[derive(Default)]
 pub(super) struct Dispatch {
     used: Vec<String>,
@@ -76,6 +87,8 @@ impl Dispatch {
                 => (line, line.contains(['а','е','и','о','у','я'])),
             _ => return false,
         };
+        let task = to_current_thread(task);
+        if task.is_empty() || task.starts_with(['/', '!', '@']) { return false }
         let Some(send) = window.and_then(|w| w.task.as_ref()) else { return true };
         let key = task.trim_end_matches(['.', '!', '?']).to_lowercase();
         if self.busy() || key.is_empty() || self.used.contains(&key) { return true }
@@ -132,6 +145,12 @@ mod tests {
         req.answer.send(Status::Replied).unwrap();
         assert!(d.result().is_some() && d.busy());
         assert!(d.result().is_some() && !d.busy());
+        assert!(d.route("Попроси агента в треде посчитать 42 плюс 9 без инструментов", Some(&w), true));
+        let req = receive.try_recv().unwrap();
+        assert_eq!(req.words, "посчитать 42 плюс 9 без инструментов");
+        req.answer.send(Status::Replied).unwrap();
+        assert!(d.result().is_some());
+        assert!(!d.route("Ask the agent in this Thread to /exit", Some(&w), true));
         let ask = "Агент, выбери второй и затем первый.";
         d.submit(ask, None);
         assert!(receive.try_recv().is_err());

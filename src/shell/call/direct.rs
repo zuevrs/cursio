@@ -135,6 +135,7 @@ impl Direct {
         if let Some(intro) = self.local_intro {
             seat.intro = Some(intro);
             seat.begun = None;
+            seat.over = None;
         }
     }
 
@@ -317,6 +318,7 @@ impl Shell {
             direct.stage = stage;
             if stage == Stage::Listening {
                 seat.begun = Some(now);
+                seat.over = None;
             } else {
                 if direct.tasks.running.is_some() {
                     seat.workspace.update(cx, |ws, cx| ws.voice_tap(seat.pane, false, cx));
@@ -332,6 +334,8 @@ impl Shell {
         if direct.stage == Stage::Listening && let Some(control) = &direct.control && control.current() {
             direct.tasks.step(seat, &control.thread, cx);
         }
+        // Dismissing a finished call later must not add the time spent reading it.
+        if seat.begun.is_some() && !direct.busy() { seat.over.get_or_insert(now); }
         let more = direct.busy() || direct.checking.is_some();
         if !more { self.call_carry_ends(); }
         self.call_refresh(now, cx);
