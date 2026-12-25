@@ -213,11 +213,22 @@ fn a_message_that_the_thread_showed_and_the_agent_wrote_down_is_not_offered_by_t
         })
         .unwrap();
     }
-    let (_guard, handle, terminal, view) = comes_up(cx, vec![user("summarise the diff"), turn_over()], true);
+    {
+        // The reply finished with the window closed. All the rows precede the view and there is no further sync.
+        forget_told();
+        let (_guard, handle, terminal, view) = chat_window(cx, true, vec![user("summarise the diff"), turn_over()]);
+        cx.update_window(handle, |_, _, cx| {
+            assert!(offered(&terminal, &view, cx).is_empty());
+            assert!(said_so().is_empty());
+            assert!(on_disk(&view, drafts.path(), cx).is_empty(), "the Thread shows the turn over: the agent has the message, and the file lets it go");
+        })
+        .unwrap();
+    }
+    let (_guard, handle, terminal, view) = comes_up(cx, Vec::new(), true);
     cx.update_window(handle, |_, _, cx| {
-        assert!(offered(&terminal, &view, cx).is_empty());
+        assert!(offered(&terminal, &view, cx).is_empty(), "a later empty replay must not offer to repeat the completed work");
         assert!(said_so().is_empty());
-        assert!(on_disk(&view, drafts.path(), cx).is_empty(), "the Thread shows the turn over: the agent has the message, and the file lets it go");
+        assert!(on_disk(&view, drafts.path(), cx).is_empty());
     })
     .unwrap();
 }

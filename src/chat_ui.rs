@@ -3179,6 +3179,11 @@ impl ChatView {
             }
         }
         view.draft_restore(window, cx);
+        // A local pane can finish a turn while no window is open. Its rows may already be here and no more news will come.
+        // Settle the saved sends now, before another restart can bring back the same session without those rows.
+        if local && view.readable_log(cx).is_some_and(|log| log.items.ended_users() > 0) {
+            view.sends_follow(cx);
+        }
         view.address(window, cx);
         view.keep_time(cx);
         // A Thread of omp that is already up when its window is made (a pane that comes back from omp's own screen) has no event to wait for: its approval is read now.
