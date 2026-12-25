@@ -167,7 +167,11 @@ impl RealDisk {
         use std::sync::atomic::AtomicU64;
         static MADE: AtomicU64 = AtomicU64::new(0);
         match std::fs::symlink_metadata(at) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return crate::os_fs::symlink(to, at),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => match crate::os_fs::symlink(to, at) {
+                // A second pane won the name. Check what it put there before replacing it.
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                result => return result,
+            },
             Err(error) => return Err(error),
             Ok(_) => {}
         }
