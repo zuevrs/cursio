@@ -47,9 +47,18 @@ pub enum Act {
 }
 
 /// What the Thread keeps of it: where to ask. Whether the details are open is a disclosure of the rows, as every other is.
+pub(super) struct SavedPage {
+    pub key: String,
+    pub title: String,
+    pub lines: Vec<String>,
+    pub allowed: Rc<dyn Fn(&App) -> bool>,
+}
+
 #[derive(Default)]
 pub(super) struct State {
     source: Option<Source>,
+    pub(super) request: u64,
+    pub(super) proof: Option<SavedPage>,
 }
 
 /// How one piece of the line is inked.

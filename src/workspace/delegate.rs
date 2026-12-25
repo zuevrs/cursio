@@ -1621,9 +1621,13 @@ impl Workspace {
     fn delegate_report(&mut self, events: Vec<(Link, DelegateEvent)>, window: &mut Window, cx: &mut Context<Self>) {
         let doors = self.delegate_doors(window, cx);
         let (stores, run) = (self.delegate.stores.clone(), self.delegate.run.clone());
+        let events: Vec<_> = events.into_iter().map(|(link, event)| {
+            let captured = if matches!(&event, DelegateEvent::Ended { .. }) { self.delegate_capture(&link, cx) } else { None };
+            (link, event, captured)
+        }).collect();
         let work = cx.background_executor().spawn(async move {
             let dispatcher = Dispatcher::new(&stores.tasks, &stores.people, &*doors, &*doors, &run).reporting_to(&*doors);
-            for (link, event) in events {
+            for (link, event, captured) in events {
                 match event {
                     DelegateEvent::Asked { request, words } => {
                         let _ = dispatcher.asked(&link, &Question { request: &request, text: &words, kind: AskKind::Question, until: None });
@@ -1633,7 +1637,9 @@ impl Workspace {
                     }
                     DelegateEvent::Ended { how, words } => {
                         let words: String = crate::graphemes::head(&words, MOST_WORDS).to_string();
-                        let _ = dispatcher.finished(&link, &End { how, words: &words });
+                        if dispatcher.finished(&link, &End { how, words: &words }).is_ok() {
+                            Self::delegate_collect(&stores, &link, captured);
+                        }
                     }
                 }
             }

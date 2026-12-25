@@ -20,15 +20,11 @@
 //! never given back from before, whatever order the file was written in, for it is held to the file as it stands. Where no frame asks for that look the file is not found written, and the line stands
 //! until one does; a press asks the allowances again.
 //!
-//! WHAT A RESTART KEEPS. The disk holds the record of the task (its Worktree, its Thread, what the helper reported with the moment it did, and which folder the Worktree was then, `Operation::tree`) and
-//! the helper's own Thread. Nothing that was looked at is kept: not the line, not the result, not where the task stood when its result first came. A Cursio that starts again draws no line under a result
-//! that was told before, and a result that is told to it then is looked at anew from the record, the Worktree and the Thread as they are now. It stands only as far as the moment of the report says (a
-//! file written after it makes it out of date, `Standing`); a change that left no file behind, such as a file taken back to what it was, is not seen. Which folder the Worktree was is the one thing that
-//! is held to from the record and not from the first look: a folder that was made again at the path of the Worktree, even in the same second as the report, is gone for a result that ended in the one
-//! before it, in this run and in the next. A record that kept none (a result from before it was kept, or a disk that tells no folder from another) is held to the first look as before.
+//! A restart keeps only scoped names, counts and fingerprints alongside the report.
+//! Task history compares that snapshot with a fresh look before marking any checks current.
 
 use super::*;
-use crate::assistant_tasks::evidence::{Currency, Outcome, Assessment, Facts as Told, Gap, GitWitness, Ledger, Link as Spot, Reach, Stamp, Standing, Tally, Taken, WorktreeId, assess};
+use crate::assistant_tasks::evidence::{Assessment, Facts as Told, Gap, GitWitness, Ledger, Link as Spot, Reach, Stamp, Standing, Tally, Taken, WorktreeId, assess};
 use crate::chat_ui::{EvidenceAct, Evidenced, Evidences};
 use std::collections::BTreeMap;
 use std::path::Component;
@@ -206,111 +202,144 @@ fn saved_checks(checks: Tally, same_files: bool) -> String {
     parts.join(" · ")
 }
 
-fn saved_paths<'a>(root: &str, scope: Option<&crate::assistant_tasks::evidence::Agreed>, paths: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
-    paths.filter(|path| {
-        !path.contains(['\\', ':'])
-            && !path.chars().any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
-            && path.split('/').all(|part| !matches!(part, "" | "." | "..") && !part.eq_ignore_ascii_case(".git"))
-            && inside(root, path).is_some()
-            && scope.is_none_or(|scope| scope.holds(path))
-    }).collect()
+use crate::assistant_tasks::evidence::saved::Proof;
+#[cfg(test)]
+use crate::assistant_tasks::evidence::saved::saved_paths;
+
+/// A later round may reuse the same session and command names.
+/// Without its user turn the previous calls cannot prove anything about it.
+fn result_calls(log: &chat::ChatLog, round: u32) -> Option<Vec<chat::Item>> {
+    let mut calls = calls_of(log);
+    if round > 0 {
+        let at = log.items.iter().rposition(|item| matches!(item, chat::Item::User { queued: false, .. }))?;
+        let count = log.items[at..].iter().filter(|item| matches!(item, chat::Item::Tool(_))).count();
+        let before = calls.len().saturating_sub(count);
+        calls.drain(..before);
+    }
+    Some(calls)
+}
+
+fn permitted(people: &People, task: &crate::assistant_tasks::record::Operation) -> bool {
+    if !task.host.is_empty() || task.caller.host != task.host || people.still(task).is_err() {
+        return false;
+    }
+    let Some(id) = &task.caller.binding else { return true };
+    let people = people.read();
+    people.get(&task.owner).is_some_and(|one| one.bindings.iter().any(|binding| {
+        binding.id == *id && binding.is_active() && binding.project == task.project && binding.who.host == task.caller.host
+            && binding.who.agent == task.caller.agent && binding.who.account == task.account
+            && binding.conversation.as_deref() == Some(task.caller.thread.as_str())
+    }))
 }
 
 impl Workspace {
-    /// Compare this round’s evidence with the Worktree before showing checks as current.
+    /// Capture the last turn even if the caller has already been closed.
+    pub(super) fn delegate_capture(&self, link: &Link, cx: &gpui_kit::App) -> Option<(OperationId, u32, Vec<chat::Item>)> {
+        let stores = &self.delegate.stores;
+        let book = stores.tasks.read();
+        let task = book.child_of_thread(&link.host, &link.agent, &link.thread)?;
+        if !link.host.is_empty() || !task.account.is_empty() || !permitted(&stores.people, task) {
+            return None;
+        }
+        let pane = self.delegate_pane_of(&link.thread, &link.agent, cx)?;
+        let terminal = self.panes.get(&pane)?.terminal.read(cx);
+        let log = terminal.chat()?;
+        let calls = result_calls(log, task.round)?;
+        Some((task.id.clone(), task.round, calls))
+    }
+
+    pub(super) fn delegate_collect(stores: &Stores, link: &Link, captured: Option<(OperationId, u32, Vec<chat::Item>)>) {
+        let book = stores.tasks.read();
+        let Some(task) = book.child_of_thread(&link.host, &link.agent, &link.thread) else { return };
+        if task.report.as_ref().is_none_or(|report| report.link != *link) || !permitted(&stores.people, task) {
+            return;
+        }
+        if captured.as_ref().is_some_and(|(id, round, _)| id != &task.id || !same_round(Some(*round), task.round)) {
+            return;
+        }
+        let thread = captured.as_ref()
+            .map(|(_, _, calls)| (link.thread.as_str(), calls.as_slice()));
+        let facts = Told { thread, folder: task.tree, ..Told::default() };
+        let result = assess(task, stores.tasks.now(), &stores.people, &GitWitness::default(), &facts);
+        if let Some(proof) = Proof::collect(task, &result).filter(|_| permitted(&stores.people, task)) {
+            proof.save(&stores.tasks, task, &stores.people);
+        }
+    }
+
     pub(in crate::workspace) fn delegate_saved_result(&mut self, pane: PaneId, task: crate::assistant_tasks::record::Operation, cx: &mut Context<Self>) {
-        let looked = &self.delegate.evidence;
-        let key = task.id.as_str();
-        let saved = looked.saved.get(&task.id)
-            .filter(|result| result.binding == crate::assistant_tasks::evidence::Binding::of(&task) && same_round(looked.rounds.get(key).copied(), task.round) && looked.reported.get(key) == task.report.as_ref())
-            .cloned();
-        let folder = task.tree.or_else(|| looked.folders.get(key).copied().filter(|_| saved.is_some()));
-        let (now, reach) = (self.delegate.stores.tasks.now(), self.delegate.stores.people.clone());
-        let kept = saved.as_ref().and_then(|result| result.stamp.clone());
-        let checks = saved.as_ref().map(|result| result.summary.checks).unwrap_or_default();
+        use crate::assistant_tasks::evidence::saved::identity;
+        if !permitted(&self.delegate.stores.people, &task) {
+            self.say_here(tr!("The assistant may not be used in that folder now").to_string(), true, cx);
+            return;
+        }
+        let Some(chat) = self.panes.get(&pane).and_then(|pane| pane.chat.clone()) else { return };
+        let ticket = chat.update(cx, |chat, cx| chat.begin_proof(cx));
+        let workspace = cx.entity().downgrade();
+        let stores = self.delegate.stores.clone();
         let original = task.clone();
         cx.spawn(async move |this, cx| {
-            let words = cx.background_executor().spawn(async move {
-                if folder.is_none() || !task.host.is_empty() || task.report.is_none() || reach.still(&task).is_err() || WorktreeId::of_task(&task) != folder {
-                    return format!("{} · {}", tr!("Changed files unavailable"), saved_checks(checks, false));
+            let details = cx.background_executor().spawn(async move {
+                identity(&task)?;
+                permitted(&stores.people, &task).then_some(())?;
+                let saved = Proof::read(&task);
+                let legacy = !task.other.contains_key(crate::assistant_tasks::evidence::saved::FIELD);
+                if saved.is_none() && !legacy {
+                    let report = task.report.as_ref()?;
+                    let (_, said) = row_words(report.kind, &report.text, report.cut);
+                    return Some(vec![said, tr!("Changes unverified").to_string(), saved_checks(Tally::default(), false)]);
                 }
-                let facts = Told { kept: kept.as_ref(), folder, ..Told::default() };
-                let result = assess(&task, now, &reach, &GitWitness::default(), &facts);
-                let same = saved.as_ref().is_some_and(|old| matches!(old.summary.standing, Standing::Current) && !old.summary.gaps.contains(&Gap::Partly))
-                    && !result.summary.gaps.contains(&Gap::Partly)
-                    && matches!(result.summary.standing, Standing::Current)
-                    && kept.as_ref().zip(result.stamp.as_ref()).is_some_and(|(old, new)| old.binding == new.binding && old.anchor == new.anchor);
-                let snapshot = saved.as_ref().filter(|old| matches!(old.summary.standing, Standing::Current));
-                let source = snapshot.unwrap_or(&result);
-                let files = source.summary.files.files;
-                let changed = match result.summary.standing {
+                let facts = Told { folder: task.tree, ..Told::default() };
+                let result = assess(&task, stores.tasks.now(), &stores.people, &GitWitness::default(), &facts);
+                if result.summary.gaps.contains(&Gap::Withheld) {
+                    return None;
+                }
+                let recovered = Proof::collect(&task, &result)?;
+                let proof = saved.as_ref().unwrap_or(&recovered);
+                let same = proof.matches(&result) && task.tree.is_some() && WorktreeId::of_task(&task) == task.tree;
+                let files = proof.files;
+                let changed = match &result.summary.standing {
                     Standing::Unavailable { .. } => tr!("Changed files unavailable").to_string(),
-                    Standing::Stale { .. } if snapshot.is_none() => tr!("Changed files unavailable").to_string(),
-                    Standing::Stale { .. } => tr_n!(files, "{n} file changed · Stale result", "{n} files changed · Stale result").to_string(),
                     Standing::Unproven => tr!("Changes unverified").to_string(),
-                    Standing::Current => tr_n!(files, "{n} file changed", "{n} files changed").to_string(),
+                    _ if same => tr_n!(files, "{n} file changed", "{n} files changed").to_string(),
+                    _ if saved.is_some() && !proof.partial => tr_n!(files, "{n} file changed · Stale result", "{n} files changed · Stale result").to_string(),
+                    _ => tr!("Changes unverified").to_string(),
                 };
-                let mut words = format!("{changed} · {}", saved_checks(checks, same));
-                if !matches!(result.summary.standing, Standing::Unavailable { .. } | Standing::Unproven)
-                    && (snapshot.is_some() || matches!(result.summary.standing, Standing::Current))
-                {
-                    let Some(place) = task.place.as_ref() else { return words };
-                    let scope = crate::assistant_tasks::evidence::Agreed::of(place);
-                    if scope.is_none() && Path::new(&place.cwd) != Path::new(&place.path) {
-                        return words;
-                    }
-                    let paths = source.details.files.rows.iter().map(|row| row.change.path.as_str());
-                    let names = saved_paths(&source.binding.path, scope.as_ref(), paths);
-                    if !names.is_empty() {
-                        words.push_str(" · ");
-                        words.push_str(&names.join(", "));
-                    }
-                    if names.len() != files || source.summary.gaps.contains(&Gap::Partly) {
-                        words.push_str(" · ");
-                        words.push_str(&tr!("Changes unverified"));
-                    }
+                let report = task.report.as_ref()?;
+                let (_, said) = row_words(report.kind, &report.text, report.cut);
+                let mut lines = vec![said, changed, saved_checks(proof.checks, same)];
+                if files != proof.paths.len() || proof.partial {
+                    lines.push(tr!("Changes unverified").to_string());
                 }
-                if let Some(old) = &saved {
-                    for row in &old.details.checks.rows {
-                        let check = &row.check;
-                        let status = if !same {
-                            tr!("Changes unverified")
-                        } else if check.currency == Currency::Unplaced {
-                            tr!("not tied to any files")
-                        } else if check.currency == Currency::Superseded {
-                            tr!("replaced by a later run")
-                        } else if check.currency != Currency::Current {
-                            tr!("older than the files")
-                        } else {
-                            match check.outcome {
-                                Outcome::Passed => tr!("passed"),
-                                Outcome::Failed => tr!("did not pass"),
-                                Outcome::Skipped => tr!("skipped"),
-                                Outcome::NotRun => tr!("not run"),
-                                Outcome::Unknown => tr!("no result told"),
-                            }
-                        };
-                        words.push_str(&format!(" · {} — {status}", check.seen.name.escape_debug()));
-                    }
-                    if old.details.checks.more > 0 {
-                        let more = old.details.checks.more;
-                        words.push_str(" · ");
-                        words.push_str(&tr_n!(more, "and {n} more", "and {n} more"));
-                    }
+                lines.extend(proof.paths.iter().cloned());
+                if legacy && matches!(result.summary.standing, Standing::Current) && permitted(&stores.people, &task) {
+                    recovered.save(&stores.tasks, &task, &stores.people);
                 }
-                words
+                Some(lines)
             }).await;
             let _ = this.update(cx, |this, cx| {
                 let here = this.tabs.get(this.active).is_some_and(|tab| tab.focused == pane)
-                    && this.space_tie(pane, cx).is_some_and(|tie| tie.assistant == original.owner && tie.project == original.project && tie.host == original.host);
-                let unchanged = this.delegate.stores.tasks.read().get(&original.id) == Some(&original);
-                if here && unchanged && this.delegate_may_read(&original.id) {
-                    this.say_here(words, false, cx);
-                }
+                    && this.space_tie(pane, cx).is_some_and(|tie| tie.assistant == original.owner && tie.project == original.project
+                        && tie.host == original.host && tie.account == original.account);
+                let tasks = this.delegate.stores.tasks.read();
+                let valid = here && identity(&original).is_some() && tasks.get(&original.id).is_some_and(|now| identity(now) == identity(&original)
+                    && permitted(&this.delegate.stores.people, now));
+                let lines = details.filter(|_| valid).unwrap_or_else(|| vec![tr!("That task is not there any more").to_string()]);
+                let key = original.id.as_str().to_string();
+                let title = if valid { crate::report::redact(&original.title) } else { String::new() };
+                let rereads = this.assistants.rereads();
+                let revision = this.delegate.task_revision.get();
+                let allowed = std::rc::Rc::new(move |cx: &gpui_kit::App| {
+                    workspace.upgrade().is_some_and(|handle| {
+                        let this = handle.read(cx);
+                        this.assistants.rereads() == rereads && this.delegate.task_revision.get() == revision
+                            && this.space_tie(pane, cx).is_some_and(|tie| tie.assistant == original.owner && tie.project == original.project
+                                && tie.host == original.host && tie.account == original.account)
+                    })
+                });
+                chat.update(cx, |chat, cx| chat.finish_proof(ticket, key, title, lines, allowed, cx));
             });
         }).detach();
     }
-
 
     /// What the Thread at `parent` is told of the results that were told to it: nothing where none was looked at.
     pub(in crate::workspace) fn delegate_evidences(&self, parent: PaneId) -> Rc<Evidences> {
@@ -362,10 +391,11 @@ impl Workspace {
             if self.assistant_waits_for_tie(child) || !Self::assistant_agent_matches(terminal, &task.executor.agent) {
                 return None;
             }
-            Some((terminal.session()?.to_string(), calls_of(terminal.chat()?)))
+            Some((terminal.session()?.to_string(), result_calls(terminal.chat()?, task.round)?))
         });
         let kept = self.delegate.evidence.base.get(task_id.as_str()).cloned();
         let round = task.round;
+        let tasks = self.delegate.stores.tasks.clone();
         let was = self.delegate.evidence.folders.get(task_id.as_str()).copied();
         let (now, reach) = (self.delegate.stores.tasks.now(), self.delegate.stores.people.clone());
         let looked = &mut self.delegate.evidence;
@@ -378,6 +408,9 @@ impl Workspace {
                 .spawn(async move {
                     let facts = Told { thread: thread.as_ref().map(|(name, items)| (name.as_str(), items.as_slice())), kept: kept.as_ref(), folder: was, ..Told::default() };
                     let result = assess(&task, now, &reach, &GitWitness::default(), &facts);
+                    if let Some(proof) = Proof::collect(&task, &result).filter(|_| permitted(&reach, &task)) {
+                        proof.save(&tasks, &task, &reach);
+                    }
                     // Where the folder really is at this look, and which folder it is, asked here and not at a press: the press compares with them.
                     let root = Some(result.binding.path.as_str()).filter(|path| !path.is_empty()).and_then(|path| crate::os_fs::canonical(Path::new(path)).ok());
                     let folder = root.as_deref().and_then(WorktreeId::of);

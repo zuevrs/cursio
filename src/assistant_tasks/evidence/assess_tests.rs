@@ -353,3 +353,58 @@ fn a_real_worktree_gives_files_flags_and_checks_and_stays_stale_after_a_change()
     assert!(causes.iter().any(|cause| matches!(cause, Cause::Revision { .. })), "{causes:?}");
     assert_eq!(moved.summary.dirty.map(|dirty| dirty.is_clean()), Some(true));
 }
+
+#[test]
+fn saved_evidence_survives_reload_without_the_tool_or_its_output() {
+    use super::saved::Proof;
+    let mut task = reporting("persist", "Implemented", clock() + 100);
+    let home = crate::testkit::scratch::fresh("saved-evidence");
+    std::fs::create_dir_all(&home).unwrap();
+    let root = home.display().to_string();
+    let place = task.place.as_mut().unwrap();
+    place.path = root.clone();
+    place.cwd = root;
+    task.tree = WorktreeId::of_task(&task);
+    let rows = [ran("private-call", "cargo test private_argument", ToolState::Done,
+        vec![Detail::Output("private_output".into()), Detail::Exit(101)])];
+    let witness = Canned::new(Ok(found(vec![change("src/lib.rs")], "")));
+    let result = assess(&task, clock(), &Open::default(), &witness, &with_thread("thread-persist", &rows));
+    let proof = Proof::collect(&task, &result).unwrap();
+    let encoded = serde_json::to_string(&proof).unwrap();
+    for secret in ["cargo", "private_argument", "private_output", "private-call"] {
+        assert!(!encoded.contains(secret));
+    }
+    let report = task.report.clone();
+    task.other.insert(super::saved::FIELD.into(), serde_json::to_value(proof).unwrap());
+    let bytes = serde_json::to_vec(&task).unwrap();
+    let mut reopened: Operation = serde_json::from_slice(&bytes).unwrap();
+    let proof = Proof::read(&reopened).unwrap();
+    assert_eq!(proof.checks.failed, 1);
+    assert_eq!(proof.paths, ["src/lib.rs"]);
+    assert_eq!(reopened.report, report);
+    let later = assess(&reopened, clock(), &Open::default(), &witness, &Facts::default());
+    assert!(proof.matches(&later));
+    let mut moved = found(vec![change("src/lib.rs")], "");
+    moved.anchor.state.push('2');
+    let after = assess(&reopened, clock(), &Open::default(), &Canned::new(Ok(moved)), &Facts::default());
+    assert!(!proof.matches(&after));
+    let denied = assess(&reopened, clock(), &super::scene::Switch::new(false), &witness, &Facts::default());
+    assert!(!proof.matches(&denied));
+    assert!(Proof::collect(&reopened, &denied).is_none());
+    let unavailable = assess(&reopened, clock(), &Open::default(), &NoWitness, &Facts::default());
+    assert!(!proof.matches(&unavailable));
+    let mut corrupt = reopened.clone();
+    corrupt.other.get_mut(super::saved::FIELD).unwrap()["files"] = serde_json::json!(900);
+    assert!(Proof::read(&corrupt).is_none());
+    let mut changed = reopened.clone();
+    changed.folder.push_str("/other");
+    assert!(Proof::read(&changed).is_none());
+    let mut changed = reopened.clone();
+    changed.report.as_mut().unwrap().text.push('!');
+    assert!(Proof::read(&changed).is_none());
+    let mut changed = reopened.clone();
+    changed.child.as_mut().unwrap().native.push('x');
+    assert!(Proof::read(&changed).is_none());
+    reopened.round += 1;
+    assert!(Proof::read(&reopened).is_none());
+}

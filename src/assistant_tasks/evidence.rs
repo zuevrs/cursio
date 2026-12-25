@@ -53,6 +53,7 @@ mod git;
 mod ledger;
 mod link;
 mod look;
+pub(crate) mod saved;
 mod stand;
 
 pub use anchor::{Anchor, Binding, Dirty, Mismatch, Stamp, WorktreeId};

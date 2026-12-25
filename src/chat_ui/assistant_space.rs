@@ -187,6 +187,7 @@ impl ChatView {
         if !self.assistant_page.given || self.assistant_page.away {
             return;
         }
+        self.clear_proof();
         self.assistant_page.task_filter = None;
         self.assistant_page.saved_search.get_mut().take();
         self.assistant_page.search = None;
@@ -207,10 +208,61 @@ impl ChatView {
         Some(at)
     }
 
+    pub(crate) fn begin_proof(&mut self, cx: &mut Context<Self>) -> u64 {
+        self.clear_proof();
+        cx.notify();
+        self.evidence.request
+    }
+
+    fn clear_proof(&mut self) {
+        self.evidence.request = self.evidence.request.wrapping_add(1);
+        self.evidence.proof = None;
+    }
+
+    pub(crate) fn finish_proof(&mut self, request: u64, key: String, title: String, lines: Vec<String>,
+        allowed: Rc<dyn Fn(&App) -> bool>, cx: &mut Context<Self>) {
+        if self.evidence.request == request && self.space_is_up() {
+            self.evidence.proof = Some(super::evidence::SavedPage { key, title, lines, allowed });
+            cx.notify();
+        }
+    }
+
+    fn result_page(&self, space: &Space, cx: &mut Context<Self>) -> Option<Vec<AnyElement>> {
+        let super::evidence::SavedPage { key, title, lines, allowed } = self.evidence.proof.as_ref()?;
+        if !space.tasks.iter().any(|task| task.key == *key) || !allowed(cx) {
+            return None;
+        }
+        let close = div().id("assistant-proof-close").cursor_pointer().flex().items_center().gap(px(S2))
+            .child(glyph(assets::CHEVRON_LEFT, crate::controls::ICON_SMALL, dim(self.theme)))
+            .child(part_title(self.theme, self.assistant_page.tab.words()))
+            .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                view.clear_proof();
+                cx.notify();
+            }));
+        let head = div().w_full().flex().flex_col().gap(px(S2))
+            .child(named(close, || "assistant-proof-close".to_string()))
+            .child(div().text_size(px(PART)).font_weight(crate::theme::medium()).child(title.clone()));
+        let mut rows = vec![head.into_any_element()];
+        let mut details = div().w_full().flex().flex_col().gap(px(S2));
+        for (index, line) in lines.iter().enumerate() {
+            let size = if index == 0 { WORDS } else { THREAD_META };
+            let ink = if index == 0 { self.theme.text } else { dim(self.theme) };
+            let item = div().min_w_0().w_full().text_size(px(size)).text_color(ink).child(line.clone());
+            details = details.child(named(item, move || format!("assistant-proof-row-{index}")));
+        }
+        rows.push(details.into_any_element());
+        let refresh = self.page_line("assistant-proof-refresh".to_string(), None, tr!("Refresh").to_string(), None, Some(Go::Task(key.clone())), cx);
+        rows.push(refresh);
+        Some(rows)
+    }
+
     fn set_space_tab(&mut self, tab: PageTab, cx: &mut Context<Self>) {
         if self.assistant_page.tab == tab {
+            self.clear_proof();
+            cx.notify();
             return;
         }
+        self.clear_proof();
         self.assistant_page.task_filter = None;
         self.assistant_page.saved_search.get_mut().take();
         self.assistant_page.search = None;
@@ -601,9 +653,10 @@ impl ChatView {
     /// The page, in the column of the Thread: the head and the tabs stay where they are and the tab's own lines scroll under them.
     pub(super) fn space_page(&self, space: &Space, margin: f32, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.assistant_page.tab;
-        let search = self.assistant_page.search.as_ref().map(|field| self.history_bar(field, cx));
+        let proof = self.result_page(space, cx);
+        let search = self.assistant_page.search.as_ref().filter(|_| proof.is_none()).map(|field| self.history_bar(field, cx));
         let top = in_column(div().w_full().px(px(margin)).flex().flex_col().child(self.space_head(space, cx)).child(self.space_tabs(space, cx)).children(search));
-        let body = match tab {
+        let body = proof.unwrap_or_else(|| match tab {
             PageTab::Overview => {
                 let mut sections = self.space_overview(space, cx);
                 sections.push(self.space_connections(cx));
@@ -612,7 +665,7 @@ impl ChatView {
             PageTab::Tasks => self.space_tasks(space, cx),
             PageTab::Memory => self.space_memory(space, cx),
             PageTab::History => self.space_history(space, cx),
-        };
+        });
         let scrolling = div()
             .id(SharedString::from(format!("assistant-space-body-{}", tab.key())))
             .flex_1()
