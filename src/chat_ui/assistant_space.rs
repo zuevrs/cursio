@@ -12,6 +12,7 @@ use crate::assistant_space::{Chat, Event as Happened, Go, Ink, Item as Task, Not
 use std::rc::Rc;
 
 mod connections;
+mod starter;
 mod history;
 
 /// The size of the picture in the head of the page.
@@ -44,6 +45,7 @@ pub type Source = Rc<dyn Fn(&App, bool) -> Option<Given>>;
 pub enum Act {
     /// The tab, or the way (page or conversation), changed: the window keeps it for this assistant.
     Viewed(View),
+    NewConversation,
     /// A line was pressed: the window reads the records again and goes where the line leads.
     Open(Go),
     /// The `...` of the head: the menu of the assistant, at the press.
@@ -272,9 +274,18 @@ impl ChatView {
     fn chat_line(&self, name: String, chat: &Chat, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let mark = glyph(assets::BOT, crate::controls::ICON_SMALL, dim(theme)).into_any_element();
-        let said = if chat.here { tr!("This one").to_string() } else { chat.at.map_or_else(String::new, when) };
+        let said = if chat.here {
+            chat.agent.clone()
+        } else {
+            chat.at.map_or_else(|| chat.agent.clone(), when)
+        };
         let right = (!said.is_empty()).then(|| (said, dim(theme)));
-        self.page_line(name, Some(mark), chat.title.clone(), right, Some(Go::Conversation(chat.binding.clone())), cx)
+        let title = if chat.title == tr!("Thread") {
+            if chat.here { tr!("Write a message").to_string() } else { tr!("Thread").to_string() }
+        } else {
+            if chat.here { format!("{} · {}", chat.title, tr!("This one")) } else { chat.title.clone() }
+        };
+        self.page_line(name, Some(mark), title, right, Some(Go::Conversation(chat.binding.clone())), cx)
     }
 
     /// One thing that happened, as a line: what it was about, how it came out and when. It leads where the record says it does, and nowhere where it only tells.
@@ -307,10 +318,11 @@ impl ChatView {
         });
         let sub = div().min_w_0().flex().items_center().gap(px(8.0)).text_size(px(THREAD_ROW)).text_color(dim(theme)).children(role).children(apart).children(project);
         // Keep the current conversation within reach even when older Threads fill the Overview.
-        let thread = widgets::button("assistant-space-open-thread", tr!("Open Thread"), widgets::Kind::Secondary, theme)
-            .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+        let thread = widgets::button("assistant-space-open-thread", tr!("Open Thread"), widgets::Kind::Primary, theme)
+            .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 view.leave_space(cx);
+                view.composer.update(cx, |input, cx| input.focus(window, cx));
             }));
         let agent = space.chats.iter().find(|chat| chat.here && !chat.agent.is_empty()).map(|chat| {
             div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(chat.agent.clone()))
@@ -416,6 +428,11 @@ impl ChatView {
     /// Keep the current Thread accessible even when newer conversations displace it.
     fn overview_threads(&self, space: &Space, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
+        let fresh = widgets::button("assistant-space-new", tr!("New Thread"), widgets::Kind::Secondary, theme)
+            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                cx.emit(ChatEvent::AssistantSpace(Act::NewConversation));
+            }));
         let current = space.chats.iter().position(|chat| chat.here);
         let others = (0..space.chats.len()).filter(|at| Some(*at) != current);
         let mut rows: Vec<_> = current.into_iter().chain(others)
@@ -446,18 +463,18 @@ impl ChatView {
             rows.insert(0, named(talk, || "assistant-space-talk".to_string()).into_any_element());
         }
         div().w_full().flex().flex_col().gap(px(8.0))
-            .child(part_title(theme, tr!("Recent Threads")))
+            .child(div().w_full().flex().items_center().justify_between()
+                .child(part_title(theme, tr!("Recent Threads")))
+                .child(named(div().flex_none().child(fresh), || "assistant-space-new".to_string())))
             .child(lines(theme, rows))
             .into_any_element()
     }
 
     fn space_overview(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
-        let mut sections = Vec::new();
+        let mut sections = vec![self.overview_threads(space, cx)];
         let recent = space.today.items.is_empty() && !space.tasks.iter().any(|task| task.stand == Stand::Working);
-        if recent {
-            sections.push(self.overview_threads(space, cx));
-        }
+
         // Suggestions ask for a decision in Today. Until one is kept, an empty Memory section beneath them is misleading.
         let suggestions = space.notes.iter().filter(|note| note.waits).count();
         let items = if recent { &space.tasks } else { &space.today.items };
@@ -484,6 +501,25 @@ impl ChatView {
                 .when(!items.is_empty(), |column| column.child(lines(theme, today_rows)));
             sections.push(today.into_any_element());
         }
+        if space.tasks.is_empty() && space.today.items.is_empty() {
+            let assign = widgets::button("assistant-space-assign", tr!("Draft a task"), widgets::Kind::Secondary, theme)
+                .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    if starter::can_seed(view.composer.read(cx).value().as_ref(), view.edit_session.is_some(), view.editing.is_some()) {
+                        let words = tr!("Work on this task and report the result here.");
+                        view.composer.update(cx, |input, cx| input.set_value(prompt_chips::restored(words, &[]), window, cx));
+                        view.caret_to_end_quietly(words, window, cx);
+                        view.empty = false;
+                        view.draft_save_now(cx);
+                        cx.notify();
+                    }
+                    view.composer.update(cx, |input, cx| input.focus(window, cx));
+                }));
+            sections.push(div().w_full().flex().flex_col().gap(px(8.0))
+                .child(part_title(theme, tr!("Tasks")))
+                .child(self.nothing_words(tr!("Describe the goal and the result you want. Check Tasks for questions and progress.")))
+                .child(named(div().flex().child(assign), || "assistant-space-assign".to_string())).into_any_element());
+        }
         let memory_rows: Vec<AnyElement> = space.pinned().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-pinned-{at}"), note, cx)).collect();
         if suggestions == 0 || !memory_rows.is_empty() {
             let memory = div()
@@ -492,12 +528,11 @@ impl ChatView {
                 .flex_col()
                 .gap(px(8.0))
                 .child(self.memory_head(if memory_rows.is_empty() { tr!("Open Memory") } else { tr!("View all") }, "assistant-space-memory-all", cx))
+                .when(memory_rows.is_empty(), |column| column.child(self.nothing_words(tr!("Add a decision to Memory so it can guide future Threads in this Project."))))
                 .when(!memory_rows.is_empty(), |column| column.child(lines(theme, memory_rows)));
             sections.push(memory.into_any_element());
         }
-        if !recent {
-            sections.push(self.overview_threads(space, cx));
-        }
+
         sections
     }
 

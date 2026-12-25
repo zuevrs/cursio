@@ -295,6 +295,18 @@ impl Workspace {
         (line.repair.is_none() && can_begin(line.pulse)).then_some(pane)
     }
 
+    pub(super) fn begin_conversation(&mut self, pane: PaneId, id: &AssistantId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.strip_thread(id, cx) != Some(pane) {
+            self.say_here(tr!("Wait until the assistant is idle and try again.").to_string(), true, cx);
+            return;
+        }
+        self.assistant_thread_left(pane, cx);
+        // A failed store write leaves the old binding in place.
+        if self.assistant_waits_for_tie(pane) {
+            self.new_thread_with_brief(pane, window, cx);
+        }
+    }
+
     /// The menu of a row: change it, make another like it, or put it away. `revision` is what it was when the row was drawn: a change from somewhere else meanwhile is refused and said.
     pub(super) fn open_assistant_menu(&mut self, id: AssistantId, revision: u64, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
@@ -315,10 +327,7 @@ impl Workspace {
                         owner.update(cx, |this, cx| {
                             this.close_tab_menu(window, cx);
                             // The focused pane or its activity can change while the menu is up.
-                            if this.strip_thread(&assistant, cx) == Some(pane) {
-                                this.assistant_thread_left(pane, cx);
-                                this.new_thread_with_brief(pane, window, cx);
-                            }
+                            this.begin_conversation(pane, &assistant, window, cx);
                         })
                         .ok();
                     }),

@@ -448,3 +448,19 @@ fn history_folds_only_the_recorded_callers_tasks(cx: &mut TestAppContext) {
     press(cx, handle, "assistant-history-clear");
     assert!(search(cx, "Review").iter().any(|name| name == "assistant-history-task-0"));
 }
+
+#[gpui_kit::test]
+fn starting_a_task_twice_and_requesting_a_new_conversation_preserve_the_unsent_draft(cx: &mut TestAppContext) {
+    let (_guard, handle, view, heard) = up_with(cx, View::default(), empty_page);
+    drawn(cx, handle);
+    let draft = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).composer.read(cx).value().to_string());
+    press(cx, handle, "assistant-space-assign");
+    let started = draft(cx);
+    assert!(!started.is_empty());
+    press(cx, handle, "assistant-space-assign");
+    assert_eq!(draft(cx), started);
+    press(cx, handle, "assistant-space-new");
+    assert_eq!(heard.acts.borrow().last(), Some(&SpaceAct::NewConversation));
+    assert_eq!(draft(cx), started);
+    assert!(!view_of(cx, &view).away);
+}

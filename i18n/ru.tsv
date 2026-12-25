@@ -12813,3 +12813,9 @@ Save or cancel your edit before switching Projects.	Сохраните или о
 Project {id}	Проект {id}
 Open message {n}	Открыть сообщение {n}
 Remove {n} decision	Удалить {n} решение	Удалить {n} решения	Удалить {n} решений
+Write a message	Написать сообщение
+Draft a task	Подготовить задачу
+Work on this task and report the result here.	Выполни эту задачу и сообщи результат здесь.
+Describe the goal and the result you want. Check Tasks for questions and progress.	Опишите цель и желаемый результат. Вопросы и ход работы появятся в Задачах.
+Add a decision to Memory so it can guide future Threads in this Project.	Добавьте решение в Память для будущих Тредов в этом Проекте.
+Wait until the assistant is idle and try again.	Дождитесь, пока ассистент освободится, и повторите попытку.
