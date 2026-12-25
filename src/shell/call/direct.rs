@@ -31,6 +31,7 @@ impl Drop for WindowCall {
 }
 
 pub(super) struct Direct {
+    local_intro: Option<Intro>,
     offer: Option<share::Command>,
     control: Option<WindowCall>,
     owner: Binding,
@@ -53,7 +54,14 @@ impl Direct {
     }
 
     pub(super) fn new(owner: Binding) -> Self {
-        Self { offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
+        Self { local_intro: None, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
+    }
+
+    pub(super) fn restore_local(self, seat: &mut Seat) {
+        if let Some(intro) = self.local_intro {
+            seat.intro = Some(intro);
+            seat.begun = None;
+        }
     }
 
     pub(super) fn what(&self, call: u64) -> What {
@@ -152,7 +160,7 @@ impl Shell {
         direct.checked = None;
         direct.control = Some(WindowCall { thread: thread.clone(), call: seat.number, mark: None, until: now + Duration::from_secs(4) });
         direct.stage = Stage::Connecting;
-        seat.intro = None;
+        direct.local_intro = seat.intro.take();
         seat.focus = Some(true);
         if share::command(&thread, command).is_err() { direct.fail(); }
         self.call_refresh(now, cx);
@@ -168,7 +176,7 @@ impl Shell {
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return };
         if direct.stage != Stage::Offer { return }
         direct.stage = Stage::Connecting;
-        seat.intro = None;
+        direct.local_intro = seat.intro.take();
         seat.focus = Some(true);
         if history {
             if direct.context.is_none() || !direct.ask(seat, now, cx) { direct.fail() }

@@ -1113,7 +1113,9 @@ impl Shell {
                 CallPanelEvent::Direct => return self.direct_begin(false, window, cx),
                 CallPanelEvent::DirectWithHistory => return self.direct_begin(true, window, cx),
                 CallPanelEvent::Begin if !direct.busy() => {
-                    self.talk.direct = None;
+                    if let (Some(call), Some(seat)) = (self.talk.direct.take(), self.talk.seat.as_mut()) {
+                        call.restore_local(seat);
+                    }
                     self.call_refresh(self.call_clock(), cx);
                     return;
                 }
