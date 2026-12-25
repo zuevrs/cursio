@@ -132,3 +132,17 @@ fn a_task_whose_worktree_was_taken_away_by_a_person_is_not_given_another() {
     assert!(matches!(&refused, Refused::Isolation(words) if words.contains("not there any more")), "{refused}");
     assert_eq!(rig.agents.seen().len(), 1);
 }
+
+#[test]
+fn retry_refuses_an_ordinary_directory_at_the_saved_path() {
+    let rig = Rig::new("replaced-checkout");
+    assert!(commit_repo(&rig.world.root));
+    rig.agents.script([Reply::Nothing("offline")]);
+    let id = rig.waiting_as(&edits(&rig.world, "press-1"));
+    rig.dispatcher("run-a").dispatch(&id, &rig.here()).unwrap_err();
+    let made = rig.op(&id).place.unwrap();
+    std::fs::rename(&made.path, rig.world.root.join("retained")).unwrap();
+    std::fs::create_dir_all(&made.cwd).unwrap();
+    assert!(matches!(rig.dispatcher("run-a").dispatch(&id, &rig.here()), Err(Refused::Isolation(_))));
+    assert_eq!(rig.agents.seen().len(), 1);
+}

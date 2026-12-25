@@ -340,7 +340,7 @@ impl Dispatcher<'_> {
         }
         if let Some(have) = &op.place {
             let cwd = PathBuf::from(&have.cwd);
-            if cwd.is_dir() {
+            if verified(have, &cwd) {
                 return Ok((cwd, None));
             }
             return Err(Refused::Isolation(format!("the Worktree {} that was made for this task is not there any more", have.name)));
@@ -373,6 +373,15 @@ impl Dispatcher<'_> {
             // The whole name, as git gave it: the files of the task are read against it, and a word that only begins one is no name for it.
             commit: made.base,
         };
+        if !verified(&place, &made.cwd) {
+            return Err(Refused::Isolation(format!("could not verify Worktree {}", place.name)));
+        }
         Ok((made.cwd, Some(place)))
     }
+}
+
+pub(super) fn verified(place: &Place, cwd: &std::path::Path) -> bool {
+    let root = std::path::Path::new(&place.path);
+    super::checkout::linked(root, cwd, &place.branch).is_some()
+        && crate::worktree::made_in(root).is_some_and(|tree| tree.root == root && tree.name == place.name)
 }

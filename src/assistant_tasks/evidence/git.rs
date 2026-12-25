@@ -1,6 +1,7 @@
 //! The `Witness` that reads a Worktree with git (`gitops::look`): read only, in a bounded time and a bounded number of bytes, with no lock taken and no program of the Worktree's run.
 
 use super::*;
+mod snapshot;
 use crate::gitops;
 use crate::gitops::look::Bounds;
 use std::path::Path;
@@ -101,13 +102,14 @@ impl Witness for GitWitness {
             other => Why::Unreadable { words: super::plain(&other.to_string()) },
         })?;
         let changes = changes::read(&looked);
-        let (state, touched) = fingerprint(root, &looked.head, &changes);
-        let anchor = Anchor { revision: looked.head.clone(), dirty: changes::dirty_of(&looked), state, touched };
         let mut text = blocks::without_private(&String::from_utf8_lossy(&looked.patch.bytes));
         let (fresh, fresh_cut) = fresh_blocks(root, &changes, self.bounds.patch.saturating_sub(text.len()), began, self.bounds.time);
         if !fresh.is_empty() && !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');
         }
+        let revision = snapshot::key(&looked.head, &looked.patch.bytes, &fresh);
+        let (state, touched) = fingerprint(root, &revision, &changes);
+        let anchor = Anchor { revision: looked.head.clone(), dirty: changes::dirty_of(&looked), state, touched };
         text.push_str(&fresh);
         let whole = looked.patch.read && !looked.patch.cut && !looked.ran_out && !fresh_cut;
         Ok(Found { anchor, changes, patch: Patch { text, whole } })
