@@ -510,18 +510,19 @@ impl Workspace {
             let looked = cx.background_executor().spawn(async move {
                 let place = target_of(look_at_target(&looking, &from, &scratch_root))?;
                 // Check the actual project binding before passing even a session id to the new program.
+                let mut selected = None;
                 if let Some((base, name)) = account {
                     let same = if name.is_empty() {
                         crate::accounts::codex_profile_matches(&base, Some(&place), None)
                     } else {
-                        crate::accounts::active_env_for_in(&base, crate::sessions::Product::Codex, Some(&place), 0)
-                            .is_some_and(|(_, dir)| crate::vendors::session_actions::Said::account_name(&dir) == name)
+                        selected = crate::accounts::active_env_for_in(&base, crate::sessions::Product::Codex, Some(&place), 0).map(|(_, dir)| dir);
+                        selected.as_deref().is_some_and(|dir| crate::vendors::session_actions::Said::account_name(dir) == name)
                     };
                     if !same {
                         return Err(Refusal::OtherAccount);
                     }
                 }
-                Ok(place)
+                Ok((place, selected))
             }).await;
             let prepared = this.update(cx, |this, cx| this.prepare_continuation(pane, token, &stamp, looked, &shown, cx));
             let prepared = match prepared {
@@ -566,12 +567,12 @@ impl Workspace {
     }
 
     /// Makes the new program, in the folder that was chosen and asked for the session of the Thread, apart from the panes of the window.
-    fn prepare_continuation(&mut self, pane: PaneId, token: u64, stamp: &Stamp, looked: Result<PathBuf, Refusal>, shown: &str, cx: &mut Context<Self>) -> Result<Prepared, Refusal> {
+    fn prepare_continuation(&mut self, pane: PaneId, token: u64, stamp: &Stamp, looked: Result<(PathBuf, Option<PathBuf>), Refusal>, shown: &str, cx: &mut Context<Self>) -> Result<Prepared, Refusal> {
         if !self.attempt_is(pane, token) {
             return Err(Refusal::Changed);
         }
         self.thread_standing(stamp.tab, cx).ok_or(Refusal::Changed)?.still(stamp)?;
-        let place = looked?;
+        let (place, selected) = looked?;
         let source = self.panes.get(&pane).ok_or(Refusal::Changed)?.terminal.clone();
         let (line, above, title, visits, dims, who, profile) = {
             let terminal = source.read(cx);
@@ -585,7 +586,10 @@ impl Workspace {
         }
         // What the agent last said the Thread's access was is kept for the session under the folder that the Thread works in. The program that is begun in the project looks for it under that folder and
         // judges what the agent comes up with by it, as it does for a session that it goes back to: the access is not carried by the picks (`commit_continuation`), and the project may word it otherwise.
-        crate::acp::carry_access(&stamp.folder, &place, &stamp.session, &who, &profile);
+        let kept = crate::acp::carry_access(&crate::config::data_dir(), &stamp.folder, &place, &stamp.session, &who, &profile, selected.as_deref());
+        if !kept && !crate::vendors::session_actions::Said::full_account_name(&profile) {
+            return Err(Refusal::NotOpened);
+        }
         let (id, terminal, _, _) = self.make_pane_terminal(Some(place.clone()), Some(format!("{line}\r")), None, cx);
         terminal.update(cx, |terminal, _| {
             terminal.copy_dimensions(dims);

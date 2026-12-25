@@ -58,6 +58,14 @@ pub(super) struct Scope {
     words: String,
 }
 
+impl Scope {
+    // A project continuation whose account could only be compared by its short
+    // label has no proven access. An empty record contains no grant to replay.
+    fn needs_choice(&self) -> bool {
+        self.value.is_empty() && self.name.is_empty() && self.words.is_empty()
+    }
+}
+
 /// Limit the name and value read from the separate omp approval command.
 const MOST_WORDS: usize = 400;
 
@@ -176,7 +184,7 @@ fn scope_file_keyed(home: &Path, key: &str) -> PathBuf {
 fn read_scope(path: &Path, agent: &str) -> Option<Scope> {
     let bytes = std::fs::read(path).ok()?;
     let record: Scope = serde_json::from_slice(&bytes).ok()?;
-    (record.agent == agent && !record.value.is_empty()).then_some(record)
+    (record.agent == agent && (!record.value.is_empty() || record.needs_choice())).then_some(record)
 }
 
 /// Older builds keyed records by place or spelling alone. The agent inside such a record must still match.
@@ -198,13 +206,13 @@ fn profile_record(home: &Path, cwd: &Path, session: &str, agent: &str, profile: 
 /// what the Thread had, and the only word of it: the chip of a window shows also a pick that the agent never answered, or took back, or answered late. None where nothing was kept.
 #[cfg(test)]
 pub(crate) fn kept_access_in(home: &Path, cwd: &Path, session: &str, agent: &str) -> Option<String> {
-    profile_record(home, cwd, session, agent, "").map(|record| record.value)
+    profile_record(home, cwd, session, agent, "").filter(|record| !record.needs_choice()).map(|record| record.value)
 }
 
 /// `kept_access_in` in the state folder of this computer: what a window asks before it gives a Thread that goes on from another the access that the other had.
 pub(crate) fn kept_access(cwd: &Path, session: &str, agent: &str, profile: &str) -> Option<String> {
     if !crate::vendors::session_actions::Said::full_account_name(profile) { return None }
-    profile_record(&crate::config::data_dir(), cwd, session, agent, profile).map(|record| record.value)
+    profile_record(&crate::config::data_dir(), cwd, session, agent, profile).filter(|record| !record.needs_choice()).map(|record| record.value)
 }
 
 /// The ways a folder may be spelled in the key of a record: as it was given, and as the system spells it. A program reads its own working folder, which the system spells with the links resolved, and a
@@ -229,7 +237,11 @@ pub(crate) fn carry_access_in(home: &Path, from: &Path, to: &Path, session: &str
 
 fn carry_profile(home: &Path, from: &Path, to: &Path, session: &str, agent: &str, profile: &str) -> bool {
     let Some(record) = spelled(from).iter().find_map(|folder| profile_record(home, folder, session, agent, profile)) else { return false };
-    let Ok(bytes) = serde_json::to_vec(&record) else { return false };
+    write_project_record(home, to, session, agent, profile, &record)
+}
+
+fn write_project_record(home: &Path, to: &Path, session: &str, agent: &str, profile: &str, record: &Scope) -> bool {
+    let Ok(bytes) = serde_json::to_vec(record) else { return false };
     let mut kept = false;
     let mut written: Vec<PathBuf> = Vec::new();
     for folder in spelled(to) {
@@ -241,6 +253,8 @@ fn carry_profile(home: &Path, from: &Path, to: &Path, session: &str, agent: &str
         // Written on the window's own thread, which does not wait for the disk: a record that a power cut leaves empty is no record, and the Thread is then judged by nothing, as it was.
         if crate::atomic_file::write_quick(&path, &bytes, crate::atomic_file::Mode::Exact(0o600)).is_ok() {
             kept = true;
+        } else if record.needs_choice() {
+            return false;
         }
         written.push(path);
     }
@@ -251,9 +265,18 @@ fn carry_profile(home: &Path, from: &Path, to: &Path, session: &str, agent: &str
 }
 
 /// `carry_access_in` in the state folder of this computer: what the window asks before it begins the program that goes on in another folder.
-pub(crate) fn carry_access(from: &Path, to: &Path, session: &str, agent: &str, profile: &str) -> bool {
-    if !crate::vendors::session_actions::Said::full_account_name(profile) { return false }
-    carry_profile(&crate::config::data_dir(), from, to, session, agent, profile)
+pub(crate) fn carry_access(home: &Path, from: &Path, to: &Path, session: &str, agent: &str, profile: &str, selected: Option<&Path>) -> bool {
+    use crate::vendors::session_actions::Said;
+    if Said::full_account_name(profile) {
+        return carry_profile(home, from, to, session, agent, profile);
+    }
+    // Never use a shortened label as a path or a source of permissions. Mark
+    // only the independently selected destination, even if it has an older record.
+    let Some(dir) = selected.filter(|dir| Said::account_name(dir) == profile) else { return false };
+    let Some(full) = dir.file_name().and_then(|name| name.to_str()) else { return false };
+    if crate::accounts::valid_profile_name(full).ok() != Some(full) { return false }
+    let pending = Scope { agent: agent.into(), value: String::new(), name: String::new(), words: String::new() };
+    write_project_record(home, to, session, agent, full, &pending)
 }
 
 /// The records past `KEPT`, the oldest, are taken away.
@@ -501,7 +524,7 @@ impl Engine {
         // A pick that is wider than what the Thread had is the person's word only where the agent has it. Where the agent refused it, did not answer it, or took it and says another, it is judged as if it
         // had not been made: by what the Thread had, which is also what is said of it (`scope_chosen`).
         let (was, shift) = match self.scope.picked_over.clone() {
-            Some(over) if shift != Shift::Same => {
+            Some(over) if shift != Shift::Same || (over.needs_choice() && now.as_ref().is_none_or(|actual| actual.value != was.value)) => {
                 let shift = self.scope_shift(&over, now.as_ref());
                 (over, shift)
             }
@@ -536,6 +559,7 @@ impl Engine {
         // A value that the agent worded otherwise is named with its two lines, or the sentence would say that the access is the one it had.
         let was_named = named_beside(was, now);
         let words = match (now, holds) {
+            (_, true) if was.needs_choice() => tr!("Choose access for this project before sending a message. The previous account could not be verified.").to_string(),
             (Some(now), true) => tr_f!(
                 "{who} now works in {now}; it had {was}. Nothing is sent until you press Send now on a message that waits, or pick an access.",
                 who = who,
@@ -567,7 +591,7 @@ impl Engine {
         // What the Thread had before the pick: what an earlier pick that the agent has not answered stood over, else what it had when the session was made again, else what the agent last said.
         let had = self.scope.picked_over.take().or_else(|| self.scope.restoring.clone()).or_else(|| self.scope.seen.clone());
         let shift = had.as_ref().map(|had| self.scope_shift(had, Some(&picked)));
-        self.scope.picked_over = had.filter(|_| shift == Some(Shift::Broader));
+        self.scope.picked_over = had.filter(|before| before.needs_choice() || shift == Some(Shift::Broader));
         // Even a Thread that reopened with unchanged access may now be switching to read-only.
         // Keep new messages and the restored queue behind that choice until the agent confirms it.
         if self.scope.held.is_some() || self.scope.restoring.is_some() || shift == Some(Shift::Narrower) {
@@ -627,7 +651,7 @@ impl Engine {
     pub(super) fn scope_accepted(&mut self) {
         // The menu already shows a requested change while the agent may still have the wider access.
         // Only its answer can release that hold. A refusal leaves the message waiting for another press.
-        if self.scope.held.is_none() || self.access_change_waits() || self.approval_awaited() || self.before_answer() {
+        if self.scope.held.as_ref().is_none_or(|held| held.was.needs_choice()) || self.access_change_waits() || self.approval_awaited() || self.before_answer() {
             return;
         }
         self.scope.held = None;

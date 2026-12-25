@@ -298,6 +298,58 @@ fn a_thread_that_goes_on_in_a_project_is_judged_by_the_access_it_had_where_it_wa
 }
 
 #[test]
+fn an_unproven_profile_requires_a_confirmed_access_choice_in_the_project() {
+    use crate::vendors::session_actions::Said;
+    let state = Scratch::new("project-access-choice");
+    let (thread, project) = two_folders(&state);
+    let profiles = Profiles::new("project-access-store", Product::Codex);
+    let name = "a".repeat(68);
+    accounts::add_in(&profiles.base, Product::Codex, &name, NOW).unwrap();
+    profiles.switch_to(&name);
+    let dir = profiles.dir(&name);
+    let label = Said::account_name(&dir);
+    let open = |resume: bool, mode: &str| {
+        let mut options = codex_in(&project);
+        if resume { options.resume = Some("s1".into()); }
+        let mut talk = Talk::new(options);
+        talk.engine.queue_folder = Some(state.path().to_path_buf());
+        talk.engine.watch_account(profiles.base.clone(), Product::Codex, Some(dir.clone()));
+        up_with(&mut talk, comes_back());
+        let id = talk.sent.last().unwrap()["id"].clone();
+        talk.hears(json!({"jsonrpc":"2.0", "id":id, "result":said_in(mode, &[])}));
+        talk
+    };
+    // A previous visit in this project allowed more. A label cannot import that choice.
+    drop(open(false, "agent-full-access"));
+    let carry = |selected: Option<&Path>| crate::acp::engine::carry_access(state.path(), &thread, &project, "s1", codex(), &label, selected);
+    assert!(!carry(None));
+    assert!(!carry(Some(&profiles.dir("work"))));
+    assert!(carry(Some(&dir)));
+    drop(open(true, "agent-full-access"));
+    let mut talk = open(true, "agent-full-access");
+    say(&mut talk, "review");
+    assert_eq!(talk.engine.queued_words(), ["review"]);
+    let send = chat::Input::SendNow { at: 0, text: "review".into() };
+    talk.says(send);
+    assert!(prompts_sent(&talk).is_empty());
+    talk.says(chat::Input::Set { id: "mode".into(), value: "read-only".into() });
+    let asked = mode_asked(&talk).expect("a request for read-only access");
+    agent_refuses(&mut talk, &asked);
+    talk.says(chat::Input::SendNow { at: 0, text: "review".into() });
+    assert!(prompts_sent(&talk).is_empty());
+    talk.says(chat::Input::Set { id: "mode".into(), value: "read-only".into() });
+    let retry = mode_asked(&talk).expect("a second request");
+    assert_ne!(retry["id"], asked["id"]);
+    agent_takes(&mut talk, &retry, said_in("read-only", &[]));
+    assert_eq!(prompts_sent(&talk), ["review"]);
+    ends_turn(&mut talk, "end_turn");
+    drop(talk);
+    let mut returned = open(true, "read-only");
+    say(&mut returned, "next");
+    assert_eq!(prompts_sent(&returned), ["next"]);
+}
+
+#[test]
 fn a_thread_that_goes_on_in_a_project_in_the_access_it_had_holds_nothing() {
     let state = Scratch::new("made-again-project-same");
     let (thread, project) = two_folders(&state);
