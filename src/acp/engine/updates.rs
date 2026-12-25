@@ -123,6 +123,19 @@ impl Engine {
             if change.taken_back {
                 self.changed_late(&change, result, out);
             } else {
+                let edit = self.task_edit_wait.as_ref().is_some_and(|(call, _)| *call == id);
+                if edit {
+                    let same = self.task_edit_wait.as_ref().is_some_and(|(_, session)| self.session.as_ref() == Some(session));
+                    let confirmed = result.as_ref().is_ok_and(|answer| {
+                        if self.older.iter().any(|(key, method)| key == &change.id && *method == "session/set_mode") && answer.get("configOptions").is_none() {
+                            return true;
+                        }
+                        settings_of(answer.get("configOptions")).iter().any(|setting| setting.id == change.id && setting.current == change.value)
+                    });
+                    if !same || !confirmed {
+                        return self.edit_mode_refused(out);
+                    }
+                }
                 self.hold_if_stale(&change, &result);
                 // What a refused change leaves to a newer one of the setting, and what a taken one leaves to an older one, is said in `session.rs`.
                 let taken = result.is_ok();
@@ -130,6 +143,11 @@ impl Engine {
                 self.changed(&change.id, chip.as_deref().unwrap_or(&change.before), &change.value, result, out);
                 if taken {
                     self.older_changes_follow(id, &change.id);
+                }
+                if edit {
+                    self.task_edit_wait = None;
+                    self.window(out, chat::Event::Hello { who: self.who.clone(), cwd: tidy_home(&self.opts.cwd), ready: true, session: self.session.clone() });
+                    self.next(out);
                 }
             }
             return;

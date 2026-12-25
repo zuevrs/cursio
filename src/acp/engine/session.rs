@@ -1162,9 +1162,8 @@ impl Engine {
         let (effort, mut mode) = super::options::take_parsed_choices();
         // An automatic edit in a Worktree may have a different preset id on this adapter. Require both exact ids on its card, at the same level,
         // and the new id among the actual choices. A missing preset still stops the start before any prompt.
-        if super::options::take_task_edit()
-            && self.opts.side.is_none() && self.opts.resume.is_none() && self.opts.fork.is_none()
-            && let Some(requested) = mode.as_deref()
+        let task_edit = super::options::take_task_edit() && self.opts.side.is_none() && self.opts.resume.is_none() && self.opts.fork.is_none();
+        if task_edit && let Some(requested) = mode.as_deref()
             && let Some(card) = self.vendor()
             && let Some(alias) = card.acp_quirks.task_edit_alias(requested)
             && [requested, alias].iter().all(|id| crate::vendors::power::mode_row(card, id).is_some_and(|row| row.level == crate::vendors::power::Level::Edits))
@@ -1174,6 +1173,10 @@ impl Engine {
         {
             mode = Some(alias.to_string());
         }
+        let edit_change = mode.as_ref().filter(|_| task_edit).and_then(|value| {
+            let setting = self.settings.iter().find(|setting| setting.id == "mode" || setting.category == "mode")?;
+            (setting.current != *value).then(|| (setting.id.clone(), value.clone()))
+        });
         if !self.apply_initial_choice(effort, "effort", false, model_wait::is_effort, out)
             || !self.apply_initial_choice(mode, "mode", true, |setting| setting.id == "mode" || setting.category == "mode", out)
         {
@@ -1181,12 +1184,21 @@ impl Engine {
         }
         let folder = tidy_home(&self.opts.cwd);
         let known = self.session.clone();
+        if let Some((id, value)) = edit_change {
+            let pending = self.changes.iter().find(|(_, change)| change.id == id && change.value == value && !change.taken_back);
+            let (Some((&call, _)), Some(owner)) = (pending, known.as_ref()) else {
+                return self.edit_mode_refused(out);
+            };
+            self.task_edit_wait = Some((call, owner.clone()));
+        }
         // The agent could not tell the session, and told nothing of it: the rows that the preview shows stay (the `Hello` takes the preview's
         // rows away for the replay that was to take their place), and the note that says why comes after the `Hello`, as a note that stays.
         if replay_failed.is_some() && self.replayed == 0 {
             self.window(out, chat::Event::PreviewKept);
         }
-        self.window(out, chat::Event::Hello { who: self.who.clone(), cwd: folder.clone(), ready: true, session: known });
+        if self.task_edit_wait.is_none() {
+            self.window(out, chat::Event::Hello { who: self.who.clone(), cwd: folder.clone(), ready: true, session: known });
+        }
         self.keep_warms();
         if self.opts.resume.is_some() || self.forked.is_some() {
             self.window(out, chat::Event::Resumed { loaded, told: self.replayed });
@@ -2090,6 +2102,10 @@ impl Engine {
         self.window(out, chat::Event::Note { text: note, bad: outcome.bad });
     }
 
+    pub(super) fn edit_mode_refused(&mut self, out: &mut Vec<Out>) {
+        self.fatal(tr_f!("{} did not confirm the requested access. The task was not sent.", self.who), out);
+    }
+
     /// The agent answered a change: what it says is what the settings are, or it did not, and they are what they were.
     pub(super) fn changed(&mut self, id: &str, before: &str, value: &str, result: Result<Value, Failure>, out: &mut Vec<Out>) {
         let for_side = self.side_wait && self.opts.side.as_ref().is_some_and(|(side_id, side_value)| side_id == id && side_value == value);
@@ -2192,6 +2208,9 @@ impl Engine {
             return;
         };
         change.taken_back = true;
+        if self.task_edit_wait.as_ref().is_some_and(|(id, _)| *id == call) {
+            return self.edit_mode_refused(out);
+        }
         let (id, before, value) = (change.id.clone(), change.before.clone(), change.value.clone());
         let chip = self.give_way_to_newer_changes(call, &id, &before, &value).unwrap_or_else(|| before.clone());
         let failure = Failure { code: INTERNAL_ERROR, message: tr!("no answer").to_string(), data: None };

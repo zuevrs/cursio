@@ -231,10 +231,24 @@ fn only_a_codex_task_edit_can_take_the_workspace_preset_in_place_of_auto() {
     }
 
     let current = ["read-only", "workspace-write", "full-access"];
-    let job = start("Codex", true, "auto", &current);
+    let mut job = start("Codex", true, "auto", &current);
     assert_eq!(job.exit, None);
     assert_eq!(set_of(&job.sent[2]), ("mode".into(), "workspace-write".into()));
+    assert_eq!(job.sent.len(), 3, "the brief waits for confirmation");
+    let ack = |value| json!({"jsonrpc":"2.0","id":3,"result":{"configOptions":[select("mode","Mode","mode",value,&[("workspace-write","Project"), ("full-access","Full")])]}});
+    job.hears(ack("workspace-write"));
     assert_eq!(job.sent[3]["method"], "session/prompt");
+    assert_eq!(job.sent.len(), 4);
+    for failure in [ack("full-access"), json!({"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"not allowed"}})] {
+        let mut denied = start("Codex", true, "auto", &current);
+        denied.hears(failure);
+        assert_eq!(denied.exit, Some(1));
+        assert_eq!(denied.sent.len(), 3, "the brief was not sent");
+    }
+    let mut silent = start("Codex", true, "auto", &current);
+    silent.later(CHANGE_WITHIN + Duration::from_secs(1));
+    assert_eq!(silent.exit, Some(1));
+    assert_eq!(silent.sent.len(), 3);
     let older = start("Codex", true, "auto", &["read-only", "auto", "workspace-write"]);
     assert_eq!(set_of(&older.sent[2]), ("mode".into(), "auto".into()));
     for refused in [

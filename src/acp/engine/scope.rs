@@ -491,7 +491,7 @@ impl Engine {
     /// Whether nothing is to begin: the access waits for the person's word, or for the agent's answer to the change of it that a session that was made again was asked for (it is judged when that
     /// comes, and the first turn of the session is not sent in the access that the answer may refuse), or for the window's word of what omp holds, where the agent lists no access.
     pub(super) fn scope_waits(&self) -> bool {
-        self.scope.held.is_some() || (self.scope.restoring.is_some() && (self.access_change_waits() || self.approval_awaited()))
+        self.task_edit_wait.is_some() || self.scope.held.is_some() || (self.scope.restoring.is_some() && (self.access_change_waits() || self.approval_awaited()))
     }
 
     /// `scope_look` at a time when the Thread may be at rest: what waited for the access goes where that is settled.

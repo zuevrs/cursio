@@ -1407,6 +1407,8 @@ pub struct Engine {
     models_kept: Option<models_kept::Kept>,
     /// A side (`Options::side`) is waiting for the agent to take its read-only setting: nothing that is said is sent before it has (see `hold_for_side`).
     side_wait: bool,
+    /// The approval preset of a delegated edit must be confirmed by this exact request on this session before the brief can leave the window.
+    task_edit_wait: Option<(u64, String)>,
     /// Whether omp's bridge said, when it opened the session, that omp has not listed its models yet, until the update that brings the list (see
     /// `model_wait`).
     models_pending: bool,
@@ -1661,6 +1663,7 @@ impl Engine {
             carried: None,
             models_kept: None,
             side_wait: false,
+            task_edit_wait: None,
             models_pending: false,
             model_wait: None,
             again: retry::Again::default(),
