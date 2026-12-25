@@ -21,7 +21,7 @@ const TITLE: &str = "Check the parser";
 fn request(title: &str) -> crate::assistant_hand::Request {
     crate::assistant_hand::Request {
         title: title.to_string(),
-        statement: "Run the parser on the odd inputs and say which of them it cannot read.".to_string(),
+        statement: format!("Run the parser on these inputs:\n{}Do not change the parser.", "odd input\n".repeat(30)),
         passages: vec![crate::assistant_hand::Passage { source: "the failing log".to_string(), text: "unexpected token at line 4\nunexpected token at line 9".to_string() }],
         files: vec!["src/parser.rs".to_string()],
         access: "read".to_string(),
@@ -155,6 +155,7 @@ fn a_copy_in_the_project_of_an_example_with_a_rule_asks_again_and_none_of_its_ru
         other => panic!("a copy asks again, whatever rule its example has: {other:?}"),
     };
     let offer = card_over(cx, world, OTHER).expect("a card stands over the field of the copy's Thread");
+    assert_eq!(offer.statement.join("\n"), request(TITLE).statement, "the last constraint must be visible before approval");
     assert_eq!((offer.recipient.as_str(), offer.agent.as_str(), offer.op.as_str()), ("Wren", "Codex", op.as_str()), "who answers for the work, who does it, and which task the card is for");
     assert!(card_over(cx, world, MINE).is_none(), "and none stands over Mira's Thread");
     assert_eq!(world.wires.begun().len(), began, "nothing was begun: the rule of the example gave nothing to the copy");

@@ -70,7 +70,7 @@ const KEEP_DAYS: u32 = 7;
 /// How long what the Thread of a task said last is kept for the row that comes back: a result is the Thread's own words, bounded.
 const MOST_WORDS: usize = 4000;
 
-/// The most lines of a passage or of the words of a task that a card carries to be read; the rest is in the task itself.
+/// The most lines of a passage that a card carries to be read; the rest is in the task itself.
 const MOST_LINES: usize = 24;
 
 fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -818,7 +818,7 @@ impl Workspace {
             project: folder,
             edits: preview.access() == Access::Edit,
             mode,
-            statement: lines_of(preview.statement()),
+            statement: preview.statement().lines().map(str::to_owned).collect(),
             pieces,
             notes,
             left_out: preview.omitted().iter().map(|one| (one.what.clone(), one.why.words())).collect(),
