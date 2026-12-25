@@ -41,7 +41,7 @@ impl ChatView {
                 return;
             }
             this.look_for_standing(cx);
-            this.send_written(window, cx);
+            this.send_reviewed(window, cx);
             this.look_for_standing(cx);
         });
     }

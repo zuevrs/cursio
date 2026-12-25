@@ -3,10 +3,7 @@
 //! where it works, before anything is handed over (`Workspace::show_handover`). What the Thread tells is a copy: the card is made again from what the window knows of the assistant, and what goes
 //! is what the card lists and nothing of the Thread besides it.
 //!
-//! TWO NAMED: where the field already names another assistant in full (`@Kit`, or `@"Name with spaces"`, as a word of its own) when one is chosen from the list, the person has named two. The Thread then
-//! tells the window both, in the order that their words stand (`ChatEvent::HandOverPair`), and what each of them would be handed is the words, the selection and the files WITHOUT either name:
-//! neither is told of the other. A third name, a name that cannot be used here and a message that is nothing but the names hand nothing over and say why in the corner of the pane. A name that two
-//! assistants have is no choice (only the list tells them apart) and a word that is the name of no assistant is only a word: with no other assistant named, everything is as it is for one.
+//! Group recipients share the same reviewed context. Only an explicit menu choice can resolve an ambiguous name.
 
 use super::*;
 
@@ -112,10 +109,31 @@ impl ChatView {
         window.focus(&self.focus, cx);
         let draft = self.composer.read(cx).value().to_string();
         let (Some(typed), Some(before)) = (draft.get(range.clone()), draft.get(..range.start)) else { return };
-        // Another assistant that stands in the field in full makes two of them: they are told to the window together (`hand_over_pair`).
-        let beside = self.named_beside(&draft, &range, row, cx);
+        // Resolve full names on either side of the chosen word before opening review.
+        let mut beside: Vec<(Naming, chat_offer::AssistantRow)> = Vec::new();
+        let mut spans = vec![span_of(&draft, range.start, typed)];
+        let mut ambiguous = false;
+        for word in namings(&draft).into_iter().filter(|word| word.at != range.start) {
+            let key = crate::assistants::names::typed_key(&word.name);
+            let mut rows = self.assistant_rows(&word.name, cx).into_iter()
+                .filter(|listed| crate::assistants::names::key(&listed.name) == key);
+            let Some(other) = rows.next() else { continue };
+            if rows.next().is_some() {
+                ambiguous = true;
+                continue;
+            }
+            spans.push(span_of(&draft, word.at, &word.word));
+            if other.id != row.id && !beside.iter().any(|(_, held)| held.id == other.id) {
+                beside.push((word, other));
+            }
+        }
         if !beside.is_empty() {
-            self.hand_over_pair(row, &range, &draft, beside, cx);
+            if ambiguous {
+                self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Choose an assistant from the list"), cx));
+                return;
+            }
+            let words = without(&draft, &spans).trim().to_string();
+            self.hand_over_pair(row, &range, &draft, beside, words, cx);
             return;
         }
         // The word and one space after it go; a line that is not the word's own is as it was.
@@ -141,44 +159,35 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The assistants that the field names in full besides the word at `chosen`, each with its row as the list gives it: a word that says the name of one assistant only (a name that two have is
-    /// no choice: only the list tells them apart), other than the one that was chosen, and each of them once.
-    fn named_beside(&self, draft: &str, chosen: &std::ops::Range<usize>, row: &chat_offer::AssistantRow, cx: &App) -> Vec<(Naming, chat_offer::AssistantRow)> {
-        let mut found: Vec<(Naming, chat_offer::AssistantRow)> = Vec::new();
-        for word in namings(draft).into_iter().filter(|word| word.at != chosen.start) {
+    /// Return anywhere in a draft with full names opens the same review as a menu choice.
+    pub(super) fn review_mentions(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let draft = self.draft(cx);
+        for word in namings(&draft) {
             let key = crate::assistants::names::typed_key(&word.name);
-            let mut same: Vec<chat_offer::AssistantRow> =
-                self.assistant_rows(&word.name, cx).into_iter().filter(|listed| crate::assistants::names::key(&listed.name) == key).collect();
-            if same.len() != 1 {
-                continue;
+            let mut rows = self.assistant_rows(&word.name, cx).into_iter()
+                .filter(|row| crate::assistants::names::key(&row.name) == key);
+            let Some(row) = rows.next() else { continue };
+            if rows.next().is_some() {
+                self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Choose an assistant from the list"), cx));
+            } else {
+                self.hand_over(&row, word.at..word.at + word.word.len(), window, cx);
             }
-            let one = same.remove(0);
-            if one.id != row.id && !found.iter().any(|(_, held)| held.id == one.id) {
-                found.push((word, one));
-            }
+            return true;
         }
-        found
+        false
     }
 
-    /// Two assistants are named: the one that was chosen and the one that `beside` holds. What each would be handed is the field without BOTH words, the selection and the files; the window is told
-    /// in the order that the two words stand. Nothing goes where a third is named, where only the names were written, or where either cannot be used here: the corner says why.
     fn hand_over_pair(
         &mut self,
         row: &chat_offer::AssistantRow,
         range: &std::ops::Range<usize>,
         draft: &str,
         beside: Vec<(Naming, chat_offer::AssistantRow)>,
+        words: String,
         cx: &mut Context<Self>,
     ) {
         let say = |words: &str, cx: &mut Context<Self>| self.terminal.update(cx, |terminal, cx| terminal.note(words, cx));
-        // A message goes to one assistant or to two: a third name is not guessed away.
-        if beside.len() > 1 {
-            say(tr!("A message goes to one or two assistants: name fewer of them"), cx);
-            return;
-        }
-        let Some((other, other_row)) = beside.into_iter().next() else { return };
         let typed = draft.get(range.clone()).unwrap_or_default().to_string();
-        let words = without(draft, &[span_of(draft, range.start, &typed), span_of(draft, other.at, &other.word)]).trim().to_string();
         let (selection, files) = (self.bar_words().unwrap_or_default(), self.attached());
         if words.is_empty() && selection.is_empty() && files.is_empty() {
             say(tr!("There is nothing to hand over: write something, select some text or attach a file"), cx);
@@ -188,7 +197,8 @@ impl ChatView {
             say(why, cx);
             return;
         }
-        if let Some(why) = &other_row.cannot {
+        if let Some((_, other_row)) = beside.iter().find(|(_, other)| other.cannot.is_some()) {
+            let why = other_row.cannot.as_deref().unwrap_or_default();
             say(&format!("{}: {why}", other_row.name), cx);
             return;
         }
@@ -201,9 +211,10 @@ impl ChatView {
             at,
             draft: draft.to_string(),
         };
-        let mut both = [make(&row.id, &typed, range.start), make(&other_row.id, &other.word, other.at)];
+        let mut both = vec![make(&row.id, &typed, range.start)];
+        both.extend(beside.iter().map(|(word, other)| make(&other.id, &word.word, word.at)));
         both.sort_by_key(|handing| handing.at);
-        cx.emit(ChatEvent::HandOverPair(Box::new(both)));
+        cx.emit(ChatEvent::HandOverPair(both.into_boxed_slice()));
         cx.notify();
     }
 
@@ -218,23 +229,22 @@ impl ChatView {
         self.take_out(&draft, range, window, cx);
     }
 
-    /// `hand_over_done` for an assistant that was named in the same field as another (`other`; `ChatEvent::HandOverPair`): the other's word may have left the field already, so the field is also taken
-    /// as it was where it says what it said without that word. Each of the two is taken out of the field when its own message is on the line of its Thread, and not before.
-    pub fn hand_over_done_beside(&mut self, handing: &Handing, other: &Handing, window: &mut Window, cx: &mut Context<Self>) {
-        let now = self.composer.read(cx).value().to_string();
+    /// Startup callbacks can finish in any order. Only accept edits made by this same review.
+    pub(crate) fn hand_over_group_done(&mut self, handing: &Handing, removed: &mut Vec<std::ops::Range<usize>>, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.draft(cx);
         let mine = span_of(&handing.draft, handing.at, &handing.typed);
-        let range = if now == handing.draft {
-            mine
-        } else {
-            let theirs = span_of(&other.draft, other.at, &other.typed);
-            if now != without(&handing.draft, std::slice::from_ref(&theirs)) {
-                return;
-            }
-            // Where the other's word stood before this one's, this one stands that much nearer the start now.
-            let shift = if theirs.start < mine.start { theirs.len() } else { 0 };
-            mine.start - shift..mine.end - shift
-        };
+        let Some(range) = remaining_span(&handing.draft, &now, mine.clone(), removed) else { return };
+        removed.push(mine);
         self.take_out(&now, range, window, cx);
+    }
+
+    #[cfg(test)]
+    pub fn hand_over_done_beside(&mut self, handing: &Handing, other: &Handing, window: &mut Window, cx: &mut Context<Self>) {
+        let mut removed = Vec::new();
+        if self.draft(cx) != handing.draft {
+            removed.push(span_of(&other.draft, other.at, &other.typed));
+        }
+        self.hand_over_group_done(handing, &mut removed, window, cx);
     }
 
     /// The `range` of `draft` (in bytes), which is what the field says, is taken out of the field.
@@ -245,5 +255,46 @@ impl ChatView {
         self.composer.update(cx, |composer, cx| composer.replace_text_in_range(Some(range), "", window, cx));
         self.draft_save_now(cx);
         cx.notify();
+    }
+}
+
+fn remaining_span(draft: &str, now: &str, mine: std::ops::Range<usize>, removed: &[std::ops::Range<usize>]) -> Option<std::ops::Range<usize>> {
+    if removed.contains(&mine) || now != without(draft, removed) {
+        return None;
+    }
+    let shift: usize = removed.iter().filter(|span| span.end <= mine.start).map(|span| span.len()).sum();
+    Some(mine.start - shift..mine.end - shift)
+}
+
+#[cfg(test)]
+mod group_tests {
+    use super::*;
+
+    #[test]
+    fn inline_names_and_quoted_names_keep_non_recipient_text() {
+        let draft = "check @Mira with @\"Helper two\" and @Kit now mail@host";
+        let names = namings(draft);
+        assert_eq!(names.iter().map(|one| one.name.as_str()).collect::<Vec<_>>(), ["Mira", "Helper two", "Kit"]);
+        let spans: Vec<_> = names.iter().map(|one| span_of(draft, one.at, &one.word)).collect();
+        assert_eq!(without(draft, &spans), "check with and now mail@host");
+    }
+
+    #[test]
+    fn completion_order_and_edits() {
+        let draft = "Я @A check @B with @C now";
+        let spans: Vec<_> = namings(draft).iter().map(|word| span_of(draft, word.at, &word.word)).collect();
+        for order in [[1, 0, 2], [2, 1, 0], [0, 2, 1]] {
+            let mut removed = Vec::new();
+            let mut now = draft.to_string();
+            for index in order {
+                let mine = spans[index].clone();
+                assert!(remaining_span(draft, "edited", mine.clone(), &removed).is_none());
+                let range = remaining_span(draft, &now, mine.clone(), &removed).unwrap();
+                now.replace_range(range, "");
+                removed.push(mine.clone());
+                assert!(remaining_span(draft, &now, mine, &removed).is_none());
+            }
+            assert_eq!(now, "Я check with now");
+        }
     }
 }

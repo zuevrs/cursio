@@ -398,3 +398,64 @@ fn pair_confirmation_preserves_an_unrelated_draft(cx: &mut TestAppContext) {
     assert_eq!(said_all().len(), 1);
     assert_eq!(said_all()[0].0.as_deref(), Some("conv-claude"));
 }
+
+#[gpui_kit::test]
+fn three_threads_cancel_then_answer_once_in_reverse_order(cx: &mut TestAppContext) {
+    exercise_three(cx, "send-three", false);
+}
+
+#[gpui_kit::test]
+fn revoked_middle_recipient_does_not_stop_its_neighbors(cx: &mut TestAppContext) {
+    exercise_three(cx, "send-revoked", true);
+}
+
+fn exercise_three(cx: &mut TestAppContext, tag: &str, revoke: bool) {
+    let _no_path = NoProgramsOnPath::new();
+    let _link = crate::terminal::pretend_link_up();
+    const WREN: PaneId = 7744;
+    let (opened, store, [mira, kit, wren]) = recipients(cx, tag, [
+        ("Mira", "claude", "Claude Code", MIRA),
+        ("Kit", "codex", "Codex", KIT),
+        ("Wren", "gemini", "Gemini CLI", WREN),
+    ]);
+    let (_guard, handle, ws, _clock) = opened;
+    ChatView::forget_told();
+    let [mut first, mut second] = named(&mira, &kit, WORDS);
+    let draft = format!("@Mira @Kit @Wren {WORDS}");
+    first.draft = draft.clone();
+    second.draft = draft.clone();
+    let third = Handing { assistant: wren.as_str().to_string(), typed: "@Wren".into(), at: 11, ..first.clone() };
+    let show = |cx: &mut TestAppContext| {
+        with(cx, handle, &ws, |ws, window, cx| ws.show_handover_pair(SOURCE, [first.clone(), second.clone(), third.clone()], window, cx));
+        assert!(card_is_open(cx, &ws));
+        assert!(said_all().is_empty());
+    };
+    show(cx);
+    with(cx, handle, &ws, |ws, window, cx| ws.leave_handover_card(window, cx));
+    assert!(!card_is_open(cx, &ws));
+    show(cx);
+    if revoke {
+        let snapshot = store.read();
+        let current = snapshot.get(&kit).unwrap();
+        store.revoke_project(&kit, current.revision, &current.allowed[0].project).unwrap();
+    }
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.confirm_handover(window, cx);
+        ws.confirm_handover(window, cx);
+    });
+    steps::settle(cx, handle);
+    let expected = if revoke { 2 } else { 3 };
+    assert_eq!(said_all().len(), expected);
+    for (pane, name, session) in [(WREN, "Wren", "conv-gemini"), (KIT, "Kit", "conv-codex"), (MIRA, "Mira", "conv-claude")] {
+        let messages = delivery_for(session);
+        if revoke && pane == KIT {
+            assert!(messages.is_empty());
+            assert!(draft_of(cx, &ws, pane).is_empty());
+            continue;
+        }
+        assert_eq!(messages.len(), 1);
+        Adapter::new(pane, name).answers(cx, &ws, &messages[0].1);
+        assert_eq!(rows_of(cx, &ws, pane).agent.len(), 1);
+        assert_eq!(said_all().len(), expected);
+    }
+}

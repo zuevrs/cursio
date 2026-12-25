@@ -9,10 +9,7 @@
 //! conversation, as a press on its line does) and the message is put on ITS line with the files attached: nothing is sent, the person reads it and sends it. The word that named the assistant then leaves
 //! the field it was typed in, where that field still says what it said.
 //!
-//! TWO NAMED (`show_handover_pair`): where the field names two assistants, the same card says who each is and where each works, once for each, and what goes, which is the same for both and has neither name
-//! in it. A press asks again for each of the two on its own, as the sheet of a reply to several Threads does: one that cannot take it now is refused alone with its reason and does not stop the other, one that
-//! was changed meanwhile is shown again alone, and each message is put on the line of the Thread of its own assistant, once, and sent by nobody. The word of each leaves the field when its own message is on its
-//! line, so one that did not arrive is still named there. The two never see each other: no word, Thread or answer of the one reaches the other.
+//! Group confirmation checks every preview before opening Threads. A changed recipient needs fresh consent.
 
 use super::assistants::{Act, refused_words, why_words, whose_words};
 use super::*;
@@ -56,6 +53,8 @@ pub(super) struct Second {
     pub(super) changed: bool,
 }
 
+type Removed = std::rc::Rc<std::cell::RefCell<Vec<std::ops::Range<usize>>>>;
+
 /// The card while it is open.
 pub(super) struct Card {
     /// The Thread that the words came from.
@@ -63,10 +62,11 @@ pub(super) struct Card {
     /// What was shown: who gets it, where it works, and what goes.
     pub(super) preview: Preview,
     handing: Handing,
-    /// The other assistant that the card is for, where two were named (`show_handover_pair`): the same parcel goes to each, and each is asked again on its own.
+    /// The second row keeps the existing pair controls. Further rows follow in draft order.
     pub(super) also: Option<Second>,
-    /// The word of another assistant that was named in the same field and went its own way (it was handed its message, or it was refused): it may have left the field already.
-    beside: Option<Handing>,
+    rest: Vec<Second>,
+    /// Ranges already removed from this review, shared with pending startup callbacks.
+    beside: Option<Removed>,
     /// The place of the keyboard while the card is open.
     pub(super) focus: FocusHandle,
     /// The button that a Return presses.
@@ -74,7 +74,7 @@ pub(super) struct Card {
     /// The assistant was not as it was when the card was first shown: this is how it is now, and it has not been handed anything.
     pub(super) changed: bool,
     /// Tab and Shift-Tab, asked for before the window root's binding of them is, for as long as the card is open (`handover_tab`).
-    memory: [Option<(String, String)>; 2],
+    memory: Vec<Option<(String, String)>>,
     _tab: Subscription,
 }
 
@@ -84,7 +84,8 @@ struct ToShow {
     preview: Preview,
     handing: Handing,
     also: Option<Second>,
-    beside: Option<Handing>,
+    rest: Vec<Second>,
+    beside: Option<Removed>,
     changed: bool,
 }
 
@@ -98,7 +99,7 @@ struct Delivery {
     quoted: bool,
     handing: Handing,
     /// The word of the other assistant that was named in the same field, where one was.
-    beside: Option<Handing>,
+    beside: Option<Removed>,
     send: bool,
     sendable: handover::Sendable,
 }
@@ -212,38 +213,44 @@ impl Workspace {
             return;
         }
         match self.handover_now(pane, &id, cx, |snapshot, folder, facts| handover::show(snapshot, &id, "", folder, parcel, facts)) {
-            Ok(preview) => self.open_card(ToShow { pane, preview, handing, also: None, beside: None, changed: false }, window, cx),
+            Ok(preview) => self.open_card(ToShow { pane, preview, handing, also: None, rest: Vec::new(), beside: None, changed: false }, window, cx),
             Err((_, words)) => self.say_here(words, true, cx),
         }
     }
 
-    /// Two assistants were named in the field of the Thread in `pane` (`ChatEvent::HandOverPair`): the card of what EACH would be handed, who each is and where each works, or the reason that nothing
-    /// can be. Both are read now and each on its own; where either cannot be handed this, no card opens and the corner says which and why. The two get one and the same parcel, with neither name in it:
-    /// anything else is not a card of this kind.
-    pub(super) fn show_handover_pair(&mut self, pane: PaneId, both: [Handing; 2], window: &mut Window, cx: &mut Context<Self>) {
-        let [first, other] = both;
-        let (Some(one), Some(two)) = (AssistantId::parse(&first.assistant), AssistantId::parse(&other.assistant)) else { return };
-        let parcel = parcel_of(&first);
-        if one == two || parcel.is_empty() || parcel != parcel_of(&other) {
-            return;
-        }
-        let shown = (
-            self.handover_now(pane, &one, cx, |snapshot, folder, facts| handover::show(snapshot, &one, "", folder, parcel.clone(), facts)),
-            self.handover_now(pane, &two, cx, |snapshot, folder, facts| handover::show(snapshot, &two, "", folder, parcel.clone(), facts)),
-        );
-        match shown {
-            (Ok(preview), Ok(second)) => {
-                let also = Some(Second { preview: second, handing: other, changed: false });
-                self.open_card(ToShow { pane, preview, handing: first, also, beside: None, changed: false }, window, cx);
+    /// Resolve every recipient before asking for consent. Reject duplicate identities and mixed parcels.
+    pub(super) fn show_handover_pair(&mut self, pane: PaneId, group: impl IntoIterator<Item = Handing>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut shown = Vec::new();
+        let mut ids = Vec::new();
+        let mut shared: Option<Parcel> = None;
+        for handing in group {
+            let Some(id) = AssistantId::parse(&handing.assistant) else { return };
+            let parcel = parcel_of(&handing);
+            if ids.contains(&id) || parcel.is_empty() || shared.as_ref().is_some_and(|first| first != &parcel) {
+                return;
             }
-            (one_shown, two_shown) => {
-                let said: Vec<String> = [(one_shown.err(), &one), (two_shown.err(), &two)]
-                    .into_iter()
-                    .filter_map(|(stopped, id)| stopped.map(|(_, words)| spoken(&self.assistant_name(id), &words)))
-                    .collect();
-                self.say_here(said.join(" \u{b7} "), true, cx);
+            shared.get_or_insert_with(|| parcel.clone());
+            match self.handover_now(pane, &id, cx, |snapshot, folder, facts| handover::show(snapshot, &id, "", folder, parcel, facts)) {
+                Ok(preview) => shown.push((handing, preview)),
+                Err((_, words)) => {
+                    self.say_here(spoken(&self.assistant_name(&id), &words), true, cx);
+                    return;
+                }
             }
+            ids.push(id);
         }
+        if shown.len() >= 2 {
+            self.review_group(pane, shown, Default::default(), false, window, cx);
+        }
+    }
+
+    fn review_group(&mut self, pane: PaneId, shown: Vec<(Handing, Preview)>, removed: Removed, changed: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let mut rows = shown.into_iter();
+        let Some((handing, preview)) = rows.next() else { return };
+        let mut others = rows.map(|(handing, preview)| Second { handing, preview, changed });
+        let also = others.next();
+        let rest = others.collect();
+        self.open_card(ToShow { pane, preview, handing, also, rest, beside: Some(removed), changed }, window, cx);
     }
 
     /// The name that an assistant has now, empty where it has none.
@@ -253,7 +260,7 @@ impl Workspace {
 
     /// The card comes down over the window, with the ring on Hand over and the keyboard in it.
     fn open_card(&mut self, made: ToShow, window: &mut Window, cx: &mut Context<Self>) {
-        let ToShow { pane, preview, handing, also, beside, changed } = made;
+        let ToShow { pane, preview, handing, also, rest, beside, changed } = made;
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         // Tab and Shift-Tab move the ring between the two buttons. The window root binds them to move the keyboard on, and a binding is used before a listener of keys is asked: with the
@@ -269,8 +276,11 @@ impl Workspace {
                 cx.stop_propagation();
             }
         });
-        let memory = [self.handover_memory(&preview, cx), also.as_ref().and_then(|other| self.handover_memory(&other.preview, cx))];
-        self.assistants.handing = Some(Card { memory, pane, preview, handing, also, beside, focus, stand: Stand::Hand, changed, _tab: tab });
+        let mut memory = vec![self.handover_memory(&preview, cx)];
+        if let Some(second) = &also {
+            memory.extend(std::iter::once(second).chain(&rest).map(|row| self.handover_memory(&row.preview, cx)));
+        }
+        self.assistants.handing = Some(Card { memory, pane, preview, handing, also, rest, beside, focus, stand: Stand::Hand, changed, _tab: tab });
         cx.notify();
     }
 
@@ -288,13 +298,20 @@ impl Workspace {
     pub(super) fn confirm_handover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Taken at once: a second press, or a key held down, finds no card.
         let Some(mut card) = self.assistants.handing.take() else { return };
-        // Two were named: each of them is asked again on its own.
+        // Recheck each recipient against its own preview.
         if let Some(second) = card.also.take() {
             self.confirm_handover_pair(card, second, window, cx);
             return;
         }
         let id = card.preview.cover.id.clone();
         match self.handover_now(card.pane, &id, cx, |snapshot, folder, facts| handover::confirm(snapshot, &card.preview, "", folder, facts)) {
+            Ok(_) if card.beside.is_some() && self.handover_memory(&card.preview, cx) != card.memory[0] => {
+                card.memory[0] = self.handover_memory(&card.preview, cx);
+                card.changed = true;
+                window.focus(&card.focus, cx);
+                self.assistants.handing = Some(card);
+                cx.notify();
+            }
             Ok(sendable) => self.hand_over_to(card, sendable, window, cx),
             Err((Stop::Changed, _)) => {
                 let again = self.handover_now(card.pane, &id, cx, |snapshot, folder, facts| handover::show(snapshot, &id, "", folder, card.preview.parcel.clone(), facts));
@@ -351,7 +368,7 @@ impl Workspace {
                 // field takes it.
                 let keyboard_here = this.panes.get(&target).is_some_and(|found| found.holds_keyboard(window, cx));
                 // Recheck after startup so a draft written while waiting cannot go with the approved message.
-                if send && (target == source || chat.read(cx).has_draft(cx) || chat.read(cx).editing_draft(cx).is_some()) {
+                if beside.is_some() && (target == source || chat.read(cx).has_draft(cx) || chat.read(cx).editing_draft(cx).is_some()) {
                     this.say_for(target, tr!("Message skipped: finish the draft in this Thread first").to_string(), true, SETTLED, cx);
                     return;
                 }
@@ -372,7 +389,7 @@ impl Workspace {
                 // The word that named the assistant leaves the field that it was typed in, where that field still says what it said.
                 if let Some(from) = this.panes.get(&source).and_then(|pane| pane.chat.clone()) {
                     match &beside {
-                        Some(other) => from.update(cx, |from, cx| from.hand_over_done_beside(&handing, other, window, cx)),
+                        Some(other) => from.update(cx, |from, cx| from.hand_over_group_done(&handing, &mut other.borrow_mut(), window, cx)),
                         None => from.update(cx, |from, cx| from.hand_over_done(&handing, window, cx)),
                     }
                 }
@@ -387,53 +404,48 @@ impl Workspace {
     /// said so, with its reason, and receives nothing. Both are read before either is handed anything, and the one that was named first is the Thread that is in front when both are there.
     fn confirm_handover_pair(&mut self, card: Card, second: Second, window: &mut Window, cx: &mut Context<Self>) {
         let (pane, quoted) = (card.pane, !card.preview.parcel.selection.is_empty());
-        let handings = [card.handing.clone(), second.handing.clone()];
+        let removed = card.beside.unwrap_or_default();
+        let mut recipients = vec![(card.handing, card.preview), (second.handing, second.preview)];
+        recipients.extend(card.rest.into_iter().map(|row| (row.handing, row.preview)));
+        let group_size = recipients.len();
         let (mut ready, mut again, mut said) = (Vec::new(), Vec::new(), Vec::new());
-        for (at, shown) in [card.preview, second.preview].into_iter().enumerate() {
+        for ((handing, shown), reviewed) in recipients.into_iter().zip(card.memory) {
             match self.handover_now(pane, &shown.cover.id, cx, |snapshot, folder, facts| handover::confirm(snapshot, &shown, "", folder, facts)) {
+                Ok(_) if self.handover_memory(&shown, cx) != reviewed => again.push((handing, shown)),
                 Ok(sendable) => {
                     let act = self.assistant_act(sendable.to.as_str(), cx);
                     match deliverable(&act) {
-                        Ok(()) => ready.push((at, act, sendable)),
+                        Ok(()) => ready.push((handing, act, sendable)),
                         Err(words) => said.push(spoken(&shown.cover.name, &words)),
                     }
                 }
-                Err((Stop::Changed, _)) => again.push((at, shown)),
+                Err((Stop::Changed, _)) => again.push((handing, shown)),
                 Err((_, words)) => said.push(spoken(&shown.cover.name, &words)),
             }
         }
         let delivered = ready.len();
-        let send = delivered == 2;
+        // For a pair reduced to one, keep the established draft review. Larger groups deliver independently.
+        let send = group_size > 2 || delivered == 2;
         // The Threads are begun or brought forward from the last to the first, so that the Thread of the one named first is the one in front.
-        for (at, act, sendable) in ready.into_iter().rev() {
-            let delivery = Delivery { act, source: pane, quoted, send, handing: handings[at].clone(), beside: Some(handings[1 - at].clone()), sendable };
+        for (handing, act, sendable) in ready.into_iter().rev() {
+            let delivery = Delivery { act, source: pane, quoted, send, handing, beside: Some(removed.clone()), sendable };
             self.put_handed_message(delivery, window, cx);
         }
         // What changed is looked at again, and the card opens again for it as it is now, alone where the other went its own way.
         let mut fresh = Vec::new();
-        for (at, shown) in again {
+        for (handing, shown) in again {
             match self.handover_now(pane, &shown.cover.id, cx, |snapshot, folder, facts| handover::show(snapshot, &shown.cover.id, "", folder, shown.parcel.clone(), facts)) {
-                Ok(now) => fresh.push((at, now)),
+                Ok(now) => fresh.push((handing, now)),
                 Err((_, words)) => said.push(spoken(&shown.cover.name, &words)),
             }
         }
         if !said.is_empty() {
             self.say_here(said.join(" \u{b7} "), true, cx);
         }
-        let last = fresh.pop();
-        let made = match (fresh.pop(), last) {
-            (Some((_, preview)), Some((_, other))) => {
-                let also = Some(Second { preview: other, handing: handings[1].clone(), changed: true });
-                Some(ToShow { pane, preview, handing: handings[0].clone(), also, beside: None, changed: true })
-            }
-            (None, Some((at, preview))) => Some(ToShow { pane, preview, handing: handings[at].clone(), also: None, beside: Some(handings[1 - at].clone()), changed: true }),
-            _ => None,
-        };
-        match made {
-            Some(made) => self.open_card(made, window, cx),
-            // Where no Thread was handed anything, the keyboard that was in the card goes back to where it was.
-            None if delivered == 0 => self.focus_current(window, cx),
-            None => {}
+        if !fresh.is_empty() {
+            self.review_group(pane, fresh, removed, true, window, cx);
+        } else if delivered == 0 {
+            self.focus_current(window, cx);
         }
         cx.notify();
     }
@@ -543,11 +555,12 @@ impl Workspace {
         let fact = |label: &'static str, body: gpui_kit::AnyElement| anatomy::fact(anatomy::label(&theme, label), body).into_any_element();
         let line = |words: String, ink: Hsla| anatomy::sub(ink).child(SharedString::from(words)).into_any_element();
         // What was written or selected, as it stands: each of its lines on a line of its own, in a box that scrolls where it is long.
-        let shown = |id: &'static str, words: &str| {
+        let shown = |id: &str, words: &str| {
+            let id = SharedString::from(id.to_string());
             let lines: Vec<gpui_kit::AnyElement> =
                 words.split('\n').map(|row| div().child(SharedString::from(if row.is_empty() { " ".to_string() } else { row.to_string() })).into_any_element()).collect();
             let body = div()
-                .id(id)
+                .id(id.clone())
                 .flex()
                 .flex_col()
                 .max_h(px(SHOWN_HEIGHT))
@@ -563,7 +576,7 @@ impl Workspace {
         };
 
         // Who gets it and where it works, once for each assistant that the card is for. Where there are two, what changed of one stands under it and not at the foot, so that it says whose it is.
-        let recipient = |preview: &Preview, changed: bool, second: bool| -> Vec<gpui_kit::AnyElement> {
+        let recipient = |preview: &Preview, changed: bool, index: usize| -> Vec<gpui_kit::AnyElement> {
             let cover = &preview.cover;
             let place = crate::procinfo::home().map_or_else(|| cover.project.clone(), |home| crate::agent_sheet::tilde_in(&home, Path::new(&cover.project)));
             let works = match cover.reach {
@@ -575,16 +588,16 @@ impl Workspace {
                 None => format!("{} \u{b7} {}", cover.name, cover.agent),
             };
             let mut facts: Vec<gpui_kit::AnyElement> = vec![fact(tr!("To"), line(who, theme.text)), fact(tr!("Works in"), line(works, theme.text))];
-            if let Some((rules, memory)) = &card.memory[usize::from(second)] {
+            if let Some((rules, memory)) = &card.memory[index] {
                 if !rules.trim().is_empty() {
-                    let id = if second { "handover-rules-second" } else { "handover-rules" };
-                    facts.push(fact(tr!("Rules"), shown(id, rules)));
+                    let id = match index { 0 => "handover-rules".into(), 1 => "handover-rules-second".into(), _ => format!("handover-rules-{index}") };
+                    facts.push(fact(tr!("Rules"), shown(&id, rules)));
                 }
-                let id = if second { "handover-memory-second" } else { "handover-memory" };
+                let id = match index { 0 => "handover-memory".into(), 1 => "handover-memory-second".into(), _ => format!("handover-memory-{index}") };
                 let body = if memory.is_empty() {
                     line(tr!("No new decisions for this Thread").to_string(), theme.text_dim)
                 } else {
-                    shown(id, memory)
+                    shown(&id, memory)
                 };
                 facts.push(fact(tr!("Memory"), body));
             } else {
@@ -598,9 +611,11 @@ impl Workspace {
             }
             facts
         };
-        let mut facts = recipient(&card.preview, card.also.is_some() && card.changed, false);
+        let mut facts = recipient(&card.preview, card.also.is_some() && card.changed, 0);
         if let Some(second) = &card.also {
-            facts.extend(recipient(&second.preview, second.changed, true));
+            for (index, row) in std::iter::once(second).chain(&card.rest).enumerate() {
+                facts.extend(recipient(&row.preview, row.changed, index + 1));
+            }
         }
         facts.push(line(tr!("Rules and memory are checked again at send time. This review grants no access.").to_string(), theme.text_dim));
         if !parcel.words.trim().is_empty() {
@@ -635,6 +650,10 @@ impl Workspace {
         }
 
         let (title, said) = match &card.also {
+            Some(_) if !card.rest.is_empty() => (
+                tr_f!("Send to {count} assistants", count = card.rest.len() + 2),
+                tr!("Each available assistant receives one message in its own Thread."),
+            ),
             Some(second) => (
                 tr_f!("Hand over to {first} and {second}", first = cover.name, second = second.preview.cover.name),
                 tr!("Send once to each Thread. If only one assistant is available, review its draft before sending."),

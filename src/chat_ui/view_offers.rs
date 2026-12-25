@@ -574,7 +574,10 @@ impl ChatView {
                 // another kind of mention (`folder:`, `git:`) or for the Threads alone names none.
                 if !alone && !chat_offer::git_asked(&word.typed) && !word.typed.contains(':') {
                     let at = rows.iter().rposition(|row| matches!(row, Offer::Hint(_) | Offer::Context(_))).map_or(0, |at| at + 1);
-                    let assistants = self.assistant_rows(&word.typed, cx);
+                    // Return on an exact name reviews it even when a file or a longer name also matches.
+                    let mut assistants = self.assistant_rows(&word.typed, cx);
+                    let key = crate::assistants::names::typed_key(&word.typed);
+                    assistants.sort_by_key(|row| crate::assistants::names::key(&row.name) != key);
                     rows.splice(at..at, assistants.into_iter().map(Offer::Assistant));
                 }
                 // What `@git:` asks for is the commits and the branches: no Thread is named by the word of it.

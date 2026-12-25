@@ -145,13 +145,13 @@ fn a_name_with_spaces_is_named_in_quotes_and_leaves_the_words_with_its_quotes(cx
 }
 
 #[gpui_kit::test]
-fn three_names_a_name_that_cannot_be_used_and_the_names_alone_tell_the_window_nothing_and_leave_the_field_as_it_is(cx: &mut TestAppContext) {
+fn a_name_that_cannot_be_used_and_the_names_alone_tell_the_window_nothing_and_leave_the_field_as_it_is(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = window_with_helpers(cx, "at-pair-refused");
     let (heard, _subscription) = told(cx, &view);
-    for draft in ["@Kit @Wren check @mir", "@\"Helper two\" @Kit check @mir", "@Kat check @mir", "@Kit @mir"] {
+    for draft in ["@Kat check @mir", "@Kit @mir"] {
         type_all(cx, handle, &view, draft);
         choose(cx, handle, &view, "Mira");
-        assert!(heard.borrow().is_empty(), "{draft:?} hands nothing over, and neither is it guessed which two were meant");
+        assert!(heard.borrow().is_empty(), "{draft:?} hands nothing over, and the draft is retained");
         cx.update(|cx| assert_eq!(view.read(cx).draft(cx), draft, "and the words are as they were"));
     }
 }
@@ -213,4 +213,41 @@ fn each_name_leaves_the_field_when_its_own_message_is_in_place_in_whatever_order
     let written = cx.update(|cx| view.read(cx).draft(cx));
     assert_eq!(done(cx, &kit, &mira), written, "a field that changed since is not touched");
     assert_eq!(done(cx, &mira, &kit), written);
+}
+
+#[gpui_kit::test]
+fn three_names_review_once_from_the_menu_or_return(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = window_with_helpers(cx, "at-group");
+    let (heard, _subscription) = told(cx, &view);
+    type_all(cx, handle, &view, "@Kit @Wren check @mir");
+    choose(cx, handle, &view, "Mira");
+    let draft = "check @Kit @Wren @Mira now";
+    type_all(cx, handle, &view, draft);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.send(window, cx))).unwrap();
+    cx.run_until_parked();
+    let groups = heard.borrow();
+    assert_eq!(groups.len(), 2);
+    for (group, words) in groups.iter().zip(["check", "check now"]) {
+        assert_eq!(group.iter().map(|row| row.assistant.as_str()).collect::<Vec<_>>(), ["a-kit", "a-wren", "a-mira"]);
+        assert!(group.iter().all(|row| row.words == words));
+    }
+    cx.update(|cx| assert_eq!(view.read(cx).draft(cx), draft));
+}
+
+#[gpui_kit::test]
+fn repeated_names_are_one_recipient_and_ambiguous_names_stop_group_review(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = window_with_helpers(cx, "at-group-repeat");
+    let (heard, _subscription) = told(cx, &view);
+    for draft in ["@Twin @Kit @Wren check @mir", "@Kat @Kit @Wren check @mir", "@Kit @Wren @mir"] {
+        type_all(cx, handle, &view, draft);
+        choose(cx, handle, &view, "Mira");
+        assert!(heard.borrow().is_empty());
+        cx.update(|cx| assert_eq!(view.read(cx).draft(cx), draft));
+    }
+    type_all(cx, handle, &view, "@Kit @Wren @Kit check @mir");
+    choose(cx, handle, &view, "Mira");
+    let groups = heard.borrow();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].len(), 3);
+    assert!(groups[0].iter().all(|one| one.words == "check"));
 }

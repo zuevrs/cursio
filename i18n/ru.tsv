@@ -12825,3 +12825,6 @@ Examples	Примеры
 Clear example	Убрать пример
 Leaving this out affects only this task.	Исключение действует только для этой задачи.
 Memory changed. Press the handover button to refresh the preview, then review it before sending.	Память изменилась. Нажмите кнопку передачи, чтобы обновить список, и проверьте его перед отправкой.
+Choose an assistant from the list	Выберите ассистента из списка
+Send to {count} assistants	Отправить ассистентам ({count})
+Each available assistant receives one message in its own Thread.	Каждый доступный ассистент получит одно сообщение в своём Треде.

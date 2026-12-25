@@ -51,17 +51,24 @@ fn alone(kit: &AssistantId, words: &str) -> Handing {
 /// A window with a Thread (`SOURCE`) in which Mira and Kit are named, and the Thread of each (`MIRA` for Mira, `KIT` for Kit) open and up in a tab of its own: what a session of the conversation tells a
 /// pane makes it one, so that no agent is started. The Thread of the words is in front.
 fn world(cx: &mut TestAppContext, tag: &str) -> (Opened, Store, AssistantId, AssistantId) {
-    let (opened, store) = scene(cx, tag, &[(SOURCE, "one"), (MIRA, "two"), (KIT, "three")]);
+    let (opened, store, [mira, kit]) = recipients(cx, tag, [("Mira", "claude", "Claude Code", MIRA), ("Kit", "codex", "Codex", KIT)]);
+    (opened, store, mira, kit)
+}
+
+fn recipients<const N: usize>(cx: &mut TestAppContext, tag: &str, members: [(&str, &str, &str, PaneId); N]) -> (Opened, Store, [AssistantId; N]) {
+    let mut tabs = vec![(SOURCE, "one")];
+    tabs.extend(members.iter().map(|&(name, _, _, pane)| (pane, name)));
+    let (opened, store) = scene(cx, tag, &tabs);
     let ws = opened.2.clone();
-    found_agents(cx, &ws, &["claude", "codex"]);
+    found_agents(cx, &ws, &members.iter().map(|member| member.1).collect::<Vec<_>>());
     let root = project_folder(&format!("handover-pair-{tag}"));
-    for pane in [SOURCE, MIRA, KIT] {
+    for &(pane, _) in &tabs {
         let terminal = cx.update(|cx| ws.read(cx).panes[&pane].terminal.clone());
         let folder = root.clone();
         cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = Some(folder)));
     }
     let mut ids = Vec::new();
-    for (name, key, who, pane) in [("Mira", "claude", "Claude Code", MIRA), ("Kit", "codex", "Codex", KIT)] {
+    for (name, key, who, pane) in members {
         let id = store.create(Draft { talks: seat(key), ..of_project(name, &root.to_string_lossy()) }).expect("made");
         let conversation = format!("conv-{key}");
         tie(&store, &id, &root, key, &conversation);
@@ -77,14 +84,12 @@ fn world(cx: &mut TestAppContext, tag: &str) -> (Opened, Store, AssistantId, Ass
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Reset, hello], cx)));
     changed(cx, &ws);
     steps::settle(cx, opened.1);
-    for pane in [SOURCE, MIRA, KIT] {
+    for &(pane, _) in &tabs {
         assert!(cx.update(|cx| ws.read(cx).panes[&pane].shows_chat()), "the Thread of pane {pane} is up");
     }
     with(cx, opened.1, &ws, |ws, window, cx| ws.select_tab_at(0, window, cx));
     settle(cx);
-    let kit = ids.pop().expect("Kit is made");
-    let mira = ids.pop().expect("Mira is made");
-    (opened, store, mira, kit)
+    (opened, store, ids.try_into().ok().unwrap())
 }
 
 /// What is written in the field of the Thread of `pane`.

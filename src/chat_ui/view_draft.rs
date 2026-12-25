@@ -1789,10 +1789,21 @@ impl ChatView {
     /// `send`, as the key that asked does it. Command and Return, while a turn is at work and the agent takes a message into it, sends the
     /// message in at once as `Send now` on a message that waits does; in every other state it is what Return is (`send_ways`).
     pub(super) fn send_with(&mut self, key: send_ways::SendKey, window: &mut Window, cx: &mut Context<Self>) {
+        self.send_inner(key, false, window, cx);
+    }
+
+    pub(super) fn send_reviewed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.send_inner(send_ways::SendKey::Plain, true, window, cx);
+    }
+
+    fn send_inner(&mut self, key: send_ways::SendKey, reviewed: bool, window: &mut Window, cx: &mut Context<Self>) {
         // The spent budget of the Task stands over the field: nothing is said until it is answered, and what was written stays in the field
         // (`budget_guard.rs`: the cost is read again here, for another Thread of the Task may have spent it since).
         self.budget_look_again(cx);
         if self.words_wait() {
+            return;
+        }
+        if !reviewed && self.review_mentions(window, cx) {
             return;
         }
         // What is written on the page of an assistant goes on into its conversation, which is this Thread's own: the page gives way to the list, and no other Thread is begun (`assistant_space.rs`). It gives
