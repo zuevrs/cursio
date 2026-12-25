@@ -193,6 +193,8 @@ pub struct Item {
     pub key: String,
     pub title: String,
     pub stand: Stand,
+    pub executor: String,
+    pub caller: Option<String>,
     /// When it last changed, in seconds since 1970.
     pub at: u64,
     pub go: Go,
@@ -333,7 +335,11 @@ fn title_of(task: &Operation) -> String {
 
 fn item_of(task: &Operation) -> Item {
     let key = task.id.as_str().to_string();
-    Item { title: title_of(task), stand: Stand::of(task), at: task.changed.max(task.made), go: Go::Task(key.clone()), key }
+    Item {
+        executor: crate::assistants::lines::agent_name(&task.executor.agent),
+        caller: task.caller.binding.as_ref().map(|id| id.as_str().to_string()),
+        title: title_of(task), stand: Stand::of(task), at: task.changed.max(task.made), go: Go::Task(key.clone()), key,
+    }
 }
 
 fn note_of(one: &Decision) -> Note {
@@ -397,7 +403,7 @@ pub fn build(facts: &Facts<'_>) -> Space {
     let waiting_rules: Vec<Item> = notes
         .iter()
         .filter(|note| note.waits)
-        .map(|note| Item { key: note.key.clone(), title: note.words.clone(), stand: Stand::NeedsYou(Need::Yes), at: note.at, go: Go::Decisions })
+        .map(|note| Item { caller: None, executor: String::new(), key: note.key.clone(), title: note.words.clone(), stand: Stand::NeedsYou(Need::Yes), at: note.at, go: Go::Decisions })
         .collect();
     let moved: Vec<Item> = tasks.iter().filter(|item| !item.stand.asks_you() && day(item.at) == today).cloned().collect();
     let done = moved.iter().filter(|item| item.stand == Stand::Done).count();

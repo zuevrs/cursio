@@ -541,6 +541,7 @@ impl ChatView {
         let voiced = self.voice_middle_state(cx).is_some();
         let space = if voiced || (covered && !start.plain_fresh) { None } else { self.space_up(cx) };
         let spaced = space.is_some();
+        self.prepare_history_search(spaced, window, cx);
         // A saved Thread whose session has just loaded comes in over 150 ms, the WHOLE list at once and never a row at a time (F05, `quiet_start::ListFade`): a list that was in
         // sight, a turn that is alive and a row that is added fade nothing. A frame is asked for while it goes, unless the clock is stepped by hand.
         let list_in = {

@@ -22,7 +22,7 @@ fn ada() -> Addressee {
 }
 
 fn line(key: &str, title: &str, stand: Stand) -> crate::assistant_space::Item {
-    crate::assistant_space::Item { key: key.into(), title: title.into(), stand, at: 1_800_000_000, go: Go::Task(key.into()) }
+    crate::assistant_space::Item { executor: "Codex".into(), caller: None, key: key.into(), title: title.into(), stand, at: 1_800_000_000, go: Go::Task(key.into()) }
 }
 
 /// A page of two tasks (one waits for the person, one is done) and a decision that was said yes to.
@@ -342,4 +342,38 @@ fn files_that_are_back_when_the_press_is_made_from_the_page_go_with_the_message_
     assert_eq!(said, [Input::Say { text: "look at both".into(), files: both.to_vec() }], "the message goes once, with both files");
     assert!(view_of(cx, &view).away, "and the Thread is what shows");
     assert!(cx.update(|cx| said_of(&terminal, "same.txt", cx).is_empty()), "nothing is said of a file that is not there any more");
+}
+
+#[gpui_kit::test]
+fn history_search_finds_the_callers_thread_without_sending_the_query(cx: &mut TestAppContext) {
+    fn talks() -> Rc<Space> {
+        let mut space = page();
+        let data = Rc::make_mut(&mut space);
+        for id in 0..6 {
+            data.chats.push(crate::assistant_space::Chat {
+                binding: format!("binding-{id}"), title: format!("Review {id}"), project: "app".into(), agent: "Claude".into(), at: None, here: id == 0, retired: id != 0,
+            });
+        }
+        data.tasks[0].caller = Some("binding-5".into());
+        space
+    }
+    let (_guard, handle, view, heard) = up_with(cx, View { tab: Tab::History, away: false }, talks);
+    drawn(cx, handle);
+    press(cx, handle, "assistant-history-search");
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.type_text("PARSER codex", window, cx));
+        window.press("enter", cx);
+        window.render_frame(cx);
+    }).unwrap();
+    let names = drawn(cx, handle);
+    assert!(names.iter().any(|name| name == "assistant-history-chat-5"), "{names:?}");
+    assert!(names.iter().any(|name| name == "assistant-history-task-0"));
+    assert!(!names.iter().any(|name| name == "assistant-history-chat-0" || name == "assistant-history-task-1"));
+    assert!(!view_of(cx, &view).away);
+    press(cx, handle, "assistant-history-task-0");
+    assert_eq!(heard.acts.borrow().last(), Some(&SpaceAct::Open(Go::Task("t1".into()))));
+    press(cx, handle, "assistant-history-chat-5");
+    assert_eq!(heard.acts.borrow().last(), Some(&SpaceAct::Open(Go::Conversation("binding-5".into()))));
+    press(cx, handle, "assistant-history-clear");
+    assert!(!drawn(cx, handle).iter().any(|name| name.starts_with("assistant-history-chat-")));
 }

@@ -248,6 +248,9 @@ impl ChatView {
         }
         // The Find field is made with the Thread and the answer fields with the rows of the helpers that ask in words: both are kept, and
         // were told of nothing (b304).
+        if let Some(field) = &self.assistant_page.search {
+            field.update(cx, |field, cx| field.set_theme(theme, cx));
+        }
         self.find_field.update(cx, |field, cx| field.set_theme(theme, cx));
         self.family_dress(theme, cx);
         self.states.update(cx, |states, cx| states.set_look(look_of(theme), cx));
@@ -414,6 +417,10 @@ impl ChatView {
         // Where the keyboard is in the bar of the find, the words are what is looked for.
         if self.find.is_open() && self.find_field.read(cx).focus.is_focused(window) {
             self.find_type(text, window, cx);
+            return;
+        }
+        if let Some(field) = self.assistant_page.search.as_ref().filter(|field| field.read(cx).focus.is_focused(window)) {
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
         // And where it is in the field that heads the menu of the model, what is typed is what is searched for, not the message.

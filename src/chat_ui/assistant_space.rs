@@ -11,6 +11,8 @@ use super::*;
 use crate::assistant_space::{Chat, Event as Happened, Go, Ink, Item as Task, Note, Space, Stand, Tab as PageTab, View};
 use std::rc::Rc;
 
+mod history;
+
 /// The size of the picture in the head of the page.
 const PICTURE: f32 = 56.0;
 /// The size of the name in the head of the page.
@@ -51,6 +53,7 @@ pub enum Act {
 #[derive(Default)]
 pub(super) struct Shown {
     tab: PageTab,
+    pub(super) search: Option<Entity<Field>>,
     away: bool,
     /// The saved view was taken (once, when a page is first given).
     restored: bool,
@@ -169,6 +172,7 @@ impl ChatView {
         if !self.assistant_page.given || self.assistant_page.away {
             return;
         }
+        self.assistant_page.search = None;
         self.assistant_page.away = true;
         self.page_moved(cx);
     }
@@ -193,6 +197,7 @@ impl ChatView {
         if self.assistant_page.tab == tab {
             return;
         }
+        self.assistant_page.search = None;
         self.assistant_page.tab = tab;
         self.page_moved(cx);
     }
@@ -453,6 +458,12 @@ impl ChatView {
     /// What happened, the newest first: the background work, the tasks, the decisions and the conversations, and not the journal of the automations alone.
     fn space_history(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
+        if let Some(field) = &self.assistant_page.search {
+            let words = model_search::words_of(field.read(cx).text());
+            if !words.is_empty() {
+                return self.history_hits(space, &words, cx);
+            }
+        }
         let rows: Vec<AnyElement> = space.events.iter().enumerate().map(|(at, event)| self.event_line(format!("assistant-space-event-{at}"), event, cx)).collect();
         let body = if rows.is_empty() { self.nothing_words(crate::assistant_space::empty_words(PageTab::History)) } else { lines(theme, rows).into_any_element() };
         vec![div().w_full().flex().flex_col().gap(px(8.0)).child(part_title(theme, tr!("History"))).child(body).into_any_element()]
@@ -461,7 +472,8 @@ impl ChatView {
     /// The page, in the column of the Thread: the head and the tabs stay where they are and the tab's own lines scroll under them.
     pub(super) fn space_page(&self, space: &Space, margin: f32, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.assistant_page.tab;
-        let top = in_column(div().w_full().px(px(margin)).flex().flex_col().child(self.space_head(space, cx)).child(self.space_tabs(space, cx)));
+        let search = self.assistant_page.search.as_ref().map(|field| self.history_bar(field, cx));
+        let top = in_column(div().w_full().px(px(margin)).flex().flex_col().child(self.space_head(space, cx)).child(self.space_tabs(space, cx)).children(search));
         let body = match tab {
             PageTab::Overview => self.space_overview(space, cx),
             PageTab::Tasks => self.space_tasks(space, cx),
