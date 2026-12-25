@@ -949,7 +949,7 @@ fn the_codex_preview_cannot_open_devices_in_a_test_or_send_a_draft(cx: &mut Test
         shell.talk.direct = Some(direct::Direct::new(target.binding));
         shell.call_refresh(shell.call_clock(), cx);
     });
-    assert!(matches!(s.strip_in(cx, PANE).unwrap().what, What::Direct { stage: Stage::Offer, history: false, window: false }));
+    assert!(matches!(s.strip_in(cx, PANE).unwrap().what, What::Direct { stage: Stage::Offer, history: false, window: false, .. }));
     s.press(cx, 50, CallPanelEvent::Direct);
     assert!(matches!(s.strip_in(cx, PANE).unwrap().what, What::Direct { stage: Stage::Failed, .. }));
     assert!(s.followed(cx).is_none());

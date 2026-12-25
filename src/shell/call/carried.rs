@@ -159,7 +159,10 @@ impl Shell {
     /// microphone, the person's stop of the voice, an end).
     fn call_goes_on_by_itself(&self, now: Instant) -> bool {
         #[cfg(target_os = "macos")]
-        if self.talk.direct.as_ref().is_some_and(|direct| direct.controlling()) { return true }
+        if let Some(direct) = self.talk.direct.as_ref() {
+            return direct.controlling() && self.talk.seat.as_ref().is_some_and(|seat|
+                share::with(|ui| ui.owner().and_then(|owner| ui.call_of(owner)) == Some(seat.number)));
+        }
         let Some(snapshot) = self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now)) else { return false };
         snapshot.mode == Mode::HandsFree && snapshot.armed && !snapshot.muted && !matches!(snapshot.phase, Phase::Paused(_) | Phase::Ended(_))
     }

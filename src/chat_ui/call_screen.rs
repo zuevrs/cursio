@@ -42,6 +42,8 @@ impl ChatView {
     pub(super) fn screen_call(&self) -> Option<u64> {
         match self.call.as_ref().map(|model| &model.what) {
             Some(What::Call { snapshot }) if !matches!(snapshot.phase, Phase::Ended(_)) => Some(snapshot.call.0),
+            #[cfg(target_os = "macos")]
+            Some(What::Direct { call, stage: crate::codex_bridge::subscription::Stage::Listening, .. }) => Some(*call),
             _ => None,
         }
     }
@@ -58,10 +60,7 @@ impl ChatView {
     /// The screen as a way of the strip, a picture beside the microphone, while a conversation goes on: where the bar has its button (a Thread of this computer, a controller that holds the lease on the
     /// desktop, an agent that is known by name) and nowhere else. It is a stop of the Tab key like the gear beside it.
     pub(super) fn call_screen_way(&self, cx: &mut Context<Self>) -> Option<Way> {
-        match self.call.as_ref().map(|model| &model.what) {
-            Some(What::Call { snapshot }) if !matches!(snapshot.phase, Phase::Ended(_)) => {}
-            _ => return None,
-        }
+        self.screen_call()?;
         if !self.local || !share::connected() {
             return None;
         }

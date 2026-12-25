@@ -244,10 +244,31 @@ fn ending_a_call_cancels_the_composer_choice_before_consent(cx: &mut TestAppCont
     assert!(held.asked().is_empty());
 }
 
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn the_live_voice_channel_can_lend_and_reclaim_a_window(cx: &mut TestAppContext) {
+    hand_over_with(cx, "call-screen", true);
+}
+
 fn hand_over_during_call(cx: &mut TestAppContext, control: &str) {
+    hand_over_with(cx, control, false);
+}
+
+fn hand_over_with(cx: &mut TestAppContext, control: &str, direct: bool) {
     let held = Connected::held();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
-    show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
+    let channel = |phase| {
+        let local = model("Codex", snapshot(phase));
+        #[cfg(target_os = "macos")]
+        if direct {
+            let mut active = local;
+            active.what = crate::call_panel::What::Direct { call: 71, stage: crate::codex_bridge::subscription::Stage::Listening, history: false, window: false };
+            return active;
+        }
+        let _ = direct;
+        local
+    };
+    show(cx, handle, &view, Some(channel(Phase::Idle)));
     cx.update_window(handle, |_, window, cx| {
         drawn_in(window, cx, 860.0);
         click_on(window, cx, control);
@@ -264,7 +285,7 @@ fn hand_over_during_call(cx: &mut TestAppContext, control: &str) {
     .unwrap();
     cx.run_until_parked();
     say(cx, share::Event::Granted { frame: None });
-    show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Waiting))));
+    show(cx, handle, &view, Some(channel(Phase::Waiting)));
     assert!(matches!(step(), share::Step::Live(_)));
     let menu = opened(cx, handle, "voice-access");
     assert!(menu.contains_key("voice-access-work-front"), "a call can hand its own window over in one press");

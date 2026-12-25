@@ -21,6 +21,7 @@ pub(crate) struct WindowPress {
 pub(crate) struct Preview {
     stop: Arc<AtomicBool>,
     events: Receiver<Stage>,
+    attach: mpsc::SyncSender<WindowPress>,
 }
 
 impl Drop for Preview {
@@ -44,16 +45,23 @@ impl Preview {
         Self::launch(None, Some(press))
     }
 
+    // A window can be lent once during a call. A change of lease ends the
+    // controlling call rather than carrying an old command to a new target.
+    pub(crate) fn attach(&self, press: WindowPress) -> bool {
+        self.attach.try_send(press).is_ok()
+    }
+
     fn launch(source: Option<String>, press: Option<WindowPress>) -> Option<Self> {
         if crate::flavour::scripted() || !available() { return None }
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let (tx, events) = mpsc::channel();
+        let (attach, grants) = mpsc::sync_channel(1);
         std::thread::Builder::new().name("Codex voice preview".into()).spawn(move || {
-            let stage = perform(true, &flag, Some(&tx), source.as_deref(), press);
+            let stage = perform(true, &flag, Some((&tx, &grants)), source.as_deref(), press);
             let _ = tx.send(stage);
         }).ok()?;
-        Some(Self { stop, events })
+        Some(Self { stop, events, attach })
     }
 
     pub(crate) fn next(&self) -> Option<Stage> {
@@ -438,7 +446,7 @@ fn window_result(v: &Value, id: &str, press: &mut Option<WindowPress>, stop: &At
     })
 }
 
-const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer immediately in their language. Lead with the answer, no introduction or repetition. Use one short spoken sentence unless asked for detail. If the speaker interrupts, stop speaking immediately, abandon the rest of the answer and follow their latest request. Previous messages are context only. Do not delegate, invoke tools, access files or start tasks. If asked to act, explain that this call can only discuss the request.";
+const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer immediately in their language. Lead with the answer, no introduction or repetition. Use one short spoken sentence unless asked for detail. If the speaker interrupts, stop speaking immediately, abandon the rest of the answer and follow their latest request. Previous messages are context only. Do not delegate, invoke tools, access files or start tasks. If asked to press a named button, say Checking in the speaker’s language. Only Cursio can act after the person allows control. Speak the local result when supplied and never claim success without it. For other tasks ask the person to use Talk in Thread.";
 
 // Optional loopback diagnostics. Match only preset test words, even across delta
 // boundaries. Keep just prefix lengths, never audio or transcript fragments.
@@ -510,9 +518,44 @@ impl Signals {
     }
 }
 
-fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, items: Vec<Value>, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, mut press: Option<WindowPress>) -> Result<()> {
+// Only a turn whose first transcript fragment arrived after the grant
+// can reach the newly attached window. An earlier turn must end first.
+#[derive(Default)]
+struct Handover {
+    speaking: bool,
+    waiting: bool,
+}
+
+impl Handover {
+    fn grant(&mut self) { self.waiting = true; }
+
+    fn observe(&mut self, frame: &Value) -> bool {
+        if frame["params"]["role"] == "user" {
+            match frame["method"].as_str() {
+                Some("thread/realtime/transcript/delta") => {
+                    if !self.speaking { self.waiting = false; }
+                    self.speaking = true;
+                }
+                Some("thread/realtime/transcript/done") => self.speaking = false,
+                _ => {}
+            }
+        }
+        !self.waiting
+    }
+}
+
+type CallUi<'a> = (&'a mpsc::Sender<Stage>, &'a Receiver<WindowPress>);
+
+// Only a diagnostic call has a lifetime budget. The handshake and each
+// transport exchange keep separate deadlines even when the call stays up.
+fn call_deadline(start: Instant, diagnostic: bool) -> Option<Instant> {
+    diagnostic.then(|| start + SECOND * 25)
+}
+
+fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, items: Vec<Value>, stop: &AtomicBool, ui: Option<CallUi<'_>>, mut press: Option<WindowPress>) -> Result<()> {
     current(stop)?;
     let end = Instant::now() + SECOND * 25;
+    let deadline = call_deadline(Instant::now(), ui.is_none() || std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some());
     server.until = end;
     host.until = end;
     let instruction = if press.is_some() { WINDOW_CALL } else { CONVERSATION };
@@ -555,18 +598,19 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     current(stop)?;
     if end.saturating_duration_since(Instant::now()) < SECOND * 4 { return Err("Call time limit") }
     host.host(json!({"type":"setAudioControls","controls":{"microphoneMuted":false,"speakerSuppressed":false}}),"audioControlsApplied")?;
-    if let Some(tx) = ui { tx.send(Stage::Listening).map_err(|_| "Cancelled")?; }
+    if let Some((tx, _)) = ui { tx.send(Stage::Listening).map_err(|_| "Cancelled")?; }
     println!("Listening");
     let (mut heard,mut spoke) = (false,false);
     let mut last = None;
     let mut signals = Signals::default();
     let mut probe = std::env::var("CURSIO_VOICE_PROBE_WORDS").ok().and_then(|v| ProbeWords::new(&v));
-    let window = press.is_some();
+    let mut window = press.is_some();
+    let mut handover = Handover::default();
     let mut interrupt = Interrupt::default();
     let mut waiting = false;
     let mut order = SpokenOrder::default();
     let mut audible = false;
-    while Instant::now() < end {
+    while deadline.is_none_or(|limit| Instant::now() < limit) {
         current(stop)?;
         loop {
             match server.output.try_recv() {
@@ -591,7 +635,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                             return Err("Spoken order changed");
                         }
                         signals.observe(&v);
-                        if press.is_none() { None } else {
+                        if !handover.observe(&v) || press.is_none() { None } else {
                             let line = order.complete(&v, thread, session);
                             if line.is_some() && probe.is_some() { println!("Window turn complete"); }
                             if interrupt.waiting {
@@ -600,7 +644,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                             } else { line }
                         }
                     };
-                    if let Some(text) = ready && !waiting && Instant::now() < end {
+                    if let Some(text) = ready && !waiting && deadline.is_none_or(|limit| Instant::now() < limit) {
                         let final_turn = json!({"method":"thread/realtime/transcript/done","params":{"threadId":thread,"role":"user","text":text}});
                         if let Some(result) = window_result(&final_turn, thread, &mut press, stop) {
                             waiting = true;
@@ -617,6 +661,14 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                 Err(mpsc::TryRecvError::Disconnected) => return Err("Voice server disconnected"),
             }
         }
+        // Drain events received before the grant, then accept only a new turn.
+        if !window && let Some((_, grants)) = ui && let Ok(grant) = grants.try_recv() {
+            window = true;
+            press = Some(grant);
+            handover.grant();
+            order = SpokenOrder::default();
+        }
+        if deadline.is_none() { host.until = Instant::now() + SECOND * 12; }
         let state = host.host(json!({"type":"inspectAudio"}),"audioState")?;
         if !heard && state["state"]["microphonePeak"].as_u64().unwrap_or_default() > 80 {
             println!("Microphone signal");
@@ -668,7 +720,7 @@ fn prepare_media(folder: &Path, home: &Path) -> Result<(Pipe, String)> {
     Ok((host, sdp))
 }
 
-fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, source: Option<&str>, press: Option<WindowPress>) -> Result<()> {
+fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Result<()> {
     current(stop)?;
     let (mut server, (mut host, sdp)) = std::thread::scope(|scope| -> Result<_> {
         let media = std::thread::Builder::new().name("Voice offer".into())
@@ -711,7 +763,7 @@ pub(super) fn run(call: bool) -> i32 {
     i32::from(perform(call, &AtomicBool::new(false), None, None, None) != Stage::Ended)
 }
 
-fn perform(call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, source: Option<&str>, press: Option<WindowPress>) -> Stage {
+fn perform(call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Stage {
     let Some(home) = std::env::var_os("HOME") else { return Stage::Failed };
     let Ok(tag) = session_id() else { return Stage::Failed };
     let folder = std::env::temp_dir().join(format!("cursio-voice-{tag}"));
@@ -727,6 +779,27 @@ fn perform(call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, sour
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_grant_mid_phrase_never_acts_on_the_old_phrase() {
+        let mut h = Handover::default();
+        let delta = json!({"method":"thread/realtime/transcript/delta","params":{"role":"user","delta":"press"}});
+        let end = json!({"method":"thread/realtime/transcript/done","params":{"role":"user","text":"Press button Save"}});
+        h.observe(&delta);
+        h.grant();
+        assert!(!h.observe(&delta));
+        assert!(!h.observe(&end));
+        assert!(!h.observe(&end));
+        assert!(h.observe(&delta));
+        assert!(h.observe(&end));
+    }
+
+    #[test]
+    fn a_user_call_outlives_the_diagnostic_limit() {
+        let start = Instant::now();
+        assert_eq!(call_deadline(start, true), Some(start + SECOND * 25));
+        assert_eq!(call_deadline(start, false), None);
+    }
+
     #[test]
     fn only_a_final_spoken_order_in_this_call_can_press_once() {
         let mut action: Option<WindowPress> = Some(WindowPress {

@@ -1,4 +1,4 @@
-//! A short Codex call. The separate preview never reads a Thread. Sharing recent
+//! A Codex call. The separate preview never reads a Thread. Sharing recent
 //! messages takes its own press and a fresh check of the same relay on this pane.
 use super::*;
 use crate::codex_bridge::ConfirmedThread;
@@ -56,14 +56,14 @@ impl Direct {
         Self { offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
     }
 
-    pub(super) fn what(&self) -> What {
-        What::Direct { stage: self.stage, window: self.stage == Stage::Offer && self.offer.is_some(), history: self.stage == Stage::Offer && self.context.is_some() }
+    pub(super) fn what(&self, call: u64) -> What {
+        What::Direct { call, stage: self.stage, window: self.stage == Stage::Offer && self.offer.is_some(), history: self.stage == Stage::Offer && self.context.is_some() }
     }
 
     pub(super) fn busy(&self) -> bool { matches!(self.stage, Stage::Connecting | Stage::Listening) }
 
     pub(super) fn controlling(&self) -> bool {
-        self.busy() && self.control.is_some()
+        self.stage == Stage::Listening || (self.busy() && self.control.is_some())
     }
 
     fn fail(&mut self) {
@@ -168,6 +168,8 @@ impl Shell {
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &self.talk.seat) else { return };
         if direct.stage != Stage::Offer { return }
         direct.stage = Stage::Connecting;
+        seat.intro = None;
+        seat.focus = Some(true);
         if history {
             if direct.context.is_none() || !direct.ask(seat, now, cx) { direct.fail() }
         } else {
@@ -181,14 +183,23 @@ impl Shell {
     }
 
     pub(super) fn direct_tick(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.talk.direct.as_ref().is_some_and(Direct::controlling) {
-            self.call_carry_follows(window, cx);
-        }
+        self.call_carry_follows(window, cx);
         if !self.direct_here(window,cx) {
             self.end_call(window,cx);
             return false;
         }
+        let owner = self.call_thread_in_front(cx);
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &self.talk.seat) else { return false };
+        // A call may acquire a window after audio starts, but only through
+        // the picker of this call and an explicit switch under its own grant.
+        if direct.stage == Stage::Listening && direct.control.is_none()
+            && let Some(thread) = owner
+            && share::with(|ui| ui.call_of(&thread) == Some(seat.number) && ui.handed_to(&thread)
+                && ui.live().is_some_and(|live| live.reach == share::Reach::Work && live.listening
+                    && live.paused.is_none() && !live.scope.is_display()))
+        {
+            direct.control = Some(WindowCall { thread, call: seat.number, mark: None, until: now });
+        }
         if let Some(control) = &mut direct.control {
             let handed = share::with(|ui| ui.handed_to(&control.thread) && ui.live().is_some_and(|live|
                 live.reach == share::Reach::Work && live.listening && live.paused.is_none() && !live.scope.is_display()));
@@ -196,19 +207,24 @@ impl Shell {
                 self.end_call(window, cx);
                 return false;
             }
-            if handed && direct.channel.is_none() {
+            if handed && control.mark.is_none() {
                 let owner = control.thread.clone();
                 let Some(mark) = station::tool_wait_of(Agent::Codex.key(), &owner).1 else {
                     self.end_call(window, cx);
                     return false;
                 };
                 control.mark = Some(mark.clone());
-                direct.channel = Preview::for_window(WindowPress {
+                let action = WindowPress {
                     used: Vec::new(),
                     parse: crate::voice::turns::exact_order,
                     apply: Box::new(move |title, stop| station::voice_press(&owner, &mark, title, stop)),
-                });
-                if direct.channel.is_none() { direct.fail(); }
+                };
+                if let Some(channel) = direct.channel.as_ref() {
+                    if !channel.attach(action) { direct.fail(); }
+                } else {
+                    direct.channel = Preview::for_window(action);
+                    if direct.channel.is_none() { direct.fail(); }
+                }
             }
         }
         direct.check(seat, now, cx);

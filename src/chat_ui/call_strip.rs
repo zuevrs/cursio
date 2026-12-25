@@ -410,7 +410,7 @@ fn intro_note(model: &Model, place: Where, language: &str, hands_free: bool) -> 
 pub(super) fn plan(model: &Model, width: f32) -> Plan {
     match &model.what {
         #[cfg(target_os = "macos")]
-        What::Direct { stage, history, window } => {
+        What::Direct { stage, history, window, .. } => {
             use crate::codex_bridge::subscription::Stage;
             let offer = *stage == Stage::Offer;
             let live = *stage == Stage::Listening;
@@ -427,7 +427,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 } else if *history {
                     ways.push(Pressing { probe: "call-codex-history", label: tr!("With history"), event: Some(CallPanelEvent::DirectWithHistory), main: true, danger: false });
                 }
-                let label = if *history { tr!("Without history") } else { tr!("Try Codex Voice") };
+                let label = if *history { tr!("Without history") } else { tr!("Start Codex Voice") };
                 ways.push(Pressing { probe: "call-codex", label, event: Some(CallPanelEvent::Direct), main: !*history, danger: false });
             }
             if busy {
@@ -437,13 +437,13 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 Stage::Offer => tr!("Voice call"),
                 Stage::Connecting => tr!("Connecting to Codex Voice…"),
                 Stage::Listening => tr!("Codex Voice"),
-                Stage::Ended => tr!("Voice preview ended"),
-                Stage::Failed | Stage::AccountChanged => tr!("Voice preview stopped"),
+                Stage::Ended => tr!("Codex Voice ended"),
+                Stage::Failed | Stage::AccountChanged => tr!("Codex Voice stopped"),
             };
             let said = match stage {
-                Stage::Offer if *window => tr!("Allow this Thread to control the shared window for 25 seconds. Codex receives audio and button results. One press per button. No history."),
-                Stage::Offer if *history => tr!("25 seconds on your default ChatGPT plan. Codex receives audio. With history also shares up to 6 recent messages. No tools or screen."),
-                Stage::Offer => tr!("Try a separate 25-second call. Audio goes to Codex using your default ChatGPT plan. No Thread history."),
+                Stage::Offer if *window => tr!("Allow control of this window during the call. Codex receives audio and button results. No history."),
+                Stage::Offer if *history => tr!("Codex receives audio and any button results. With history includes up to 6 recent messages."),
+                Stage::Offer => tr!("Codex receives audio on your ChatGPT plan. No Thread history. Window control shares button results."),
                 Stage::AccountChanged => tr!("The ChatGPT account check failed. Check the Codex account and try again."),
                 Stage::Failed => tr!("Check the Codex login, plan limit and microphone. You can still talk in this Thread."),
                 _ => "",

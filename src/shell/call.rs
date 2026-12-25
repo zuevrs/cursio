@@ -1056,7 +1056,7 @@ impl Shell {
         if let Some(direct) = &self.talk.direct {
             let elapsed = seat.begun.map(|t| Duration::from_secs(now.saturating_duration_since(t).as_secs()));
             return Some(Model { agent: seat.agent.clone(), thread: seat.thread.clone(), computer: seat.computer.clone(),
-                key: String::new(), toggles: false, what: direct.what(), elapsed });
+                key: String::new(), toggles: false, what: direct.what(seat.number), elapsed });
         }
         let what = match &seat.intro {
             Some(intro) => What::Intro {

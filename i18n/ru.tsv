@@ -12782,16 +12782,16 @@ Earlier messages kept separately. Their agent or account is unknown.	Прежн�
 Earlier draft kept separately. Its agent or account is unknown.	Старый черновик сохранён отдельно. Неизвестно, какому агенту или аккаунту он принадлежит.
 The account changed during startup. No messages were sent.	При запуске сменился аккаунт. Сообщения не отправлены.
 Talk in Thread	Разговор в Треде
-Try Codex Voice	Попробовать Codex Voice
+Start Codex Voice	Начать звонок с Codex
 Connecting to Codex Voice…	Подключение к Codex Voice…
 Codex Voice	Codex Voice
-Voice preview ended	Пробный звонок завершён
-Voice preview stopped	Пробный звонок прерван
-Try a separate 25-second call. Audio goes to Codex using your default ChatGPT plan. No Thread history.	Отдельный звонок на 25 секунд. Звук передаётся в Codex по основной подписке ChatGPT. История Треда не передаётся.
+Codex Voice ended	Звонок с Codex завершён
+Codex Voice stopped	Звонок с Codex прерван
+Codex receives audio on your ChatGPT plan. No Thread history. Window control shares button results.	Codex получает звук по подписке ChatGPT без истории Треда. При управлении окном передаются результаты нажатий.
 Check the Codex login, plan limit and microphone. You can still talk in this Thread.	Проверьте вход в Codex, лимит подписки и микрофон. Можно продолжить разговор в этом Треде.
 With history	С историей
 Without history	Без истории
-25 seconds on your default ChatGPT plan. Codex receives audio. With history also shares up to 6 recent messages. No tools or screen.	25 секунд по основной подписке ChatGPT. Codex получает звук. С историей передаются до 6 последних сообщений. Без инструментов и экрана.
+Codex receives audio and any button results. With history includes up to 6 recent messages.	Codex получает звук и результаты нажатий. С историей передаются до 6 последних сообщений.
 The ChatGPT account check failed. Check the Codex account and try again.	Не удалось подтвердить, что аккаунт ChatGPT остался прежним. Проверьте аккаунт в Codex и повторите попытку.
 Allow control and talk	Разрешить управление и начать разговор
-Allow this Thread to control the shared window for 25 seconds. Codex receives audio and button results. One press per button. No history.	Разрешить этому Треду управлять выбранным окном на 25 секунд. Codex получит звук и результаты нажатий. Каждую кнопку можно нажать один раз. История не передаётся.
+Allow control of this window during the call. Codex receives audio and button results. No history.	Разрешить управление этим окном на время звонка. Codex получает звук и результаты нажатий без истории.
