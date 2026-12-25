@@ -324,9 +324,9 @@ impl ChatView {
                         div().min_w_0().truncate().text_size(px(NAME)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(space.name.clone())),
                         || "assistant-space-name".to_string(),
                     ))
-                    .child(sub),
+                    .child(sub)
+                    .children(agent),
             )
-            .children(agent)
             .child(named(div().flex_none().child(thread), || "assistant-space-open-thread".to_string()))
             .child(named(div().flex_none().child(more), || "assistant-space-more".to_string()))
             .into_any_element()
@@ -397,15 +397,56 @@ impl ChatView {
         div().w_full().flex().items_center().justify_between().child(part_title(theme, tr!("Memory"))).child(named(control, move || probe.to_string())).into_any_element()
     }
 
-    /// Today, the memory that the Overview pins and the conversations: each of them from the records, and in words of its own where there is nothing.
+    /// Keep the current Thread accessible even when newer conversations displace it.
+    fn overview_threads(&self, space: &Space, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let current = space.chats.iter().position(|chat| chat.here);
+        let others = (0..space.chats.len()).filter(|at| Some(*at) != current);
+        let mut rows: Vec<_> = current.into_iter().chain(others)
+            .take(crate::assistant_space::MOST_CHATS)
+            .map(|at| self.chat_line(format!("assistant-space-chat-{at}"), &space.chats[at], cx))
+            .collect();
+        if current.is_none() {
+            let talk = div()
+                .id("assistant-space-talk")
+                .w_full()
+                .min_h(px(LINE_LEAST))
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .px(px(S2))
+                .cursor_pointer()
+                .shaped(Form::Control)
+                .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Raised)))
+                .text_size(px(WORDS))
+                .text_color(theme.text)
+                .child(glyph(assets::BOT, crate::controls::ICON_SMALL, dim(theme)))
+                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(tr_f!("Talk to {name}", name = space.name))))
+                .child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, dim(theme)))
+                .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    view.leave_space(cx);
+                }));
+            rows.insert(0, named(talk, || "assistant-space-talk".to_string()).into_any_element());
+        }
+        div().w_full().flex().flex_col().gap(px(8.0))
+            .child(part_title(theme, tr!("Recent Threads")))
+            .child(lines(theme, rows))
+            .into_any_element()
+    }
+
     fn space_overview(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
         let mut sections = Vec::new();
+        let recent = space.today.items.is_empty() && !space.tasks.iter().any(|task| task.stand == Stand::Working);
+        if recent {
+            sections.push(self.overview_threads(space, cx));
+        }
         // Suggestions ask for a decision in Today. Until one is kept, an empty Memory section beneath them is misleading.
         let suggestions = space.notes.iter().filter(|note| note.waits).count();
-        let just_rules = space.tasks.is_empty() && !space.notes.is_empty();
-        if !just_rules || suggestions > 0 {
-            let today_rows = space.today.items.iter().enumerate().map(|(at, item)| {
+        let items = if recent { &space.tasks } else { &space.today.items };
+        if !recent || !items.is_empty() {
+            let today_rows = items.iter().take(crate::assistant_space::MOST_TODAY).enumerate().map(|(at, item)| {
                 let name = format!("assistant-space-today-{at}");
                 if item.go == Go::Decisions {
                     let mark = stand_mark(item.stand, &item.key, theme);
@@ -419,12 +460,12 @@ impl ChatView {
                 .flex()
                 .flex_col()
                 .gap(px(8.0))
-                .child(part_title(theme, tr!("Today")))
-                .when(!just_rules || suggestions > 1, |column| column.child(named(
+                .child(part_title(theme, if recent { tr!("Tasks") } else { tr!("Today") }))
+                .when(!recent, |column| column.child(named(
                     div().w_full().px(px(S2)).text_size(px(WORDS)).text_color(theme.text).child(SharedString::from(space.today.line.clone())),
                     || "assistant-space-today-line".to_string(),
                 )))
-                .child(lines(theme, today_rows));
+                .when(!items.is_empty(), |column| column.child(lines(theme, today_rows)));
             sections.push(today.into_any_element());
         }
         let memory_rows: Vec<AnyElement> = space.pinned().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-pinned-{at}"), note, cx)).collect();
@@ -434,20 +475,13 @@ impl ChatView {
                 .flex()
                 .flex_col()
                 .gap(px(8.0))
-                .child(self.memory_head(tr!("View all"), "assistant-space-memory-all", cx))
-                .child(if memory_rows.is_empty() { self.nothing_words(crate::assistant_space::empty_words(PageTab::Memory)) } else { lines(theme, memory_rows).into_any_element() });
+                .child(self.memory_head(if memory_rows.is_empty() { tr!("Open Memory") } else { tr!("View all") }, "assistant-space-memory-all", cx))
+                .when(!memory_rows.is_empty(), |column| column.child(lines(theme, memory_rows)));
             sections.push(memory.into_any_element());
         }
-        let chat_rows: Vec<AnyElement> =
-            space.chats.iter().take(crate::assistant_space::MOST_CHATS).enumerate().map(|(at, chat)| self.chat_line(format!("assistant-space-chat-{at}"), chat, cx)).collect();
-        let chats = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .child(part_title(theme, tr!("Recent Threads")))
-            .child(if chat_rows.is_empty() { self.nothing_words(tr!("No Thread yet. What you write below begins one.")) } else { lines(theme, chat_rows).into_any_element() });
-        sections.push(chats.into_any_element());
+        if !recent {
+            sections.push(self.overview_threads(space, cx));
+        }
         sections
     }
 
