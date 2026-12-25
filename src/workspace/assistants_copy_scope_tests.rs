@@ -752,14 +752,23 @@ fn a_late_folder_choice_cannot_grant_access_to_a_different_assistant(cx: &mut Te
     let (_guard, handle, ws, _clock) = opened;
     found_agents(cx, &ws, &["claude"]);
     let folder = project_folder("late-choice");
-    with(cx, handle, &ws, |ws, window, cx| {
+    let (current, before) = with(cx, handle, &ws, |ws, window, cx| {
         ws.open_assistant_sheet(None, window, cx);
         let owner = ws.assistants.sheet.as_ref().unwrap().name.entity_id();
         ws.leave_assistant_sheet(window, cx);
         ws.open_assistant_sheet(None, window, cx);
-        ws.assistant_sheet_take_folder(owner, folder, window, cx);
+        // The new sheet may already have the only known Project selected.
+        let sheet = ws.assistants.sheet.as_ref().unwrap();
+        let current = sheet.name.entity_id();
+        assert_ne!(owner, current);
+        let before = sheet.fields.folders.clone();
+        assert!(!before.contains(&folder));
+        ws.assistant_sheet_take_folder(owner, folder.clone(), window, cx);
+        (current, before)
     });
-    assert!(held(cx, &ws).unwrap().0.folders.is_empty());
+    assert_eq!(held(cx, &ws).unwrap().0.folders, before);
+    with(cx, handle, &ws, |ws, window, cx| ws.assistant_sheet_take_folder(current, folder.clone(), window, cx));
+    assert!(held(cx, &ws).unwrap().0.folders.contains(&folder));
 }
 
 #[gpui_kit::test]
