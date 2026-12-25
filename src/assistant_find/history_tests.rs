@@ -30,14 +30,18 @@ fn closing_preserves_history_but_scope_changes_and_another_owner_do_not() {
     // Exercise the same match and navigation code on saved rows without reading a store of accounts or any user session.
     use crate::assistant_space::messages::saved::{Job, Key};
     use crate::session_index::Who;
+    let note = "Cursio, the app this Thread runs in, tells you the following before the user's first message. It is not a message from the user:\nneedle\nEnd of Cursio's note. The user's own first message follows.\n\n";
+    let spoken = format!("{note}needle");
+    let hidden = format!("{note}unrelated");
     let record = super::fixtures::thread(crate::sessions::Product::Codex, "saved-1", &[
-        (Who::You, "needle"), (Who::Agent, "unrelated"), (Who::Agent, "needle"), (Who::Agent, "needle"),
+        (Who::You, &spoken), (Who::You, &hidden), (Who::Agent, "unrelated"), (Who::Agent, "needle"), (Who::Agent, "needle"),
     ]);
     let key = Key { scope: scope.clone(), threads: vec![thread.clone()], words: vec!["needle".into()] };
     let job = Job { key: key.into(), store: store.clone(), stop: Default::default() };
     let mut hits = Vec::new();
     job.collect(&thread, &record, &mut hits);
     assert_eq!(hits.len(), 3);
+    assert!(hits.iter().all(|hit| hit.snippet == "needle"));
     assert!(hits.iter().all(|hit| hit.target.binding == thread.binding && hit.target.saved.is_some()));
     job.stop.store(true, std::sync::atomic::Ordering::Relaxed);
     hits.clear();

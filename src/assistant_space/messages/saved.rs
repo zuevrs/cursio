@@ -180,7 +180,11 @@ impl Job {
         let mut previews = std::collections::HashMap::new();
         let mut budget = super::MAX_BYTES;
         let rows = record.messages.iter().take(super::MAX_ROWS).enumerate().take_while(|_| !self.stopped()).filter_map(|(row, said)| {
-            let text = &said.text;
+            // Match what the person saw. The anchor still identifies the original row on disk.
+            let text = match said.who {
+                session_index::Who::You => crate::chat_restart::displayed_user_text(&said.text),
+                session_index::Who::Agent => said.text.as_str(),
+            };
             if !words.say(text) {
                 return None;
             }
@@ -192,7 +196,7 @@ impl Job {
                     previews.insert(row, super::snippet(text, &folded, at, &self.key.words[0]));
                 }
             }
-            Some((row, session_index::anchor_of(text), previews.contains_key(&row)))
+            Some((row, session_index::anchor_of(&said.text), previews.contains_key(&row)))
         });
         for position in matches::newest(rows, super::MAX_HITS - hits.len()) {
             let Some(snippet) = previews.remove(&position.row) else { continue };
