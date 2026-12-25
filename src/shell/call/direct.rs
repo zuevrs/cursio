@@ -165,7 +165,7 @@ impl Shell {
             return;
         }
         let now = self.call_clock();
-        let (Some(direct), Some(seat)) = (&mut self.talk.direct, &self.talk.seat) else { return };
+        let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return };
         if direct.stage != Stage::Offer { return }
         direct.stage = Stage::Connecting;
         seat.intro = None;
