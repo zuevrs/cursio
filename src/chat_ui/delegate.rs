@@ -20,8 +20,8 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-/// How many lines of a part are shown under its row where the row is open.
-const OPEN_LINES: usize = 6;
+/// Keep the actions within reach while reading a long task.
+const DETAIL_HEIGHT: f32 = 128.0;
 
 /// How wide the excerpt of a part may be in its row before it is cut with an ellipsis.
 const EXCERPT_MOST: f32 = 240.0;
@@ -94,6 +94,8 @@ pub struct Note {
     pub text: String,
     /// The name of the Thread it was written in, where that is known.
     pub from: Option<String>,
+    /// None when the saved revision can no longer be traced.
+    pub project_only: Option<bool>,
     /// The saved preview no longer matches an available decision.
     pub stale: bool,
     pub stand: Stand,
@@ -400,8 +402,8 @@ impl ChatView {
         let room = (self.foot_width() - NAME_ROOM).clamp(MIN_FIGURE, EXCERPT_MOST);
         let mut rows = Vec::new();
         let words_id = format!("{}-words", offer.key);
-        let open = self.delegate.read.contains(&words_id);
-        rows.push(self.delegate_row(0, tr!("Task"), offer.statement.first().cloned().unwrap_or_default(), &offer.statement, false, open, &words_id, "chat-delegate-part-task", room, theme, cx));
+        let open = !self.delegate.read.contains(&words_id);
+        rows.push(self.delegate_row(0, tr!("Task"), if open { tr!("Less").to_string() } else { offer.statement.first().cloned().unwrap_or_default() }, &offer.statement, false, open, &words_id, "chat-delegate-part-task", room, theme, cx));
         for (at, piece) in offer.pieces.iter().enumerate() {
             let name = match piece.kind {
                 Kind::Passage => tr_f!("Passage \u{b7} {from}", from = piece.label),
@@ -430,11 +432,16 @@ impl ChatView {
             Some(computer) => tr_f!("{agent} on {computer}, in {project}", agent = offer.agent, computer = computer, project = offer.project),
             None => tr_f!("{agent} on this Computer, in {project}", agent = offer.agent, project = offer.project),
         };
-        rows.push(Row::new(("delegate-part", first)).name(tr!("Does the work")).figures(figure_words(place, theme, room)).quiet().mark("chat-delegate-part-where").name_mark("chat-delegate-name-where"));
+        let place_id = format!("{}-place", offer.key);
+        let place_open = self.delegate.read.contains(&place_id);
+        let place_lines = [place.clone(), rights_words(offer)];
+        let place = self.delegate_row(first, tr!("Does the work"), place, &place_lines, false, place_open, &place_id, "chat-delegate-part-where", room, theme, cx);
+        rows.push(place.quiet().name_mark("chat-delegate-name-where"));
         // Memory goes along only where a person added it for this task: the row says how many do, as the words under the head do, and under it stand the decisions that could, each with the way to add it
         // or to take it back.
         let carried = offer.notes.iter().filter(|note| note.stand != Stand::Out).count();
-        let mut memory = Row::new(("delegate-part", first + 1)).name(tr!("Memory")).figures(figure_words(memory_figure(carried), theme, room)).mark("chat-delegate-part-memory").name_mark("chat-delegate-name-memory");
+        let count = if offer.notes.iter().any(|note| note.stale) { tr!("Changed").to_string() } else { memory_figure(carried) };
+        let mut memory = Row::new(("delegate-part", first + 1)).name(tr!("Memory")).figures(figure_words(count, theme, room)).mark("chat-delegate-part-memory").name_mark("chat-delegate-name-memory");
         if carried == 0 {
             memory = memory.quiet();
         }
@@ -446,12 +453,12 @@ impl ChatView {
         }
         let first = first + offer.notes.len();
         for (at, (what, why)) in offer.left_out.iter().enumerate() {
-            let line = Row::new(("delegate-part", first + 2 + at))
-                .name(tr_f!("Not sent \u{b7} {what}", what = what))
-                .figures(figure_words(why.clone(), theme, room))
-                .quiet()
-                .mark(format!("chat-delegate-part-left-{at}"));
-            rows.push(line);
+            let id = format!("{}-excluded-{at}", offer.key);
+            let probe = format!("chat-delegate-part-left-{at}");
+            let open = self.delegate.read.contains(&id);
+            let lines = [what.clone(), why.clone()];
+            let line = self.delegate_row(first + 2 + at, tr_f!("Not sent \u{b7} {what}", what = what), why.clone(), &lines, false, open, &id, &probe, room, theme, cx);
+            rows.push(line.quiet());
         }
         rows
     }
@@ -481,10 +488,9 @@ impl ChatView {
         }
         if open {
             let mut body = div().w_full().min_w_0().flex().flex_col().gap(px(2.0)).pl(px(thread_card::SIDE + thread_card::SIGN + thread_card::GAP)).pr(px(thread_card::SIDE)).pb(px(S1));
-            for text in lines.iter().take(OPEN_LINES) {
-                body = body.child(div().w_full().min_w_0().text_size(px(thread_card::FIGURE)).text_color(theme.text_dim).child(SharedString::from(text.clone())));
-            }
             let lines_name = format!("{probe}-lines");
+            let body = body.id(SharedString::from(format!("delegate-text-{id}"))).max_h(px(DETAIL_HEIGHT)).overflow_y_scroll()
+                .child(div().w_full().flex_none().text_size(px(thread_card::FIGURE)).text_color(theme.text).child(SharedString::from(lines.join("\n"))));
             row = row.under(named(body, move || lines_name));
         }
         row
@@ -497,16 +503,21 @@ impl ChatView {
         let slug = crate::probe::slug(&note.id, || "note".to_string());
         let words = match (note.stale, note.stand, note.rule) {
             (true, _, _) => tr!("Changed"),
-            (_, Stand::Out, _) => tr!("not sent"),
-            (_, _, true) => tr!("always goes along"),
-            (_, _, false) => tr!("goes along"),
+            (_, Stand::Out, true) => tr!("Required with memory"),
+            (_, Stand::Out, false) => tr!("not sent"),
+            (_, Stand::Rule, _) => tr!("Required"),
+            (_, Stand::Chosen, _) => tr!("This task only"),
+        };
+        let excerpt = match &note.from {
+            Some(title) => format!("{} · {}", tr_f!("From {title}", title = title), note.text),
+            None => note.text.clone(),
         };
         let figures = div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(S2))
-            .child(div().min_w_0().max_w(px(room)).truncate().text_size(px(thread_card::FIGURE)).text_color(theme.text_faint).child(SharedString::from(note.text.clone())))
+            .child(div().min_w_0().max_w(px(room)).truncate().text_size(px(thread_card::FIGURE)).text_color(theme.text_faint).child(SharedString::from(excerpt)))
             .child(div().flex_none().text_size(px(thread_card::FIGURE)).text_color(dim(theme)).child(SharedString::from(words.to_string())));
         let stop_name = format!("chat-delegate-note-{slug}");
         let row_stop = self.stop_handle(&stop_name, cx);
@@ -545,9 +556,23 @@ impl ChatView {
             if note.stand == Stand::Chosen && !note.stale {
                 body = body.child(div().w_full().text_size(px(thread_card::FIGURE)).text_color(theme.text_dim).child(tr!("Leaving this out affects only this task.")));
             }
-            if let Some(title) = &note.from {
-                body = body.child(div().w_full().min_w_0().text_size(px(thread_card::FIGURE)).text_color(theme.text_faint).child(SharedString::from(tr_f!("From {title}", title = title))));
+            let source = match (&note.from, note.project_only) {
+                (_, None) => tr!("Source unavailable").to_string(),
+                (Some(title), _) => tr_f!("From {title}", title = title),
+                (None, _) => tr!("Assistant memory").to_string(),
+            };
+            let scope = match note.project_only {
+                Some(true) => tr!("This Project"),
+                Some(false) => tr!("All Projects"),
+                None => tr!("Changed"),
+            };
+            body = body.child(div().w_full().min_w_0().text_size(px(thread_card::FIGURE)).text_color(theme.text_dim)
+                .child(SharedString::from(format!("{source} · {scope} · {}", words))));
+            if note.rule && !note.stale {
+                body = body.child(div().w_full().text_size(px(thread_card::FIGURE)).text_color(theme.text_dim)
+                    .child(tr!("Adding memory includes all required rules for this task. Removing notes keeps those rules.")));
             }
+            let body = div().id(SharedString::from(format!("delegate-decision-{id}"))).w_full().max_h(px(DETAIL_HEIGHT)).overflow_y_scroll().child(body);
             let lines_name = format!("chat-delegate-note-{slug}-lines");
             row = row.under(named(body, move || lines_name));
         }
@@ -688,7 +713,9 @@ fn offer_words(offer: &Offer) -> Vec<String> {
     }
     said.push(tr_f!("{assistant} asks: \u{201c}{title}\u{201d}.", assistant = offer.recipient, title = offer.title));
     said.push(rights_words(offer));
-    said.push(memory_words(offer));
+    if !offer.notes.iter().any(|note| note.stale) {
+        said.push(memory_words(offer));
+    }
     if offer.spoken {
         said.push(tr!("You asked for it by voice, so only this press hands it over.").to_string());
     }
@@ -706,8 +733,10 @@ fn memory_words(offer: &Offer) -> String {
     let carried = offer.notes.iter().filter(|note| note.stand != Stand::Out).count();
     if offer.notes.is_empty() {
         memory_sentence()
-    } else if carried == 0 {
+    } else if carried == 0 && !offer.notes.iter().any(|note| note.rule) {
         tr_f!("{assistant} has decisions for this Project. None goes along unless you add it in the details.", assistant = offer.recipient)
+    } else if carried == 0 {
+        tr_f!("No memory selected. Add {assistant}’s decisions for this task only.", assistant = offer.recipient)
     } else {
         tr_n!(carried, "{n} decision goes along with this task. It records what was decided and gives no permission.", "{n} decisions go along with this task. They record what was decided and give no permission.")
     }

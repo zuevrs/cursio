@@ -12830,3 +12830,10 @@ Each available assistant receives one message in its own Thread.	Каждый д
 {schedule} · Next: {next}	{schedule} · Далее: {next}
 Read only · Requests may cost money	Только чтение · Запросы могут быть платными
 May edit its own Worktree · Requests may cost money	Правки в своём Рабочем дереве · Запросы могут быть платными
+Required with memory	Обязательно с памятью
+This task only	Только для этой задачи
+Assistant memory	Память ассистента
+This Project	Этот Проект
+All Projects	Все Проекты
+Adding memory includes all required rules for this task. Removing notes keeps those rules.	При добавлении памяти в задачу попадают все обязательные правила. Они сохраняются при исключении заметок.
+No memory selected. Add {assistant}’s decisions for this task only.	Память не выбрана. Решения ассистента {assistant} можно добавить только для этой задачи.

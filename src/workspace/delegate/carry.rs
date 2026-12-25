@@ -129,13 +129,13 @@ pub(super) fn notes_of(carried: &[Carried], offered: &[Record]) -> Vec<DelegateN
         rows.push(match carried.iter().find(|one| one.id == record.id) {
             Some(one) => {
                 let current = matches_record(one, record);
-                DelegateNote { id: one.id.clone(), rule: one.rule, revision: one.revision, text: one.text.clone(), from: from.filter(|_| current), stale: !current, stand: stand_of(one) }
+                DelegateNote { id: one.id.clone(), rule: one.rule, revision: one.revision, text: one.text.clone(), from: from.filter(|_| current), project_only: current.then_some(record.reach.project.is_some()), stale: !current, stand: stand_of(one) }
             }
-            None => DelegateNote { id: record.id.clone(), rule: record.kind == Kind::Constraint, revision: record.revision, text: record.text.clone(), from, stale: false, stand: DelegateStand::Out },
+            None => DelegateNote { id: record.id.clone(), rule: record.kind == Kind::Constraint, revision: record.revision, text: record.text.clone(), from, project_only: Some(record.reach.project.is_some()), stale: record.kind == Kind::Constraint && !carried.is_empty(), stand: DelegateStand::Out },
         });
     }
     for one in carried.iter().filter(|one| !offered.iter().any(|record| record.id == one.id)) {
-        rows.push(DelegateNote { id: one.id.clone(), rule: one.rule, revision: one.revision, text: one.text.clone(), from: None, stale: true, stand: stand_of(one) });
+        rows.push(DelegateNote { id: one.id.clone(), rule: one.rule, revision: one.revision, text: one.text.clone(), from: None, project_only: None, stale: true, stand: stand_of(one) });
     }
     rows
 }
@@ -461,5 +461,30 @@ mod tests {
         let list = carried(&offered(), &here(), &choice(&["note-a"], false));
         assert!(fits(1000, &list));
         assert!(!fits(MOST_PACKET, &list), "a brief is never cut");
+    }
+
+    #[test]
+    fn a_new_required_rule_invalidates_only_a_grant_with_memory() {
+        let mut records = offered();
+        let packet = carried(&records, &here(), &choice(&["note-a"], false));
+        records.push(record("late", Kind::Constraint, "Stay offline."));
+        assert!(notes_of(&packet, &records).last().unwrap().stale);
+        assert!(hold(&packet, &Ok(records.clone())).is_err());
+        assert!(notes_of(&[], &records).iter().all(|row| !row.stale && row.stand == DelegateStand::Out));
+        assert!(carried(&records, &here(), &Choice::default()).is_empty());
+    }
+
+    #[test]
+    fn a_replaced_rule_cannot_borrow_scope_or_authority_from_the_current_record() {
+        let mut records = offered();
+        records[0].reach.project = Some(here());
+        let packet = carried(&records, &here(), &choice(&[], true));
+        assert_eq!(notes_of(&packet, &records)[0].project_only, Some(true));
+        records[0].revision += 1;
+        records[0].reach.project = None;
+        let rows = notes_of(&packet, &records);
+        assert!(rows[0].stale && rows[0].project_only.is_none());
+        assert_eq!(rows[0].stand, DelegateStand::Rule);
+        assert_eq!(hold(&packet, &Ok(records)), Err(BTreeSet::new()));
     }
 }
