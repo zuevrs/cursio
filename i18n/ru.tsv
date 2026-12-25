@@ -11735,10 +11735,7 @@ Agent that does its work	Агент, который выполняет его р
 Model that does its work	Модель, которая выполняет его работу
 Not in its list	Нет в его списке
 New assistant	Новый ассистент
-Role (optional)	Роль (необязательно)
 Rules for new Threads (optional)	Правила для новых Тредов (необязательно)
-Opens its Thread with {agent}	Открывает его Тред с {agent}
-{count} more…	Ещё {count}…
 Put away	Убрать
 New assistant…	Новый ассистент…
 Talk to assistant…	Поговорить с ассистентом…
@@ -11754,7 +11751,6 @@ Was put away	Убран
 Assistant	Ассистент
 Hand over to {name}	Передать: {name}
 Hand over to {first} and {second}	Передать: {first} и {second}
-Each gets only what is listed here, and nothing of the other. Nothing is sent: it waits on the line of its own Thread.	Каждый получит только то, что перечислено здесь, и ничего от другого. Ничего не отправляется: это ждёт в строке его собственного Треда.
 A message goes to one or two assistants: name fewer of them	Сообщение уходит одному или двум ассистентам: назовите меньше
 Only what is listed here goes. Nothing is sent: it waits on the line of its Thread.	Уйдёт только то, что перечислено здесь. Ничего не отправляется: это ждёт в строке его Треда.
 Works in	Работает в
@@ -12339,7 +12335,6 @@ who it runs as	от чьего имени он работает
 A run you ask for cannot start now: {why}	Запуск, который вы запросите, сейчас не начнётся: {why}
 Add background work in {project}. It is switched off until you turn it on	Добавить фоновую работу в Проекте {project}. Она выключена, пока вы её не включите
 Failed runs in a row: {n} of {most}. At {most} it pauses by itself	Неудачных запусков подряд: {n} из {most}. При {most} он сам встанет на паузу
-Message {n}	Сообщение {n}
 In {project} on this Computer, for this assistant alone	В Проекте {project} на этом Компьютере, только для этого помощника
 In its own folder on this Computer, for this assistant alone	В своей папке на этом Компьютере, только для этого помощника
 Its own folder	Своя папка
@@ -12371,7 +12366,6 @@ Runs in the last day: {a} of {am} for this one, {b} of {bm} for the assistant, {
 The decision could not be saved: {why}	Решение не удалось сохранить: {why}
 The file of the decisions could not be read: {why}	Файл решений не удалось прочитать: {why}
 Came {n} more time and was left alone	Пришло ещё {n} раз и оставлено без запуска	Пришло ещё {n} раза и оставлено без запуска	Пришло ещё {n} раз и оставлено без запуска
-Press again to remove {n} decision	Нажмите ещё раз, чтобы убрать {n} решение	Нажмите ещё раз, чтобы убрать {n} решения	Нажмите ещё раз, чтобы убрать {n} решений
 Removed {n} decision	Убрано решений: {n}	Убрано решений: {n}	Убрано решений: {n}
 Removed. {n} earlier Thread was told it, and what an agent was told stays in its own history	Убрано. Раньше об этом уже сообщали в Тредах: {n}. То, что сообщили агенту, остаётся в его собственной истории	Убрано. Раньше об этом уже сообщали в Тредах: {n}. То, что сообщили агенту, остаётся в его собственной истории	Убрано. Раньше об этом уже сообщали в Тредах: {n}. То, что сообщили агенту, остаётся в его собственной истории
 The same event came {n} more time and was left alone	То же событие пришло ещё {n} раз и осталось без запуска	То же событие пришло ещё {n} раза и осталось без запуска	То же событие пришло ещё {n} раз и осталось без запуска
@@ -12733,7 +12727,6 @@ No tasks yet. Work that it hands to another agent shows here.	Задач пок�
 It remembers nothing yet. The rules you approve show here.	Пока ничего не помнит. Правила, которые вы одобрите, появятся здесь.
 Nothing has happened yet.	Пока ничего не происходило.
 Nothing has happened today.	Сегодня ничего не происходило.
-No Thread yet. What you write below begins one.	Треда пока нет. Он начнётся с того, что вы напишете ниже.
 {n} done today	{n} готово сегодня	{n} готово сегодня	{n} готово сегодня
 {n} at work	{n} в работе	{n} в работе	{n} в работе
 {n} could not go on	{n} не удалось продолжить	{n} не удалось продолжить	{n} не удалось продолжить
@@ -12809,10 +12802,10 @@ Role	Роль
 What should it do?	Что ему поручить?
 Trigger: {schedule}	Условие запуска: {schedule}
 Last run: {what}, {when}	Последний запуск: {what}, {when}
-Try once opens a preview in the original Thread. Approve the trial there, then turn on the trigger separately.	«Попробовать один раз» открывает предпросмотр в исходном треде. Подтвердите там пробный запуск, затем отдельно включите триггер.
+Try once opens a preview in the original Thread. Approve the trial there, then turn on the trigger separately.	«Попробовать один раз» открывает предпросмотр в исходном Треде. Подтвердите там пробный запуск, затем отдельно включите триггер.
 Message skipped: finish the draft in this Thread first	Сообщение пропущено. Сначала закончите черновик в этом Треде
 Send once to each Thread. If only one assistant is available, review its draft before sending.	Отправить по одному сообщению в каждый Тред. Если доступен только один ассистент, проверьте его черновик перед отправкой.
-No new decisions for this Thread	Для этого треда нет новых решений
+No new decisions for this Thread	Для этого Треда нет новых решений
 Memory preview unavailable	Предпросмотр памяти недоступен
 Rules and memory are checked again at send time. This review grants no access.	При отправке правила и память проверяются заново. Просмотр не даёт прав доступа.
 Decisions changed. Review the list before clearing it.	Решения изменились. Проверьте список перед очисткой.
