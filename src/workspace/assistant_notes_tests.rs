@@ -468,7 +468,7 @@ fn the_place_a_decision_came_from_opens_only_for_a_thread_this_assistant_has_and
     tie(&store, &who.id, &who.root, "claude", "conversation-1");
     pane_says(cx, &ws, HELD, "conversation-1", AgentState::Done);
     changed(cx, &ws);
-    let from = |thread: &str, host: &str| Source { host: host.into(), agent: "claude".into(), thread: thread.into(), message: Some(2), task: None, title: "Plan the release".into(), at: 900 };
+    let from = |thread: &str, host: &str| Source { host: host.into(), agent: "claude".into(), thread: thread.into(), message: Some(2), task: None, title: "Plan the release and walk through every garden path before the spring preview".into(), at: 900 };
     keep(&store, &who, "Keep the ZIP", Some(from("conversation-1", "")));
     keep(&store, &who, "From somebody else's Thread", Some(from("conversation-9", "")));
     keep(&store, &who, "From a far Computer", Some(from("conversation-1", "far")));

@@ -1,7 +1,7 @@
 //! The page of an assistant, as the window gives it to the Thread (`chat_ui::assistant_space`): what the records of that one assistant in that one Project say, and where a press on a line of it leads.
 //!
 //! WHAT IT IS MADE FROM: the tie of the pane (`tie_of_pane`: the assistant, the Project, the binding and who it is for), the tasks (`assistant_tasks`), the decisions (`assistant_memory`), the background
-//! runs (`assistant_triggers::history`) and the conversations that the assistant is tied to in that Project, with the title and the time that the list of Sessions already holds. Nothing is asked of a model,
+//! runs (`assistant_triggers::history`) and the conversations that the assistant is tied to in that Project, with the live title or the title and time already in Sessions. Nothing is asked of a model,
 //! no agent is started and nothing is written to read it. The records are read from the disk, so what a frame is given is at most a second old (`FRESH`).
 //!
 //! WHERE A PRESS LEADS: every line says only what it is (`Go`); the window reads the tie of the pane and the record again at the press, and goes only where they still agree: a task that the assistant no longer
@@ -174,22 +174,27 @@ impl Workspace {
 
     /// The conversations that `one` is tied to in the Project of `tie`, the one this Thread is in among them. A conversation that its binding has not named yet has not begun, and is none.
     fn space_chats(&self, pane: PaneId, tie: &super::assistants::Of, one: &Assistant, now: u64, cx: &gpui_kit::App) -> Vec<Chat> {
-        let here = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).session().map(str::to_string));
+        let live = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat());
         let project = self.assistant_project_words(pane, cx).unwrap_or_default();
         let mut chats: Vec<Chat> = one
             .bindings
             .iter()
             .filter(|binding| matches!(binding.part, Part::Talks) && binding.project == tie.project)
             .filter_map(|binding| {
-                let conversation = binding.conversation.clone()?;
-                let age = self.session_age_of(&conversation);
+                let conversation = binding.conversation.as_deref()?;
+                let here = tie.binding.as_ref() == Some(&binding.id);
+                let past = self.assistant_session_row(&binding.who.agent, conversation);
+                let age = past.and_then(|row| crate::chat_states::cold::age_of(crate::sessions::wall_now(), row.at));
+                let title = live.filter(|log| here && log.session.as_deref() == Some(conversation))
+                    .and_then(|log| log.title.as_deref()).map(str::trim).filter(|title| !title.is_empty())
+                    .or_else(|| past.map(|row| row.title.trim()).filter(|title| !title.is_empty()));
                 Some(Chat {
                     binding: binding.id.as_str().to_string(),
-                    title: self.session_title_of(&conversation).unwrap_or_else(|| tr!("Thread").to_string()),
+                    title: title.unwrap_or_else(|| tr!("Thread")).to_string(),
                     project: project.clone(),
                     agent: crate::assistants::lines::agent_name(&binding.who.agent),
                     at: age.map(|age| now.saturating_sub(age.as_secs())),
-                    here: tie.binding.as_ref() == Some(&binding.id),
+                    here,
                     retired: !binding.is_active(),
                 })
             })
@@ -197,7 +202,7 @@ impl Workspace {
         // The Thread that the page stands in is a row as soon as it is open. Where its agent has not said which conversation it is (it is starting, or it stopped before it could) no tie names it, and
         // a page that said there was no Thread over a Thread that is open would be wrong. Its row has no binding: a press goes on into this very Thread (`space_open_conversation`).
         if !chats.iter().any(|chat| chat.here) {
-            let title = here.as_deref().and_then(|session| self.session_title_of(session)).unwrap_or_else(|| tr!("Thread").to_string());
+            let title = tr!("Thread").to_string();
             chats.push(Chat { binding: String::new(), title, project, agent: crate::assistants::lines::agent_name(&tie.agent), at: Some(now), here: true, retired: false });
         }
         chats

@@ -27,6 +27,27 @@ fn done(how: How) -> Event {
 }
 
 #[gpui_kit::test]
+fn the_live_title_follows_its_binding_from_the_overview_into_history(cx: &mut TestAppContext) {
+    let Stage { _holds, handle, ws, store, memory: _ } = stage(cx, "named-thread", &[(TAB, "one")]);
+    let ada = begun(cx, handle, &ws, &store, "Ada");
+    let bo = begun(cx, handle, &ws, &store, "Bo");
+    names_the_conversation(cx, &ws, &ada, "conv-ada-title");
+    names_the_conversation(cx, &ws, &bo, "conv-bo-title");
+    let title = "Garden paths and labels";
+    answer(cx, &ws, &ada, vec![Event::Titled { title: Some(title.into()) }]);
+    changed(cx, &ws);
+    let mut page = |pane| ws.read_with(cx, |ws, cx| ws.space_of(pane, true, cx)).and_then(|given| given.space).unwrap();
+    let space = page(ada.pane);
+    let here = space.chats.iter().find(|chat| chat.here).unwrap();
+    assert_eq!(here.title, title);
+    let target = crate::assistant_space::Go::Conversation(here.binding.clone());
+    assert!(space.events.iter().any(|item| item.go == target && item.what == title));
+    let other = page(bo.pane);
+    assert!(!other.chats.iter().any(|chat| chat.title == title));
+    assert!(!other.events.iter().any(|item| item.what == title));
+}
+
+#[gpui_kit::test]
 fn an_answer_under_the_home_folder_rechecks_the_project_before_proposing(cx: &mut TestAppContext) {
     let Stage { _holds, handle, ws, store, memory } = stage(cx, "suggest-home", &[(TAB, "one")]);
     let mut ada = begun(cx, handle, &ws, &store, "Ada");

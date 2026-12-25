@@ -642,10 +642,12 @@ impl Workspace {
         crate::chat_states::cold::age_of(sessions::wall_now(), past.at)
     }
 
-    /// What the Sessions list calls the session `session`, as it already holds it: no file is read for it. None where the list has not been read, has no such session or it has no title yet.
-    pub(in crate::workspace) fn session_title_of(&self, session: &str) -> Option<String> {
-        let past = self.files.card.earlier.as_ref()?.list.iter().find(|past| past.id == session)?;
-        Some(past.title.trim().to_string()).filter(|title| !title.is_empty())
+    /// Two agents can use the same conversation id. Only the matching provider can name an assistant's Thread.
+    pub(in crate::workspace) fn assistant_session_row(&self, agent: &str, session: &str) -> Option<&sessions::Past> {
+        let product = sessions::Product::try_from(crate::vendors::by_key(agent)?).ok()?;
+        let mut rows = self.files.card.earlier.as_ref()?.list.iter().filter(|past| past.product == product && past.id == session);
+        let row = rows.next()?;
+        rows.next().is_none().then_some(row)
     }
 }
 

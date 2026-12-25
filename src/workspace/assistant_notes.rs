@@ -888,8 +888,19 @@ impl Workspace {
         probe::named(body, move || id).into_any_element()
     }
 
-    /// One decision in two lines: its words (or the line that corrects them), and under them what it is for and where it came from with what can be done with it at the end of the same
-    /// line. The buttons go under the words only where they do not fit beside what is said of it.
+    /// The agent can name its Thread after the proposal was made. Only read the open Thread of this same binding.
+    fn notes_live_title(&self, card: &Card, one: &Decision, session: &str, agent: &str, cx: &gpui_kit::App) -> Option<String> {
+        self.panes.iter().find_map(|(&pane, held)| {
+            let log = held.terminal.read(cx).chat()?;
+            if log.session.as_deref() != Some(session) { return None }
+            let tie = self.tie_of_pane(pane, &card.base, cx)?;
+            if tie.binding.is_none() || tie.assistant != one.owner || tie.project != one.project || tie.agent != agent { return None }
+            let title = log.title.as_deref()?.trim();
+            (!title.is_empty() && !crate::typeahead::looks_secret(title) && !crate::elicit::says_secret(title)).then(|| title.to_string())
+        })
+    }
+
+    /// The source and its jump share one row, separate from the actions on the decision.
     fn notes_decision(&self, card: &Card, at: usize, one: &Decision, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (id, seen) = (one.id.clone(), one.revision);
@@ -928,18 +939,31 @@ impl Workspace {
         // What it is for and where it came from are said on one line, and it is the card's head that says once what is true of every decision in the list.
         let said = (!facts.is_empty())
             .then(|| anatomy::sub(if warn { theme.warn } else { theme.text_dim }).flex_1().min_w(px(SAID_LEAST)).child(SharedString::from(facts.join(JOINT))));
-        let mut acts: Vec<gpui_kit::AnyElement> = Vec::new();
-        if let (Way::Open { agent, session, message }, Some(source)) = (came, one.source.as_ref()) {
-            let title = if source.title.is_empty() { tr!("a Thread").to_string() } else { source.title.clone() };
-            let words = match message {
-                Some(number) => tr_f!("From {title}, message {n}", title = title, n = number),
-                None => tr_f!("From {title}", title = title),
+        // A long Thread title used to push Keep and Dismiss beyond the card. Only the title can shrink.
+        let origin = if let (Way::Open { agent, session, message }, Some(source)) = (came, one.source.as_ref()) {
+            let title = if !source.title.is_empty() {
+                source.title.clone()
+            } else if source.task.is_none() {
+                self.notes_live_title(card, one, &session, &agent, cx).unwrap_or_else(|| tr!("a Thread").to_string())
+            } else {
+                tr!("a Thread").to_string()
+            };
+            let words = tr_f!("From {title}", title = title);
+            let jump = match message {
+                Some(number) => tr_f!("Message {n}", n = number),
+                None => tr!("Open Thread").to_string(),
             };
             let task = source.task.clone();
-            acts.push(self.notes_button(format!("assistant-notes-source-{at}"), words, widgets::Kind::Secondary, cx, move |this, window, cx| {
+            let button = self.notes_button(format!("assistant-notes-source-{at}"), jump, widgets::Kind::Secondary, cx, move |this, window, cx| {
                 this.notes_open_place(task.clone(), agent.clone(), session.clone(), message, window, cx);
-            }));
-        }
+            });
+            let label = anatomy::sub(theme.text_dim).flex_1().truncate().id(SharedString::from(format!("assistant-notes-origin-{at}")))
+                .tooltip(widgets::tip_of(words.clone(), None, theme)).child(SharedString::from(words));
+            Some(div().w_full().min_w_0().flex().items_center().gap(px(design::SM)).child(label).child(button))
+        } else {
+            None
+        };
+        let mut acts: Vec<gpui_kit::AnyElement> = Vec::new();
         if editing.is_some() {
             acts.push(self.notes_button(format!("assistant-notes-edit-save-{at}"), tr!("Save"), widgets::Kind::Primary, cx, |this, window, cx| this.notes_save_edit(window, cx)));
             acts.push(self.notes_button(format!("assistant-notes-edit-cancel-{at}"), tr!("Cancel"), widgets::Kind::Quiet, cx, |this, window, cx| this.notes_end_edit(window, cx)));
@@ -981,7 +1005,7 @@ impl Workspace {
             acts.push(self.notes_button(format!("assistant-notes-remove-{at}"), words, widgets::Kind::Quiet, cx, move |this, _, cx| this.notes_remove(gone.clone(), seen, cx)));
         }
         // The buttons keep to the right edge where they stand beside what is said of the decision and where they wrap under it (the auto margin takes the room that it leaves).
-        let buttons = div().flex().flex_wrap().items_center().justify_end().ml_auto().gap(px(design::XS)).children(acts);
+        let buttons = div().min_w_0().max_w_full().flex().flex_wrap().items_center().justify_end().ml_auto().gap(px(design::XS)).children(acts);
         let row = div()
             .id(SharedString::from(format!("assistant-notes-row-{at}")))
             .w_full()
@@ -993,6 +1017,7 @@ impl Workspace {
             .bg(design::wash(&theme))
             .shaped(design::Form::Control)
             .child(text)
+            .children(origin)
             .child(div().w_full().flex().flex_wrap().items_center().gap_x(px(design::SM)).gap_y(px(design::XS)).children(said).child(buttons));
         probe::named(row, move || format!("assistant-notes-row-{at}")).into_any_element()
     }

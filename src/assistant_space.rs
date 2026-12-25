@@ -220,7 +220,7 @@ pub struct Note {
 pub struct Chat {
     /// The binding that ties it, by its id.
     pub binding: String,
-    /// What the Thread is called where the list of Sessions knows it, else the name of the Project.
+    /// The live name of this Thread, or its title in Sessions when available.
     pub title: String,
     pub project: String,
     pub agent: String,
@@ -421,12 +421,14 @@ pub fn build(facts: &Facts<'_>) -> Space {
         let how = if note.waits { tr!("Suggested").to_string() } else { tr!("Remembered").to_string() };
         events.push(Event { key: format!("rule-{}", note.key), at: note.at, what: note.words.clone(), how, ink: if note.waits { Ink::Warn } else { Ink::Quiet }, go: Go::Decisions });
     }
+    let names: std::collections::HashMap<_, _> = chats.iter().map(|chat| (chat.binding.as_str(), chat.title.as_str())).collect();
     for binding in one.bindings.iter().filter(|binding| matches!(binding.part, Part::Talks) && binding.project == *facts.project) {
         let key = binding.id.as_str();
         let go = if binding.is_active() { Go::Conversation(key.to_string()) } else { Go::Nowhere };
-        events.push(Event { key: format!("began-{key}"), at: binding.made, what: tr!("Thread").to_string(), how: tr!("Began").to_string(), ink: Ink::Quiet, go });
+        let title = names.get(key).copied().unwrap_or_else(|| tr!("Thread"));
+        events.push(Event { key: format!("began-{key}"), at: binding.made, what: title.to_string(), how: tr!("Began").to_string(), ink: Ink::Quiet, go });
         if let Some(over) = &binding.retired {
-            events.push(Event { key: format!("ended-{key}"), at: over.at, what: tr!("Thread").to_string(), how: tr!("Ended").to_string(), ink: Ink::Quiet, go: Go::Nowhere });
+            events.push(Event { key: format!("ended-{key}"), at: over.at, what: title.to_string(), how: tr!("Ended").to_string(), ink: Ink::Quiet, go: Go::Nowhere });
         }
     }
     if one.made > 0 {
