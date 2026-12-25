@@ -194,6 +194,29 @@ pub(crate) fn listing_probe(stand: &Arc<Stand>) -> impl Fn() -> bool + use<> {
 }
 
 #[test]
+fn a_new_window_grant_wakes_the_catalog_reader_but_only_its_list_counts() {
+    use crate::mcp::window::Under;
+    let stand = Stand::lent();
+    stand.is_lent_under(Under::Named("view".into()));
+    let limits = Limits { watch_every: Duration::from_millis(20), ..Limits::default() };
+    let Some((door, _)) = lent_door_within(&stand, limits) else { return };
+    let (wake, wait) = std::sync::mpsc::channel();
+    door.wake_after_notice(move || { let _ = wake.send(()); });
+    assert!(is_listed(&door));
+    wait_for("the first written list", || stand.listed().len() == 1);
+    let mut stream = open_stream(&door);
+    stand.is_lent_under(Under::Named("work".into()));
+    assert_eq!(stream.next_event(told_within()), Some(list_changed()));
+    wait.recv_timeout(told_within()).unwrap();
+    assert!(door.take_notice());
+    assert!(!door.take_notice());
+    assert_eq!(stand.listed(), ["view"]);
+    assert!(is_listed(&door));
+    wait_for("the new written list", || stand.listed().len() == 2);
+    assert_eq!(stand.listed(), ["view", "work"]);
+}
+
+#[test]
 fn the_window_door_advertises_the_session_needed_for_list_changes() {
     let stand = Stand::lent();
     stand.lend(false);

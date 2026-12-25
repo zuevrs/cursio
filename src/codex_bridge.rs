@@ -77,7 +77,15 @@ const STEER_LINE_WITHIN: Duration = Duration::from_secs(2);
 /// The voice call of Codex itself: the requests that begin or feed one are refused at both doors of the relay, and what a call would need is built only against a synthetic server in tests.
 mod live;
 mod owner;
-pub(crate) use owner::{ConfirmedThread, confirmed_thread};
+pub(crate) use owner::{ConfirmedThread, confirmed_thread, refresh_catalog};
+
+/// The pinned adapter passes this option to each private Thread. Never read or replace a supplied override.
+pub(crate) fn catalog_config(command: &mut Command, own: &dyn Fn(&str) -> bool) {
+    if !own("CODEX_CONFIG") && !command.get_envs().any(|(key, _)| key == "CODEX_CONFIG") {
+        command.env("CODEX_CONFIG", r#"{"features":{"mcp_tool_list_changed":true}}"#);
+    }
+}
+
 /// A fresh correlation id for one read. It never grants authority.
 pub(crate) fn thread_request() -> Option<String> {
     owner::nonce()
@@ -1140,6 +1148,8 @@ struct ActiveTurn {
     bound: bool,
     /// The adapter and ACP count independently. Give a side request its own wire id and translate only its answer.
     steer_serial: u64,
+    /// Replies to private inventory reads never reach the adapter, even after the Thread was changed.
+    catalog_queries: Vec<Value>,
     steer_replies: Vec<(Value, Value, UnixStream)>,
     /// The threads that the server called ephemeral, which nothing is followed from.
     ephemeral: Vec<String>,
@@ -1379,7 +1389,7 @@ fn pump_on(
                             }
                             continue;
                         }
-                        if let Some(answer) = owner::answer(&steer_active, line.trim(), &steer_flag) {
+                        if let Some(answer) = owner::answer(&steer_active, line.trim(), &steer_flag, &steer_out) {
                             let mut reply = reply_copy;
                             let _ = writeln!(reply, "{answer}");
                             continue;
@@ -1400,6 +1410,9 @@ fn pump_on(
                     true => serde_json::from_str::<Value>(&text).map_or(text, |value| value.to_string()),
                     false => text,
                 };
+                if owner::catalog_reply(&active, &line) {
+                    continue;
+                }
                 if let Some((mut reply_stream, reply_line)) = note_server_line(&active, &line) {
                     let _ = reply_stream
                         .write_all(reply_line.as_bytes())

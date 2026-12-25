@@ -174,6 +174,9 @@ struct Shared {
     // rmcp opens its stream of list changes only for a session. This id is
     // independent of the bearer and never grants access to the door.
     events_id: Option<String>,
+    /// Wake a client that consumes invalidations only on the next catalog read.
+    wake_catalog: Mutex<Option<Box<dyn Fn() + Send>>>,
+    catalog_changed: AtomicBool,
     server: Server,
     address: SocketAddr,
     /// Who may use the door: its name, and the key that was made for it.
@@ -245,6 +248,14 @@ impl Door {
             "url": self.url(),
             "headers": [{"name": "Authorization", "value": format!("Bearer {}", self.shared.access.key().reveal())}],
         })
+    }
+
+    pub(crate) fn wake_after_notice(&self, wake: impl Fn() + Send + 'static) {
+        *locked(&self.shared.wake_catalog) = Some(Box::new(wake));
+    }
+
+    pub(crate) fn take_notice(&self) -> bool {
+        !self.is_closed() && self.shared.catalog_changed.swap(false, Ordering::AcqRel)
     }
 
     /// Whether the door has been shut.
@@ -350,6 +361,8 @@ pub(crate) fn open_with_window(wish: Wish, runner: Box<dyn Runner>, limits: Limi
     let server = Server::new(&options, runner).in_pane(wish.pane).with_asker(wish.asker).with_hold(Some(limits.hold)).with_window(window);
     let shared = Arc::new(Shared {
         events_id,
+        wake_catalog: Mutex::new(None),
+        catalog_changed: AtomicBool::new(false),
         server,
         address,
         access: Access::new(key, address.port()),
@@ -551,11 +564,22 @@ fn stream_notices(stream: &mut TcpStream, shared: &Shared) {
         return;
     }
     let mut watch = shared.server.watch_window();
+    let mut wake = false;
     let (mut looked, mut said) = (Instant::now(), Instant::now());
     loop {
         std::thread::sleep(LOOK_EVERY);
         if shared.is_closed() || gone(stream) {
             break;
+        }
+        // Yield one read interval after the flush: the client records the revision when it receives the event.
+        // This is only a request to consult its catalog. Readiness still requires a written list for the current lease.
+        if wake {
+            wake = false;
+            if let Some(notify) = locked(&shared.wake_catalog).as_ref()
+                && !shared.catalog_changed.swap(true, Ordering::AcqRel)
+            {
+                notify();
+            }
         }
         if looked.elapsed() >= shared.limits.watch_every {
             looked = Instant::now();
@@ -564,6 +588,7 @@ fn stream_notices(stream: &mut TcpStream, shared: &Shared) {
                 if !wire::event(stream, LIST_CHANGED) {
                     break;
                 }
+                wake = true;
                 said = Instant::now();
             }
         }

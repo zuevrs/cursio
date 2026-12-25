@@ -183,6 +183,11 @@ impl Engine {
             let asker = if one_window { None } else { self.thread_asker() };
             match crate::mcp_http::open_lent(crate::mcp_http::Wish { args, pane, asker }, self.thread_window()) {
                 Ok(door) => {
+                    if self.vendor().is_some_and(|card| card.id == crate::vendors::VendorId::Codex)
+                        && let Some(tx) = self.events.clone()
+                    {
+                        door.wake_after_notice(move || { let _ = tx.send(Ev::Tick); });
+                    }
                     self.doorway.door = Some(door);
                     self.doorway.could_not = None;
                 }
@@ -203,6 +208,15 @@ impl Engine {
                 Value::Array(servers)
             }
             None => json!([]),
+        }
+    }
+
+    /// A Codex connection reads a changed catalog lazily. Request that read without a prompt or a new connection.
+    pub(crate) fn refresh_window_catalog(&self, socket: &std::path::Path, profile: Option<&std::path::Path>) {
+        if self.doorway.door.as_ref().is_some_and(crate::mcp_http::Door::take_notice)
+            && let Some(owner) = self.codex_thread_for(self.runs, profile, || crate::codex_bridge::confirmed_thread(socket, profile))
+        {
+            crate::codex_bridge::refresh_catalog(socket, profile, &owner);
         }
     }
 

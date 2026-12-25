@@ -969,6 +969,9 @@ pub(super) fn agent_command(start: &Start) -> Built {
             // The person's `codex` goes by its whole way, found here before the adapter's folder is put first in the PATH below: a bare `codex` is looked up there by the relay, and the
             // adapter's own script of that name is what it finds (a lean install has no program under it: `Missing optional dependency @openai/codex-darwin-arm64`).
             cmd.env("CURSIO_CODEX", crate::codex_bridge::codex_program_in(&crate::agents::search_dirs())).env("CODEX_PATH", exe);
+            if crate::screen::attended_agent::capabilities::offered_here(crate::vendors::VendorId::Codex) && !own("CURSIO_CODEX_SOCK") {
+                crate::codex_bridge::catalog_config(&mut cmd, own);
+            }
         }
         sock
     });
@@ -2081,6 +2084,9 @@ fn run(mut options: Options) -> i32 {
     let mut under_agent: Option<super::engine::tree::Snapshot> = None;
     let code = 'talk: loop {
         pacer.follow(&engine);
+        if key.is_some() && let Some(agent) = agent.as_ref() && let Some(socket) = agent.codex_relay.as_deref() {
+            engine.refresh_window_catalog(socket, agent.account.as_deref());
+        }
         // What a close of the Thread says to the agent first, for the handler of a signal (`close_cancel`): none, and nothing to do, unless the card says that only the agent's own Stop ends its commands and a turn is at work.
         super::close_cancel::keep(agent.as_ref(), engine.close_cancel());
         let mut login = None;
