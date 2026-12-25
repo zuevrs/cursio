@@ -35,3 +35,27 @@ fn recovery_never_bypasses_access_an_open_run_or_a_limit() {
     assert!(available(First::Trial, false, false, true, false, 3).is_empty());
     assert_eq!(available(First::Running, true, false, false, true, 3), [Do::Pause]);
 }
+
+#[test]
+fn summary_prefers_the_run_but_falls_back_to_an_event_before_the_first_run() {
+    let skipped = line(12, Stage::Skipped);
+    for stage in [Stage::Waiting, Stage::Failed, Stage::Finished] {
+        let run = line(11, stage);
+        assert_eq!(recent_activity(Some(&skipped), Some(&run)).unwrap().n, run.n);
+        assert_eq!(recent_activity(None, Some(&run)).unwrap().n, run.n);
+    }
+    assert_eq!(recent_activity(Some(&skipped), None).unwrap().n, skipped.n);
+    assert!(recent_activity(None, None).is_none());
+}
+
+#[test]
+fn pause_stays_available_during_work_but_removal_waits_for_a_closed_run() {
+    for stage in [Stage::Claimed, Stage::Waiting, Stage::Running, Stage::NeedsYou] {
+        let open = pending_run(Some(&line(3, stage)));
+        assert_eq!(available(First::Running, false, open, false, true, 0), [Do::Pause]);
+        assert!(!removable(Said::PausedByYou, Some(stage)));
+        assert!(!removable(Said::Off, Some(stage)));
+    }
+    assert!(removable(Said::PausedByYou, Some(Stage::Stopped)));
+    assert!(!removable(Said::Running, Some(Stage::Finished)));
+}

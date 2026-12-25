@@ -325,6 +325,7 @@ pub(super) fn lines_of(wake: &Wakes, now: i64) -> Vec<(String, Say)> {
         Err(fault) => out.push((wake_fault_words(fault), Say::Bad)),
         Ok(preview) => {
             out.push((waits_words(&preview.waits), Say::Plain));
+            details.push((tr!("Limits count runs and never money. What a run cost is only what the agent reported, and not reported is not none").to_string(), Say::Quiet));
             let usage = &preview.usage;
             out.push((
                 tr_f!(
@@ -474,6 +475,60 @@ pub(super) fn lines_of(wake: &Wakes, now: i64) -> Vec<(String, Say)> {
     out
 }
 
+/// A skipped event must not displace a real run, even while approval is pending.
+fn recent_activity<'a>(event: Option<&'a Line>, run: Option<&'a Line>) -> Option<&'a Line> {
+    run.or(event)
+}
+
+fn summary_of(wake: &Wakes, now: i64, acts: &[Do]) -> Vec<(String, Say)> {
+    let status = &wake.status;
+    let mut rows = Vec::new();
+    if let Ok(preview) = &wake.preview {
+        let schedule = match &preview.waits {
+            Waits::Times { zone, next, .. } if !next.is_empty() && preview.first == First::Running => {
+                tr_f!("{schedule} · Next: {next}", schedule = status.when.as_str(), next = zone.show(next[0]))
+            }
+            Waits::Times { next, .. } if !next.is_empty() => status.when.clone(),
+            Waits::Files { .. } => status.when.clone(),
+            other => waits_words(other),
+        };
+        rows.push((schedule, Say::Plain));
+        if let Who::Cannot(reason) = &preview.who {
+            rows.push((tr_f!("It cannot run now: {why}", why = reason.words()), Say::Warn));
+        }
+        if let Some(change) = preview.differs {
+            rows.push((tr_f!("What it was turned on for has changed: {what}", what = differs_words(change)), Say::Warn));
+        }
+        if let Err(stop) = &preview.charge.by_hand {
+            rows.push((tr_f!("A run you ask for cannot start now: {why}", why = stop.words()), Say::Warn));
+        }
+        if acts.iter().any(|act| matches!(act, Do::Try | Do::Check | Do::TurnOn | Do::Resume)) {
+            let access = match preview.access {
+                Access::Read => tr!("Read only · Requests may cost money"),
+                Access::Edit => tr!("May edit its own Worktree · Requests may cost money"),
+            };
+            rows.push((access.to_string(), Say::Quiet));
+        }
+    } else if let Err(fault) = &wake.preview {
+        rows.push((wake_fault_words(fault), Say::Bad));
+    }
+    if let Some((why, _)) = &status.paused {
+        if *why != Pause::Manual {
+            rows.push((pause_words(*why), Say::Warn));
+        }
+    }
+    if let Some(run) = recent_activity(status.last.as_ref(), status.last_run.as_ref()) {
+        let when = crate::elapsed::ago(now.saturating_sub(run.at).max(0));
+        rows.push((tr_f!("Last: {what}, {when}", what = last_words(run), when = when), Say::Quiet));
+    } else {
+        rows.push((tr!("No runs yet").to_string(), Say::Quiet));
+    }
+    if let Some(hint) = waiting_hint(status) {
+        rows.push((hint, Say::Warn));
+    }
+    rows
+}
+
 fn pending_run(last: Option<&Line>) -> bool {
     last.is_some_and(|run| run.stage.is_open())
 }
@@ -582,7 +637,7 @@ impl Workspace {
     }
 
     /// One trigger: its name and how it stands, the buttons that its state allows, and its lines.
-    fn notes_wake_block(&self, wake: &Wakes, at: usize, moment: i64, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn notes_wake_block(&self, wake: &Wakes, at: usize, moment: i64, expanded: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let ink = |say: Say| match say {
             Say::Plain => theme.text,
@@ -591,20 +646,33 @@ impl Workspace {
             Say::Bad => theme.danger,
             Say::Good => theme.ok,
         };
-        let (word, say) = said_words(wake.status.said);
+        let (word, say) = match &wake.preview {
+            Ok(preview) if matches!(preview.first, First::Paused(_)) => (tr!("Paused").to_string(), Say::Warn),
+            Ok(preview) if preview.first == First::Running => (tr!("On").to_string(), Say::Good),
+            _ => said_words(wake.status.said),
+        };
         let head = div()
             .flex()
             .items_center()
             .gap(px(design::SM))
             .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(wake.status.name.clone())))
             .child(div().flex_none().text_size(px(11.5)).text_color(ink(say)).child(SharedString::from(word)));
-        let lines: Vec<gpui_kit::AnyElement> = lines_of(wake, moment).into_iter().map(|(words, say)| Self::notes_line(words, ink(say))).collect();
+        let actions = acts_of(wake);
+        let summary = summary_of(wake, moment, &actions).into_iter().map(|(words, say)| Self::notes_line(words, ink(say)));
+        let id = wake.status.id.clone();
+        let label = if expanded { tr!("Show less") } else { tr!("Details") };
+        let details = self.notes_button(format!("assistant-notes-wake-details-{at}"), label, widgets::Kind::Quiet, cx, move |this, _, cx| {
+            if let Some(card) = this.assistants.notes.card.as_mut() {
+                card.expanded_wake = (card.expanded_wake.as_ref() != Some(&id)).then(|| id.clone());
+                cx.notify();
+            }
+        });
         // `Remove` stands last, beside the four, and under a name of its own: the four are what a person does to work that is there, and this takes it away.
         let removing = removable(wake.status.said, wake.status.last_run.as_ref().map(|line| line.stage)).then(|| {
             let id = wake.status.id.clone();
             self.notes_button(format!("assistant-notes-wake-remove-{at}"), tr!("Remove"), widgets::Kind::Quiet, cx, move |this, _, cx| this.notes_wake_remove(id.clone(), cx))
         });
-        let acts: Vec<gpui_kit::AnyElement> = acts_of(wake)
+        let acts: Vec<gpui_kit::AnyElement> = actions
             .into_iter()
             .map(|what| {
                 let id = wake.status.id.clone();
@@ -612,16 +680,10 @@ impl Workspace {
                 self.notes_button(format!("assistant-notes-wake-{at}-{}", what.key()), what.words(), kind, cx, move |this, window, cx| this.notes_wake_do(id.clone(), what, window, cx))
             })
             .chain(removing)
+            .chain([details])
             .collect();
-        // Keep the schedule and run limits visible before a press can enable work.
-        let visible = match &wake.preview {
-            Err(_) => 1,
-            Ok(preview) if preview.charge.by_hand.is_err() || wake.status.paused.is_some() => lines.len(),
-            Ok(_) => 4,
-        };
-        let mut lines = lines.into_iter();
-        let summary = lines.by_ref().take(visible).collect::<Vec<_>>();
-        let buttons = (!acts.is_empty()).then(|| div().flex().flex_wrap().items_center().gap(px(design::XS)).children(acts));
+        let buttons = div().flex().flex_wrap().items_center().gap(px(design::XS)).children(acts);
+        let lines = expanded.then(|| lines_of(wake, moment)).into_iter().flatten().map(|(words, say)| Self::notes_line(words, ink(say)));
         let block = div()
             .id(SharedString::from(format!("assistant-notes-wake-{at}")))
             .w_full()
@@ -634,7 +696,7 @@ impl Workspace {
             .shaped(design::Form::Control)
             .child(head)
             .children(summary)
-            .children(buttons)
+            .child(buttons)
             .children(lines);
         probe::named(block, move || format!("assistant-notes-wake-{at}")).into_any_element()
     }
@@ -732,7 +794,6 @@ impl Workspace {
             return note(first_talk_words(own), "assistant-notes-wake-first");
         }
         let caption = Self::notes_line(add_words(own, place), theme.text);
-        let guide = Self::notes_line(tr!("Try once opens a preview in the original Thread. Approve the trial there, then turn on the trigger separately.").to_string(), theme.text_dim);
         let when = self.notes_well(&card.when, "assistant-notes-wake-when", window, cx);
         let times: Vec<gpui_kit::AnyElement> = [("weekdays", tr!("Weekdays"), WHEN_WEEKDAYS), ("hourly", tr!("Hourly"), WHEN_HOURLY), ("files", tr!("On file change"), WHEN_FILES)]
             .into_iter()
@@ -751,7 +812,6 @@ impl Workspace {
             .bg(design::wash(&theme))
             .shaped(design::Form::Control)
             .child(caption)
-            .child(guide)
             .child(when)
             .child(div().flex().flex_wrap().items_center().gap(px(design::XS)).children(times))
             .child(div().flex().items_center().gap(px(design::SM)).child(div().flex_1().min_w_0().child(what)).child(add));
@@ -762,11 +822,11 @@ impl Workspace {
     pub(super) fn notes_background_view(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
         let moment = self.notes_now();
-        let mut out = vec![Self::notes_line(tr!("Limits count runs and never money. What a run cost is only what the agent reported, and not reported is not none").to_string(), theme.text_dim)];
+        let mut out = Vec::new();
         if card.wakes.is_empty() {
             out.push(Self::notes_line(tr!("Nothing wakes this assistant in the background yet").to_string(), theme.text_dim));
         }
-        out.extend(card.wakes.iter().enumerate().map(|(at, wake)| self.notes_wake_block(wake, at, moment, cx)));
+        out.extend(card.wakes.iter().enumerate().map(|(at, wake)| self.notes_wake_block(wake, at, moment, card.expanded_wake.as_ref() == Some(&wake.status.id), cx)));
         out.push(self.notes_wake_new(card, window, cx));
         out
     }

@@ -119,6 +119,7 @@ pub(super) struct Card {
     base: Rc<Snapshot>,
     /// What wakes it, and how each stands now, as `Wake` said at the last look.
     pub(super) wakes: Vec<Wakes>,
+    pub(super) expanded_wake: Option<crate::assistant_triggers::record::TriggerId>,
     /// What it did, newest first, as `Wake` said at the last look.
     pub(super) history: Vec<Row>,
     /// The line that a new decision is typed in.
@@ -464,6 +465,7 @@ impl Workspace {
             book,
             base,
             wakes,
+            expanded_wake: None,
             history,
             draft,
             when,
@@ -512,6 +514,9 @@ impl Workspace {
         let moment = self.notes_now();
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         card.wakes = wake.shown(&card.id, moment);
+        if card.expanded_wake.as_ref().is_some_and(|id| !card.wakes.iter().any(|wake| &wake.status.id == id)) {
+            card.expanded_wake = None;
+        }
         card.history = wake.rows(&card.id);
         card.base = base;
         card.book = book;
@@ -1278,7 +1283,8 @@ impl Workspace {
             (View::Decisions, Some(_)) if card.in_its_own_folder() => (tr!("In its own folder on this Computer, for this assistant alone").to_string(), Some(promise.to_string())),
             (View::Decisions, Some(place)) => (tr_f!("In {project} on this Computer, for this assistant alone", project = place.name), Some(promise.to_string())),
             (View::Decisions, None) => (promise.to_string(), None),
-            (View::Background, _) => (tr!("What wakes it without you. Nothing runs by itself until you have tried it and turned it on").to_string(), None),
+            (View::Background, _) if card.wakes.is_empty() => (tr!("What wakes it without you. Nothing runs by itself until you have tried it and turned it on").to_string(), None),
+            (View::Background, _) => (tr!("Try once opens a preview in the original Thread. Approve the trial there, then turn on the trigger separately.").to_string(), None),
             (View::History, _) => (tr!("What it did in the background: one row for each run, and for each event that was left").to_string(), None),
         };
         let about = anatomy::sub(theme.text_dim);
