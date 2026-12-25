@@ -404,3 +404,47 @@ fn history_search_finds_the_callers_thread_without_sending_the_query(cx: &mut Te
     press(cx, handle, "assistant-history-clear");
     assert!(!drawn(cx, handle).iter().any(|name| name.starts_with("assistant-history-chat-")));
 }
+
+#[gpui_kit::test]
+fn history_folds_only_the_recorded_callers_tasks(cx: &mut TestAppContext) {
+    fn talks() -> Rc<Space> {
+        let mut space = page();
+        let data = Rc::make_mut(&mut space);
+        for (task, binding) in data.tasks.iter_mut().zip(["first", "second"]) {
+            data.chats.push(crate::assistant_space::Chat {
+                binding: binding.into(), title: binding.into(), project: "app".into(), agent: "Claude".into(),
+                at: None, here: false, retired: false,
+            });
+            task.title = "Review".into();
+            task.caller = Some(binding.into());
+        }
+        data.tasks.push(line("orphan", "Review", Stand::Done));
+        space
+    }
+    let (_guard, handle, view, heard) = up_with(cx, View { tab: Tab::History, away: false }, talks);
+    drawn(cx, handle);
+    let search = |cx: &mut TestAppContext, words: &str| {
+        press(cx, handle, "assistant-history-search");
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |chat, cx| chat.type_text(words, window, cx));
+            window.render_frame(cx);
+        }).unwrap();
+        drawn(cx, handle)
+    };
+    assert!(search(cx, "Review").contains(&"assistant-history-task-0".to_string()));
+    let before = heard.acts.borrow().len();
+    press(cx, handle, "assistant-history-toggle-first");
+    assert_eq!(heard.acts.borrow().len(), before);
+    let names = drawn(cx, handle);
+    assert!(!names.iter().any(|name| name == "assistant-history-task-0"));
+    assert!(names.iter().any(|name| name == "assistant-history-task-1"));
+    assert!(names.iter().any(|name| name == "assistant-history-task-2"));
+    press(cx, handle, "assistant-history-task-1");
+    assert_eq!(heard.acts.borrow().last(), Some(&SpaceAct::Open(Go::Task("t2".into()))));
+    press(cx, handle, "assistant-history-toggle-first");
+    press(cx, handle, "assistant-history-task-0");
+    assert_eq!(heard.acts.borrow().last(), Some(&SpaceAct::Open(Go::Task("t1".into()))));
+    press(cx, handle, "assistant-history-toggle-first");
+    press(cx, handle, "assistant-history-clear");
+    assert!(search(cx, "Review").iter().any(|name| name == "assistant-history-task-0"));
+}

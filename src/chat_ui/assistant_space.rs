@@ -55,6 +55,7 @@ pub(super) struct Shown {
     tab: PageTab,
     task_filter: Option<Stand>,
     pub(super) search: Option<Entity<Field>>,
+    folded_history: std::collections::HashSet<String>,
     away: bool,
     /// The saved view was taken (once, when a page is first given).
     restored: bool,

@@ -7,7 +7,11 @@ impl ChatView {
             self.assistant_page.search = None;
         } else if self.assistant_page.search.is_none() {
             let field = cx.new(|cx| Field::new(tr!("Search Threads and tasks"), self.theme, WORDS, window, cx));
-            cx.subscribe(&field, |_, _, _: &FieldEvent, cx| cx.notify()).detach();
+            self.assistant_page.folded_history.clear();
+            cx.subscribe(&field, |this, _, _: &FieldEvent, cx| {
+                this.assistant_page.folded_history.clear();
+                cx.notify();
+            }).detach();
             self.assistant_page.search = Some(field);
         }
     }
@@ -53,12 +57,17 @@ impl ChatView {
             for (at, task) in space.tasks.iter().enumerate() {
                 if task.caller.as_deref() == Some(chat.binding.as_str()) && !chat.binding.is_empty() && (found || matches(&task.title, &task.executor)) {
                     linked.insert(at);
-                    work.push(self.worker_hit(at, task, cx));
+                    work.push((at, task));
                 }
             }
             if found || !work.is_empty() {
+                let binding = &chat.binding;
                 let talk = self.chat_line(format!("assistant-history-chat-{index}"), chat, cx);
-                rows.push(div().w_full().flex().flex_col().child(talk).child(div().pl(px(MARK + S2)).flex().flex_col().children(work)).into_any_element());
+                if work.is_empty() {
+                    rows.push(talk);
+                } else {
+                    rows.push(self.history_group(binding, talk, work, cx));
+                }
             }
             if rows.len() == crate::assistant_space::MOST {
                 break;
@@ -76,6 +85,30 @@ impl ChatView {
             sections.push(self.nothing_words(tr!("No matches")));
         }
         sections
+    }
+
+    fn history_group(&self, binding: &str, talk: AnyElement, work: Vec<(usize, &Task)>, cx: &mut Context<Self>) -> AnyElement {
+        let folded = self.assistant_page.folded_history.contains(binding);
+        let icon = if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN };
+        let name = format!("assistant-history-toggle-{binding}");
+        let key = binding.to_owned();
+        let toggle = crate::controls::small_button(SharedString::from(name.clone()), icon, self.theme)
+            .tip_said(if folded { tr!("Show") } else { tr!("Hide") }, None)
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                let hidden = &mut this.assistant_page.folded_history;
+                if !hidden.remove(&key) {
+                    hidden.insert(key.clone());
+                }
+                cx.notify();
+            }));
+        let head = div().w_full().flex().items_center()
+            .child(named(toggle, || name))
+            .child(div().flex_1().min_w_0().child(talk));
+        div().w_full().flex().flex_col().child(head)
+            .children((!folded).then(|| div().pl(px(MARK + S2)).flex().flex_col()
+                .children(work.into_iter().map(|(at, task)| self.worker_hit(at, task, cx)).collect::<Vec<_>>())))
+            .into_any_element()
     }
 
     fn worker_hit(&self, at: usize, task: &Task, cx: &mut Context<Self>) -> AnyElement {
