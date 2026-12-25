@@ -466,13 +466,18 @@ fn the_card_is_checked_again_at_the_press_when_the_thread_moved_to_another_folde
     let (_guard, handle, terminal, view) = comes_up(cx, Vec::new(), true);
     cx.update_window(handle, |_, window, cx| {
         let id = offered(&terminal, &view, cx)[0].2.clone();
+        // The folder now owns its saved messages. Keep its original keys before changing folders.
+        let original = view.read(cx).draft_keys_all(cx);
         // The agent goes on in another folder before the press.
         terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Hello { who: "Claude".into(), cwd: "/elsewhere".into(), ready: true, session: Some("s1".into()) }], cx));
         view.update(cx, |view, cx| view.unsent_say_again(&id, window, cx));
         assert_eq!(said_count(), 0, "nothing of the old folder is said in the new one");
         view.update(cx, |view, cx| view.unsent_put_back(&id, window, cx));
         assert_eq!(view.update(cx, |view, cx| view.draft(cx)), "", "and its words are not put into the field of another Thread");
-        assert_eq!(on_disk(&view, drafts.path(), cx).len(), 1, "the record is not lost");
+        let kept = sends_kept::read_in(drafts.path(), &original);
+        assert_eq!(kept.len(), 1, "the record is not lost");
+        assert_eq!(kept[0].id, id);
+        assert!(on_disk(&view, drafts.path(), cx).is_empty(), "the new folder holds no copy");
     })
     .unwrap();
 }
@@ -654,6 +659,10 @@ fn the_records_of_a_pane_go_to_the_number_that_a_restart_gave_it_as_the_words_do
         who: Who::default(),
         again: 0,
     };
+    // Only the same owner's stale destination may be replaced. Unclaimed files belong to neither pane.
+    for key in ["chat-pane::4", "chat-pane::9"] {
+        assert_eq!(crate::chat_ui::draft_owner::test_key(drafts.path(), key, "claude", "/w"), key);
+    }
     sends_kept::write_in(drafts.path(), &["chat-pane::4".to_string()], std::slice::from_ref(&record)).unwrap();
     sends_kept::write_in(drafts.path(), &["chat-pane::9".to_string()], &[Kept { id: "stale".into(), ..record.clone() }]).unwrap();
     ChatView::carry_drafts_of_a_restart("", &[(4, 9)]);
