@@ -119,6 +119,13 @@ pub enum Command {
 }
 
 impl Ui {
+    #[cfg(all(feature = "gui", target_os = "macos"))]
+    pub(crate) fn bind_window_call(&mut self, thread: &str, command: &Command, id: u64) -> bool {
+        if self.call.is_some() || self.work_and_front(thread).as_ref() != Some(command) { return false }
+        self.call = Some(id);
+        true
+    }
+
     /// One explicit action for the Thread's own unpaused window. The ordinary access action never switches apps.
     pub fn work_and_front(&self, thread: &str) -> Option<Command> {
         let scope = &self.live()?.scope;

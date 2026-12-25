@@ -10,19 +10,23 @@ use crate::screen::attended_host::station;
 
 struct WindowCall {
     thread: String,
-    mark: String,
+    call: u64,
+    mark: Option<String>,
     until: Instant,
 }
 
 impl WindowCall {
     fn current(&self) -> bool {
-        station::tool_wait_of(Agent::Codex.key(), &self.thread).1.as_ref() == Some(&self.mark)
+        share::with(|ui| ui.call_of(&self.thread)) == Some(self.call)
+            && self.mark.as_ref().is_none_or(|m| station::tool_wait_of(Agent::Codex.key(), &self.thread).1.as_ref() == Some(m))
     }
 }
 
 impl Drop for WindowCall {
     fn drop(&mut self) {
-        if self.current() { let _ = share::command(&self.thread, share::Command::Stop); }
+        if let Some(request) = share::with(|ui| ui.finish_call_share(&self.thread, self.call)) {
+            share::send(request);
+        }
     }
 }
 
@@ -113,7 +117,7 @@ impl Direct {
 impl Shell {
     fn direct_here(&self, window: &Window, cx: &App) -> bool {
         let Some(direct) = self.talk.direct.as_ref() else { return false };
-        self.config.voice.enabled && !self.voice.has_the_microphone() && self.visible
+        self.config.voice.enabled && !self.voice.has_the_microphone()
             && self.call_in_front(window, cx)
             && self.talk.seat.as_ref().is_some_and(|s| {
                 s.workspace.read(cx).voice_target(s.pane, cx).is_ok_and(|t| t.binding == direct.owner && t.facts.link_up)
@@ -142,12 +146,11 @@ impl Shell {
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return };
         if direct.stage != Stage::Offer { return }
         let Some(command) = direct.offer.take() else { return };
-        if share::with(|ui| ui.work_and_front(&thread)).as_ref() != Some(&command) { return }
-        let Some(mark) = station::tool_wait_of(Agent::Codex.key(), &thread).1 else { return };
+        if !share::with(|ui| ui.bind_window_call(&thread, &command, seat.number)) { return }
         direct.checking = None;
         direct.context = None;
         direct.checked = None;
-        direct.control = Some(WindowCall { thread: thread.clone(), mark, until: now + Duration::from_secs(4) });
+        direct.control = Some(WindowCall { thread: thread.clone(), call: seat.number, mark: None, until: now + Duration::from_secs(4) });
         direct.stage = Stage::Connecting;
         seat.intro = None;
         seat.focus = Some(true);
@@ -186,7 +189,7 @@ impl Shell {
             return false;
         }
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &self.talk.seat) else { return false };
-        if let Some(control) = &direct.control {
+        if let Some(control) = &mut direct.control {
             let handed = share::with(|ui| ui.handed_to(&control.thread) && ui.live().is_some_and(|live|
                 live.reach == share::Reach::Work && live.listening && live.paused.is_none() && !live.scope.is_display()));
             if !control.current() || (!handed && (direct.channel.is_some() || now >= control.until)) {
@@ -194,7 +197,12 @@ impl Shell {
                 return false;
             }
             if handed && direct.channel.is_none() {
-                let (owner, mark) = (control.thread.clone(), control.mark.clone());
+                let owner = control.thread.clone();
+                let Some(mark) = station::tool_wait_of(Agent::Codex.key(), &owner).1 else {
+                    self.end_call(window, cx);
+                    return false;
+                };
+                control.mark = Some(mark.clone());
                 direct.channel = Preview::for_window(WindowPress {
                     parse: crate::voice::turns::exact_order,
                     apply: Box::new(move |title, stop| station::voice_press(&owner, &mark, title, stop)),
@@ -216,6 +224,7 @@ impl Shell {
             }
         }
         let more = direct.busy() || direct.checking.is_some();
+        if !more { self.call_carry_ends(); }
         self.call_refresh(now, cx);
         more
     }
