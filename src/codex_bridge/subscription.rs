@@ -623,6 +623,9 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                         if probe.is_some() { println!("Window result accepted"); }
                         continue;
                     }
+                    if v["method"] == "thread/realtime/transcript/delta" && v["params"]["role"] == "user" {
+                        dispatch.interrupt();
+                    }
                     if window && let Some(request) = interrupt.cancel(&v, thread) {
                         server.send(request)?;
                         if probe.is_some() { println!("Turn cancelling"); }

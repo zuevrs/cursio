@@ -14,6 +14,7 @@ struct Job {
 #[derive(Default)]
 struct Tasks {
     incoming: Option<mpsc::Receiver<Request>>,
+    waiting: Option<Request>,
     running: Option<Job>,
     count: u32,
 }
@@ -40,11 +41,16 @@ impl Tasks {
             }
             return;
         }
-        let Some(request) = self.incoming.as_ref().and_then(|inbox| inbox.try_recv().ok()) else { return };
+        // These tasks belong to a single WindowCall. Losing the grant drops
+        // the inbox and any waiting phrase. Never continue under a new grant.
+        let first = self.waiting.is_none();
+        let Some(request) = self.waiting.take().or_else(|| self.incoming.as_ref()?.try_recv().ok()) else { return };
+        if !request.current(Instant::now()) { return }
         let Some((chat, false)) = space.read(cx).voice_chat_to_say(pane, cx) else { return };
         if crate::screen::attended::thread_name(chat.entity_id().as_u64()) != thread { return }
         if station::tool_wait_of(Agent::Codex.key(), thread).0 {
-            crate::codex_bridge::subscription::assignment::trace_delivery(false);
+            if first { crate::codex_bridge::subscription::assignment::trace_delivery(false); }
+            self.waiting = Some(request);
             return;
         }
         let call = Call(seat.number);

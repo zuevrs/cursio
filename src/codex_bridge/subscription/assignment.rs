@@ -9,8 +9,16 @@ pub(crate) fn trace_delivery(accepted: bool) {
 }
 
 pub(crate) struct Request {
+    expires: Instant,
+    cancelled: Arc<AtomicBool>,
     pub words: String,
     pub answer: mpsc::SyncSender<Status>,
+}
+
+impl Request {
+    pub(crate) fn current(&self, now: Instant) -> bool {
+        now < self.expires && !self.cancelled.load(Ordering::Acquire)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -47,7 +55,7 @@ fn addressed(line: &str) -> Option<(&str, bool)> {
 #[derive(Default)]
 pub(super) struct Dispatch {
     used: Vec<String>,
-    pending: Option<(Receiver<Status>, bool)>,
+    pending: Option<(Receiver<Status>, bool, Arc<AtomicBool>)>,
 }
 
 impl Dispatch {
@@ -60,13 +68,20 @@ impl Dispatch {
         if self.busy() || key.is_empty() || self.used.contains(&key) { return true }
         let (answer, result) = mpsc::sync_channel(1);
         self.used.push(key);
-        let _ = send.try_send(Request { words: task.to_string(), answer });
-        self.pending = Some((result, ru));
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let _ = send.try_send(Request {
+            words: task.to_string(), answer, cancelled: cancelled.clone(), expires: Instant::now() + SECOND * 4,
+        });
+        self.pending = Some((result, ru, cancelled));
         true
     }
 
+    pub(super) fn interrupt(&self) {
+        if let Some((_, _, cancelled)) = &self.pending { cancelled.store(true, Ordering::Release); }
+    }
+
     pub(super) fn result(&mut self) -> Option<&'static str> {
-        let (reply, ru) = self.pending.as_ref()?;
+        let (reply, ru, _) = self.pending.as_ref()?;
         let status = match reply.try_recv() {
             Ok(value) => value,
             Err(mpsc::TryRecvError::Disconnected) => Status::Refused,
@@ -76,6 +91,10 @@ impl Dispatch {
         self.pending = None;
         Some(say)
     }
+}
+
+impl Drop for Dispatch {
+    fn drop(&mut self) { self.interrupt(); }
 }
 
 #[cfg(test)]
@@ -103,6 +122,12 @@ mod tests {
         d.submit(ask, Some(&w));
         assert!(receive.try_recv().is_err());
         d.submit("Agent, open details", Some(&w));
+        let waiting = receive.try_recv().unwrap();
+        assert!(waiting.current(Instant::now()));
+        assert!(!waiting.current(waiting.expires));
+        d.interrupt();
+        assert!(!waiting.current(Instant::now()));
+        drop(waiting);
         drop(receive);
         assert_eq!(d.result(), Some(Status::Refused.speech(false)));
     }
