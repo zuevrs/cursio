@@ -669,4 +669,18 @@ fn the_records_of_a_pane_go_to_the_number_that_a_restart_gave_it_as_the_words_do
     let at_nine = sends_kept::read_in(drafts.path(), &["chat-pane::9".to_string()]);
     assert_eq!(at_nine.iter().map(|each| each.id.as_str()).collect::<Vec<_>>(), ["0000000000000001-1"], "the record of the pane that had 4 is the record of the pane that has 9, over what a pane that is gone left there");
     assert!(sends_kept::read_in(drafts.path(), &["chat-pane::4".to_string()]).is_empty(), "and the number that no pane has now holds nothing");
+
+    // The same move with two unclaimed files must preserve both in place. Neither can be taken for this agent's.
+    let old = ["chat-pane::14".to_string()];
+    let next = ["chat-pane::19".to_string()];
+    let other = Kept { id: "another".into(), words: "from another pane".into(), ..record.clone() };
+    sends_kept::write_in(drafts.path(), &old, std::slice::from_ref(&record)).unwrap();
+    sends_kept::write_in(drafts.path(), &next, std::slice::from_ref(&other)).unwrap();
+    ChatView::carry_drafts_of_a_restart("", &[(14, 19)]);
+    assert_eq!(sends_kept::read_in(drafts.path(), &old), [record]);
+    assert_eq!(sends_kept::read_in(drafts.path(), &next), [other]);
+    for key in old.iter().chain(&next) {
+        let own = crate::chat_ui::draft_owner::test_key(drafts.path(), key, "claude", "/w");
+        assert!(sends_kept::read_in(drafts.path(), &[own]).is_empty());
+    }
 }
