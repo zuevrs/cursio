@@ -58,7 +58,8 @@ pub(super) struct Shown {
     tab: PageTab,
     task_filter: Option<Stand>,
     pub(super) search: Option<Entity<Field>>,
-    messages: Option<Rc<dyn Fn(&[String], &App) -> Vec<crate::assistant_space::messages::Hit>>>,
+    messages: Option<Rc<dyn Fn(&[String], &App) -> Option<crate::assistant_space::messages::saved::Request>>>,
+    saved_search: std::cell::RefCell<Option<history::Results>>,
     folded_history: std::collections::HashSet<String>,
     away: bool,
     /// The saved view was taken (once, when a page is first given).
@@ -122,15 +123,8 @@ impl ChatView {
         self.space_source = Some(source);
     }
 
-    pub(crate) fn set_message_search(&mut self, source: Rc<dyn Fn(&[String], &App) -> Vec<crate::assistant_space::messages::Hit>>) {
+    pub(crate) fn set_message_search(&mut self, source: Rc<dyn Fn(&[String], &App) -> Option<crate::assistant_space::messages::saved::Request>>) {
         self.assistant_page.messages = Some(source);
-    }
-
-    fn message_hits(&self, words: &[String], cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(search) = &self.assistant_page.messages else { return Vec::new() };
-        search(words, cx).into_iter().enumerate().map(|(index, hit)| {
-            self.page_line(format!("assistant-history-message-{index}"), None, hit.snippet, None, Some(Go::Message(hit.target)), cx)
-        }).collect()
     }
 
     pub(crate) fn show_history_message(&mut self, at: usize, cx: &mut Context<Self>) {
@@ -194,6 +188,7 @@ impl ChatView {
             return;
         }
         self.assistant_page.task_filter = None;
+        self.assistant_page.saved_search.get_mut().take();
         self.assistant_page.search = None;
         self.assistant_page.away = true;
         self.page_moved(cx);
@@ -217,6 +212,7 @@ impl ChatView {
             return;
         }
         self.assistant_page.task_filter = None;
+        self.assistant_page.saved_search.get_mut().take();
         self.assistant_page.search = None;
         self.assistant_page.tab = tab;
         self.page_moved(cx);

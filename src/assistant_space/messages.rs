@@ -1,4 +1,7 @@
-//! Search only resident rows. Dereferencing a filed Rows would load the whole Thread.
+//! Keep resident rows on the window thread and read saved messages on the background executor.
+mod matches;
+pub(crate) use matches::same_read;
+pub(crate) mod saved;
 use crate::chat::{Item, Rows, RowsMark};
 
 const MAX_ROWS: usize = 4096;
@@ -12,18 +15,20 @@ pub struct Target {
     pub(crate) pane: crate::layout::PaneId,
     pub(crate) binding: String,
     row: usize,
-    mark: RowsMark,
+    mark: Option<RowsMark>,
+    pub(crate) saved: Option<Box<saved::Place>>,
 }
 
 impl Target {
     pub(crate) fn resolve(&self, rows: &Rows) -> Option<usize> {
-        if rows.is_filed() || rows.first_changed_since(self.mark) <= self.row || self.row >= rows.len() {
+        if rows.is_filed() || rows.first_changed_since(self.mark?) <= self.row || self.row >= rows.len() {
             return None;
         }
         Some(self.row)
     }
 }
 
+#[derive(Clone)]
 pub struct Hit {
     pub snippet: String,
     pub target: Target,
@@ -70,7 +75,7 @@ impl<'a> Search<'a> {
             }
             self.hits.push(Hit {
                 snippet: snippet(text, &folded, at_word, &self.words[0]),
-                target: Target { pane, binding: binding.to_owned(), row: at, mark: rows.mark() },
+                target: Target { pane, binding: binding.to_owned(), row: at, mark: Some(rows.mark()), saved: None },
             });
         }
     }

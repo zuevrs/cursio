@@ -33,6 +33,8 @@ mod engine_tests;
 #[cfg(test)]
 pub mod fixtures;
 #[cfg(test)]
+mod history_tests;
+#[cfg(test)]
 mod here_tests;
 #[cfg(test)]
 mod jump_tests;

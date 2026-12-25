@@ -1,5 +1,21 @@
 //! Search only the conversations and tasks that this assistant's page is already allowed to show.
 use super::*;
+use crate::assistant_space::messages::saved;
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+pub(super) struct Results {
+    key: Arc<saved::Key>,
+    stop: Arc<AtomicBool>,
+    ready: Option<saved::Answer>,
+    _task: gpui_kit::Task<()>,
+}
+
+impl Drop for Results {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
 
 /// Keep the original indices for navigation and probes even when a group is folded.
 fn related<'a>(tasks: &'a [Task], binding: &str) -> Vec<(usize, &'a Task)> {
@@ -13,11 +29,13 @@ fn belongs(caller: Option<&str>, binding: &str) -> bool {
 impl ChatView {
     pub(in crate::chat_ui) fn prepare_history_search(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !shown || self.assistant_page.tab != PageTab::History {
+            self.assistant_page.saved_search.borrow_mut().take();
             self.assistant_page.search = None;
         } else if self.assistant_page.search.is_none() {
             let field = cx.new(|cx| Field::new(tr!("Search Threads and tasks"), self.theme, WORDS, window, cx));
             self.assistant_page.folded_history.clear();
             cx.subscribe(&field, |this, _, _: &FieldEvent, cx| {
+                this.assistant_page.saved_search.get_mut().take();
                 this.assistant_page.folded_history.clear();
                 cx.notify();
             }).detach();
@@ -101,6 +119,85 @@ impl ChatView {
         rows
     }
 
+    pub(crate) fn still_shows_history_hit(&self, key: &Arc<saved::Key>) -> bool {
+        self.assistant_page.saved_search.borrow().as_ref().is_some_and(|page| {
+            crate::assistant_space::messages::same_read(&page.key, key) && page.ready.as_ref().is_some_and(|answer| !answer.hits.is_empty())
+        })
+    }
+
+    fn message_hits(&self, space: &Space, words: &[String], cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(mut request) = self.assistant_page.messages.as_ref().and_then(|search| search(words, cx)) else {
+            self.assistant_page.saved_search.borrow_mut().take();
+            return Vec::new();
+        };
+        let job = request.job;
+        if job.key.threads.is_empty() {
+            self.assistant_page.saved_search.borrow_mut().take();
+        } else if self.assistant_page.saved_search.borrow().as_ref().is_none_or(|old| old.key != job.key) {
+            let key = job.key.clone();
+            let stop = job.stop.clone();
+            let task = cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(180)).await;
+                let wanted = job.key.clone();
+                let worker = Arc::new(job);
+                let read = worker.clone();
+                let hits = cx.background_executor().spawn(async move { read.run() }).await;
+                let current = this.update(cx, |this, cx| {
+                    let slot = this.assistant_page.saved_search.get_mut();
+                    let Some(page) = slot.as_mut().filter(|page| crate::assistant_space::messages::same_read(&page.key, &wanted)) else { return false };
+                    let found = !hits.hits.is_empty();
+                    page.ready = Some(hits);
+                    cx.notify();
+                    found
+                });
+                if !matches!(current, Ok(true)) {
+                    return;
+                }
+                // A switch made outside this window need not send a field event.
+                loop {
+                    cx.background_executor().timer(std::time::Duration::from_secs(2)).await;
+                    let check = worker.clone();
+                    if cx.background_executor().spawn(async move { check.still_allowed() }).await {
+                        continue;
+                    }
+                    let _ = this.update(cx, |this, cx| {
+                        if let Some(page) = this.assistant_page.saved_search.get_mut().as_mut().filter(|page| crate::assistant_space::messages::same_read(&page.key, &wanted)) {
+                            page.ready = Some(saved::Answer::unavailable());
+                            cx.notify();
+                        }
+                    });
+                    break;
+                }
+            });
+            *self.assistant_page.saved_search.borrow_mut() = Some(Results { key, stop, ready: None, _task: task });
+        }
+        let mut pending = false;
+        let mut missing = false;
+        if let Some(page) = &*self.assistant_page.saved_search.borrow() {
+            if let Some(hits) = &page.ready {
+                missing = hits.missing;
+                request.hits.extend(hits.hits.iter().cloned());
+            } else {
+                pending = true;
+            }
+        }
+        let mut rows: Vec<_> = request.hits.into_iter().take(24).enumerate().map(|(index, hit)| {
+            let title = space.chats.iter().find(|chat| chat.binding == hit.target.binding).map(|chat| chat.title.as_str()).unwrap_or(tr!("Thread"));
+            let source = hit.target.saved.as_ref().map(|place| place.session.as_str());
+            let label = match source {
+                Some(id) => format!("{} · {}", crate::graphemes::head(title, 32), crate::graphemes::tail(id, 8)),
+                None => crate::graphemes::head(title, 40).to_string(),
+            };
+            self.page_line(format!("assistant-history-message-{index}"), None, hit.snippet, Some((label, self.theme.text_faint)), Some(Go::Message(hit.target)), cx)
+        }).collect();
+        if pending {
+            rows.push(self.nothing_words(tr!("Searching")));
+        } else if missing && rows.is_empty() {
+            rows.push(self.nothing_words(tr!("Unavailable")));
+        }
+        rows
+    }
+
     /// A task can point back only to its recorded caller, never to a similar title or to the current Thread by default.
     pub(super) fn history_hits(&self, space: &Space, words: &[String], cx: &mut Context<Self>) -> Vec<AnyElement> {
         let matches = |title: &str, agent: &str| {
@@ -129,7 +226,7 @@ impl ChatView {
         let tasks: Vec<_> = space.tasks.iter().enumerate().filter(|(at, task)| !linked.contains(at) && matches(&task.title, &task.executor))
             .map(|(at, task)| self.worker_hit(at, task, cx)).collect();
         let mut sections = Vec::new();
-        for (title, items) in [(tr!("Threads"), rows), (tr!("Tasks"), tasks), (tr!("Messages"), self.message_hits(words, cx))] {
+        for (title, items) in [(tr!("Threads"), rows), (tr!("Tasks"), tasks), (tr!("Messages"), self.message_hits(space, words, cx))] {
             if !items.is_empty() {
                 sections.push(div().w_full().flex().flex_col().gap(px(S2)).child(part_title(self.theme, title)).child(lines(self.theme, items)).into_any_element());
             }

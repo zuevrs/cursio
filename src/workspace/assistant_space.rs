@@ -13,6 +13,7 @@
 //! was in front and after Cursio was started again. A draft in the field is the Thread's own and is kept the way every draft is.
 
 use super::*;
+use crate::assistant_space::messages::saved;
 use crate::assistant_space::{self as page, Chat, Facts, Go, Ink, Need, Ran, Stand, View};
 use crate::assistant_tasks::id::OperationId;
 use crate::assistants::agent::Part;
@@ -315,20 +316,53 @@ impl Workspace {
         }
     }
 
-    /// The frame already supplied the snapshot. Never ask the store or Sessions for search text.
-    pub(super) fn space_messages(&self, pane: PaneId, words: &[String], cx: &gpui_kit::App) -> Vec<crate::assistant_space::messages::Hit> {
-        let Some(snapshot) = self.assistants.pages.borrow().snapshot.clone() else { return Vec::new() };
-        let Some(owner) = self.tie_of_pane(pane, &snapshot, cx) else { return Vec::new() };
-        let mut search = crate::assistant_space::messages::Search::new(words);
-        for id in std::iter::once(pane).chain(self.panes.keys().copied().filter(|id| *id != pane)).take(64) {
-            if search.done() {
-                break;
-            }
-            if let Some((binding, log)) = self.space_log(id, &owner, &snapshot, cx) {
-                search.scan(id, binding, &log.items);
-            }
+    /// Only pane state, bindings and the existing Sessions rows are consulted during layout.
+    pub(super) fn space_messages(&self, pane: PaneId, words: &[String], cx: &gpui_kit::App) -> Option<saved::Request> {
+        use crate::assistants::binding::Identity;
+        let snapshot = self.assistants.pages.borrow().snapshot.clone()?;
+        let owner = self.tie_of_pane(pane, &snapshot, cx)?;
+        let one = snapshot.get(&owner.assistant).filter(|one| one.is_active())?;
+        let allowed = one.allowed.iter().find(|place| place.project == owner.project)?;
+        let scope = saved::Scope {
+            assistant: owner.assistant.clone(), project: owner.project.clone(), root: PathBuf::from(&allowed.root),
+            who: Identity { agent: owner.agent.clone(), account: owner.account.clone(), host: owner.host.clone() },
+            revision: snapshot.revision(), current: owner.binding.as_ref().map(|id| id.as_str().to_owned()),
+        };
+        let mut search = page::messages::Search::new(words);
+        if search.done() || !scope.who.host.is_empty() || self.assistant_waits_for_tie(pane) {
+            return None;
         }
-        search.hits
+        let mut threads = Vec::new();
+        for binding in one.bindings.iter().rev() {
+            let Some(session) = binding.conversation.as_deref() else { continue };
+            let Ok(holder) = self.assistant_holder(session, &owner.agent, cx) else { continue };
+            let mut thread = saved::Thread {
+                binding: binding.id.as_str().to_owned(), session: session.to_owned(), pane: holder.unwrap_or(pane), file: None,
+            };
+            if !scope.permits(&snapshot, &thread) {
+                continue;
+            }
+            if let Some(id) = holder {
+                let Some((key, log)) = self.space_log(id, &owner, &snapshot, cx) else { continue };
+                if key != thread.binding {
+                    continue;
+                }
+                if !log.items.is_filed() && !log.items.is_empty() {
+                    search.scan(id, key, &log.items);
+                    continue;
+                }
+            }
+            if let Some(row) = self.assistant_session_row(&owner.agent, session) {
+                if row.cwd != scope.root {
+                    continue;
+                }
+                thread.file = row.file.clone();
+            }
+            threads.push(thread);
+        }
+        let key = std::sync::Arc::new(saved::Key { scope, threads, words: words.to_vec() });
+        let job = saved::Job { key, store: self.assistants.store.clone(), stop: Default::default() };
+        Some(saved::Request { hits: search.hits, job })
     }
 
     fn space_log<'a>(&self, id: PaneId, owner: &super::assistants::Of, snapshot: &'a crate::assistants::snapshot::Snapshot,
@@ -343,7 +377,7 @@ impl Workspace {
         }
         let (one, binding) = snapshot.sole_holder_of(session)?;
         if one.id != owner.assistant || binding.project != owner.project || !matches!(binding.part, Part::Talks)
-            || binding.who.host != owner.host || binding.who.account != owner.account || self.assistant_waits_for_tie(id)
+            || binding.who.agent != owner.agent || binding.who.host != owner.host || binding.who.account != owner.account || self.assistant_waits_for_tie(id)
             || !Self::assistant_agent_matches(terminal, &binding.who.agent) {
             return None;
         }
@@ -351,6 +385,35 @@ impl Workspace {
     }
 
     fn space_open_message(&mut self, pane: PaneId, target: &crate::assistant_space::messages::Target, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(place) = target.saved.clone() {
+            let Some(request) = self.space_messages(pane, &place.key.words, cx).filter(|request| request.job.key == place.key) else {
+                return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
+            };
+            let from = self.tabs.get(self.active).map(|tab| (tab.id, tab.focused));
+            cx.spawn_in(window, async move |this, cx| {
+                let key = place.key.clone();
+                let hit = cx.background_executor().spawn(async move { request.job.open(&place) }).await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if from != this.tabs.get(this.active).map(|tab| (tab.id, tab.focused)) {
+                        return;
+                    }
+                    if !this.panes.get(&pane).and_then(|held| held.chat.as_ref()).is_some_and(|chat| chat.read(cx).still_shows_history_hit(&key)) {
+                        return;
+                    }
+                    let current = this.space_messages(pane, &key.words, cx).is_some_and(|request| request.job.key == key);
+                    let Some(hit) = hit.filter(|_| current) else {
+                        return this.space_says(tr!("That Thread is not there any more.").to_string(), cx);
+                    };
+                    if let Ok(holder) = this.assistant_holder(&hit.id, &key.scope.who.agent, cx) {
+                        this.open_found_words(&hit, false, false, window, cx);
+                        if let Some(holder) = holder {
+                            this.space_leave(holder, cx);
+                        }
+                    }
+                });
+            }).detach();
+            return;
+        }
         let snapshot = self.assistants.store.read();
         let found = self.tie_of_pane(pane, &snapshot, cx).and_then(|owner| {
             let (binding, log) = self.space_log(target.pane, &owner, &snapshot, cx)?;
@@ -365,6 +428,7 @@ impl Workspace {
         if target.pane != pane {
             self.space_go_to(target.pane, window, cx);
         }
+        self.space_leave(target.pane, cx);
         chat.update(cx, |chat, cx| chat.show_history_message(at, cx));
     }
 

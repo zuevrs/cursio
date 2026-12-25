@@ -139,7 +139,7 @@ impl Workspace {
                 }));
                 chat.set_addressee_source(std::rc::Rc::new(move |cx: &gpui_kit::App| addressed.upgrade()?.read(cx).addressee_of(id, cx)));
                 chat.set_message_search(std::rc::Rc::new(move |words, cx| {
-                    let Some(workspace) = searching.upgrade() else { return Vec::new() };
+                    let workspace = searching.upgrade()?;
                     workspace.read(cx).space_messages(id, words, cx)
                 }));
                 chat.set_space_source(std::rc::Rc::new(move |cx: &gpui_kit::App, wanted: bool| paged.upgrade()?.read(cx).space_of(id, wanted, cx)));
