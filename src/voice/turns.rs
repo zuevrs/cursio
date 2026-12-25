@@ -81,6 +81,8 @@ pub use mic::WindowsInput;
 pub use onset::Tuning;
 pub use ports::{MicEvent, Microphone, Mute, Overhear, Routes, Speaker};
 pub use press::Press;
+#[cfg(target_os = "macos")]
+pub(crate) use press::exact_order;
 pub use reply::{Lost, ReplyTap, Seen};
 pub use route::{NoRoutes, SystemRoutes};
 pub use state::{

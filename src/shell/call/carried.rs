@@ -158,12 +158,14 @@ impl Shell {
     /// Whether the conversation listens by itself and is going: hands-free, with nothing that stands it still, ends it or shuts its microphone (a pause of any kind, the person's mute, a lost permission or
     /// microphone, the person's stop of the voice, an end).
     fn call_goes_on_by_itself(&self, now: Instant) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.talk.direct.as_ref().is_some_and(|direct| direct.controlling()) { return true }
         let Some(snapshot) = self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now)) else { return false };
         snapshot.mode == Mode::HandsFree && snapshot.armed && !snapshot.muted && !matches!(snapshot.phase, Phase::Paused(_) | Phase::Ended(_))
     }
 
     /// The Thread of the conversation, by the name that the strip knows it by, where it is the one in front of the window: its pane is shown, and the keyboard of the window is in it.
-    fn call_thread_in_front(&self, cx: &App) -> Option<String> {
+    pub(super) fn call_thread_in_front(&self, cx: &App) -> Option<String> {
         if !self.call_seat_in_front(cx) {
             return None;
         }

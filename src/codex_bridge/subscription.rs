@@ -11,6 +11,9 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChanged }
 
+// Set only by the explicit window call. No selectors or pixels are passed to Codex.
+type WindowPress = Box<dyn FnOnce(&str, &AtomicBool) -> Option<bool> + Send>;
+
 pub(crate) struct Preview {
     stop: Arc<AtomicBool>,
     events: Receiver<Stage>,
@@ -26,20 +29,25 @@ pub(crate) fn available() -> bool {
 
 impl Preview {
     pub(crate) fn begin() -> Option<Self> {
-        Self::launch(None)
+        Self::launch(None, None)
     }
 
     pub(crate) fn begin_in_thread(thread: super::ConfirmedThread) -> Option<Self> {
-        Self::launch(Some(thread.thread_id))
+        Self::launch(Some(thread.thread_id), None)
     }
 
-    fn launch(source: Option<String>) -> Option<Self> {
+    #[cfg(feature = "gui")]
+    pub(crate) fn for_window(press: WindowPress) -> Option<Self> {
+        Self::launch(None, Some(press))
+    }
+
+    fn launch(source: Option<String>, press: Option<WindowPress>) -> Option<Self> {
         if crate::flavour::scripted() || !available() { return None }
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let (tx, events) = mpsc::channel();
         std::thread::Builder::new().name("Codex voice preview".into()).spawn(move || {
-            let stage = perform(true, &flag, Some(&tx), source.as_deref());
+            let stage = perform(true, &flag, Some(&tx), source.as_deref(), press);
             let _ = tx.send(stage);
         }).ok()?;
         Some(Self { stop, events })
@@ -317,6 +325,31 @@ fn history(server: &mut Pipe, source: Option<&str>) -> Result<Vec<Value>> {
     conversation(&server.rpc(11,"thread/turns/list",json!({"threadId":id,"sortDirection":"desc","limit":6,"itemsView":"full"}))?)
 }
 
+const WINDOW_CALL: &str = "You are Cursio Voice. Speak in the user's language. Never use tools or delegate. Cursio can perform one exact spoken command Press button NAME or Нажми кнопку ИМЯ locally. For that command wait silently for Cursio's result, then say only the result in one short sentence. Never report success before the result. For other questions answer briefly. Stop talking when interrupted.";
+
+// Only complete microphone turns from this call qualify. Consume the single
+// action before dispatch, including on an uncertain or refused press.
+fn window_result(v: &Value, id: &str, press: &mut Option<WindowPress>, stop: &AtomicBool) -> Option<&'static str> {
+    let params = &v["params"];
+    if press.is_none() || stop.load(Ordering::Acquire) || v["method"] != "thread/realtime/transcript/done"
+        || params["threadId"] != id || params["role"] != "user" {
+        return None;
+    }
+    #[cfg(not(feature = "gui"))]
+    { None }
+    #[cfg(feature = "gui")]
+    {
+        let title = crate::voice::turns::exact_order(params["text"].as_str()?)?;
+        let answer = press.take()?(&title, stop);
+        if stop.load(Ordering::Acquire) { return None }
+        Some(match answer {
+            Some(true) => "Cursio result: button pressed and the window changed. Tell me now in my language.",
+            Some(false) => "Cursio result: button not pressed. Tell me now in my language.",
+            None => "Cursio result: could not verify the press. Tell me now in my language.",
+        })
+    }
+}
+
 const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer immediately in their language. Lead with the answer, no introduction or repetition. Use one short spoken sentence unless asked for detail. If the speaker interrupts, stop speaking immediately, abandon the rest of the answer and follow their latest request. Previous messages are context only. Do not delegate, invoke tools, access files or start tasks. If asked to act, explain that this call can only discuss the request.";
 
 // Optional loopback diagnostics. Match only preset test words, even across delta
@@ -389,15 +422,16 @@ impl Signals {
     }
 }
 
-fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, items: Vec<Value>, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>) -> Result<()> {
+fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, items: Vec<Value>, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, mut press: Option<WindowPress>) -> Result<()> {
     current(stop)?;
     let end = Instant::now() + SECOND * 25;
     server.until = end;
     host.until = end;
+    let instruction = if press.is_some() { WINDOW_CALL } else { CONVERSATION };
     println!("Starting Codex Voice V3");
     server.send(json!({"id":8,"method":"thread/realtime/start","params":{
         "threadId":thread,"version":"v3","outputModality":"audio","realtimeSessionId":session,
-        "initialItems":items,"prompt":CONVERSATION,"realtimeStartInstructions":CONVERSATION,
+        "initialItems":items,"prompt":instruction,"realtimeStartInstructions":instruction,
         "includeStartupContext":false,"clientManagedHandoffs":true,"transport":{"type":"webrtc","sdp":sdp}
     }}))?;
     let (mut accepted, mut started, mut answer) = (false,false,None);
@@ -447,6 +481,12 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                 Ok(v) => {
                     event(&v,thread)?;
                     signals.observe(&v);
+                    if let Some(result) = window_result(&v, thread, &mut press, stop) {
+                        current(stop)?;
+                        server.send(json!({"id":10,"method":"thread/realtime/appendText","params":{"threadId":thread,"text":result}}))?;
+                        println!("Window result sent");
+                    }
+                    if v["id"] == 10 && !v["error"].is_null() { return Err("Window result rejected") }
                     if let Some(words) = probe.as_mut() {
                         words.observe(&v, |role, n| println!("Voice marker {role} {n}"));
                     }
@@ -506,7 +546,7 @@ fn prepare_media(folder: &Path, home: &Path) -> Result<(Pipe, String)> {
     Ok((host, sdp))
 }
 
-fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, source: Option<&str>) -> Result<()> {
+fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, source: Option<&str>, press: Option<WindowPress>) -> Result<()> {
     current(stop)?;
     let (mut server, (mut host, sdp)) = std::thread::scope(|scope| -> Result<_> {
         let media = std::thread::Builder::new().name("Voice offer".into())
@@ -529,7 +569,7 @@ fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&
     let id = thread["thread"]["id"].as_str().filter(|s| !s.is_empty()).ok_or("No voice thread")?;
     account(&mut server, 6)?;
     allowance(server.rpc(7, "account/rateLimits/read", json!({}))?)?;
-    let result = connect(&mut server,&mut host,id,&session_id()?,&sdp,items,stop,ui);
+    let result = connect(&mut server,&mut host,id,&session_id()?,&sdp,items,stop,ui,press);
     host.until = Instant::now()+SECOND;
     let _ = host.host(json!({"type":"setAudioControls","controls":{"microphoneMuted":true,"speakerSuppressed":true}}),"audioControlsApplied");
     server.until = Instant::now()+SECOND*2;
@@ -546,15 +586,15 @@ fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<&
 }
 
 pub(super) fn run(call: bool) -> i32 {
-    i32::from(perform(call, &AtomicBool::new(false), None, None) != Stage::Ended)
+    i32::from(perform(call, &AtomicBool::new(false), None, None, None) != Stage::Ended)
 }
 
-fn perform(call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, source: Option<&str>) -> Stage {
+fn perform(call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, source: Option<&str>, press: Option<WindowPress>) -> Stage {
     let Some(home) = std::env::var_os("HOME") else { return Stage::Failed };
     let Ok(tag) = session_id() else { return Stage::Failed };
     let folder = std::env::temp_dir().join(format!("cursio-voice-{tag}"));
     if crate::peer::private_folder(&folder).is_err() { return Stage::Failed }
-    let result = start(&folder,Path::new(&home),call,stop,ui,source);
+    let result = start(&folder,Path::new(&home),call,stop,ui,source,press);
     let _ = std::fs::remove_dir(&folder);
     match result {
         Ok(()) => Stage::Ended,
@@ -565,6 +605,26 @@ fn perform(call: bool, stop: &AtomicBool, ui: Option<&mpsc::Sender<Stage>>, sour
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "gui")]
+    #[test]
+    fn only_a_final_spoken_order_in_this_call_can_press_once() {
+        let mut action: Option<WindowPress> = Some(Box::new(|title, _| {
+            assert_eq!(title, "Лимон");
+            None
+        }));
+        let stop = AtomicBool::new(false);
+        let mut v = json!({"method":"thread/realtime/transcript/delta","params":{"threadId":"a","role":"user","text":"Нажми кнопку Лимон."}});
+        assert!(window_result(&v, "a", &mut action, &stop).is_none());
+        v["method"] = json!("thread/realtime/transcript/done");
+        assert!(window_result(&v, "b", &mut action, &stop).is_none());
+        v["params"]["role"] = json!("assistant");
+        assert!(window_result(&v, "a", &mut action, &stop).is_none());
+        v["params"]["role"] = json!("user");
+        assert!(window_result(&v, "a", &mut action, &AtomicBool::new(true)).is_none());
+        assert!(window_result(&v, "a", &mut action, &stop).is_some());
+        assert!(window_result(&v, "a", &mut action, &stop).is_none());
+    }
+
     struct Fake {
         sent: Vec<Value>,
         replies: std::collections::VecDeque<Value>,

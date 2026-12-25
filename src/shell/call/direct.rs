@@ -5,7 +5,30 @@ use crate::codex_bridge::ConfirmedThread;
 use crate::codex_bridge::subscription::{Preview, Stage};
 use crate::voice::turns::{Agent, Binding};
 
+use crate::screen::attended_ui as share;
+use crate::screen::attended_host::station;
+
+struct WindowCall {
+    thread: String,
+    mark: String,
+    until: Instant,
+}
+
+impl WindowCall {
+    fn current(&self) -> bool {
+        station::tool_wait_of("Codex", &self.thread).1.as_ref() == Some(&self.mark)
+    }
+}
+
+impl Drop for WindowCall {
+    fn drop(&mut self) {
+        if self.current() { let _ = share::command(&self.thread, share::Command::Stop); }
+    }
+}
+
 pub(super) struct Direct {
+    offer: Option<share::Command>,
+    control: Option<WindowCall>,
     owner: Binding,
     stage: Stage,
     channel: Option<Preview>,
@@ -26,16 +49,21 @@ impl Direct {
     }
 
     pub(super) fn new(owner: Binding) -> Self {
-        Self { owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
+        Self { offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
     }
 
     pub(super) fn what(&self) -> What {
-        What::Direct { stage: self.stage, history: self.stage == Stage::Offer && self.context.is_some() }
+        What::Direct { stage: self.stage, window: self.stage == Stage::Offer && self.offer.is_some(), history: self.stage == Stage::Offer && self.context.is_some() }
     }
 
     pub(super) fn busy(&self) -> bool { matches!(self.stage, Stage::Connecting | Stage::Listening) }
 
+    pub(super) fn controlling(&self) -> bool {
+        self.busy() && self.control.is_some()
+    }
+
     fn fail(&mut self) {
+        self.control = None;
         self.channel = None;
         self.context = None;
         self.checking = None;
@@ -86,18 +114,46 @@ impl Shell {
     fn direct_here(&self, window: &Window, cx: &App) -> bool {
         let Some(direct) = self.talk.direct.as_ref() else { return false };
         self.config.voice.enabled && !self.voice.has_the_microphone() && self.visible
-            && crate::notify::window_active(window) && self.call_seat_in_front(cx)
+            && self.call_in_front(window, cx)
             && self.talk.seat.as_ref().is_some_and(|s| {
                 s.workspace.read(cx).voice_target(s.pane, cx).is_ok_and(|t| t.binding == direct.owner && t.facts.link_up)
             })
     }
 
     pub(super) fn direct_offer_context(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(thread) = self.call_thread_in_front(cx)
+            && let Some(direct) = self.talk.direct.as_mut()
+        {
+            direct.offer = share::with(|ui| ui.work_and_front(&thread));
+        }
         if let (Some(direct), Some(seat)) = (&mut self.talk.direct, &self.talk.seat)
             && direct.ask(seat, now, cx)
         {
             self.call_beat_on(window, cx);
         }
+    }
+
+    // Bind the visible offer to the original view-only grant. Never transfer
+    // consent to a different share, even if its window title is identical.
+    pub(super) fn direct_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.direct_here(window, cx) { return }
+        let Some(thread) = self.call_thread_in_front(cx) else { return };
+        let now = self.call_clock();
+        let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return };
+        if direct.stage != Stage::Offer { return }
+        let Some(command) = direct.offer.take() else { return };
+        if share::with(|ui| ui.work_and_front(&thread)).as_ref() != Some(&command) { return }
+        let Some(mark) = station::tool_wait_of("Codex", &thread).1 else { return };
+        direct.checking = None;
+        direct.context = None;
+        direct.checked = None;
+        direct.control = Some(WindowCall { thread: thread.clone(), mark, until: now + Duration::from_secs(4) });
+        direct.stage = Stage::Connecting;
+        seat.intro = None;
+        seat.focus = Some(true);
+        if share::command(&thread, command).is_err() { direct.fail(); }
+        self.call_refresh(now, cx);
+        self.call_beat_on(window, cx);
     }
 
     pub(super) fn direct_begin(&mut self, history: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -122,11 +178,29 @@ impl Shell {
     }
 
     pub(super) fn direct_tick(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.talk.direct.as_ref().is_some_and(Direct::controlling) {
+            self.call_carry_follows(window, cx);
+        }
         if !self.direct_here(window,cx) {
             self.end_call(window,cx);
             return false;
         }
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &self.talk.seat) else { return false };
+        if let Some(control) = &direct.control {
+            let handed = share::with(|ui| ui.handed_to(&control.thread) && ui.live().is_some_and(|live|
+                live.reach == share::Reach::Work && live.listening && live.paused.is_none() && !live.scope.is_display()));
+            if !control.current() || (!handed && (direct.channel.is_some() || now >= control.until)) {
+                self.end_call(window, cx);
+                return false;
+            }
+            if handed && direct.channel.is_none() {
+                let (owner, mark) = (control.thread.clone(), control.mark.clone());
+                direct.channel = Preview::for_window(Box::new(move |title, stop| {
+                    station::voice_press(&owner, &mark, title, stop)
+                }));
+                if direct.channel.is_none() { direct.fail(); }
+            }
+        }
         direct.check(seat, now, cx);
         if let Some(stage) = direct.channel.as_ref().and_then(Preview::next) {
             direct.stage = stage;
@@ -134,6 +208,7 @@ impl Shell {
                 if let Some(seat) = self.talk.seat.as_mut() { seat.begun = Some(now); }
             } else {
                 direct.channel = None;
+                direct.control = None;
                 direct.checking = None;
                 direct.context = None;
                 direct.checked = None;

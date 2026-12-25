@@ -410,7 +410,7 @@ fn intro_note(model: &Model, place: Where, language: &str, hands_free: bool) -> 
 pub(super) fn plan(model: &Model, width: f32) -> Plan {
     match &model.what {
         #[cfg(target_os = "macos")]
-        What::Direct { stage, history } => {
+        What::Direct { stage, history, window } => {
             use crate::codex_bridge::subscription::Stage;
             let offer = *stage == Stage::Offer;
             let live = *stage == Stage::Listening;
@@ -422,7 +422,9 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 ways.push(Pressing { probe: "call-local", label: tr!("Talk in Thread"), event: Some(CallPanelEvent::Begin), main: false, danger: false });
             }
             if offer {
-                if *history {
+                if *window {
+                    ways.push(Pressing { probe: "call-codex-window", label: tr!("Allow control and talk"), event: Some(CallPanelEvent::DirectWindow), main: true, danger: false });
+                } else if *history {
                     ways.push(Pressing { probe: "call-codex-history", label: tr!("With history"), event: Some(CallPanelEvent::DirectWithHistory), main: true, danger: false });
                 }
                 let label = if *history { tr!("Without history") } else { tr!("Try Codex Voice") };
@@ -439,6 +441,7 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 Stage::Failed | Stage::AccountChanged => tr!("Voice preview stopped"),
             };
             let said = match stage {
+                Stage::Offer if *window => tr!("Allow this Thread to control the shared window for 25 seconds. Codex receives audio and the result of one button press. No history."),
                 Stage::Offer if *history => tr!("25 seconds on your default ChatGPT plan. Codex receives audio. With history also shares up to 6 recent messages. No tools or screen."),
                 Stage::Offer => tr!("Try a separate 25-second call. Audio goes to Codex using your default ChatGPT plan. No Thread history."),
                 Stage::AccountChanged => tr!("The ChatGPT account check failed. Check the Codex account and try again."),
