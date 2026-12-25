@@ -268,7 +268,7 @@ impl Workspace {
             folder: self.folder_word_of(terminal).unwrap_or_default(),
             computer: self.machine.clone().unwrap_or_else(|| self.this_mac_label()),
             agent: view.reply_agent(cx),
-            how: view.reply_settings(cx),
+            how: view.reply_settings(self.config.hide_private, cx),
             stand: view.reply_stand(first_choice, with_files, cx),
             takes: view.reply_takes(cx),
             far: None,
@@ -298,6 +298,16 @@ impl Workspace {
         let titles = self.tab_titles(&self.agents(cx), cx);
         let mut candidates: Vec<Candidate> = panes.iter().filter_map(|pane| self.reply_candidate(*pane, false, &titles, cx)).collect();
         candidates.extend(far);
+        // Only mask the display names. Delivery and retry still use the original computer, folder and conversation in who.
+        if self.config.hide_private {
+            for cand in &mut candidates {
+                for part in [&mut cand.tab, &mut cand.folder, &mut cand.computer, &mut cand.agent, &mut cand.how] {
+                    if let std::borrow::Cow::Owned(masked) = crate::privacy::hide_emails(part) {
+                        *part = masked;
+                    }
+                }
+            }
+        }
         if candidates.is_empty() {
             self.say_here(tr!("There is no Thread there to write to").to_string(), true, cx);
             return;

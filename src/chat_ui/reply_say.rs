@@ -107,12 +107,15 @@ impl ChatView {
     }
 
     /// How the Thread is set, in the agent's own words, for the list: the model, the effort and the permissions as they stand. A reply changes none of them, and the list only says them.
-    pub(crate) fn reply_settings(&self, cx: &App) -> String {
+    pub(crate) fn reply_settings(&self, hide: bool, cx: &App) -> String {
         let Some(log) = self.terminal.read(cx).chat() else { return String::new() };
         ["model", "thought_level", "mode"]
             .iter()
             .filter_map(|category| log.settings.iter().find(|setting| setting.category == *category))
-            .map(|setting| setting.current_name().to_string())
+            .map(|setting| {
+                let name = setting.current_name();
+                if setting.category == "model" { crate::privacy::model_words(hide, &setting.current, name).into_owned() } else { name.to_string() }
+            })
             .filter(|name| !name.is_empty())
             .collect::<Vec<_>>()
             .join(" \u{b7} ")

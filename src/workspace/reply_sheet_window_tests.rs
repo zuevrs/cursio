@@ -239,6 +239,26 @@ fn the_strip_tells_twins_apart_and_renaming_a_tab_cannot_move_a_reply(cx: &mut T
 }
 
 #[gpui_kit::test]
+fn hiding_a_private_model_keeps_the_same_recipient_and_setting(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let opened = open(cx, &[alpha(), beta()]);
+    let model = "custom:team";
+    let item = crate::chat::Setting { id: "model".into(), name: "Model".into(), category: "model".into(), current: model.into(), choices: Vec::new(), note: String::new() };
+    hear(cx, &opened, 701, vec![Event::Settings { items: vec![item] }]);
+    cx.update(|cx| opened.2.update(cx, |ws, cx| {
+        ws.config.hide_private = true;
+        let view = ws.panes[&701].chat.as_ref().unwrap().read(cx);
+        assert_eq!(view.reply_settings(true, cx), crate::privacy::custom_word());
+        assert_eq!(view.reply_settings(false, cx), model);
+    }));
+    open_for_tabs(cx, &opened, &[701, 702]);
+    press_row(cx, &opened, 1);
+    write(cx, &opened, WORDS);
+    send(cx, &opened);
+    assert_eq!(said(), [("s-alpha".to_string(), WORDS.to_string())]);
+}
+
+#[gpui_kit::test]
 fn each_ticked_thread_gets_the_words_alone_and_a_thread_that_was_left_out_gets_nothing(cx: &mut TestAppContext) {
     let _link = crate::terminal::pretend_link_up();
     let opened = open(cx, &[alpha(), beta(), gamma()]);
