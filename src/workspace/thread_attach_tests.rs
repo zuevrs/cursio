@@ -158,6 +158,64 @@ fn a_thread_that_is_idle_in_a_folder_of_its_own_with_an_agent_that_was_checked_c
     assert!(stamp.session.starts_with("codex-session-"), "the session the agent said: {}", stamp.session);
 }
 
+fn on_account(cx: &mut TestAppContext, terminal: &Entity<Terminal>, name: Option<&str>) {
+    use crate::vendors::session_actions::{Route, Said};
+    let mut said = Said::starting(1, "codex", Route::Acp);
+    said.on_account(name.map(Path::new), true);
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[chat::Event::Declared { said }], cx)));
+}
+
+#[gpui_kit::test]
+fn the_thread_can_follow_the_default_login_without_any_profiles(cx: &mut TestAppContext) {
+    let store = Scratch::new("attach-no-profiles");
+    let _guard = crate::testkit::accounts::accounts_dir_for_test(store.path());
+    let scene = scene(cx, "attach-default", "Codex");
+    let old = scene.workspace.read_with(cx, |ws, _| ws.panes[&scene.pane].terminal.clone());
+    on_account(cx, &old, None);
+    let (begun, terminal) = pick(cx, &scene, &scene.project).expect("no managed account");
+    scene.stand_in.comes_up_in(cx, &terminal, begun, &Way::Follows).unwrap();
+    on_account(cx, &terminal, None);
+    look(cx, 3);
+    assert_eq!(front_of(cx, &scene.workspace, scene.tab), begun);
+}
+
+#[gpui_kit::test]
+fn the_thread_can_follow_only_the_account_that_owns_its_history(cx: &mut TestAppContext) {
+    use crate::sessions::Product;
+    let store = Scratch::new("attach-profiles");
+    let base = store.path();
+    let _guard = crate::testkit::accounts::accounts_dir_for_test(base);
+    for name in ["first", "second"] {
+        crate::accounts::add_in(base, Product::Codex, name, 100).unwrap();
+    }
+    crate::accounts::use_profile_in(base, Product::Codex, "first", 100).unwrap();
+    let scene = scene(cx, "attach-same-id", "Codex");
+    let old = scene.workspace.read_with(cx, |ws, _| ws.panes[&scene.pane].terminal.clone());
+    on_account(cx, &old, Some("first"));
+    let spoke = words_of(cx, &scene.workspace, scene.pane);
+    asked_since_last();
+
+    crate::accounts::use_for_project_in(base, Product::Codex, &scene.project, Some("second")).unwrap();
+    assert!(pick(cx, &scene, &scene.project).is_none());
+    let asked = asked_since_last();
+    assert!(asked.started.is_empty(), "another account must not even get the resume request");
+    assert_stays(cx, &scene, &spoke, &asked, None);
+
+    crate::accounts::use_for_project_in(base, Product::Codex, &scene.project, Some("first")).unwrap();
+    let (begun, terminal) = pick(cx, &scene, &scene.project).expect("same account at launch");
+    scene.stand_in.comes_up_in(cx, &terminal, begun, &Way::Follows).unwrap();
+    on_account(cx, &terminal, Some("second"));
+    look(cx, 3);
+    assert_stays(cx, &scene, &spoke, &asked_since_last(), Some(begun));
+
+    let (begun, terminal) = pick(cx, &scene, &scene.project).expect("can retry");
+    scene.stand_in.comes_up_in(cx, &terminal, begun, &Way::Follows).unwrap();
+    on_account(cx, &terminal, Some("first"));
+    look(cx, 3);
+    assert_eq!(front_of(cx, &scene.workspace, scene.tab), begun);
+    assert_eq!(words_of(cx, &scene.workspace, begun), spoke);
+}
+
 #[gpui_kit::test]
 fn the_thread_goes_on_in_the_project_with_all_that_was_said_once_and_the_next_message_is_the_agents_work_there(cx: &mut TestAppContext) {
     let scene = scene(cx, "attach-goes-on", "Codex");

@@ -73,6 +73,8 @@ pub(super) enum Refusal {
     ScratchTarget,
     /// The program did not open the conversation (it ended, or has no way back to it).
     NotOpened,
+    /// Session identifiers are local to the account that owns them.
+    OtherAccount,
     /// The program began another conversation than the Thread's.
     OtherSession,
     /// The program is in another folder than the one that was asked for.
@@ -109,6 +111,7 @@ impl Refusal {
             Refusal::SameFolder => tr!("This Thread works in that folder already").to_string(),
             Refusal::ScratchTarget => tr!("That folder belongs to a Thread of no project: choose a project").to_string(),
             Refusal::NotOpened => tr_f!("{agent} did not open the session in {project}: the Thread stays where it was", agent = agent, project = project),
+            Refusal::OtherAccount => tr!("It is on another account now").to_string(),
             Refusal::OtherSession => tr_f!("{agent} began another session in {project}: the Thread stays where it was", agent = agent, project = project),
             Refusal::OtherFolder => tr_f!("{agent} started in another folder than {project}: the Thread stays where it was", agent = agent, project = project),
             Refusal::NotShown => tr_f!("{agent} did not show what was said before in {project}: the Thread stays where it was", agent = agent, project = project),
@@ -127,6 +130,7 @@ pub(super) struct Standing {
     pub tab: u64,
     /// The name the agent gives itself, for the words of a refusal.
     pub who: String,
+    pub account: Option<String>,
     /// The window is this Mac's.
     pub here: bool,
     /// The folder of the Thread is one that was made for it and is no project.
@@ -161,6 +165,7 @@ pub(super) struct Stamp {
     pub pane: PaneId,
     pub tab: u64,
     pub session: String,
+    pub account: Option<String>,
     pub folder: PathBuf,
     pub rows: usize,
     pub users: usize,
@@ -170,6 +175,12 @@ pub(super) struct Stamp {
 /// Thread shows is read only where nothing was said yet. A Thread whose entry the person called by a name of their own is the same agent, and is judged as its card says.
 pub(super) fn folder_way_of(log: &chat::ChatLog) -> Option<InAnotherFolder> {
     crate::vendors::by_key(&log.said_now().agent).map(|card| card.spec().session.in_another_folder)
+}
+
+/// Codex is the agent whose sessions can follow a Thread to a project. A managed run
+/// can use the default login (empty name), distinct from an unmanaged command.
+fn watched_account(log: &chat::ChatLog) -> Option<String> {
+    (log.watches_accounts() && log.said_now().agent == "codex").then(|| log.account_told().unwrap_or_default().to_owned())
 }
 
 impl Standing {
@@ -211,7 +222,7 @@ impl Standing {
         if self.changing {
             return Err(Refusal::Changing);
         }
-        Ok(Stamp { pane: self.pane, tab: self.tab, session, folder, rows: self.rows, users: self.users })
+        Ok(Stamp { pane: self.pane, tab: self.tab, account: self.account.clone(), session, folder, rows: self.rows, users: self.users })
     }
 
     /// Whether the Thread is still what `stamp` says: the same pane in the same tab, in the same session and folder, with the same rows, and nothing that would keep it from going.
@@ -264,6 +275,7 @@ pub(super) struct Told {
     pub lost: bool,
     pub over: bool,
     pub ready: bool,
+    pub other_account: bool,
     pub session: Option<String>,
     pub folder: Option<String>,
     /// How many messages of the person's it told as said before.
@@ -295,6 +307,9 @@ pub(super) fn proof(asked: &str, place: &Path, stamp_users: usize, told: &Told, 
     }
     if !told.ready {
         return if waited >= UP_WITHIN { Proof::Refuse(Refusal::TooSlow) } else { Proof::Wait };
+    }
+    if told.other_account {
+        return Proof::Refuse(Refusal::OtherAccount);
     }
     if told.session.as_deref() != Some(asked) {
         return Proof::Refuse(Refusal::OtherSession);
@@ -395,6 +410,7 @@ impl Workspace {
             pane,
             tab,
             who: log.who.clone(),
+            account: watched_account(log),
             here: self.machine.is_none(),
             projectless: self.scratch_folder_of_tab(found, cx).is_some(),
             said: super::agent_switch::said_something(log),
@@ -488,9 +504,25 @@ impl Workspace {
         self.say_opening(pane, &shown, cx);
         let from = stamp.folder.clone();
         let looking = picked.clone();
+        let account = stamp.account.clone().map(|name| (crate::accounts::accounts_dir(), name));
         cx.spawn_in(window, async move |this, cx| {
             let scratch_root = scratch::root();
-            let looked = cx.background_executor().spawn(async move { look_at_target(&looking, &from, &scratch_root) }).await;
+            let looked = cx.background_executor().spawn(async move {
+                let place = target_of(look_at_target(&looking, &from, &scratch_root))?;
+                // Check the actual project binding before passing even a session id to the new program.
+                if let Some((base, name)) = account {
+                    let same = if name.is_empty() {
+                        crate::accounts::codex_profile_matches(&base, Some(&place), None)
+                    } else {
+                        crate::accounts::active_env_for_in(&base, crate::sessions::Product::Codex, Some(&place), 0)
+                            .is_some_and(|(_, dir)| crate::vendors::session_actions::Said::account_name(&dir) == name)
+                    };
+                    if !same {
+                        return Err(Refusal::OtherAccount);
+                    }
+                }
+                Ok(place)
+            }).await;
             let prepared = this.update(cx, |this, cx| this.prepare_continuation(pane, token, &stamp, looked, &shown, cx));
             let prepared = match prepared {
                 Ok(Ok(prepared)) => prepared,
@@ -534,12 +566,12 @@ impl Workspace {
     }
 
     /// Makes the new program, in the folder that was chosen and asked for the session of the Thread, apart from the panes of the window.
-    fn prepare_continuation(&mut self, pane: PaneId, token: u64, stamp: &Stamp, looked: Looked, shown: &str, cx: &mut Context<Self>) -> Result<Prepared, Refusal> {
+    fn prepare_continuation(&mut self, pane: PaneId, token: u64, stamp: &Stamp, looked: Result<PathBuf, Refusal>, shown: &str, cx: &mut Context<Self>) -> Result<Prepared, Refusal> {
         if !self.attempt_is(pane, token) {
             return Err(Refusal::Changed);
         }
         self.thread_standing(stamp.tab, cx).ok_or(Refusal::Changed)?.still(stamp)?;
-        let place = target_of(looked)?;
+        let place = looked?;
         let source = self.panes.get(&pane).ok_or(Refusal::Changed)?.terminal.clone();
         let (line, above, title, visits, dims, who, profile) = {
             let terminal = source.read(cx);
@@ -606,6 +638,8 @@ impl Workspace {
             if let Some(log) = terminal.chat() {
                 told.over = log.over;
                 told.ready = log.ready;
+                // The selected account could have changed since the background lookup.
+                told.other_account = watched_account(log) != stamp.account;
                 told.session = log.session.clone();
                 told.folder = Some(untidied(&log.cwd, crate::procinfo::home().as_deref()));
                 told.users = log.items.iter().filter(|item| matches!(item, chat::Item::User { queued: false, .. })).count();
@@ -747,6 +781,7 @@ mod tests {
             pane: 7,
             tab: 3,
             who: "Codex".into(),
+            account: None,
             here: true,
             projectless: true,
             said: true,
@@ -850,6 +885,7 @@ mod tests {
         assert_eq!(standing().still(&stamp), Ok(()));
         let changes: Vec<fn(&mut Standing)> = vec![
             |s| s.rows += 1,
+            |s| s.account = Some("other".into()),
             |s| s.users += 1,
             |s| s.session = Some("sess-2".into()),
             |s| s.folder = Some(PathBuf::from("/elsewhere")),
@@ -890,6 +926,8 @@ mod tests {
         assert_eq!(ask(&Told { lost: true, ..Told::default() }, None, soon), Proof::Refuse(Refusal::LostLink));
         assert_eq!(ask(&Told { over: true, ..Told::default() }, None, soon), Proof::Refuse(Refusal::NotOpened));
         assert_eq!(ask(&up_in("sess-1", "/work/app", 4), None, soon), Proof::Done);
+        let other = Told { other_account: true, ..up_in("sess-1", "/work/app", 4) };
+        assert_eq!(ask(&other, None, soon), Proof::Refuse(Refusal::OtherAccount));
         assert_eq!(ask(&up_in("sess-1", "/work/app", 5), None, soon), Proof::Done, "more than was said is not less");
         assert_eq!(ask(&up_in("sess-2", "/work/app", 4), None, soon), Proof::Refuse(Refusal::OtherSession), "a new session is no continuation");
         assert_eq!(ask(&up_in("sess-1", "/work/app", 0), None, soon), Proof::Refuse(Refusal::NotShown), "an empty Thread is no continuation");
@@ -1009,7 +1047,7 @@ mod tests {
             Refusal::OtherComputer, Refusal::HasProject, Refusal::NothingSaid, Refusal::Ended, Refusal::NotUp, Refusal::NoSession, Refusal::FiledByFolder, Refusal::NotChecked,
             Refusal::AtWork, Refusal::Asking, Refusal::Waiting, Refusal::Changing, Refusal::Changed, Refusal::TargetGone, Refusal::NotAFolder, Refusal::SameFolder,
             Refusal::ScratchTarget, Refusal::NotOpened, Refusal::OtherSession, Refusal::OtherFolder, Refusal::NotShown, Refusal::TooSlow, Refusal::LostLink,
-            Refusal::WentBack,
+            Refusal::WentBack, Refusal::OtherAccount,
         ];
         for why in all {
             assert!(!why.words("Codex", "~/app").trim().is_empty(), "{why:?}");
