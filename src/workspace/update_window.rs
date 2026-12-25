@@ -493,10 +493,12 @@ impl Workspace {
     /// Whether a program still runs where the restart ends it. The shell of the quick terminal is the app's own and hangs up with it, where the panes of the window stay in the session server and go on
     /// (`Shell::quick_terminal_runs_a_program` asks the same of a quit that a person made).
     pub(super) fn update_ends_a_program(&self, cx: &gpui_kit::App) -> bool {
-        self.update.panel.as_ref().and_then(|panel| panel.upgrade()).is_some_and(|terminal| {
-            let terminal = terminal.read(cx);
-            terminal.exited.is_none() && !terminal.lost && terminal.running_for().is_some()
-        })
+        self.panel_with_program(cx).is_some()
+    }
+
+    fn panel_with_program<'a>(&self, cx: &'a gpui_kit::App) -> Option<&'a Terminal> {
+        let terminal = self.update.panel.as_ref()?.upgrade()?.read(cx);
+        (terminal.exited.is_none() && !terminal.lost && terminal.running_for().is_some()).then_some(terminal)
     }
 
     /// Whether the restart may begin now (`leave_step`, and `impact::press_step` for what the person was shown). Where something would end with it that the person was not shown (a program of the quick terminal; with

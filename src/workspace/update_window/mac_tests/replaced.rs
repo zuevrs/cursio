@@ -16,6 +16,32 @@ fn press_taken(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<W
     handle.update(cx, |_, window, cx| view.update(cx, |ws, cx| ws.update_press(0, window, cx))).expect("the window is open");
 }
 
+#[gpui_kit::test]
+fn a_login_replacing_a_local_program_in_the_quick_terminal_is_named_before_restart(cx: &mut TestAppContext) {
+    use crate::restart_impact::{Impact, Item, Kind, QUICK_TERMINAL};
+
+    let _clock = crate::widgets::step_clock_in_test();
+    let kit = kit("mac-window-quick-login", Image::Good(crate::wire::VERSION));
+    let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
+    let quits = count_quits(cx, &view);
+    assert_eq!(to_ready(cx, handle, &view), Some(Phase::Ready(Language::Same)));
+    let shell = a_shell_of_the_panel(cx, &view, "sleep");
+    press_at_once(cx, handle, &view);
+    assert_eq!(detail(cx, &view), tr!(HELD_WORDS));
+    for (program, kind) in [("ssh", Kind::Remote), ("ssh-agent", Kind::Terminal)] {
+        runs(cx, &shell, "zsh");
+        runs(cx, &shell, program);
+        crate::widgets::advance_clock(READ_FOR);
+        press_at_once(cx, handle, &view);
+        let fresh = cx.update(|cx| view.read(cx).restart_impact(false, cx));
+        assert_eq!(fresh.count(kind), 1, "{program}");
+        let expected = Impact::known([Item::new(kind, QUICK_TERMINAL)]);
+        assert_eq!(detail(cx, &view), impact::held_words(Some(&expected)), "{program}");
+        assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)));
+        assert!(nothing_moved(&kit) && quits.get() == 0);
+    }
+}
+
 /// The card asked about the program of the quick terminal and its line could be read, but the program ended and another began in the shell before the person answered: one program before and one after.
 /// The press that would have answered is not the answer to the one that runs now. Nothing is moved, the card asks again with the program on its own line, and the press after the time to read that is the
 /// answer.

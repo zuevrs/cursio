@@ -12,7 +12,6 @@ use super::*;
 use crate::restart_impact::{self, Impact, Item, Kind, QUICK_TERMINAL, Told};
 use crate::session::{Condition, Holder};
 use std::collections::BTreeSet;
-use std::time::Instant;
 
 /// What a press that begins the restart does, and what the card holds of the question after it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,18 +62,23 @@ pub(super) fn held_words(shown: Option<&Impact>) -> String {
     }
 }
 
+/// A remote login ends with the shell whether it runs in the quick terminal or in a pane.
+fn program_kind(terminal: &Terminal) -> Kind {
+    if terminal.process.as_deref().is_some_and(restart_impact::is_remote_login) { Kind::Remote } else { Kind::Terminal }
+}
+
 impl Workspace {
     /// What the restart would end now. The program of the quick terminal's shell always ends (the app hangs it up as it quits). The Threads and the programs that run in the panes end with a restart that
     /// ends the panes (`end_panes`), and with any restart of a window that holds its panes itself, where no server outlives it. A shell at its prompt holds nothing and is not named. Where the panes are
     /// to end and the server that holds them cannot be reached, it may hold more than this window knows of, and the impact is unknown.
     pub(super) fn restart_impact(&self, end_panes: bool, cx: &gpui_kit::App) -> Impact {
         let mut items = BTreeSet::new();
-        if self.update_ends_a_program(cx) {
+        if let Some(terminal) = self.panel_with_program(cx) {
             items.insert(
-                Item::new(Kind::Terminal, QUICK_TERMINAL)
-                    .begun(self.quick_program_began(cx))
-                    .with_lines_over(self.quick_lines_over(cx))
-                    .with_front_swaps(self.quick_front_swaps(cx)),
+                Item::new(program_kind(terminal), QUICK_TERMINAL)
+                    .begun(terminal.program_started())
+                    .with_lines_over(terminal.commands_ended())
+                    .with_front_swaps(terminal.front_swaps()),
             );
         }
         // A window that holds its panes itself ends them with every restart (`update_holds_its_panes`).
@@ -89,23 +93,6 @@ impl Workspace {
             }
         }
         Impact::known(items)
-    }
-
-    /// When the program that runs in the shell of the quick terminal came in front of it. The shell keeps its identity when that program ends and another takes its place, so the moment is what tells the
-    /// program that the person was shown from the one that runs now (`Item::began`).
-    fn quick_program_began(&self, cx: &gpui_kit::App) -> Option<Instant> {
-        self.update.panel.as_ref().and_then(|panel| panel.upgrade()).and_then(|terminal| terminal.read(cx).program_started())
-    }
-
-    /// How many command lines the shell of the quick terminal has said were over. The same program that the next line began has the moment of the first (`quick_program_began`), and only this tells the two runs apart.
-    fn quick_lines_over(&self, cx: &gpui_kit::App) -> u32 {
-        self.update.panel.as_ref().and_then(|panel| panel.upgrade()).map_or(0, |terminal| terminal.read(cx).commands_ended())
-    }
-
-    /// How many times the server said that another program took the front of the quick terminal's shell. The same program that the next line began under a shell that marks none of its lines has the moment
-    /// and the lines of the first, and only the server's record of which program is in front tells the two runs apart (`Item::front_swaps`).
-    fn quick_front_swaps(&self, cx: &gpui_kit::App) -> u32 {
-        self.update.panel.as_ref().and_then(|panel| panel.upgrade()).map_or(0, |terminal| terminal.read(cx).front_swaps())
     }
 
     /// Whether this window holds its panes itself: it is a person's own window, and no server outlives it, so every restart ends them. A test's window and a script's is no one's own (`own_run`), and its
@@ -140,13 +127,7 @@ impl Workspace {
             if !(thread || terminal.running_for().is_some() || !self.busy_among(&agents, &[*id], cx).is_empty()) {
                 continue;
             }
-            let kind = if thread {
-                Kind::Thread
-            } else if terminal.process.as_deref().is_some_and(restart_impact::is_remote_login) {
-                Kind::Remote
-            } else {
-                Kind::Terminal
-            };
+            let kind = if thread { Kind::Thread } else { program_kind(terminal) };
             // A pane keeps its number when the program in front of its shell ends and another takes its place, and so does the Thread of a program that ended and was begun again in the same shell: what runs there
             // is told by when it came in front of the shell as well, and stays the same for as long as it runs.
             // The same running agent may open a different conversation without leaving its pane. Bind the confirmation to the session we saw, including a first identification after the card opened.
