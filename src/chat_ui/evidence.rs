@@ -138,7 +138,7 @@ fn stale_split<'a>(stale: usize, currencies: impl IntoIterator<Item = &'a Curren
 fn stale_parts(older: usize, unplaced: usize) -> Vec<Part> {
     let mut parts = Vec::new();
     if older > 0 {
-        parts.push(part(tr_n!(older, "{n} check older than the files", "{n} checks older than the files"), Say::Quiet));
+        parts.push(part(tr_n!(older, "{n} check older than the files", "{n} checks older than the files"), Say::Warn));
     }
     if unplaced > 0 {
         parts.push(part(tr_n!(unplaced, "{n} check not tied to any files", "{n} checks not tied to any files"), Say::Quiet));
@@ -155,32 +155,21 @@ fn outdated_claim(older: usize) -> Part {
     }
 }
 
-/// The line under a result: nothing where there is nothing to say.
-pub(super) fn summary_of(result: &Assessment) -> Vec<Part> {
+/// Keep freshness, check outcomes and file counts on separate lines.
+fn proof_rows(result: &Assessment) -> Vec<Vec<Part>> {
     let summary = &result.summary;
     let mut parts: Vec<Part> = standing_part(&summary.standing).into_iter().collect();
-    let files = &summary.files;
-    if files.files > 0 {
-        parts.push(part(tr_n!(files.files, "{n} file changed", "{n} files changed"), Say::Quiet));
-        if files.added > 0 {
-            parts.push(part(format!("+{}", crate::diff::thousands(files.added)), Say::Plus));
-        }
-        if files.removed > 0 {
-            parts.push(part(format!("-{}", crate::diff::thousands(files.removed)), Say::Minus));
-        }
-        if summary.gaps.contains(&Gap::Partly) {
-            parts.push(part(tr!("not all of it was read"), Say::Quiet));
-        }
+    let mut rows = Vec::new();
+    if !parts.is_empty() {
+        rows.push(std::mem::take(&mut parts));
     }
+    let files = &summary.files;
     let checks = &summary.checks;
     if checks.failed > 0 {
         parts.push(part(tr_n!(checks.failed, "{n} check failed", "{n} checks failed"), Say::Bad));
     }
-    if checks.passed > 0 {
-        parts.push(part(tr_n!(checks.passed, "{n} check passed", "{n} checks passed"), Say::Good));
-    }
     if checks.skipped > 0 {
-        parts.push(part(tr_n!(checks.skipped, "{n} check skipped", "{n} checks skipped"), Say::Quiet));
+        parts.push(part(tr_n!(checks.skipped, "{n} check skipped", "{n} checks skipped"), Say::Warn));
     }
     if checks.not_run > 0 {
         parts.push(part(tr_n!(checks.not_run, "{n} check not run", "{n} checks not run"), Say::Quiet));
@@ -207,7 +196,28 @@ pub(super) fn summary_of(result: &Assessment) -> Vec<Part> {
     } else if said.partly > 0 {
         parts.push(part(tr!("The report says the checks passed; some did not"), Say::Warn));
     }
-    parts
+    if checks.passed > 0 {
+        parts.push(part(tr_n!(checks.passed, "{n} check passed", "{n} checks passed"), Say::Good));
+    }
+    if !parts.is_empty() {
+        rows.push(std::mem::take(&mut parts));
+    }
+    if files.files > 0 {
+        parts.push(part(tr_n!(files.files, "{n} file changed", "{n} files changed"), Say::Quiet));
+        if files.added > 0 {
+            parts.push(part(format!("+{}", crate::diff::thousands(files.added)), Say::Plus));
+        }
+        if files.removed > 0 {
+            parts.push(part(format!("-{}", crate::diff::thousands(files.removed)), Say::Minus));
+        }
+        if summary.gaps.contains(&Gap::Partly) {
+            parts.push(part(tr!("not all of it was read"), Say::Quiet));
+        }
+    }
+    if !parts.is_empty() {
+        rows.push(parts);
+    }
+    rows
 }
 
 fn signal_words(signal: &Signal) -> &'static str {
@@ -399,18 +409,22 @@ impl ChatView {
             return None;
         }
         let result = self.evidence_of(pane, said, cx)?;
-        let parts = summary_of(&result);
-        if parts.is_empty() || !self.is_newest_result(ix, pane, cx) {
+        let rows = proof_rows(&result);
+        if rows.is_empty() || !self.is_newest_result(ix, pane, cx) {
             return None;
         }
         let sections = sections_of(&result);
         let open = !sections.is_empty() && self.is_open(&key(ix), false);
-        let mut words = div().flex_1().min_w_0().flex().flex_wrap().items_center().gap_x(px(S1)).text_size(px(THREAD_META)).line_height(relative(1.5)).text_color(dim(theme));
-        for (at, piece) in parts.iter().enumerate() {
-            if at > 0 {
-                words = words.child(div().flex_none().child(DOT.trim()));
+        let mut words = div().flex_1().min_w_0().flex().flex_col().text_size(px(THREAD_META)).line_height(relative(1.5)).text_color(dim(theme));
+        for parts in rows {
+            let mut row = div().w_full().flex().flex_wrap().items_center().gap_x(px(S1));
+            for (at, piece) in parts.into_iter().enumerate() {
+                if at > 0 {
+                    row = row.child(div().flex_none().child(DOT.trim()));
+                }
+                row = row.child(div().min_w_0().text_color(ink_of(piece.say, theme)).child(SharedString::from(piece.words)));
             }
-            words = words.child(div().flex_none().text_color(ink_of(piece.say, theme)).child(SharedString::from(piece.words.clone())));
+            words = words.child(row);
         }
         let summary = div().w_full().flex().items_start().child(named(words, move || format!("chat-evidence-{ix}")));
         let summary = match sections.is_empty() {

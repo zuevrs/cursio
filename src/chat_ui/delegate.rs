@@ -305,6 +305,19 @@ impl ChatView {
     fn delegate_act(&mut self, act: Act, cx: &mut Context<Self>) {
         match &act {
             Act::Approve { key, op, .. } | Act::Decline { key, op } => {
+                // A click can arrive after the preview changed or while the first answer is pending.
+                let current = self.delegation(cx);
+                let visible = current.offers.iter().find(|offer| !self.delegate.later.contains(&offer.key));
+                let Some(offer) = visible else { return };
+                if offer.key != *key || offer.op != *op || self.delegate.busy.get(key) == Some(op) {
+                    return;
+                }
+                if let Act::Approve { digest, .. } = &act {
+                    if offer.digest != *digest {
+                        cx.notify();
+                        return;
+                    }
+                }
                 self.delegate.busy.insert(key.clone(), op.clone());
             }
             Act::Keep { grant } => {
@@ -365,7 +378,7 @@ impl ChatView {
             let (key, op) = (offer.key.clone(), offer.op.clone());
             Way::new("chat-delegate-no", tr!("Don't hand over"), cx.listener(move |this, _: &ClickEvent, _, cx| this.delegate_act(Act::Decline { key: key.clone(), op: op.clone() }, cx)))
         };
-        let ways: Vec<Way> = if wide { vec![no, details, go] } else { vec![later, details, go] };
+        let ways: Vec<Way> = if busy { vec![details, go] } else if wide { vec![no, details, go] } else { vec![later, details, go] };
         let mut card = FootCard::new(theme, "chat-delegate", sign, tr_f!("Hand this to {name}?", name = name)).said(said.join(" ")).said_warns(offer.notice.is_some());
         if !note.is_empty() {
             card = card.note(note);

@@ -45,3 +45,10 @@ fn a_report_that_says_the_checks_passed_is_answered_by_older_only_where_a_check_
     assert_ne!(outdated_claim(0), outdated_claim(1), "where no check is older than the files the line does not say that they are");
     assert_eq!(outdated_claim(1), outdated_claim(4), "where one is, it is the one claim that they are older, however many");
 }
+
+#[test]
+fn older_checks_warn_and_unplaced_checks_stay_neutral() {
+    let parts = stale_parts(1, 1);
+    assert_eq!(parts[0].say, Say::Warn);
+    assert_eq!(parts[1].say, Say::Quiet);
+}
