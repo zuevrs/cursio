@@ -363,7 +363,7 @@ impl Workspace {
                     }
                     chat.attach(&files, cx);
                     if send {
-                        chat.send_written(window, cx);
+                        chat.send_written_after(window, cx);
                     }
                 });
                 if !send {

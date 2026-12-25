@@ -446,6 +446,7 @@ pub(super) fn lines_of(wake: &Wakes, now: i64) -> Vec<(String, Say)> {
             Say::Quiet,
         ));
     }
+    out.extend(details);
     // What the runs cost: none asked of a model is a certain nothing, and a run whose cost nobody said is not that.
     let spent = &status.cost;
     let total = spent.reported + spent.unreported;
@@ -473,7 +474,6 @@ pub(super) fn lines_of(wake: &Wakes, now: i64) -> Vec<(String, Say)> {
             ));
         }
     }
-    out.extend(details);
     out
 }
 
