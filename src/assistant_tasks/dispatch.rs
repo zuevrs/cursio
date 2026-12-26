@@ -251,6 +251,9 @@ impl Dispatcher<'_> {
         }
         match self.finder.find(&self.lookup(op, Some(&start.key), None)) {
             Found::Live { native } | Found::Resting { native, .. } => {
+                if !self.can_adopt(op) {
+                    return Err(Refused::Isolation("the task branch could not be verified".into()));
+                }
                 self.record(op, &start.key, &native)?;
                 Ok(Dispatched::Already { native })
             }
