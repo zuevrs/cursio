@@ -1,4 +1,4 @@
-use super::{Chat, Task};
+use super::{Chat, Go, Stand, Task};
 
 /// Today also carries suggested decisions. After those and open questions,
 /// retain the Tasks list order so blocked work precedes routine progress.
@@ -12,7 +12,7 @@ pub(super) fn needs_attention(items: &[&Task]) -> bool {
 }
 
 /// Use the latest task from this conversation only. A missing caller is not a match.
-fn subject<'a>(chat: &'a Chat, tasks: &'a [Task], fallback: &str) -> &'a str {
+pub(super) fn subject<'a>(chat: &'a Chat, tasks: &'a [Task], fallback: &str) -> &'a str {
     let title = chat.title.trim();
     if !title.is_empty() && title != fallback {
         return title;
@@ -26,11 +26,11 @@ fn subject<'a>(chat: &'a Chat, tasks: &'a [Task], fallback: &str) -> &'a str {
 
 /// Number ambiguous rows before truncation, using the same position in both list sizes.
 pub(super) fn recent(chats: &[Chat], tasks: &[Task], fallback: &str) -> Vec<(usize, String)> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen: std::collections::HashSet<_> = chats.iter().filter(|chat| chat.here).map(|chat| &chat.binding).collect();
     let mut rows = Vec::new();
     let mut counts = std::collections::HashMap::new();
     for (index, chat) in chats.iter().enumerate() {
-        if chat.here || chat.binding.is_empty() || !seen.insert(&chat.binding) {
+        if chat.binding.trim().is_empty() || !seen.insert(&chat.binding) {
             continue;
         }
         let title = subject(chat, tasks, fallback);
@@ -38,6 +38,8 @@ pub(super) fn recent(chats: &[Chat], tasks: &[Task], fallback: &str) -> Vec<(usi
         *counts.entry(title).or_insert(0usize) += 1;
         rows.push((index, title));
     }
+    // A closed conversation may reopen. Keep active alternatives within the collapsed list first.
+    rows.sort_by_key(|&(index, _)| chats[index].retired);
     rows.iter().enumerate().map(|(position, &(index, title))| {
         let repeated = counts[title] > 1;
         let label = if repeated { format!("{} · {title}", position + 1) } else { title.to_owned() };
@@ -45,16 +47,59 @@ pub(super) fn recent(chats: &[Chat], tasks: &[Task], fallback: &str) -> Vec<(usi
     }).collect()
 }
 
+/// A result can fall outside Today or behind a full queue of questions.
+pub(super) fn latest_result(tasks: &[Task]) -> Option<&Task> {
+    tasks.iter().filter(|task| task.stand == Stand::Done && matches!(&task.go, Go::Task(key) if !key.is_empty() && key == &task.key))
+        .max_by_key(|task| task.at)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::assistant_space::{Go, Stand};
 
     fn chat(key: &str, here: bool) -> Chat {
         Chat {
             binding: key.into(), title: String::new(), agent: String::new(), project: String::new(),
             at: None, here, retired: false,
         }
+    }
+
+    #[test]
+    fn switching_owners_rebuilds_titles_and_missing_callers_do_not_inherit_context() {
+        let task = |key: &str| Task {
+            key: key.into(), title: key.into(), stand: Stand::Done, executor: String::new(),
+            caller: Some("common".into()), at: 1, go: Go::Task(key.into()),
+        };
+        let chats = [chat("common", false)];
+        let first = [task("a")];
+        let second = [task("b")];
+        let before = recent(&chats, &first, "");
+        assert_ne!(before, recent(&chats, &second, ""));
+        assert_eq!(before, recent(&chats, &first, ""));
+        assert_eq!(subject(&chat("", true), &first, ""), "");
+    }
+
+    #[test]
+    fn active_alternatives_precede_closed_entries_and_exclude_the_current_binding() {
+        let mut chats = [chat("a", false), chat("a", true), chat("b", false), chat("c", false)];
+        chats[2].retired = true;
+        assert_eq!(recent(&chats, &[], "").iter().map(|row| row.0).collect::<Vec<_>>(), [3, 2]);
+        chats[2].retired = false;
+        assert_eq!(recent(&chats[..3], &[], "")[0].0, 2);
+    }
+
+    #[test]
+    fn result_tracks_the_operation_even_when_titles_repeat() {
+        let done = |key: &str, at| Task {
+            key: key.into(), title: String::new(), stand: Stand::Done, executor: String::new(),
+            caller: None, at, go: Go::Task(key.into()),
+        };
+        let mut tasks = [done("a", 1), done("b", 3), done("c", 5), done("d", 7)];
+        tasks[2].stand = Stand::Working;
+        tasks[3].go = Go::Task("a".into());
+        assert_eq!(latest_result(&tasks), Some(&tasks[1]));
+        assert_eq!(latest_result(&tasks[..1]), Some(&tasks[0]));
+        assert!(latest_result(&tasks[2..]).is_none());
     }
 
     #[test]

@@ -168,6 +168,9 @@ impl ChatView {
         let given = self.space_given(wanted && !self.delegate_pending(cx), cx);
         let target = given.as_ref().and_then(|page| page.target.clone());
         if self.assistant_page.target != target {
+            self.clear_proof();
+            self.assistant_page.all_threads = false;
+            self.assistant_page.task_filter = None;
             self.assistant_page.search = None;
             self.assistant_page.saved_search.get_mut().take();
             *self.assistant_page.history_keys.get_mut() = history::Navigation::default();
@@ -180,7 +183,9 @@ impl ChatView {
         let given = given?;
         if !self.assistant_page.restored {
             let page = &mut self.assistant_page;
-            (page.tab, page.away, page.restored) = (given.saved.tab, starter::restore_thread(given.saved.away, page.asked), true);
+            page.tab = if page.asked { PageTab::Overview } else { given.saved.tab };
+            page.away = starter::restore_thread(given.saved.away, page.asked);
+            page.restored = true;
         }
         Some(given)
     }
@@ -202,8 +207,8 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The page is what this Thread shows: the press on the row of the assistant, and the press on its name over the conversation. The tab that was open is the one that is shown. Asked before the
-    /// first frame, it is taken when the page is first given. It asks the window nothing, so it may be called from inside the window's own change.
+    /// An explicit Home visit also dismisses a saved result or settings overlay.
+    /// Passive restoration keeps the saved tab and conversation.
     pub fn show_space(&mut self, cx: &mut Context<Self>) {
         self.assistant_page.confirmation.cancel();
         if !self.assistant_page.restored {
@@ -211,9 +216,13 @@ impl ChatView {
             cx.notify();
             return;
         }
-        if !self.assistant_page.away {
-            return;
-        }
+        self.assistant_page.settings = false;
+        self.assistant_page.tab = PageTab::Overview;
+        self.assistant_page.all_threads = false;
+        self.assistant_page.search = None;
+        self.assistant_page.saved_search.get_mut().take();
+        self.assistant_page.task_filter = None;
+        self.clear_proof();
         self.assistant_page.away = false;
         self.page_moved(cx);
     }
@@ -411,7 +420,7 @@ impl ChatView {
         let sub = div().min_w_0().flex().items_center().gap(px(8.0)).text_size(px(THREAD_ROW)).text_color(dim(theme)).children(role).children(apart).children(project);
         // Keep the current conversation within reach even when older Threads fill the Overview.
         let current = space.chats.iter().position(|chat| chat.here);
-        let label = current.map(|at| space.chats[at].title.trim()).filter(|title| !title.is_empty() && *title != tr!("Thread"))
+        let label = current.map(|at| overview::subject(&space.chats[at], &space.tasks, tr!("Thread"))).filter(|title| !title.is_empty() && *title != tr!("Thread"))
             .map(str::to_owned).unwrap_or_else(|| tr_f!("Talk to {name}", name = space.name));
         let thread = div()
             .id("assistant-space-open-thread")
@@ -422,6 +431,7 @@ impl ChatView {
             .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Raised)))
             .child(glyph(assets::CHAT, crate::controls::ICON_SMALL, theme.text))
             .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text).child(SharedString::from(label)))
+            .child(div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child(tr!("Current")))
             .child(glyph(assets::ARROW_RIGHT, crate::controls::ICON_SMALL, dim(theme)))
             .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
@@ -545,27 +555,44 @@ impl ChatView {
     }
 
     /// The current conversation already has a direct link in the header.
-    fn overview_threads(&self, space: &Space, cx: &mut Context<Self>) -> AnyElement {
+    fn overview_threads(&self, space: &Space, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let limit = crate::assistant_space::MOST_CHATS;
         let expanded = self.assistant_page.all_threads;
         let mut recent = overview::recent(&space.chats, &space.tasks, tr!("Thread"));
+        if recent.is_empty() {
+            if space.events.is_empty() {
+                return None;
+            }
+            // History can retain reports and messages after the conversation list loses its entry.
+            let search = widgets::button("assistant-space-find", tr!("Search Threads, tasks and messages"), widgets::Kind::Secondary, theme)
+                .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    view.focus_history(window, cx);
+                }));
+            return Some(named(div().w_full().min_w_0().flex().child(search), || "assistant-space-find".to_string()).into_any_element());
+        }
         let more = recent.len() > limit;
         if !expanded {
             recent.truncate(limit);
         }
         let now = SystemTime::now();
-        let rows = recent.into_iter().map(|(at, title)| {
+        let rows = recent.into_iter().enumerate().map(|(position, (at, title))| {
             let chat = &space.chats[at];
             let mark = glyph(assets::BOT, crate::controls::ICON_SMALL, dim(theme)).into_any_element();
-            let detail = chat.at.filter(|at| *at > 0)
-                .and_then(|at| UNIX_EPOCH.checked_add(Duration::from_secs(at)))
-                .map_or_else(|| chat.agent.clone(), |time| crate::elapsed::short_at(now, time));
+            let detail = if chat.retired {
+                tr!("Closed").to_string()
+            } else {
+                chat.at.filter(|at| *at > 0)
+                    .and_then(|at| UNIX_EPOCH.checked_add(Duration::from_secs(at)))
+                    .map_or_else(|| chat.agent.clone(), |time| crate::elapsed::short_at(now, time))
+            };
             let right = (!detail.is_empty()).then(|| (detail, dim(theme)));
-            self.page_line(format!("assistant-space-chat-{at}"), Some(mark), title, right, Some(Go::Conversation(chat.binding.clone())), cx)
+            let row = self.page_line(format!("assistant-space-chat-{at}"), Some(mark), title, right, Some(Go::Conversation(chat.binding.clone())), cx);
+            named(div().w_full().child(row), move || format!("assistant-space-other-{position}")).into_any_element()
         }).collect();
         let head = div().w_full().flex().flex_wrap().items_center().justify_between()
-            .child(part_title(theme, tr!("Recent Threads")))
+            .child(part_title(theme, tr!("Other Threads")))
             .when(more, |head| {
                 let toggle = crate::controls::chip("assistant-space-more-threads", if expanded { tr!("Show less") } else { tr!("View all") }, theme)
                     .on(Tone::Raised)
@@ -576,33 +603,44 @@ impl ChatView {
                     }));
                 head.child(named(toggle, || "assistant-space-more-threads".to_string()))
             });
-        div().w_full().flex().flex_col().gap(px(8.0))
+        Some(div().w_full().flex().flex_col().gap(px(8.0))
             .child(head)
             .child(lines(theme, rows))
-            .into_any_element()
+            .into_any_element())
     }
 
     fn space_overview(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
         let mut sections = Vec::new();
-        let mut threads = space.chats.iter().any(|chat| !chat.here && !chat.binding.is_empty())
-            .then(|| self.overview_threads(space, cx));
+        let mut threads = self.overview_threads(space, cx);
         let recent = space.today.items.is_empty() && !space.tasks.iter().any(|task| task.stand == Stand::Working);
 
         let items = overview::priorities(&space.today.items, &space.tasks, crate::assistant_space::MOST_TODAY);
         let pending = overview::needs_attention(&items);
+        let result = overview::latest_result(&space.tasks);
+        let mut result_row = result.map(|task| {
+            let mark = stand_mark(task.stand, &task.key, theme);
+            let detail = (task.at > 0).then(|| (when(task.at), dim(theme)));
+            let row = self.page_line("assistant-space-result".into(), Some(mark), task.title.clone(), detail, Some(task.go.clone()), cx);
+            div().w_full().flex().flex_col().gap(px(S2))
+                .child(part_title(theme, tr!("Latest completed task")))
+                .child(row).into_any_element()
+        });
         if !pending {
+            sections.extend(result_row.take());
             sections.extend(threads.take());
         }
-        if !items.is_empty() {
-            let heading = if items.iter().all(|item| item.stand.asks_you()) {
+        let visible: Vec<_> = items.into_iter().enumerate()
+            .filter(|(_, item)| !result.is_some_and(|task| task.go == item.go)).collect();
+        if !visible.is_empty() {
+            let heading = if visible.iter().all(|(_, item)| item.stand.asks_you()) {
                 tr!("Needs you")
             } else if recent || pending {
                 tr!("Tasks")
             } else {
                 tr!("Today")
             };
-            let today_rows = items.into_iter().enumerate().map(|(at, item)| {
+            let today_rows = visible.into_iter().map(|(at, item)| {
                 let name = format!("assistant-space-today-{at}");
                 if item.go == Go::Decisions {
                     let mark = stand_mark(item.stand, &item.key, theme);
@@ -624,8 +662,9 @@ impl ChatView {
                 .child(lines(theme, today_rows));
             sections.push(today.into_any_element());
         }
+        sections.extend(result_row);
         sections.extend(threads);
-        if space.tasks.is_empty() && space.today.items.is_empty() {
+        if space.tasks.is_empty() {
             let assign = widgets::button("assistant-space-assign", tr!("Draft a task"), widgets::Kind::Secondary, theme)
                 .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
@@ -641,9 +680,19 @@ impl ChatView {
                 }));
             sections.push(div().w_full().flex().flex_col().gap(px(8.0))
                 .child(part_title(theme, tr!("Tasks")))
-                .child(div().flex().child(named(div().flex_none().child(assign), || "assistant-space-assign".to_string()))).into_any_element());
+                .child(self.nothing_words(crate::assistant_space::empty_words(PageTab::Tasks)))
+                .child(div().flex().flex_wrap().gap(px(S2))
+                    .child(named(div().flex_none().child(assign), || "assistant-space-assign".to_string()))
+                    .child(named(div().flex_none().child(widgets::button("assistant-space-role", tr!("Name and role"), widgets::Kind::Secondary, theme)
+                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            cx.emit(ChatEvent::AssistantSpace(Act::Edit));
+                        }))), || "assistant-space-role".to_string()))).into_any_element());
         }
         let memory_rows: Vec<AnyElement> = space.pinned().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-pinned-{at}"), note, cx)).collect();
+        if space.notes.is_empty() && space.tasks.is_empty() {
+            sections.push(self.memory_head(tr!("Add"), "assistant-space-memory-add", cx));
+        }
         if !memory_rows.is_empty() {
             let memory = div()
                 .w_full()
