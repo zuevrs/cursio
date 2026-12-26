@@ -23,7 +23,7 @@ impl Taking {
 impl Ssh for Taking {
     fn run(&self, script: &str) -> Result<Executed, String> {
         self.said.borrow_mut().push(script.to_string());
-        let stdout = if self.said.borrow().len() == 1 { self.looked.to_string() } else { String::new() };
+        let stdout = if self.said.borrow().len() == 1 { self.looked.to_string() } else { "bbb\n".into() };
         Ok(Executed { code: 0, stdout, stderr: String::new() })
     }
 

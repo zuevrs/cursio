@@ -11,6 +11,7 @@ use std::process::{Command, Stdio};
 struct Local {
     cut: Cell<bool>,
     disconnect: Cell<bool>,
+    lose_reply: Cell<bool>,
 }
 
 impl Ssh for Local {
@@ -18,7 +19,12 @@ impl Ssh for Local {
         if self.disconnect.replace(false) {
             return Err("connection lost".into());
         }
-        self.put(script, &mut std::io::empty())
+        let done = self.put(script, &mut std::io::empty())?;
+        if script.contains("./current --build") && self.lose_reply.replace(false) {
+            assert_eq!(done.code, 0);
+            return Err("interrupted reply".into());
+        }
+        Ok(done)
     }
 
     fn put(&self, script: &str, body: &mut dyn Read) -> Result<Executed, String> {
@@ -86,8 +92,13 @@ fn recover_a_known_computer_without_losing_its_active_build() {
     let stale = look(&job).unwrap();
     let mut changed = stale.clone();
     changed.platform = Some(foreign);
+    let kept = bin.join("cursio-old");
+    let original = fs::read(&kept).unwrap();
+    fs::write(&kept, "#!/bin/sh\ntouch wrong-target\necho old\n").unwrap();
     assert!(switched(&job, &plan_rollback(&changed).unwrap(), &changed, true).is_err());
     assert_eq!(active(), Path::new("cursio-next"));
+    assert!(!bin.join("wrong-target").exists());
+    fs::write(&kept, original).unwrap();
     let plan = plan_rollback(&stale).unwrap();
     let before = fs::read(bin.join("cursio-next")).unwrap();
     put("echo next; exit 0");
@@ -106,5 +117,68 @@ fn recover_a_known_computer_without_losing_its_active_build() {
     assert!(roll_back(&job, &mut |_| {}).is_err());
     assert_eq!(active(), Path::new("cursio-next"));
     assert_eq!(look(&other).unwrap().current_build(), Some("independent"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn retry_after_a_lost_switch_reply_reopens_only_the_selected_installation() {
+    use crate::config::MachineConfig;
+    use crate::control::machine_update_said;
+
+    let root = std::env::temp_dir().join(format!("cursio-reply-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let bin = root.join("first");
+    let dir = quote(bin.to_str().unwrap());
+    let other = quote(root.join("second").to_str().unwrap());
+    let exe = root.join("candidate");
+    let machine = MachineConfig { name: "dev".into(), host: "fixture".into(), command: None, ssh_args: vec![], watch: false };
+    let ssh = Local::default();
+    let job = Job { ssh: &ssh, host: &machine.host, dir: &dir };
+    let ours = look(&job).unwrap().platform.unwrap();
+    let install = |over: &Local, folder: &str, build: &str| {
+        update_machine_with(&machine, over, &ours, &exe, &[], build, folder, &mut |_| {})
+    };
+    fs::write(&exe, "#!/bin/sh\ncase $1 in --build) echo old;; session) echo ready; read request || exit 1; echo old;; *) exit 2;; esac\n").unwrap();
+    install(&ssh, &dir, "old").unwrap();
+    install(&ssh, &other, "old").unwrap();
+    let mut session = Command::new(bin.join("current")).arg("session").env_clear()
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut output = std::io::BufReader::new(session.stdout.take().unwrap());
+    let mut ready = String::new();
+    std::io::BufRead::read_line(&mut output, &mut ready).unwrap();
+    assert_eq!(ready, "ready\n");
+    fs::write(&exe, "#!/bin/sh\necho old\necho next >&2\n").unwrap();
+    assert!(install(&ssh, &dir, "next").is_err());
+    assert_eq!(look(&job).unwrap().current_build(), Some("old"));
+    fs::write(&exe, "#!/bin/sh\n[ \"$1\" = --build ] || exit 2\necho next\n").unwrap();
+    ssh.lose_reply.set(true);
+    assert!(install(&ssh, &dir, "next").is_err());
+    assert_eq!(fs::read_link(bin.join("current")).unwrap(), Path::new("cursio-next"));
+    session.stdin.take().unwrap().write_all(b"version\n").unwrap();
+    assert_eq!(std::io::read_to_string(output).unwrap(), "old\n");
+    assert!(session.wait().unwrap().success());
+    fs::remove_file(&exe).unwrap();
+
+    let restarted = Local::default();
+    let result = install(&restarted, &dir, "next").unwrap();
+    let (out, err, status) = machine_update_said(&machine, &result, true);
+    assert_eq!((err, status), (String::new(), 0));
+    assert_eq!(out, r#"{
+  "machine": "dev",
+  "host": "fixture",
+  "build": "next",
+  "previous": "old",
+  "sent": false,
+  "up_to_date": true,
+  "pruned": 0,
+  "message": null
+}"#);
+    assert_eq!(look(&Job { ssh: &restarted, host: "second", dir: &other }).unwrap().current_build(), Some("old"));
+    let fresh = Job { ssh: &restarted, ..job };
+    assert_eq!(roll_back(&fresh, &mut |_| {}).unwrap().build, "old");
+    fs::write(bin.join("cursio-next"), "#!/bin/sh\ncase $0 in */current) echo old;; *) echo next;; esac\n").unwrap();
+    assert!(install(&restarted, &dir, "next").is_err());
+    assert!(install(&restarted, &dir, "next").is_err());
+    assert_eq!(roll_back(&fresh, &mut |_| {}).unwrap().build, "old");
     fs::remove_dir_all(root).unwrap();
 }

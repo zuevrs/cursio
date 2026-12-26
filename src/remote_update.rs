@@ -292,9 +292,9 @@ fn send_checked(dir: &str, build: &str, size: u64, taking: &str, guard: &str) ->
          {taking} > \"$tmp\"; \
          got=$(wc -c < \"$tmp\" | tr -d ' '); \
          if [ \"$got\" != '{size}' ]; then printf 'only %s of {size} bytes came\\n' \"$got\" >&2; exit {SHORT}; fi; \
+         (cd \"$dir\"; {guard} :); \
          chmod 755 \"$tmp\"; \
-         said=$(\"$tmp\" --build 2>&1) || {{ printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; }}; \
-         said=$(printf '%s\\n' \"$said\" | tail -n 1); \
+         said=$(\"$tmp\" --build) || {{ printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; }}; \
          if [ \"$said\" != {build} ]; then printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; fi; \
          (cd \"$dir\"; {guard} [ ! -e {file} ] && [ ! -L {file} ] || exit {STALE}); \
          mv -f \"$tmp\" \"$dir/\"{file}"
@@ -312,18 +312,25 @@ pub fn switch_script(dir: &str, plan: &Plan) -> String {
     switch_checked(dir, plan, "")
 }
 
-/// Check the snapshot after running the candidate, immediately before changing links.
+/// Check the target before launching the candidate and again before changing links.
 fn switch_checked(dir: &str, plan: &Plan, guard: &str) -> String {
     let (build, file) = (quote(&plan.build), quote(&plan.file));
     let mut script = format!(
         "set -e; dir={dir}; cd \"$dir\"\n\
-         [ -x {file} ] || {{ printf '%s is not there\\n' {file} >&2; exit {MISSING}; }}\n\
-         said=$(./{file} --build 2>&1) || {{ printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; }}\n\
-         said=$(printf '%s\\n' \"$said\" | tail -n 1)\n\
+         {guard}[ -x {file} ] || {{ printf '%s is not there\\n' {file} >&2; exit {MISSING}; }}\n\
+         said=$(./{file} --build) || {{ printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; }}\n\
          if [ \"$said\" != {build} ]; then printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; fi\n"
     );
     script.push_str(guard);
+    let verify = format!(
+        "[ \"$(readlink current)\" = {} ] || exit {STALE}\n\
+         actual=$(./current --build) || exit 1\n\
+         [ \"$actual\" = {} ] || exit 1\n\
+         printf '%s\\n' \"$actual\"\n",
+        file, build
+    );
     if plan.nothing {
+        script.push_str(&verify);
         return script;
     }
     if plan.renew {
@@ -334,6 +341,7 @@ fn switch_checked(dir: &str, plan: &Plan, guard: &str) -> String {
         script.push_str(&format!("rm -f .previous.new\nln -s {previous} .previous.new\nmv -f .previous.new previous\n"));
     }
     script.push_str(&format!("rm -f .current.new\nln -s {file} .current.new\nmv -f .current.new current\n"));
+    script.push_str(&verify);
     if !plan.prune.is_empty() {
         script.push_str(
             "drop() { [ \"$(readlink current)\" = \"$1\" ] && return 0; [ \"$(readlink previous)\" = \"$1\" ] && return 0; rm -f -- \"$1\"; }\n",
@@ -625,14 +633,19 @@ fn snapshot_guard(there: &There) -> String {
 }
 
 fn switched(job: &Job, plan: &Plan, there: &There, rolled_back: bool) -> Result<Outcome, String> {
+    // A successful rename alone cannot tell us what the next connection will launch.
     let script = if crate::remote_windows::is_dir(job.dir) {
         crate::remote_windows::switch_after_look(job.dir, plan, there)
     } else {
         switch_checked(job.dir, plan, &snapshot_guard(there))
     };
-    let done = job.ssh.run(&script)?;
-    if done.code != 0 {
-        return Err(told(job.host, &done, &plan.build));
+    let unconfirmed = || tr_f!("Could not verify the active build on {host}. Check Settings, Computers before reconnecting. Roll back if needed.",
+        host = crate::remote::one_line(job.host));
+    let done = job.ssh.run(&script).map_err(|why| format!("{} {why}", unconfirmed()))?;
+    match done.code {
+        0 if crate::remote::Build::of_answer(done.code, &done.stdout, &plan.build) == crate::remote::Build::Same => {}
+        NOT_THE_BUILD | MISSING | STALE => return Err(told(job.host, &done, &plan.build)),
+        _ => return Err(unconfirmed()),
     }
     Ok(Outcome {
         build: plan.build.clone(),
@@ -707,8 +720,7 @@ pub fn atomic_install_script(dir: &str, build: &str, size: u64) -> String {
          got=$(wc -c < \"$tmp\" | tr -d ' '); \
          if [ \"$got\" != '{size}' ]; then printf 'only %s of {size} bytes came\\n' \"$got\" >&2; exit {SHORT}; fi; \
          chmod 755 \"$tmp\"; \
-         said=$(\"$tmp\" --build 2>&1) || {{ printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; }}; \
-         said=$(printf '%s\\n' \"$said\" | tail -n 1); \
+         said=$(\"$tmp\" --build) || {{ printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; }}; \
          if [ \"$said\" != {build_q} ]; then printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; fi; \
          cp -f \"$tmp\" \"$dir/\"{file_q}; \
          mv -f \"$tmp\" \"$dir/cursio\"; \
@@ -1019,7 +1031,7 @@ mod tests {
         let ssh = Recording::new(&[
             (0, "platform Linux x86_64\ncurrent cursio-aaa\nversion cursio-aaa\n", ""),
             (0, "", ""),
-            (0, "", ""),
+            (0, "bbb\n", ""),
         ]);
         let mut steps = Vec::new();
         let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
@@ -1115,7 +1127,7 @@ mod tests {
         assert_eq!(ssh.said.borrow().len(), 1);
         // With the program there, it is the one that is sent, and not this one.
         std::fs::write(dir.join("cursio-linux-x86_64"), "for linux").unwrap();
-        let ssh = Recording::new(&[(0, "platform Linux amd64\n", ""), (0, "", ""), (0, "", "")]);
+        let ssh = Recording::new(&[(0, "platform Linux amd64\n", ""), (0, "", ""), (0, "bbb\n", "")]);
         let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
         update(&job, &ours, &exe, std::slice::from_ref(&dir), "bbb", &mut |_| {}).unwrap();
         assert_eq!(*ssh.got.borrow(), b"for linux");
@@ -1126,12 +1138,12 @@ mod tests {
     fn an_update_to_what_runs_already_changes_nothing_and_going_back_asks_for_one_switch() {
         let exe = program("nothing", "#!/bin/sh\necho bbb\n");
         let ours = Platform::parse("Linux x86_64").unwrap();
-        let ssh = Recording::new(&[(0, "platform Linux x86_64\ncurrent cursio-bbb\nversion cursio-bbb\n", ""), (0, "", "")]);
+        let ssh = Recording::new(&[(0, "platform Linux x86_64\ncurrent cursio-bbb\nversion cursio-bbb\n", ""), (0, "bbb\n", "")]);
         let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
         let outcome = update(&job, &ours, &exe, &[], "bbb", &mut |_| {}).unwrap();
         assert!(outcome.nothing && ssh.said.borrow().len() == 2);
         assert!(outcome.words("devbox").contains("already"));
-        let ssh = Recording::new(&[(0, "platform Linux x86_64\ncurrent cursio-bbb\nprevious cursio-aaa\nversion cursio-bbb\nversion cursio-aaa\n", ""), (0, "", "")]);
+        let ssh = Recording::new(&[(0, "platform Linux x86_64\ncurrent cursio-bbb\nprevious cursio-aaa\nversion cursio-bbb\nversion cursio-aaa\n", ""), (0, "aaa\n", "")]);
         let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
         let outcome = roll_back(&job, &mut |_| {}).unwrap();
         assert!(outcome.rolled_back && outcome.build == "aaa" && outcome.previous.as_deref() == Some("bbb"));

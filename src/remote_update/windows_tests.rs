@@ -86,7 +86,7 @@ fn an_update_of_a_windows_computer_asks_sends_and_switches_in_powershell_and_nev
     std::fs::write(&exe, b"MZ the program of this build").unwrap();
     let size = std::fs::metadata(&exe).unwrap().len();
     let ours = Platform::parse("Windows amd64").unwrap();
-    let ssh = Asked::new(&[(0, "platform Windows amd64\r\ncurrent cursio-aaa\r\nversion cursio-aaa\r\n", ""), (0, "", ""), (0, "", "")]);
+    let ssh = Asked::new(&[(0, "platform Windows amd64\r\ncurrent cursio-aaa\r\nversion cursio-aaa\r\n", ""), (0, "", ""), (0, "bbb\r\n", "")]);
     let job = Job { ssh: &ssh, host: "me@pc", dir: WINDOWS_DIR };
     let mut steps = Vec::new();
     let outcome = update(&job, &ours, &exe, &[], "bbb", &mut |step| steps.push(step)).unwrap();
@@ -106,7 +106,13 @@ fn an_update_of_a_windows_computer_asks_sends_and_switches_in_powershell_and_nev
 fn a_build_that_a_windows_computer_keeps_is_not_sent_again_and_going_back_switches_to_the_one_before() {
     let ours = Platform::parse("Windows amd64").unwrap();
     let kept = "platform Windows amd64\r\ncurrent cursio-bbb\r\nprevious cursio-aaa\r\nversion cursio-bbb\r\nversion cursio-aaa\r\n";
-    let ssh = Asked::new(&[(0, kept, ""), (0, "", "")]);
+    for reply in ["", "aaa\r\n", "bbb-incomplete"] {
+        let ssh = Asked::new(&[(0, kept, ""), (0, reply, "")]);
+        let job = Job { ssh: &ssh, host: "me@pc", dir: WINDOWS_DIR };
+        assert!(update(&job, &ours, Path::new("not-read"), &[], "bbb", &mut |_| {}).is_err());
+        assert_eq!(ssh.said.borrow().len(), 2);
+    }
+    let ssh = Asked::new(&[(0, kept, ""), (0, "bbb\r\n", "")]);
     let job = Job { ssh: &ssh, host: "me@pc", dir: WINDOWS_DIR };
     let outcome = update(&job, &ours, Path::new("not-read"), &[], "bbb", &mut |_| {}).unwrap();
     assert!(outcome.nothing && !outcome.sent && ssh.said.borrow().len() == 2, "{outcome:?}");
@@ -114,7 +120,7 @@ fn a_build_that_a_windows_computer_keeps_is_not_sent_again_and_going_back_switch
     assert!(verification.contains("Said $e") && !verification.contains("Point 'current' $b"));
     assert!(verification.contains("$p.ExitCode") && verification.contains(&format!("exit {STALE}")));
 
-    let ssh = Asked::new(&[(0, kept, ""), (0, "", "")]);
+    let ssh = Asked::new(&[(0, kept, ""), (0, "aaa\r\n", "")]);
     let job = Job { ssh: &ssh, host: "me@pc", dir: WINDOWS_DIR };
     let back = roll_back(&job, &mut |_| {}).unwrap();
     let said = ssh.said.borrow();
