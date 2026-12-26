@@ -22,7 +22,7 @@ fn picked(id: &str) -> Choice {
             return *choice;
         }
         let Some(valid) = AssistantId::parse(id) else { return Choice::Initials };
-        let choice = std::fs::File::open(file(&valid)).and_then(choices::load).unwrap_or(Choice::Initials);
+        let Ok(choice) = choices::stored(&file(&valid)) else { return Choice::Initials };
         cache.insert(id.to_owned(), choice);
         choice
     })
@@ -85,7 +85,13 @@ impl Workspace {
     pub(super) fn pick_avatar(&mut self, id: AssistantId, revision: u64, window: &mut Window, cx: &mut Context<Self>) {
         let theme = self.theme;
         let owner = cx.entity().downgrade();
-        let current = picked(id.as_str());
+        let Ok(current) = choices::stored(&file(&id)) else {
+            self.say_here(tr!("The avatar was not saved").to_string(), true, cx);
+            return;
+        };
+        PICKS.with_borrow_mut(|cache| {
+            cache.insert(id.as_str().to_owned(), current);
+        });
         let popup = controls::build_menu(window, cx, None, move |menu, _, _| {
             let mut menu = menu.min_w(px(174.0));
             for choice in Choice::ALL {
@@ -111,9 +117,24 @@ impl Workspace {
     }
 
     fn save_avatar(&mut self, id: &AssistantId, revision: u64, current: Choice, choice: Choice, cx: &mut Context<Self>) {
+        let target = file(id);
+        if self.machine.is_some() || crate::atomic_file::make_private_folders(target.parent().unwrap()).is_err() {
+            self.say_here(tr!("The avatar was not saved").to_string(), true, cx);
+            return;
+        }
+        let turn = crate::install::hold(&target);
         let snapshot = self.assistants.store.read();
-        let active_revision = snapshot.get(id).filter(|one| one.is_active()).map(|one| one.revision);
-        if self.machine.is_some() || !choices::can_apply(active_revision, revision, picked(id.as_str()), current) {
+        let active = snapshot.get(id).filter(|one| one.is_active()).map(|one| one.revision);
+        let Ok(latest) = choices::stored(&target) else {
+            self.say_here(tr!("The avatar was not saved").to_string(), true, cx);
+            return;
+        };
+        if turn.gave_up() || !choices::can_apply(active, revision, latest, current) {
+            PICKS.with_borrow_mut(|cache| {
+                cache.insert(id.as_str().to_owned(), latest);
+            });
+            self.assistants.pages.borrow_mut().clear();
+            cx.refresh_windows();
             self.say_here(tr!("Reopen the avatar menu for this assistant").to_string(), true, cx);
             return;
         }

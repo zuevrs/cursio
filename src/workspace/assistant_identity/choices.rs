@@ -35,6 +35,14 @@ pub(super) fn load(source: impl std::io::Read) -> std::io::Result<Choice> {
     Ok(Choice::read(&bytes))
 }
 
+pub(super) fn stored(path: &std::path::Path) -> std::io::Result<Choice> {
+    match std::fs::File::open(path) {
+        Ok(file) => load(file),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Choice::Initials),
+        Err(error) => Err(error),
+    }
+}
+
 pub(super) fn can_apply(active: Option<u64>, opened: u64, current: Choice, shown: Choice) -> bool {
     active == Some(opened) && current == shown
 }
@@ -42,6 +50,24 @@ pub(super) fn can_apply(active: Option<u64>, opened: u64, current: Choice, shown
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn different_assistants_and_external_replacement() {
+        let dir = std::env::temp_dir().join(format!("avatar-check-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let a = dir.join("a");
+        let b = dir.join("b");
+        let opened = stored(&a).unwrap();
+        std::fs::write(&b, Choice::Book.key()).unwrap();
+        assert_eq!(stored(&a).unwrap(), opened);
+        std::fs::write(&a, Choice::Bot.key()).unwrap();
+        assert!(!can_apply(Some(1), 1, stored(&a).unwrap(), opened));
+        assert_eq!(stored(&b).unwrap(), Choice::Book);
+        assert!(stored(&a.join("nested")).is_err());
+        std::fs::remove_file(a).unwrap();
+        std::fs::remove_file(b).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn deleted_changed_and_superseded_selections_are_refused() {

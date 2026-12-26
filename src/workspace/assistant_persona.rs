@@ -16,7 +16,9 @@ pub(super) struct Persona {
     role: Entity<Field>,
     rules: Entity<Field>,
     focus: FocusHandle,
-    review: bool,
+    preview: Option<Original>,
+    conflict: bool,
+    undo: Option<Original>,
     error: Option<String>,
 }
 
@@ -28,7 +30,7 @@ impl From<&crate::assistants::record::Assistant> for Original {
 
 impl Workspace {
     pub(super) fn persona_type(&self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(form) = self.assistants.persona.as_ref().filter(|form| !form.review) else { return };
+        let Some(form) = self.assistants.persona.as_ref().filter(|form| form.preview.is_none()) else { return };
         if let Some(field) = [&form.role, &form.rules].into_iter().find(|field| field.read(cx).focus.is_focused(window)) {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
         }
@@ -52,7 +54,7 @@ impl Workspace {
         window.focus(&role.read(cx).focus.clone(), cx);
         self.assistants.persona = Some(Persona {
             id: tie.assistant, original: Original::from(one), seen: one.revision, role, rules,
-            focus: cx.focus_handle(), review: false, error: None,
+            focus: cx.focus_handle(), preview: None, conflict: false, undo: None, error: None,
         });
         cx.notify();
     }
@@ -66,9 +68,19 @@ impl Workspace {
     fn persona_review(&mut self, review: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(form) = self.assistants.persona.as_mut() else { return };
         probe::forget_named("persona-");
-        form.review = review;
         form.error = None;
+        form.preview = None;
         if review {
+            match crate::assistants::persona_save::preview(form.role.read(cx).text(), form.rules.read(cx).text()) {
+                Ok((role, rules)) => {
+                    form.preview = Some(Original { name: form.original.name.clone(), role, rules });
+                }
+                Err(fault) => {
+                    form.error = Some(super::assistant_sheet::fault_words(&fault));
+                    cx.notify();
+                    return;
+                }
+            }
             window.focus(&form.focus, cx);
         } else {
             window.focus(&form.rules.read(cx).focus.clone(), cx);
@@ -78,22 +90,32 @@ impl Workspace {
 
     fn save_persona(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.assistants.forget();
-        let Some(form) = self.assistants.persona.as_mut().filter(|form| form.review) else { return };
-        let role = form.role.read(cx).text().to_owned();
-        let rules = form.rules.read(cx).text().to_owned();
-        let result = crate::assistants::persona_save::save(&self.assistants.store, &form.id, form.seen, role, &rules);
+        let Some(form) = self.assistants.persona.as_mut().filter(|form| form.preview.is_some()) else { return };
+        let Some(mut draft) = form.preview.take() else { return };
+        let result = crate::assistants::persona_save::save(&self.assistants.store, &form.id, form.seen, draft.role.clone(), &draft.rules);
         match result {
-            Ok(()) => self.close_persona(window, cx),
+            Ok(()) => {
+                self.close_persona(window, cx);
+                cx.refresh_windows();
+            }
             Err(fault) => {
                 let message = if matches!(fault, Fault::Stale { .. }) {
                     let current = self.assistants.store.read();
-                    let retry = current.get(&form.id).filter(|one| one.is_active())
-                        .and_then(|one| form.original.retry_at(&Original::from(one), one.revision));
-                    if let Some(revision) = retry {
-                        form.seen = revision;
-                        tr!("Other settings changed. Review your edits and save again.").to_owned()
+                    if let Some(one) = current.get(&form.id).filter(|one| one.is_active()) {
+                        let latest = Original::from(one);
+                        form.seen = one.revision;
+                        form.conflict = form.original.reconcile(&mut draft, &latest);
+                        form.original = latest;
+                        form.undo = None;
+                        form.role.update(cx, |field, cx| field.preset(&draft.role, window, cx));
+                        form.rules.update(cx, |field, cx| field.preset(&draft.rules, window, cx));
+                        if form.conflict {
+                            tr!("Another edit overlaps yours. Compare the saved values before saving your draft.").to_owned()
+                        } else {
+                            tr!("Other settings changed. Review your edits and save again.").to_owned()
+                        }
                     } else {
-                        tr!("This bot changed. Copy your edits and reopen its personality to review the latest version.").to_owned()
+                        tr!("That assistant is not there any more").to_owned()
                     }
                 } else {
                     super::assistant_sheet::fault_words(&fault)
@@ -115,17 +137,25 @@ impl Workspace {
         let width = (size.0 - 24.0).clamp(0.0, 480.0);
         let top = self.bar_height() + design::LG;
         let mut body = div().id("persona-body").min_h_0().flex().flex_col().gap(px(controls::MD)).overflow_y_scroll()
-            .child(card::head(&theme, form.original.name.clone(), [card::sub(theme.text_dim).child(if form.review {
+            .child(card::head(&theme, form.original.name.clone(), [card::sub(theme.text_dim).child(if form.preview.is_some() {
                 tr!("Review this bot’s role and rules before saving.")
             } else {
                 tr!("These instructions go to the agent in new Threads. Keep passwords and keys out.")
             })]));
         for (label, field, id) in [(tr!("Role"), &form.role, "persona-role"), (tr!("Instructions for replies"), &form.rules, "persona-rules")] {
             body = body.child(card::label(&theme, label));
-            if form.review {
-                let value = field.read(cx).text().trim();
-                body = body.child(card::sub(theme.text).child(SharedString::from(if value.is_empty() { tr!("None") } else { value }.to_owned())));
+            let saved = if id == "persona-role" { &form.original.role } else { &form.original.rules };
+            let shown = |text: &str| SharedString::from(if text.is_empty() { tr!("None") } else { text }.to_owned());
+            if let Some(preview) = &form.preview {
+                let value = if id == "persona-role" { &preview.role } else { &preview.rules };
+                if value != saved {
+                    body = body.child(card::sub(theme.text_dim).child(tr!("Currently saved")).child(" · ").child(shown(saved)));
+                }
+                body = body.child(card::sub(theme.text).child(shown(value)));
             } else {
+                if form.conflict && field.read(cx).text() != saved.as_str() {
+                    body = body.child(card::sub(theme.warn).child(tr!("Currently saved")).child(" · ").child(shown(saved)));
+                }
                 let focus = field.read(cx).focus.clone();
                 let state = if focus.is_focused(window) { FieldState::Focused } else { FieldState::Rest };
                 let well = controls::field_well(&theme, state).id(id).cursor_text()
@@ -140,12 +170,36 @@ impl Workspace {
         let cancel = widgets::button("persona-cancel", tr!("Cancel"), widgets::Kind::Quiet, theme)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_persona(window, cx)));
         let mut actions = vec![probe::named(cancel, || "persona-cancel".into()).into_any_element()];
-        if form.review {
+        if form.preview.is_none() {
+            let label = if form.undo.is_some() && form.role.read(cx).text() == form.original.role.as_str() && form.rules.read(cx).text() == form.original.rules.as_str() { tr!("Undo restore") } else { tr!("Restore saved") };
+            let restore = widgets::button("persona-restore", label, widgets::Kind::Secondary, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    let Some(form) = this.assistants.persona.as_mut().filter(|form| form.preview.is_none()) else { return };
+                    if form.role.read(cx).text() != form.original.role || form.rules.read(cx).text() != form.original.rules {
+                        form.undo = None;
+                    }
+                    let values = form.undo.take().unwrap_or_else(|| {
+                        form.undo = Some(Original {
+                            name: form.original.name.clone(),
+                            role: form.role.read(cx).text().to_owned(),
+                            rules: form.rules.read(cx).text().to_owned(),
+                        });
+                        form.original.clone()
+                    });
+                    form.role.update(cx, |field, cx| field.preset(&values.role, window, cx));
+                    form.rules.update(cx, |field, cx| field.preset(&values.rules, window, cx));
+                    form.error = None;
+                    window.focus(&form.role.read(cx).focus.clone(), cx);
+                    cx.notify();
+                }));
+            actions.push(probe::named(restore, || "persona-restore".into()).into_any_element());
+        }
+        if form.preview.is_some() {
             let back = widgets::button("persona-back", tr!("Back"), widgets::Kind::Secondary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.persona_review(false, window, cx)));
             actions.push(probe::named(back, || "persona-back".into()).into_any_element());
         }
-        let review = form.review;
+        let review = form.preview.is_some();
         let (id, label) = if review { ("persona-save", tr!("Save")) } else { ("persona-review", tr!("Review changes")) };
         let next = widgets::button(id, label, widgets::Kind::Primary, theme)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -163,16 +217,16 @@ impl Workspace {
             .key_context(modes::ASSISTANT_SHEET).track_focus(&form.focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
-                    "escape" if this.assistants.persona.as_ref().is_some_and(|form| form.review) => this.persona_review(false, window, cx),
+                    "escape" if this.assistants.persona.as_ref().is_some_and(|form| form.preview.is_some()) => this.persona_review(false, window, cx),
                     "escape" => this.close_persona(window, cx),
                     "tab" => {
-                        if let Some(form) = this.assistants.persona.as_ref().filter(|form| !form.review) {
+                        if let Some(form) = this.assistants.persona.as_ref().filter(|form| form.preview.is_none()) {
                             let next = if form.role.read(cx).focus.is_focused(window) { &form.rules } else { &form.role };
                             window.focus(&next.read(cx).focus.clone(), cx);
                         }
                     }
                     "enter" => {
-                        if let Some(form) = this.assistants.persona.as_ref().filter(|form| !form.review) {
+                        if let Some(form) = this.assistants.persona.as_ref().filter(|form| form.preview.is_none()) {
                             if form.role.read(cx).focus.is_focused(window) {
                                 window.focus(&form.rules.read(cx).focus.clone(), cx);
                             } else {

@@ -1,8 +1,12 @@
 //! Loaded under assistants so the same private rules validator and revision guard as the full sheet apply.
 use super::{Fault, id::AssistantId, lifecycle::Edit, names, store::Store};
 
+pub(crate) fn preview(role: &str, rules: &str) -> Result<(String, String), Fault> {
+    Ok((names::line(role, "role", true)?, names::conversation_rules(rules)?))
+}
+
 pub(crate) fn save(store: &Store, id: &AssistantId, seen: u64, role: String, rules: &str) -> Result<(), Fault> {
-    let rules = names::conversation_rules(rules)?;
+    let (role, rules) = preview(&role, rules)?;
     store.change(|snapshot, now| {
         let one = snapshot.open_for_change(id, seen)?;
         if one.conversation_rules != rules {
