@@ -7,6 +7,10 @@
 //! (`Terminal::seed_chat_meta`) in the same turn that makes it, so that the window never shows the pane's shell, or the start line typed in
 //! it, for a frame. Where no agent is found the Thread opens with no agent (`ChatLog::agentless`) and its room says so.
 
+mod pending;
+#[cfg(test)]
+mod account_tests;
+
 use super::handoff::{chat_is_working, unsent_brief_words};
 use super::handoff_preview::Then;
 use super::*;
@@ -928,8 +932,7 @@ impl Workspace {
         // A row of the tabs that carried no model leaves the choice of it to the person, in the first menu of the new Thread.
         let wish = from_tabs && carried.is_none() && hand_off.is_none();
         if !said {
-            self.note_agent_used(cwd.as_deref(), &entry.id, cx);
-            let new_pane = self.replace_for_agent_switch(pane, &line, cwd, entry.name.clone(), &[], String::new(), None, None, window, cx);
+            let new_pane = self.replace_for_agent_switch(pane, &line, cwd, &entry, &[], String::new(), None, None, window, cx);
             self.switched_into(new_pane, &entry, &line, (wish, false), window, cx);
             return;
         }
@@ -1091,7 +1094,7 @@ impl Workspace {
         pane: PaneId,
         line: &str,
         cwd: Option<PathBuf>,
-        who: String,
+        entry: &catalogue::Entry,
         items: &[(chat::Item, String)],
         note: String,
         prelude: Option<String>,
@@ -1100,7 +1103,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<PaneId> {
         let waiting = self.panes.get(&pane).map(|held| super::forms::waiting_messages_of(held.terminal.read(cx))).unwrap_or_default();
-        let new_pane = self.replace_chat_in_pane(pane, line, cwd, who, items, note, prelude, first_prompt, window, cx)?;
+        let Some(new_pane) = self.replace_chat_in_pane(pane, line, cwd.clone(), entry.name.clone(), items, note, prelude, first_prompt, window, cx) else {
+            self.handoff_switch_over(pane, cx);
+            return None;
+        };
+        self.note_agent_used(cwd.as_deref(), &entry.id, cx);
         if !waiting.is_empty()
             && let Some(chat) = self.panes.get(&new_pane).and_then(|held| held.chat.clone())
         {
@@ -1118,12 +1125,16 @@ impl Workspace {
         if !self.folder_is_there(cwd.as_deref(), cx) {
             return;
         }
-        let Some((items, who, session, kept, kept_from, last_voice)) = self.panes.get(&pane).and_then(|held| {
+        let Some((items, who, session, kept, kept_from, last_voice, source)) = self.panes.get(&pane).and_then(|held| {
             let log = held.terminal.read(cx).chat()?;
             // What stays above the note is each row with the agent that said it: a Thread that went on before has more than one voice.
-            let seed = crate::chat_restart::seed_for_switch(&log.items);
+            // The first held message can already have a visible row. The composer
+            // carries it with its files. It has not been sent or approved for the brief.
+            let items = pending::sent_history(&log.items, log.early_row());
+            let seed = crate::chat_restart::seed_for_switch(&items);
             let kept = seed.by_authors(log);
-            Some((log.items.clone(), log.who.clone(), log.session.clone(), kept, seed.from, log.voices.last().map(|(_, name)| name.clone())))
+            let source = (held.terminal.entity_id(), log.items.mark(), log.who.clone(), log.early_row());
+            Some((items, log.who.clone(), log.session.clone(), kept, seed.from, log.voices.last().map(|(_, name)| name.clone()), source))
         }) else {
             return;
         };
@@ -1178,9 +1189,10 @@ impl Workspace {
                 self.handoff_preview_ready(pane, request, switch, None, window, cx);
                 return;
             }
-            self.note_agent_used(cwd.as_deref(), &entry.id, cx);
-            self.keep_visits(pane, visits, cx);
-            let new_pane = self.replace_for_agent_switch(pane, &line, cwd, entry.name.clone(), &kept, String::new(), None, None, window, cx);
+            let new_pane = self.replace_for_agent_switch(pane, &line, cwd, &entry, &kept, String::new(), None, None, window, cx);
+            if let Some(new_pane) = new_pane {
+                self.keep_visits(new_pane, visits, cx);
+            }
             self.switched_into(new_pane, &entry, &line, (wish, false), window, cx);
             return;
         }
@@ -1202,6 +1214,7 @@ impl Workspace {
         {
             chat.update(cx, |chat, _| chat.handoff_asked(request));
         }
+        let pending = pending::Pending { source, context: context.clone() };
         cx.spawn_in(window, async move |this, cx| {
             let (payload, saved, plan, delta_saved, visits, goes, waiting) = cx
                 .background_executor()
@@ -1216,7 +1229,7 @@ impl Workspace {
                             &visits,
                             &rows,
                             can_go,
-                            |id| return_trip::file_is_there(&to_name, id),
+                            |id| return_trip::file_is_there(&to_name, id, branch_dir.as_deref()),
                             |unseen, touched| back::delta_markdown(origin, unseen, touched, reads_threads, handoff::DEFAULT_LIMIT),
                         )
                     };
@@ -1246,13 +1259,53 @@ impl Workspace {
                     (payload, saved, plan, delta_saved, visits, goes, waiting)
                 })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| match (then, goes) {
-                (Then::Show, _) => this.handoff_preview_ready(pane, request, switch, Some(payload), window, cx),
-                (Then::Switch, false) => this.handoff_preview_changed(pane, request, switch, payload, chosen, window, cx),
-                (Then::Switch, true) => {
-                    let trip = return_trip::Trip { visits, plan, delta_saved, now };
-                    let markdown = payload.markdown;
-                    this.finish_continue(pane, entry, line, cwd, kept, mode, (from_name, folder), (markdown, saved), (trip, waiting), wish, window, cx)
+            let _ = this.update_in(cx, |this, window, cx| {
+                // A late answer may already have ended by now. Checking only for a busy
+                // agent would replace its completed work with the earlier snapshot.
+                let current = this.panes.get(&pane).and_then(|held| {
+                    let terminal = held.terminal.read(cx);
+                    let log = terminal.chat()?;
+                    let folder = terminal.cwd.clone().or_else(|| log.folder());
+                    Some(((held.terminal.entity_id(), log.items.mark(), log.who.clone(), log.early_row()), folder))
+                });
+                let Some((source, folder_now)) = current else {
+                    if then == Then::Switch {
+                        this.handoff_switch_over(pane, cx);
+                    }
+                    return;
+                };
+                if !pending.accepts(source, || {
+                    let merged = catalogue::merged(&this.config);
+                    let target = merged.entries.iter().find(|candidate| candidate.id == entry.id)?;
+                    if target != &entry || folder_now != cwd {
+                        return None;
+                    }
+                    if let Some(model) = switch.model.as_deref()
+                        && !wish && !model_goes_along(target, model)
+                    {
+                        return None;
+                    }
+                    Some(this.switch_context(pane, target, &line, folder_now.as_deref(), cx))
+                }) {
+                    if then == Then::Switch {
+                        this.handoff_switch_over(pane, cx);
+                    }
+                    if let Some(chat) = &chat
+                        && !chat.update(cx, |chat, _| chat.handoff_answer_wanted(request))
+                    {
+                        return;
+                    }
+                    this.say_why(pane, tr!("The Thread or its settings changed. Choose the agent again.").to_string(), true, cx);
+                    return;
+                }
+                match (then, goes) {
+                    (Then::Show, _) => this.handoff_preview_ready(pane, request, switch, Some(payload), window, cx),
+                    (Then::Switch, false) => this.handoff_preview_changed(pane, request, switch, payload, chosen, window, cx),
+                    (Then::Switch, true) => {
+                        let trip = return_trip::Trip { visits, plan, delta_saved, now };
+                        let markdown = payload.markdown;
+                        this.finish_continue(pane, entry, line, cwd, kept, mode, (from_name, folder), (markdown, saved), (trip, waiting), wish, window, cx)
+                    }
                 }
             });
         })
@@ -1292,10 +1345,8 @@ impl Workspace {
             None => handoff::first_prompt(&from_name, &folder, Where::Inline(&markdown)),
         };
         let unsent = unsent_brief_words(saved.as_deref());
-        self.note_agent_used(cwd.as_deref(), &entry.id, cx);
         // The stays of the agents that were in the Thread go on with it, with the one that this switch ends (`handoff::back`).
         let Trip { visits, plan, delta_saved, now } = trip;
-        self.keep_visits(pane, visits, cx);
         // Where the last turn ended well and nothing waits in the field, the new agent has nothing to answer yet: the pointer goes as the first part of
         // the person's next message, and the field is ready at once (`quiet_switch`).
         let quiet = self.switch_is_quiet(pane, cx);
@@ -1318,7 +1369,7 @@ impl Workspace {
                 whole: (prompt, unsent),
                 quiet,
             };
-            let new_pane = self.replace_for_agent_switch(pane, &go, cwd, entry.name.clone(), &kept, String::new(), None, None, window, cx);
+            let new_pane = self.replace_for_agent_switch(pane, &go, cwd, &entry, &kept, String::new(), None, None, window, cx);
             if let Some(new_pane) = new_pane {
                 if let Some(terminal) = self.panes.get(&new_pane).map(|held| held.terminal.clone()) {
                     terminal.update(cx, |terminal, _| terminal.goes_back_to(&asked));
@@ -1335,14 +1386,17 @@ impl Workspace {
             };
             if quiet {
                 let prelude = handoff::quiet_prelude(&prompt);
-                self.replace_for_agent_switch(pane, &line, cwd, entry.name.clone(), &kept, note, Some(prelude), None, window, cx)
+                self.replace_for_agent_switch(pane, &line, cwd, &entry, &kept, note, Some(prelude), None, window, cx)
             } else {
-                self.replace_for_agent_switch(pane, &line, cwd, entry.name.clone(), &kept, note, None, Some((prompt, Vec::new(), unsent)), window, cx)
+                self.replace_for_agent_switch(pane, &line, cwd, &entry, &kept, note, None, Some((prompt, Vec::new(), unsent)), window, cx)
             }
         };
         // The brief is a file that the agent reads later: what was written down for the work may be taken back before it does (`handoff_waiting.rs`).
-        if let (Some(new_pane), Some(waiting)) = (new_pane, waiting) {
-            self.hold_hand_off(new_pane, waiting);
+        if let Some(new_pane) = new_pane {
+            self.keep_visits(new_pane, visits, cx);
+            if let Some(waiting) = waiting {
+                self.hold_hand_off(new_pane, waiting);
+            }
         }
         self.switched_into(new_pane, &entry, &line, (wish, resumes), window, cx);
     }

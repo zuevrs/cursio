@@ -87,8 +87,13 @@ impl Workspace {
             if !asked::ahead_is_due(&dir, product.name(), &folder, now) {
                 continue;
             }
+            // The speculative cache is keyed by product and folder only. A
+            // direct lookup cannot select the project's managed account.
+            if crate::accounts::active_env_kept(&crate::accounts::accounts_dir(), product, Some(&folder)).is_some() {
+                continue;
+            }
             let chat = self.chat_command_for(product, None, None);
-            let Some(asker) = chat.and_then(|chat| asked::asker_of(product.name(), &chat)).filter(|asker| !asker.on_click) else { continue };
+            let Some(asker) = chat.and_then(|chat| asked::asker_of(product.name(), &chat)).filter(asked::the_list_may_ask) else { continue };
             due.push(Ask { screen: pane.terminal.clone(), line, folder, asker });
         }
         let ceiling = lookup_ceiling();
