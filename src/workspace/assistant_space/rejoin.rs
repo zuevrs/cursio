@@ -19,3 +19,42 @@ mod tests {
         assert!(!unique(2, true, false));
     }
 }
+
+/// Candidates arrive newest first, already scoped to one assistant and Project.
+/// Keep a stopped startup reachable for repair only if it is the sole recovery path.
+pub(crate) fn pending<T>(candidates: impl Iterator<Item = T>, saved: bool, stopped: impl Fn(&T) -> bool) -> Option<T> {
+    let mut fallback = None;
+    for candidate in candidates {
+        if !stopped(&candidate) {
+            return Some(candidate);
+        }
+        if !saved && fallback.is_none() {
+            fallback = Some(candidate);
+        }
+    }
+    fallback
+}
+
+#[cfg(test)]
+mod selection {
+    use super::pending;
+
+    #[test]
+    fn a_stopped_worker_never_displaces_a_conversation_or_a_live_start() {
+        for _ in 0..4 {
+            assert_eq!(pending([9, 7].into_iter(), true, |_| true), None);
+            assert_eq!(pending([9, 7].into_iter(), false, |_| true), Some(9));
+            assert_eq!(pending([9, 7, 5].into_iter(), true, |id| *id == 9), Some(7));
+            assert_eq!(pending([9, 7].into_iter(), false, |id| *id == 9), Some(7));
+        }
+    }
+
+    #[test]
+    fn switching_owners_and_projects_never_borrows_a_neighbours_worker() {
+        let panes = [(1, 1, true), (2, 1, false), (1, 2, false)];
+        for (owner, project, expected) in [(1, 1, None), (2, 1, Some(1)), (1, 2, Some(2)), (2, 2, None)] {
+            let candidates = panes.iter().enumerate().filter(|(_, (a, p, _))| (*a, *p) == (owner, project));
+            assert_eq!(pending(candidates, true, |(_, pane)| pane.2).map(|(index, _)| index), expected);
+        }
+    }
+}

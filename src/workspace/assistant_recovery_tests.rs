@@ -361,3 +361,49 @@ fn after_an_account_change_the_assistant_begins_anew_and_its_namesake_in_another
     assert_eq!(tied[0].who.account, "", "as the account that the window runs as");
     assert_eq!(kept.get(&there_id), Some(&there_before), "the namesake was not touched by any of it");
 }
+
+#[gpui_kit::test]
+fn a_saved_child_wins_over_a_stopped_worker_after_switching_assistants(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "recover-child", &[(BASE, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
+    let root = project_folder("recover-child");
+    let root_text = root.to_string_lossy().to_string();
+    let draft = Draft { talks: seat_with("claude", "opus"), works: Some(seat_with("claude", "sonnet")), ..of_project("Mira", &root_text) };
+    let id = store.create(draft).expect("made");
+    changed(cx, &ws);
+    let before = counts(cx, &ws);
+
+    // The first press begins its Thread. Its agent fails at the start: the Thread says so, and its program is over.
+    assert!(matches!(press(cx, handle, &ws, &id), Said::Opened));
+    let first = front(cx, &ws);
+    assert_eq!(counts(cx, &ws), (before.0 + 1, before.1 + 1), "its Thread is open");
+    hear(cx, &ws, first, &[crate::chat::Event::Reset, crate::chat::Event::Note { text: "The agent could not start".into(), bad: true }, crate::chat::Event::Over]);
+
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.space_conversation(first, &id, cx);
+        let chat = ws.panes[&first].chat.clone().expect("composer");
+        chat.update(cx, |chat, cx| chat.type_text("unsent-child", window, cx));
+    });
+    let other = store.create(of_project("Ada", &root_text)).expect("another owner");
+    tie(&store, &id, &root, "claude", "saved-child");
+    changed(cx, &ws);
+    assert!(matches!(ws.read_with(cx, |ws, cx| ws.assistant_act(id.as_str(), cx)), Act::Resume { .. }));
+    assert!(matches!(press(cx, handle, &ws, &other), Said::Opened));
+    let second = front(cx, &ws);
+    assert_ne!(first, second);
+    let held = counts(cx, &ws);
+    for _ in 0..3 {
+        ws.read_with(cx, |ws, cx| {
+            let draft = |pane| ws.panes[&pane].chat.as_ref().expect("composer").read(cx).draft(cx);
+            assert_eq!(draft(first), "unsent-child");
+            assert!(draft(second).is_empty());
+            let Act::Resume { past, .. } = ws.assistant_act(id.as_str(), cx) else { panic!("expected the saved child") };
+            assert_eq!(past.id, "saved-child");
+            assert!(matches!(ws.assistant_act(other.as_str(), cx), Act::Back));
+        });
+        assert_eq!(front(cx, &ws), second);
+        assert_eq!(counts(cx, &ws), held);
+    }
+}

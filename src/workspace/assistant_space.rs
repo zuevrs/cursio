@@ -15,6 +15,7 @@
 use super::*;
 mod recovery;
 mod rejoin;
+pub(super) use rejoin::pending;
 pub(super) use recovery::source_is_current;
 use crate::assistant_space::messages::saved;
 use crate::assistant_space::{self as page, Chat, Facts, Go, Ink, Need, Ran, Stand, View};
@@ -130,7 +131,7 @@ impl Workspace {
             self.assistants.pages.borrow_mut().snapshot = Some(look.snapshot.clone());
             // Keep unnamed panes separate and refresh the page after each handoff, question or result.
             let binding = tie.binding.as_ref().map_or_else(|| format!("pane-{pane}"), |binding| binding.as_str().to_string());
-            let key = format!("{}/{}/{}/{}", tie.assistant, tie.project, binding, self.delegate.task_revision.get());
+            let key = format!("{}/{}/{}/{}/{}", tie.assistant, tie.project, binding, look.snapshot.revision(), self.delegate.task_revision.get());
             let held = self.assistants.pages.borrow().fresh(&key);
             held.unwrap_or_else(|| {
                 let made = Rc::new(self.space_built(pane, &tie, one, cx));
@@ -518,7 +519,7 @@ impl Workspace {
     /// into the conversation" first, so that the Thread that opens shows the conversation and not the page.
     fn space_open_conversation(&mut self, pane: PaneId, tie: &super::assistants::Of, binding_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         // The row of the Thread that this page stands in, before its agent has said which conversation it is, names no tie: it can only mean going on into this Thread.
-        if binding_id.is_empty() {
+        if binding_id.is_empty() && tie.binding.is_none() {
             return self.space_conversation(pane, &tie.assistant, cx);
         }
         self.open_bound_thread(&tie.assistant, &tie.project, binding_id, window, cx);
@@ -532,6 +533,44 @@ impl Workspace {
     }
 
     pub(super) fn open_bound_thread(&mut self, assistant: &AssistantId, project: &crate::assistants::id::ProjectId, binding_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_selected_thread(assistant, project, binding_id, false, window, cx);
+    }
+
+    pub(super) fn stopped_before_session(&self, pane: PaneId, cx: &gpui_kit::App) -> bool {
+        self.assistant_waits_for_tie(pane) && self.panes.get(&pane).is_some_and(|held| {
+            let terminal = held.terminal.read(cx);
+            terminal.session().is_none() && terminal.chat().is_some_and(|chat| chat.over)
+        })
+    }
+
+    /// Keep a focused child unless a failed startup obscures a saved Thread.
+    pub(super) fn show_current_home(&mut self, id: &AssistantId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return false };
+        let snapshot = self.assistants.store.read();
+        let Some(tie) = self.tie_of_pane(pane, &snapshot, cx).filter(|tie| &tie.assistant == id) else { return false };
+        if self.stopped_before_session(pane, cx)
+            && let Some(bound) = snapshot.binding_of(id, Part::Talks, &tie.project).filter(|bound| bound.conversation.is_some())
+        {
+            self.open_selected_thread(id, &tie.project, bound.id.as_str(), true, window, cx);
+        } else {
+            self.space_show(pane, cx);
+            self.focus_pane(pane, window, cx);
+        }
+        true
+    }
+
+    fn present_selection(&mut self, pane: PaneId, assistant: &AssistantId, home: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if home {
+            self.space_show(pane, cx);
+        } else {
+            self.space_conversation(pane, assistant, cx);
+        }
+        self.focus_pane(pane, window, cx);
+    }
+
+    pub(super) fn open_selected_thread(&mut self, assistant: &AssistantId, project: &crate::assistants::id::ProjectId,
+        binding_id: &str, home_page: bool, window: &mut Window, cx: &mut Context<Self>)
+    {
         let snapshot = self.assistants.store.read();
         let found = snapshot.get(assistant).filter(|one| one.is_active()).and_then(|one| {
             let binding = one.bindings.iter().find(|binding| binding.id.as_str() == binding_id && matches!(binding.part, Part::Talks) && &binding.project == project)?;
@@ -576,10 +615,7 @@ impl Workspace {
                 return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
             }
             self.space_go_to(holder, window, cx);
-            let tab = self.assistants.views.borrow().get(assistant).unwrap_or_default().tab;
-            self.assistants.views.borrow_mut().set(assistant, View { tab, away: true });
-            self.space_leave(holder, cx);
-            self.focus_pane(holder, window, cx);
+            self.present_selection(holder, assistant, home_page, window, cx);
             return;
         }
         let product = crate::vendors::by_key(&binding.who.agent).and_then(|vendor| crate::sessions::Product::try_from(vendor).ok());
@@ -613,8 +649,7 @@ impl Workspace {
                 self.close_pane_by_id(opened, window, cx);
                 return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
             }
-            self.space_conversation(opened, assistant, cx);
-            self.focus_pane(opened, window, cx);
+            self.present_selection(opened, assistant, home_page, window, cx);
         } else {
             self.space_says(tr_f!("{name} could not be opened", name = one.name), cx);
         }
