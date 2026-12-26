@@ -2875,7 +2875,8 @@ impl Workspace {
         let head_h = head_shown.map_or(bar_row(), |_| design::list_rest().min(bar_row()));
         let agent_updates = self.sidebar_agent_updates(window, cx);
         let updates_height = if agent_updates.is_some() { crate::design::rhythm::CONTROL } else { 0.0 };
-        let column = (f32::from(viewport.height) - head_h - FOOT - updates_height - list_limits::height(limit_rows.len()) - standing_strip::height(standing_lines.len()) - self.branch_height(&assistant_lines, f32::from(viewport.height), cx) - if apart && head_shown.is_none() { CHIP_ROW } else { 0.0 }).max(0.0);
+        let column = (f32::from(viewport.height) - head_h - FOOT - updates_height - list_limits::height(limit_rows.len()) - standing_strip::height(standing_lines.len()) - if apart && head_shown.is_none() { CHIP_ROW } else { 0.0 }).max(0.0);
+        self.reserve_branches(column);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
         let mut says = tab_hook::Says::of(hook.as_ref());
@@ -2896,7 +2897,7 @@ impl Workspace {
         // fails in (`plugin_list.rs`).
         let own_list = if draw_rows { self.plugin_list_rows(column, window, cx) } else { None };
         let own = own_list.is_some();
-        let mut assistants = None;
+        let mut assistants = if draw_rows && !own { None } else { self.assistant_strip(&assistant_lines, cx) };
         let list = if draw_rows && !own {
             let rows = self.sidebar_rows(cx);
             self.sidebar.column.set(super::tab_fan::common_column(&rows));
@@ -2950,8 +2951,8 @@ impl Workspace {
             } else {
                 self.tab_numbers_for(|| model::top_to_bottom(&rows, &sections), window).into_iter().map(|(place, number)| (model::Stop::Own(place), number)).collect()
             };
-            // Keep the full order for commands, range selection and numbers. Only move a
-            // row once the assistant tree has actually built its native tab controls.
+            // Keep command order intact. A verified family belongs to its assistant
+            // even while folded. A focused helper must remain reachable.
             let mut moved = std::collections::HashSet::new();
             let mut snapshot = None;
             assistants = self.assistant_strip_with(&assistant_lines, cx, &mut |thread, cx| {
@@ -2967,7 +2968,7 @@ impl Workspace {
                 let seen = snapshot.get_or_insert_with(|| self.assistants_seen().snapshot);
                 let owner = self.tie_of_pane(pane, seen, cx)?;
                 if owner.assistant != thread.assistant || owner.project != thread.project
-                    || !conversation_rows::replaces_tab(&self.float.panes(tab), pane, owner.binding.as_ref().map(|id| id.as_str()), &thread.binding)
+                    || !conversation_rows::replaces_tab(&self.float.panes(tab), pane, owner.binding.as_ref().map(|id| id.as_str()), thread.binding.as_deref())
                 {
                     return None;
                 }
@@ -2984,6 +2985,13 @@ impl Workspace {
                     if moved.contains(i) || tab.pinned || child.panes != 1 || self.float.panes(tab).len() != 1
                         || self.sidebar.unfurled.contains(&tab.id) { return None }
                 }
+                // The selected helper is the sole exception to a user fold.
+                // Its parent provides the normal family control without changing disclosure.
+                if !thread.visible && !family.iter().skip(1).any(|(i, _)| rows[*i].front) {
+                    moved.extend(family.iter().map(|(i, _)| *i));
+                    return None;
+                }
+                let mut stack_height = 0.0;
                 let mut block = div().w_full().flex_none().flex().flex_col();
                 let mut target = Some(thread);
                 for (i, nest) in family {
@@ -2998,6 +3006,7 @@ impl Workspace {
                         &child, parts, afters[i].as_deref(), looks.get(child.place).copied().unwrap_or_default(),
                         number, &nest, true, target.take(), window, cx,
                     );
+                    stack_height += parts.row;
                     moved.insert(i);
                     // A helper's normal tab click must not bubble to the assistant's Thread.
                     let line = div().w_full().flex_none().h(px(parts.row))
@@ -3006,7 +3015,7 @@ impl Workspace {
                         block.child(line.id(("assistant-helper-row", child.tab)).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.stop_propagation())))
                     };
                 }
-                Some(block.into_any_element())
+                Some((block.into_any_element(), stack_height))
             });
             if !moved.is_empty() {
                 for section in &mut sections {
@@ -3191,7 +3200,7 @@ impl Workspace {
             want += laid(disconnected.height());
 
             // The list alone has all that the first row and the foot leave.
-            let view_height = column;
+            let view_height = (column - self.assistants.branches.drawn.get()).max(0.0);
             self.reveal_front_row(&rows, front_at, view_height);
             self.reveal_pick_row(pick_at, view_height);
             self.reveal_past(past_at, view_height);
@@ -3742,7 +3751,7 @@ impl Workspace {
                 // list's colour and there is no band of the raw glass, nor a second hairline, between the list and the first card.
                 .child(first)
                 .children(chip_row)
-                .children(assistants.or_else(|| self.assistant_strip(&assistant_lines, cx)))
+                .children(assistants)
                 .child(scrolling)
                 .children(plugin_note)
                 .children(standing)
