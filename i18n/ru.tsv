@@ -13054,3 +13054,6 @@ The account changed. Switch back to the original account and resume this Thread.
 The original session did not open. Resume this Thread again.	Исходная сессия не открылась. Попробуйте снова возобновить этот Тред.
 This account cannot use the service. Check your account settings.	У этого аккаунта нет доступа к сервису. Проверьте настройки аккаунта.
 {n} day ago	{n} день назад	{n} дня назад	{n} дней назад
+
+Needs you ({n})	Ждут вас ({n})
+Results {n}	Результаты {n}
