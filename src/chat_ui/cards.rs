@@ -1989,6 +1989,15 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
             offered.push(action);
         }
     }
+    // Keep the terminal door and offer the local profile picker for a managed account.
+    if local && offered.contains(&chat_states::Action::SignIn) {
+        if let Some(product) = crate::sessions::Product::named(who).filter(|product| crate::accounts::PRODUCTS.contains(product)) {
+            let settings = chat_states::Action::AgentSettings(product.spec().id);
+            if !offered.contains(&settings) {
+                offered.push(settings);
+            }
+        }
+    }
     // A press on `Sign in` has gone to sign in, in the agent's own screen or on its page in Settings: what is left is to say the turn again, so `Try again` is offered now, ahead of the sign-in, and `Continue`
     // where the turn had written something. Before the press it is not offered, for it cannot pass until the sign-in is done (b5339).
     let signing_in = this.sign_in_asked.as_ref().is_some_and(|(at, said)| *at == ix && said == words);

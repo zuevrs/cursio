@@ -232,6 +232,7 @@ impl Shell {
         self.open_settings(window, cx);
         // What the Thread in front holds is what it began with: taken when the door is pressed. A window that was just made took it as it was made.
         let thread = self.workspace().and_then(|workspace| workspace.read(cx).front_thread(cx));
+        let profile = self.workspace().and_then(|workspace| workspace.read(cx).front_profile(cx));
         let allowed = self.workspace().and_then(|workspace| workspace.read(cx).front_allowed(cx));
         self.in_settings_window(cx, |settings, window, cx| {
             if !fresh {
@@ -239,6 +240,7 @@ impl Shell {
                 settings.agent_page_allowed(allowed, cx);
             }
             settings.show_agent(vendor, window, cx);
+            settings.agent_page_profile(profile, cx);
         });
     }
 

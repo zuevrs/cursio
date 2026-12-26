@@ -75,6 +75,20 @@ impl Workspace {
         Some((found.root.clone(), self.config.project_label(&found.root)))
     }
 
+    pub(crate) fn front_profile(&self, cx: &gpui_kit::App) -> Option<(crate::vendors::VendorId, String)> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let pane = self.focused_pane().filter(|pane| pane.shows_chat())?;
+        let terminal = pane.terminal.read(cx);
+        let log = terminal.chat()?;
+        let name = log.account_told()?;
+        if log.awaiting_declaration || !crate::vendors::session_actions::Said::full_account_name(name) {
+            return None;
+        }
+        Some((crate::vendors::by_name(&log.who)?, name.to_owned()))
+    }
+
     /// The Thread that the front tab shows, with the agent it is of and the chips it holds (what it began with), for the page of that agent in Settings: its rows say what the Thread uses
     /// beside what the agent's file says. None where the pane shows no Thread, and on another computer.
     pub(crate) fn front_thread(&self, cx: &gpui_kit::App) -> Option<(crate::vendors::VendorId, Vec<crate::chat::Setting>)> {
