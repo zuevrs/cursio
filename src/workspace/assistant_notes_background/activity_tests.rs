@@ -1,6 +1,19 @@
 use super::*;
 
 #[test]
+fn old_skips_do_not_ask_for_approval_and_specific_pause_reasons_survive() {
+    use crate::assistant_triggers::{limits::Held, record::Skip};
+    let mut skipped = line(12, Stage::Skipped);
+    skipped.skip = Some(Skip::Busy);
+    skipped.words = format!("skipped: {}", Held::WaitsForYes.words());
+    assert!(last_reason(&skipped).is_none());
+    skipped.words = "skipped: another run had the folder".into();
+    assert!(last_reason(&skipped).is_some());
+    assert!(pause_note(Pause::Manual, Pause::Manual.words()).is_none());
+    assert!(pause_note(Pause::Failures, "three unanswered runs").is_some());
+}
+
+#[test]
 fn the_manual_stop_only_repeats_a_block_when_both_kind_and_cause_match() {
     use crate::assistant_triggers::door::Barred;
     let ended = Barred::Changed("old thread".into());

@@ -316,7 +316,19 @@ fn last_words(line: &Line) -> String {
 
 /// The record's own line of why, where the last wake has one: what stands after the first colon of the words that the status made of it.
 fn last_reason(line: &Line) -> Option<String> {
-    line.words.split_once(": ").map(|(_, why)| sentence(why))
+    use crate::assistant_triggers::{limits::Held, record::Skip};
+    let (_, why) = line.words.split_once(": ")?;
+    // A skip records what was true at that instant. The run's own entry shows whether it still needs approval.
+    if line.skip == Some(Skip::Busy) && why == Held::WaitsForYes.words() {
+        return None;
+    }
+    Some(sentence(why))
+}
+
+/// A manual pause includes its own stock explanation. Keep any more specific note.
+fn pause_note(why: Pause, note: &str) -> Option<String> {
+    let note = note.trim();
+    (!note.is_empty() && !note.eq_ignore_ascii_case(why.words())).then(|| sentence(note))
 }
 
 /// What the card says of one trigger, line by line: the words and how they are inked. Nothing here asks a model, a clock of its own or the disk, so that what is shown is what a test pinned.
@@ -330,7 +342,9 @@ pub(super) fn lines_of(wake: &Wakes, now: i64) -> Vec<(String, Say)> {
     match &wake.preview {
         Err(fault) => out.push((wake_fault_words(fault), Say::Bad)),
         Ok(preview) => {
-            out.push((waits_words(&preview.waits), Say::Plain));
+            if !matches!(preview.first, First::Paused(_) | First::Over) || !matches!(&preview.waits, Waits::Times { .. }) {
+                out.push((waits_words(&preview.waits), Say::Plain));
+            }
             details.push((tr!("Limits count runs and never money. What a run cost is only what the agent reported, and not reported is not none").to_string(), Say::Quiet));
             let usage = &preview.usage;
             out.push((
@@ -409,8 +423,8 @@ pub(super) fn lines_of(wake: &Wakes, now: i64) -> Vec<(String, Say)> {
     }
     if let Some((why, note)) = &status.paused {
         out.push((pause_words(*why), Say::Warn));
-        if !note.is_empty() {
-            out.push((sentence(note), Say::Quiet));
+        if let Some(extra) = pause_note(*why, note) {
+            out.push((extra, Say::Quiet));
         }
     } else if status.failures > 0 {
         out.push((
