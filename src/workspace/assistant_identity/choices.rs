@@ -1,0 +1,75 @@
+//! Only a built-in symbol key crosses the disk boundary.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Choice {
+    Initials,
+    Star,
+    Bot,
+    Book,
+    Shield,
+    Bolt,
+}
+
+impl Choice {
+    pub(super) const ALL: [Self; 6] = [Self::Initials, Self::Star, Self::Bot, Self::Book, Self::Shield, Self::Bolt];
+
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::Initials => "initials",
+            Self::Star => "star",
+            Self::Bot => "bot",
+            Self::Book => "book",
+            Self::Shield => "shield",
+            Self::Bolt => "bolt",
+        }
+    }
+
+    pub(super) fn read(bytes: &[u8]) -> Self {
+        Self::ALL.into_iter().find(|choice| choice.key().as_bytes() == bytes).unwrap_or(Self::Initials)
+    }
+}
+
+pub(super) fn load(source: impl std::io::Read) -> std::io::Result<Choice> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    source.take(32).read_to_end(&mut bytes)?;
+    Ok(Choice::read(&bytes))
+}
+
+pub(super) fn can_apply(active: Option<u64>, opened: u64, current: Choice, shown: Choice) -> bool {
+    active == Some(opened) && current == shown
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deleted_changed_and_superseded_selections_are_refused() {
+        let choice = Choice::Book;
+        assert!(can_apply(Some(4), 4, choice, choice));
+        assert!(!can_apply(None, 4, choice, choice));
+        assert!(!can_apply(Some(5), 4, choice, choice));
+        assert!(!can_apply(Some(4), 4, Choice::Initials, choice));
+    }
+
+    #[test]
+    fn every_pick_survives_reload() {
+        for pick in Choice::ALL {
+            assert_eq!(load(pick.key().as_bytes()).unwrap(), pick);
+        }
+    }
+
+    #[test]
+    fn damaged_or_external_references_are_never_pictures() {
+        for bytes in [b"".as_slice(), b"../photo", b"https://example.org", b"star\0", b"\xff"] {
+            assert_eq!(load(bytes).unwrap(), Choice::Initials);
+        }
+    }
+
+    #[test]
+    fn a_bad_record_cannot_force_an_unbounded_read() {
+        let mut bytes = [b'a'; 1024].as_slice();
+        assert_eq!(load(&mut bytes).unwrap(), Choice::Initials);
+        assert!(bytes.len() > 900);
+    }
+}
