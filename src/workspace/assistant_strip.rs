@@ -55,7 +55,7 @@ pub(super) fn height(lines: usize, can_make: bool) -> f32 {
 
 mod conversations;
 pub(super) use conversations::Branches;
-use conversations::{toggle, visible, RECENT};
+use conversations::{recent_indices, toggle, RECENT};
 mod group_menu;
 mod groups;
 mod priority;
@@ -78,7 +78,8 @@ impl Workspace {
         let mut rows: Vec<gpui_kit::AnyElement> = vec![self.assistant_head(cx)];
         let (ordered, hidden) = self.assistant_strip_order(lines, cx);
         for (line, group) in ordered {
-            rows.push(self.assistant_row(line, group, front.as_ref() == Some(&line.id), cx));
+            let current = front.as_ref() == Some(&line.id);
+            rows.push(self.assistant_row(line, group, current && !self.assistants.branches.open.contains(line.id.as_str()), cx));
             self.branch_rows(line, &mut rows, cx);
         }
         if let Some(pulse) = hidden {
@@ -261,7 +262,18 @@ impl Workspace {
             .child(more)
             .tooltip(widgets::tip_with(title, tip, theme))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "contextmenu" || (event.keystroke.key == "f10" && event.keystroke.modifiers.shift) {
+                if matches!(event.keystroke.key.as_str(), "left" | "right") && !event.keystroke.modifiers.shift {
+                    cx.stop_propagation();
+                    let key = key_id.as_str();
+                    if this.assistants.branches.open.contains(key) != (event.keystroke.key == "right") {
+                        toggle(&mut this.assistants.branches.open, key);
+                        this.save_disclosure(cx);
+                        cx.notify();
+                    } else if event.keystroke.key == "right" {
+                        let home = this.assistants.stop_of(&format!("branch-{key}-home"), cx);
+                        window.focus(&home, cx);
+                    }
+                } else if event.keystroke.key == "contextmenu" || (event.keystroke.key == "f10" && event.keystroke.modifiers.shift) {
                     cx.stop_propagation();
                     this.open_assistant_menu(key_id.clone(), revision, window.mouse_position(), window, cx);
                 }
@@ -271,6 +283,9 @@ impl Workspace {
                 match repair {
                     Some(next) => this.assistant_press_repair(&id, next, window, cx),
                     None => {
+                        if this.assistants.branches.open.contains(id.as_str()) {
+                            return this.rail_home(&id, event.position(), window, cx);
+                        }
                         this.assistants.asked_at = Some(event.position());
                         this.talk_to_assistant(id.as_str(), window, cx);
                         this.assistants.asked_at = None;
@@ -476,6 +491,15 @@ use crate::assistants::agent::Part;
 use crate::assistants::id::ProjectId;
 use std::time::UNIX_EPOCH;
 
+fn branch_slug(line: &Line) -> String {
+    let title = if line.twin {
+        format!("{} · {}", line.name, super::assistants::whose_words(line.reach, &line.place))
+    } else {
+        line.name.clone()
+    };
+    probe::slug(&title, || line.id.as_str().to_owned())
+}
+
 enum Action {
     Home,
     Thread(ProjectId, String),
@@ -492,6 +516,92 @@ struct Item {
 }
 
 impl Workspace {
+    fn save_disclosure(&mut self, cx: &mut Context<Self>) {
+        if self.assistants.branches.save().is_err() {
+            self.say_here_error(tr!("Assistant list changes could not be saved").to_string(), cx);
+        }
+    }
+
+    /// Home can use an existing page in its own Project. Never start an agent
+    /// just to display a page, or guess a Project from the last active tab.
+    fn rail_home(&mut self, id: &AssistantId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        use super::assistants::Act;
+        let snapshot = self.assistants_seen().snapshot;
+        let Some(one) = snapshot.get(id).filter(|one| one.is_active() && self.machine.is_none()) else { return };
+        if self.assistant_in_front(cx).as_ref() == Some(id) {
+            let pane = self.tabs[self.active].focused;
+            self.space_show(pane, cx);
+            self.focus_pane(pane, window, cx);
+            return;
+        }
+        let act = self.assistant_act(id.as_str(), cx);
+        if matches!(act, Act::Front(_) | Act::Resume { .. }) && one.allowed.len() == 1 {
+            self.assistant_do(act, window, cx);
+            if self.assistant_in_front(cx).as_ref() == Some(id) {
+                self.focus_pane(self.tabs[self.active].focused, window, cx);
+            }
+            return;
+        }
+        let theme = self.theme;
+        let owner = cx.entity().downgrade();
+        let id = id.clone();
+        let title = format!("{} · {}", one.name, tr!("Home"));
+        let start = matches!(act, Act::Allow(_)) || (matches!(act, Act::Begin { .. }) && one.allowed.len() == 1);
+        let repair = matches!(act, Act::Repair { .. });
+        let project = match &act {
+            Act::Begin { cleared, .. } => self.folder_label(&cleared.folder),
+            _ => String::new(),
+        };
+        let popup = controls::build_menu(window, cx, Some(260.0), move |menu, _, _| {
+            let menu = menu.item(controls::menu_item(move |_, _| {
+                controls::menu_line(title.clone(), Default::default(), false, theme)
+            }));
+            let edit = owner.clone();
+            let edit_id = id.clone();
+            let menu = menu.item(controls::menu_item(move |_, _| {
+                probe::named(controls::menu_line(tr!("Settings"), Default::default(), true, theme), || "assistant-home-settings".to_string())
+            }).on_click(move |_, window, cx| {
+                edit.update(cx, |this, cx| {
+                    this.close_tab_menu(window, cx);
+                    this.open_assistant_sheet(Some(edit_id.clone()), window, cx);
+                }).ok();
+            }));
+            let menu = if start || repair {
+                let target = id.clone();
+                let create = owner.clone();
+                let label = match &act {
+                    Act::Repair { next, .. } => next_words(*next).to_string(),
+                    _ if project.is_empty() => tr!("New Thread").to_string(),
+                    _ => format!("{} · {project}", tr!("New Thread")),
+                };
+                menu.item(controls::menu_item(move |_, _| {
+                    probe::named(controls::menu_line(label.clone(), Default::default(), true, theme), || "assistant-home-start".to_string())
+                }).on_click(move |_, window, cx| {
+                    create.update(cx, |this, cx| {
+                        this.close_tab_menu(window, cx);
+                        let next = this.assistant_act(target.as_str(), cx);
+                        if matches!((&act, &next), (Act::Allow(_), Act::Allow(_)) | (Act::Repair { .. }, Act::Repair { .. }))
+                            || matches!((&act, &next), (Act::Begin { cleared: old, .. }, Act::Begin { cleared: new, .. }) if old.project == new.project)
+                        {
+                            this.assistant_do(next, window, cx);
+                        } else {
+                            this.rail_home(&target, at, window, cx);
+                        }
+                    }).ok();
+                }))
+            } else { menu };
+            menu.item(controls::menu_item(move |_, _| {
+                probe::named(controls::menu_line(tr!("History"), Default::default(), true, theme), || "assistant-home-history".to_string())
+            }).on_click(move |_, window, cx| {
+                owner.update(cx, |this, cx| {
+                    this.close_tab_menu(window, cx);
+                    this.open_assistant_notes(id.clone(), super::assistant_notes::View::History, window, cx);
+                }).ok();
+            }))
+        });
+        self.show_tab_menu("assistant-home", None, at, popup, window, cx);
+    }
+
     pub(in crate::workspace) fn branch_height(&self, lines: &[Line], viewport: f32, cx: &gpui_kit::App) -> f32 {
         // The sidebar measures before rendering, including when a window is resized.
         self.assistants.branches.limit.set(Some(self.branch_limit(viewport)));
@@ -512,16 +622,20 @@ impl Workspace {
         let key = line.id.as_str().to_string();
         let open = self.assistants.branches.open.contains(&key);
         let icon = if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT };
-        let name = format!("assistant-toggle-{}", probe::slug(&line.name, || key.clone()));
+        let name = format!("assistant-toggle-{}", branch_slug(line));
+        let original = format!("assistant-toggle-{}", probe::slug(&line.name, || key.clone()));
         let button = controls::small_button(SharedString::from(format!("assistant-toggle-{key}")), icon, self.theme)
             .on(Tone::Ground)
             .tip_said(if open { tr!("Show less") } else { tr!("Expand") }, None)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 toggle(&mut this.assistants.branches.open, &key);
+                this.save_disclosure(cx);
                 cx.notify();
             }));
-        probe::named(div().flex_none().w(px(MORE)).flex().items_center().child(button), move || name).into_any_element()
+        let toggle = div().flex_none().w(px(MORE)).flex().items_center().child(button);
+        let toggle = if line.twin { probe::named(toggle, move || original) } else { toggle };
+        probe::named(toggle, move || name).into_any_element()
     }
 
     fn thread_items(&self, line: &Line, cx: &gpui_kit::App) -> Vec<Item> {
@@ -542,7 +656,7 @@ impl Workspace {
         // Session ids can collide across providers. Don't label a row with another owner's history.
         let mut sessions = std::collections::HashSet::new();
         let mut conflicts = std::collections::HashSet::new();
-        for session in snapshot.active().flat_map(|owner| &owner.bindings).filter_map(|b| b.conversation.as_deref()) {
+        for session in snapshot.active().flat_map(|owner| &owner.bindings).filter(|b| b.is_active()).filter_map(|b| b.conversation.as_deref()) {
             if !sessions.insert(session) {
                 conflicts.insert(session);
             }
@@ -551,22 +665,39 @@ impl Workspace {
         for binding in one.bindings.iter().rev().filter(|b| matches!(b.part, Part::Talks)) {
             let Some(session) = binding.conversation.as_deref().filter(|s| !s.is_empty()) else { continue };
             let Some(folder) = one.allowed.iter().find(|folder| folder.project == binding.project) else { continue };
-            if binding.who.host != one.host || conflicts.contains(session) {
+            if !binding.who.host.is_empty() || binding.who.host != one.host || !binding.who.account.is_empty()
+                || binding.who.agent != one.talks.agent || conflicts.contains(session)
+                || snapshot.sole_holder_of(session).is_some_and(|(_, held)| held.id != binding.id)
+                || binding.retired.is_some_and(|end| !matches!(end.why, crate::assistants::binding::Ended::Closed))
+            {
                 continue;
             }
             let past = self.assistant_session_row(&binding.who.agent, session);
+            if past.is_some_and(|row| row.cwd != std::path::Path::new(&folder.root)) {
+                continue;
+            }
             let live = self.panes.iter().filter(|(id, _)| !self.assistant_waits_for_tie(**id)).find(|(_, pane)| {
                 let terminal = pane.terminal.read(cx);
                 Self::session_at_work(terminal) == Some(session) && Self::assistant_agent_matches(terminal, &binding.who.agent)
+                    && terminal.chat().and_then(|chat| chat.folder()).is_some_and(|path| path == std::path::Path::new(&folder.root))
             });
+            if live.is_none() && self.panes.values().any(|pane| Self::session_at_work(pane.terminal.read(cx)) == Some(session)) {
+                continue;
+            }
             let title = live.and_then(|(_, pane)| pane.terminal.read(cx).chat()?.title.as_deref())
                 .map(str::trim).filter(|s| !s.is_empty())
                 .or_else(|| past.map(|p| p.title.trim()).filter(|s| !s.is_empty()))
                 .map(str::to_owned).unwrap_or_else(|| format!("{} {}", tr!("Thread"), binding.generation));
-            let at = past.map(|p| p.at).or_else(|| UNIX_EPOCH.checked_add(std::time::Duration::from_secs(binding.made))).unwrap_or(UNIX_EPOCH);
+            let made = UNIX_EPOCH.checked_add(std::time::Duration::from_secs(binding.made)).unwrap_or(UNIX_EPOCH);
+            let at = past.map_or(made, |p| p.at.max(made));
             let mut detail = if at > UNIX_EPOCH { crate::elapsed::ago_at(now, at) } else { String::new() };
             if one.allowed.len() > 1 {
-                let project = std::path::Path::new(&folder.root).file_name().unwrap_or_default().to_string_lossy();
+                let path = std::path::Path::new(&folder.root);
+                let label = self.folder_label(path);
+                let project = if one.allowed.iter().any(|other| other.project != folder.project
+                    && self.folder_label(std::path::Path::new(&other.root)) == label) {
+                    folder.root.clone()
+                } else { label };
                 detail = format!("{project} · {detail}");
             }
             threads.push((at, Item {
@@ -578,7 +709,11 @@ impl Workspace {
         }
         threads.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
         let all = state.all.contains(line.id.as_str());
-        let indices = visible(threads.len(), all, threads.iter().position(|(_, item)| item.selected));
+        let indices = recent_indices(
+            threads.len(), all,
+            threads.iter().position(|(_, item)| item.selected),
+            threads.iter().position(|(_, item)| item.unread),
+        );
         let overflow = threads.len() > RECENT;
         let unread = !all && threads.iter().enumerate().any(|(i, (_, item))| item.unread && !indices.contains(&i));
         rows.extend(threads.into_iter().enumerate().filter(|(i, _)| all || indices.contains(i)).map(|(_, (_, item))| item));
@@ -593,14 +728,16 @@ impl Workspace {
 
     fn branch_rows(&self, line: &Line, rows: &mut Vec<gpui_kit::AnyElement>, cx: &mut Context<Self>) {
         let theme = self.theme;
-        let slug = probe::slug(&line.name, || line.id.as_str().to_owned());
+        let slug = branch_slug(line);
         for (index, item) in self.thread_items(line, cx).into_iter().enumerate() {
             let id = line.id.clone();
             let key = format!("branch-{}-{}", id.as_str(), item.key);
+            let hint = item.detail.clone();
             let name = match &item.action {
                 Action::Thread(..) => format!("assistant-{slug}-thread-{index}"),
                 _ => format!("assistant-{slug}-{}", item.key),
             };
+            let parent = line.id.clone();
             let action = item.action;
             let handle = self.assistants.stop_of(&key, cx);
             let row = div().id(SharedString::from(key)).w_full().h(px(LINE)).flex_none().flex().items_center()
@@ -608,18 +745,24 @@ impl Workspace {
                 .shaped(Form::Control).cursor_pointer()
                 .map(|row| if item.selected { row.bg(design::picked_tab(&theme)) } else { controls::fade_fill(row, design::hover(&theme, Tone::Ground)) })
                 .child(div().w(px(MARK)).flex_none().flex().justify_center().children(item.unread.then(|| widgets::dot(theme.accent, DOT))))
-                .child(div().flex_1().min_w_0().truncate().text_size(px(NAME)).text_color(theme.text).child(SharedString::from(item.title)))
-                .child(div().max_w(px(86.0)).truncate().text_size(px(WORDS)).text_color(theme.text_dim).child(SharedString::from(item.detail)))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                .child(div().flex_1().min_w_0().truncate().text_size(px(NAME)).text_color(theme.text).child(SharedString::from(item.title.clone())))
+                .tooltip(widgets::tip_with(item.title.clone(), hint, theme))
+                .child(div().max_w(px(68.0)).truncate().text_size(px(WORDS)).text_color(theme.text_dim).child(SharedString::from(item.detail)))
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "left" {
+                        cx.stop_propagation();
+                        let handle = this.assistants.stop_of(parent.as_str(), cx);
+                        window.focus(&handle, cx);
+                    }
+                }))
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     match &action {
-                        Action::More => toggle(&mut this.assistants.branches.all, id.as_str()),
-                        Action::Home if this.assistant_in_front(cx).as_ref() == Some(&id) => {
-                            let pane = this.tabs[this.active].focused;
-                            this.space_show(pane, cx);
-                            this.focus_pane(pane, window, cx);
+                        Action::More => {
+                            toggle(&mut this.assistants.branches.all, id.as_str());
+                            this.save_disclosure(cx);
                         }
-                        Action::Home => { this.talk_to_assistant(id.as_str(), window, cx); }
+                        Action::Home => this.rail_home(&id, event.position(), window, cx),
                         Action::Thread(project, binding) => {
                             this.open_bound_thread(&id, project, binding, window, cx);
                         }
