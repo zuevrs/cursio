@@ -1404,6 +1404,7 @@ impl Workspace {
     /// same helpers (`family_open`, by the pane that began the first of them), so the panel shows what the list does, and what the person chose stays whatever the helpers do after.
     pub(super) fn toggle_family(&mut self, key: crate::sidebar_nest::Key, folded_now: bool, cx: &mut Context<Self>) {
         self.files.card.family_open.insert(key, folded_now);
+        self.touch(cx);
         cx.notify();
     }
 

@@ -214,6 +214,10 @@ impl Workspace {
             sidebar_split: None,
             sessions_folded: false,
             earlier_open: false,
+            family_open: self.files.card.family_open.iter()
+                .filter_map(|((machine, pane), open)| {
+                    (machine == &self.machine && self.panes.contains_key(pane)).then_some((*pane, *open))
+                }).collect(),
             parents: self
                 .panes
                 .keys()

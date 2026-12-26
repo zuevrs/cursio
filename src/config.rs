@@ -9572,6 +9572,10 @@ pub struct State {
     /// tabs, each child is put back under the pane its parent became.
     #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
     pub parents: std::collections::HashMap<u32, u32>,
+    /// Explicit disclosure choices belong to the same layout as the worker parents.
+    /// No entry leaves the usual activity-based choice in effect.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub family_open: std::collections::BTreeMap<u32, bool>,
     /// The panes that are parked (`Workspace::parked_panes`), oldest first, each as a tab of one pane: what a window puts back in the pile when it
     /// comes up, or makes again with a fresh shell in the same folder when the server is new. One that cannot be read is left out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -9787,7 +9791,7 @@ const SAVES_WAITED_FOR: std::time::Duration = std::time::Duration::from_secs(10)
 
 /// The keys of a layout that stand or fall together: the numbers of the panes are of one run of the session server, `active` is a place in
 /// `tabs`, and what is parked, closed, muted or the parent of a pane is in the same numbers. A save that changed one of them writes all of them.
-const LAYOUT_KEYS: &[&str] = &["server_id", "active", "tabs", "machines", "machine", "parents", "parked", "closed_tabs", "muted", "list_tabs", "browsers", "unstarted"];
+const LAYOUT_KEYS: &[&str] = &["server_id", "active", "tabs", "machines", "machine", "parents", "family_open", "parked", "closed_tabs", "muted", "list_tabs", "browsers", "unstarted"];
 
 /// What a save puts in the layout file: each key, as a unit, from `ours` where this process changed it since it last knew the file
 /// (`known`), else as the `file` has it now. The marks of a restore, the version and the wake map are not the memory's to say: they are
@@ -11642,6 +11646,7 @@ mod tests {
             sessions_folded: true,
             earlier_open: true,
             parents: [(1, 2)].into(),
+            family_open: [(2, false)].into(),
             // A pane that is parked is saved as a tab of one pane, in a list of its own (`t3`: the pile).
             parked: vec![TabState {
                 root: NodeState::Leaf { pane: 3, cwd: Some("/tmp".into()) },
@@ -11724,6 +11729,8 @@ mod tests {
         assert!(text.contains(r#""viewed":[{"folder":"/Users/me/code/app","path":"src/main.rs","print":"00ff00ff00ff00ff"}]"#), "{text}");
         assert!(!serde_json::to_string(&State { viewed: Vec::new(), ..state.clone() }).unwrap().contains("viewed"));
         assert!(text.contains(r#""parents":{"1":2}"#), "{text}");
+        assert_eq!(serde_json::from_str::<State>(&text).unwrap().family_open.get(&2), Some(&false));
+        assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().family_open.is_empty());
         assert!(text.contains(r#""parked":[{"root":{"leaf":{"pane":3"#), "{text}");
         assert!(text.contains(r#""limit_waits":[{"thread":"5f2c","name":"build","resets_at":1790000000}]"#), "{text}");
         assert!(!serde_json::to_string(&State { parents: Default::default(), ..state.clone() }).unwrap().contains("parents"));

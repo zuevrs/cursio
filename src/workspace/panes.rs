@@ -783,6 +783,14 @@ impl Workspace {
         }
         // The names that a person gave panes are the panes' again, each on the pane that was made or attached for its number (`pane_names.rs`).
         self.restore_pane_names(&state.pane_names, &all_mapped);
+        // A server restart can reuse a previous manager's number for another Thread.
+        // Transfer each choice by the completed pane map, never by its old number.
+        self.files.card.family_open.retain(|(machine, _), _| machine != &self.machine);
+        for (old, open) in &state.family_open {
+            if let Some(&pane) = all_mapped.get(old).filter(|_| !replaced_by.contains_key(old)) {
+                self.files.card.family_open.insert((self.machine.clone(), pane), *open);
+            }
+        }
         // The pages that the Browser had open wait for its web view, which opens them (`browser_view::native_pane::sleep`).
         self.browser_pages_restored(state.browser_pages.as_ref());
         // The pinned tabs stand first. A layout written by hand, or by a version that had none, may not have them so.
@@ -3217,6 +3225,9 @@ mod tests {
             ws.session.set_parent_for_test(20, Some(10));
             // A stale link to a closed pane is not saved.
             ws.session.set_parent_for_test(99, Some(10));
+            ws.files.card.family_open.insert((None, 10), false);
+            ws.files.card.family_open.insert((None, 99), true);
+            ws.files.card.family_open.insert((Some("other".into()), 10), true);
             ws
         });
 
@@ -3228,6 +3239,7 @@ mod tests {
         });
         let mut decoded: State = serde_json::from_str(&saved_json).expect("deserialize state");
         assert_eq!(decoded.parents, HashMap::from([(11, 10), (20, 10)]));
+        assert_eq!(decoded.family_open, [(10, false)].into());
 
         // Restore on a new server (`server_id` differs): new panes are spawned across both tabs, and the family links
         // in `session` and `rail` are rebuilt for the mapped pane IDs.
@@ -3251,6 +3263,8 @@ mod tests {
         cx.update(|cx| {
             let ws = workspace.read(cx);
             assert!(ws.session.is_manager(new_lead));
+            assert_eq!(ws.files.card.family_open.get(&(None, new_lead)), Some(&false));
+            assert!(!ws.files.card.family_open.contains_key(&(None, new_split_kid)));
             assert_eq!(ws.session.parent_pane(new_split_kid), Some(new_lead));
             assert_eq!(ws.session.parent_pane(new_tab_kid), Some(new_lead));
             assert_eq!(rail::parent_of(&(None, new_split_kid)), Some((None, new_lead)));

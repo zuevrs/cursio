@@ -2449,16 +2449,14 @@ impl Workspace {
                         super::family_rows::Role::Head { folded, .. } => {
                             let want_folded = key == "left";
                             if *folded != want_folded {
-                                self.files.card.family_open.insert(line.agent.key.clone(), !want_folded);
-                                cx.notify();
+                                self.toggle_family(line.agent.key.clone(), !want_folded, cx);
                             }
                         }
                         super::family_rows::Role::Kid { head, .. } if key == "left" => {
                             if let Some(head_ix) = running.iter().position(|item| &item.agent.key == head) {
                                 self.walked_to(head_ix, sessions);
                             }
-                            self.files.card.family_open.insert(head.clone(), false);
-                            cx.notify();
+                            self.toggle_family(head.clone(), false, cx);
                         }
                         _ => {}
                     }
@@ -2474,8 +2472,7 @@ impl Workspace {
                     if key == "space"
                         && let super::family_rows::Role::Head { folded, .. } = &line.role
                     {
-                        self.files.card.family_open.insert(line.agent.key.clone(), *folded);
-                        cx.notify();
+                        self.toggle_family(line.agent.key.clone(), *folded, cx);
                     } else {
                         self.reveal(line.agent.key.1, window, cx);
                     }
