@@ -302,11 +302,12 @@ impl ChatView {
             (field.value().to_string(), prompt_chips::kept(field.tokens(), 0))
         };
         let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+        let (words, chips) = scheduled_prompt(&text, chips);
         let later = Later {
             id: send_policy::new_id(),
             due: chosen.due,
             basis: chosen.basis,
-            words: with_indent(&text),
+            words,
             chips,
             files: files.iter().map(|path| file_mark(path)).collect(),
             who: thread.who,
@@ -637,5 +638,37 @@ impl ChatView {
     #[cfg(test)]
     pub(crate) fn later_item(&self) -> Option<&Later> {
         self.at_time.book.item()
+    }
+}
+
+/// Keep the byte ranges used by Edit and disconnect recovery relative to the stored message.
+fn scheduled_prompt(text: &str, mut chips: Vec<crate::scrollsave::SavedChip>) -> (String, Vec<crate::scrollsave::SavedChip>) {
+    let words = with_indent(text);
+    let removed = text.trim_end().len() - words.len();
+    chips.retain_mut(|chip| {
+        if chip.start < removed || chip.end > removed + words.len() {
+            return false;
+        }
+        chip.start -= removed;
+        chip.end -= removed;
+        true
+    });
+    (words, chips)
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::scheduled_prompt;
+    use crate::scrollsave::SavedChip;
+
+    #[test]
+    fn scheduled_attachment_survives_leading_blank_lines_and_command_indent() {
+        for text in ["\u{2003}\n  読む [file]  ", "  /ask [file]\n"] {
+            let start = text.find("[file]").unwrap();
+            let chip = SavedChip { start, end: start + 6, id: "attach:/a".into(), label: "a".into() };
+            let (words, chips) = scheduled_prompt(text, vec![chip]);
+            assert_eq!(&words[chips[0].start..chips[0].end], "[file]");
+            assert_eq!(chips[0].id, "attach:/a");
+        }
     }
 }

@@ -24,6 +24,16 @@ pub(super) fn put_first(saved: ChatDraft, words: &str, chips: Vec<SavedChip>, fi
     let mut draft = saved;
     draft.files = all;
     if words.is_empty() {
+        // Keep a file-only retry with the stash when the combined files overflow.
+        // Otherwise the active reply can take the queued files instead of its own.
+        if let Some(front) = &mut draft.front {
+            let previous = std::mem::take(&mut front.files);
+            for path in files.iter().chain(&previous) {
+                if !front.files.contains(path) {
+                    front.files.push(path.clone());
+                }
+            }
+        }
         return Some(draft);
     }
     let own = std::mem::take(&mut draft.text);
@@ -52,6 +62,23 @@ mod tests {
 
     fn names(files: &[&str]) -> Vec<String> {
         files.iter().map(|file| file.to_string()).collect()
+    }
+
+    #[test]
+    fn file_only_retry_keeps_the_reply_with_its_attachment_after_a_switch() {
+        let mut saved = draft("aside\n\nreply", &["a", "b"]);
+        saved.front = Some(Front { text: "aside".into(), files: names(&["a"]) });
+        let retry = names(&["q", "a", "q"]);
+        let recovered = put_first(saved, "", vec![], &retry).unwrap();
+        assert_eq!(put_first(recovered.clone(), "", vec![], &retry), None);
+        let rules = super::super::draft_front::Rules {
+            most: 1, is_pick: &|_| false, room_for_pick: &|_| false, here: &|_| true,
+        };
+        let (field, aside) = super::super::draft_front::place(recovered, &rules);
+        assert_eq!(field, draft("reply", &["b"]));
+        let aside = aside.unwrap();
+        assert_eq!(aside.text, "aside");
+        assert_eq!(aside.files, ["q", "a"]);
     }
 
     #[test]
