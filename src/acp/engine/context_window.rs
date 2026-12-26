@@ -14,6 +14,10 @@
 
 use super::*;
 
+#[path = "context_window/count.rs"]
+mod count;
+use count::amount_of;
+
 /// The window that the answer of `/context` says, in tokens: the second number of its line `**Tokens:** 21.6k / 270k (8%)`; none where there is no such line, or its number is not a
 /// plausible window (under a thousand tokens, or over a hundred million).
 fn window_of(answer: &str) -> Option<u64> {
@@ -21,17 +25,6 @@ fn window_of(answer: &str) -> Option<u64> {
     let figures = line.trim_start().strip_prefix("Tokens:")?;
     let window = figures.split_once('/')?.1.trim().split(|ch: char| ch.is_whitespace() || ch == '(').next()?;
     count_of(window)
-}
-
-/// A count of tokens as Claude Code writes it: `270k`, `1M`, `1,000k`, `200000`, `850`; none for what is not a count (a negative, `NaN`, `inf`).
-fn amount_of(words: &str) -> Option<u64> {
-    let (number, scale) = match words.chars().last()? {
-        'k' | 'K' => (&words[..words.len() - 1], 1_000.0),
-        'm' | 'M' => (&words[..words.len() - 1], 1_000_000.0),
-        _ => (words, 1.0),
-    };
-    let size = (number.replace(',', "").parse::<f64>().ok()? * scale).round();
-    (0.0..=100_000_000.0).contains(&size).then_some(size as u64)
 }
 
 /// A count that can be a window: `amount_of`, and not under a thousand tokens.
@@ -82,12 +75,14 @@ impl Engine {
         // Where it compacts is told with every answer, for the window that the answer says: the Thread holds it for the model it was said under (`chat::Readout`).
         self.window(out, chat::Event::AutoCompact { limit: limit_of(answer, window) });
         let kept = (self.model_in_use(), window);
-        if self.own_window.as_ref() == Some(&kept) {
+        if self.own_window.as_ref() == Some(&kept) && self.chat.readout.shown().is_some() {
             return;
         }
         self.own_window = Some(kept);
-        if let Some(chat::Event::Usage { used, cost, .. }) = self.chat.usage.clone() {
+        if let Some(chat::Event::Usage { used, cost, .. }) = self.chat.readout.told() {
             self.window(out, chat::Event::Usage { used, size: window, cost });
+        } else if let Some(used) = used_of(answer).filter(|used| *used > 0 && *used <= window) {
+            self.window(out, chat::Event::Usage { used, size: window, cost: None });
         }
     }
 

@@ -375,8 +375,8 @@ pub(in crate::chat_ui) fn summary_words(report: &Report) -> (String, Option<Stri
     let shape = &report.shape;
     let tilde = if report.estimated { "~" } else { "" };
     let used = match shape.window {
-        Some(window) => tr_f!("{approx}{used} of {window} tokens", approx = tilde, used = chat::compact(shape.total), window = chat::compact(window)),
-        None => tr_f!("{approx}{used} tokens", approx = tilde, used = chat::compact(shape.total)),
+        Some(window) => tr_f!("{approx}{used} of {window} tokens", approx = tilde, used = shape.total.to_string(), window = window.to_string()),
+        None => tr_f!("{approx}{used} tokens", approx = tilde, used = shape.total.to_string()),
     };
     (used, shape.tenths().map(|tenths| tr_f!("{share} full", share = tenths_words(tenths))))
 }

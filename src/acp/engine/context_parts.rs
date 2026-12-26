@@ -25,7 +25,7 @@ fn reply_of(update: &Value) -> Option<String> {
 pub(super) struct Reply {
     basis: chat::parts::Basis,
     bytes: usize,
-    split: bool,
+    deferred: bool,
 }
 
 impl Engine {
@@ -43,10 +43,22 @@ impl Engine {
                 let Some(words) = update.get("content").and_then(|content| text(content, "text")).filter(|words| !words.is_empty()) else {
                     return;
                 };
-                let reply = self.context_reply.get_or_insert_with(|| Reply { basis: self.chat.readout.basis(), bytes: 0, split: false });
-                reply.split = reply.bytes != 0;
+                let reply = self.context_reply.get_or_insert_with(|| Reply { basis: self.chat.readout.basis(), bytes: 0, deferred: false });
+                let first = reply.bytes == 0;
                 reply.bytes = reply.bytes.saturating_add(words.len());
-                self.read_context_answer(vendor, words, out);
+                // A chunk may stop halfway through the denominator. Wait for
+                // the joined answer unless the report already has its header.
+                let ready = first && match vendor {
+                    VendorId::Omp => words.starts_with("Context window:"),
+                    VendorId::Claude => words.lines().any(|line| line.trim_start().starts_with('|'))
+                        && words.lines().any(|line| line.contains("Tokens:") && line.contains(')')),
+                    _ => false,
+                };
+                if ready {
+                    self.read_context_answer(vendor, words, out);
+                } else {
+                    reply.deferred = true;
+                }
             }
             // omp in RPC mode tells the whole report as a finished call, never as the agent's message.
             (VendorId::Omp, Some("tool_call" | "tool_call_update")) if text(update, "kind") == Some(crate::activity::SLASH) && text(update, "status") == Some("completed") => {
@@ -62,7 +74,7 @@ impl Engine {
     /// answer once at the end, not on every keystroke of a streamed report.
     pub(super) fn finish_context_reply(&mut self, words: &str, out: &mut Vec<Out>) {
         let Some(reply) = self.context_reply.take() else { return };
-        if !reply.split || reply.bytes != words.len() || reply.basis != self.chat.readout.basis() {
+        if !reply.deferred || reply.bytes != words.len() || reply.basis != self.chat.readout.basis() {
             return;
         }
         if let Some(vendor) = self.vendor().map(|card| card.id) {
@@ -100,6 +112,16 @@ impl Engine {
         let mut parts = reading.parts;
         parts.basis = chat::parts::Basis { session: Some(reading.session), model: Some(reading.model), ..self.chat.readout.basis() };
         parts.at = wall_ms();
+        // The extension can be the first reading after restore. A category sum
+        // or a rounded percentage is not a measured total.
+        let reading = parts.total.zip(parts.window).filter(|_| parts.basis.fits(&self.chat.readout.basis()));
         self.window(out, chat::Event::ContextParts { parts: parts.bounded(), older: false });
+        if let Some((used, size)) = reading
+            && used > 0 && size > 0
+            && self.chat.readout.shown().is_none()
+            && self.chat.readout.parts().is_some_and(|held| held.snapshot.total == Some(used) && held.snapshot.window == Some(size))
+        {
+            self.window(out, chat::Event::Usage { used, size, cost: None });
+        }
     }
 }
