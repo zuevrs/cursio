@@ -174,7 +174,7 @@ impl Gate for Boundary {
         if !live.window.enabled || adapter.halts.waiting() || self.now() >= armed.until {
             return;
         }
-        super::system::hand_back(&live.window);
+        super::system::hand_back(&live.window, armed.until);
     }
 
     fn now(&self) -> u64 {
@@ -220,7 +220,7 @@ struct Inner {
     /// Counts the holds that were asked for, so that a go on that is being handed back, or a lease that is being made, knows whether the work was held while it was under way.
     holds: u64,
     /// The epoch and the holds as they stood when the window was picked: the lease that `arm` makes next is for what the person had said and done till then, and for nothing after.
-    picked: Option<(u64, u64)>,
+    picked: Option<(u64, u64, String)>,
     armed: Option<Armed>,
     seen: Option<Seen>,
     /// The person said go on, and no resume has used it. A hold that comes after takes it back: it was for what was held before.
@@ -355,6 +355,12 @@ impl<G: Gate> Door<G> {
         if !is_ok(&reply) {
             return self.refused(&armed, &reply);
         }
+        // The provider may have blocked while the person stopped or the lease expired.
+        match self.vet(request, false) {
+            Ok(current) if current.epoch == armed.epoch => {}
+            Ok(_) => return no("revoked", "the lease changed while the window was read"),
+            Err(refusal) => return refusal,
+        }
         if !Self::confirms(&armed, &reply) {
             return self.unconfirmed(&armed);
         }
@@ -364,9 +370,10 @@ impl<G: Gate> Door<G> {
         };
         {
             let mut inner = self.inner.locked();
-            if inner.epoch == armed.epoch {
-                inner.seen = Some(Seen { frame: frame.to_string(), elements: outline.elements.clone() });
+            if inner.epoch != armed.epoch || inner.standing != Standing::Running {
+                return no("stopped", "the lease changed while the window was read");
             }
+            inner.seen = Some(Seen { frame: frame.to_string(), elements: outline.elements.clone() });
         }
         let evidence = json!({
             "state": "running", "window": armed.window, "generation": armed.generation, "frame": frame, "app": outline.app, "title": outline.title,
@@ -429,7 +436,7 @@ impl<G: Gate> Door<G> {
 
     /// An expired or recycled ticket cannot be upgraded into a lease.
     pub(super) fn matches_pick(&self, hwnd: u32, token: &str) -> bool {
-        let fresh = self.inner.locked().picked.is_some();
+        let fresh = self.inner.locked().picked.as_ref().is_some_and(|(_, _, selected)| selected == token);
         fresh && self.gate.name(hwnd).is_some_and(|named| named.token == token)
     }
 
@@ -527,6 +534,10 @@ impl<G: Gate> Door<G> {
         if !is_ok(&reply) {
             return self.refused(&armed, &reply);
         }
+        if self.gate.now() >= armed.until {
+            self.end(&armed, Standing::Revoked);
+            return no("expired", "the time that the window was lent for is over");
+        }
         let Some(next) = reply.get("evidence").and_then(|evidence| evidence.get("generation")).and_then(Value::as_str) else {
             return no("failed", "the adapter handed the lease back without a generation");
         };
@@ -541,7 +552,7 @@ impl<G: Gate> Door<G> {
                 inner.standing = if again { Standing::Paused(PausedBy::Asked) } else { Standing::Running };
                 again
             } else {
-                false
+                return no("revoked", "the person took the lease back");
             }
         };
         if held_again {
@@ -579,7 +590,7 @@ impl<G: Gate> Platform for Door<G> {
         let named = self.gate.name(window).ok_or_else(|| "that is not a window that a program of this user has open".to_string())?;
         {
             let mut inner = self.inner.locked();
-            inner.picked = Some((inner.epoch, inner.holds));
+            inner.picked = Some((inner.epoch, inner.holds, named.token.clone()));
         }
         Ok(Picked { window: named.token, generation: FIRST_GENERATION.to_string(), app: named.app, title: named.title })
     }
@@ -589,29 +600,33 @@ impl<G: Gate> Platform for Door<G> {
             return Err("a lease is for a thread, and for some time".to_string());
         }
         // What the person did since the window was picked is for the lease that is being made: a stop that came is its end, and a hold that came holds it from the start.
-        let since = {
+        let (epoch, holds, before) = {
             let mut inner = self.inner.locked();
-            let since = inner.picked.take().unwrap_or((inner.epoch, inner.holds));
+            let Some(since) = inner.picked.take() else {
+                return Err("Choose a window first".into());
+            };
+            if since.2 != picked.window || picked.generation != FIRST_GENERATION {
+                return Err("Choose the window again".into());
+            }
             if inner.epoch != since.0 {
                 return Err("the person took the lease back while it was being made".to_string());
             }
-            since
-        };
-        // One lease at a time: what was armed before is let go of.
-        let before = self.inner.locked().armed.clone();
-        if let Some(before) = before {
-            self.end(&before, Standing::Idle);
-        }
-        let epoch = {
-            let mut inner = self.inner.locked();
+            // Reserve the epoch before releasing the lock. A stop during replacement must invalidate this pick too.
             inner.epoch += 1;
             (inner.seen, inner.allowed, inner.standing) = (None, false, Standing::Idle);
-            inner.epoch
+            (inner.epoch, since.1, inner.armed.take())
         };
+        if let Some(before) = before {
+            self.gate.call(&halt("stop", Some(&before)));
+            if self.inner.locked().epoch != epoch {
+                return Err("the person took the lease back while it was being made".into());
+            }
+        }
         let stopped = |why: &str| {
             self.gate.call(&json!({ "v": 1, "op": "stop", "thread": thread, "lease": lease }));
             Err(why.to_string())
         };
+        let until = self.gate.now().saturating_add(seconds.saturating_mul(1000));
         // The first look makes the adapter's lease, and proves that it is for the window that was picked, with the generation that was named.
         let first = self.gate.call(&json!({ "v": 1, "op": "preview", "thread": thread, "lease": lease, "window": picked.window, "scope": "window" }));
         if !is_ok(&first) {
@@ -622,7 +637,9 @@ impl<G: Gate> Platform for Door<G> {
         if said("window") != Some(picked.window.as_str()) || said("generation") != Some(picked.generation.as_str()) {
             return stopped("the adapter's lease is not for the window that was picked, or not of the generation that was named");
         }
-        let until = self.gate.now().saturating_add(seconds.saturating_mul(1000));
+        if self.gate.now() >= until {
+            return stopped("the time that the window was lent for is over");
+        }
         let armed = Armed {
             epoch,
             thread: thread.to_string(),
@@ -641,7 +658,7 @@ impl<G: Gate> Platform for Door<G> {
             }
             inner.armed = Some(armed.clone());
             // A hold that came since the window was picked holds the lease from the start: nothing is looked at or done until the person goes on.
-            let held = inner.holds != since.1;
+            let held = inner.holds != holds;
             inner.standing = if held { Standing::Paused(PausedBy::Asked) } else { Standing::Running };
             held
         };
@@ -704,7 +721,7 @@ impl<G: Gate> Door<G> {
             (inner.armed.clone(), inner.standing)
         };
         let Some(armed) = armed.filter(|_| standing != Standing::Revoked) else { return };
-        if !self.gate.is_there(&armed.window) {
+        if self.gate.now() >= armed.until || !self.gate.is_there(&armed.window) {
             self.end(&armed, Standing::Revoked);
         }
     }

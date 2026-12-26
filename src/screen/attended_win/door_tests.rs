@@ -17,6 +17,7 @@ use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+mod expiry_tests;
 mod looks_tests;
 mod pause_tests;
 mod place_tests;

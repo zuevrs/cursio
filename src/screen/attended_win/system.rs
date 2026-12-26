@@ -106,12 +106,12 @@ unsafe extern "system" {
 
 /// Only give away our own foreground. A third program in front means the person has moved on.
 /// Windows can refuse activation. Every action still has to observe the approved HWND in front.
-pub(super) fn hand_back(target: &WindowFacts) {
+pub(super) fn hand_back(target: &WindowFacts, until: u64) {
     let Some(front) = System.foreground() else { return };
     let Some(previous) = System.window(front) else { return };
     let Some(now) = System.window(target.hwnd) else { return };
     if !super::backend::may_return(System.own_pid(), &previous, target, &now)
-        || !System.input_desktop_is_default() || System.foreground() != Some(front) || super::HALTS.waiting() {
+        || !System.input_desktop_is_default() || System.foreground() != Some(front) || System.now() >= until || super::HALTS.waiting() {
         return;
     }
     // SAFETY: this is the same verified top-level HWND. No thread attachment, forced activation or simulated input.
