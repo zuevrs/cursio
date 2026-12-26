@@ -75,6 +75,7 @@ pub(super) struct Shown {
     all_threads: bool,
     oldest_first: bool,
     history_scroll: gpui_kit::ScrollHandle,
+    history_keys: std::cell::RefCell<history::Navigation>,
     folded_history: std::collections::HashSet<String>,
     away: bool,
     /// The saved view was taken (once, when a page is first given).
@@ -737,6 +738,10 @@ impl ChatView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
                 let key = &event.keystroke;
+                if view.focus.is_focused(window) && key.key == "/" && key.modifiers == Default::default() {
+                    cx.stop_propagation();
+                    view.focus_history(window, cx);
+                }
                 if view.focus.is_focused(window) && key.key == "enter" && key.modifiers == Default::default() {
                     cx.stop_propagation();
                     view.open_space_thread(window, cx);
