@@ -11,6 +11,7 @@
 //! middle, and the card of the share asks at the foot as it always did.
 
 mod call_stage;
+mod recovery;
 
 use super::screen_card::{asking_card, scope_words};
 use super::screen_choose;
@@ -319,24 +320,15 @@ impl ChatView {
         let tip = widgets::tip_of(tr_f!("What {agent} may do", agent = voice.agent), None, theme);
         // Reopening the menu after granting control counts as taking over the mouse.
         // Ask for control and focus together only when the person chooses that row.
-        let (handoff, resume) = if self.can_hand_over_share(call) {
-            share::with(|ui| (ui.work_and_front(&owner), ui.front_and_resume(&owner)))
-        } else { (None, None) };
-        let paused = voice.paused.is_some();
-        let (label, toggle) = match (paused, resume) {
-            (true, Some(command)) => (tr!("Switch and resume"), command),
-            (true, None) => (tr!("Resume"), share::Command::Resume),
-            (false, _) => (tr!("Pause"), share::Command::Pause),
-        };
-        let rows = access_rows(view, voice, call, handoff, (label.to_string(), toggle.clone()), theme);
+        let menu = AccessMenu { view, owner, scope: voice.scope.clone(), call, generation: share::with(|ui| ui.control_stamp().0) };
+        let Some((epoch, toggle)) = menu.toggle(self) else { return div().into_any_element() };
+        let label = toggle_words(&toggle);
+        let rows = access_rows(menu.clone(), theme);
         let access_button = named(widgets::list_button("voice-access-list", access_button, Anchor::TopRight, rows, tip), || "voice-access".to_string());
 
-        let scope = voice.scope.clone();
         let pause = self.voice_chip("voice-toggle-button", label, theme.text, cx)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                let Some(now) = this.voice_state(cx) else { return };
-                let owner = this.share_owner(cx);
-                if now.scope == scope && now.paused.is_some() == paused && share::with(|ui| ui.call_of(&owner)) == call {
+                if menu.toggle(this) == Some((epoch, toggle.clone())) {
                     this.voice_command(toggle.clone(), window, cx);
                 }
             }));
@@ -432,16 +424,50 @@ fn ring_of(ring: &share::Ring, theme: Theme) -> AnyElement {
 }
 
 /// A menu can outlive its target. Check the recipient call and scope again on press.
+#[derive(Clone)]
 struct AccessMenu {
+    owner: String,
+    generation: u64,
     view: WeakEntity<ChatView>,
     scope: Option<share::Scope>,
     call: Option<u64>,
 }
 
-fn access_row(menu: &AccessMenu, name: &'static str, words: String, current: bool, enabled: bool, command: share::Command, theme: Theme) -> PopupMenuItem {
+impl AccessMenu {
+    fn state(&self, this: &ChatView) -> Option<(u64, share::Voice, Option<share::Command>, Option<share::Command>)> {
+        if !this.local || !share::connected() { return None }
+        share::with(|ui| {
+            let (generation, epoch) = ui.control_stamp();
+            let voice = ui.voice(&self.owner)?;
+            if !recovery::same_share(&self.owner, self.generation, self.call, ui.owner(), generation, ui.call_of(&self.owner))
+                || voice.phase != share::Phase::Live || voice.scope != self.scope {
+                return None;
+            }
+            let eligible = this.can_hand_over_share(self.call);
+            let work = eligible.then(|| ui.work_and_front(&self.owner)).flatten();
+            let resume = eligible.then(|| ui.front_and_resume(&self.owner)).flatten();
+            Some((epoch, voice, work, resume))
+        })
+    }
+
+    fn toggle(&self, this: &ChatView) -> Option<(u64, share::Command)> {
+        let (epoch, voice, _, resume) = self.state(this)?;
+        let command = recovery::toggle(voice.paused.is_some(), resume, share::Command::Pause, share::Command::Resume);
+        Some((epoch, command))
+    }
+}
+
+fn toggle_words(command: &share::Command) -> String {
+    match command {
+        share::Command::FrontAndResume { .. } => tr!("Switch and resume").to_string(),
+        share::Command::Resume => tr!("Resume").to_string(),
+        _ => tr!("Pause").to_string(),
+    }
+}
+
+fn access_row(menu: &AccessMenu, epoch: u64, name: &'static str, words: String, current: bool, enabled: bool, command: share::Command, theme: Theme) -> PopupMenuItem {
     let shown = SharedString::from(words);
-    let AccessMenu { view, scope, call } = menu;
-    let (view, scope, call) = (view.clone(), scope.clone(), *call);
+    let menu = menu.clone();
     crate::controls::menu_item(move |_, _| {
         let mark = if current { glyph(assets::CHECK, crate::controls::ICON_SMALL, theme.text).into_any_element() } else { div().size(px(crate::controls::ICON_SMALL)).into_any_element() };
         let row = div().id(name).w_full().flex().items_center().gap(px(S2)).text_size(px(MENU_WORDS)).child(mark).child(shown.clone());
@@ -449,15 +475,16 @@ fn access_row(menu: &AccessMenu, name: &'static str, words: String, current: boo
     })
     .disabled(!enabled)
     .on_click(move |_, window, cx| {
-        view.update(cx, |this, cx| {
-            let Some(current) = this.voice_state(cx) else { return };
-            let owner = this.share_owner(cx);
-            if current.scope != scope || share::with(|ui| ui.call_of(&owner)) != call {
+        menu.view.update(cx, |this, cx| {
+            let Some((now, current, work, _)) = menu.state(this) else { return };
+            if !enabled || this.share_owner(cx) != menu.owner { return }
+            // Stopping and withdrawing control remain available throughout this lease.
+            if now != epoch && !matches!(command, share::Command::Stop | share::Command::Access(share::Reach::Look)) {
                 return;
             }
+            if matches!(command, share::Command::WorkAndFront { .. }) && work.as_ref() != Some(&command) { return }
             if matches!(command, share::Command::Access(share::Reach::Work))
-                && (current.paused.is_some() || current.scope.as_ref().is_none_or(|scope| scope.is_display()))
-            {
+                && (current.paused.is_some() || current.scope.as_ref().is_none_or(|scope| scope.is_display())) {
                 return;
             }
             this.voice_command(command.clone(), window, cx);
@@ -477,26 +504,47 @@ pub(super) fn front_words(voice: &share::Voice) -> Option<String> {
 
 /// The list that the access control opens: to work or to look alone (the person's own press is the right to work), to switch to the app of the window that is shown, to pause or go on, and to stop
 /// showing. A whole screen is never given the right to work, and has no app to switch to.
-fn access_rows(view: WeakEntity<ChatView>, voice: &share::Voice, call: Option<u64>, handoff: Option<share::Command>, toggle: (String, share::Command), theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    let (reach, paused) = (voice.access, voice.paused.is_some());
-    let view = AccessMenu { view, scope: voice.scope.clone(), call };
-    let can_work = !paused && voice.scope.as_ref().is_some_and(|scope| !scope.is_display());
-    let front = front_words(voice);
-    move |menu, _, _| {
-        let (pause_words, pause) = toggle.clone();
+fn access_rows(view: AccessMenu, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |menu, _, cx| {
+        let Some((epoch, voice, handoff, _)) = view.view.upgrade().and_then(|entity| view.state(entity.read(cx))) else { return menu };
+        let reach = voice.access;
+        let can_work = voice.paused.is_none() && voice.scope.as_ref().is_some_and(|scope| !scope.is_display());
+        let front = front_words(&voice);
         let menu = match handoff.clone() {
-            Some(command) => menu.item(access_row(&view, "voice-access-work-front", tr!("Allow control and switch").to_string(), false, true, command, theme)),
+            Some(command) => menu.item(access_row(&view, epoch, "voice-access-work-front", tr!("Allow control and switch").to_string(), false, true, command, theme)),
             None => menu,
         };
         let mut menu = menu
-            .item(access_row(&view, "voice-access-work", tr!("Control allowed").to_string(), reach == share::Reach::Work, can_work, share::Command::Access(share::Reach::Work), theme))
-            .item(access_row(&view, "voice-access-look", tr!("View only").to_string(), reach == share::Reach::Look, true, share::Command::Access(share::Reach::Look), theme))
+            .item(access_row(&view, epoch, "voice-access-work", tr!("Control allowed").to_string(), reach == share::Reach::Work, can_work, share::Command::Access(share::Reach::Work), theme))
+            .item(access_row(&view, epoch, "voice-access-look", tr!("View only").to_string(), reach == share::Reach::Look, true, share::Command::Access(share::Reach::Look), theme))
             .separator();
         if let Some(words) = front.clone() {
-            menu = menu.item(access_row(&view, "voice-access-front", words, false, true, share::Command::Front, theme));
+            menu = menu.item(access_row(&view, epoch, "voice-access-front", words, false, true, share::Command::Front, theme));
         }
-        menu.item(access_row(&view, "voice-access-pause", pause_words, false, true, pause, theme))
-            .item(access_row(&view, "voice-access-stop", tr!("Stop showing").to_string(), false, true, share::Command::Stop, theme))
+        // A popup can stay open through focus loss. Only dispatch the action last painted.
+        let painted = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let snapshot = painted.clone();
+        let target = view.clone();
+        let toggle = crate::controls::menu_item(move |_, cx| {
+            let action = target.view.upgrade().and_then(|entity| target.toggle(entity.read(cx)));
+            let words = action.as_ref().map(|(_, command)| toggle_words(command));
+            snapshot.replace(action);
+            let row = div().id("voice-access-pause").w_full().flex().items_center().gap(px(S2))
+                .text_size(px(MENU_WORDS)).child(div().size(px(crate::controls::ICON_SMALL))).child(SharedString::from(words.unwrap_or_default()));
+            named(row, || "voice-access-pause".to_string())
+        }).on_click({
+            let target = view.clone();
+            move |_, window, cx| {
+                target.view.update(cx, |this, cx| {
+                    let Some(action) = target.toggle(this) else { return };
+                    if painted.borrow().as_ref() == Some(&action) && this.share_owner(cx) == target.owner {
+                        this.voice_command(action.1, window, cx);
+                    }
+                }).ok();
+            }
+        });
+        menu.item(toggle)
+            .item(access_row(&view, epoch, "voice-access-stop", tr!("Stop showing").to_string(), false, true, share::Command::Stop, theme))
             .min_w(px(LIST_LEAST))
     }
 }

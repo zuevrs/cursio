@@ -301,3 +301,42 @@ fn hand_over_with(cx: &mut TestAppContext, control: &str, direct: bool) {
     assert_eq!(held.asked().last(), Some(&share::Request::Stop(share::EndWhy::Person)));
     assert!(matches!(step(), share::Step::Ended(_)));
 }
+
+#[gpui_kit::test]
+fn an_open_access_menu_tracks_focus_loss_and_recovery(cx: &mut TestAppContext) {
+    let (held, _guard, handle, view) = talking_in_a_share(cx);
+    for _ in 0..2 {
+        opened(cx, handle, "voice-access");
+        say(cx, share::Event::Paused(share::PauseWhy::Away));
+        pressed(cx, handle, "voice-access-pause");
+        assert!(matches!(held.asked().last(), Some(share::Request::Resume)));
+        say(cx, share::Event::Resumed);
+        assert!(voice_of(&view).paused.is_none());
+    }
+    opened(cx, handle, "voice-access");
+    say(cx, share::Event::Paused(share::PauseWhy::Typing));
+    let before = held.asked().len();
+    pressed(cx, handle, "voice-access-work");
+    assert_eq!(held.asked().len(), before);
+}
+
+#[gpui_kit::test]
+fn only_the_current_controlled_window_can_switch_on_recovery(cx: &mut TestAppContext) {
+    let held = Connected::held();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
+    begin(cx, handle);
+    share::with(|ui| ui.strip_is(true));
+    say(cx, share::Event::Reach(share::Reach::Work));
+    opened(cx, handle, "voice-access");
+    say(cx, share::Event::Paused(share::PauseWhy::Away));
+    pressed(cx, handle, "voice-access-pause");
+    let scope = voice_of(&view).scope.unwrap();
+    assert!(matches!(held.asked().last(), Some(share::Request::FrontAndResume { scope: target, .. }) if target == &scope));
+
+    say(cx, share::Event::Resumed);
+    opened(cx, handle, "voice-access");
+    say(cx, share::Event::Paused(share::PauseWhy::Away));
+    say(cx, share::Event::Reach(share::Reach::Look));
+    pressed(cx, handle, "voice-access-pause");
+    assert!(matches!(held.asked().last(), Some(share::Request::Resume)));
+}
