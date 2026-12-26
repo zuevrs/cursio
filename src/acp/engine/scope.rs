@@ -31,6 +31,7 @@
 //! what its Thread had under its own session from the start, so that a fork of it, or the fork opened again, is held to the same.
 
 use super::*;
+use super::account::identity::unique;
 use crate::vendors::power::{Level, mode_row};
 
 /// The setting that is the access of a Thread: the agent's mode, as `mode_is` reads it.
@@ -281,7 +282,7 @@ fn write_project_record(home: &Path, to: &Path, session: &str, agent: &str, prof
 /// `carry_access_in` in the state folder of this computer: what the window asks before it begins the program that goes on in another folder.
 pub(crate) fn carry_access(home: &Path, from: &Path, to: &Path, session: &str, agent: &str, profile: &str, selected: Option<&Path>) -> bool {
     use crate::vendors::session_actions::Said;
-    if Said::full_account_name(profile) {
+    if Said::full_account_name(profile) && selected.is_none_or(|dir| dir.file_name().and_then(|name| name.to_str()) == Some(profile)) {
         return carry_profile(home, from, to, session, agent, profile);
     }
     // Never use a shortened label as a path or a source of permissions. Mark
@@ -324,7 +325,7 @@ impl Engine {
         let Some(setting) = access_of(&self.settings) else {
             return if self.opts.omp_rpc { self.scope.told.clone().flatten() } else { None };
         };
-        let choice = setting.choices.iter().find(|choice| choice.value == setting.current)?;
+        let choice = unique(setting.choices.iter(), &setting.current, |row| row.value.as_str())?;
         Some(self.scope_of(choice))
     }
 
@@ -351,11 +352,11 @@ impl Engine {
         if !self.opts.omp_rpc || access_of(&self.settings).is_some() {
             return;
         }
-        let told = value.map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).map(|value| {
+        let told = value.filter(|value| !value.is_empty() && value.trim() == value && value.chars().count() <= MOST_WORDS).map(|value| {
             let name = if name.trim().is_empty() { value.clone() } else { name.trim().to_string() };
             Scope {
                 agent: self.who.clone(),
-                value: crate::graphemes::head(&value, MOST_WORDS).to_string(),
+                value,
                 name: crate::graphemes::head(&name, MOST_WORDS).to_string(),
                 words: String::new(),
             }
@@ -455,7 +456,7 @@ impl Engine {
         self.scope.restoring = if carrying {
             // A Thread that is held has not said what it has: what the person last chose or the agent said while nobody compared is nothing yet, and what was kept for the session is what it had. That
             // is what the session that comes is judged by, so that the record is not written over with the access that holds the Thread, and the hold stands until the person says so.
-            self.scope.seen.clone().or_else(|| self.scope.held.as_ref().map(|held| held.was.clone())).or(unjudged)
+            self.scope.held.as_ref().map(|held| held.was.clone()).or_else(|| self.scope.seen.clone()).or(unjudged)
         } else if self.opts.fork.is_none() {
             self.opts.resume.clone().or_else(|| given_up.clone()).and_then(|session| self.scope_read(&session))
         } else {
@@ -599,7 +600,8 @@ impl Engine {
         if !self.scope_tracked() {
             return;
         }
-        let chosen = access_of(&self.settings).filter(|setting| setting.id == id).and_then(|setting| setting.choices.iter().find(|choice| choice.value == value));
+        let chosen = access_of(&self.settings).filter(|setting| setting.id == id)
+            .and_then(|setting| unique(setting.choices.iter(), value, |row| row.value.as_str()));
         let Some(choice) = chosen else { return };
         let picked = self.scope_of(choice);
         // What the Thread had before the pick: what an earlier pick that the agent has not answered stood over, else what it had when the session was made again, else what the agent last said.
@@ -666,6 +668,10 @@ impl Engine {
         // The menu already shows a requested change while the agent may still have the wider access.
         // Only its answer can release that hold. A refusal leaves the message waiting for another press.
         if self.scope.held.as_ref().is_none_or(|held| held.was.needs_choice()) || self.access_change_waits() || self.approval_awaited() || self.before_answer() {
+            return;
+        }
+        // An ambiguous row cannot be confirmed by pressing Send now.
+        if access_of(&self.settings).is_some() && self.access_now().is_none() {
             return;
         }
         self.scope.held = None;
@@ -744,6 +750,18 @@ impl Engine {
 mod profile_restore_tests {
     use super::*;
     use crate::testkit::scratch::Scratch;
+
+    #[test]
+    fn an_explicitly_different_destination_cannot_receive_a_short_profile_grant() {
+        let home = Scratch::new("scope-transfer");
+        let from = home.path().join("thread");
+        let to = home.path().join("project");
+        let source = profile_file(home.path(), &from, "s1", "codex", "work");
+        std::fs::create_dir_all(source.parent().unwrap()).unwrap();
+        std::fs::write(source, br#"{"agent":"codex","value":"agent-full-access","name":"Full"}"#).unwrap();
+        assert!(!carry_access(home.path(), &from, &to, "s1", "codex", "work", Some(Path::new("profiles/alpha"))));
+        assert!(profile_record(home.path(), &to, "s1", "codex", "work").is_none());
+    }
 
     #[test]
     fn damaged_profile_cannot_revive_an_older_grant() {

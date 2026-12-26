@@ -9,6 +9,8 @@
 
 use super::*;
 
+pub(super) mod identity;
+
 /// Starting the new process reads the store a second time. Compare full directories,
 /// not display names. Keep the queue recoverable while there is no session.
 pub(super) struct Switch {
@@ -48,9 +50,10 @@ pub(super) struct Watch {
 }
 
 /// That the first of what waits in the queue is the turn that was held back for the agent to be begun again (`hold_for_account`), and how it
-/// was said: it begins as it would have, and without a second look at the account.
+/// was said: it begins as it would have, after the last check of the destination.
 pub(super) struct Held {
     echo: bool,
+    target: PathBuf,
 }
 
 /// What the Thread says, once, where the agent was begun again on another account.
@@ -77,8 +80,7 @@ impl Engine {
         self.account.as_ref()?.folder.as_deref()
     }
 
-    /// Tells the engine what the process that runs was begun with, when it was begun again for another reason than an account (a sign-in
-    /// at the terminal, the fall back of omp): the account in use that the new one read is the one it is on.
+    /// Record the actual launch directory after the switch has been checked.
     pub(crate) fn began_with(&mut self, dir: Option<PathBuf>) {
         if let Some(watch) = self.account.as_mut() {
             watch.began_with = dir;
@@ -181,9 +183,32 @@ impl Engine {
         Ok(true)
     }
 
+    /// A retry of the same session must use exactly its original process profile.
+    /// Only an explicit switch may replace it and start a different session.
+    pub(crate) fn same_process_profile(&self, actual: Option<&Path>) -> bool {
+        self.account.as_ref().is_none_or(|watch| identity::same_profile(watch.began_with.as_deref(), actual))
+    }
+
+    fn selected_process(&self, target: &Path) -> bool {
+        let Some(watch) = &self.account else { return false };
+        if !self.same_process_profile(Some(target)) {
+            return false;
+        }
+        if watch.product == crate::sessions::Product::Codex {
+            return crate::accounts::codex_profile_matches(&watch.base, watch.folder.as_deref(), Some(target));
+        }
+        crate::accounts::active_env_for_in(&watch.base, watch.product, watch.folder.as_deref(), 0)
+            .is_some_and(|(_, selected)| selected == target)
+    }
+
     /// The replacement may name a session other than the one the queue was held under.
     /// Its own waiting list was never loaded. Only our exact transfer may occupy that file.
     pub(super) fn check_replacement_queue(&mut self, session: &str, out: &mut Vec<Out>) -> std::io::Result<()> {
+        // Check before moving the queue or replaying settings into a replacement.
+        if self.switching.as_ref().is_some_and(|switch| !self.selected_process(&switch.target)) {
+            self.window(out, chat::Event::Note { text: tr!("The account changed during startup. No messages were sent.").to_string(), bad: true });
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
         if self.switching.is_none() || !self.chat.on {
             return Ok(());
         }
@@ -232,17 +257,25 @@ impl Engine {
         }
         // The queue follows the switch only after checking which account actually started.
         self.queue.push_front(prompt);
-        self.held = Some(Held { echo });
+        self.held = Some(Held { echo, target: to.to_owned() });
         self.restart_for_account(to, out);
     }
 
     /// Begins what is first in the queue, now that the agent is up on the account that is in use, when a turn was held back for it. It does
-    /// not look at the account again: a turn is held at most once, whatever the store says. False where nothing was held back, or where what
+    /// not follow a second switch automatically. False where nothing was held back, or where what
     /// was has been given up since (a Stop, a remove): the next turn then goes the usual way.
     pub(super) fn begin_held(&mut self, out: &mut Vec<Out>) -> bool {
-        let Some(Held { echo }) = self.held.take() else {
+        let Some(Held { echo, target }) = self.held.take() else {
             return false;
         };
+        // Browser authentication or a permission prompt can outlive the selection.
+        // Leave the durable queue intact until the person sends it again.
+        if !self.queue.is_empty() && !self.selected_process(&target) {
+            self.queue_paused = true;
+            self.enter(Phase::Idle);
+            self.window(out, chat::Event::Note { text: tr!("The account changed during startup. No messages were sent.").to_string(), bad: true });
+            return true;
+        }
         let Some(prompt) = self.queue.pop_front() else {
             return false;
         };
@@ -384,5 +417,46 @@ impl Engine {
         let shown = self.look.dim(&words);
         self.note(out, &shown);
         self.window(out, chat::Event::Note { text: words, bad: false });
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn another_selection_while_signing_in_keeps_the_held_turn_private() {
+        use crate::sessions::Product;
+        let scratch = crate::testkit::scratch::Scratch::new("held-selection");
+        let base = scratch.create().join("profiles");
+        for name in ["alpha", "work"] {
+            crate::accounts::add_in(&base, Product::Claude, name, 0).unwrap();
+        }
+        let target = crate::accounts::profile_dir_in(&base, Product::Claude, "work");
+        let mut engine = Engine::new(crate::acp::tests::chatty());
+        engine.watch_account(base.clone(), Product::Claude, Some(target.clone()));
+        crate::accounts::use_profile_in(&base, Product::Claude, "work", 0).unwrap();
+        assert!(engine.selected_process(&target));
+        engine.held = Some(Held { echo: true, target });
+        engine.queue.push_back(Saying::words("pending".into()));
+        crate::accounts::use_profile_in(&base, Product::Claude, "alpha", 0).unwrap();
+        let mut out = Vec::new();
+        assert!(engine.begin_held(&mut out));
+        assert!(engine.queue_paused);
+        assert_eq!(engine.queue.len(), 1);
+        assert!(!out.iter().any(|event| matches!(event, Out::Agent(_))));
+    }
+
+    #[test]
+    fn authentication_cannot_rebind_an_existing_thread() {
+        let mut engine = Engine::new(crate::acp::tests::chatty());
+        let work = Path::new("one/work");
+        engine.watch_account("one".into(), crate::sessions::Product::Codex, Some(work.into()));
+        assert!(engine.same_process_profile(Some(work)));
+        assert!(!engine.same_process_profile(Some(Path::new("two/work"))));
+        assert!(!engine.same_process_profile(None));
+        engine.began_with(None);
+        assert!(engine.same_process_profile(None));
+        assert!(!engine.same_process_profile(Some(work)));
     }
 }

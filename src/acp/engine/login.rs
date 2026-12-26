@@ -5,6 +5,7 @@
 //! `input` request (`omp_rpc::translate_event_to_acp`), and so is not made here.
 
 use super::*;
+use super::account::identity::provider_id;
 
 /// The most providers that one event carries, and the longest id, name and line of words of one: they are omp's words, and a window takes an event
 /// of a bound size.
@@ -48,10 +49,13 @@ impl Engine {
     /// A provider was picked in that window: omp is told to sign in to it, and the Thread says so at once, so that a sign-in that waits for a
     /// browser is not silent. `name` is what the window calls the provider.
     pub(super) fn sign_in_to_provider(&mut self, provider: String, name: String, out: &mut Vec<Out>) {
-        let provider = provider.trim();
-        if !self.opts.omp_rpc || provider.is_empty() {
+        if !self.opts.omp_rpc {
             return;
         }
+        let Some(provider) = provider_id(&provider, ID_CHARS) else {
+            self.read_login_providers(out);
+            return;
+        };
         let name = shown_name(&name, provider);
         self.window(out, chat::Event::Note { text: tr_f!("Signing in to {who}\u{2026}", who = name), bad: false });
         out.push(Out::Agent(notice("omp/login", json!({"providerId": provider, "name": name}))));
@@ -64,9 +68,20 @@ impl Engine {
             .get("providers")
             .and_then(Value::as_array)
             .map(|rows| {
+                let mut ids = std::collections::HashSet::new();
+                let mut duplicates = std::collections::HashSet::new();
+                for id in rows.iter().filter_map(|row| row.get("id")?.as_str()) {
+                    if !ids.insert(id) {
+                        duplicates.insert(id);
+                    }
+                }
                 rows.iter()
                     .filter_map(|row| {
-                        let id = crate::wire::tidy(text(row, "id")?, ID_CHARS)?;
+                        let id = provider_id(row.get("id")?.as_str()?, ID_CHARS)?;
+                        if duplicates.contains(id) {
+                            return None;
+                        }
+                        let id = id.to_owned();
                         let name = text(row, "name").and_then(|name| crate::wire::tidy(name, NAME_CHARS)).unwrap_or_default();
                         Some(chat::LoginProvider { id, name, available: flag(row, "available"), authenticated: flag(row, "authenticated") })
                     })
@@ -75,6 +90,7 @@ impl Engine {
             })
             .unwrap_or_default();
         let error = text(update, "error").and_then(|why| crate::wire::tidy(why, WORDS_CHARS));
+        let providers = if update.get("error").is_some() { Vec::new() } else { providers };
         self.window(out, chat::Event::LoginProviders { providers, error });
     }
 
@@ -82,7 +98,7 @@ impl Engine {
     /// where it is and what omp says to do there. A page that is no plain web address is said and not opened.
     pub(super) fn login_link_told(&mut self, update: &Value, out: &mut Vec<Out>) {
         let name = shown_name(text(update, "name").unwrap_or_default(), text(update, "providerId").unwrap_or_default());
-        let address = text(update, "url").map(str::trim).unwrap_or_default();
+        let address = update.get("url").and_then(Value::as_str).unwrap_or_default();
         let words = text(update, "instructions").and_then(|words| crate::wire::tidy(words, WORDS_CHARS));
         if !is_sign_in_page(address) {
             let shown = crate::wire::tidy(address, WORDS_CHARS).unwrap_or_default();
@@ -101,6 +117,14 @@ impl Engine {
     /// The sign-in ended (`omp_login_done`): a note says how it went, with omp's own reason where it did not.
     pub(super) fn login_done(&mut self, update: &Value, out: &mut Vec<Out>) {
         let name = shown_name(text(update, "name").unwrap_or_default(), text(update, "providerId").unwrap_or_default());
+        // The bridge refreshes models on success. Re-read availability and
+        // authentication even on failure, since a previous login may have expired.
+        self.read_login_providers(out);
+        let valid = update.get("providerId").and_then(Value::as_str).and_then(|id| provider_id(id, ID_CHARS));
+        if valid.is_none() && update.get("error").is_none() {
+            self.window(out, chat::Event::Note { text: tr!("omp gave no reason").to_string(), bad: true });
+            return;
+        }
         match update.get("error") {
             None => self.window(out, chat::Event::Note { text: tr_f!("Signed in to {name}.", name = name), bad: false }),
             Some(why) => {
@@ -108,5 +132,32 @@ impl Engine {
                 self.window(out, chat::Event::Note { text: tr_f!("Signing in to {name} failed: {why}", name = name, why = why), bad: true });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod login_tests {
+    use super::*;
+
+    #[test]
+    fn conflicting_rows_and_failed_queries_never_offer_stale_logins() {
+        let mut engine = Engine::new(crate::acp::tests::chatty());
+        let mut out = Vec::new();
+        let mut update = json!({"providers": [
+            {"id":"a", "authenticated":true}, {"id":"a", "authenticated":false},
+            {"id":" b"}, {"id":"b", "authenticated":false, "available":true}
+        ]});
+        engine.login_providers_told(&update, &mut out);
+        update["error"] = json!("expired");
+        engine.login_providers_told(&update, &mut out);
+        let mut lists = out.iter().filter_map(|item| match item {
+            Out::Chat(chat::Event::LoginProviders { providers, .. }) => Some(providers),
+            _ => None,
+        });
+        let rows = lists.next().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "b");
+        assert!(rows[0].available && !rows[0].authenticated);
+        assert!(lists.next().unwrap().is_empty());
     }
 }
