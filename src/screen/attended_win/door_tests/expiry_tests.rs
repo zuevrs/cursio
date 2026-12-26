@@ -125,6 +125,10 @@ fn foreground_is_bound_to_the_ticket_and_never_resumes_a_pause() {
     let offer = world.fake(|fake| platform.offer(fake, 12));
     let ticket = offer.windows.iter().find(|window| window.pid == 2000).expect("listed").id;
     let picked = platform.pick(ticket).expect("picked");
+    platform.arm(THREAD, "observe", &picked, false, 60).expect("view");
+    assert!(platform.bring_forward().is_err());
+    platform.disarm();
+    let picked = platform.pick(ticket).expect("picked again");
     platform.arm(THREAD, "focus", &picked, true, 60).expect("armed");
     assert_eq!(platform.lent_app_in_front(), Some(true));
     world.fake(|fake| fake.raise(OTHER));

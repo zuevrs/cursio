@@ -45,7 +45,7 @@ pub struct Checked {
 pub fn put_beside(install: &Install, version: &str, zip: &Path) -> Result<(), String> {
     match install.stage_zip(version, zip) {
         Ok(_) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && install.exe(version).is_some_and(|exe| exe.is_file()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && install.local_program(version).is_some() => Ok(()),
         Err(error) => Err(io_words::why(&error)),
     }
 }
@@ -65,7 +65,7 @@ fn discard(install: &Install, version: &str) {
 /// Asks the program in the folder of `version` who it is (`ask`: `says::ask`, or a test's own answer), and compares the language it speaks with `ours`. A build that is not
 /// there, that cannot say, or that names another version than the one that was meant is no build to start: it is taken away, and the words say why.
 pub fn check(install: &Install, version: &str, ours: u32, ask: impl FnOnce(&Path) -> Result<Said, String>) -> Result<Checked, String> {
-    let exe = install.exe(version).filter(|exe| exe.is_file()).ok_or_else(|| tr_f!("the new build {version} is not in its folder", version = version))?;
+    let exe = install.local_program(version).ok_or_else(|| tr_f!("the new build {version} is not in its folder", version = version))?;
     let said = ask(&exe).and_then(|said| {
         if said.version == version { Ok(said) } else { Err(tr_f!("the program in the folder of {version} says it is {said}", version = version, said = said.version)) }
     });
@@ -129,7 +129,7 @@ pub fn give_back(install: &Install, was: &Pointers, version: &str) -> Result<(),
         return Ok(());
     }
     let (Some(ran), Some(current)) = (was.ran.as_deref(), was.current.as_deref()) else { return Ok(()) };
-    if !install.exe(ran).is_some_and(|exe| exe.is_file()) {
+    if install.local_program(ran).is_none() {
         return Err(tr_f!("the new build {version} is not in its folder", version = ran));
     }
     let Some(kept) = way_back_text(ran, was.way_back.as_deref()) else { return Ok(()) };

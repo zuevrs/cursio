@@ -387,6 +387,15 @@ impl<G: Gate> Door<G> {
         if request.contains_key("selector") {
             return self.find(request, &armed);
         }
+        // A refresh may fail or block. Its predecessor no longer answers
+        // selector requests, even if a provider later restores the old layout.
+        {
+            let mut inner = self.inner.locked();
+            if inner.epoch != armed.epoch || inner.standing != Standing::Running {
+                return no("stopped", "the lease changed while the window was read");
+            }
+            inner.seen = None;
+        }
         let reply = self.gate.call(&Self::request(&armed, "preview", json!({})));
         if !is_ok(&reply) {
             return self.refused(&armed, &reply);
@@ -876,6 +885,9 @@ fn select<'a>(seen: &'a Seen, selector: &Value) -> Result<&'a Elem, Value> {
     let (Some(role), Some(label)) = (selector.get("role").and_then(Value::as_str), selector.get("label").and_then(Value::as_str)) else {
         return Err(no("bad_request", "an element is named by its number, or by its role and its label"));
     };
+    if selector.as_object().is_none_or(|fields| fields.keys().any(|key| !matches!(key.as_str(), "role" | "label" | "nth"))) {
+        return Err(no("bad_request", "name the element by role and label"));
+    }
     if selector.get("nth").is_some_and(|nth| !nth.is_u64()) {
         return Err(no("bad_request", "choose an element by a nonnegative index"));
     }

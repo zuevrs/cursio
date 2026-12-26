@@ -267,7 +267,10 @@ fn known_files(folder: &Path, stage: bool) -> bool {
                     && matches!(file.file_name().to_str(), Some("cursio-linux-x86_64" | "cursio-linux-aarch64"))
             });
         }
-        kind.is_file() && match name.to_str() {
+        if !kind.is_file() {
+            return false;
+        }
+        match name.to_str() {
             Some(EXE | STAMP | "LICENSE" | "NOTICES.md" | "THIRD-PARTY-LICENSES.txt") => true,
             Some(LAUNCHER | STUB | CURRENT | "Read me first.txt") => stage,
             _ => false,
@@ -294,7 +297,7 @@ impl Install {
         #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt as _;
-            // CREATE_NEW and FILE_FLAG_DELETE_ON_CLOSE, shared with cursio.iss.
+            // CREATE_NEW and FILE_FLAG_DELETE_ON_CLOSE, shared with setup_commit.inc.
             std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -354,6 +357,15 @@ impl Install {
             let _ = std::fs::remove_dir(&probe);
         }
         made
+    }
+
+    /// Reused builds must still be plain children. A link left in place of
+    /// either the build folder or its executable is not a downloaded build.
+    fn local_program(&self, version: &str) -> Option<PathBuf> {
+        let path = self.exe(version)?;
+        let folder = path.parent()?.symlink_metadata().ok()?;
+        let program = path.symlink_metadata().ok()?;
+        (folder.is_dir() && program.is_file()).then_some(path)
     }
 
     /// The program of a build, when `version` can be a folder's name.
@@ -443,7 +455,7 @@ impl Install {
         let exe = self.exe(version).ok_or_else(|| invalid(format!("{version:?} cannot be the name of a build's folder")))?;
         std::fs::create_dir_all(&self.root)?;
         let _writer = self.writer()?;
-        if exe.is_file() {
+        if self.local_program(version).is_some() {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("build {version} is kept already, and is not written over")));
         }
         let folder = exe.parent().unwrap_or(&self.root);
@@ -466,7 +478,7 @@ impl Install {
         let exe = self.exe(version).ok_or_else(|| invalid(format!("{version:?} cannot be the name of a build's folder")))?;
         std::fs::create_dir_all(&self.root)?;
         let _writer = self.writer()?;
-        if exe.is_file() {
+        if self.local_program(version).is_some() {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("build {version} is kept already, and is not written over")));
         }
         let folder = exe.parent().unwrap_or(&self.root).to_path_buf();
@@ -482,7 +494,7 @@ impl Install {
             if saved.try_exists()? {
                 return Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty));
             }
-            std::fs::rename(&stage, saved)?;
+            crate::os_fs::rename_over(&stage, saved)?;
         }
         match std::fs::remove_dir_all(&stage) {
             Ok(()) => {}
@@ -520,11 +532,11 @@ impl Install {
             if parked.try_exists()? {
                 return Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty));
             }
-            std::fs::rename(folder, &parked)?;
+            crate::os_fs::rename_over(folder, &parked)?;
         }
         if let Err(error) = publish(built, folder) {
             if occupied {
-                std::fs::rename(&parked, folder)?;
+                crate::os_fs::rename_over(&parked, folder)?;
             }
             return Err(error);
         }
@@ -545,14 +557,14 @@ impl Install {
 
     fn apply_locked(&self, plan: &Plan, _writer: &Writer) -> io::Result<Applied> {
         let version = build_of(&plan.file).filter(|name| is_version(name)).ok_or_else(|| invalid(format!("{:?} is no build's file", plan.file)))?;
-        let exe = self.exe(version).filter(|exe| exe.is_file()).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("build {version} is not kept here")))?;
-        if let Some(active) = self.current() {
-            if active.eq_ignore_ascii_case(version) {
-                return Ok(Applied::default());
-            }
-            if !plan.previous.as_deref().and_then(build_of).is_some_and(|name| name.eq_ignore_ascii_case(&active)) {
-                return Err(io::Error::from(io::ErrorKind::WouldBlock));
-            }
+        let exe = self.local_program(version).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("build {version} is not kept here")))?;
+        let active = self.current();
+        if active.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(version)) {
+            return Ok(Applied::default());
+        }
+        let expected = plan.previous.as_deref().and_then(build_of);
+        if active.as_deref() != expected && (active.is_some() || self.root.join(CURRENT).try_exists()?) {
+            return Err(io::Error::from(io::ErrorKind::WouldBlock));
         }
         if plan.renew {
             keep(exe.parent().unwrap_or(&self.root))?;
@@ -568,10 +580,7 @@ impl Install {
         // A cancelled restart needs both old pointers, including line two
         // after a cut. Read under the same lock as the switch and pruning.
         let earlier = self.previous();
-        let mut way_back = None;
-        if let Some(previous) = previous {
-            way_back = Some(self.keep_way_back(previous)?);
-        }
+        let way_back = previous.map(|name| self.keep_way_back(name)).transpose()?;
         if let Err(error) = point(CURRENT, version) {
             if let Some(was) = way_back {
                 self.put_back(PREVIOUS, was);
@@ -583,9 +592,8 @@ impl Install {
             let _ = point(PREVIOUS, previous);
         }
         let mut applied = Applied::default();
-        let fallback = self.previous();
         for old in plan.prune.iter().filter_map(|file| build_of(file)).filter(|name| is_version(name)) {
-            if [Some(version), earlier.as_deref(), fallback.as_deref(), previous].into_iter().flatten().any(|name| name.eq_ignore_ascii_case(old)) {
+            if [Some(version), earlier.as_deref(), previous].into_iter().flatten().any(|name| name.eq_ignore_ascii_case(old)) {
                 continue;
             }
             if self.take_away(old) {
@@ -627,17 +635,16 @@ impl Install {
     /// with the next one, and with `sweep_old_stages`.
     fn take_away(&self, version: &str) -> bool {
         let (folder, moved) = (self.root.join(version), self.root.join(format!("{STAGE}gone-{version}")));
-        if !is_version(version) || !release_files_only(&folder) || (moved.exists() && !release_files_only(&moved)) {
+        if !is_version(version) || !release_files_only(&folder) {
             return false;
         }
-        if moved.try_exists().unwrap_or(true) && std::fs::remove_dir_all(&moved).is_err() {
+        if moved.try_exists().unwrap_or(true) && (!release_files_only(&moved) || std::fs::remove_dir_all(&moved).is_err()) {
             return false;
         }
         if crate::os_fs::rename_over(&folder, &moved).is_err() {
             return false;
         }
-        let _ = std::fs::remove_dir_all(&moved);
-        true
+        std::fs::remove_dir_all(&moved).is_ok()
     }
 }
 

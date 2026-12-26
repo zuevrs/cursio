@@ -48,6 +48,9 @@ fn competing_windows_retry_after_a_cut_in_a_renamed_install() {
     put_beside(&other, "v3", &zip).unwrap();
     assert_eq!(std::fs::read(root.join(".recovered-v3/notes")).unwrap(), b"keep");
     assert_eq!(install.previous().as_deref(), Some("v1"));
+    std::fs::File::options().write(true).open(root.join("v1").join(EXE)).unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(86400)).unwrap();
+    assert!(install.plan("v3").unwrap().prune.contains(&file_of("v1").unwrap()));
     assert_eq!(std::fs::read(root.join(".recovered-stage-v3/partial")).unwrap(), b"extracting");
     let was = pointers(&install);
     let stale = other.plan("v4").unwrap();
@@ -91,4 +94,19 @@ fn a_delayed_refusal_cannot_undo_a_second_activation_of_the_same_version() {
     std::fs::write(renamed.join("notes"), b"mine").unwrap();
     assert!(sweep_old_stages(root, SystemTime::now() + 2 * STAGE_STALE_AFTER).is_empty());
     assert_eq!(std::fs::read(renamed.join("notes")).unwrap(), b"mine");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_redirected_build_is_neither_run_nor_removed() {
+    let area = Scratch::new("win-setup-link");
+    let other = Scratch::new("win-setup-neighbour");
+    let install = Install::at(area.create());
+    let path = other.create().join(EXE);
+    std::fs::write(&path, b"another install").unwrap();
+    crate::os_fs::symlink(other.path(), install.root().join("v2")).unwrap();
+    let zip = write_zip(area.path(), "other.zip", &release("v2", b"new"));
+    assert!(put_beside(&install, "v2", &zip).is_err());
+    assert!(super::beside::check(&install, "v2", 1, |_| panic!("outside the install")).is_err());
+    assert_eq!(std::fs::read(path).unwrap(), b"another install");
 }

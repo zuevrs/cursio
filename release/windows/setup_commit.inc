@@ -58,12 +58,14 @@ var
   Lines: TArrayOfString;
 begin
   Result := True;
+  if not FileExists(ExpandConstant('{app}\{#Version}\cursio.exe')) then
+    exit;
   if FileExists(ExpandConstant('{app}\current')) then
     if not LoadStringsFromFile(ExpandConstant('{app}\current'), Lines) then
       RaiseException(SysErrorMessage(DLLGetLastError));
   if GetArrayLength(Lines) > 0 then
-      if CompareText(Trim(Lines[0]), '{#Version}') = 0 then
-        Result := False;
+    if CompareText(Trim(Lines[0]), '{#Version}') = 0 then
+      Result := False;
   if FileExists(ExpandConstant('{app}\previous')) then
   begin
     if not LoadStringsFromFile(ExpandConstant('{app}\previous'), Lines) then
