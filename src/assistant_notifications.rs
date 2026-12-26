@@ -56,16 +56,35 @@ pub(crate) enum Milestone {
     Assigned,
     Permission(u32),
     Completed,
+    Blocked,
     Failed,
 }
 
 impl Milestone {
+    /// Resolve a fresh dispatcher receipt against the latest state of its round.
+    /// A closed question must not turn into a result when the UI catches up.
+    pub(crate) fn reported(seq: Option<u32>, outcome: Option<crate::assistant_tasks::phase::Outcome>) -> Option<Self> {
+        use crate::assistant_tasks::phase::Outcome;
+        match (seq, outcome) {
+            (Some(n), None) => Some(Self::Permission(n)),
+            (None, Some(Outcome::Done)) => Some(Self::Completed),
+            (None, Some(Outcome::Blocked)) => Some(Self::Blocked),
+            (None, Some(Outcome::Failed)) => Some(Self::Failed),
+            _ => None,
+        }
+    }
+
+    /// The caller's unread mark survives mute and is acknowledged by viewing that Thread.
+    pub(crate) fn mark_unread(self, watched: bool, attention: &mut bool) -> bool {
+        !watched && self != Self::Assigned && !std::mem::replace(attention, true)
+    }
+
     pub(crate) fn switch(self) -> Option<Kind> {
         match self {
             Self::Assigned => None,
             Self::Permission(_) => Some(Kind::Approval),
             Self::Completed => Some(Kind::Completed),
-            Self::Failed => Some(Kind::Failed),
+            Self::Blocked | Self::Failed => Some(Kind::Failed),
         }
     }
 
@@ -73,7 +92,7 @@ impl Milestone {
         let step = match self {
             Self::Assigned => "start".into(),
             Self::Permission(seq) => format!("ask-{seq}"),
-            Self::Completed | Self::Failed => "end".into(),
+            Self::Completed | Self::Blocked | Self::Failed => "end".into(),
         };
         format!("task/{task}/{round}/{step}")
     }
@@ -88,6 +107,38 @@ pub(crate) fn same_delivery<T: Eq>(expected: &T, round: u32, current: Option<(&T
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_results_and_requests_stay_local_until_seen() {
+        use crate::assistant_tasks::phase::Outcome;
+        use Milestone::*;
+        let a = "asst-1aa00000000000000000000000000004";
+        let b = "asst-1aa00000000000000000000000000005";
+        let mut chats = [false; 3];
+        set_muted(a, true).unwrap();
+        for (result, event) in [(Outcome::Blocked, Blocked), (Outcome::Failed, Failed), (Outcome::Done, Completed)] {
+            assert_eq!(Milestone::reported(None, Some(result)), Some(event));
+            assert_eq!(Milestone::reported(Some(2), Some(result)), None);
+            assert!(!allows(a, event.switch()));
+            assert!(allows(b, event.switch()));
+            assert!(event.mark_unread(false, &mut chats[1]));
+            assert!(!event.mark_unread(false, &mut chats[1]));
+            assert!(!event.mark_unread(true, &mut chats[0]));
+            assert_eq!(chats, [false, true, false]);
+            chats[1] = false;
+        }
+        assert_eq!(Milestone::reported(None, None), None);
+        assert_eq!(Milestone::reported(Some(3), None), Some(Permission(3)));
+        assert!(Permission(3).mark_unread(false, &mut chats[2]));
+        assert!(!Assigned.mark_unread(false, &mut chats[0]));
+        set_muted(a, false).unwrap();
+        set_enabled(a, Kind::Failed, false).unwrap();
+        assert!(!allows(a, Blocked.switch()));
+        assert!(allows(a, Completed.switch()));
+        set_enabled(a, Kind::Failed, true).unwrap();
+        assert!(allows(a, Blocked.switch()));
+        assert_eq!(chats, [false, false, true]);
+    }
 
     #[test]
     fn closing_reopening_and_reusing_a_pane() {
@@ -109,7 +160,7 @@ mod tests {
         assert_ne!(Assigned.key("a", 1), Assigned.key("b", 1));
         assert!(!allows("../", None));
         let id = "asst-1aa00000000000000000000000000003";
-        for event in [Assigned, Permission(1), Completed, Failed] {
+        for event in [Assigned, Permission(1), Completed, Blocked, Failed] {
             set_muted(id, true).unwrap();
             assert!(!allows(id, event.switch()));
             set_muted(id, false).unwrap();
