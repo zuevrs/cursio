@@ -3286,7 +3286,7 @@ pub(super) fn queue_menu(
                     .on_click(move |_, window, cx| {
                         view.update(cx, |this, cx| {
                             // The menu stays open for as long as it is read, and the queue goes on under it: a line that is not at its place any more is left alone.
-                            if !this.still_waits_at(place, &text, cx) {
+                            if !this.still_waits_at(place, &text, &files, cx) {
                                 return;
                             }
                             match name {

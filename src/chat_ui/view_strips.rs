@@ -328,8 +328,8 @@ impl ChatView {
     /// Whether the line with these words still waits at `place`, as the strip lists the lines now. A menu that was opened, or a hand that took a line, names the place that the line had
     /// then, and the queue goes on under it (the agent takes its first line to run it, or the program moves two of them): the place is another line's by then, or nobody's, and what is
     /// done from it is done to the wrong line.
-    pub(super) fn still_waits_at(&self, place: usize, text: &str, cx: &App) -> bool {
-        self.queued_lines(cx).0.get(place).is_some_and(|(_, words, _)| words == text)
+    pub(super) fn still_waits_at(&self, place: usize, text: &str, files: &[String], cx: &App) -> bool {
+        self.queued_lines(cx).0.get(place).is_some_and(|(_, words, paths)| words == text && paths == files)
     }
 
     /// What the message that waits for room waits for, in words: how many Threads work and how many the limit lets (`ChatLog::work_wait`, told by the program of the
@@ -385,7 +385,7 @@ impl ChatView {
                 let picked = fact.as_ref().is_some_and(|fact| picked_ids.contains(&fact.id));
                 let join = fact.as_ref().map(|fact| queue_join::MenuJoin { id: fact.id, parts: fact.parts, edited: fact.edited, picked });
                 let combined = fact.as_ref().filter(|fact| fact.parts >= 2).map(|fact| queue_join::combined_figure(fact.parts, roomy));
-                let menu = queue_menu(n, place, total, first_held, text.clone(), files, side_ok, join, &view);
+                let menu = queue_menu(n, place, total, first_held, text.clone(), files.clone(), side_ok, join, &view);
                 // What the hand takes: the line as the Thread has it, and the words that the card at the pointer says.
                 let (drag_text, drag_words) = (text.clone(), summary.clone());
                 // The one next thing is said at rest, in the quiet words; a menu for the rest and the way back show when the pointer is on the row or the keyboard is among them.
@@ -421,7 +421,7 @@ impl ChatView {
                     true => row,
                 };
                 let row = row.shown(shown).ways(ways, self.group_handle(&format!("queued-ways-{n}"), cx)).element(Seat::Field, theme, false);
-                self.queue_line(n, place, queue_drag::group(place, first_held, total), &drag_text, &drag_words, fact.map(|fact| fact.id), picked, row, cx)
+                self.queue_line(n, place, queue_drag::group(place, first_held, total), &drag_text, files, &drag_words, fact.map(|fact| fact.id), picked, row, cx)
             })
             .collect();
         // A line that left is put back where it stood, to shrink and clear away there while the lines under it come up.
