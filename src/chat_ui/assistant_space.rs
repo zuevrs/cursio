@@ -163,12 +163,13 @@ impl ChatView {
         // instead, but always read the current permissions, even for an already queued command.
         let terminal = self.terminal.read(cx);
         let scope = terminal.draft_scope();
-        let owner = scope.and_then(|scope| scope.split_once(':')).map(|(id, _)| id);
-        let target = self.assistant_page.target.as_ref().map(|target| target.assistant.as_str());
-        let Some(id) = target.or(owner) else {
-            return !self.assistant_page.given && scope.is_none();
-        };
-        owner.is_none_or(|bound| bound == id) && crate::workspace::assistant_toolbox::access::permits(id, key)
+        let target = self.assistant_page.target.as_ref().map(|target| {
+            (target.assistant.as_str(), target.project.as_str(), target.binding.as_deref())
+        });
+        if scope.is_none() && target.is_none() && !self.assistant_page.given {
+            return true;
+        }
+        crate::workspace::assistant_toolbox::permits_bound(terminal, target, key)
     }
 
     /// What the window says of the page now, with what it shows only where the page is the one that is drawn.
