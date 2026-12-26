@@ -22,6 +22,21 @@ fn private_path(value: &str) -> bool {
         || value.match_indices('/').any(|(at, _)| value[..at].chars().next_back().is_none_or(|c| c.is_whitespace() || matches!(c, '=' | '(' | '[' | '"' | '\'' | '`' | ':')))
 }
 
+// Do not display rejected text even in the local preview. Check spaced
+// credential labels too, before they can cross a clipboard boundary.
+pub(super) fn safe_text(value: &str) -> bool {
+    if private_path(value) || crate::typeahead::looks_secret(value) {
+        return false;
+    }
+    // A delimiter can hide a key prefix from the whitespace-based detector.
+    if value.split([':', ',', ';', '(', '[', '{', '"', '\'', '`']).any(crate::report::is_key_shape) {
+        return false;
+    }
+    let lower: String = value.chars().filter(|c| !c.is_whitespace()).map(|c| c.to_ascii_lowercase()).collect();
+    !["apikey", "cookie:", "authorization:", "privatekey", "accesskey", "signin:"]
+        .iter().any(|label| lower.contains(label))
+}
+
 impl Words {
     pub fn fields(&self) -> [&str; 3] {
         [&self.name, &self.role, &self.instructions]
@@ -33,10 +48,11 @@ impl Words {
             0 => &mut next.name,
             1 => &mut next.role,
             2 => &mut next.instructions,
+            3 => &mut next.agent,
             _ => return next,
         };
         if field.is_empty() {
-            *field = source.fields()[index].to_owned();
+            *field = if index == 3 { source.agent.clone() } else { source.fields()[index].to_owned() };
         } else {
             field.clear();
         }
@@ -46,7 +62,7 @@ impl Words {
     fn valid(&self) -> bool {
         let fields = self.fields();
         fields.iter().any(|s| !s.is_empty()) && fields.into_iter().zip(LIMITS).all(|(s, limit)| {
-            s.len() <= limit && !private_path(s) && s.trim() == s && !s.chars().any(|c| {
+            s.len() <= limit && safe_text(s) && s.trim() == s && !s.chars().any(|c| {
                 c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
             })
         })
@@ -228,5 +244,32 @@ mod delivery {
         recipients[0].role.clear();
         assert_eq!(recipients[1].role, source.role);
         assert_eq!(Words::decode(&line).unwrap(), source);
+    }
+}
+
+pub(super) fn unsupported(text: &str) -> bool {
+    text.strip_prefix("cursio:role:v").and_then(|body| body.split_once('/')).is_some_and(|(version, _)| {
+        !matches!(version, "1" | "2" | "3") && !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit())
+    })
+}
+
+#[cfg(test)]
+mod rejection {
+    use super::*;
+
+    #[test]
+    fn refuse_credentials_and_future_extensions_before_preview() {
+        for value in ["API key: example", "Cookie : sample", "Authorization : Basic abc", "Read /tmp/private", "private key = value", "key:ghp_012345678901234567890"] {
+            let line = format!("{PREFIX}00000000{:04x}{value}", value.len());
+            assert!(Words::decode(&line).is_none());
+            assert!(Words { instructions: value.into(), ..Words::default() }.encode().is_none());
+        }
+        let line = format!("{PREFIX}00000001A0000");
+        assert!(!unsupported(&line));
+        for version in ["0", "4", "03", "999"] {
+            let other = line.replace("v2/", &format!("v{version}/"));
+            assert!(unsupported(&other));
+            assert!(Words::decode(&other).is_none());
+        }
     }
 }

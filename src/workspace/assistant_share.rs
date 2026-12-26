@@ -2,6 +2,8 @@
 use super::*;
 use crate::assistants::{id::AssistantId, names, record::Scope};
 mod codec;
+mod review;
+use review::Review;
 mod template;
 use codec::{Once, Words};
 use template::Template;
@@ -51,7 +53,16 @@ impl Item {
             && crate::graphemes::without_unseen_keeping_joiners(&words.instructions) == words.instructions
             && !words.instructions.contains('\u{ad}')
             && crate::graphemes::clusters(&words.instructions).count() <= 600
-            && !words.fields().into_iter().any(crate::typeahead::looks_secret)
+    }
+}
+
+fn field_action(index: usize, included: bool) -> (&'static str, &'static str) {
+    if included {
+        [("assistant-share-name", tr!("Exclude name")), ("assistant-share-toggle-role", tr!("Exclude role")),
+         ("assistant-share-instructions", tr!("Exclude instructions")), ("assistant-share-agent", tr!("Exclude agent"))][index]
+    } else {
+        [("assistant-share-name", tr!("Include name")), ("assistant-share-toggle-role", tr!("Include role")),
+         ("assistant-share-instructions", tr!("Include instructions")), ("assistant-share-agent", tr!("Include agent"))][index]
     }
 }
 
@@ -59,10 +70,10 @@ enum Step {
     Choose,
     Paste,
     Export(Item),
-    Import(Item),
+    Import(Review),
     Copy(Item),
-    Draft(Item),
-    Clear(Item),
+    Draft(Review),
+    Clear(Review),
 }
 
 fn name_taken(snapshot: &crate::assistants::snapshot::Snapshot, candidate: &str) -> bool {
@@ -98,7 +109,7 @@ impl Workspace {
         let labels = [tr!("Name"), tr!("Role"), tr!("Instructions")];
         let heading = match step {
             Step::Choose => {
-                rows.push(("assistant-share-role", tr!("Preview current template"), Step::Export(Item::Custom(current()))));
+                rows.push(("assistant-share-role", tr!("Preview current template"), Step::Export(Item::Custom(Words { instructions: String::new(), ..current() }))));
                 for (id, item) in ["assistant-share-review", "assistant-share-plan", "assistant-share-guide"]
                     .into_iter().zip(Template::ALL)
                 {
@@ -116,64 +127,115 @@ impl Workspace {
                 tr!("Local assistant template")
             }
             Step::Paste => {
-                let item = cx.read_from_clipboard().and_then(|clip| clip.text())
-                    .and_then(|text| Item::parse(&text)).filter(Item::ready);
+                let clipboard = cx.read_from_clipboard().and_then(|clip| clip.text()).unwrap_or_default();
+                let item = Item::parse(&clipboard).filter(Item::ready);
                 let Some(item) = item else {
                     self.share_step(pane, owner, Step::Choose, window, cx);
-                    self.say_here(tr!("Check the template for missing text, paths or secrets.").to_string(), true, cx);
+                    let reason = if codec::unsupported(&clipboard) {
+                        tr!("Unsupported template version. Ask for a compatible copy.")
+                    } else {
+                        tr!("Check the template for missing text, paths or secrets.")
+                    };
+                    self.say_here(reason.to_string(), true, cx);
                     return;
                 };
-                return self.share_step(pane, owner, Step::Import(item), window, cx);
+                return self.share_step(pane, owner, Step::Import(Review::new(clipboard, item.words())), window, cx);
             }
-            Step::Export(ref item) | Step::Import(ref item) => {
-                let exporting = matches!(&step, Step::Export(_));
+            Step::Import(ref review) => {
+                if !codec::still_current(Some(&review.original), cx.read_from_clipboard().and_then(|clip| clip.text()).as_deref()) {
+                    self.share_step(pane, owner, Step::Choose, window, cx);
+                    self.say_here(tr!("Clipboard changed. Review the template again.").to_string(), true, cx);
+                    return;
+                }
+                let source = &review.source;
+                let local = current();
+                let selected = &review.selected;
+                let taken = name_taken(&snapshot, &selected.name);
+                let offered = !source.agent.is_empty() && self.offers_shared_agent(&source.agent);
+                preview.push(tr!("New draft without Project or access").to_string());
+                preview.push(tr!("Compare with the open assistant").to_string());
+                if taken {
+                    preview.push(tr!("Name taken. Enter a new name in the draft.").to_string());
+                }
+                for (index, value) in source.fields().into_iter().enumerate() {
+                    if value.is_empty() {
+                        continue;
+                    }
+                    let difference = if value == local.fields()[index] { tr!("Same") } else { tr!("Different") };
+                    let skipped = selected.fields()[index].is_empty() || (index == 0 && taken);
+                    let status = if skipped { tr!("Skipped") } else { tr!("Included") };
+                    preview.push(format!("{} · {} · {}", labels[index], difference, status));
+                    preview.extend(lines(value, window, cx));
+                    if index == 0 && taken {
+                        continue;
+                    }
+                    let (id, label) = field_action(index, !selected.fields()[index].is_empty());
+                    rows.push((id, label, Step::Import(review.toggle(index))));
+                }
+                if !source.agent.is_empty() {
+                    let status = if !offered {
+                        tr!("Agent unavailable")
+                    } else if selected.agent.is_empty() {
+                        tr!("Skipped")
+                    } else if source.agent == local.agent {
+                        tr!("Same")
+                    } else {
+                        tr!("Different")
+                    };
+                    preview.push(format!("{} · {} · {}", tr!("Agent"), crate::assistants::lines::agent_name(&source.agent), status));
+                    if offered {
+                        let (id, label) = field_action(3, !selected.agent.is_empty());
+                        rows.push((id, label, Step::Import(review.toggle(3))));
+                    }
+                }
+                if selected.agent.is_empty() || !offered {
+                    preview.push(tr!("Choose an agent in the new draft").to_string());
+                }
+                if review.draft(Some(&review.original), taken, offered).is_some() {
+                    rows.push(("assistant-share-draft", tr!("Open new draft"), Step::Draft(review.clone())));
+                } else {
+                    preview.push(tr!("Include a name, role or instructions to continue").to_string());
+                }
+                rows.push(("assistant-share-clear", tr!("Clear template from clipboard"), Step::Clear(review.clone())));
+                tr!("Review incoming fields")
+            }
+            Step::Export(ref item) => {
                 let words = item.words();
                 preview.push(tr!("Local copy only. No live access.").to_string());
-                if words.agent.is_empty() {
-                    preview.push(tr!("Choose an agent in the new draft").to_string());
-                } else {
+                let source = current();
+                if matches!(item, Item::Custom(_)) && !source.instructions.is_empty() && words.instructions.is_empty() {
+                    preview.push(tr!("Instructions excluded").to_string());
+                }
+                if !words.agent.is_empty() {
                     preview.push(format!("{} · {}", tr!("Agent"), crate::assistants::lines::agent_name(&words.agent)));
                 }
-                let source = if exporting { current() } else { Words::default() };
+                if matches!(item, Item::Custom(_)) && !source.agent.is_empty() {
+                    let (id, label) = field_action(3, !words.agent.is_empty());
+                    rows.push((id, label, Step::Export(Item::Custom(words.toggled(&source, 3)))));
+                }
                 for (index, value) in words.fields().into_iter().enumerate() {
                     let included = !value.is_empty();
                     if included {
                         preview.push(labels[index].to_string());
-                        if value.len() <= 4096 && !value.chars().any(char::is_control) {
+                        if value.len() <= 4096 && codec::safe_text(value) && !value.chars().any(char::is_control) {
                             preview.extend(lines(value, window, cx));
                         } else {
-                            preview.push(tr!("This field is too long or contains controls").to_string());
+                            preview.push(tr!("Field blocked. Exclude it to continue.").to_string());
                         }
                     }
-                    if exporting && matches!(item, Item::Custom(_)) && !source.fields()[index].is_empty() {
+                    if matches!(item, Item::Custom(_)) && !source.fields()[index].is_empty() {
                         let changed = words.toggled(&source, index);
-                        let (id, label) = if included {
-                            [("assistant-share-name", tr!("Exclude name")), ("assistant-share-toggle-role", tr!("Exclude role")),
-                             ("assistant-share-instructions", tr!("Exclude instructions"))][index]
-                        } else {
-                            [("assistant-share-name", tr!("Include name")), ("assistant-share-toggle-role", tr!("Include role")),
-                             ("assistant-share-instructions", tr!("Include instructions"))][index]
-                        };
+                        let (id, label) = field_action(index, included);
                         rows.push((id, label, Step::Export(Item::Custom(changed))));
                     }
                 }
-                if exporting {
-                    if item.ready() {
-                        preview.push(tr!("Exclude fields with private details or credentials").to_string());
-                        rows.push(("assistant-share-copy", tr!("Copy template"), Step::Copy(item.clone())));
-                    } else {
-                        preview.push(tr!("Select a field. Remove paths, secrets and long text.").to_string());
-                    }
-                    tr!("Template contents")
+                if item.ready() {
+                    preview.push(tr!("Exclude fields with private details or credentials").to_string());
+                    rows.push(("assistant-share-copy", tr!("Copy template"), Step::Copy(item.clone())));
                 } else {
-                    preview.push(tr!("New draft without Project or access").to_string());
-                    if name_taken(&snapshot, &words.name) {
-                        preview.push(tr!("Name taken. Enter a new name in the draft.").to_string());
-                    }
-                    rows.push(("assistant-share-clear", tr!("Clear template from clipboard"), Step::Clear(item.clone())));
-                    rows.push(("assistant-share-draft", tr!("Open new draft"), Step::Draft(item.clone())));
-                    tr!("Included in the draft")
+                    preview.push(tr!("Select a field. Remove paths, secrets and long text.").to_string());
                 }
+                tr!("Template contents")
             }
             Step::Copy(item) => {
                 if let Some(line) = item.line().filter(|_| item.ready()) {
@@ -184,7 +246,7 @@ impl Workspace {
             }
             Step::Draft(ref item) | Step::Clear(ref item) => {
                 let clipboard = cx.read_from_clipboard().and_then(|clip| clip.text());
-                if !codec::still_current(item.line().as_deref(), clipboard.as_deref()) {
+                if !codec::still_current(Some(&item.original), clipboard.as_deref()) {
                     self.share_step(pane, owner, Step::Choose, window, cx);
                     self.say_here(tr!("Clipboard changed. Review the template again.").to_string(), true, cx);
                     return;
@@ -198,10 +260,16 @@ impl Workspace {
                     self.say_here(tr!("Finish the open assistant draft first").to_string(), true, cx);
                     return;
                 }
-                let Words { agent, mut name, role, instructions } = item.words();
-                if name_taken(&snapshot, &name) {
-                    name.clear();
+                let taken = name_taken(&snapshot, &item.selected.name);
+                let offered = !item.selected.agent.is_empty() && self.offers_shared_agent(&item.selected.agent);
+                if !item.selected.agent.is_empty() && !offered {
+                    let mut updated = item.clone();
+                    updated.selected.agent.clear();
+                    return self.share_step(pane, owner, Step::Import(updated), window, cx);
                 }
+                let Some(Words { agent, name, role, instructions }) = item.draft(clipboard.as_deref(), taken, offered) else {
+                    return self.share_step(pane, owner, Step::Import(item.clone()), window, cx);
+                };
                 return self.open_shared_role(agent, name, role, instructions, window, cx);
             }
         };
@@ -240,7 +308,7 @@ impl Workspace {
                         }
                         let Some(next) = pending.take().and_then(|steps| steps.into_iter().nth(index)) else { return };
                         this.close_tab_menu(window, cx);
-                        if matches!(&next, Step::Export(Item::Custom(_)) | Step::Copy(Item::Custom(_)))
+                        if matches!(&next, Step::Export(Item::Custom(_)) | Step::Copy(Item::Custom(_)) | Step::Draft(_))
                             && !this.assistants.store.read().get(&id).is_some_and(|one| one.revision == revision)
                         {
                             this.share_step(pane, &id, Step::Choose, window, cx);
