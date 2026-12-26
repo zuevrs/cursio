@@ -96,6 +96,20 @@ fn the_codex_preview_requires_its_own_press_and_can_end_while_connecting() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn retry_explains_the_specific_resource_that_must_be_restored() {
+    use crate::codex_bridge::subscription::Stage;
+    let mut m = call("Codex", "one", Phase::Idle, None);
+    let mut causes = std::collections::HashSet::new();
+    for stage in [Stage::DeviceUnavailable, Stage::VoiceUnavailable, Stage::AccountChanged, Stage::WindowLost, Stage::Failed] {
+        m.what = What::Direct { mic: Default::default(), call: 9, stage, history: false, window: false };
+        let card = plan(&m, 420.);
+        assert!(card.ways.iter().any(|button| button.event == Some(CallPanelEvent::Retry)));
+        assert!(!card.said.is_empty() && causes.insert(card.said.to_string()));
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn the_microphone_and_consent_belong_to_one_attempt() {
     use crate::codex_bridge::subscription::{Mic, Stage};
     let mut m = call("Codex", "one", Phase::Idle, None);

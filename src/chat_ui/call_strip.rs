@@ -459,7 +459,6 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
                 Stage::Offer if *history => tr!("Codex receives audio. Talk with agent sends tasks to this Thread. With history also shares up to 6 messages."),
                 Stage::Offer => tr!("Codex receives audio. Talk with agent also sends tasks to this Thread."),
                 Stage::WindowLost => tr!("Window control ended. Choose the window again to allow control."),
-                Stage::Failed | Stage::AccountChanged | Stage::VoiceUnavailable | Stage::DeviceUnavailable => tr!("Codex Voice stopped"),
                 Stage::DeviceUnavailable => tr!("Check microphone access and the selected audio devices, then start a new call."),
                 Stage::VoiceUnavailable => tr!("Voice unavailable. Choose Service default in Settings → Dictation and retry."),
                 Stage::AccountChanged => tr!("The ChatGPT account check failed. Check the Codex account and try again."),

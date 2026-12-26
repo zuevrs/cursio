@@ -834,7 +834,7 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
             dispatch.interrupt();
             next = None;
         }
-        let ready = super::live::media::release(&mut interrupt.pending, drained, (!interrupt.outstanding.is_empty()), stop);
+        let ready = super::live::media::release(&mut interrupt.pending, drained, !interrupt.outstanding.is_empty(), stop);
         if let Some((text, handoff)) = ready && !dispatch.busy() && next.is_none()
             && deadline.is_none_or(|at| Instant::now() < at) {
             let outcome = route_order(&text, thread, &mut press, stop, &mut next, &mut dispatch, handoff);
