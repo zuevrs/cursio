@@ -25,8 +25,12 @@ impl Workspace {
             return;
         }
         let (record, dirs, busy) = (self.update.record.clone(), self.update.places(), self.update_going());
+        let omp_line = crate::update_check::thread_program::line_of(crate::vendors::VendorId::Omp, &self.config);
         self.update.reread = Some(cx.spawn(async move |this, cx| {
-            let found = cx.background_executor().spawn(async move { reread::reread(&record, &dirs, &busy) }).await;
+            let found = cx.background_executor().spawn(async move {
+                crate::update_check::thread_program::repair_reread(&record, &dirs, &busy, &omp_line);
+                reread::reread(&record, &dirs, &busy)
+            }).await;
             let _ = this.update(cx, |this, cx| this.update_reread_finished(found, cx));
         }));
     }

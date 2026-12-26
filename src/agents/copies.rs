@@ -75,7 +75,7 @@ pub(super) fn keep(asked: &[String], has: &ShellHas) {
 
 /// The count of the changes of what the shell said (`MOVED`).
 pub fn generation() -> u64 {
-    MOVED.load(Ordering::Acquire)
+    MOVED.load(Ordering::Acquire).wrapping_add(crate::update_check::thread_program::selection_generation())
 }
 
 /// Whether two ways are one file: the same way, two spellings of one place that a PC does not tell apart (`os_fs::same_place`: `C:\Ann\npm\codex.cmd` and `c:/ann/NPM/CODEX.CMD`, a `\\?\` in front), which
@@ -97,6 +97,9 @@ fn shells_copy(binary: &str, dirs: &[PathBuf], said: Option<PathBuf>) -> Option<
 /// THE rule: the copy of the program `binary` among the folders `dirs` that the shell runs, for the program of a card; none for any other name, on a PC, and where the shell has not said (the caller goes on
 /// with the first copy of its folders, `os_exec::find_in`).
 pub(super) fn pick(binary: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    if let Some(path) = crate::update_check::thread_program::preferred(binary, dirs) {
+        return Some(path);
+    }
     if cfg!(not(unix)) || !is_card_program(binary) {
         return None;
     }
@@ -106,6 +109,10 @@ pub(super) fn pick(binary: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
 /// THE rule over what the folders have already answered (`kept_programs`, which asks each folder what it has and takes the first answer): of the copies `found`, in the order of the folders, the one that the shell runs
 /// where it is one of them, else the first. None where no folder had one.
 pub(super) fn prefer(binary: &str, found: &[PathBuf]) -> Option<PathBuf> {
+    let dirs: Vec<_> = found.iter().filter_map(|path| path.parent().map(PathBuf::from)).collect();
+    if let Some(path) = crate::update_check::thread_program::preferred(binary, &dirs) {
+        return Some(path);
+    }
     if cfg!(unix)
         && is_card_program(binary)
         && let Some(runs) = said(binary)

@@ -258,7 +258,7 @@ pub fn read_after_update(vendor: VendorId, dirs: &[PathBuf], before: Option<&str
     {
         catalogue::forget_version_of(&program);
     }
-    super::thread_program::tied_read(vendor, dirs, line, read)
+    super::thread_program::verified_read(vendor, dirs, before, line, read)
 }
 
 /// The version of `vendor`'s program read again at the very place that the window launched it from, as `read_again` reads it: after an update the program is not looked for again among the places

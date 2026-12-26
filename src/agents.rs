@@ -1091,12 +1091,10 @@ pub fn find(binary: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
 /// the order of the directories (`os_exec::find_all_in`).
 pub fn find_all(binary: &str, dirs: &[PathBuf]) -> Vec<PathBuf> {
     let mut all = crate::os_exec::find_all_in(binary, dirs);
-    if let Some(runs) = copies::pick(binary, dirs)
-        && let Some(at) = all.iter().position(|copy| copies::same_file(copy, &runs))
-    {
+    if let Some(runs) = copies::pick(binary, dirs) {
         // A link in an earlier folder may have taken this file's place. Keep the path the shell
         // selected so the launch, the Agents page and the update record name the same program.
-        all.remove(at);
+        all.retain(|copy| !copies::same_file(copy, &runs));
         all.insert(0, runs);
     }
     all
