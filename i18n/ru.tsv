@@ -13164,3 +13164,15 @@ Name taken. Enter a new name in the draft.	Имя занято. Введите �
 Clear template from clipboard	Удалить шаблон из буфера обмена
 Clipboard changed. Review the template again.	Буфер обмена изменился. Проверьте шаблон ещё раз.
 Template removed from clipboard	Шаблон удалён из буфера обмена
+Check microphone access and the selected input and output in System Settings, then start a new call.	Проверьте доступ к микрофону и выбранные устройства ввода и вывода в системных настройках, затем начните новый звонок.
+Complete sign-in in the new tab.	Завершите вход в новой вкладке.
+If you canceled, choose Sign in again. After signing in, return to the original Thread and retry. Refresh updates limits only.	Если вы отменили вход, выберите «Войти снова». После входа вернитесь в исходный тред и повторите попытку. Обновление проверяет только лимиты.
+Thread actions	Действия с тредом
+Refresh Thread report	Обновить сведения о треде
+Unblock	Разблокировать
+Cannot read assistant restrictions. Reopen to retry.	Не удалось прочитать ограничения ассистента. Откройте меню снова.
+This assistant · Slash commands and MCP permission requests	Этот ассистент · Команды с / и запросы разрешений MCP
+Could not change access. Reopen and try again.	Не удалось изменить доступ. Откройте меню и повторите попытку.
+Block removed. Existing permissions still apply.	Блокировка снята. Действующие разрешения сохранены.
+Blocked for this assistant	Заблокировано для этого ассистента
+Blocked in assistant settings	Заблокировано в настройках ассистента
