@@ -130,3 +130,54 @@ pub(crate) fn tie(
         Err(why) => Tie::Unread { why },
     }
 }
+
+/// Rank only programs already eligible for launch. A saved path is a preference
+/// among those answers and can never add a directory to the search.
+pub(crate) fn best_copy(
+    current: &Path,
+    version: &str,
+    copies: &[PathBuf],
+    read: impl Fn(&Path) -> Result<String, String>,
+    newer: impl Fn(&str, &str) -> bool,
+) -> Option<(PathBuf, String)> {
+    let mut best = None;
+    for copy in copies {
+        if copy == current {
+            continue;
+        }
+        let Ok(found) = read(copy) else { continue };
+        let highest = best.as_ref().map_or(version, |(_, value): &(PathBuf, String)| value.as_str());
+        if newer(highest, &found) {
+            best = Some((copy.clone(), found));
+        }
+    }
+    best
+}
+
+/// An npm shim may share its folder with a native binary. Ignore the
+/// extensionless Unix script and unrelated files allowed by a custom PATHEXT.
+pub(crate) fn launch_name(binary: &str, name: &str, windows: bool) -> bool {
+    if !windows {
+        return name == binary;
+    }
+    name.rsplit_once('.').is_some_and(|(stem, ext)| {
+        stem.eq_ignore_ascii_case(binary) && ["exe", "com", "cmd", "bat", "ps1"].iter().any(|ending| ext.eq_ignore_ascii_case(ending))
+    })
+}
+
+/// Rebuild the command from today's search folders and program extensions.
+/// Ignore a missing copy or a record that tries to introduce a new command.
+pub(crate) fn eligible(
+    binary: &str,
+    saved: &Path,
+    dirs: &[PathBuf],
+    names: Vec<String>,
+    windows: bool,
+    runs: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    let dir = dirs.iter().find(|dir| dir.is_absolute() && Some(dir.as_path()) == saved.parent())?;
+    names.into_iter()
+        .filter(|name| launch_name(binary, name, windows))
+        .map(|name| dir.join(name))
+        .find(|path| path == saved && runs(path))
+}

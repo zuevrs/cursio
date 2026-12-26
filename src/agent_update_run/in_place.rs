@@ -43,7 +43,13 @@ pub fn in_place(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], befor
         std::thread::sleep(way.later());
         match read() {
             Ok(now) if now != still => came = State::Done { now },
-            _ => {
+            Err(why) => came = unread(&why),
+            Ok(_) => {
+                if let Some(first) = program.as_deref()
+                    && let Some(now) = thread_program::recover(vendor, dirs, way.line(), first, &still)
+                {
+                    return State::Done { now };
+                }
                 if let (Some(first), State::Stayed { elsewhere, .. }) = (program.as_deref(), &mut came) {
                     *elsewhere = newer_copy(vendor, first, &still, dirs);
                 }

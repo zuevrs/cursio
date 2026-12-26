@@ -254,3 +254,46 @@ fn a_reading_that_finds_no_version_lets_go_of_nothing() {
     assert!(read_after_update(VendorId::Claude, &dirs, Some("2.1.2"), &[]).is_err());
     assert!(fake_update::forgotten().is_empty());
 }
+
+#[test]
+fn omp_update_reread_and_fresh_lookup_agree_and_an_explicit_line_wins() {
+    use crate::update_check::thread_program::{CHOICE_DIR, preferred};
+    let computer = Computer::new("omp-two-programs");
+    let dirs = [computer.root().join("old"), computer.root().join("new")];
+    let [old, new] = dirs.each_ref().map(|dir| dir.join("omp"));
+    for (folder, version) in dirs.iter().zip(["18.6.1", "19.4.0"]) {
+        std::fs::create_dir(folder).unwrap();
+        crate::testkit::stage::executable(&folder.join("omp"), format!("#!/bin/sh\ncase \"$1\" in\n--version) echo {version} ;;\nupdate) exit 0 ;;\n*) exit 1 ;;\nesac\n"));
+    }
+    let way = fake_update::way(&[dirs[0].as_path(), dirs[1].as_path()], AMPLE);
+    let agent = VendorId::Omp;
+    CHOICE_DIR.with(|dir| dir.replace(Some(computer.root().to_path_buf())));
+    let own = vec![old.to_str().unwrap().to_owned(), "--mode".into(), "rpc".into()];
+    assert_eq!(crate::agents::find("omp", &dirs), Some(old.clone()));
+    assert_eq!(read_after_update(agent, &dirs, Some("18.6.1"), &own), Ok("18.6.1".into()));
+    assert_eq!(preferred("omp", &dirs), None);
+    let result = in_place(&way, agent, "omp update", &dirs, Some("18.6.1"));
+    assert!(matches!(result, State::Done { ref now } if now == "19.4.0"), "{result:?}");
+    assert_eq!(preferred("omp", &dirs), Some(new.clone()));
+    assert_eq!(preferred("omp", &dirs[..1]), None);
+    assert_eq!(crate::agents::on_path(old.to_str().unwrap()), old);
+    assert_eq!(crate::agents::find("omp", &dirs), Some(new));
+    assert_eq!(read_after_update(agent, &dirs, Some("18.6.1"), &[]), Ok("19.4.0".into()));
+    assert_eq!(read_after_update(agent, &dirs, Some("18.6.1"), &own), Err(crate::update_check::agents::OTHER_COPY.into()));
+    CHOICE_DIR.with(|dir| dir.replace(None));
+}
+
+#[test]
+fn a_terminal_update_can_recover_the_second_omp_without_a_button_press() {
+    use crate::update_check::thread_program::CHOICE_DIR;
+    let computer = Computer::new("omp-tab");
+    let dirs = [computer.root().join("one"), computer.root().join("two")];
+    for (folder, version) in dirs.iter().zip(["18.6.1", "19.2.0"]) {
+        std::fs::create_dir(folder).unwrap();
+        crate::testkit::stage::executable(&folder.join("omp"), format!("#!/bin/sh\necho {version}\n"));
+    }
+    CHOICE_DIR.with(|dir| dir.replace(Some(computer.root().to_path_buf())));
+    assert_eq!(read_after_update(VendorId::Omp, &dirs, Some("18.6.1"), &[]), Ok("19.2.0".into()));
+    assert_eq!(crate::agents::find("omp", &dirs), Some(dirs[1].join("omp")));
+    CHOICE_DIR.with(|dir| dir.replace(None));
+}

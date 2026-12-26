@@ -280,3 +280,55 @@ fn an_update_is_told_for_the_program_that_a_line_of_the_persons_own_names_and_fo
     assert_eq!(tie("2.1.9", &updated, &by_line(&nightly, false), same, newer, never_read), Tie::Took, "a wrapper's program is not known: the update stands as it was told, and nothing is read");
     assert_eq!(tie("2.1.9", &updated, &by_line(&nightly, true), same, newer, |_| Err("it did not answer".to_string())), Tie::Unread { why: "it did not answer".to_string() }, "a file that says no version is told so");
 }
+
+#[test]
+fn wrappers_are_programs_only_on_the_right_platform() {
+    use super::thread_tie::launch_name;
+    for name in ["OMP.CMD", "omp.exe", "omp.bat", "omp.ps1", "omp.com"] {
+        assert!(launch_name("omp", name, true));
+        assert!(!launch_name("omp", name, false));
+    }
+    for name in ["omp", "omp.js", "omp.cmd.exe", "other.exe"] {
+        assert!(!launch_name("omp", name, true));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_next_launch_uses_the_highest_readable_release() {
+    use super::thread_tie::best_copy;
+    use std::process::Command;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::io::Write;
+    let root = std::env::temp_dir().join(format!("omp-conflict-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    std::fs::create_dir(&root).unwrap();
+    let mut copies = Vec::new();
+    for version in ["18.6.1", "19.1.0", "19.10.0", "19.2.0", "broken"] {
+        let dir = root.join(version);
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("omp");
+        let mut file = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o700).open(&path).unwrap();
+        writeln!(file, "#!/bin/sh\necho {version}").unwrap();
+        copies.push(path);
+    }
+    let read = |file: &Path| {
+        let out = Command::new(file).env_clear().arg("--version").output().unwrap();
+        Ok(String::from_utf8(out.stdout).unwrap().trim().to_owned())
+    };
+    let old = &copies[0];
+    assert_eq!(best_copy(old, &read(old).unwrap(), &copies, read, crate::update_version::is_newer), Some((copies[2].clone(), "19.10.0".into())));
+    assert_eq!(best_copy(&copies[2], "19.10.0", &copies, read, crate::update_version::is_newer), None);
+}
+
+#[test]
+fn a_saved_windows_wrapper_must_still_be_an_exact_candidate_on_restart() {
+    use super::thread_tie::eligible;
+    let folder = if cfg!(windows) { PathBuf::from(r"C:\Tools With Spaces") } else { PathBuf::from("/tools with spaces") };
+    let wrapper = folder.join("omp.cmd");
+    let names = || vec!["omp.exe".into(), "omp.cmd".into()];
+    assert_eq!(eligible("omp", &wrapper, &[folder.clone()], names(), true, |path| path == wrapper), Some(wrapper.clone()));
+    assert_eq!(eligible("omp", &wrapper, &[], names(), true, |_| true), None);
+    assert_eq!(eligible("omp", &wrapper, &[folder.clone()], names(), true, |_| false), None);
+    assert_eq!(eligible("omp", &folder.join("other.cmd"), &[folder.clone()], names(), true, |_| true), None);
+    assert_eq!(eligible("omp", &wrapper, &[folder], vec!["omp.exe".into()], true, |_| true), None);
+}

@@ -296,3 +296,14 @@ fn the_line_that_starts_a_thread_is_the_persons_where_the_setup_has_one_for_that
     assert_eq!(line_of(VendorId::Claude, &own("Claude Code")), WRAPPER_LINE, "an agent of the person's own that takes the card's name stands in its place");
     assert!(line_of(VendorId::Claude, &own("My own agent")).is_empty(), "an agent of another name is another agent, and no Thread of this one");
 }
+
+#[test]
+fn the_direct_omp_line_resolves_again_but_a_wrapper_keeps_its_own_rules() {
+    let computer = Computer::new("next-omp");
+    let folder = computer.root().join("tools");
+    std::fs::create_dir(&folder).unwrap();
+    let path = crate::testkit::stage::executable(&folder.join("omp"), "#!/bin/sh\necho 19.2.0\n");
+    assert!(matches!(next(VendorId::Omp, &[&folder], &[], true), Next::Found(program) if program == path));
+    let custom = vec!["wrapper".to_string(), "omp".to_string()];
+    assert_eq!(next_thread(VendorId::Omp, &[folder], &custom, &|_| None, true), Next::Unknown);
+}

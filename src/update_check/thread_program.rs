@@ -88,8 +88,11 @@ pub(crate) fn next_thread(vendor: VendorId, dirs: &[PathBuf], line: &[String], s
     if let Some(first) = line.first() {
         let own = thread_tie::program_next(Some(OsStr::new(first)), is_card_program(spec.tui_binary, first));
         if own != Next::Unknown {
-            return own;
+            return resolve_ending(own);
         }
+    }
+    if direct(vendor, line) {
+        return crate::agents::find(spec.tui_binary, dirs).map_or(Next::Unknown, Next::Found);
     }
     let words: Option<Vec<String>> = if line.is_empty() {
         spec.default_acp_command.map(|command| command.split_whitespace().map(str::to_string).collect())
@@ -101,12 +104,12 @@ pub(crate) fn next_thread(vendor: VendorId, dirs: &[PathBuf], line: &[String], s
             let Some(command) = words else { return Next::Unknown };
             let recognised = crate::vendors::acp_vendor(&command, "", false).is_some_and(|card| card.id == vendor);
             let handed = crate::acp::cli::own_program_env(&command, false, &|word| says(word).is_some(), dirs).map(|(_, program)| program);
-            thread_tie::claude_next(recognised, handed, says(name).as_deref())
+            resolve_ending(thread_tie::claude_next(recognised, handed, says(name).as_deref()))
         }
         Some(Reach::Relay) if vendor == VendorId::Codex => {
             let Some(command) = words else { return Next::Unknown };
             let found = crate::agents::find(spec.tui_binary, dirs);
-            thread_tie::codex_line_next(crate::codex_bridge::is_registry_adapter(&command), says(ADAPTER_WORD).as_deref(), says(RELAY_WORD).as_deref(), is_cursio, found)
+            resolve_ending(thread_tie::codex_line_next(crate::codex_bridge::is_registry_adapter(&command), says(ADAPTER_WORD).as_deref(), says(RELAY_WORD).as_deref(), is_cursio, found))
         }
         _ => Next::Unknown,
     }
@@ -143,5 +146,131 @@ pub(super) fn tied_read_with(
         Tie::Took => read,
         Tie::Stayed { .. } => Err(agents::OTHER_COPY.to_string()),
         Tie::Unread { why } => Err(why),
+    }
+}
+
+/// Only a card that starts its binary directly can change the default this way.
+/// An adapter, a wrapper and a configured command keep their own launch rules.
+fn direct(vendor: VendorId, line: &[String]) -> bool {
+    let spec = vendor.spec();
+    line.is_empty() && spec.default_acp_command.and_then(|command| command.split_whitespace().next()) == Some(spec.tui_binary)
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static CHOICE_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+static SELECTION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Include a change of launcher in caches keyed by the shell lookup.
+pub(crate) fn selection_generation() -> u64 {
+    SELECTION.load(std::sync::atomic::Ordering::Acquire)
+}
+
+fn choice_file(binary: &str) -> Option<PathBuf> {
+    if binary.is_empty() || !binary.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')) {
+        return None;
+    }
+    #[cfg(test)]
+    let root = CHOICE_DIR.with(|dir| dir.borrow().clone())?;
+    #[cfg(not(test))]
+    let root = crate::config::data_dir();
+    Some(root.join(format!("updated-{binary}.json")))
+}
+
+/// Called off the drawing thread by both the launch lookup and the program
+/// table. Never execute a path supplied by the state file.
+pub(crate) fn preferred(binary: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    if !crate::vendors::all().iter().any(|id| id.spec().tui_binary == binary && direct(*id, &[])) {
+        return None;
+    }
+    let file = choice_file(binary)?;
+    if std::fs::metadata(&file).ok()?.len() > 32768 {
+        return None;
+    }
+    let saved: PathBuf = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    thread_tie::eligible(binary, &saved, dirs, crate::os_exec::program_names(binary), cfg!(windows), crate::os_fs::is_executable)
+}
+
+/// A successful updater can leave its original launcher untouched. Probe
+/// alternatives only on an unchanged read, never on a redraw or normal spawn.
+pub(crate) fn recover(vendor: VendorId, dirs: &[PathBuf], line: &[String], current: &Path, still: &str) -> Option<String> {
+    if !direct(vendor, line) || !current.is_absolute() {
+        return None;
+    }
+    let binary = vendor.spec().tui_binary;
+    let file = choice_file(binary)?;
+    let dirs = crate::agents::with_shell_dirs(dirs);
+    let mut copies = Vec::new();
+    for dir in dirs.iter().filter(|dir| dir.is_absolute()) {
+        for name in crate::os_exec::program_names(binary) {
+            if !thread_tie::launch_name(binary, &name, cfg!(windows)) {
+                continue;
+            }
+            let path = dir.join(name);
+            if crate::os_fs::is_executable(&path) && !crate::agents::copies::same_file(current, &path)
+                && !copies.iter().any(|other: &PathBuf| crate::agents::copies::same_file(other, &path))
+            {
+                copies.push(path);
+            }
+        }
+    }
+    let read = |path: &Path| {
+        crate::catalogue::forget_version_of(path);
+        agents::read_exactly(vendor, path)
+    };
+    let (path, version) = thread_tie::best_copy(current, still, &copies, read, crate::update_version::is_newer)?;
+    if read(&path).ok()? != version {
+        return None;
+    }
+    crate::catalogue::forget_version_of(current);
+    let bytes = serde_json::to_vec(&path).ok()?;
+    crate::atomic_file::write(&file, &bytes, crate::atomic_file::PRIVATE).ok()?;
+    SELECTION.fetch_add(1, std::sync::atomic::Ordering::Release);
+    crate::agents::kept_programs::kept_ask_again();
+    let launched = crate::agents::find(binary, &dirs)?;
+    (launched == path && read(&launched).ok()? == version).then_some(version)
+}
+
+fn resolve_ending(next: Next) -> Next {
+    match next {
+        Next::Named(path) => Next::Named(crate::os_exec::way_with_ending(&path)),
+        other => other,
+    }
+}
+
+pub(super) fn verified_read(vendor: VendorId, dirs: &[PathBuf], before: Option<&str>, line: &[String], read: Result<String, String>) -> Result<String, String> {
+    if direct(vendor, line) && let Ok(now) = &read {
+        let dirs = crate::agents::with_shell_dirs(dirs);
+        let program = crate::agents::find(vendor.spec().tui_binary, &dirs).ok_or_else(|| agents::OTHER_COPY.to_string())?;
+        let actual = agents::read_exactly(vendor, &program)?;
+        if actual != *now {
+            return Err(agents::OTHER_COPY.to_string());
+        }
+        if before == Some(now.as_str()) && let Some(version) = recover(vendor, &dirs, line, &program, now) {
+            return Ok(version);
+        }
+        return Ok(actual);
+    }
+    tied_read(vendor, dirs, line, read)
+}
+
+/// Reconcile a previously verified version if an older launcher reappears
+/// before the window can stamp its replacement. Ordinary rereads do no scans.
+pub(crate) fn repair_reread(record: &crate::update_check::Record, dirs: &[PathBuf], skip: &[&str], line: &[String]) {
+    let vendor = VendorId::Omp;
+    let spec = vendor.spec();
+    if !direct(vendor, line) || skip.contains(&spec.key) {
+        return;
+    }
+    let Some(known) = record.agents.iter().find(|look| look.key == spec.key) else { return };
+    let Some(current) = crate::agents::find(spec.tui_binary, dirs) else { return };
+    let Some(stamp) = crate::update_check::reread::Stamp::of(&current) else { return };
+    if !record.keeps(spec.key, &stamp)
+        && let Ok(version) = agents::read_exactly(vendor, &current)
+        && crate::update_version::is_newer(&version, &known.installed)
+    {
+        recover(vendor, dirs, line, &current, &version);
     }
 }

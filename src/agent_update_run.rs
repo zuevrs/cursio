@@ -145,12 +145,20 @@ impl Way {
 
     /// Runs `line` and says how it ended.
     pub fn run(&self, line: &str) -> Ended {
+        self.run_with(line, None)
+    }
+
+    fn run_with(&self, line: &str, omp: Option<&Path>) -> Ended {
         let (shell, flags) = self.shell.clone().unwrap_or_else(|| login_shell(scripted()));
-        let mut process = match process_for(&shell, &flags, line) {
+        let mut process = match process_for_copy(&shell, &flags, line, omp) {
             Ok(process) => process,
             Err(why) => return Ended::NotStarted { why },
         };
         scrub(&mut process, std::env::vars_os().map(|(name, _)| name));
+        #[cfg(unix)]
+        if let Some(path) = omp {
+            process.env("CURSIO_UPDATE_OMP", path);
+        }
         if let Some(path) = &self.path {
             process.env("PATH", path);
         }
@@ -254,11 +262,24 @@ fn spelt_in(shell: &Path, line: &str, found: impl Fn(&str) -> Option<PathBuf>, h
 /// The program that is started for a line: the shell, what goes before the line, and the line as ONE argument. Nothing else is ever run (no `sudo` in front, no
 /// second command after), and it begins in the person's home as a new Terminal does, so that a version manager answers for no project's folder. An error is a line that
 /// is not started because the folder holds a program that the line would run in place of the one that was chosen (`spelt`).
+#[cfg(test)]
 fn process_for(shell: &Path, flags: &[&str], line: &str) -> Result<Command, String> {
+    process_for_copy(shell, flags, line, None)
+}
+
+fn process_for_copy(shell: &Path, flags: &[&str], line: &str, omp: Option<&Path>) -> Result<Command, String> {
     let home = crate::os_paths::home_dir();
     // The folder that the line begins in: the home, and where there is none the folder of this process, which a program that is started with no folder of its own begins in.
     let begins_in = if home.is_dir() { Some(home.clone()) } else { std::env::current_dir().ok() };
-    let line = spelt(shell, line, begins_in.as_deref())?;
+    // A login shell can put the old copy back at the front. Pass the
+    // selected file as data, including spaces and shell metacharacters.
+    let line = match omp {
+        #[cfg(unix)]
+        Some(_) => r#""$CURSIO_UPDATE_OMP" update"#.to_string(),
+        #[cfg(windows)]
+        Some(path) => spelt_in(shell, line, |_| Some(path.to_path_buf()), crate::os_shell::held_in(begins_in.as_deref()))?,
+        _ => spelt(shell, line, begins_in.as_deref())?,
+    };
     let mut process = crate::os_exec::command(shell);
     process.args(flags);
     crate::os_shell::push_line(&mut process, shell, &line);
@@ -580,6 +601,9 @@ pub fn update_of(
         && program.is_some_and(is_from_brew)
     {
         return State::Failed { why: brewed_words(brew) };
+    }
+    if line == "omp update" && let Some(path) = program.filter(|path| path.is_absolute()) {
+        return came_to(way.run_with(line, Some(path)), before, read);
     }
     update(way, line, before, read)
 }
