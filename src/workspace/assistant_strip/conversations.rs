@@ -1,7 +1,8 @@
 //! Disclosure by stable assistant id survives assistant snapshots and title changes.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Branches {
+    pub lists: std::cell::RefCell<BTreeMap<String, ThreadList>>,
     pub scroll: super::ScrollHandle,
     pub revealed: std::cell::RefCell<Option<(String, usize)>>,
     pub drawn: std::cell::Cell<f32>,
@@ -28,6 +29,7 @@ fn path() -> std::path::PathBuf {
 impl Branches {
     fn decode(text: &str, valid: impl Fn(&str) -> bool) -> Self {
         let mut state = Self {
+            lists: Default::default(),
             scroll: Default::default(),
             revealed: Default::default(),
             drawn: Default::default(), limit: Default::default(), open: BTreeSet::new(), all: BTreeSet::new(),
@@ -94,6 +96,68 @@ pub fn recent_indices(count: usize, all: bool, selected: Option<usize>, unread: 
     indices
 }
 
+/// Visits change the store's Home preference. Keep a separate order for each
+/// assistant, including closed bindings while their history is unavailable.
+#[derive(Default)]
+pub struct ThreadList {
+    order: BTreeMap<String, usize>,
+    page: Vec<String>,
+}
+
+impl ThreadList {
+    pub fn update(&mut self, mut saved: Vec<(u64, u64, String)>, pending: &[String]) {
+        if self.order.len() == saved.len() + pending.len()
+            && pending.iter().all(|key| self.order.contains_key(key))
+            && saved.iter().all(|(_, _, key)| self.order.contains_key(key))
+        {
+            return;
+        }
+        saved.sort_unstable_by(|a, b| b.cmp(a));
+        let keys = pending.iter().chain(saved.iter().map(|(_, _, key)| key));
+        let mut next: Vec<_> = keys.collect();
+        // New ids precede existing ones. Preserve the first observed order when
+        // several providers finish starting in a different order.
+        next.sort_by_key(|key| self.order.get(*key).copied());
+        self.order = next.into_iter().cloned().enumerate().map(|(i, key)| (key, i)).collect();
+    }
+
+    pub fn bind(&mut self, pane: u32, key: &str) {
+        let pending = format!("pending-{pane}");
+        if let Some(rank) = self.order.remove(&pending) {
+            // A provider can return an already known session on retry.
+            if self.order.contains_key(key) {
+                return;
+            }
+            self.order.insert(key.to_owned(), rank);
+            if let Some(slot) = self.page.iter_mut().find(|id| **id == pending) {
+                *slot = key.to_owned();
+            }
+        }
+    }
+
+    pub fn rank(&self, key: &str) -> usize {
+        self.order.get(key).copied().unwrap_or(usize::MAX)
+    }
+
+    pub fn indices(&mut self, keys: &[&str], open: bool, all: bool, selected: Option<usize>, unread: Option<usize>) -> Vec<usize> {
+        let rows = projection(keys.len(), open, all, selected, unread);
+        if !open || all {
+            self.page.clear();
+            return rows;
+        }
+        // Reading a promoted row must not evict the row under the pointer.
+        let previous: Vec<_> = keys.iter().enumerate().filter_map(|(i, key)|
+            self.page.iter().any(|old| old == key).then_some(i)).collect();
+        if previous.len() == rows.len() && previous.first() == Some(&0)
+            && [selected, unread].into_iter().flatten().all(|i| previous.contains(&i))
+        {
+            return previous;
+        }
+        self.page = rows.iter().map(|&i| keys[i].to_owned()).collect();
+        rows
+    }
+}
+
 /// Measure the same stack the sidebar paints. Keep room for project navigation
 /// even while a family is open or a long history is being browsed.
 pub fn budget(available: f32, reserve: f32) -> f32 {
@@ -113,6 +177,80 @@ pub fn projection(count: usize, open: bool, all: bool, selected: Option<usize>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visits_and_recovery_keep_same_second_sessions_in_place() {
+        let mut list = ThreadList::default();
+        let mut saved = vec![(3, 1, "b".into()), (3, 1, "a".into()), (3, 2, "c".into()), (2, 9, "d".into())];
+        for _ in 0..8 {
+            saved.rotate_left(1);
+            list.update(saved.clone(), &[]);
+            let mut shown = vec!["a", "c", "d", "b"];
+            shown.sort_by_key(|key| list.rank(key));
+            assert_eq!(shown, ["c", "b", "a", "d"]);
+            shown.remove(1);
+            assert_eq!(list.rank("b"), 1);
+            let mut restarted = ThreadList::default();
+            restarted.update(saved.clone(), &[]);
+            assert_eq!(list.order, restarted.order);
+        }
+        saved.push((3, 1, "0".into()));
+        list.update(saved, &[]);
+        assert_eq!(list.rank("0"), 0);
+        assert_eq!(list.rank("c"), 1);
+    }
+
+    #[test]
+    fn out_of_order_replies_inherit_only_their_own_pending_slot() {
+        let state = Branches::default();
+        let mut lists = state.lists.borrow_mut();
+        let a = lists.entry("a".into()).or_default();
+        let mut saved = vec![(8, 2, "old".into())];
+        a.update(saved.clone(), &[]);
+        a.update(saved.clone(), &["pending-9".into(), "pending-7".into()]);
+        lists.entry("b".into()).or_default().update(vec![(1, 1, "pending-7".into())], &[]);
+        let a = lists.get_mut("a").unwrap();
+        a.bind(99, "old");
+        a.bind(7, "second");
+        saved.push((9, 1, "second".into()));
+        a.update(saved.clone(), &["pending-9".into()]);
+        a.bind(9, "first");
+        saved.push((9, 1, "first".into()));
+        a.update(saved, &[]);
+        assert_eq!(["first", "second", "old"].map(|key| a.rank(key)), [0, 1, 2]);
+        assert_eq!(lists["b"].rank("pending-7"), 0);
+        assert_eq!(lists["b"].rank("second"), usize::MAX);
+    }
+
+    #[test]
+    fn failed_launch_can_disappear_or_recover_an_existing_session() {
+        let mut list = ThreadList::default();
+        let saved = vec![(3, 1, "new".into()), (1, 1, "paused".into())];
+        list.update(saved.clone(), &[]);
+        for retry in [false, true] {
+            list.update(saved.clone(), &["pending-8".into()]);
+            if retry {
+                list.bind(8, "paused");
+            }
+            list.update(saved.clone(), &[]);
+            assert_eq!(list.rank("pending-8"), usize::MAX);
+            assert!(list.rank("new") < list.rank("paused"));
+        }
+    }
+
+    #[test]
+    fn reading_a_promoted_thread_keeps_the_same_click_targets() {
+        let mut list = ThreadList::default();
+        let keys = ["a", "b", "c", "d", "e", "f"];
+        let page = list.indices(&keys, true, false, Some(4), Some(5));
+        assert_eq!(page, [0, 4, 5]);
+        for selected in [5, 0, 4, 5] {
+            assert_eq!(list.indices(&keys, true, false, Some(selected), None), page);
+        }
+        assert_eq!(list.indices(&keys, false, false, Some(4), Some(3)), [4]);
+        assert_eq!(list.indices(&keys, true, true, Some(4), Some(3)), [0, 1, 2, 3, 4, 5]);
+        assert_eq!(list.indices(&keys, true, false, Some(4), Some(3)), [0, 3, 4]);
+    }
 
     #[test]
     fn workers_do_not_disclose_a_branch_or_displace_its_primary() {

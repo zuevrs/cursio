@@ -55,7 +55,7 @@ pub(super) fn height(lines: usize, can_make: bool) -> f32 {
 
 mod conversations;
 pub(super) use conversations::Branches;
-use conversations::{projection, toggle, RECENT};
+use conversations::{toggle, RECENT};
 mod group_menu;
 mod groups;
 mod priority;
@@ -758,17 +758,17 @@ impl Workspace {
                 let Some(owner) = self.tie_of_pane(pane, &snapshot, cx) else { continue };
                 if owner.assistant != line.id || owner.binding.is_some() { continue }
                 let Some(held) = self.panes.get(&pane) else { continue };
-                threads.push(((true, now), Item {
+                threads.push(Item {
                     visible: true, live: Some(pane), key: format!("pending-{pane}"),
                     title: held.terminal.read(cx).chat().and_then(|chat| chat.title.as_deref())
                         .map(str::trim).filter(|title| !title.is_empty()).unwrap_or(tr!("New Thread")).to_owned(),
                     detail: String::new(),
                     selected: !home && focused == Some(pane), unread: held.attention,
                     action: Action::Pending(owner.project, pane),
-                }));
+                });
             }
         }
-        let mut has_primary = !threads.is_empty();
+        let pending = threads.len();
         for binding in one.bindings.iter().rev().filter(|b| matches!(b.part, Part::Talks)) {
             let Some(session) = binding.conversation.as_deref().filter(|s| !s.is_empty()) else { continue };
             let Some(folder) = one.allowed.iter().find(|folder| folder.project == binding.project) else { continue };
@@ -810,30 +810,41 @@ impl Workspace {
                 } else { label };
                 detail = format!("{project} · {detail}");
             }
-            // Explicit visits move a binding to the end of the store. Keep that
-            // primary live conversation first even when a worker updates history.
-            let primary = binding.is_active() && !has_primary;
-            has_primary |= primary;
-            threads.push(((primary, at), Item {
+            threads.push(Item {
                 visible: true, live: live.filter(|_| binding.is_active()).map(|(pane, _)| *pane),
                 key: binding.id.as_str().to_owned(), title, detail,
                 selected: !home && live.is_some_and(|(id, _)| Some(*id) == focused),
                 unread: live.is_some_and(|(_, pane)| pane.attention),
                 action: Action::Thread(binding.project.clone(), binding.id.as_str().to_owned()),
-            }));
+            });
         }
-        threads.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
         let all = searching || state.all.contains(line.id.as_str());
-        let indices = projection(
-            threads.len(), open, all,
-            threads.iter().position(|(_, item)| item.selected),
-            threads.iter().position(|(_, item)| item.unread),
-        );
+        let indices = if searching {
+            // Search also supplies Home's most recently visited host in store order.
+            (0..threads.len()).collect()
+        } else {
+            let mut lists = state.lists.borrow_mut();
+            let list = lists.entry(line.id.as_str().to_owned()).or_default();
+            for item in &threads[pending..] {
+                if let Some(pane) = item.live {
+                    list.bind(pane, &item.key);
+                }
+            }
+            let saved = one.bindings.iter().filter(|b| b.part == Part::Talks && b.conversation.is_some())
+                .map(|b| (b.made, b.generation, b.id.as_str().to_owned())).collect();
+            let waiting: Vec<_> = threads[..pending].iter().map(|item| item.key.clone()).collect();
+            list.update(saved, &waiting);
+            threads.sort_by_key(|item| list.rank(&item.key));
+            let keys: Vec<_> = threads.iter().map(|item| item.key.as_str()).collect();
+            list.indices(&keys, open, all,
+                threads.iter().position(|item| item.selected),
+                threads.iter().position(|item| item.unread))
+        };
         let overflow = threads.len() > RECENT;
-        let unread = open && !all && threads.iter().enumerate().any(|(i, (_, item))| item.unread && !indices.contains(&i));
+        let unread = open && !all && threads.iter().enumerate().any(|(i, item)| item.unread && !indices.contains(&i));
         // Claim live tabs independently of disclosure. Only saved conversations
         // can be discarded before consulting the sidebar's ownership check.
-        for (i, (_, mut item)) in threads.into_iter().enumerate() {
+        for (i, mut item) in threads.into_iter().enumerate() {
             item.visible = (open && all) || indices.contains(&i);
             if item.visible || item.live.is_some() {
                 rows.push(item);
