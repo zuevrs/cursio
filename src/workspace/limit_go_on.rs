@@ -20,6 +20,8 @@
 //! all night, and each reset is used once (`Waits::due` lets go of it, and the plan with it). What is held falls back to what there was
 //! before: the banner, where the person asked for it. Time is never read here: every question takes it as an argument.
 
+mod reset;
+
 use super::limit_resume;
 use super::*;
 use crate::chat::ChatLog;
@@ -43,6 +45,7 @@ const MODE_ID: usize = 64;
 /// What a Thread was like when its stop was first seen with the switch on: what "nothing has happened since" is measured against.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Plan {
+    target: [u8; 32],
     /// The row of the stop's footer: a plan is for ONE stop, and a Thread that stops again has a new plan.
     pub row: usize,
     /// How many Stops had been asked in the Thread (`ChatView::stops_pressed`).
@@ -57,6 +60,7 @@ pub(crate) struct Plan {
 /// The plans of the Threads that are waited for, and when each went on, kept by the table of waits.
 #[derive(Default)]
 pub(crate) struct Goings {
+    pub(super) cancelled: std::collections::HashSet<String>,
     plans: HashMap<String, Plan>,
     /// For each Thread, the moments it went on in the last day.
     sent: HashMap<String, Vec<i64>>,
@@ -72,6 +76,7 @@ impl Goings {
     }
 
     fn plan(&mut self, thread: &str, plan: Plan) {
+        self.cancelled.remove(thread);
         self.plans.insert(thread.to_string(), plan);
     }
 
@@ -88,6 +93,7 @@ impl Goings {
     /// Keeps only the plans of Threads that are still waited for.
     fn keep_only(&mut self, waited_for: &HashSet<String>) {
         self.plans.retain(|thread, _| waited_for.contains(thread));
+        self.cancelled.retain(|thread| waited_for.contains(thread));
         self.armed.retain(|thread, _| waited_for.contains(thread));
     }
 
@@ -240,17 +246,45 @@ impl Workspace {
         self.limit_waits.go_on.keep_only(&waited_for);
         for (thread, row) in waiting {
             let Some(row) = row else { continue };
+            if self.limit_waits.go_on.cancelled.contains(&thread) || self.limit_waits.go_on.is_armed(&thread) {
+                continue;
+            }
+            if !self.config.limit_go_on {
+                self.limit_waits.go_on.take(&thread);
+                continue;
+            }
             if self.limit_waits.go_on.planned(&thread, row) {
                 continue;
             }
-            // With the page's switch off only a Thread that the person asked for by hand is planned (`hand.rs`).
-            if !self.config.limit_go_on && !self.limit_waits.go_on.is_armed(&thread) {
-                continue;
-            }
+
             if let Some(plan) = self.go_on_baseline(&thread, row, cx) {
                 self.limit_waits.go_on.plan(&thread, plan);
             }
         }
+    }
+
+    // A session id can be reused by another assistant or by a reconnected pane.
+    // Keep only a digest of the retry payload and launch command in the plan.
+    fn reset_target(&self, id: PaneId, row: usize, cx: &gpui_kit::App) -> Option<[u8; 32]> {
+        use sha2::{Digest, Sha256};
+        let pane = self.panes.get(&id)?;
+        let terminal = pane.terminal.read(cx);
+        let log = terminal.chat()?;
+        let retry = log.retry()?;
+        let (at, words) = limit_resume::failure_of(log)?;
+        if at != row || !crate::accounts::is_rate_limit_error(words) {
+            return None;
+        }
+        let mut digest = Sha256::new();
+        let tie = self.space_tie(id, cx);
+        let folder = terminal.cwd.clone().or_else(|| log.folder());
+        let identity = (id, pane.terminal.entity_id(), pane.chat.as_ref()?.entity_id(), tie, folder, &log.cwd, &log.who, log.account_told(), terminal.chat_command());
+        digest.update(format!("{identity:?}").as_bytes());
+        for value in [words, retry.text.as_str()].into_iter().chain(retry.files.iter().map(String::as_str)) {
+            digest.update(value.len().to_le_bytes());
+            digest.update(value.as_bytes());
+        }
+        Some(digest.finalize().into())
     }
 
     /// What the Thread that holds `thread` is like, when it stands at the stop in `row`.
@@ -268,24 +302,27 @@ impl Workspace {
         }
         let level = level_of(terminal.chat_command(), Some(log));
         let folder = terminal.cwd.clone().or_else(|| log.folder());
-        Some(Plan { row, stops: chat.read(cx).stops_pressed(), account: account_of(&log.who, folder.as_deref()), level })
+        Some(Plan { target: self.reset_target(id, row, cx)?, row, stops: chat.read(cx).stops_pressed(), account: account_of(&log.who, folder.as_deref()), level })
     }
 
-    /// The limit of a Thread has reset and the person asked it to go on by itself: whether it did. It says `continue` as the person's own
-    /// Send does and puts the line that says so into the Thread, when `verdict` lets it and the word went; nothing else is touched. False
-    /// leaves the Thread to the banner.
+    /// An explicit reset retries an unanswered turn. Only an accepted send is recorded.
     pub(super) fn go_on_by_itself(&mut self, wait: &LimitWait, now: i64, cx: &mut Context<Self>) -> bool {
         let plan = self.limit_waits.go_on.take(&wait.thread);
         // A Thread that the person asked for by hand goes on as the page's switch would have it go, and the ask is used up whether it went or was held.
-        let by_hand = self.limit_waits.go_on.disarm(&wait.thread);
-        if !plan.as_ref().is_some_and(|plan| Some(plan.row) == wait.row) {
+        let armed = self.limit_waits.go_on.armed.remove(&wait.thread);
+        if self.limit_waits.go_on.cancelled.remove(&wait.thread) {
             return false;
         }
+        let Some(row) = wait.row else { return false };
         let Some(id) = self.pane_of_thread(&wait.thread, cx) else { return false };
+        let Some(original) = plan.as_ref() else { return false };
+        if original.row != row || self.reset_target(id, row, cx) != Some(original.target) {
+            return false;
+        }
         let goings_today = self.limit_waits.go_on.goings_in_a_day(&wait.thread, now);
         let Some(pane) = self.panes.get(&id) else { return false };
         let (Some(chat), terminal) = (pane.chat.clone(), pane.terminal.clone()) else { return false };
-        let facts = {
+        let (facts, action) = {
             let terminal = terminal.read(cx);
             let Some(log) = terminal.chat() else { return false };
             if terminal.signing_in() || Self::account_moved_for_send(terminal, true) {
@@ -314,21 +351,31 @@ impl Workspace {
                     return false;
                 }
             }
-            Facts {
-                on: self.config.limit_go_on || by_hand,
+            // Output or tool activity means the turn may already have acted.
+            let unanswered = log.turn_start() == row;
+            let Some(action) = reset::claim(armed, self.config.limit_go_on, row, wait.resets_at, now, unanswered) else {
+                return false;
+            };
+            let facts = Facts {
+                on: self.config.limit_go_on || armed.is_some(),
                 plan,
                 standing: limit_resume::stands_at(log, wait.row),
                 stops_now: chat.read(cx).stops_pressed(),
                 account_now,
-                drafting: !chat.read(cx).draft(cx).is_empty(),
+                drafting: !chat.read(cx).draft(cx).is_empty() || chat.read(cx).has_draft(cx) || chat.read(cx).editing_draft(cx).is_some(),
                 level: level_of(terminal.chat_command(), Some(log)),
                 goings_today,
-            }
+            };
+            (facts, action)
         };
         if verdict(&facts).is_err() {
             return false;
         }
-        if chat.update(cx, |chat, cx| chat.continue_from_banner(&wait.thread, cx)).is_err() {
+        let sent = chat.update(cx, |chat, cx| match action {
+            reset::Action::Retry => chat.retry_limit(cx),
+            reset::Action::Continue => chat.continue_from_banner(&wait.thread, cx).is_ok(),
+        });
+        if !sent {
             return false;
         }
         self.limit_waits.go_on.record(&wait.thread, now);
@@ -350,7 +397,7 @@ mod tests {
     fn clear() -> Facts {
         Facts {
             on: true,
-            plan: Some(Plan { row: 4, stops: 0, account: Some(PathBuf::from("/accounts/claude/alpha")), level: Level::Safe }),
+            plan: Some(Plan { target: [0; 32], row: 4, stops: 0, account: Some(PathBuf::from("/accounts/claude/alpha")), level: Level::Safe }),
             standing: true,
             stops_now: 0,
             account_now: Some(PathBuf::from("/accounts/claude/alpha")),
@@ -365,10 +412,10 @@ mod tests {
         assert_eq!(verdict(&clear()), Ok(()));
         // Mended to the new fact of build150 (t1): a Thread that changes files at the reset goes on when it did at the stop too; one that asked before
         // everything at the stop is held (the table below).
-        let edits_at_the_stop = Facts { plan: Some(Plan { row: 4, stops: 0, account: Some(PathBuf::from("/accounts/claude/alpha")), level: Level::Edits }), ..clear() };
+        let edits_at_the_stop = Facts { plan: Some(Plan { target: [0; 32], row: 4, stops: 0, account: Some(PathBuf::from("/accounts/claude/alpha")), level: Level::Edits }), ..clear() };
         assert_eq!(verdict(&Facts { level: Level::Edits, ..edits_at_the_stop }), Ok(()), "files change without asking, commands still ask: it goes on");
         // An agent that has no account (or that is not given one) is the same one before and after.
-        let none = Facts { plan: Some(Plan { row: 4, stops: 0, account: None, level: Level::Safe }), account_now: None, ..clear() };
+        let none = Facts { plan: Some(Plan { target: [0; 32], row: 4, stops: 0, account: None, level: Level::Safe }), account_now: None, ..clear() };
         assert_eq!(verdict(&none), Ok(()));
     }
 
@@ -393,7 +440,7 @@ mod tests {
     fn a_power_that_is_not_read_is_not_a_low_power_and_the_account_that_was_none_and_is_one_now_is_another() {
         assert_eq!(verdict(&Facts { level: Level::Unknown, ..clear() }), Err(Held::Power), "only Safe and Edits go on alone");
         // The agent had no account when the stop was read and has one now (the person added it): not the account that ran into the limit.
-        let moved = Facts { plan: Some(Plan { row: 4, stops: 0, account: None, level: Level::Safe }), ..clear() };
+        let moved = Facts { plan: Some(Plan { target: [0; 32], row: 4, stops: 0, account: None, level: Level::Safe }), ..clear() };
         assert_eq!(verdict(&moved), Err(Held::Account));
         let back = Facts { account_now: None, ..clear() };
         assert_eq!(verdict(&back), Err(Held::Account), "and the other way round");
@@ -401,7 +448,7 @@ mod tests {
 
     #[test]
     fn a_thread_that_may_do_more_than_it_could_when_the_stop_was_read_is_held_and_one_that_may_do_the_same_or_less_is_not() {
-        let stopped_at = |level| Facts { plan: Some(Plan { row: 4, stops: 0, account: Some(PathBuf::from("/accounts/claude/alpha")), level }), ..clear() };
+        let stopped_at = |level| Facts { plan: Some(Plan { target: [0; 32], row: 4, stops: 0, account: Some(PathBuf::from("/accounts/claude/alpha")), level }), ..clear() };
         let table: [(&str, Level, Level, Result<(), Held>); 7] = [
             ("asks first at the stop and now", Level::Safe, Level::Safe, Ok(())),
             ("asks first at the stop, changes files without asking now (a mode chosen in between)", Level::Safe, Level::Edits, Err(Held::Power)),
@@ -420,7 +467,7 @@ mod tests {
     fn the_first_thing_that_holds_it_is_the_one_that_is_told() {
         let everything = Facts {
             on: true,
-            plan: Some(Plan { row: 4, stops: 0, account: None, level: Level::Safe }),
+            plan: Some(Plan { target: [0; 32], row: 4, stops: 0, account: None, level: Level::Safe }),
             standing: false,
             stops_now: 3,
             account_now: Some(PathBuf::from("/a")),
@@ -461,7 +508,7 @@ mod tests {
     #[test]
     fn a_plan_is_for_one_stop_it_is_used_up_by_being_taken_and_lets_go_of_a_thread_that_is_not_waited_for() {
         let mut goings = Goings::default();
-        let plan = |row| Plan { row, stops: 2, account: None, level: Level::Safe };
+        let plan = |row| Plan { target: [0; 32], row, stops: 2, account: None, level: Level::Safe };
         goings.plan("a", plan(4));
         assert!(goings.planned("a", 4) && !goings.planned("a", 9), "a Thread that stopped again has not been planned for that stop");
         goings.plan("a", plan(9));

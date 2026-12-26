@@ -58,6 +58,10 @@ impl Workspace {
             return;
         }
         let Some(plan) = self.go_on_baseline(thread, row, cx) else { return };
+        // A second click cannot refresh the Stop count or transfer consent.
+        if self.limit_waits.go_on.is_armed(thread) && self.limit_waits.go_on.plans.get(thread) == Some(&plan) {
+            return;
+        }
         let now = crate::limits::now();
         let at = match self.limit_waits.waiting().iter().find(|wait| wait.thread == thread && wait.row == Some(row)) {
             Some(wait) => wait.resets_at,
@@ -69,6 +73,9 @@ impl Workspace {
                 resets_at
             }
         };
+        if at <= now {
+            return;
+        }
         self.limit_waits.go_on.plan(thread, plan);
         self.limit_waits.go_on.arm(thread, row, at);
         self.touch(cx);
@@ -77,6 +84,8 @@ impl Workspace {
     /// A press on `Cancel`: the Thread is no longer asked for. Its wait stays in the table, since the stop is real, and is told of as it would have been.
     pub(in crate::workspace) fn cancel_resume(&mut self, thread: &str, cx: &mut Context<Self>) {
         if self.limit_waits.go_on.disarm(thread) {
+            self.limit_waits.go_on.take(thread);
+            self.limit_waits.go_on.cancelled.insert(thread.to_owned());
             self.touch(cx);
         }
     }
@@ -88,7 +97,7 @@ impl Workspace {
             return ResumeState::Unavailable;
         }
         let Some(held) = self.panes.get(&pane) else { return ResumeState::Unavailable };
-        if held.chat.is_none() {
+        if held.chat.is_none() || self.pane_of_thread(thread, cx) != Some(pane) {
             return ResumeState::Unavailable;
         }
         let terminal = held.terminal.read(cx);
@@ -103,7 +112,7 @@ impl Workspace {
         // a draft or a Stop that came after.
         let mut facts = Facts {
             on: true,
-            plan: Some(Plan { row, stops, account: account.clone(), level }),
+            plan: Some(Plan { target: [0; 32], row, stops, account: account.clone(), level }),
             standing: true,
             stops_now: stops,
             account_now: account,
@@ -126,7 +135,11 @@ impl Workspace {
         let Some(at) = self.limit_waits.go_on.armed_at(thread, row) else { return free() };
         facts.plan = self.limit_waits.go_on.plans.get(thread).cloned();
         facts.drafting = said.drafting;
-        if verdict(&facts).is_ok() { ResumeState::Armed(at) } else { free() }
+        if verdict(&facts).is_ok() && facts.plan.as_ref().is_some_and(|plan| self.reset_target(pane, row, cx) == Some(plan.target)) {
+            ResumeState::Armed(at)
+        } else {
+            free()
+        }
     }
 }
 

@@ -321,12 +321,14 @@ impl Waits {
         }
         // A new failure supersedes the old stop, including its one-shot consent. Replays
         // returned above keep both the original deadline and the original Stop count.
+        self.go_on.cancelled.remove(&wait.thread);
         self.go_on.disarm(&wait.thread);
         self.go_on.take(&wait.thread);
         self.table.retain(|held| held.thread != wait.thread);
         if self.table.len() >= MOST_KEPT {
             let gone = self.table.remove(0);
             self.noted.remove(&gone.thread);
+            self.go_on.cancelled.remove(&gone.thread);
             self.go_on.disarm(&gone.thread);
             self.go_on.take(&gone.thread);
         }
@@ -510,14 +512,13 @@ impl Workspace {
 
     /// The pane that holds the conversation `thread`, when any does.
     pub(super) fn pane_of_thread(&self, thread: &str, cx: &gpui_kit::App) -> Option<PaneId> {
-        let mut found: Vec<PaneId> = self
+        let found: Vec<PaneId> = self
             .panes
             .iter()
             .filter(|(_, pane)| pane.terminal.read(cx).chat().is_some_and(|log| log.session.as_deref() == Some(thread)))
             .map(|(&id, _)| id)
             .collect();
-        found.sort_unstable();
-        found.first().copied()
+        (found.len() == 1).then(|| found[0])
     }
 
     /// A Thread's limit has reset. If the person is away and the Thread still stands where the limit left it, the system is told, once. Nothing
