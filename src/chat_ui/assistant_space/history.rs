@@ -1,5 +1,6 @@
 //! Search only the conversations and tasks that this assistant's page is already allowed to show.
 mod collection;
+mod pages;
 mod scope;
 use scope::Scope;
 
@@ -19,6 +20,7 @@ pub(super) struct Results {
     key: Arc<saved::Key>,
     stop: Arc<AtomicBool>,
     ready: Option<saved::Answer>,
+    pages: pages::Pages,
     _task: gpui_kit::Task<()>,
 }
 
@@ -339,7 +341,10 @@ impl ChatView {
         let job = request.job;
         if job.key.threads.is_empty() {
             self.assistant_page.saved_search.borrow_mut().take();
-        } else if self.assistant_page.saved_search.borrow().as_ref().is_none_or(|old| old.key != job.key) {
+        } else if self.assistant_page.saved_search.borrow().as_ref().is_none_or(|old| old.key != job.key || old.pages.reload) {
+            let mut pages = self.assistant_page.saved_search.borrow().as_ref()
+                .filter(|old| old.key == job.key).map(|old| old.pages.clone()).unwrap_or_default();
+            let start = pages.start();
             let key = job.key.clone();
             let stop = job.stop.clone();
             let task = cx.spawn(async move |this, cx| {
@@ -347,11 +352,11 @@ impl ChatView {
                 let wanted = job.key.clone();
                 let worker = Arc::new(job);
                 let read = worker.clone();
-                let hits = cx.background_executor().spawn(async move { read.run() }).await;
+                let hits = cx.background_executor().spawn(async move { read.run_from(start) }).await;
                 let current = this.update(cx, |this, cx| {
                     let slot = this.assistant_page.saved_search.get_mut();
                     let Some(page) = slot.as_mut().filter(|page| crate::assistant_space::messages::same_read(&page.key, &wanted)) else { return false };
-                    let found = !hits.hits.is_empty();
+                    let found = !hits.hits.is_empty() || hits.next.is_some();
                     page.ready = Some(hits);
                     cx.notify();
                     found
@@ -375,7 +380,7 @@ impl ChatView {
                     break;
                 }
             });
-            *self.assistant_page.saved_search.borrow_mut() = Some(Results { key, stop, ready: None, _task: task });
+            *self.assistant_page.saved_search.borrow_mut() = Some(Results { key, stop, pages, ready: None, _task: task });
         }
         let mut pending = false;
         let mut missing = false;
@@ -416,16 +421,48 @@ impl ChatView {
             rows.push(self.nothing_words(tr!("Searching")));
         } else if missing {
             let retry = crate::controls::chip("assistant-history-retry", tr!("Try again"), self.theme)
+                .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| window.prevent_default())
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
-                    this.assistant_page.saved_search.get_mut().take();
-                    this.assistant_page.history_keys.get_mut().reset();
-                    cx.notify();
+                    this.turn_history_page(pages::Turn::Retry, cx);
                 }));
             rows.push(self.nothing_words(tr!("Some messages are unavailable")));
             rows.push(named(retry, || "assistant-history-retry".to_string()).into_any_element());
         }
+        if let Some(page) = shown.as_ref()
+            && let Some(answer) = &page.ready
+            && (page.pages.destination(pages::Turn::Back, None).is_some() || answer.next.is_some()) {
+            let mut controls = div().flex().items_center().gap(px(S2));
+            for (name, label, turn) in [
+                ("assistant-history-back", tr!("Back"), pages::Turn::Back),
+                ("assistant-history-next", tr!("Next"), pages::Turn::Next),
+            ] {
+                if page.pages.destination(turn, answer.next).is_some() {
+                    let button = crate::controls::chip(name, label, self.theme)
+                        .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| window.prevent_default())
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.turn_history_page(turn, cx);
+                        }));
+                    controls = controls.child(named(button, move || name.to_string()));
+                }
+            }
+            rows.push(controls.into_any_element());
+        }
         rows
+    }
+
+    fn turn_history_page(&mut self, turn: pages::Turn, cx: &mut Context<Self>) {
+        let state = &mut self.assistant_page;
+        let Some(page) = state.saved_search.get_mut().as_mut() else { return };
+        let Some(answer) = page.ready.as_ref() else { return };
+        if page.pages.turn(turn, answer.next) {
+            page.stop.store(true, Ordering::Relaxed);
+            page.ready = None;
+            state.history_keys.get_mut().reset();
+            state.history_scroll.set_offset(gpui_kit::Point::default());
+            cx.notify();
+        }
     }
 
     /// A task can point back only to its recorded caller, never to a similar title or to the current Thread by default.

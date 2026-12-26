@@ -39,7 +39,12 @@ impl ChatView {
             keys.rows.push(go.clone());
         }
         drop(keys);
+        let preview = matches!(&go, Go::Message(_)).then(|| format!("{detail}\n{title}"));
+        let theme = self.theme;
         let row = div().id(SharedString::from(name.clone())).w_full().min_w_0().flex().items_center().gap(px(S2))
+            .when_some(preview, |row, text| row.tooltip(move |window, cx| {
+                crate::widgets::tip_of(text.clone(), None, theme)(window, cx)
+            }))
             .anchor_scroll(anchor).px(px(S2)).py(px(S1)).shaped(Form::Control)
             .when(leads, |row| crate::controls::fade_fill(row.cursor_pointer(), design::hover(&self.theme, Tone::Raised)))
             .when(selected, |row| row.bg(design::hover(&self.theme, Tone::Raised)))
