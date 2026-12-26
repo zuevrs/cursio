@@ -900,11 +900,11 @@ impl Workspace {
 
     /// What an assistant's tool asked over the door (`cursio assistant hand`): the request is read from its file, once, and made a proposal. The answer is the task that the card stands for.
     pub(crate) fn hand_asked(&mut self, pane: PaneId, key: &str, spoken: bool, window: &mut Window, cx: &mut Context<Self>) -> Said {
-        let owner = match self.delegate_caller(pane, cx) {
-            Ok((owner, _)) => owner,
+        let (owner, caller) = match self.delegate_caller(pane, cx) {
+            Ok(caller) => caller,
             Err(why) => return Said::Refused(why),
         };
-        let request = match crate::assistant_hand::take_for(key, owner.as_str()) {
+        let request = match crate::assistant_hand::take_for(key, owner.as_str(), pane, &caller) {
             Ok(request) => request,
             Err(why) => return Said::Refused(why),
         };
@@ -924,11 +924,15 @@ impl Workspace {
             // A call that is on says it is spoken; one that ended before this tool came leaves the turn that was asked for in speech as it was, and the Thread says so.
             spoken: spoken || self.asked_by_voice(pane, cx),
         };
-        match self.delegate_propose(pane, proposal, window, cx) {
+        let answer = match self.delegate_propose(pane, proposal, window, cx) {
             Ok(Proposed::Asked { op }) => Said::Offered(op),
             Ok(Proposed::Begun { op }) => Said::Begun(op),
             Err(why) => Said::Refused(why),
+        };
+        if let Said::Offered(id) | Said::Begun(id) = &answer {
+            crate::assistant_hand::acknowledge(key, id);
         }
+        answer
     }
 
     /// An assistant asks to hand work over: the preview is made, the task is written down with exactly what the preview says, and the card stands over the field of the assistant's Thread. Nothing is
