@@ -105,7 +105,7 @@ impl Dispatcher<'_> {
             }
         }
         if let Some(place) = &op.place
-            && !super::dispatch::verified(place, Path::new(&place.cwd))
+            && !super::dispatch::in_scope(&op, Path::new(&place.cwd), false)
         {
             return Err(Refused::Isolation(format!("the Worktree {} that was made for this task is not there any more", place.name)));
         }

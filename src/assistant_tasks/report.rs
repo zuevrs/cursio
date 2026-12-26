@@ -67,7 +67,13 @@ impl Dispatcher<'_> {
     /// is made at its path later (`WorktreeId`).
     pub fn finished(&self, from: &Link, end: &End<'_>) -> Result<Finished, Refused> {
         let id = self.task_of(from)?;
-        let tree = self.task(&id).ok().as_ref().and_then(WorktreeId::of_task);
+        // Ask Git outside the book's write lock. An unverified return cannot
+        // supply a folder for a successful result.
+        let task = self.task(&id)?;
+        let tree = task.place.as_ref().and_then(|place| {
+            let cwd = std::path::Path::new(&place.cwd);
+            if super::dispatch::in_scope(&task, cwd, false) { WorktreeId::of_task(&task) } else { None }
+        });
         let fresh = self.tasks.change(|book, now| book.finish(&id, end.how, end.words, now, tree))?;
         let told = self.deliver(&id)?;
         Ok(Finished { id, fresh, told })

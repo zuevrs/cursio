@@ -154,7 +154,7 @@ fn a_task_that_ends_keeps_which_folder_its_worktree_was_and_a_folder_made_again_
     let worktree = Path::new(&place.path);
     let Some(first) = WorktreeId::of(worktree) else { return println!("SKIPPED: this disk does not tell one folder from another") };
     let Some(made_in) = born_in(worktree) else { return println!("SKIPPED: this disk does not say when a folder was made") };
-    assert_eq!(task.tree, None, "nothing of the folder is kept while the task runs");
+    assert_eq!(task.tree, Some(first), "the folder is pinned before the first start");
     write(worktree, "src/lib.rs", &LIB.replace("trim() {}", "trim() -> u8 { 1 }"));
 
     // The Thread of the task says it is done, as the Thread of a helper does: the record keeps the result and, with it, which folder the Worktree is as the disk names it at that moment.
