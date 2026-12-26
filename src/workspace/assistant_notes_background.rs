@@ -155,7 +155,11 @@ pub(super) fn name_of(brief: &str) -> String {
 /// Where the card gets what wakes an assistant and what became of it, and how it asks for the things above. Each call reads the files as they are now: the card holds no copy that could be old.
 pub(super) trait Wake {
     /// The triggers of `who` and how each stands at the moment `now`, in the order they were made.
-    fn shown(&self, who: &AssistantId, now: i64) -> Vec<Wakes>;
+    fn shown(&self, who: &AssistantId, now: i64) -> Vec<Wakes> {
+        self.inspect(who, now)
+    }
+    /// Following a history link must never settle outstanding runs.
+    fn inspect(&self, who: &AssistantId, now: i64) -> Vec<Wakes>;
     /// What `who` did: one row for each run or event that was left, newest first.
     fn rows(&self, who: &AssistantId) -> Vec<Row>;
     /// The Project history has its own task rows and cannot show runs from other Projects.

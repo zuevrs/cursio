@@ -157,7 +157,8 @@ impl Workspace {
                     crate::assistant_memory::history::Kind::Failed => Ink::Bad,
                     _ => Ink::Quiet,
                 };
-                Ran { key: row.id, at: row.at, what: row.what, how: super::assistant_notes::outcome_words(row.outcome), ink }
+                let trigger = row.trigger.as_deref().and_then(crate::assistant_triggers::record::TriggerId::parse);
+                Ran { trigger, key: row.id, at: row.at, what: row.what, how: super::assistant_notes::outcome_words(row.outcome), ink }
             })
             .collect();
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
@@ -266,6 +267,7 @@ impl Workspace {
                 self.open_assistant_menu(tie.assistant.clone(), revision, at, window, cx);
             }
             SpaceAct::Open(Go::Decisions) => self.open_assistant_notes_in(tie.assistant.clone(), super::assistant_notes::View::Decisions, Some(&tie.project), window, cx),
+            SpaceAct::Open(Go::Background(id)) => self.open_background_run(tie.assistant, &tie.project, id, window, cx),
             SpaceAct::Open(Go::Task(key)) => self.space_open_task(pane, &tie, &key, window, cx),
             SpaceAct::Open(Go::Conversation(binding)) => self.space_open_conversation(pane, &tie, &binding, window, cx),
             SpaceAct::Open(Go::Message(target)) => self.space_open_message(pane, &target, window, cx),

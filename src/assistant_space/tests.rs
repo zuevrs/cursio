@@ -246,6 +246,22 @@ fn the_pins_of_the_overview_are_the_newest_accepted_and_no_more_than_the_most() 
 }
 
 #[test]
+fn same_named_runs_lead_to_their_own_trigger_even_when_their_order_changes() {
+    use crate::assistant_triggers::record::TriggerId;
+
+    let world = world();
+    let zone = Zone::utc();
+    let mut with = facts(&world, &zone, &[], &[]);
+    let first = TriggerId::parse("trig-00000000000000000000000000000001").unwrap();
+    let second = TriggerId::parse("trig-00000000000000000000000000000002").unwrap();
+    let run = |key: &str, trigger, at| Ran { key: key.into(), trigger, at, what: "Build".into(), how: String::new(), ink: Ink::Good };
+    with.runs = vec![run("a", Some(first.clone()), 1), run("b", Some(second.clone()), 3), run("c", None, 2)];
+    let space = build(&with);
+    let links: Vec<_> = space.events.into_iter().filter(|event| event.key.starts_with("run-")).map(|event| event.go).collect();
+    assert_eq!(links, [Go::Background(second), Go::Nowhere, Go::Background(first)]);
+}
+
+#[test]
 fn the_history_is_more_than_the_runs_of_background_work_and_the_newest_comes_first() {
     let mut world = world();
     let binding = world.people.bind(&world.ada, Part::Talks, &world.app, &crate::assistants::binding::Identity { host: String::new(), agent: "claude".into(), account: "work".into() }, NOW - 4 * DAY).unwrap();
@@ -255,7 +271,7 @@ fn the_history_is_more_than_the_runs_of_background_work_and_the_newest_comes_fir
     let decisions = [decision(1, &world.ada, &world.app, "Use English by default.", Said::Accepted, NOW - 2 * DAY)];
     let zone = Zone::utc();
     let mut with = facts(&world, &zone, std::slice::from_ref(&reported), &decisions);
-    with.runs = vec![Ran { key: "t-1".into(), at: i64::try_from(NOW - 90).unwrap(), what: "Check the changes".into(), how: "Finished".into(), ink: Ink::Good }];
+    with.runs = vec![Ran { trigger: None, key: "t-1".into(), at: i64::try_from(NOW - 90).unwrap(), what: "Check the changes".into(), how: "Finished".into(), ink: Ink::Good }];
     let space = build(&with);
     // A translated conversation label cannot identify the Thread. Check each destination in chronological order.
     let task = Go::Task(reported.id.to_string());

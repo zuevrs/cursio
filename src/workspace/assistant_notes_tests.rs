@@ -851,12 +851,12 @@ impl Fake {
 }
 
 impl Wake for Fake {
-    fn shown(&self, who: &AssistantId, _: i64) -> Vec<Wakes> {
+    fn inspect(&self, who: &AssistantId, _: i64) -> Vec<Wakes> {
         vec![Wakes { status: status(self.first.get(), who, &self.id), preview: Ok(preview(self.first.get())) }]
     }
 
     fn project_runs(&self, _: &AssistantId, _: &ProjectId, _: &[crate::assistant_tasks::record::Operation]) -> Vec<Row> {
-        Vec::new()
+        self.rows.iter().filter(|row| row.trigger.is_some()).cloned().collect()
     }
 
     fn rows(&self, _: &AssistantId) -> Vec<Row> {
@@ -928,6 +928,33 @@ fn history_row(at: i64, outcome: Outcome, spend: Spend, repeats: u32, thread: Op
         source: thread.map(|thread| Source { host: String::new(), agent: "claude".into(), thread: thread.into(), message: None, task: None, title: "A run".into(), at: at as u64 }),
         trigger: None,
     }
+}
+
+#[gpui_kit::test]
+fn a_history_press_expands_only_the_recorded_watch_without_an_action(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "notes-run", &[(MAIN, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let who = made(cx, &ws, &store, "run", None);
+    let mut fake = Fake::new(First::Trial, Vec::new());
+    let mut run = history_row(1_800_000_300, Outcome::Asleep, Spend::NoRequest, 0, None);
+    run.trigger = Some(fake.id.to_string());
+    fake.rows.push(run);
+    let fake = Rc::new(fake);
+    cx.update(|cx| ws.update(cx, |ws, _| ws.assistants.notes.wake = fake.clone()));
+    let open = |cx: &mut TestAppContext, target| {
+        with(cx, handle, &ws, |ws, window, cx| ws.open_background_run(who.id.clone(), &who.project, target, window, cx));
+        cx.run_until_parked();
+    };
+    open(cx, TriggerId::fresh(|id| id == &fake.id).unwrap());
+    assert!(!card_is_open(cx, &ws));
+    open(cx, fake.id.clone());
+    assert_eq!(view_of(cx, &ws), View::Background);
+    ws.read_with(cx, |ws, _| {
+        let card = ws.assistants.notes.card.as_ref().unwrap();
+        assert_eq!(card.expanded_wake.as_ref(), Some(&fake.id));
+    });
+    assert!(fake.pressed.borrow().is_empty());
+    assert_eq!(fake.first.get(), First::Trial);
 }
 
 #[gpui_kit::test]

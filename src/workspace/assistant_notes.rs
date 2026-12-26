@@ -17,6 +17,7 @@ use super::assistant_notes_background::{Making, Unsent, Wake, Wakes, Whose, maki
 use super::delegate::wake::{Engine, Look};
 use super::*;
 use crate::assistant_memory::Fault;
+use crate::assistant_triggers::record::TriggerId;
 use crate::assistant_memory::book::Book;
 use crate::assistant_memory::file::Found;
 use crate::assistant_memory::history::{Kind, Outcome, Row, Spend, Why};
@@ -119,7 +120,7 @@ pub(super) struct Card {
     base: Rc<Snapshot>,
     /// What wakes it, and how each stands now, as `Wake` said at the last look.
     pub(super) wakes: Vec<Wakes>,
-    pub(super) expanded_wake: Option<crate::assistant_triggers::record::TriggerId>,
+    pub(super) expanded_wake: Option<TriggerId>,
     /// What it did, newest first, as `Wake` said at the last look.
     pub(super) history: Vec<Row>,
     /// The line that a new decision is typed in.
@@ -397,6 +398,14 @@ impl Workspace {
     }
 
     pub(super) fn open_assistant_notes_in(&mut self, id: AssistantId, view: View, project: Option<&ProjectId>, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_notes_card(id, view, project, None, window, cx);
+    }
+
+    pub(super) fn open_background_run(&mut self, id: AssistantId, project: &ProjectId, target: TriggerId, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_notes_card(id, View::Background, Some(project), Some(target), window, cx);
+    }
+
+    fn open_notes_card(&mut self, id: AssistantId, view: View, project: Option<&ProjectId>, target: Option<TriggerId>, window: &mut Window, cx: &mut Context<Self>) {
         if self.machine.is_some() {
             self.say_here(tr!("Not available while this window shows another Computer").to_string(), true, cx);
             return;
@@ -448,7 +457,24 @@ impl Workspace {
         ];
         self.wake_look(&id);
         let wake = self.assistants.notes.wake.clone();
-        let (wakes, history) = (wake.shown(&id, self.notes_now()), wake.rows(&id));
+        let wakes = if let Some(trigger) = &target {
+            // The page can be a second old. Only the current Project journal can vouch for a taskless run.
+            let tasks = self.delegate.stores.tasks.read();
+            let runs = wake.project_runs(&id, &places[at].project, tasks.all());
+            let mut current = wake.inspect(&id, self.notes_now());
+            let recorded = runs.iter().filter_map(|row| row.trigger.as_deref());
+            let watches = current.iter().map(|wake| (wake.status.assistant == id, wake.status.id.as_str()));
+            let Some(index) = history_watch(trigger.as_str(), recorded, watches) else {
+                self.say_here(super::assistant_notes_background::wake_fault_words(&crate::assistant_triggers::Fault::Unknown(trigger.clone())), true, cx);
+                return;
+            }
+            // The card opens at the top even when the list is longer than the window.
+            current[..=index].rotate_right(1);
+            current
+        } else {
+            wake.shown(&id, self.notes_now())
+        };
+        let history = wake.rows(&id);
         let book = self.assistants.notes.memory.read();
         let focus = cx.focus_handle();
         // The keyboard goes where the list has a place for it: the line of a new decision, and else the card itself, so that Escape still leaves from a list that has no line.
@@ -465,7 +491,7 @@ impl Workspace {
             book,
             base,
             wakes,
-            expanded_wake: None,
+            expanded_wake: target,
             history,
             draft,
             when,
@@ -1372,5 +1398,27 @@ impl Workspace {
                 .child(controls::mount(probe::named(frame, || "assistant-notes".to_string()), "assistant-notes"))
                 .into_any_element(),
         )
+    }
+}
+
+/// Match the scoped journal against the current card by identity, even for watches with identical names.
+fn history_watch<'a>(target: &str, mut runs: impl Iterator<Item = &'a str>, mut watches: impl Iterator<Item = (bool, &'a str)>) -> Option<usize> {
+    if !runs.any(|id| id == target) {
+        return None;
+    }
+    watches.position(|(owned, id)| owned && id == target)
+}
+
+#[cfg(test)]
+mod history_links {
+    use super::history_watch;
+
+    #[test]
+    fn only_a_current_watch_with_a_run_in_this_project_can_expand() {
+        let find = |runs: &[&str], watches: &[(bool, &str)]| history_watch("b", runs.iter().copied(), watches.iter().copied());
+        assert_eq!(find(&["b", "a"], &[(true, "a"), (true, "b")]), Some(1));
+        assert_eq!(find(&["b"], &[(true, "a")]), None);
+        assert_eq!(find(&["a"], &[(true, "b")]), None);
+        assert_eq!(find(&["b"], &[(false, "b")]), None);
     }
 }

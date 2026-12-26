@@ -181,6 +181,7 @@ pub enum Ink {
 pub enum Go {
     /// The task, by its id: its question, its card or its result, wherever it stands now.
     Task(String),
+    Background(crate::assistant_triggers::record::TriggerId),
     /// The conversation of a binding, by its id.
     Conversation(String),
     Message(crate::assistant_space::messages::Target),
@@ -240,6 +241,7 @@ pub struct Chat {
 /// One run of background work, as the window words it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ran {
+    pub trigger: Option<crate::assistant_triggers::record::TriggerId>,
     pub key: String,
     pub at: i64,
     pub what: String,
@@ -421,7 +423,8 @@ pub fn build(facts: &Facts<'_>) -> Space {
 
     let mut events: Vec<Event> = Vec::new();
     for ran in &facts.runs {
-        events.push(Event { key: format!("run-{}", ran.key), at: u64::try_from(ran.at).unwrap_or(0), what: ran.what.clone(), how: ran.how.clone(), ink: ran.ink, go: Go::Nowhere });
+        let go = ran.trigger.clone().map_or(Go::Nowhere, Go::Background);
+        events.push(Event { key: format!("run-{}", ran.key), at: u64::try_from(ran.at).unwrap_or(0), what: ran.what.clone(), how: ran.how.clone(), ink: ran.ink, go });
     }
     for task in own.iter().copied() {
         events_of_task(task, &mut events);
