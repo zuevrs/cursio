@@ -404,6 +404,11 @@ fn saved_evidence_survives_reload_without_the_tool_or_its_output() {
     let mut corrupt = reopened.clone();
     corrupt.other.get_mut(super::saved::FIELD).unwrap()["files"] = serde_json::json!(900);
     assert!(Proof::read(&corrupt).is_none());
+    let mut foreign = reopened.clone();
+    foreign.owner = crate::assistants::id::AssistantId::parse(&format!("asst-{:032x}", u128::MAX)).unwrap();
+    assert_ne!(foreign.owner, reopened.owner);
+    assert!(Proof::read(&foreign).is_none());
+    assert!(Proof::read(&reopened).unwrap().matches(&later));
     let mut changed = reopened.clone();
     changed.folder.push_str("/other");
     assert!(Proof::read(&changed).is_none());
@@ -492,4 +497,41 @@ fn incomplete_observations_cannot_verify_a_claim() {
     assert_eq!(result.summary.checks.passed, 0);
     assert_eq!(result.details.checks.rows[0].check.currency, Currency::Unplaced);
     assert_eq!(result.summary.claims.supported, 0);
+}
+
+#[test]
+fn reopened_files_require_the_reported_branch_even_at_the_same_commit() {
+    use super::saved::{FIELD, ProjectTree, Proof};
+    let Some(repo) = tree("project-review") else { return };
+    let root = repo.root.canonicalize().unwrap().join("worker");
+    git(&repo.root, &["worktree", "add", "-qb", "worker", "worker", "HEAD"]);
+    let mut task = reporting("review", "Done", clock() + 100);
+    task.folder = repo.root.display().to_string();
+    let place = task.place.as_mut().unwrap();
+    place.path = root.display().to_string();
+    place.cwd = place.path.clone();
+    place.branch = "worker".into();
+    place.commit = repo.base;
+    task.tree = WorktreeId::of_task(&task);
+    write(&repo.root, "tests/one.rs", "local");
+    write(&root, "src/lib.rs", "pub fn edited() {}\n");
+    let inspect = |op: &Operation| assess(op, clock(), &Open::default(), &ProjectTree(op), &Facts { folder: op.tree, ..Default::default() });
+    let proof = Proof::collect(&task, &inspect(&task)).unwrap();
+    task.other.insert(FIELD.into(), serde_json::to_value(proof).unwrap());
+    let saved = serde_json::to_vec(&task).unwrap();
+    let review = || {
+        let task: Operation = serde_json::from_slice(&saved).unwrap();
+        Proof::read(&task).unwrap().matches(&inspect(&task))
+    };
+    assert!(review());
+    git(&root, &["switch", "-qc", "peer"]);
+    assert!(!review());
+    git(&root, &["switch", "-q", "worker"]);
+    assert!(review());
+    write(&root, "src/lib.rs", "pub fn newer() {}\n");
+    assert!(!review());
+    assert_eq!(std::fs::read(repo.root.join("tests/one.rs")).unwrap(), b"local");
+    assert_eq!(git(&repo.root, &["diff", "--name-only"]), "tests/one.rs");
+    git(&repo.root, &["worktree", "remove", "--force", "worker"]);
+    std::fs::remove_dir_all(repo.root).unwrap();
 }

@@ -4,6 +4,9 @@ use super::*;
 use crate::assistant_tasks::store::Tasks;
 use std::path::Path;
 
+mod project;
+pub(crate) use project::ProjectTree;
+
 pub(crate) const FIELD: &str = "result_evidence_v1";
 
 #[derive(Serialize, Deserialize)]
@@ -146,6 +149,9 @@ impl Proof {
                 if old.checks != Tally::default() || self.checks == Tally::default() && old.anchor.is_some() {
                     return Ok(true);
                 }
+            } else if now.other.contains_key(FIELD) && !Self::previous_round(now) {
+                // A late observation must not replace an unreadable or foreign receipt.
+                return Ok(false);
             }
             self.put(book.op_mut(at));
             Ok(true)
