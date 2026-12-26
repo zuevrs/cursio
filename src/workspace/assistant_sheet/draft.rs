@@ -23,7 +23,7 @@ pub(super) fn local_folder(path: &std::path::Path) -> Option<std::path::PathBuf>
         return None;
     }
     let candidate = path.to_owned();
-    crate::os_fs::asked_in_time("assistant folder", path, move || {
+    crate::os_fs::asked_in_time("folder", path, move || {
         let real = crate::os_fs::canonical(candidate).ok()?;
         real.to_str()?;
         real.is_dir().then_some(real)

@@ -1253,7 +1253,6 @@ Sign in opens {name}’s own screen in a tab, where it signs you in ({command}).
 Cursio cannot see whether {name} is signed in.	Cursio не видит, выполнен ли вход в {name}.
 Signed in.	Вход выполнен.
 Not signed in.	Вход не выполнен.
-Signed in. A sign-in of {name} was found on this Mac.	Вход выполнен. На этом Mac найден вход в {name}.
 Account	Аккаунт
 Use another account	Использовать другой аккаунт
 Cursio sets itself up for {name} once it is here.	Cursio настроится для {name}, как только он появится.
@@ -11013,7 +11012,6 @@ This window keeps its data in a folder of its own, so it leaves the folders of y
 {program} is not found on this PC	{program} не найден на этом ПК
 Opens it in {} on this PC	Открывает его в {} на этом ПК
 {}: links open another program on this PC.	{}: ссылки открывают другую программу на этом ПК.
-Signed in. A sign-in of {name} was found on this PC.	Вход выполнен. На этом ПК найден вход в {name}.
 
 # What the Recycle Bin says of a file that another program has open.
 another program has the file open	другая программа держит файл открытым
@@ -12706,7 +12704,6 @@ Show a window	Показать окно
 # src/assistant_space.rs, src/chat_ui/assistant_space.rs, src/workspace/assistant_space.rs, src/workspace/assistant_strip.rs (the page of an assistant and its place at the side)
 Assistants	Ассистенты
 Overview	Обзор
-Recent Threads	Недавние Треды
 View all	Смотреть все
 This one	Текущий
 Proposed	Предложено
@@ -12975,7 +12972,6 @@ The original Thread ended. Review the task in the current Thread before adding i
 These instructions go to the agent in new Threads. Keep passwords and keys out.	Агент получит эти инструкции в новых Тредах. Не вводите пароли и ключи.
 These rules cover handoffs on this Computer.	Правила действуют при передаче задач на этом компьютере.
 This assistant is paused	Работа ассистента приостановлена
-This bot changed. Copy your edits and reopen its personality to review the latest version.	Бот изменился. Скопируйте свои правки и снова откройте характер бота, чтобы увидеть последнюю версию.
 This result is no longer current. Check the task and reopen Files.	Результат устарел. Проверьте задачу и снова откройте файлы.
 This rule is unavailable. Reopen Background to refresh the list.	Правило недоступно. Заново откройте фоновую работу, чтобы обновить список.
 This task is unavailable	Задача недоступна
@@ -13009,13 +13005,8 @@ Agent settings affect other Threads	Настройки агента влияют
 Back to assistant	К помощнику
 Can’t open memory. Check Project access and try again.	Не удалось открыть память. Проверьте доступ к проекту и повторите попытку.
 Check {file} before retrying. Review the Cursio hooks and keep your own changes.	Перед повторной попыткой проверьте {file}. Просмотрите хуки Cursio и сохраните свои изменения.
-Cursio tools in this Thread	Инструменты Cursio в этом Треде
-Cursio tools · All agents	Инструменты Cursio · Все агенты
-Flag decisions by age for this assistant	Когда отмечать старые решения этого ассистента
 Forget this decision? Existing Threads keep their history.	Забыть это решение? В существующих Тредах сохранится история.
 Keep marks this version as reviewed until it changes.	«Оставить» отмечает эту версию как проверенную до следующего изменения.
-Local commands	Локальные команды
-Local skills	Локальные навыки
 MCP servers reported by this Thread	Серверы MCP по данным Треда
 MCP servers used in this Thread	Серверы MCP, вызванные в Треде
 Manage MCP servers	Настроить серверы MCP
@@ -13053,7 +13044,6 @@ Results {n}	Результаты {n}
 Agent account	Аккаунт агента
 Allowed folder	Разрешённая папка
 Assistant list changes could not be saved	Не удалось сохранить изменения списка ассистентов
-Check locally when this assistant opens or becomes active.	Проверять локально при открытии или активации ассистента.
 Daily review off	Ежедневная проверка выключена
 Daily review on	Ежедневная проверка включена
 Folder unavailable	Папка недоступна
@@ -13069,7 +13059,6 @@ Exclude fields with private details or credentials	Исключите поля �
 Exclude instructions	Исключить инструкции
 Exclude name	Исключить имя
 Exclude role	Исключить роль
-Include at least one field. Exclude secrets and long fields.	Включите хотя бы одно поле. Исключите секреты и длинные поля.
 Include instructions	Включить инструкции
 Include name	Включить имя
 Include role	Включить роль
@@ -13077,13 +13066,11 @@ Template contents	В копию войдут
 Included in the draft	В черновик войдут
 Local assistant template	Локальный шаблон ассистента
 No Project, history, memory or access	Без Проекта, истории, памяти и прав доступа
-Only name, role and instructions	Только имя, роль и инструкции
 Open new draft	Открыть новый черновик
 Preview current template	Предпросмотр текущего шаблона
 Review reads the clipboard once	При просмотре буфер обмена читается один раз
 Template copied	Шаблон скопирован
 This field is too long or contains controls	Поле слишком длинное или содержит управляющие символы
-Use a complete v1 or v2 template without secrets. Try again.	Используйте полный шаблон v1 или v2 без секретов и повторите попытку.
 
 Recurring tasks	Регулярные задачи
 Unfinished	Незавершённые
@@ -13094,11 +13081,9 @@ Project check-in every 4 hours	Проверять Проект каждые 4 ч
 Review the check-in for {place}. Add saves it without turning it on. Try once opens a request in the original Thread. Approve it there, review the result, then choose Turn on.	Проверьте задачу для «{place}». Кнопка «Добавить» сохранит её выключенной. Для пробного запуска нажмите «Попробовать один раз» и подтвердите запрос в исходном Треде. Проверьте результат и нажмите «Да, включить».
 Search assistants	Поиск ассистентов
 Search assistants again	Повторите поиск ассистентов
-Connectors (MCP)	Подключения (MCP)
-All Threads of this agent	Все Треды этого агента
 Reported MCP servers	Заявленные серверы MCP
-Retry in the Thread after signing in. If the agent is unavailable, check its program and retry.	После входа повторите попытку в Thread. Если агент недоступен, проверьте его программу и повторите попытку.
-Other Threads	Другие треды
+Retry in the Thread after signing in. If the agent is unavailable, check its program and retry.	После входа повторите попытку в Треде. Если агент недоступен, проверьте его программу и повторите попытку.
+Other Threads	Другие Треды
 Latest completed task	Последняя завершённая задача
 Select a local agent program to check it.	Для проверки выберите локальную программу агента.
 Account connectors · Status unknown	Коннекторы аккаунта · Статус неизвестен
@@ -13114,17 +13099,17 @@ Not readable	Чтение недоступно
 Shared agent settings	Общие настройки агента
 Cursio tools	Инструменты Cursio
 No MCP activity reported	Нет данных об активности MCP
-Current inventory unknown	Список для этого треда неизвестен
+Current inventory unknown	Список для этого Треда неизвестен
 Manage connections on the agent’s computer	Управляйте подключениями на компьютере агента
 Sign-in status unknown	Статус входа неизвестен
-Continue sign-in in Thread	Продолжить вход в треде
+Continue sign-in in Thread	Продолжить вход в Треде
 Agent hidden in the agent menu	Агент скрыт в меню агентов
-New Threads · All agents	Новые треды · Все агенты
-Cursio tools · New Threads for all agents	Инструменты Cursio · Новые треды всех агентов
+New Threads · All agents	Новые Треды · Все агенты
+Cursio tools · New Threads for all agents	Инструменты Cursio · Новые Треды всех агентов
 Check this Project locally every 24 hours. Missed checks run on reopen.	Проверять этот Проект локально каждые 24 часа. Пропущенная проверка запустится при следующем открытии.
 Flag decisions by age in this Project	Отмечать решения по возрасту в этом Проекте
 Task assigned	Задача назначена
-The original Thread is not open	Исходный тред не открыт
+The original Thread is not open	Исходный Тред не открыт
 Another edit overlaps yours. Compare the saved values before saving your draft.	Другая правка затрагивает те же поля. Перед сохранением сравните черновик с сохранёнными значениями.
 Currently saved	Сейчас сохранено
 Undo restore	Отменить восстановление
@@ -13160,7 +13145,7 @@ Review Automation requests…	Проверить запросы автомати
 Each request needs approval or a matching rule.	Для каждого запроса нужно одобрение или подходящее правило.
 Current settings · {agent} · {host} · {account} · {folder}	Текущие настройки · {agent} · {host} · {account} · {folder}
 Awaiting approval	Ожидает подтверждения
-Request unavailable. Check the latest run and reopen the original Thread.	Запрос недоступен. Проверьте последний запуск и снова откройте исходный тред.
+Request unavailable. Check the latest run and reopen the original Thread.	Запрос недоступен. Проверьте последний запуск и снова откройте исходный Тред.
 The rule or its permissions changed. Review it again.	Правило или права доступа изменились. Проверьте их ещё раз.
 Resume with changes	Возобновить с изменениями
 Every minute	Каждую минуту
@@ -13177,7 +13162,9 @@ This request belongs to another pane	Запрос относится к друг
 This request is already being read	Этот запрос уже читают
 Invalid task request file	Неверный файл запроса задачи
 This request has expired	Срок действия запроса истёк
-This request belongs to another assistant or Thread	Запрос относится к другому ассистенту или треду
+This request belongs to another assistant or Thread	Запрос относится к другому ассистенту или Треду
 The assistant needs an answer before work can continue	Чтобы продолжить работу, помощнику нужен ответ
 Check the Worktree and the approved folder, then ask the helper to try again	Проверьте Worktree и разрешённую папку, затем попросите помощника повторить попытку
 The helper finished in a different folder. Check its Thread and try again	Помощник завершил работу в другой папке. Проверьте его Thread и повторите попытку
+Piper · {info}	Piper · {info}
+Search history	Поиск по истории

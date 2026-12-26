@@ -16,16 +16,9 @@ pub(crate) fn available(voices: &[Voice], language: &str) -> Vec<(String, String
     list.sort_by_key(|voice| super::primary(&voice.language) != language);
     let mut labels = std::collections::HashMap::new();
     list.into_iter().map(|voice| {
-        let name = display_name(&voice.name, &voice.id, language);
+        let name = display_name(&voice.name, &voice.id);
         let tag = voice.language.trim().replace('_', "-");
-        let label = match (language, tag.as_str()) {
-            ("ru", "ru-RU") => format!("{name} (русский)"),
-            ("ru", "en-US") => format!("{name} (английский, США)"),
-            ("ru", "en-GB") => format!("{name} (английский, Великобритания)"),
-            ("en", "ru-RU") => format!("{name} (Russian)"),
-            (_, "") => name,
-            _ => format!("{name} ({tag})"),
-        };
+        let label = if tag.is_empty() { name } else { format!("{name} ({tag})") };
         // Some SAPI tokens share a display name, as do multiple grades
         // of a single macOS voice. Keep each choice distinguishable.
         let count = labels.entry(label.clone()).or_insert(0);
@@ -37,7 +30,7 @@ pub(crate) fn available(voices: &[Voice], language: &str) -> Vec<(String, String
 
 // SAPI tokens often end in a version number. Splitting on dots first
 // would turn a saved Windows narrator into a single digit.
-fn display_name(name: &str, id: &str, language: &str) -> String {
+fn display_name(name: &str, id: &str) -> String {
     let raw = if name.trim().is_empty() { id } else { name.trim() };
     let token = raw.rsplit('\\').next().unwrap_or(raw);
     let short = if let Some(rest) = token.strip_prefix("TTS_MS_") {
@@ -47,18 +40,8 @@ fn display_name(name: &str, id: &str, language: &str) -> String {
     } else {
         token
     };
-    let clean = short.trim_start_matches("Microsoft ").trim_end_matches(" Desktop");
-    let short = if clean.is_empty() { id } else { clean };
-    if language != "ru" {
-        return short.to_string();
-    }
-    match short {
-        "Milena" | "MILENA" => "Милена".into(),
-        "YURI" | "Yuri" => "Юрий".into(),
-        "IRINA" | "Irina" => "Ирина".into(),
-        "PAVEL" | "Pavel" => "Павел".into(),
-        _ => short.split_whitespace().collect::<Vec<_>>().join(" "),
-    }
+    // Keep the installed name, including provider and language variants.
+    short.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Resolve a saved device preference for display or playback only. A provider

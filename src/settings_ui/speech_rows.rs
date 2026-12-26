@@ -128,7 +128,7 @@ impl SettingsView {
             Some(why) => (refused_words(why), self.theme.warn),
             None if reply_engine(&self.config.voice) == ReplyEngine::Piper => {
                 let name = std::path::Path::new(&self.config.voice.piper_model).file_stem().unwrap_or_default().to_string_lossy();
-                let info = if direct { format!("Piper · {}", tr!("Direct audio uses the model’s voice")) } else { name.into_owned() };
+                let info = if direct { tr_f!("Piper · {info}", info = tr!("Direct audio uses the model’s voice")) } else { name.into_owned() };
                 (info, self.theme.text_dim)
             }
             None if reply_engine(&self.config.voice) == ReplyEngine::Incomplete =>

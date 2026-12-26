@@ -561,7 +561,7 @@ impl ChatView {
                 return None;
             }
             // History can retain reports and messages after the conversation list loses its entry.
-            let search = widgets::button("assistant-space-find", tr!("Search Threads, tasks and messages"), widgets::Kind::Secondary, theme)
+            let search = widgets::button("assistant-space-find", tr!("Search history"), widgets::Kind::Secondary, theme)
                 .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     view.focus_history(window, cx);
