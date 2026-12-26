@@ -10,12 +10,23 @@ pub(crate) fn command(text: &str) -> Option<String> {
 }
 
 pub(crate) fn tool(title: &str) -> Option<String> {
+    // A mount report guesses the split at underscores. Keep the full wire name
+    // for single-separator calls so a different inventory cannot move a block.
+    let title = title.trim();
+    if let Some(raw) = title.strip_prefix("mcp__").filter(|raw| !raw.contains("__")) {
+        let (prefix, rest) = raw.split_once('_')?;
+        return (!prefix.is_empty() && !rest.is_empty() && super::names::identifier(raw).as_deref() == Some(raw))
+            .then(|| title.to_owned());
+    }
     let (server, name) = crate::chat_tools::server_and_tool(title)?;
     let clean = |part: &str| super::names::identifier(part).filter(|id| id == part);
     Some(format!("{} · {}", clean(server)?, clean(name)?))
 }
 
 fn valid(key: &str) -> bool {
+    if key.starts_with("mcp__") && !key.contains(" · ") {
+        return tool(key).as_deref() == Some(key);
+    }
     if key.starts_with('/') {
         return command(key).as_deref() == Some(key);
     }
@@ -32,10 +43,16 @@ fn load(root: &Path, id: &str) -> Result<BTreeSet<String>, ()> {
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
         return Err(());
     }
+    if root.is_symlink() {
+        return Err(());
+    }
     let file = root.join(format!("{id}.blocked"));
+    if file.is_symlink() {
+        return Err(());
+    }
     let text = match fs::read_to_string(&file) {
         Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound && !file.is_symlink() => return Ok(BTreeSet::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
         Err(_) => return Err(()),
     };
     if !text.starts_with("v1\n") || !text.ends_with('\n') {
@@ -69,11 +86,15 @@ fn change(root: &Path, id: &str, key: &str, was_blocked: bool) -> Result<(), ()>
         keys.insert(key.to_owned());
     }
     let mut text = String::from("v1\n");
-    for key in keys {
-        text.push_str(&key);
+    for key in &keys {
+        text.push_str(key);
         text.push('\n');
     }
-    crate::atomic_file::write(&root.join(format!("{id}.blocked")), text.as_bytes(), crate::atomic_file::PRIVATE).map_err(|_| ())
+    crate::atomic_file::write(&root.join(format!("{id}.blocked")), text.as_bytes(), crate::atomic_file::PRIVATE).map_err(|_| ())?;
+    if load(root, id)? != keys {
+        return Err(());
+    }
+    Ok(())
 }
 
 pub(super) fn toggle(id: &str, key: &str, was_blocked: bool) -> Result<(), ()> {
@@ -83,6 +104,32 @@ pub(super) fn toggle(id: &str, key: &str, was_blocked: bool) -> Result<(), ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn permission_names_round_trip_without_guessing_the_server() {
+        let key = tool("mcp__node_repl_js_reset").unwrap();
+        assert!(valid(&key));
+        assert_ne!(Some(key), tool("mcp__node__repl_js_reset"));
+        for malformed in ["mcp__server", "mcp__x_", "mcp__a_b extra", "mcp__a_/path"] {
+            assert!(tool(malformed).is_none());
+        }
+    }
+
+    #[test]
+    fn a_busy_writer_cannot_remove_a_denial_and_retry_checks_the_current_state() {
+        let root = std::env::temp_dir().join(format!("toolbox-lock-{}", std::process::id()));
+        let key = tool("mcp__node_repl_js").unwrap();
+        change(&root, "a", &key, false).unwrap();
+        let lock = fs::File::options().append(true).open(root.join("changes.lock")).unwrap();
+        lock.try_lock().unwrap();
+        assert!(change(&root, "a", &key, true).is_err());
+        assert!(load(&root, "a").unwrap().contains(&key));
+        drop(lock);
+        change(&root, "a", &key, true).unwrap();
+        assert!(change(&root, "a", &key, true).is_err());
+        assert!(load(&root, "a").unwrap().is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn reconnect_retry_and_isolation() {

@@ -164,8 +164,10 @@ impl Workspace {
                 if let Ok(blocked) = restrictions {
                     // A denial stays reachable after a server disappears or the agent goes offline.
                     let mut keys = blocked.clone();
-                    keys.extend(mounted.iter().cloned());
+                    // Mounts are grouped heuristically. Only offer the exact names
+                    // that the permission consumer can match.
                     if listed {
+                        keys.extend(log.mounts.toolbox_wire_names().filter_map(access::tool));
                         keys.extend(log.items.iter().rev().take_while(|row| !matches!(row, crate::chat::Item::Footer { .. }))
                             .filter_map(|row| match row {
                                 crate::chat::Item::Ask(ask) if ask.what == crate::chat::AskKind::Permission => access::tool(&ask.title),
@@ -177,7 +179,7 @@ impl Workspace {
                     keys.extend(shortcuts.into_iter().map(|name| format!("/{name}")));
                     for key in keys {
                         let denied = blocked.contains(&key);
-                        let action = if denied { tr!("Unblock") } else { tr!("Block") };
+                        let action = if denied { tr!("Blocked · Unblock") } else { tr!("Block") };
                         choices.push((format!("{action} · {key}"), Door::Change(key, denied)));
                     }
                 } else {
@@ -194,17 +196,32 @@ impl Workspace {
                 ];
                 let popup = controls::build_menu(window, cx, Some(410.0), move |menu, _, _| {
                     let mut menu = menu.min_w(px(230.0));
-                    let mut actions: Vec<_> = rows.into_iter().map(|Row(label, key, door)| (label, key.to_owned(), door)).collect();
+                    let mut actions = Vec::new();
                     if !choices.is_empty() {
                         actions.push((tr!("This assistant · Slash commands and MCP permission requests").to_string(), "limits".to_owned(), None));
                         actions.extend(choices.into_iter().enumerate().map(|(index, (label, door))| {
                             (label, format!("access-{index}"), Some(door))
                         }));
                     }
-                    for (label, key, door) in actions {
+                    let scoped = actions.len();
+                    actions.extend(rows.into_iter().map(|Row(label, key, door)| (label, key.to_owned(), door)));
+                    for (index, (label, key, door)) in actions.into_iter().enumerate() {
+                        if index == scoped && scoped > 0 {
+                            menu = menu.separator();
+                        }
                         let enabled = door.is_some();
+                        let state = match &door {
+                            Some(Door::Change(_, true)) => Some(format!("assistant-toolbox-blocked-{index}")),
+                            Some(Door::Change(_, false)) => Some(format!("assistant-toolbox-open-{index}")),
+                            _ => None,
+                        };
                         let item = controls::menu_item(move |_, _| {
-                            probe::named(controls::menu_line(label.clone(), Default::default(), enabled, theme),
+                            let line = controls::menu_line(label.clone(), Default::default(), enabled, theme);
+                            let line = match state.clone() {
+                                Some(name) => probe::named(line, move || name),
+                                None => line,
+                            };
+                            probe::named(line,
                                 { let key = key.clone(); move || format!("assistant-toolbox-{key}") })
                         });
                         let Some(door) = door else {
@@ -232,7 +249,7 @@ impl Workspace {
                                     Door::Change(key, denied) => {
                                         let result = access::toggle(expected.assistant.as_str(), key, *denied);
                                         let message = match result {
-                                            Err(_) => tr!("Access stayed the same. Reopen and try again."),
+                                            Err(_) => tr!("Reopen to check access and try again."),
                                             Ok(()) if *denied => tr!("Block removed. Existing permissions still apply."),
                                             Ok(()) => tr!("Blocked for this assistant"),
                                         };
