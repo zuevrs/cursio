@@ -10,7 +10,7 @@ impl Workspace {
         let Some(chat) = self.panes.get(&pane).and_then(|pane| pane.chat.as_ref()) else { return false };
         let view = chat.read(cx);
         crate::assistants::mentions::review::pending(
-            &handing.draft, &view.draft(cx), removed, handing.at..handing.at.saturating_add(handing.typed.len()),
+            &handing.draft, &view.draft(cx), removed, handing.at, &handing.typed,
         ) && view.attached() == handing.files && view.bar_words().unwrap_or_default() == handing.selection
     }
 }
@@ -38,6 +38,7 @@ mod tests {
         pane_says(cx, &ws, SOURCE, "mention-source", AgentState::Done);
         let terminal = ws.read_with(cx, |ws, _| ws.panes[&SOURCE].terminal.clone());
         cx.update(|cx| terminal.update(cx, |terminal, cx| {
+            terminal.cwd = Some(root.clone());
             terminal.status.as_mut().unwrap().agent = Some("claude".into());
             terminal.hears(&[crate::chat::Event::Reset, crate::chat::Event::Hello {
                 who: "claude".into(), cwd: root.to_string_lossy().into_owned(), ready: true,
@@ -45,25 +46,36 @@ mod tests {
             }], cx);
         }));
         changed(cx, &ws);
-        with(cx, handle, &ws, |ws, window, cx| ws.select_tab_at(0, window, cx));
+        with(cx, handle, &ws, |ws, window, cx| {
+            ws.select_tab_at(0, window, cx);
+            ws.focus_pane(SOURCE, window, cx);
+        });
         cx.run_until_parked();
         let chat = ws.read_with(cx, |ws, _| ws.panes[&SOURCE].chat.clone().unwrap());
-        let edit = |cx: &mut TestAppContext, text: &str| {
-            cx.update_window(handle, |_, window, cx| chat.update(cx, |view, cx| view.type_text(text, window, cx))).unwrap();
+        let frame = |cx: &mut TestAppContext| {
+            cx.update_window(handle, |_, window, cx| window.render_frame(cx)).unwrap();
             cx.run_until_parked();
+        };
+        let edit = |cx: &mut TestAppContext, text: &str, expected: &str| {
+            frame(cx);
+            cx.simulate_input(handle, text);
+            cx.run_until_parked();
+            assert_eq!(chat.read_with(cx, |view, cx| view.draft(cx)), expected);
+            frame(cx);
         };
         let choose = |cx: &mut TestAppContext, id: &str| {
             cx.update_window(handle, |_, window, cx| chat.update(cx, |view, cx| view.choose_mention_for_test(id, window, cx))).unwrap();
             cx.run_until_parked();
         };
         let target = |cx: &mut TestAppContext| ws.read_with(cx, |ws, _| ws.assistants.handing.as_ref().map(|card| card.preview.cover.id.clone()));
-        edit(cx, "draft @Mi");
+        edit(cx, "draft ", "draft ");
+        edit(cx, "@Mi", "draft @Mi");
         choose(cx, project.as_str());
         assert_eq!(target(cx).as_ref(), Some(&project));
         with(cx, handle, &ws, |ws, window, cx| ws.leave_handover_card(window, cx));
         assert_eq!(target(cx), None);
         assert_eq!(chat.read_with(cx, |view, cx| view.draft(cx)), "draft @Mi");
-        edit(cx, "r");
+        edit(cx, "r", "draft @Mir");
         choose(cx, own.as_str());
         assert_eq!(target(cx).as_ref(), Some(&own));
         let other = project_folder("mention-route-other");
@@ -72,14 +84,20 @@ mod tests {
         assert_eq!(target(cx), None);
         assert_eq!(chat.read_with(cx, |view, cx| view.draft(cx)), "draft @Mir");
         cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = Some(root)));
-        edit(cx, "a");
+        edit(cx, "a", "draft @Mira");
+        let stale = chat.read_with(cx, |view, _| view.mention_for_test(project.as_str()));
         store.archive(&project, store.read().get(&project).unwrap().revision).unwrap();
         changed(cx, &ws);
-        choose(cx, project.as_str());
+        cx.update_window(handle, |_, window, cx| chat.update(cx, |view, cx| {
+            view.press_mention_for_test(stale, window, cx);
+        })).unwrap();
+        cx.run_until_parked();
         assert_eq!(target(cx), None);
         assert_eq!(chat.read_with(cx, |view, cx| view.draft(cx)), "draft @Mira");
         choose(cx, own.as_str());
         assert_eq!(target(cx), Some(own));
         with(cx, handle, &ws, |ws, window, cx| ws.leave_handover_card(window, cx));
+        assert_eq!(target(cx), None);
+        assert_eq!(chat.read_with(cx, |view, cx| view.draft(cx)), "draft @Mira");
     }
 }

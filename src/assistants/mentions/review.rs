@@ -2,8 +2,10 @@
 //! even when Threads start in a different order or a changed recipient needs review.
 use std::ops::Range;
 
-pub fn pending(original: &str, current: &str, removed: &[Range<usize>], address: Range<usize>) -> bool {
-    if original.get(address.clone()).is_none_or(str::is_empty) {
+pub fn pending(original: &str, current: &str, removed: &[Range<usize>], at: usize, typed: &str) -> bool {
+    let Some(end) = at.checked_add(typed.len()) else { return false };
+    let address = at..end;
+    if typed.is_empty() || original.get(address.clone()) != Some(typed) {
         return false;
     }
     let mut spans = removed.to_vec();
@@ -11,6 +13,7 @@ pub fn pending(original: &str, current: &str, removed: &[Range<usize>], address:
     let mut rest = current;
     let mut start = 0;
     for span in spans {
+        if span.is_empty() || original.get(span.clone()).is_none() { return false }
         if span.start < address.end && address.start < span.end {
             return false;
         }
@@ -35,11 +38,20 @@ mod tests {
     fn only_the_outstanding_recipient_survives_reopening() {
         let draft = "@猫 @Ada @猫 fix";
         let removed = [10..15, 0..5];
-        assert!(pending(draft, "@Ada fix", &removed, 5..9));
-        assert!(!pending(draft, "@Ada fix", &removed, 10..14));
-        assert!(!pending(draft, "@Ada fix", &removed, 0..4));
-        assert!(!pending(draft, "@Ada changed", &removed, 5..9));
-        assert!(!pending(draft, draft, &removed, 5..9));
+        assert!(pending(draft, "@Ada fix", &removed, 5, "@Ada"));
+        assert!(!pending(draft, "@Ada fix", &removed, 10, "@猫"));
+        assert!(!pending(draft, "@Ada fix", &removed, 0, "@猫"));
+        assert!(!pending(draft, "@Ada changed", &removed, 5, "@Ada"));
+        assert!(!pending(draft, draft, &removed, 5, "@Ada"));
+    }
+
+    #[test]
+    fn a_stale_address_cannot_claim_another_recipient() {
+        let draft = "@Ada @Mia";
+        assert!(!pending(draft, draft, &[], 0, "@Mia"));
+        assert!(!pending(draft, draft, &[], usize::MAX, "@Ada"));
+        assert!(!pending(draft, "@Ada", &[4..100], 0, "@Ada"));
+        assert!(pending(draft, "@Ada", &[4..9], 0, "@Ada"));
     }
 
     #[test]
