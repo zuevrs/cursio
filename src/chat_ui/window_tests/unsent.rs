@@ -332,28 +332,46 @@ fn a_retry_waits_for_the_connection_even_if_the_agent_was_ready(cx: &mut TestApp
 #[gpui_kit::test]
 fn send_again_says_the_same_words_once_and_a_second_press_finds_nothing(cx: &mut TestAppContext) {
     let drafts = crate::testkit::scrollsave::use_test_draft_dir("unsent-again");
+    let attachment = a_file("retry-restart.md");
     {
         let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
-        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| send_with(view, "deploy to staging", &[], window, cx))).unwrap();
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| send_with(view, "deploy to staging", &[&attachment], window, cx))).unwrap();
+    }
+    {
+        let (_guard, handle, terminal, view) = comes_up(cx, Vec::new(), true);
+        cx.update_window(handle, |_, window, cx| {
+            let id = offered(&terminal, &view, cx)[0].2.clone();
+            view.update(cx, |view, cx| view.unsent_say_again(&id, window, cx));
+            let said: Vec<String> = said_so()
+                .into_iter()
+                .filter_map(|input| match input {
+                    chat::Input::Say { text, .. } => Some(text),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(said, ["deploy to staging"], "the same words, once");
+            view.update(cx, |view, cx| view.unsent_say_again(&id, window, cx));
+            assert_eq!(said_count(), 1, "a second press of the same card finds no message and says nothing");
+            let kept = on_disk(&view, drafts.path(), cx);
+            assert_eq!(kept.len(), 1, "the old record was replaced by the new attempt's");
+            assert_eq!((kept[0].again, kept[0].standing), (1, Standing::Sending), "which says how many times the words went");
+            assert_ne!(kept[0].id, id);
+        })
+        .unwrap();
     }
     let (_guard, handle, terminal, view) = comes_up(cx, Vec::new(), true);
     cx.update_window(handle, |_, window, cx| {
-        let id = offered(&terminal, &view, cx)[0].2.clone();
-        view.update(cx, |view, cx| view.unsent_say_again(&id, window, cx));
-        let said: Vec<String> = said_so()
-            .into_iter()
-            .filter_map(|input| match input {
-                chat::Input::Say { text, .. } => Some(text),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(said, ["deploy to staging"], "the same words, once");
-        view.update(cx, |view, cx| view.unsent_say_again(&id, window, cx));
-        assert_eq!(said_count(), 1, "a second press of the same card finds no message and says nothing");
-        let kept = on_disk(&view, drafts.path(), cx);
-        assert_eq!(kept.len(), 1, "the old record was replaced by the new attempt's");
-        assert_eq!((kept[0].again, kept[0].standing), (1, Standing::Sending), "which says how many times the words went");
-        assert_ne!(kept[0].id, id);
+        assert_eq!(said_count(), 0);
+        let cards = offered(&terminal, &view, cx);
+        assert_eq!(cards.len(), 1);
+        view.update(cx, |view, cx| {
+            view.composer.update(cx, |input, cx| input.set_value("unrelated", window, cx));
+            view.unsent_put_back(&cards[0].2, window, cx);
+            assert_eq!(view.draft(cx), "unrelated\n\ndeploy to staging");
+            assert!(view.attached().contains(&attachment.to_string_lossy().into_owned()));
+        });
+        assert!(on_disk(&view, drafts.path(), cx).is_empty());
+        assert_eq!(said_count(), 0);
     })
     .unwrap();
 }

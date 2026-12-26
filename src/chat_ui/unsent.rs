@@ -154,6 +154,14 @@ fn put_after(text: &str, chips: &[SavedChip], more: &str, more_chips: &[SavedChi
     (format!("{text}{tail}"), chips)
 }
 
+// A retry goes last because its row will follow any intervening messages.
+fn replace_attempt<T>(records: &mut Vec<T>, id: &str, retry: T, key: fn(&T) -> &str) -> bool {
+    let Some(index) = records.iter().position(|record| key(record) == id) else { return false };
+    records.remove(index);
+    records.push(retry);
+    true
+}
+
 /// What the card says for one message: its sentence, the line under it and whether the plain press (`Send again`) stands.
 struct Words {
     title: &'static str,
@@ -198,6 +206,13 @@ impl ChatView {
     pub(super) fn keep_request(&mut self, origin: Origin, attempt: Attempt, words: String, chips: Vec<SavedChip>, files: Vec<String>, again: u8, cx: &mut Context<Self>) {
         // What the file holds is read first: a file that was not read is never written over.
         self.sends_adopt(cx);
+        let sent = self.request_record(origin, attempt, words, chips, files, again, cx);
+        self.terminal.update(cx, |terminal, _| terminal.follow_send(sent));
+        self.sends_save_now(cx);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn request_record(&self, origin: Origin, attempt: Attempt, words: String, chips: Vec<SavedChip>, files: Vec<String>, again: u8, cx: &App) -> Sent {
         let rows_before = self.terminal.read(cx).chat().map_or(0, told_users);
         let trace = Trace {
             id: send_policy::new_id(),
@@ -212,8 +227,7 @@ impl ChatView {
             unchecked: false,
             call: None,
         };
-        self.terminal.update(cx, |terminal, _| terminal.follow_send(Sent::said(attempt, words, chips, files, trace)));
-        self.sends_save_now(cx);
+        Sent::said(attempt, words, chips, files, trace)
     }
 
     /// The line refused the message of `attempt`: it never left, and its words are where they were (in the field, or in the card).
@@ -439,6 +453,13 @@ impl ChatView {
     /// why, nothing is changed (not the field, the files, the draft or the caret) and the answer is no. The caller keeps what it holds and the person presses again when the folder is back, or has
     /// made room. What attaching refuses for good (a file that is gone, one that is too large, a picture that the agent does not take) is not waited for: it is told as attaching tells it and the rest comes.
     pub(super) fn put_words_in_field(&mut self, words: &str, chips: &[SavedChip], files: &[String], window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // Sending an active edit replaces its queued row. Never fold a
+        // separately recovered request into that replacement.
+        if self.edit_session.is_some() {
+            self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Finish editing before restoring another message."), cx));
+            cx.notify();
+            return false;
+        }
         let fresh = self.fresh_files(files);
         if self.files_turned_away(&fresh, cx) {
             return false;
@@ -447,7 +468,7 @@ impl ChatView {
             let field = self.composer.read(cx);
             (field.value().to_string(), prompt_chips::kept(field.tokens(), 0), field.selected_range())
         };
-        let free = text.trim().is_empty();
+        let free = text.is_empty();
         let (text, chips) = if free { (words.to_string(), chips.to_vec()) } else { put_after(&text, &field_chips, words, chips) };
         self.composer.update(cx, |input, cx| {
             input.set_value(prompt_chips::restored(&text, &chips), window, cx);
@@ -548,17 +569,37 @@ impl ChatView {
         let items_before = self.terminal.read(cx).chat().map_or(0, |log| log.items.len());
         // The pictures that stood in the words go in their places again: the labels and the order of the files are told from the chips that were kept (`placing.rs`).
         let told = placing::said_by_chips(&words, &chips, &files);
-        self.keep_request(sent.trace.origin, attempt, words.clone(), chips, files.clone(), again, cx);
-        let taken = self.tell_followed(&chat::Input::Say { text: with_indent(&told.text), files: told.files }, attempt, cx);
-        if !taken {
-            // The line did not take it (the Thread says why, in its own note): the old record is still the only one, and the card stays.
-            self.let_go_of_request(attempt, cx);
+        // Publish one replacement before dispatch. A crash inside tell_followed must
+        // never leave two independently actionable copies of the same request.
+        self.sends_adopt(cx);
+        let retry = self.request_record(sent.trace.origin, attempt, words, chips, files, again, cx);
+        let mut records = self.terminal.read(cx).sends().records();
+        if !replace_attempt(&mut records, id, retry.kept(), |record| record.id.as_str()) {
+            return;
+        }
+        let keys = self.draft_keys_all(cx);
+        let saved = crate::scrollsave::draft_state_dir().is_some_and(|state| {
+            keys.iter().any(|key| !key.is_empty()) && sends_kept::write_in(&state, &keys, &records).is_ok()
+        });
+        if !saved {
+            self.sends_save_now(cx);
+            self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Could not save the retry. Check storage and try again."), cx));
             cx.notify();
             return;
         }
-        self.terminal.update(cx, |terminal, _| terminal.sends_mut().take_by_id(id));
+        let taken = self.tell_followed(&chat::Input::Say { text: with_indent(&told.text), files: told.files }, attempt, cx);
+        if !taken {
+            // The line did not take it (the Thread says why, in its own note): the old record is still the only one, and the card stays.
+            self.sends_save_now(cx);
+            cx.notify();
+            return;
+        }
+        self.terminal.update(cx, |terminal, _| {
+            terminal.sends_mut().take_by_id(id);
+            terminal.follow_send(retry);
+        });
         self.sends_save_now(cx);
-        self.recall.push(&words, &sent.files);
+        self.recall.push(&sent.words, &sent.files);
         let waits = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || waiting_at_end(log) > 0);
         let from_end = !self.list.read(cx).is_scrolled_up();
         self.rest.latest.sent(from_end, waits, items_before);
@@ -597,5 +638,19 @@ mod tests {
         let shown = preview(&long);
         assert!(shown.ends_with('\u{2026}') && shown.chars().count() == PREVIEW + 1, "{shown}");
         assert_eq!(preview(""), "");
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::replace_attempt;
+
+    #[test]
+    fn only_the_selected_attempt_is_replaced_even_with_identical_payloads() {
+        let mut records = vec![("a", "same"), ("b", "same")];
+        let key = |record: &(&'static str, &'static str)| record.0;
+        assert!(replace_attempt(&mut records, "a", ("c", "same"), key));
+        assert!(!replace_attempt(&mut records, "a", ("d", "same"), key));
+        assert_eq!(records, [("b", "same"), ("c", "same")]);
     }
 }
