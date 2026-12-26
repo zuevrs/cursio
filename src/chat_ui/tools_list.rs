@@ -380,14 +380,14 @@ pub(super) fn plus_rows(menu: PopupMenu, window: &mut Window, cx: &mut Context<P
     if !expanded {
         return menu.submenu(tr!("Tools"), window, cx, move |sub, window, _| {
             let sub = summary(sub, &tools, view.clone());
-            browse(sub, window, &tools, calls)
+            browse(sub, window, &tools, calls.clone())
         });
     }
     let menu = summary(menu, &tools, view);
     if calls.is_empty() && !matches!(tools.rows.first().map(|row| &row.kind), Some(Kind::Given { .. })) {
         return menu;
     }
-    menu.submenu(tr!("Browse tools"), window, cx, move |sub, window, _| browse(sub, window, &tools, calls))
+    menu.submenu(tr!("Browse tools"), window, cx, move |sub, window, _| browse(sub, window, &tools, calls.clone()))
 }
 
 #[cfg(test)]
