@@ -26,6 +26,7 @@ pub fn intent(raw: &str) -> Option<Intent> {
     match words {
         "create another chat" | "create a new chat" | "start a new chat" | "start another chat"
         | "create a new thread" | "create another thread" | "create new chat"
+        | "еще чат сделай" | "ещё чат сделай" | "сделай еще чат" | "сделай ещё чат"
         | "создай новый чат" | "создай другой чат" | "создай еще один чат" | "создай ещё один чат"
         | "создай новый тред" | "создай ещё один тред" | "начни новый чат" | "создать новый чат" => Some(Intent::NewChat),
         _ => None,
@@ -72,7 +73,7 @@ mod tests {
 
     #[test]
     fn standalone_only() {
-        for request in ["CREATE another chat!", "Please create a new chat.", "Создай ещё один чат", "Создай новый чат!", "/new-chat"] {
+        for request in ["еще чат сделай", "ещё чат сделай", "CREATE another chat!", "Please create a new chat.", "Создай ещё один чат", "Создай новый чат!", "/new-chat"] {
             assert_eq!(intent(request), Some(Intent::NewChat));
         }
         for prompt in ["new chat", "can you create another chat?", "write /new-chat", "“создай новый чат”",

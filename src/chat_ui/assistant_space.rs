@@ -54,6 +54,10 @@ pub enum Act {
     Automations,
     Notifications,
     Avatar,
+    Persona,
+    Access,
+    Files,
+    ShareRole,
     ConfirmedThread(assistant_command::Target),
     /// A line was pressed: the window reads the records again and goes where the line leads.
     Open(Go),
@@ -68,6 +72,7 @@ pub(super) struct Shown {
     pub(super) confirmation: assistant_command::Confirmation,
     tab: PageTab,
     settings: bool,
+    preferences: Option<settings::Preferences>,
     task_filter: Option<Stand>,
     pub(super) search: Option<Entity<Field>>,
     messages: Option<Rc<dyn Fn(&[String], &App) -> Option<crate::assistant_space::messages::saved::Request>>>,
@@ -159,6 +164,8 @@ impl ChatView {
         let target = given.as_ref().and_then(|page| page.target.clone());
         if self.assistant_page.target != target {
             self.assistant_page.confirmation.cancel();
+            self.assistant_page.settings = false;
+            self.assistant_page.preferences = None;
             self.assistant_page.target = target;
         }
         self.assistant_page.given = given.is_some();
@@ -447,7 +454,7 @@ impl ChatView {
                     .child(sub)
                     .children(agent),
             )
-            .child(self.settings_button(cx))
+            .child(self.settings_button(space, cx))
             .child(named(div().flex_none().child(more), || "assistant-space-more".to_string()));
         let thread = named(thread, move || current.map_or_else(|| "assistant-space-talk".to_string(), |at| format!("assistant-space-chat-{at}")));
         let fresh = widgets::button("assistant-space-new", tr!("New Thread"), widgets::Kind::Secondary, theme)
