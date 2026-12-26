@@ -175,7 +175,7 @@ impl Backend for System {
                 // SAFETY: the monitor is a number that the system just gave; `x` and `y` are two numbers that the call writes.
                 let said = unsafe { GetDpiForMonitor(*monitor, EFFECTIVE_DPI, &mut x, &mut y) };
                 // One missing scale invalidates the entire layout.
-                (said == 0 && x == y).then_some(Monitor { id, rect: rect_of(*edges), dpi: x })
+                Some(Monitor { id, rect: rect_of(*edges), dpi: if said == 0 && x == y { x } else { 0 } })
             })
             .collect::<Option<Vec<_>>>().unwrap_or_default()
     }

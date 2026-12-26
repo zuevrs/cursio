@@ -252,7 +252,8 @@ fn a_display_that_comes_back_is_looked_at_again_under_a_new_lease_and_the_old_le
 
 #[test]
 fn a_display_look_is_paused_when_the_screen_is_not_the_persons_and_goes_on_when_it_is_handed_back() {
-    let cases: [(&str, Change, Change); 3] = [
+    let cases: [(&str, Change, Change); 4] = [
+        ("dpi_unknown", |fake| fake.monitors[0].dpi = 0, |fake| fake.monitors[0].dpi = 96),
         ("locked", |fake| fake.calm = false, |fake| fake.calm = true),
         ("dpi_unaware", |fake| fake.aware = false, |fake| fake.aware = true),
         ("screen_layout", |fake| fake.monitors.push(monitor(2, 10, 10, 100, 100, 96)), |fake| fake.monitors.truncate(1)),

@@ -206,6 +206,9 @@ impl<B: Backend> Adapter<B> {
     /// Every fact that has to hold of a display before it is told of: it is the display that was approved, the screen is the person's, and its scale is known.
     fn vouch_display(&self, id: u32, approved: Option<&Monitor>) -> Result<Monitor, Trouble> {
         let layout = self.backend.monitors();
+        if layout.iter().any(|monitor| monitor.id == id && !geometry::believed_dpi(monitor.dpi)) {
+            return Err(Trouble::Hold(Refusal::new("dpi_unknown", "Windows did not say how large the pixels of that display are")));
+        }
         if !geometry::sane(&layout) {
             return Err(Trouble::Hold(Refusal::new("screen_layout", "Windows described the monitors in a way that cannot be, so no place on the screen is believed")));
         }
@@ -217,9 +220,6 @@ impl<B: Backend> Adapter<B> {
         }
         presence::calm(&self.backend).map_err(Trouble::Hold)?;
         geometry::counted(&self.backend).map_err(Trouble::Hold)?;
-        if !geometry::believed_dpi(monitor.dpi) {
-            return Err(Trouble::Hold(Refusal::new("dpi_unknown", "Windows did not say how large the pixels of that display are")));
-        }
         Ok(monitor)
     }
 
@@ -427,14 +427,21 @@ impl<B: Backend> Adapter<B> {
         // The provider may block again while resolving the pattern.
         let halts = self.halts;
         let until = self.until;
+        let mut expired = false;
         let done = self.backend.checked(known.identity.hwnd, &found, &work.action.to_do(), |backend| {
             let Ok((_, geometry)) = vouched(backend, &known.identity, Some(&known.class), true) else { return false };
-            geometry == known.frame.geometry
-                && geometry.visible(found.rect).is_some_and(|seen| presence::uncovered(backend, &known.identity, &seen.parts).is_ok())
-                && super::backend::within_approval(shown.shown_at, backend.now(), PENDING_FOR_MS, until, halts.waiting())
+            let current = geometry == known.frame.geometry
+                && geometry.visible(found.rect).is_some_and(|seen| presence::uncovered(backend, &known.identity, &seen.parts).is_ok());
+            let now = backend.now();
+            let start = super::backend::approval_start(shown.shown_at, now, until);
+            expired = !super::backend::within_approval(start, now, PENDING_FOR_MS, until, false);
+            current && !expired && !halts.waiting()
         });
         if done == Err(DoError::Changed) {
             self.unhalted()?;
+            if expired {
+                return Err(Refusal::new("expired", "the approval expired before the call"));
+            }
             self.confirm(&known, lease, None)?;
         }
         match done {

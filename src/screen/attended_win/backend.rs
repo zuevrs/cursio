@@ -245,6 +245,12 @@ pub(super) fn may_return(ours: u32, foreground: &WindowFacts, approved: &WindowF
         && now.dpi == approved.dpi && now.enabled && now.visible && !now.minimized && !now.cloaked && !now.capture_blocked
 }
 
+/// Standalone requests measure elapsed time from the highlight. A host lease also
+/// has an absolute deadline, so a backwards sample cannot prove it is current.
+pub(super) fn approval_start(shown: u64, now: u64, until: u64) -> u64 {
+    if until == u64::MAX { shown.min(now) } else { shown }
+}
+
 /// A slow provider can finish after the approval, its lease, or both have ended.
 pub(super) fn within_approval(shown: u64, now: u64, lifetime: u64, until: u64, cancelled: bool) -> bool {
     !cancelled && now < until && now.checked_sub(shown).is_some_and(|elapsed| elapsed <= lifetime)
@@ -375,6 +381,15 @@ mod coverage {
         assert_eq!(logical, Rect::new(420, 160, 800, 600).relative_points(Rect::new(440, 200, 80, 30), 1.0));
         assert_eq!(control.intersect(&window), Some(control));
         assert_ne!(window.relative_points(control, 2.0), logical);
+    }
+
+    #[test]
+    fn elapsed_time_and_host_deadlines_on_clock_regression() {
+        for (until, allowed) in [(u64::MAX, true), (200, false)] {
+            let start = approval_start(100, 99, until);
+            assert_eq!(within_approval(start, 99, 10, until, false), allowed);
+            assert!(!within_approval(start, 99, 10, until, true));
+        }
     }
 
     #[test]
