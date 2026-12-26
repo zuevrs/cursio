@@ -13191,3 +13191,16 @@ The Thread or its settings changed. Choose the agent again.	Тред или ег
 Offline · Open Thread	Нет связи · Открыть Тред
 Failed · Review in Thread	Ошибка · Подробнее в Треде
 Assistant unavailable. Try again.	Ассистент недоступен. Повторите попытку.
+Agent unavailable	Агент недоступен
+Compare with the open assistant	Сравнение с открытым ассистентом
+Different	Отличается
+Exclude agent	Исключить агента
+Field blocked. Exclude it to continue.	Поле заблокировано. Исключите его.
+Include a name, role or instructions to continue	Добавьте имя, роль или инструкции
+Include agent	Включить агента
+Instructions excluded	Инструкции исключены
+Review incoming fields	Проверка полей шаблона
+Same	Совпадает
+Unsupported template version. Ask for a compatible copy.	Версия шаблона не поддерживается. Запросите совместимую копию.
+Blocked · Unblock	Заблокировано · Разблокировать
+Reopen to check access and try again.	Откройте снова, проверьте доступ и повторите попытку.
