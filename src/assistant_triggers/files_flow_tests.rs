@@ -305,3 +305,29 @@ fn resuming_during_a_scan_backoff_takes_a_new_baseline_immediately() {
     });
     assert_eq!(rig.agents.asked(), before + 1);
 }
+
+#[test]
+fn an_unreadable_scan_requires_a_fresh_pair_of_matching_reads() {
+    let rig = Rig::new("files-recover-debounce");
+    let id = armed(&rig, SLOW);
+    let before = rig.agents.asked();
+    rig.run(|process| {
+        process.driver.step(T0 + 10);
+        rig.sight.files("changed");
+        assert!(process.driver.step(T0 + 20).woke.is_empty());
+        rig.sight.fail(Trouble::Unreadable("read failed".into()));
+        assert_eq!(process.driver.step(T0 + 30).looks, 1);
+        rig.sight.files("changed");
+        assert_eq!(process.driver.step(T0 + 89).looks, 0);
+        assert!(process.driver.step(T0 + 90).woke.is_empty());
+        assert!(process.driver.step(T0 + 115).woke.is_empty());
+        assert_eq!(process.driver.step(T0 + 120).woke, vec![(id.clone(), Woke::Started { n: 3 })]);
+        rig.end(&rig.task_of(&id, 3), How::Done("checked"));
+    });
+    rig.run(|process| {
+        for offset in [130, 170] {
+            assert!(process.driver.step(T0 + offset).woke.is_empty());
+        }
+    });
+    assert_eq!(rig.agents.asked(), before + 1);
+}

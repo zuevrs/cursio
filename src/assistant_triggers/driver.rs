@@ -88,17 +88,8 @@ pub struct Stepped {
     pub trouble: Vec<String>,
 }
 
-#[derive(Default)]
-struct Mind {
-    revision: u64,
-    next_look: i64,
-    /// The moment of the last step that came to look at this trigger: a moment before it is a clock that went back.
-    stepped: i64,
-    cache: Cache,
-    /// A fingerprint that differs from the baseline, and since when it has been seen: a change counts once it stays as it is for `debounce`.
-    pending: Option<(String, i64)>,
-    looked: Looked,
-}
+mod scan;
+use scan::Mind;
 
 #[derive(Default)]
 struct Memory {
@@ -281,34 +272,29 @@ impl<'a> Driver<'a> {
         let mut cache = {
             let mut memory = self.lock();
             let mind = memory.mind(&one.id);
-            // A clock that went back is no wait: what was waited for is not waited for any more. A wait that was set on purpose (after a hold, after a look that could not be made) is longer than a
-            // look and is kept while the clock runs on.
-            if mind.revision != one.revision {
-                *mind = Mind { revision: one.revision, ..Mind::default() };
-            }
-            if now < mind.stepped {
-                mind.next_look = now;
-                mind.pending = None;
-            }
-            mind.stepped = now;
-            if now < mind.next_look {
+            if !mind.begin(one.revision, now) {
                 return;
             }
-            mind.next_look = now.saturating_add(LOOK_EVERY);
             std::mem::take(&mut mind.cache)
         };
         let seen = self.eyes.look(Path::new(&one.folder), glob, &mut cache);
-        self.lock().mind(&one.id).cache = cache;
         out.looks += 1;
-        let fingerprint = match seen {
-            Ok(seen) => seen.fingerprint,
-            Err(trouble) => return self.trouble_of_look(one, &trouble, now, out),
-        };
-        let baseline = one.cursor.baseline.clone();
-        let news = baseline.as_deref().is_some_and(|base| base != fingerprint);
-        let (absorb, ready) = {
+        let baseline = one.cursor.baseline.as_deref();
+        let (fingerprint, news, absorb, ready) = {
             let mut memory = self.lock();
             let mind = memory.mind(&one.id);
+            if !mind.complete(one.revision, now, seen.is_ok()) {
+                return;
+            }
+            mind.cache = cache;
+            let fingerprint = match seen {
+                Ok(seen) => seen.fingerprint,
+                Err(trouble) => {
+                    drop(memory);
+                    return self.trouble_of_look(one, &trouble, now, out);
+                }
+            };
+            let news = baseline.is_some_and(|base| base != fingerprint);
             mind.looked.looks = mind.looked.looks.saturating_add(1);
             mind.looked.at = now;
             mind.looked.news = news;
@@ -321,7 +307,7 @@ impl<'a> Driver<'a> {
             let ready = news
                 && !absorb
                 && event::stable_change(&mut mind.pending, &fingerprint, now, debounce);
-            (absorb, ready)
+            (fingerprint, news, absorb, ready)
         };
         if baseline.is_none() || (news && absorb) {
             self.write(out, |book| {
@@ -381,7 +367,6 @@ impl<'a> Driver<'a> {
                     }
                     Ok(())
                 });
-                self.lock().mind(&one.id).next_look = now.saturating_add(TROUBLE_BACKOFF);
             }
         }
     }

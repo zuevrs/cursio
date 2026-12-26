@@ -647,3 +647,32 @@ fn an_approved_trial_that_later_fails_cannot_keep_waking_by_itself() {
     assert!(started(&stepped(&rig, T0 + 2 * HOUR)).is_empty());
     assert_eq!(rig.agents.asked(), 1);
 }
+
+#[test]
+fn consent_and_a_matching_grant_survive_restart_without_replaying_the_trial() {
+    let rig = Rig::with_grants("clock-consent-restart", Grants::none());
+    let id = rig.trigger("every 1h");
+    let trial = rig.run(|process| process.driver.run_now(&id, Cause::Trial, T0).unwrap());
+    assert!(matches!(trial, Woke::Waiting { n: 1, .. }));
+    assert!(stepped(&rig, T0 + 1).woke.is_empty());
+    assert_eq!(rig.agents.asked(), 0);
+    let task = rig.task_of(&id, 1);
+    rig.grants.allow();
+    rig.run(|process| {
+        process.dispatcher.approve(&task, &process.here).unwrap();
+        process.dispatcher.dispatch(&task, &process.here).unwrap();
+    });
+    rig.end(&task, How::Done("checked"));
+    rig.run(|process| {
+        process.driver.settle(T0 + 10);
+        process.driver.enable(&id, T0 + 20).unwrap();
+    });
+    let due = T0 + HOUR + 20;
+    assert_eq!(stepped(&rig, due).woke, vec![(id.clone(), Woke::Started { n: 2 })]);
+    rig.end(&rig.task_of(&id, 2), How::Done("checked again"));
+    assert!(stepped(&rig, due).woke.is_empty());
+    assert_eq!(rig.receipt(&id, 2).stage, Stage::Finished);
+    assert_eq!(stepped(&rig, due + HOUR).woke, vec![(id, Woke::Started { n: 3 })]);
+    assert!(stepped(&rig, due + HOUR + 1).woke.is_empty());
+    assert_eq!(rig.agents.asked(), 3);
+}
