@@ -12,10 +12,38 @@ enum Door {
     Agent,
     Back,
     Refresh,
+    Search,
+    Reset,
     Change(String, bool),
 }
 
 struct Row(String, &'static str, Option<Door>);
+
+// Do not re-enter Workspace during a queued send. The persisted conversation
+// must still identify exactly the same local assistant, provider and project.
+fn bound_owner(terminal: &crate::terminal::Terminal, shown: Option<(&str, &str, Option<&str>)>) -> Option<String> {
+    let scope = terminal.draft_scope()?;
+    let session = terminal.session()?;
+    let provider = Workspace::assistant_provider(terminal)?;
+    let folder = terminal.chat()?.folder()?;
+    let seen = crate::assistants::store::Store::here().read();
+    let (id, project) = crate::assistants::reopen::draft_owner(&seen, session, provider, &folder)?;
+    if scope != format!("{}:{}", id.as_str(), project.as_str()) {
+        return None;
+    }
+    if let Some((owner, place, binding)) = shown {
+        let active = seen.get(id)?.bindings.iter().find(|tie| tie.is_active() && tie.who.agent == provider
+            && tie.who.host.is_empty() && tie.conversation.as_deref() == Some(session))?;
+        if owner != id.as_str() || place != project.as_str() || binding != Some(active.id.as_str()) {
+            return None;
+        }
+    }
+    Some(id.as_str().to_owned())
+}
+
+pub(crate) fn permits_bound(terminal: &crate::terminal::Terminal, shown: Option<(&str, &str, Option<&str>)>, key: &str) -> bool {
+    bound_owner(terminal, shown).is_some_and(|id| access::permits(&id, key))
+}
 
 impl Workspace {
     fn toolbox_here(&self, pane: PaneId, expected: &super::assistants::Of, cx: &gpui_kit::App) -> bool {
@@ -47,6 +75,10 @@ impl Workspace {
     }
 
     pub(super) fn assistant_toolbox(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.toolbox_report(pane, String::new(), None, window, cx);
+    }
+
+    fn toolbox_report(&mut self, pane: PaneId, query: String, reset: Option<(u64, access::Policy)>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tie) = self.space_tie(pane, cx).filter(|tie| self.toolbox_here(pane, tie, cx)) else {
             return self.say_here(tr!("That assistant is not there any more").to_string(), true, cx);
         };
@@ -102,6 +134,7 @@ impl Workspace {
         let who = log.who.clone();
         let who_at_open = who.clone();
         let session = terminal.session().map(str::to_owned);
+        let revision = self.assistants.store.read().revision();
         let at = window.mouse_position();
         let theme = self.theme;
         let owner = cx.entity().downgrade();
@@ -149,7 +182,9 @@ impl Workspace {
                     (Vec::new(), Vec::new())
                 };
                 let chat = this.panes[&pane].chat.as_ref().filter(|_| live).map(|chat| chat.read(cx));
-                let tools = chat.filter(|_| listed).and_then(|chat| chat.assistant_tools(cx));
+                let tools = chat.filter(|_| listed).and_then(|chat| chat.assistant_tools(cx)).map(|tools| {
+                    tools.into_iter().map(|name| format!("{name} · {}", tr!("Enabled at launch"))).collect::<Vec<_>>()
+                });
                 let called = chat.filter(|_| listed).map(|chat| names::unique(chat.assistant_called_servers()));
                 let commands = names::unique(log.commands.iter().filter(|_| listed).map(|command| command.name.clone()));
                 let (shortcuts, local_skills, local_commands) = match skills {
@@ -160,10 +195,21 @@ impl Workspace {
                     rows.push(Row(issue.reason.clone(), "tools-reason", None));
                     rows.push(Row(issue.what_to_do.clone(), "tools-recovery", None));
                 }
+                let snapshot = restrictions.as_ref().ok().cloned().map(std::rc::Rc::new);
+                let confirm = reset.is_some();
+                if let Some((before, policy)) = &reset
+                    && (*before != revision || snapshot.as_deref() != Some(policy)) {
+                    return this.say_here(tr!("Access changed. Reopen to review and retry.").to_string(), true, cx);
+                }
+                let editable = tie.binding.as_ref().is_some_and(|binding| {
+                    let owner = (tie.assistant.as_str(), tie.project.as_str(), Some(binding.as_str()));
+                    bound_owner(terminal, Some(owner)).is_some()
+                });
                 let mut choices = Vec::new();
+                let mut reset_action = None;
                 if let Ok(blocked) = restrictions {
                     // A denial stays reachable after a server disappears or the agent goes offline.
-                    let mut keys = blocked.clone();
+                    let mut keys = blocked.keys.clone();
                     // Mounts are grouped heuristically. Only offer the exact names
                     // that the permission consumer can match.
                     if listed {
@@ -177,14 +223,46 @@ impl Workspace {
                     }
                     keys.extend(commands.iter().map(|name| format!("/{name}")));
                     keys.extend(shortcuts.into_iter().map(|name| format!("/{name}")));
-                    for key in keys {
-                        let denied = blocked.contains(&key);
-                        let action = if denied { tr!("Blocked · Unblock") } else { tr!("Block") };
-                        choices.push((format!("{action} · {key}"), Door::Change(key, denied)));
+                    if !editable {
+                        rows.insert(0, Row(tr!("Reopen the saved Thread to verify the assistant and Project.").to_string(), "unbound", None));
+                    }
+                    let skills = local_skills.as_deref().unwrap_or_default();
+                    for group in [names::Group::Mcp, names::Group::Skill, names::Group::Command] {
+                        let mut heading = true;
+                        for key in &keys {
+                            if names::group(key, skills) != group || !names::matches_query(key, &query) {
+                                continue;
+                            }
+                            if heading {
+                                let label = match group {
+                                    names::Group::Mcp => tr!("MCP permission requests"),
+                                    names::Group::Skill => tr!("Skill shortcuts"),
+                                    names::Group::Command => tr!("Slash commands"),
+                                };
+                                choices.push((label.to_string(), None));
+                                heading = false;
+                            }
+                            let denied = blocked.keys.contains(key);
+                            let action = match (denied, editable) {
+                                (true, true) => tr!("Blocked · Restore inheritance"),
+                                (false, true) => tr!("Inherited · Block"),
+                                (true, false) => tr!("Blocked"),
+                                (false, false) => tr!("Inherited"),
+                            };
+                            choices.push((format!("{action} · {key}"), editable.then(|| Door::Change(key.clone(), denied))));
+                        }
+                    }
+                    if choices.is_empty() && !query.is_empty() {
+                        rows.insert(0, Row(tr!("No matching shortcuts or requests").to_string(), "no-match", None));
+                    }
+                    if editable && !blocked.keys.is_empty() {
+                        let label = if confirm { tr!("Confirm removing all assistant blocks") } else { tr!("Reset to inherited access…") };
+                        reset_action = Some((label.to_string(), "reset".to_owned(), Some(Door::Reset)));
                     }
                 } else {
                     rows.push(Row(tr!("Assistant permissions are unavailable. Reopen to retry.").to_string(), "access-error", None));
                 }
+                rows.push(Row(tr!("Launch tools are read-only here. Skills share their slash command.").to_string(), "read-only", None));
                 let sections = [
                     (tr!("MCP servers reported by this Thread"), listed.then_some(servers)),
                     (tr!("MCP servers used in this Thread"), called),
@@ -196,11 +274,21 @@ impl Workspace {
                 ];
                 let popup = controls::build_menu(window, cx, Some(410.0), move |menu, _, _| {
                     let mut menu = menu.min_w(px(230.0));
-                    let mut actions = Vec::new();
+                    let mut actions = vec![
+                        (tr!("Search tools and shortcuts…").to_string(), "search".to_owned(), Some(Door::Search)),
+                        (tr!("Inherited access follows agent rules and approvals").to_string(), "inherit".to_owned(), None),
+                    ];
+                    if !query.is_empty() {
+                        actions.push((tr!("Show all").to_string(), "clear".to_owned(), Some(Door::Refresh)));
+                    }
+                    if confirm {
+                        actions.push((tr!("Back to assistant").to_string(), "cancel".to_owned(), Some(Door::Back)));
+                    }
+                    actions.extend(reset_action);
                     if !choices.is_empty() {
                         actions.push((tr!("This assistant · Slash commands and MCP permission requests").to_string(), "limits".to_owned(), None));
                         actions.extend(choices.into_iter().enumerate().map(|(index, (label, door))| {
-                            (label, format!("access-{index}"), Some(door))
+                            (label, format!("access-{index}"), door)
                         }));
                     }
                     let scoped = actions.len();
@@ -232,6 +320,9 @@ impl Workspace {
                         let expected = tie.clone();
                         let expected_root = expected_root.clone();
                         let session = session.clone();
+                        let snapshot = snapshot.clone();
+                        let query = query.clone();
+                        let who = who_at_open.clone();
                         menu = menu.item(item.on_click(move |_, window, cx| {
                             owner.update(cx, |this, cx| {
                                 this.close_tab_menu(window, cx);
@@ -246,12 +337,54 @@ impl Workspace {
                                 }
                                 match &door {
                                     Door::Refresh => this.assistant_toolbox(pane, window, cx),
-                                    Door::Change(key, denied) => {
-                                        let result = access::toggle(expected.assistant.as_str(), key, *denied);
+                                    Door::Search => {
+                                        use crate::palette::{Ask, Palette, PaletteEvent};
+                                        let ask = Ask {
+                                            what: "assistant-toolbox-filter",
+                                            state: String::new(),
+                                            hint: tr!("Filter by name or server").to_string(),
+                                            preset: query.clone(),
+                                        };
+                                        let theme = this.theme;
+                                        let palette = cx.new(|cx| Palette::asking(ask, theme, window, cx));
+                                        let tie = expected.clone();
+                                        this.show_palette(palette.clone(), window, cx);
+                                        cx.subscribe_in(&palette, window, move |this, _, event: &PaletteEvent, window, cx| {
+                                            if let PaletteEvent::Answer { what: "assistant-toolbox-filter", text, .. } = event
+                                                && this.toolbox_here(pane, &tie, cx) {
+                                                this.toolbox_report(pane, text.trim().to_lowercase(), None, window, cx);
+                                            }
+                                        }).detach();
+                                    }
+                                    Door::Change(..) | Door::Reset => {
+                                        let Some(policy) = snapshot.as_deref() else { return };
+                                        let id = expected.assistant.as_str();
+                                        let current = || {
+                                            this.toolbox_here(pane, &expected, cx)
+                                                && this.assistants.store.read().revision() == revision
+                                                && expected.binding.as_ref().is_some_and(|binding| {
+                                                    bound_owner(terminal, Some((id, expected.project.as_str(), Some(binding.as_str())))).is_some()
+                                                })
+                                                && terminal.chat().is_some_and(|log| log.who == who
+                                                    && (log.ready && !log.over && !log.asleep && !log.waking && !log.agentless) == live
+                                                    && names::reported(live,
+                                                        !log.voices.is_empty(), log.carried_by_fork, log.brief_rows.max(log.history)) == listed)
+                                        };
+                                        if matches!(door, Door::Reset) && !confirm {
+                                            if current() && access::blocked(id).as_ref() == Ok(policy) {
+                                                return this.toolbox_report(pane, String::new(), Some((revision, policy.clone())), window, cx);
+                                            }
+                                            return this.say_here(tr!("Access changed. Reopen to review and retry.").to_string(), true, cx);
+                                        }
+                                        let key = match &door {
+                                            Door::Change(key, _) => Some(key.as_str()),
+                                            _ => None,
+                                        };
+                                        let result = access::apply(id, policy, key, current);
                                         let message = match result {
-                                            Err(_) => tr!("Reopen to check access and try again."),
-                                            Ok(()) if *denied => tr!("Block removed. Existing permissions still apply."),
-                                            Ok(()) => tr!("Blocked for this assistant"),
+                                            Err(_) => tr!("Access conflict or save failure. Reopen to retry."),
+                                            Ok(()) if matches!(door, Door::Change(_, false)) => tr!("Blocked for this assistant"),
+                                            Ok(()) => tr!("Block removed. Existing permissions still apply."),
                                         };
                                         this.say_here(message.to_string(), result.is_err(), cx);
                                         cx.notify();
@@ -264,7 +397,10 @@ impl Workspace {
                             }).ok();
                         }));
                     }
-                    for (index, (heading, list)) in sections.into_iter().enumerate() {
+                    for (index, (heading, mut list)) in sections.into_iter().enumerate() {
+                        if let Some(items) = &mut list {
+                            items.retain(|name| names::matches_query(name, &query));
+                        }
                         let title = match &list {
                             Some(items) if items.is_empty() => format!("{heading} · {}", tr!("None seen")),
                             Some(items) => format!("{heading} · {}", items.len()),

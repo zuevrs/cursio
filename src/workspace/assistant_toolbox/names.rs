@@ -95,3 +95,35 @@ mod tests {
         assert_eq!(unique(["/review", "review", "org:review", "org:review"].map(String::from)), ["org:review", "review"]);
     }
 }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Group {
+    Mcp,
+    Skill,
+    Command,
+}
+
+pub(super) fn group(key: &str, skills: &[String]) -> Group {
+    let Some(name) = key.strip_prefix('/') else { return Group::Mcp };
+    if skills.iter().any(|entry| entry.split(" · ").next() == Some(name)) {
+        Group::Skill
+    } else {
+        Group::Command
+    }
+}
+
+pub(super) fn matches_query(name: &str, query: &str) -> bool {
+    let folded = name.to_lowercase();
+    query.split_whitespace().all(|word| folded.contains(word))
+}
+
+#[cfg(test)]
+#[test]
+fn shortcuts_never_turn_into_server_permissions() {
+    let skills = local_files([("check".into(), true)]);
+    assert_eq!(group("/check", &skills), Group::Skill);
+    assert_eq!(group("/check-all", &skills), Group::Command);
+    assert_eq!(group("docs · check", &skills), Group::Mcp);
+    assert!(matches_query("Docs · Check", "check doc"));
+    assert!(!matches_query("Docs · Check", "check build"));
+}

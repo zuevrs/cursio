@@ -39,71 +39,150 @@ fn folder() -> std::path::PathBuf {
     crate::config::data_dir().join("assistant-toolbox")
 }
 
-fn load(root: &Path, id: &str) -> Result<BTreeSet<String>, ()> {
-    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
-        return Err(());
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Policy {
+    pub(super) keys: BTreeSet<String>,
+    revision: u64,
+}
+
+fn regular(path: &Path) -> Result<bool, ()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(true),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        _ => Err(()),
     }
-    if root.is_symlink() {
+}
+
+fn load(root: &Path, id: &str) -> Result<Policy, ()> {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) || root.is_symlink() {
         return Err(());
     }
     let file = root.join(format!("{id}.blocked"));
-    if file.is_symlink() {
+    if !regular(&file)? {
+        return Ok(Policy::default());
+    }
+    let text = fs::read_to_string(file).map_err(|_| ())?;
+    let (header, body) = text.split_once('\n').ok_or(())?;
+    if !text.ends_with('\n') {
         return Err(());
     }
-    let text = match fs::read_to_string(&file) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
-        Err(_) => return Err(()),
+    let (revision, count) = if header == "v1" {
+        (0, None)
+    } else {
+        let (owner, version) = header.strip_prefix("v2 ").and_then(|line| line.split_once(' ')).ok_or(())?;
+        if owner != id {
+            return Err(());
+        }
+        let (version, count) = version.split_once(' ').ok_or(())?;
+        (version.parse::<u64>().map_err(|_| ())?, Some(count.parse::<usize>().map_err(|_| ())?))
     };
-    if !text.starts_with("v1\n") || !text.ends_with('\n') {
+    let mut keys = BTreeSet::new();
+    for key in body.lines() {
+        if !valid(key) || !keys.insert(key.to_owned()) {
+            return Err(());
+        }
+    }
+    if count.is_some_and(|count| count != keys.len() || revision == 0) {
         return Err(());
     }
-    text.lines().skip(1).map(|key| valid(key).then(|| key.to_owned()).ok_or(())).collect()
+    Ok(Policy { keys, revision })
 }
 
-pub(super) fn blocked(id: &str) -> Result<BTreeSet<String>, ()> {
+pub(super) fn blocked(id: &str) -> Result<Policy, ()> {
     load(&folder(), id)
 }
 
 pub(crate) fn permits(id: &str, key: &str) -> bool {
-    valid(key) && blocked(id).is_ok_and(|set| !set.contains(key))
+    valid(key) && blocked(id).is_ok_and(|policy| !policy.keys.contains(key))
 }
 
-fn change(root: &Path, id: &str, key: &str, was_blocked: bool) -> Result<(), ()> {
-    if !valid(key) {
+// None is the separately confirmed reset. No operation creates a grant.
+fn change(root: &Path, id: &str, expected: &Policy, key: Option<&str>, current: impl FnOnce() -> bool) -> Result<(), ()> {
+    if root.is_symlink() || key.is_some_and(|key| !valid(key)) {
         return Err(());
     }
     fs::create_dir_all(root).map_err(|_| ())?;
-    let lock = fs::File::options().create(true).append(true).open(root.join("changes.lock")).map_err(|_| ())?;
+    let path = root.join("changes.lock");
+    regular(&path)?;
+    let lock = fs::File::options().create(true).append(true).open(path).map_err(|_| ())?;
     lock.try_lock().map_err(|_| ())?;
-    let mut keys = load(root, id)?;
-    if keys.contains(key) != was_blocked {
+    let mut policy = load(root, id)?;
+    if policy != *expected {
         return Err(());
     }
-    if was_blocked {
-        keys.remove(key);
-    } else {
-        keys.insert(key.to_owned());
+    match key {
+        Some(key) => {
+            if !policy.keys.remove(key) {
+                policy.keys.insert(key.to_owned());
+            }
+        }
+        None if policy.keys.is_empty() => return Err(()),
+        None => policy.keys.clear(),
     }
-    let mut text = String::from("v1\n");
-    for key in &keys {
+    policy.revision = policy.revision.checked_add(1).ok_or(())?;
+    let mut text = format!("v2 {id} {} {}\n", policy.revision, policy.keys.len());
+    for key in &policy.keys {
         text.push_str(key);
         text.push('\n');
     }
-    crate::atomic_file::write(&root.join(format!("{id}.blocked")), text.as_bytes(), crate::atomic_file::PRIVATE).map_err(|_| ())?;
-    if load(root, id)? != keys {
-        return Err(());
-    }
-    Ok(())
+    let file = root.join(format!("{id}.blocked"));
+    crate::atomic_file::write_checked(&file, text.as_bytes(), crate::atomic_file::PRIVATE, |_| {
+        if current() && load(root, id).as_ref() == Ok(expected) {
+            Ok(())
+        } else {
+            Err(std::io::ErrorKind::InvalidData.into())
+        }
+    }).map_err(|_| ())?;
+    (load(root, id)? == policy).then_some(()).ok_or(())
 }
 
-pub(super) fn toggle(id: &str, key: &str, was_blocked: bool) -> Result<(), ()> {
-    change(&folder(), id, key, was_blocked)
+pub(super) fn apply(id: &str, expected: &Policy, key: Option<&str>, current: impl FnOnce() -> bool) -> Result<(), ()> {
+    change(&folder(), id, expected, key, current)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change(root: &Path, id: &str, key: &str, denied: bool) -> Result<(), ()> {
+        let snapshot = load(root, id)?;
+        if snapshot.keys.contains(key) != denied {
+            return Err(());
+        }
+        super::change(root, id, &snapshot, Some(key), || true)
+    }
+
+    #[test]
+    fn copied_or_truncated_policy_cannot_be_treated_as_inherited() {
+        let root = std::env::temp_dir().join(format!("toolbox-invalid-{}", std::process::id()));
+        change(&root, "a", "/run", false).unwrap();
+        let data = fs::read_to_string(root.join("a.blocked")).unwrap();
+        let header = data.split_once('\n').unwrap().0;
+        for (owner, bytes) in [("b", data.clone()), ("a", format!("{header}\n"))] {
+            crate::atomic_file::write(&root.join(format!("{owner}.blocked")), bytes.as_bytes(), crate::atomic_file::PRIVATE).unwrap();
+            assert!(load(&root, owner).is_err());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reset_rejects_stale_views_even_after_a_round_trip() {
+        let root = std::env::temp_dir().join(format!("toolbox-reset-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        crate::atomic_file::write(&root.join("a.blocked"), b"v1\n/build\n", crate::atomic_file::PRIVATE).unwrap();
+        let initial = load(&root, "a").unwrap();
+        assert!(super::change(&root, "a", &initial, None, || false).is_err());
+        for denied in [false, true] {
+            change(&root, "a", "/test", denied).unwrap();
+        }
+        assert!(super::change(&root, "a", &initial, None, || true).is_err());
+        let latest = load(&root, "a").unwrap();
+        assert_eq!(initial.keys, latest.keys);
+        assert!(super::change(&root, "b", &latest, None, || true).is_err());
+        super::change(&root, "a", &latest, None, || true).unwrap();
+        assert!(load(&root, "a").unwrap().keys.is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn permission_names_round_trip_without_guessing_the_server() {
@@ -123,11 +202,11 @@ mod tests {
         let lock = fs::File::options().append(true).open(root.join("changes.lock")).unwrap();
         lock.try_lock().unwrap();
         assert!(change(&root, "a", &key, true).is_err());
-        assert!(load(&root, "a").unwrap().contains(&key));
+        assert!(load(&root, "a").unwrap().keys.contains(&key));
         drop(lock);
         change(&root, "a", &key, true).unwrap();
         assert!(change(&root, "a", &key, true).is_err());
-        assert!(load(&root, "a").unwrap().is_empty());
+        assert!(load(&root, "a").unwrap().keys.is_empty());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -141,10 +220,10 @@ mod tests {
         change(&root, "a", &skill, false).unwrap();
         change(&root, "a", &read, false).unwrap();
         assert!(change(&root, "a", &read, false).is_err());
-        assert!(load(&root, "b").unwrap().is_empty());
-        assert!(load(&root, "a").unwrap().contains(&skill));
+        assert!(load(&root, "b").unwrap().keys.is_empty());
+        assert!(load(&root, "a").unwrap().keys.contains(&skill));
         change(&root, "a", &skill, true).unwrap();
-        assert_eq!(load(&root, "a").unwrap(), BTreeSet::from([read]));
+        assert_eq!(load(&root, "a").unwrap().keys, BTreeSet::from([read]));
         let file = root.join("a.blocked");
         crate::atomic_file::write(&file, b"broken", crate::atomic_file::PRIVATE).unwrap();
         assert!(load(&root, "a").is_err());
