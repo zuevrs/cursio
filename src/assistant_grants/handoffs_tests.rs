@@ -482,3 +482,36 @@ fn approval_on_another_account_does_not_leave_a_usable_grant_after_restart() {
     assert!(matches!(next.start(&offer.operation, &rig.here()), Ok(Dispatched::Already { .. })));
     assert_eq!(rig.agents.seen().len(), 1);
 }
+
+#[test]
+fn a_recovered_edit_covers_only_its_original_thread_and_grant() {
+    let rig = Rig::new("edit-recovery");
+    if !super::rig::commit_repo(&rig.world.root) {
+        return;
+    }
+    let door = rig.door("run-a");
+    let offer = Wants::edit(&rig, "press-1").offer(&rig, &door).unwrap();
+    say_yes(&rig, &door, &offer).unwrap();
+    let native = thread_of(door.start(&offer.operation, &rig.here()));
+    let task = work(&rig, &offer.operation);
+    let next = rig.door("run-b");
+    next.restore();
+    let grant = next.grant_of(&offer.operation).unwrap();
+    assert_eq!(task.child.as_ref().unwrap().native, native);
+    assert!(grant.covers(&task, grant.made).is_ok());
+    let mut redirected = task.clone();
+    redirected.child.as_mut().unwrap().native.push_str("-other");
+    assert!(grant.covers(&redirected, grant.made).is_err());
+    let mut replaced = task.clone();
+    replaced.grant = None;
+    assert!(grant.child_of(&replaced).is_err());
+    assert!(grant.covers(&replaced, grant.made).is_err());
+
+    next.revoke(&grant.id).unwrap();
+    let recovered = rig.door("run-c");
+    recovered.restore();
+    assert!(recovered.grant_of(&offer.operation).unwrap().covers(&task, grant.made).is_err());
+    assert_eq!(rig.agents.threads(), 1);
+    recovered.stop(&offer.operation).unwrap();
+    assert_eq!(rig.agents.stops(), vec![native]);
+}

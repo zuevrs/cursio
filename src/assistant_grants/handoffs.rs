@@ -357,7 +357,8 @@ impl Handoffs<'_> {
         let settled = self.grants.change(|book, now| {
             let cut: Vec<OperationId> = book.grants().iter().filter(|one| matches!(&one.state, State::Starting { run, .. } if run != self.run)).map(|one| one.operation.clone()).collect();
             for operation in &cut {
-                let child = tasks.get(operation).and_then(|task| task.child.as_ref()).map(|child| child.native.as_str());
+                let grant = book.grant_for(operation)?;
+                let child = tasks.get(operation).and_then(|task| grant.child_of(task).ok());
                 book.settle(operation, child, self.run, now);
             }
             Ok(cut.len())

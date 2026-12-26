@@ -100,3 +100,12 @@ fn a_link_put_where_a_file_was_is_a_swap_and_one_that_leaves_is_outside() {
     crate::os_fs::symlink(&elsewhere, world.folder.join("a.txt")).unwrap();
     assert_eq!(still_holds(&world.folder, &shown), Err(Why::Outside));
 }
+
+#[test]
+fn windows_aliases_are_rejected_before_touching_the_disk() {
+    let world = Setup::new("refs-win-alias");
+    for path in [r"C:relative", r"C:\src\file", r"\\server\share", r"src\..\file", "src/a:stream", "src/NUL.txt", "src/COM¹", "src/.git./config", "src/.. /file"] {
+        assert_eq!(resolve(&world.folder, path), Err(Why::NotAPath));
+    }
+    assert_eq!(resolve(&world.folder, ".GiT/config"), Err(Why::GitInternals));
+}

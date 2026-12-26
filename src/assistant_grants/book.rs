@@ -663,12 +663,32 @@ impl Grant {
             State::Revoked { why, .. } => return Err(Refused::Ended(*why)),
             State::Lapsed { .. } => return Err(Refused::Lapsed),
             State::Uncertain { .. } => return Err(Refused::Uncertain),
-            State::Starting { .. } if task.child.is_none() => return Err(Refused::Starting),
+            // A child alone cannot prove which launch succeeded. Recovery binds it
+            // to this grant before any further use.
+            State::Starting { .. } => return Err(Refused::Starting),
             State::Given if self.until <= now => return Err(Refused::Lapsed),
             State::Given if task.child.is_some() => return Err(Refused::Changed("the task: a Thread was started for it that this yes did not start")),
-            State::Started { .. } if task.child.is_none() => return Err(Refused::Changed("the task: it has no Thread")),
-            State::Given | State::Starting { .. } | State::Started { .. } => {}
+            State::Started { native, .. } => {
+                if self.child_of(task)? != native.as_str() {
+                    return Err(Refused::Changed("the Thread"));
+                }
+                return Ok(());
+            }
+            State::Given => {}
         }
+        self.matches_task(task)
+    }
+
+    /// Recovery has the task's launch receipt before the grant has its Thread.
+    pub(super) fn child_of<'a>(&self, task: &'a Operation) -> Result<&'a str, Refused> {
+        if self.operation != task.id || task.grant.as_deref() != Some(self.id.as_str()) {
+            return Err(Refused::Changed("the task"));
+        }
+        self.matches_task(task)?;
+        task.child.as_ref().map(|child| child.native.as_str()).filter(|name| !name.trim().is_empty()).ok_or(Refused::Changed("the Thread"))
+    }
+
+    fn matches_task(&self, task: &Operation) -> Result<(), Refused> {
         if self.task != task.digest {
             return Err(Refused::Changed(match &self.shown {
                 Some(shown) => shown.is_the_task(task).err().unwrap_or("what the task would run as"),

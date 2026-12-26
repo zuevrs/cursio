@@ -119,7 +119,7 @@ fn parts_of(path: &Path) -> impl Iterator<Item = String> + '_ {
 
 /// Why a path may not be used for its names alone: git's own, or a name that usually holds a secret.
 fn named_out(path: &Path) -> Option<Why> {
-    if parts_of(path).any(|name| name == ".git") {
+    if parts_of(path).any(|name| name.eq_ignore_ascii_case(".git")) {
         return Some(Why::GitInternals);
     }
     parts_of(path).any(|name| credential_named(&name)).then_some(Why::Credential)
@@ -129,6 +129,14 @@ fn named_out(path: &Path) -> Option<Why> {
 fn clean(raw: &str) -> Result<String, Why> {
     let text = raw.trim();
     if text.is_empty() || text.len() > MOST_PATH || text.chars().any(char::is_control) {
+        return Err(Why::NotAPath);
+    }
+    // A packet may be reviewed on a different platform. Reject Windows
+    // aliases and streams before joining a path or asking the disk.
+    if text.split(['/', '\\']).any(|part| {
+        part == ".." || part.contains(':') || crate::os_fs::names_a_device(part)
+            || (part != "." && part.ends_with(['.', ' ']))
+    }) || text.starts_with('\\') {
         return Err(Why::NotAPath);
     }
     let mut names = Vec::new();
