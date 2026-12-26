@@ -27,8 +27,22 @@ pub(super) struct Transfer {
 }
 
 impl Watch {
-    pub(super) fn selected(&self) -> Option<PathBuf> {
-        crate::accounts::active_env_for_in(&self.base, self.product, self.folder.as_deref(), 0).map(|(_, dir)| dir)
+    pub(super) fn matches_selection(&self, expected: Option<&Path>) -> bool {
+        crate::accounts::profile_matches(&self.base, self.product, self.folder.as_deref(), expected)
+    }
+
+    pub(super) fn verified_selection(&self) -> Option<Option<&Path>> {
+        let original = self.began_with.as_deref();
+        self.matches_selection(original).then_some(original)
+    }
+
+}
+
+impl Engine {
+    pub(super) fn expired_session_message(&self, failure: &Failure) -> bool {
+        use crate::vendors::VendorId;
+        matches!(self.vendor().map(|card| card.id), Some(VendorId::Codex | VendorId::Claude | VendorId::OpenCode))
+            && crate::accounts::login_failure::expired(&failure.said())
     }
 }
 
@@ -203,11 +217,7 @@ impl Engine {
         if !self.same_process_profile(Some(target)) {
             return false;
         }
-        if watch.product == crate::sessions::Product::Codex {
-            return crate::accounts::codex_profile_matches(&watch.base, watch.folder.as_deref(), Some(target));
-        }
-        crate::accounts::active_env_for_in(&watch.base, watch.product, watch.folder.as_deref(), 0)
-            .is_some_and(|(_, selected)| selected == target)
+        watch.matches_selection(Some(target))
     }
 
     /// The replacement may name a session other than the one the queue was held under.
@@ -384,8 +394,7 @@ impl Engine {
             Ok(began_with) if self.switching.as_ref().is_some_and(|switch| !switch.accepts(began_with.as_deref())) => {
                 // Even an omp queue removal contains the text of the message. Give it
                 // only to the window and stop before sending anything to this process.
-                self.held = None;
-                self.drop_queue_to_composer(out);
+                self.return_pending(out);
                 self.switching = None;
                 self.fatal(tr!("The account changed during startup. No messages were sent.").to_string(), out);
             }
@@ -400,7 +409,7 @@ impl Engine {
             }
             Err(why) => {
                 let name = self.switching.take().map(|switch| switch.name()).unwrap_or_default();
-                self.held = None;
+                self.return_pending(out);
                 self.fatal(format!("switching to the account {name} failed: {why}"), out);
             }
         }
@@ -459,6 +468,54 @@ mod profile_tests {
         assert!(engine.queue_paused);
         assert_eq!(engine.queue.len(), 1);
         assert!(!out.iter().any(|event| matches!(event, Out::Agent(_))));
+    }
+
+    #[test]
+    fn failed_restart_returns_each_draft_once_without_contacting_the_replacement() {
+        let scratch = crate::testkit::scratch::Scratch::new("restart-failure");
+        let base = scratch.create().join("profiles");
+        for started in [Err(String::from("offline")), Ok(None), Ok(Some(base.join("other")))] {
+            let mut engine = Engine::new(crate::acp::tests::chatty());
+            let target = base.join("work");
+            engine.watch_account(base.clone(), crate::sessions::Product::Codex, Some(target.clone()));
+            engine.phase = Phase::Init(0);
+            engine.switching = Some(Switch { target, waiting: Vec::new(), source: None });
+            engine.queue.push_back(Saying::words("first".into()));
+            engine.queue.push_back(Saying::words("second".into()));
+            let mut out = Vec::new();
+            engine.restarted(started, &mut out);
+            engine.return_pending(&mut out);
+            assert!(engine.queue.is_empty());
+            assert!(!out.iter().any(|event| matches!(event, Out::Agent(_))));
+            let drafts: Vec<_> = out.iter().filter_map(|event| match event {
+                Out::Chat(chat::Event::QueueDropped { texts, .. }) => Some(texts.clone()),
+                _ => None,
+            }).collect();
+            assert_eq!(drafts, vec![vec![String::from("first"), String::from("second")]]);
+        }
+    }
+
+    #[test]
+    fn unreadable_selection_is_never_an_own_login_and_recovers_per_agent() {
+        use crate::sessions::Product;
+        let scratch = crate::testkit::scratch::Scratch::new("selection-recovery");
+        let base = scratch.create().join("profiles");
+        std::fs::create_dir_all(&base).unwrap();
+        let state = base.join("accounts.json");
+        for product in [Product::Claude, Product::Codex, Product::OpenCode] {
+            let watch = Watch { base: base.clone(), product, began_with: None, folder: None };
+            std::fs::write(&state, b"{").unwrap();
+            assert!(watch.verified_selection().is_none());
+            std::fs::write(&state, b"{}").unwrap();
+            assert_eq!(watch.verified_selection(), Some(None));
+            crate::accounts::add_in(&base, product, "work", 0).unwrap();
+            crate::accounts::use_profile_in(&base, product, "work", 0).unwrap();
+            let target = crate::accounts::profile_dir_in(&base, product, "work");
+            assert!(watch.verified_selection().is_none());
+            assert!(watch.matches_selection(Some(&target)));
+            let other = if product == Product::Claude { Product::Codex } else { Product::Claude };
+            assert!(!watch.matches_selection(Some(&crate::accounts::profile_dir_in(&base, other, "work"))));
+        }
     }
 
     #[test]

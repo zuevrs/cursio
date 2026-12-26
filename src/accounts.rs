@@ -179,6 +179,9 @@ impl QuotaStatus {
 /// Cursor (`resource_exhausted`, `fast requests limit`), and
 /// Gemini (`RESOURCE_EXHAUSTED`, `quota_exceeded`, `rateLimitExceeded`).
 pub fn is_rate_limit_error(text: &str) -> bool {
+    if login_failure::expired(text) {
+        return false;
+    }
     let lower = text.to_ascii_lowercase();
     if lower.trim().is_empty() || is_quota_warning(&lower) {
         return false;
@@ -232,6 +235,8 @@ fn is_quota_warning(lower: &str) -> bool {
         || (lower.contains("warning") && (lower.contains("limit") || lower.contains("quota") || lower.contains("credit")))
         || lower.contains("low credits")
 }
+
+pub(crate) mod login_failure;
 
 /// Whether the words say that the plan's own allowance is used up, as Claude words it (one model's is told from the account's by `model_limit_of`): `You've hit your Opus limit`, `You've reached your
 /// spend limit`, `You're out of extra usage`, `Your org is out of usage`, a `seat type` or a `usage allocation` that does not allow the call, a
@@ -1273,6 +1278,10 @@ fn active_env_choosing(base: &Path, product: Product, own: impl FnOnce(&Store) -
 /// An identity check cannot mistake unreadable settings or an invalid profile name for the default account.
 /// Use the same project selection as a launch. Nothing here opens the account directory or its credentials.
 pub(crate) fn codex_profile_matches(base: &Path, folder: Option<&Path>, expected: Option<&Path>) -> bool {
+    profile_matches(base, Product::Codex, folder, expected)
+}
+
+pub(crate) fn profile_matches(base: &Path, product: Product, folder: Option<&Path>, expected: Option<&Path>) -> bool {
     let store: Store = match std::fs::read(state_file(base)) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return expected.is_none(),
         Err(_) => return false,
@@ -1281,9 +1290,9 @@ pub(crate) fn codex_profile_matches(base: &Path, folder: Option<&Path>, expected
             Err(_) => return false,
         },
     };
-    let product = Product::Codex;
     let Some(settings) = store.products.get(product_slug(product)) else { return expected.is_none() };
-    if settings.active.iter().chain(settings.projects.values()).any(|name| valid_profile_name(name).is_err()) {
+    if settings.projects.keys().any(|folder| folder.trim().is_empty())
+        || settings.active.iter().chain(settings.projects.values()).any(|name| valid_profile_name(name).is_err()) {
         return false;
     }
     let selected = folder.and_then(|folder| project_account_of(base, &store, product, folder)).or_else(|| settings.active.clone());
@@ -1644,6 +1653,9 @@ pub fn on_rate_limit_of_in(
     error_message: &str,
     now: i64,
 ) -> Option<RateLimitOutcome> {
+    if login_failure::expired(error_message) {
+        return None;
+    }
     env_var(product)?;
     let profiles = list_in(base, Some(product), now);
     if profiles.is_empty() {
