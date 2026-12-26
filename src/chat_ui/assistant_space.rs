@@ -72,6 +72,7 @@ pub enum Act {
 #[derive(Default)]
 pub(super) struct Shown {
     pub(super) target: Option<assistant_command::Target>,
+    owner: Option<String>,
     tab: PageTab,
     settings: bool,
     preferences: Option<settings::Preferences>,
@@ -179,10 +180,21 @@ impl ChatView {
         // Keep the binding and saved tab while the composer owns a decision, even after a call ends.
         let given = self.space_given(wanted && !self.delegate_pending(cx), cx);
         let target = given.as_ref().and_then(|page| page.target.clone());
-        // Two starting Threads may both lack a binding.
-        let switched = given.as_ref().and_then(|page| page.space.as_ref())
-            .is_some_and(|space| self.assistant_page.preferences.as_ref().is_some_and(|prefs| prefs.id != space.assistant));
-        if !settings::same_owner(&self.assistant_page.target, &target) || switched {
+        // A starting Thread has no command target. Its page still identifies its owner.
+        let owner = target.as_ref().map(|one| one.assistant.as_str())
+            .or_else(|| given.as_ref()?.space.as_ref().map(|space| space.assistant.as_str()));
+        let changed = match owner {
+            Some(id) => self.assistant_page.owner.as_deref() != Some(id),
+            None => given.is_none() && self.assistant_page.given,
+        };
+        if changed {
+            self.assistant_page.restored = false;
+            self.assistant_page.owner = owner.map(str::to_owned);
+            self.assistant_page.tab = PageTab::Overview;
+            self.assistant_page.away = false;
+            self.assistant_page.oldest_first = false;
+        }
+        if changed || !settings::same_owner(&self.assistant_page.target, &target) {
             self.clear_proof();
             self.assistant_page.all_threads = false;
             self.assistant_page.task_filter = None;
@@ -199,8 +211,9 @@ impl ChatView {
         let given = given?;
         if !self.assistant_page.restored {
             let page = &mut self.assistant_page;
-            page.tab = if page.asked { PageTab::Overview } else { given.saved.tab };
-            page.away = starter::restore_thread(given.saved.away, page.asked);
+            let home = std::mem::take(&mut page.asked);
+            page.tab = if home { PageTab::Overview } else { given.saved.tab };
+            page.away = starter::restore_thread(given.saved.away, home);
             page.restored = true;
         }
         Some(given)
@@ -223,19 +236,32 @@ impl ChatView {
         cx.notify();
     }
 
-    /// An explicit Home visit also dismisses a saved result or settings overlay.
-    /// Passive restoration keeps the saved tab and conversation.
+    pub(crate) fn space_owner(&self) -> Option<&str> {
+        self.assistant_page.owner.as_deref()
+    }
+
+    /// The name above the conversation returns to the tab left in this Thread.
     pub fn show_space(&mut self, cx: &mut Context<Self>) {
+        if !self.assistant_page.restored {
+            self.show_home(cx);
+        } else if self.assistant_page.away {
+            self.assistant_page.away = false;
+            self.page_moved(cx);
+        }
+    }
+
+    /// Home always starts at Overview, including after a History visit.
+    pub(crate) fn show_home(&mut self, cx: &mut Context<Self>) {
         if !self.assistant_page.restored {
             self.assistant_page.asked = true;
             cx.notify();
             return;
         }
         self.assistant_page.settings = false;
-        // Returning from a history destination keeps this pane's search.
-        if !self.assistant_page.away || self.assistant_page.tab != PageTab::History {
-            self.assistant_page.tab = PageTab::Overview;
-        }
+        self.assistant_page.tab = PageTab::Overview;
+        *self.assistant_page.history_keys.get_mut() = history::Navigation::default();
+        self.assistant_page.history_scroll.set_offset(gpui_kit::Point::default());
+        self.assistant_page.folded_history.clear();
         self.assistant_page.all_threads = false;
         self.assistant_page.search = None;
         self.assistant_page.saved_search.get_mut().take();
@@ -252,6 +278,8 @@ impl ChatView {
     }
 
     pub fn leave_space(&mut self, cx: &mut Context<Self>) {
+        // A Thread selection can supersede Home before this chat's first frame.
+        self.assistant_page.asked = false;
         if !self.assistant_page.given || self.assistant_page.away {
             return;
         }
@@ -904,7 +932,7 @@ impl ChatView {
             format!("assistant-space-body-{}", tab.key())
         };
         let scrolling = div()
-            .id(SharedString::from(body_id))
+            .id(SharedString::from(body_id.clone()))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -933,7 +961,7 @@ impl ChatView {
                 }
             }))
             .child(top)
-            .child(scrolling);
+            .child(named(scrolling, move || body_id));
         named(page, || "assistant-space".to_string()).into_any_element()
     }
 }

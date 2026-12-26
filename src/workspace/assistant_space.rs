@@ -229,7 +229,7 @@ impl Workspace {
     pub(super) fn space_show(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         self.daily_review(pane, cx);
         match self.panes.get(&pane).and_then(|held| held.chat.clone()) {
-            Some(chat) => chat.update(cx, |chat, cx| chat.show_space(cx)),
+            Some(chat) => chat.update(cx, |chat, cx| chat.show_home(cx)),
             None => {
                 self.assistants.asked.borrow_mut().insert(pane);
             }
@@ -257,7 +257,8 @@ impl Workspace {
     pub(super) fn space_brought_back(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return false };
         let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) else { return false };
-        if !chat.read(cx).space_view().away {
+        let Some(tie) = self.space_tie(pane, cx) else { return false };
+        if chat.read(cx).space_owner() != Some(tie.assistant.as_str()) || !chat.read(cx).space_view().away {
             return false;
         }
         chat.update(cx, |chat, cx| chat.show_space(cx));
@@ -301,7 +302,17 @@ impl Workspace {
             return;
         };
         match act {
-            SpaceAct::Viewed(view) => self.assistants.views.borrow_mut().set(&tie.assistant, view),
+            SpaceAct::Viewed(view) => {
+                // A queued event can outlive the tie that painted this tab.
+                if self.panes.get(&pane).and_then(|held| held.chat.as_ref())
+                    .is_some_and(|chat| {
+                        let current = chat.read(cx);
+                        current.space_owner() == Some(tie.assistant.as_str()) && current.space_view() == view
+                    })
+                {
+                    self.assistants.views.borrow_mut().set(&tie.assistant, view);
+                }
+            }
             SpaceAct::NewConversation if tie.binding.is_none() => {
                 // A starting Thread has no parent binding for a second launch.
                 self.space_conversation(pane, &tie.assistant, cx);

@@ -171,6 +171,81 @@ fn the_page_stays_on_the_tab_it_was_left_on_and_the_row_of_the_assistant_brings_
     assert_eq!(cx.update(|cx| world.ws.read(cx).assistants.views.borrow().get(&again)), Some(View { tab: Tab::Memory, away: false }));
 }
 
+#[gpui_kit::test]
+fn returning_spends_one_press_and_home_starts_over_after_each_round_trip(cx: &mut TestAppContext) {
+    let world = world(cx, "space-round-trip");
+    let mira = world.stores.people.read().active().next().unwrap().id.clone();
+    looks(cx, &world);
+    for tab in [Tab::Tasks, Tab::Memory, Tab::History] {
+        click(cx, world.handle, "assistant-space-tab-", &format!("assistant-space-tab-{}", tab.key()));
+        open_mira(cx, &world);
+        with(cx, world.handle, &world.ws, |ws, window, cx| {
+            ws.note_place(false);
+            assert!(matches!(ws.go_to_pane(OTHER, window, cx), Said::Went));
+        });
+        looks(cx, &world);
+        assert_eq!(in_front(cx, &world), OTHER);
+        assert!(!with(cx, world.handle, &world.ws, |ws, _, cx| ws.space_brought_back(cx)));
+        with(cx, world.handle, &world.ws, |ws, window, cx| ws.nav_go(false, window, cx));
+        looks(cx, &world);
+        assert_eq!(in_front(cx, &world), MINE);
+        assert_eq!(view_of(cx, &world), View { tab, away: true });
+        let said = with(cx, world.handle, &world.ws, |ws, window, cx| ws.talk_to_assistant(mira.as_str(), window, cx));
+        assert!(matches!(said, Said::Went));
+        looks(cx, &world);
+        assert_eq!(in_front(cx, &world), MINE);
+        assert_eq!(view_of(cx, &world), View { tab, away: false });
+        for (forward, expected) in [(true, OTHER), (false, MINE)] {
+            with(cx, world.handle, &world.ws, |ws, window, cx| ws.nav_go(forward, window, cx));
+            looks(cx, &world);
+            assert_eq!(in_front(cx, &world), expected);
+        }
+        assert_eq!(view_of(cx, &world), View { tab, away: false });
+        open_mira(cx, &world);
+        assert!(with(cx, world.handle, &world.ws, |ws, window, cx| ws.show_current_home(&mira, window, cx)));
+        looks(cx, &world);
+        assert_eq!(view_of(cx, &world), View::default());
+        assert_eq!(cx.update(|cx| world.ws.read(cx).assistants.views.borrow().get(&mira)), Some(View::default()));
+    }
+    assert!(world.wires.begun().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_rebound_pane_rejects_the_previous_page_then_recovers_each_assistants_own_tab(cx: &mut TestAppContext) {
+    let world = world(cx, "space-rebound");
+    let people = &world.stores.people;
+    let mira = people.read().active().next().unwrap().id.clone();
+    let other = people.create(Draft { talks: seat("claude"), ..of_project("Kai", &world.root.to_string_lossy()) }).unwrap();
+    tie(people, &other, &world.root, "claude", "space-rebound-kai");
+    let switch = |cx: &mut TestAppContext, session: String| {
+        let hello = Event::Hello { who: "Claude Code".into(), cwd: world.root.to_string_lossy().into_owned(), ready: true, session: Some(session) };
+        hears(cx, &world, MINE, &[Event::Reset, hello]);
+        looks(cx, &world);
+    };
+    looks(cx, &world);
+    click(cx, world.handle, "assistant-space-tab-", "assistant-space-tab-memory");
+    open_mira(cx, &world);
+    let left = View { tab: Tab::Memory, away: true };
+    switch(cx, "space-rebound-kai".into());
+    assert_eq!(page(cx, &world, MINE).unwrap().assistant, other.as_str());
+    assert_eq!(view_of(cx, &world), View::default());
+    // A delayed notification from the previous Thread must not write into the new owner's record.
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.assistant_space_acted(MINE, SpaceAct::Viewed(left), window, cx));
+    assert_ne!(cx.update(|cx| world.ws.read(cx).assistants.views.borrow().get(&other)), Some(left));
+    assert!(!with(cx, world.handle, &world.ws, |ws, window, cx| ws.show_current_home(&mira, window, cx)));
+    click(cx, world.handle, "assistant-space-tab-", "assistant-space-tab-tasks");
+    switch(cx, "space-rebound-unknown".into());
+    assert!(page(cx, &world, MINE).is_none());
+    switch(cx, world.session());
+    assert_eq!(view_of(cx, &world), left);
+    assert!(with(cx, world.handle, &world.ws, |ws, _, cx| ws.space_brought_back(cx)));
+    looks(cx, &world);
+    assert_eq!(view_of(cx, &world), View { tab: Tab::Memory, away: false });
+    switch(cx, "space-rebound-kai".into());
+    assert_eq!(view_of(cx, &world), View { tab: Tab::Tasks, away: false });
+    assert!(world.wires.begun().is_empty());
+}
+
 /// The names of the controls of the page that the last frames drew.
 fn page_names(cx: &mut TestAppContext, world: &World) -> Vec<String> {
     spots(cx, world.handle, "assistant-space-").into_keys().collect()
