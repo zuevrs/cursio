@@ -5,7 +5,7 @@
 //! files in the order they went, in the Thread it was said in), nothing may be said to the agent by coming up, and every road out of the card is a press. What the disk does to a file in between (a
 //! file written to, a file taken away, a quote that the system tidied) is done to it by hand, here.
 
-use super::send_recovery::{all_notes, followed, line_says, said_count};
+use super::send_recovery::{followed, line_says, said_count};
 use super::unsent::{comes_up, offered, on_disk, turn_over, user};
 use super::*;
 use crate::cmdblocks::Part;
@@ -13,7 +13,6 @@ use crate::excerpt::{self, Capture, Record, Run};
 use crate::scrollsave::{self, ChatDraft, SavedChip};
 use crate::send_policy::Standing;
 use crate::sends_kept;
-use crate::session::Outcome;
 
 /// A quote of `words` taken from the output of `command`, which began at `started`.
 fn a_quote(words: &str, command: &str, started: u64) -> Capture {
@@ -122,7 +121,7 @@ fn a_changed_file_stops_the_press_that_says_it_again_and_the_message_comes_back_
 }
 
 #[gpui_kit::test]
-fn a_file_and_a_quote_that_are_gone_come_back_as_what_is_left_and_the_thread_names_each_that_is_not(cx: &mut TestAppContext) {
+fn a_missing_file_and_quote_survive_restart_and_block_partial_delivery(cx: &mut TestAppContext) {
     let drafts = crate::testkit::scrollsave::use_test_draft_dir("unsent-restart-gone");
     let before = interrupted(cx, "restart-gone", drafts.path());
     // The file is taken away, and so is the second quote, which the system tidies out of its temporary folder (`draft_missing`).
@@ -140,14 +139,19 @@ fn a_file_and_a_quote_that_are_gone_come_back_as_what_is_left_and_the_thread_nam
         view.update(cx, |view, cx| view.unsent_put_back(&id, window, cx));
         assert_eq!(view.update(cx, |view, cx| view.draft(cx)), before.words);
         assert_eq!(view.update(cx, |view, cx| prompt_chips::kept(view.composer.read(cx).tokens(), 0)), before.chips);
-        assert_eq!(view.update(cx, |view, _| view.attached()), [before.files[0].clone(), before.files[3].clone()]);
-        let told = all_notes(&terminal, cx);
-        assert_eq!(told.iter().filter(|note| note.contains("was not attached")).count(), 2, "{told:?}");
-        assert!(told.iter().any(|note| note.contains("restart-gone-first.txt")), "the file is named: {told:?}");
-        assert_eq!(said_count(), 0);
-        // Sent by hand, it is the message of the files that are there, once.
+        let paths = view.update(cx, |view, _| view.attached());
+        assert_eq!(paths.len(), before.files.len());
+        for path in &before.files {
+            assert!(paths.contains(path));
+        }
+        for index in [1, 2] {
+            view.update(cx, |view, cx| view.send(window, cx));
+            assert_eq!(said_count(), 0);
+            assert!(view.update(cx, |view, _| view.is_missing(&before.files[index])));
+            std::fs::write(&before.files[index], "restored").unwrap();
+        }
         view.update(cx, |view, cx| view.send(window, cx));
-        assert_eq!(said_with_files(), [(before.words.clone(), vec![before.files[0].clone(), before.files[3].clone()])]);
+        assert_eq!(said_with_files(), [(before.words.clone(), paths)]);
     })
     .unwrap();
 }
@@ -184,36 +188,32 @@ fn the_original_arriving_late_takes_the_card_away_and_a_press_on_the_old_card_ch
 }
 
 #[gpui_kit::test]
-fn a_press_that_says_it_again_before_the_original_arrives_is_the_only_message_said(cx: &mut TestAppContext) {
+fn a_late_receipt_after_restart_prevents_duplicate_delivery(cx: &mut TestAppContext) {
     let drafts = crate::testkit::scrollsave::use_test_draft_dir("unsent-restart-retry");
     let before = interrupted(cx, "restart-retry", drafts.path());
     let (_guard, handle, terminal, view) = comes_up(cx, Vec::new(), true);
     cx.update_window(handle, |_, window, cx| {
         let id = offered(&terminal, &view, cx)[0].2.clone();
-        // The person presses `Send again`: the words, the chip's place and every file go once, in the order they went.
-        view.update(cx, |view, cx| view.unsent_say_again(&id, window, cx));
-        assert_eq!(said_with_files(), [(before.words.clone(), before.files.clone())]);
-        let kept = on_disk(&view, drafts.path(), cx);
-        assert_eq!(kept.iter().map(|record| (record.standing, record.again)).collect::<Vec<_>>(), [(Standing::Sending, 1)], "the new attempt took the place of the old record");
-        assert_ne!(kept[0].id, id);
-        let tries = followed(&terminal, cx);
-        line_says(&terminal, *tries.last().expect("the new attempt is followed"), Outcome::Heard, cx);
-        view.update(cx, |view, cx| view.sync(cx));
-        // The first message arrives late, as a row: it is the row that the one record waits for, and no second card is made of it, nor a second message.
+        // A stale press cannot replay an interrupted write, even twice.
+        for _ in 0..2 {
+            view.update(cx, |view, cx| view.unsent_say_again(&id, window, cx));
+            assert!(said_with_files().is_empty());
+            assert_eq!(on_disk(&view, drafts.path(), cx)[0].id, id);
+        }
         terminal.update(cx, |terminal, cx| terminal.hears(&[user(&before.words)], cx));
         view.update(cx, |view, cx| view.sync(cx));
         assert!(offered(&terminal, &view, cx).is_empty());
-        assert_eq!(said_count(), 1, "nothing is said again for a row that comes");
+        assert_eq!(said_count(), 0, "nothing is said again for a row that comes");
         assert_eq!(on_disk(&view, drafts.path(), cx).iter().map(|record| record.standing).collect::<Vec<_>>(), [Standing::Taken]);
-        // The row of the message that was said again comes too: still nothing is offered or said.
+        // Duplicate replay of the receipt stays settled.
         terminal.update(cx, |terminal, cx| terminal.hears(&[user(&before.words)], cx));
         view.update(cx, |view, cx| view.sync(cx));
         assert!(offered(&terminal, &view, cx).is_empty());
-        assert_eq!(said_count(), 1);
+        assert_eq!(said_count(), 0);
         terminal.update(cx, |terminal, cx| terminal.hears(&[turn_over()], cx));
         view.update(cx, |view, cx| view.sync(cx));
         assert!(on_disk(&view, drafts.path(), cx).is_empty(), "the turn is over: nothing is left to offer");
-        assert_eq!(said_count(), 1);
+        assert_eq!(said_count(), 0);
     })
     .unwrap();
 }

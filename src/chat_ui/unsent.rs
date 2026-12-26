@@ -334,7 +334,7 @@ impl ChatView {
             under = format!("{under} {}", tr!(NOT_LOADED));
         }
         let facts = self.send_facts_of(cx);
-        let mut again = self.retry_link_ready(cx);
+        let mut again = !warned && self.retry_link_ready(cx);
         // The files that went with it are asked of the disk on threads of their own and waited for a blink, at every frame that draws the card: a folder that does not answer holds no frame. A file that it keeps
         // stands as it was marked, and the press asks again and says so where the folder still does not answer (`unsent_say_again`).
         let looked = Looked::of(&sent.trace.marks, "unsent", crate::stuck_disk::patience());
@@ -419,6 +419,10 @@ impl ChatView {
 
     /// `Dismiss`: the message is let go of.
     pub(super) fn unsent_dismiss(&mut self, id: &str, cx: &mut Context<Self>) {
+        let now = self.who_now(cx);
+        if !self.terminal.read(cx).sends().offered(&now).first().is_some_and(|sent| sent.trace.id == id) {
+            return;
+        }
         if self.terminal.update(cx, |terminal, _| terminal.sends_mut().take_by_id(id)).is_some() {
             self.sends_save_now(cx);
             cx.notify();
@@ -431,7 +435,7 @@ impl ChatView {
     /// again when the folder is back or room is made.
     pub(super) fn unsent_put_back(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.who_now(cx);
-        let Some(sent) = self.terminal.read(cx).sends().offered(&now).into_iter().find(|sent| sent.trace.id == id).cloned() else { return };
+        let Some(sent) = self.terminal.read(cx).sends().offered(&now).into_iter().next().filter(|sent| sent.trace.id == id).cloned() else { return };
         // Only a message of this Thread comes into its field: the same check as the card's.
         if send_policy::may_put_back(&sent.trace.who, &now).is_err() {
             return;
@@ -486,9 +490,16 @@ impl ChatView {
         self.offering = None;
         self.draft_edited = true;
         let paths: Vec<PathBuf> = fresh.into_iter().map(PathBuf::from).collect();
+        let existing = self.files.len();
         if !paths.is_empty() {
             self.attach(&paths, cx);
         }
+        // A recovered message may be the only copy of a path. Keep a
+        // removable card for each failed attachment before retiring it.
+        for path in &paths {
+            self.keep_missing(path.to_string_lossy().into_owned());
+        }
+        self.files[existing..].sort_by_key(|file| paths.iter().position(|path| path.as_path() == std::path::Path::new(&file.path)));
         self.draft_save_now(cx);
         self.focus.focus(window, cx);
         cx.notify();
@@ -547,7 +558,13 @@ impl ChatView {
             return;
         }
         let now = self.who_now(cx);
-        let Some(sent) = self.terminal.read(cx).sends().offered(&now).into_iter().find(|sent| sent.trace.id == id).cloned() else { return };
+        let book = self.terminal.read(cx).sends();
+        let offered = book.offered(&now);
+        let Some(sent) = offered.first() else { return };
+        if !draft_waiting::retry_allowed(sent.trace.standing == Standing::NotSent, Some(sent.trace.id.as_str()), id) {
+            return;
+        }
+        let sent = (**sent).clone();
         let facts = self.send_facts_of(cx);
         // The files are asked again at the press, and a press waits longer than a frame does (`stuck_disk::patience_asked`). A file whose folder does not answer then is not known to be there as it was, so the words
         // are not said again (they would not be known to be the message): the Thread says which file is not answering, and the card stays.

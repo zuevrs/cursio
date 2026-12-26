@@ -142,8 +142,9 @@ fn a_message_whose_file_is_in_a_folder_that_does_not_answer_is_not_said_again_an
     let (away, here) = two_folders("stall-card");
     let (silent, fine) = (made(&away, "spec.md"), made(&here, "notes.md"));
     {
-        let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+        let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| send_with(view, "look at these", &[&silent, &fine], window, cx))).unwrap();
+        cx.update(|cx| super::send_recovery::line_says(&terminal, super::send_recovery::followed(&terminal, cx)[0], crate::session::Outcome::NotSent, cx));
     }
     let (_guard, handle, terminal, view) = comes_up(cx);
     assert_eq!(cx.update(|cx| cards(&terminal, &view, cx)).len(), 1, "the window that ended left a card");
@@ -181,8 +182,9 @@ fn a_message_whose_other_file_is_gone_is_still_not_said_again_once_the_folder_th
     let (away, here) = two_folders("stall-gone");
     let (kept, lost) = (made(&away, "spec.md"), made(&here, "notes.md"));
     {
-        let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+        let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| send_with(view, "look at these", &[&kept, &lost], window, cx))).unwrap();
+        cx.update(|cx| super::send_recovery::line_says(&terminal, super::send_recovery::followed(&terminal, cx)[0], crate::session::Outcome::NotSent, cx));
     }
     std::fs::remove_file(&lost).unwrap();
     let (_guard, handle, terminal, view) = comes_up(cx);

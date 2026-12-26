@@ -25,6 +25,11 @@ impl ChatView {
             return false;
         }
         let Some(sent) = self.terminal.read(cx).sends().first_lost().cloned() else { return false };
+        // A reused pane may still hold the previous account's or child's attempt.
+        let now = self.who_now(cx);
+        if sent.trace.who.moved_to(&now).is_some() {
+            return true;
+        }
         if !self.put_words_in_field(&sent.words, &sent.chips, &sent.files, window, cx) {
             return true;
         }

@@ -310,7 +310,7 @@ fn a_retry_waits_for_the_connection_even_if_the_agent_was_ready(cx: &mut TestApp
     cx.update_window(handle, |_, window, cx| {
         forget_told();
         view.update(cx, |view, cx| send_with(view, "review the file", &[], window, cx));
-        line_says(&terminal, followed(&terminal, cx)[0], Outcome::Unsure, cx);
+        line_says(&terminal, followed(&terminal, cx)[0], Outcome::NotSent, cx);
         let id = offered(&terminal, &view, cx)[0].2.clone();
         for (reconnecting, lost) in [(true, false), (false, true)] {
             terminal.update(cx, |terminal, _| {
@@ -334,8 +334,9 @@ fn send_again_says_the_same_words_once_and_a_second_press_finds_nothing(cx: &mut
     let drafts = crate::testkit::scrollsave::use_test_draft_dir("unsent-again");
     let attachment = a_file("retry-restart.md");
     {
-        let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+        let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| send_with(view, "deploy to staging", &[&attachment], window, cx))).unwrap();
+        cx.update(|cx| line_says(&terminal, followed(&terminal, cx)[0], Outcome::NotSent, cx));
     }
     {
         let (_guard, handle, terminal, view) = comes_up(cx, Vec::new(), true);
@@ -402,8 +403,9 @@ fn a_file_that_is_gone_or_changed_is_not_sent_again_and_put_in_field_keeps_the_o
     let _drafts = crate::testkit::scrollsave::use_test_draft_dir("unsent-files");
     let (gone, changed, fine) = (a_file("unsent-gone.png"), a_file("unsent-changed.txt"), a_file("unsent-fine.md"));
     {
-        let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+        let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| send_with(view, "look at these", &[&gone, &changed, &fine], window, cx))).unwrap();
+        cx.update(|cx| line_says(&terminal, followed(&terminal, cx)[0], Outcome::NotSent, cx));
     }
     std::fs::remove_file(&gone).unwrap();
     std::fs::write(&changed, "now it says something else entirely, and longer").unwrap();
@@ -416,7 +418,7 @@ fn a_file_that_is_gone_or_changed_is_not_sent_again_and_put_in_field_keeps_the_o
         view.update(cx, |view, cx| view.unsent_put_back(&id, window, cx));
         let attached = view.update(cx, |view, _| view.attached());
         assert!(attached.contains(&fine.to_str().unwrap().to_string()), "the file that is there comes back: {attached:?}");
-        assert!(!attached.contains(&gone.to_str().unwrap().to_string()), "the one that is gone does not, and the Thread says what attaching it says");
+        assert!(view.update(cx, |view, _| view.is_missing(gone.to_str().unwrap())));
         assert_eq!(view.update(cx, |view, cx| view.draft(cx)), "look at these", "the words come back whole");
     })
     .unwrap();
@@ -426,8 +428,9 @@ fn a_file_that_is_gone_or_changed_is_not_sent_again_and_put_in_field_keeps_the_o
 fn a_server_that_is_down_refuses_the_press_and_the_message_stays_where_it_was(cx: &mut TestAppContext) {
     let drafts = crate::testkit::scrollsave::use_test_draft_dir("unsent-offline");
     {
-        let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+        let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| send_with(view, "while the link was up", &[], window, cx))).unwrap();
+        cx.update(|cx| line_says(&terminal, followed(&terminal, cx)[0], Outcome::NotSent, cx));
     }
     let (_guard, handle, terminal, view) = comes_up(cx, Vec::new(), false);
     cx.update_window(handle, |_, window, cx| {

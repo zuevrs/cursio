@@ -212,13 +212,13 @@ fn the_words_of_the_line_in_another_order_or_twice_change_no_card_and_repeated_w
             );
             assert_ne!(cards[0].2, cards[2].2, "{key}: the same words are two messages, each with an id of its own");
             assert!(said_so().is_empty(), "{key}: a window that came up says nothing to the agent");
-            // The press on the later of the two says its words once and leaves the other where it was.
+            // Neither a later uncertain row nor a later definite failure can overtake the head.
             view.update(cx, |view, cx| view.unsent_say_again(&cards[2].2, window, cx));
-            assert_eq!(said_messages(), [("same words".to_string(), Vec::new())], "{key}");
-            let kept = on_disk(&view, drafts.path(), cx);
-            let mut left = words_of(&kept);
-            left.sort();
-            assert_eq!(left, [("same words", 0), ("same words", 1), ("second words", 0)], "{key}: the one that was pressed went again and says so, and the others are as they were");
+            assert!(said_messages().is_empty());
+            view.update(cx, |view, cx| view.unsent_say_again(&cards[0].2, window, cx));
+            assert_eq!(said_messages(), [("same words".to_string(), Vec::new())]);
+            assert_eq!(offered(&terminal, &view, cx).iter().map(|card| &card.2).collect::<Vec<_>>(), [&cards[1].2, &cards[2].2]);
+            assert_eq!(on_disk(&view, drafts.path(), cx).len(), 3);
         })
         .unwrap();
     }
@@ -268,7 +268,7 @@ fn a_message_said_under_one_account_is_never_offered_or_said_under_another_and_w
         let drafts = crate::testkit::scrollsave::use_test_draft_dir(&format!("agents-account-{key}"));
         let alpha = At { account: Some("alpha"), ..At::of(agent, "s1") };
         let work = At { account: Some("work"), ..At::of(agent, "s2") };
-        said_and_lost(cx, alpha, "the old draft", &[], Some(Outcome::Unsure));
+        said_and_lost(cx, alpha, "the old draft", &[], Some(Outcome::NotSent));
         {
             // The account was switched: the agent began again in a session of its own and the pane was told so.
             let (_guard, handle, terminal, view) = window(cx, work, Vec::new());
@@ -479,7 +479,7 @@ fn a_file_with_spaces_and_letters_of_another_script_goes_again_whole_and_one_tha
         let note = a_file(&format!("agents-files-{key} заметки к проекту №1 (копия).md"));
         let (shot_text, note_text) = (shot.to_str().unwrap().to_string(), note.to_str().unwrap().to_string());
         let at = At::of(agent, "s1");
-        said_and_lost(cx, at, "look at both", &[&shot, &note], Some(Outcome::Unsure));
+        said_and_lost(cx, at, "look at both", &[&shot, &note], Some(Outcome::NotSent));
         {
             let (_guard, handle, terminal, view) = window(cx, at, Vec::new());
             cx.update_window(handle, |_, window, cx| {
@@ -504,7 +504,7 @@ fn a_file_with_spaces_and_letters_of_another_script_goes_again_whole_and_one_tha
             assert_eq!(said_count(), 0, "{key}: a message with a file that is gone is not the message, and is not sent again");
             assert_eq!(offered(&terminal, &view, cx).len(), 1, "{key}: the card stays");
             view.update(cx, |view, cx| view.unsent_put_back(&id, window, cx));
-            assert_eq!(view.update(cx, |view, _| view.attached()), std::slice::from_ref(&shot_text), "{key}: only the file that is there comes back");
+            assert_eq!(view.update(cx, |view, _| view.attached()), [shot_text.clone(), note_text.clone()], "{key}: the missing path remains available for repair");
             assert_eq!(view.update(cx, |view, cx| view.draft(cx)), "look at both", "{key}: with the words whole");
             assert_eq!(said_count(), 0, "{key}");
         })
