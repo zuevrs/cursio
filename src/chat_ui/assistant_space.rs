@@ -15,6 +15,7 @@ mod overview;
 mod settings;
 mod starter;
 mod history;
+pub(crate) use history::{Transfer, transfer_excerpt};
 
 /// The size of the picture in the head of the page.
 const PICTURE: f32 = 56.0;
@@ -47,6 +48,7 @@ pub type Source = Rc<dyn Fn(&App, bool) -> Option<Given>>;
 pub enum Act {
     /// The tab, or the way (page or conversation), changed: the window keeps it for this assistant.
     Viewed(View),
+    DraftResult(Transfer),
     NewConversation,
     Edit,
     Agent,

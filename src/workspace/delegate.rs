@@ -611,7 +611,7 @@ fn stopped_job(task: &crate::assistant_tasks::record::Operation) -> Option<TellJ
     })
 }
 
-fn current_report(task: &crate::assistant_tasks::record::Operation, link: &Link) -> bool {
+pub(super) fn current_report(task: &crate::assistant_tasks::record::Operation, link: &Link) -> bool {
     task.host.is_empty() && task.account.is_empty() && task.host == link.host
         && task.executor.agent == link.agent
         && task.child.as_ref().is_some_and(|child| child.native == link.thread)

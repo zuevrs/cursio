@@ -1643,6 +1643,7 @@ mod assistant_access;
 pub(crate) mod assistant_toolbox;
 mod assistant_files;
 mod assistant_space;
+mod assistant_transfer;
 mod assistant_share;
 mod assistant_computer;
 mod assistant_persona;

@@ -134,7 +134,9 @@ impl Workspace {
             let key = format!("{}/{}/{}/{}/{}", tie.assistant, tie.project, binding, look.snapshot.revision(), self.delegate.task_revision.get());
             let held = self.assistants.pages.borrow().fresh(&key);
             held.unwrap_or_else(|| {
-                let made = Rc::new(self.space_built(Some(pane), &tie, one, cx));
+                let mut space = self.space_built(Some(pane), &tie, one, cx);
+                super::assistant_transfer::populate(&mut space, &tie, one, &look.snapshot, self.delegate.stores.tasks.read().all());
+                let made = Rc::new(space);
                 self.assistants.pages.borrow_mut().keep(key, made.clone());
                 made
             })
@@ -302,6 +304,7 @@ impl Workspace {
             return;
         };
         match act {
+            SpaceAct::DraftResult(row) => self.transfer_result(pane, row, window, cx),
             SpaceAct::Viewed(view) => {
                 // A queued event can outlive the tie that painted this tab.
                 if self.panes.get(&pane).and_then(|held| held.chat.as_ref())
