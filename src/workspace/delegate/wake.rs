@@ -256,6 +256,12 @@ impl Wake for Engine {
         self.triggers.read().get(id).cloned()
     }
 
+    fn reschedule(&self, rule: &Trigger, brief: Option<&str>, when: &'static str, now: i64) -> Result<(), WakeFault> {
+        self.triggers.change(|book| {
+            super::super::assistant_notes_background::save_interval(book, rule, brief, when, now)
+        })
+    }
+
     fn make_bound(&self, who: &AssistantId, ask: Ask, expected: &crate::assistants::id::BindingId, now: i64) -> Result<TriggerId, WakeFault> {
         self.make_from(who, ask, Some(expected), now)
     }
