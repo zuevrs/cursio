@@ -292,10 +292,24 @@ impl ChatView {
         if !space.tasks.iter().any(|task| task.key == *key) || !allowed(cx) {
             return None;
         }
-        let close = div().id("assistant-proof-close").cursor_pointer().flex().items_center().gap(px(S2))
+        let theme = self.theme;
+        let close = div().id("assistant-proof-close")
+            .tab_index(0)
+            .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
+            .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+                if connections::activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
+                    cx.stop_propagation();
+                    view.clear_proof();
+                    window.focus(&view.focus, cx);
+                    cx.notify();
+                }
+            }))
+            .cursor_pointer().flex().items_center().gap(px(S2))
             .child(glyph(assets::CHEVRON_LEFT, crate::controls::ICON_SMALL, dim(self.theme)))
             .child(part_title(self.theme, self.assistant_page.tab.words()))
-            .on_click(cx.listener(|view, _: &ClickEvent, _, cx| {
+            .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                window.focus(&view.focus, cx);
                 view.clear_proof();
                 cx.notify();
             }));
@@ -661,12 +675,23 @@ impl ChatView {
     fn space_overview(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
         let mut sections = Vec::new();
+        let show_requests = |view: &mut Self, cx: &mut Context<Self>| {
+            cx.stop_propagation();
+            view.set_space_tab(PageTab::Tasks, cx);
+            view.assistant_page.task_filter = Some(Stand::NeedsYou(crate::assistant_space::Need::Answer));
+        };
         let mut threads = self.overview_threads(space, cx);
         let recent = space.today.items.is_empty() && !space.tasks.iter().any(|task| task.stand == Stand::Working);
 
         let items = overview::priorities(&space.today.items, &space.tasks, crate::assistant_space::MOST_TODAY);
         let decision = overview::missing_decisions(&space.notes, &items);
+        let reviews = space.notes.iter().filter(|note| note.waits).count();
+        let overflow = overview::more_requests(&space.tasks, &items);
         let pending = decision.is_some() || overview::needs_attention(&items);
+        let review = || match reviews {
+            0 | 1 => tr!("Review").to_string(),
+            _ => format!("{} · {reviews}", tr!("Review")),
+        };
         let result = overview::latest_result(&space.tasks);
         let mut result_row = result.map(|task| {
             let mark = stand_mark(task.stand, &task.key, theme);
@@ -677,11 +702,15 @@ impl ChatView {
                 .child(row).into_any_element()
         });
         if let Some(note) = decision {
-            sections.push(self.note_line("assistant-space-decision".into(), note, cx));
+            let mark = glyph(assets::PIN, crate::controls::ICON_SMALL, dim(theme)).into_any_element();
+            sections.push(self.page_line("assistant-space-decision".into(), Some(mark), note.words.clone(),
+                Some((review(), theme.warn)), Some(Go::Decisions), cx));
         }
         if !pending {
             sections.extend(result_row.take());
-            sections.extend(threads.take());
+            if !space.tasks.iter().any(|task| matches!(task.stand, Stand::Blocked | Stand::Working | Stand::Failed)) {
+                sections.extend(threads.take());
+            }
         }
         let visible: Vec<_> = items.into_iter().enumerate()
             .filter(|(_, item)| !result.is_some_and(|task| task.go == item.go)).collect();
@@ -693,11 +722,27 @@ impl ChatView {
             } else {
                 tr!("Today")
             };
+            let head = div().w_full().flex().items_center().justify_between()
+                .child(part_title(theme, heading))
+                .when_some(overflow, |head, requests| {
+                    let all = crate::controls::chip("assistant-space-all-requests", format!("{} · {requests}", tr!("View all")), theme)
+                        .on(Tone::Raised)
+                        .tab_index(0)
+                        .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
+                        .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
+                            if connections::activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
+                                window.focus(&view.focus, cx);
+                                show_requests(view, cx);
+                            }
+                        }))
+                        .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| show_requests(view, cx)));
+                    head.child(named(all, || "assistant-space-all-requests".to_string()))
+                });
             let today_rows = visible.into_iter().map(|(at, item)| {
                 let name = format!("assistant-space-today-{at}");
                 if item.go == Go::Decisions {
                     let mark = stand_mark(item.stand, &item.key, theme);
-                    self.page_line(name, Some(mark), item.title.clone(), Some((tr!("Suggested").to_string(), theme.warn)), Some(Go::Decisions), cx)
+                    self.page_line(name, Some(mark), item.title.clone(), Some((review(), theme.warn)), Some(Go::Decisions), cx)
                 } else {
                     self.task_line(name, item, cx)
                 }
@@ -707,8 +752,8 @@ impl ChatView {
                 .flex()
                 .flex_col()
                 .gap(px(8.0))
-                .child(part_title(theme, heading))
-                .when(!recent && !pending, |column| column.child(named(
+                .child(head)
+                .when(!recent && !pending && result.is_none(), |column| column.child(named(
                     div().w_full().px(px(S2)).text_size(px(WORDS)).text_color(theme.text).child(SharedString::from(space.today.line.clone())),
                     || "assistant-space-today-line".to_string(),
                 )))
@@ -733,7 +778,7 @@ impl ChatView {
                 }));
             sections.push(div().w_full().flex().flex_col().gap(px(8.0))
                 .child(part_title(theme, tr!("Tasks")))
-                .child(self.nothing_words(crate::assistant_space::empty_words(PageTab::Tasks)))
+                .when(!pending, |column| column.child(self.nothing_words(crate::assistant_space::empty_words(PageTab::Tasks))))
                 .child(div().flex().flex_wrap().gap(px(S2))
                     .child(named(div().flex_none().child(assign), || "assistant-space-assign".to_string()))
                     .child(named(div().flex_none().child(widgets::button("assistant-space-role", tr!("Name and role"), widgets::Kind::Secondary, theme)
@@ -836,14 +881,21 @@ impl ChatView {
         let search = self.assistant_page.search.as_ref().filter(|_| proof.is_none()).map(|field| self.history_bar(field, cx));
         let top = in_column(div().w_full().px(px(margin)).flex().flex_col().child(self.space_head(space, cx)).child(self.space_tabs(space, cx)).children(search));
         let history_visible = tab == PageTab::History && proof.is_none();
+        let showing_result = proof.is_some();
         let body = proof.unwrap_or_else(|| match tab {
             PageTab::Overview => self.space_overview(space, cx),
             PageTab::Tasks => self.space_tasks(space, cx),
             PageTab::Memory => self.space_memory(space, cx),
             PageTab::History => self.space_history(space, cx),
         });
+        // A report starts at its own top. Back restores the list at the row that opened it.
+        let body_id = if showing_result {
+            "assistant-space-proof".to_string()
+        } else {
+            format!("assistant-space-body-{}", tab.key())
+        };
         let scrolling = div()
-            .id(SharedString::from(format!("assistant-space-body-{}", tab.key())))
+            .id(SharedString::from(body_id))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -855,6 +907,13 @@ impl ChatView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
                 let key = &event.keystroke;
+                if showing_result && key.key == "escape" && key.modifiers == Default::default() && !event.is_held {
+                    cx.stop_propagation();
+                    view.clear_proof();
+                    window.focus(&view.focus, cx);
+                    cx.notify();
+                    return;
+                }
                 if view.focus.is_focused(window) && key.key == "/" && key.modifiers == Default::default() {
                     cx.stop_propagation();
                     view.focus_history(window, cx);

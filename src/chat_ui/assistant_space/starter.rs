@@ -62,14 +62,14 @@ mod tests {
 
 /// Today's feed includes decisions and can omit work started on an earlier day.
 /// Keep pending decisions ahead of running tasks and recent outcomes.
-pub(super) fn highlights<'a, T: PartialEq>(today: &'a [T], tasks: &'a [T], active: impl Fn(&T) -> bool, limit: usize) -> Vec<&'a T> {
+pub(super) fn highlights<'a, T: PartialEq + 'a>(today: impl IntoIterator<Item = &'a T>, tasks: &'a [T], active: impl Fn(&T) -> bool, limit: usize) -> Vec<&'a T> {
     let mut rows = Vec::new();
     // The limit counts distinct destinations. Check it before looking for
     // another match, even when a long history contains no other questions.
     if limit == 0 {
         return rows;
     }
-    let questions = today.iter().chain(tasks).filter(|item| active(item));
+    let questions = today.into_iter().chain(tasks).filter(|item| active(item));
     let others = tasks.iter().filter(|item| !active(item));
     for item in questions.chain(others) {
         if !rows.contains(&item) {

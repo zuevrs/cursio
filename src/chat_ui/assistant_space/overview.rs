@@ -3,7 +3,8 @@ use super::{Chat, Go, Stand, Task};
 /// Today is capped before it reaches the page. A decision needs a destination
 /// even if every available slot was taken by an outstanding handoff.
 pub(super) fn missing_decisions<'a>(notes: &'a [super::Note], items: &[&Task]) -> Option<&'a super::Note> {
-    notes.iter().find(|note| note.waits && !items.iter().any(|item| item.go == Go::Decisions && item.key == note.key))
+    let first = notes.iter().find(|note| note.waits)?;
+    (!items.iter().any(|item| item.go == Go::Decisions && item.key == first.key)).then_some(first)
 }
 
 /// The header opens the existing Thread, where sign-in, retry and stop
@@ -26,7 +27,7 @@ impl ThreadState {
             Self::Working => tr!("Working"),
             Self::Starting => tr!("Thread offline or starting"),
             Self::Failed => tr!("Failed · Review in Thread"),
-            Self::Current => tr!("Current"),
+            Self::Current => tr!("Continue"),
         }
     }
 }
@@ -60,7 +61,20 @@ pub(super) fn thread_status(log: Option<&crate::chat::ChatLog>, disconnected: bo
 /// Today also carries suggested decisions. After those and open questions,
 /// retain the Tasks list order so blocked work precedes routine progress.
 pub(super) fn priorities<'a>(today: &'a [Task], tasks: &'a [Task], limit: usize) -> Vec<&'a Task> {
-    super::starter::highlights(today, tasks, |item| item.stand.asks_you(), limit)
+    // All suggestions open one review sheet. Keep its newest preview and
+    // refill the freed slots from the owner’s task list.
+    let review = today.iter().position(|item| item.go == Go::Decisions);
+    let feed = today.iter().enumerate().filter_map(|(index, item)| {
+        (item.go != Go::Decisions || Some(index) == review).then_some(item)
+    });
+    super::starter::highlights(feed, tasks, |item| item.stand.asks_you(), limit)
+}
+
+/// The Tasks filter includes every kind of request, but memory has its own sheet.
+pub(super) fn more_requests(tasks: &[Task], items: &[&Task]) -> Option<usize> {
+    let count = tasks.iter().filter(|task| task.stand.asks_you()).count();
+    let shown = items.iter().filter(|item| item.stand.asks_you() && item.go != Go::Decisions).count();
+    (count > shown).then_some(count)
 }
 
 /// Keep questions above the conversation list, even after a day boundary.
@@ -197,6 +211,23 @@ mod tests {
         assert_ne!(rows[0].1, rows[1].1);
         assert!(recent(&chats[..1], &[], "fallback").is_empty());
         assert!(recent(&[], &[], "fallback").is_empty());
+    }
+
+    #[test]
+    fn repeated_reviews_leave_room_for_work_and_retry_uses_the_live_owner() {
+        let task = |key: &str, go| Task {
+            key: key.into(), title: String::new(), stand: Stand::NeedsYou(crate::assistant_space::Need::Yes),
+            executor: String::new(), caller: None, at: 1, go,
+        };
+        let today = [task("a", Go::Decisions), task("b", Go::Decisions)];
+        let tasks = [task("a", Go::Task("a".into())), task("b", Go::Task("b".into()))];
+        for _ in 0..2 {
+            assert_eq!(more_requests(&tasks, &priorities(&today, &tasks, 2)), Some(2));
+            assert_eq!(more_requests(&tasks, &priorities(&today, &tasks, 3)), None);
+            assert_eq!(priorities(&today, &tasks, 3), [&today[0], &tasks[0], &tasks[1]]);
+            assert_eq!(priorities(&[], &tasks[1..], 3), [&tasks[1]]);
+            assert_eq!(priorities(&today[1..], &[], 3), [&today[1]]);
+        }
     }
 
     #[test]
