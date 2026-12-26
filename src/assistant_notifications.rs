@@ -104,6 +104,39 @@ pub(crate) fn same_delivery<T: Eq>(expected: &T, round: u32, current: Option<(&T
     current == Some((expected, round))
 }
 
+/// A system banner may outlive both its pane and the binding that owned it.
+/// Never fall back to another conversation just because its project matches.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Recipient {
+    pub assistant: String,
+    pub binding: String,
+}
+
+impl Recipient {
+    pub(crate) fn accepts(&self, thread: Option<&str>, current: Option<(&Self, &str)>) -> bool {
+        thread.is_some_and(|id| !id.is_empty() && current == Some((self, id)))
+    }
+}
+
+/// Keep receipts independent of the dismissible list. A retry of an older
+/// round cannot replace the last result or bring back a withdrawn question.
+#[derive(Default)]
+pub(crate) struct Receipts {
+    rounds: std::collections::HashMap<String, (u32, std::collections::HashSet<String>)>,
+}
+
+impl Receipts {
+    pub(crate) fn take(&mut self, task: &str, round: u32, event: Milestone) -> bool {
+        let (last, seen) = self.rounds.entry(task.to_owned()).or_default();
+        if round < *last { return false }
+        if round > *last {
+            *last = round;
+            seen.clear();
+        }
+        seen.insert(event.key(task, round))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,5 +228,34 @@ mod tests {
         set_enabled(a, Kind::Failed, true).unwrap();
         assert!(allows(a, Some(Kind::Failed)));
         assert!(set_muted("../", true).is_err());
+    }
+
+    #[test]
+    fn retry_after_dismissal_and_late_receipts() {
+        use Milestone::*;
+        let mut receipts = Receipts::default();
+        assert!(receipts.take("a", 1, Permission(1)));
+        assert!(!receipts.take("a", 1, Permission(1)));
+        assert!(receipts.take("a", 1, Permission(2)));
+        assert!(receipts.take("a", 1, Failed));
+        assert!(!receipts.take("a", 1, Completed));
+        assert!(receipts.take("a", 2, Completed));
+        assert!(!receipts.take("a", 1, Permission(3)));
+        assert!(receipts.take("b", 1, Completed));
+    }
+
+    #[test]
+    fn activation_requires_the_same_assistant_binding_and_thread() {
+        let route = |assistant: &str, binding: &str| Recipient {
+            assistant: assistant.into(),
+            binding: binding.into(),
+        };
+        let a = route("a", "first");
+        assert!(a.accepts(Some("thread"), Some((&a, "thread"))));
+        assert!(!a.accepts(Some("thread"), Some((&a, "other"))));
+        assert!(!a.accepts(Some("thread"), Some((&route("b", "first"), "thread"))));
+        assert!(!a.accepts(Some("thread"), Some((&route("a", "second"), "thread"))));
+        assert!(!a.accepts(Some("thread"), None));
+        assert!(!a.accepts(None, None));
     }
 }
