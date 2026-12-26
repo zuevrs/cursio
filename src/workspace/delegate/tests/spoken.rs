@@ -99,6 +99,7 @@ fn a_rule_gives_its_yes_to_a_request_in_speech_and_the_window_keeps_it_pending_f
 fn one_press_on_the_card_of_a_spoken_request_hands_over_what_the_card_showed_once_and_nothing_else_does(cx: &mut TestAppContext) {
     let model = crate::assistants::record::Seat { agent: "codex".to_string(), model: Some("gpt-5.5".to_string()) };
     let world = world_with(cx, "spoken-press", model);
+    open_mira(cx, &world);
     with_a_rule(cx, &world);
     let op = card_asked_aloud(cx, &world, TITLE);
     let offer = card(cx, &world).expect("its card stands");
@@ -136,6 +137,7 @@ fn one_press_on_the_card_of_a_spoken_request_hands_over_what_the_card_showed_onc
 #[gpui_kit::test]
 fn a_part_left_out_of_a_spoken_request_leaves_one_card_and_only_what_it_shows_is_handed_over(cx: &mut TestAppContext) {
     let world = world(cx, "spoken-leave");
+    open_mira(cx, &world);
     with_a_rule(cx, &world);
     let op = card_asked_aloud(cx, &world, TITLE);
     let first = card(cx, &world).expect("its card stands");
@@ -169,6 +171,7 @@ fn a_part_left_out_of_a_spoken_request_leaves_one_card_and_only_what_it_shows_is
 #[gpui_kit::test]
 fn not_handing_over_a_spoken_request_takes_it_back_also_where_a_rule_gave_its_yes(cx: &mut TestAppContext) {
     let world = world(cx, "spoken-no");
+    open_mira(cx, &world);
     with_a_rule(cx, &world);
     let op = card_asked_aloud(cx, &world, TITLE);
     let before = items_of(cx, &world, MINE).len();
@@ -186,6 +189,7 @@ fn not_handing_over_a_spoken_request_takes_it_back_also_where_a_rule_gave_its_ye
 #[gpui_kit::test]
 fn a_press_that_did_not_hold_leaves_a_card_that_a_second_press_hands_over_once(cx: &mut TestAppContext) {
     let world = world(cx, "spoken-stale");
+    open_mira(cx, &world);
     let op = card_asked_aloud(cx, &world, TITLE);
     let first = card(cx, &world).expect("its card stands");
     assert_eq!(first.op, op);
@@ -210,6 +214,7 @@ fn a_press_that_did_not_hold_leaves_a_card_that_a_second_press_hands_over_once(c
 #[gpui_kit::test]
 fn the_same_request_asked_again_is_the_same_card_and_the_same_start(cx: &mut TestAppContext) {
     let world = world(cx, "spoken-asked-again");
+    open_mira(cx, &world);
     with_a_rule(cx, &world);
     let first = ask_aloud(cx, &world, TITLE, Some("press-1"));
     let Said::Offered(op) = first else { panic!("a request in speech waits for a press: {first:?}") };

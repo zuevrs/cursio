@@ -184,9 +184,14 @@ fn after_a_restart_a_result_that_is_told_is_looked_at_from_the_record_the_worktr
 
     let told = told_of(cx, &world, CHILD).expect("a result that is told after the restart is looked at");
     let (checks, claims) = (&told.result.summary.checks, &told.result.details.claims);
-    assert_eq!((checks.unknown, checks.not_run, checks.failed), (1, 0, 0), "the command that the session stopped in is no result told, and the Thread that was before the restart is not counted: {checks:?}");
+    // A changed file makes the check stale. The unfinished command still has no known outcome in its detail.
+    assert_eq!((checks.unknown, checks.not_run, checks.failed, checks.passed, checks.stale), (0, 0, 0, 0, 1));
+    let rows = &told.result.details.checks.rows;
+    assert_eq!(rows.len(), 1, "the Thread that was before the restart is not counted");
+    assert_eq!(rows[0].check.outcome, CheckOutcome::Unknown);
+    assert_eq!(rows[0].check.currency, Currency::Changed);
     assert_eq!(claims.len(), 1, "only the whole sentences of an answer that was cut are read for what it claims: {claims:?}");
-    assert_eq!(claims[0].verdict, Verdict::Unsupported, "and what a command with no told end says is not a pass");
+    assert_eq!(claims[0].verdict, Verdict::Outdated, "an older check cannot support a claim about the edited file");
     assert_eq!(paths_of(&told), ["a.txt"], "the files are the Worktree's as it is");
     let Standing::Stale { causes } = &told.result.summary.standing else { panic!("a file written after the answer was made: {:?}", told.result.summary.standing) };
     assert!(causes.contains(&Cause::Edited), "the time of the answer is the one thing that tells it: {causes:?}");

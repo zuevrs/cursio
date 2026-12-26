@@ -160,15 +160,14 @@ fn a_name_that_cannot_be_used_and_the_names_alone_tell_the_window_nothing_and_le
 fn where_no_other_assistant_is_named_in_full_the_window_is_told_of_one_as_it_always_was(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = window_with_helpers(cx, "at-pair-single");
     let (heard, _subscription) = told(cx, &view);
-    // The assistant itself named twice, a word that is no assistant's name, a file, a word with an @ inside it, a mark after a name, and a name that two assistants have (which only the list tells apart).
+    // Repeated addresses are removed once per occurrence. Unrelated text stays as written, and an ambiguous address needs a choice below.
     for (draft, words) in [
         ("check @mir", "check"),
-        ("@Mira check @mir", "@Mira check"),
+        ("@Mira check @mir", "check"),
         ("@nobody check @mir", "@nobody check"),
         ("see @README.md @mir", "see @README.md"),
         ("mail me@kit @mir", "mail me@kit"),
         ("@kit, check @mir", "@kit, check"),
-        ("@Twin check @mir", "@Twin check"),
     ] {
         let before = heard.borrow().len();
         type_all(cx, handle, &view, draft);
@@ -238,7 +237,7 @@ fn three_names_review_once_from_the_menu_or_return(cx: &mut TestAppContext) {
 fn repeated_names_are_one_recipient_and_ambiguous_names_stop_group_review(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = window_with_helpers(cx, "at-group-repeat");
     let (heard, _subscription) = told(cx, &view);
-    for draft in ["@Twin @Kit @Wren check @mir", "@Kat @Kit @Wren check @mir", "@Kit @Wren @mir"] {
+    for draft in ["@Twin check @mir", "@Twin @Kit @Wren check @mir", "@Kat @Kit @Wren check @mir", "@Kit @Wren @mir"] {
         type_all(cx, handle, &view, draft);
         choose(cx, handle, &view, "Mira");
         assert!(heard.borrow().is_empty());

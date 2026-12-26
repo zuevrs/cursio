@@ -11,6 +11,7 @@ fn rules_now(world: &World) -> Vec<crate::assistant_grants::record::Rule> {
 #[gpui_kit::test]
 fn a_part_left_out_of_one_spoken_request_takes_no_rule_back_and_the_next_request_has_the_part_again(cx: &mut TestAppContext) {
     let world = world(cx, "spoken-one-run");
+    open_mira(cx, &world);
     with_a_rule(cx, &world);
     let kept = rules_now(&world);
     assert_eq!(kept.len(), 1, "one rule stands");

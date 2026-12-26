@@ -13,6 +13,7 @@ fn the_rule(world: &World) -> crate::assistant_grants::record::Rule {
 #[gpui_kit::test]
 fn a_request_in_speech_made_again_many_times_before_one_handoff_takes_one_use_of_a_rule_of_five(cx: &mut TestAppContext) {
     let world = world(cx, "spoken-toggles");
+    open_mira(cx, &world);
     with_a_rule(cx, &world);
     let made = the_rule(&world);
     assert_eq!((made.uses, made.used, made.is_active()), (5, 0, true), "a rule of five uses, and none is taken yet");

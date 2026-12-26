@@ -23,6 +23,7 @@ fn written(id: &str, kind: Kind, text: &str) -> Record {
 #[gpui_kit::test]
 fn the_card_says_that_no_memory_goes_along_and_the_first_message_of_the_agent_has_none(cx: &mut TestAppContext) {
     let world = world(cx, "delegate-memory");
+    open_mira(cx, &world);
     let kept = Written(vec![written("rule-parser", Kind::Constraint, "Never reformat the parser DELM-RULE."), written("note-parser", Kind::Memory, "The parser is written by hand DELM-NOTE.")]);
     cx.update(|cx| world.ws.update(cx, |ws, _| ws.assistants.keeper = Arc::new(kept)));
     propose(cx, &world, proposal("Check the parser", &[])).expect("the proposal is taken");

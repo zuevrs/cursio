@@ -138,6 +138,7 @@ fn open_runs(watch: &Watch) -> usize {
 #[gpui_kit::test]
 fn a_try_on_the_card_is_a_preview_on_the_thread_and_later_and_no_leave_nothing_begun(cx: &mut TestAppContext) {
     let world = world(cx, "wake-no");
+    open_mira(cx, &world);
     let watch = watching(cx, &world);
     open(cx, &world, &watch);
     assert_eq!(buttons(cx, &world), ["assistant-notes-wake-0-try"], "not tried yet: a run by hand and nothing to turn on");

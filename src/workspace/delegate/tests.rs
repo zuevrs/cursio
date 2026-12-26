@@ -213,6 +213,16 @@ fn world_with(cx: &mut TestAppContext, tag: &str, works: crate::assistants::reco
     World { _guard: guard, handle, ws, _home: home, stores, wires, root, tag: tag.to_string() }
 }
 
+/// A task card belongs to the conversation. Begin there by taking the same route as the person.
+fn open_mira(cx: &mut TestAppContext, world: &World) {
+    click(cx, world.handle, "assistant-space-open-thread", "assistant-space-open-thread");
+    settle(cx, world.handle);
+    settle(cx, world.handle);
+    let chat = chat_of(cx, world, MINE);
+    assert!(cx.update(|cx| chat.read(cx).space_view().away));
+    assert!(world.wires.begun().is_empty());
+}
+
 /// What the assistant asks to hand over: some words, a passage it picked out of the Thread, and a file of the project to read. `more` adds what a person may not let go (a file that holds secrets).
 fn proposal(title: &str, more: &[&str]) -> Proposal {
     let mut files = vec!["src/parser.rs".to_string()];
@@ -391,6 +401,7 @@ fn set_codex(cx: &mut TestAppContext, world: &World, found: crate::agents_health
 #[gpui_kit::test]
 fn a_proposal_makes_a_card_over_the_field_and_starts_nothing(cx: &mut TestAppContext) {
     let world = world(cx, "delegate-card");
+    open_mira(cx, &world);
     let before = items_of(cx, &world, MINE).len();
     let proposed = propose(cx, &world, proposal("Check the parser", &[".env"])).expect("the proposal is taken");
     let Proposed::Asked { op } = proposed else { panic!("a card waits for a person: {proposed:?}") };
@@ -423,6 +434,7 @@ fn a_proposal_makes_a_card_over_the_field_and_starts_nothing(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn what_goes_along_is_shown_only_where_it_is_asked_for_and_a_part_can_be_left_out_and_put_back(cx: &mut TestAppContext) {
     let world = world(cx, "delegate-parts");
+    open_mira(cx, &world);
     propose(cx, &world, proposal("Check the parser", &[])).expect("the proposal is taken");
     settle(cx, world.handle);
     click(cx, world.handle, "chat-delegate", "chat-delegate-details");
@@ -500,6 +512,7 @@ fn not_handing_over_takes_the_task_back_and_leaves_the_draft_and_the_thread_as_t
 #[gpui_kit::test]
 fn putting_a_card_away_leaves_the_offer_asked_for_and_the_card_of_the_agents_brings_it_back(cx: &mut TestAppContext) {
     let world = world(cx, "delegate-later");
+    open_mira(cx, &world);
     propose(cx, &world, proposal("Check the parser", &[])).expect("the proposal is taken");
     settle(cx, world.handle);
     assert!(drawn(cx, &world).iter().any(|one| one == "chat-delegate"), "the card stands");
@@ -526,6 +539,7 @@ fn putting_a_card_away_leaves_the_offer_asked_for_and_the_card_of_the_agents_bri
 #[gpui_kit::test]
 fn escape_puts_the_card_away_for_later_and_decides_nothing(cx: &mut TestAppContext) {
     let world = world(cx, "delegate-escape");
+    open_mira(cx, &world);
     propose(cx, &world, proposal("Check the parser", &[])).expect("the proposal is taken");
     settle(cx, world.handle);
     assert!(drawn(cx, &world).iter().any(|one| one == "chat-delegate"), "the card stands");
@@ -581,6 +595,7 @@ fn a_thread_that_is_no_assistants_hands_nothing_over(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_rule_is_asked_of_apart_after_a_yes_and_serves_only_what_was_not_spoken(cx: &mut TestAppContext) {
     let world = world(cx, "delegate-rule");
+    open_mira(cx, &world);
     propose(cx, &world, proposal("Check the parser", &[])).expect("the proposal is taken");
     settle(cx, world.handle);
     yes(cx, &world);
@@ -617,6 +632,7 @@ fn a_rule_is_asked_of_apart_after_a_yes_and_serves_only_what_was_not_spoken(cx: 
 #[gpui_kit::test]
 fn the_card_of_the_agents_stands_over_the_question_of_a_rule_and_neither_covers_the_other(cx: &mut TestAppContext) {
     let world = world(cx, "delegate-tray");
+    open_mira(cx, &world);
     propose(cx, &world, proposal("Check the parser", &[])).expect("the proposal is taken");
     settle(cx, world.handle);
     yes(cx, &world);

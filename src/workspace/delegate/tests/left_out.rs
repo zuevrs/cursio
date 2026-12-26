@@ -49,6 +49,7 @@ fn standing_yeses(world: &World) -> Vec<String> {
 #[gpui_kit::test]
 fn a_passage_left_out_of_one_task_stays_out_when_the_card_is_put_away_and_asked_for_again(cx: &mut TestAppContext) {
     let world = world(cx, "left-out-away");
+    open_mira(cx, &world);
     propose(cx, &world, proposal(TITLE, &[])).expect("the proposal is taken");
     settle(cx, world.handle);
     let first = card(cx, &world).expect("a card stands");
