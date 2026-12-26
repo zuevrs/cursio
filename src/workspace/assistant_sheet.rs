@@ -17,6 +17,8 @@
 //! Opening the form reads the saved assistant. Only a new picker answer needs a directory check before Save.
 
 mod draft;
+#[cfg(all(test, feature = "offscreen"))]
+pub(super) mod recovery_tests;
 
 use super::assistant_models as models;
 use super::assistants::{next_words, why_words};
@@ -127,6 +129,11 @@ enum Start {
     Messages { role: String, picked: usize },
 }
 
+enum Preview {
+    Agent(String),
+    Projects(Vec<PathBuf>),
+}
+
 /// The sheet while it is open.
 pub(super) struct Sheet {
     notifications: Option<crate::notify::assistant_rows::Choices>,
@@ -155,6 +162,8 @@ pub(super) struct Sheet {
     folder_scroll: ScrollHandle,
     other_folder: bool,
     folder_request: u64,
+    // Arrow keys preview a choice. Escape restores the choice from before the list opened.
+    before_list: Option<Preview>,
     body_scroll: ScrollHandle,
     /// What the last press of Save was refused for, in words; empty until then and gone with the next thing that is typed or chosen.
     pub(super) fault: Option<String>,
@@ -202,7 +211,7 @@ impl Sheet {
             }
         }
         stops.extend([Stop::Agent, Stop::Model]);
-        if matches!(self.form, Which::New) {
+        if matches!(self.form, Which::New) && self.retry.is_none() {
             stops.push(Stop::Reach);
         }
         // The Project of a Project's own assistant is the one it was made for: it is not chosen again.
@@ -319,7 +328,22 @@ impl Sheet {
     /// Puts the list under `stop` away if it is the one that is open, and opens it if it is not.
     fn flip_list(&mut self, stop: Stop) {
         self.open = if self.open == Some(stop) { None } else { Some(stop) };
+        self.before_list = match self.open {
+            Some(Stop::Agent) => Some(Preview::Agent(self.fields.agent.clone())),
+            Some(Stop::Projects) if self.one_project() => Some(Preview::Projects(self.fields.folders.clone())),
+            _ => None,
+        };
         self.stop = stop;
+    }
+
+    fn cancel_list(&mut self) -> bool {
+        let Some(open) = self.open.take() else { return false };
+        match (open, self.before_list.take()) {
+            (Stop::Agent, Some(Preview::Agent(key))) => self.choose_agent(&key),
+            (Stop::Projects, Some(Preview::Projects(folders))) => self.fields.folders = folders,
+            _ => {}
+        }
+        true
     }
 
     /// The next or the previous of the agents offered: the first or the last where none was chosen.
@@ -354,7 +378,7 @@ impl Sheet {
     }
 
     fn set_reach(&mut self, reach: Reach) {
-        if !matches!(self.form, Which::New) {
+        if self.retry.is_some() || !matches!(self.form, Which::New) {
             return;
         }
         self.fields.reach = reach;
@@ -564,7 +588,15 @@ impl Workspace {
     /// Keep explicit choices on an existing assistant, even if they are no longer in the list of Projects.
     fn assistant_folders_offered(&self, allowed: &[PathBuf]) -> Vec<PathBuf> {
         let mut folders = self.known_projects();
-        folders.retain(|folder| !Self::private_assistant_folder(folder));
+        let temporary = std::env::temp_dir();
+        folders.retain(|folder| {
+            if Self::private_assistant_folder(folder) {
+                return false;
+            }
+            #[cfg(all(test, feature = "offscreen"))]
+            let folder = &recovery_tests::project_path(folder);
+            draft::suggest(folder, &temporary)
+        });
         for folder in allowed {
             if !folders.contains(folder) {
                 folders.push(folder.clone());
@@ -614,8 +646,7 @@ impl Workspace {
     }
 
     /// The Project of the folder that the person is in, where the window lists it: they asked from there, and one that goes nowhere is the thing they would have to name first.
-    fn assistant_sheet_folder(&self, cx: &gpui_kit::App) -> Option<PathBuf> {
-        let known = self.known_projects();
+    fn assistant_sheet_folder(&self, known: &[PathBuf], cx: &gpui_kit::App) -> Option<PathBuf> {
         self.memory_key_of(self.current_directory(cx).as_deref()).filter(|root| known.contains(root) && !Self::private_assistant_folder(root))
     }
 
@@ -704,7 +735,7 @@ impl Workspace {
             && fields.reach == Reach::Project
             && let Some(one) = base.get(id)
         {
-            let suggested = self.assistant_sheet_folder(cx).or_else(|| match folders.as_slice() {
+            let suggested = self.assistant_sheet_folder(&folders, cx).or_else(|| match folders.as_slice() {
                 [only] if !self.current_directory(cx).as_deref().is_some_and(Self::private_assistant_folder) => Some(only.clone()),
                 _ => None,
             });
@@ -712,7 +743,7 @@ impl Workspace {
         }
         // What an assistant has for its work is kept as it is: another agent or model is shown, and is kept, where it has one; where it has none the sheet has none until a person sets one up.
         let executor = !fields.works_agent.is_empty() || !fields.works_model.is_empty();
-        let more = executor;
+        let more = executor || !fields.conversation_rules.is_empty();
         let at = fields.folders.first().and_then(|chosen| folders.iter().position(|folder| folder == chosen)).unwrap_or(0);
         let focus = cx.focus_handle();
         // The root binds Tab before key listeners run. Keep both directions inside the sheet that has
@@ -753,6 +784,7 @@ impl Workspace {
             folder_scroll: ScrollHandle::new(),
             other_folder: false,
             folder_request: 0,
+            before_list: None,
             body_scroll: ScrollHandle::new(),
             fault: None,
             refused: None,
@@ -830,7 +862,7 @@ impl Workspace {
         sheet.stop = stop;
         // A list that is open stays for as long as the keys are on its line; anywhere else puts it away.
         if sheet.open.is_some_and(|open| open != stop) {
-            sheet.open = None;
+            sheet.cancel_list();
         }
         if sheet.open != Some(Stop::Projects) {
             sheet.other_folder = false;
@@ -852,8 +884,11 @@ impl Workspace {
     /// What the sheet has been given, as one press of Save would see it: the standing of the agent that was chosen, and why the save is refused where it is.
     pub(super) fn save_assistant_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(sheet) = self.assistants.sheet.as_mut() else { return };
-        if sheet.open.take().is_some() {
-            window.focus(&sheet.focus, cx);
+        // A pending system dialog cannot change a draft after Save has validated it.
+        sheet.folder_request += 1;
+        if sheet.cancel_list() {
+            let focus = sheet.field_of(sheet.stop).map_or_else(|| sheet.focus.clone(), |field| field.read(cx).focus.clone());
+            window.focus(&focus, cx);
         }
         if let Some(missing) = sheet.fields.missing() {
             let (stop, words) = match missing {
@@ -881,8 +916,8 @@ impl Workspace {
         // What the sheet was opened for decides what comes after the save; what a press writes is the assistant that an earlier press went half through with, where there was one (`Sheet::retry`).
         let (asked, form, fields) = (sheet.form.clone(), sheet.retry.clone().unwrap_or_else(|| sheet.form.clone()), sheet.fields.clone());
         let host = self.machine.clone().unwrap_or_default();
-        match logic::save(&self.assistants.store, &form, &fields, &host) {
-            Ok(id) => {
+        match logic::save_revision(&self.assistants.store, &form, &fields, &host) {
+            Ok((id, seen)) => {
                 self.assistants.forget();
                 // An assistant that is left allowed in no Project is given its folder of its own. Where that cannot be done it was written all the same: the sheet stays with what was typed and says why,
                 // and the next press goes on with THIS assistant, so that no second one is made and no Project that the person did not name is allowed in its place.
@@ -892,13 +927,12 @@ impl Workspace {
                         self.delegate_withdraw_lost(cx);
                         self.mend_waiting_hand_offs();
                     }
-                    let seen = self.assistants.store.read().get(&id).map(|one| one.revision);
                     if let Some(sheet) = self.assistants.sheet.as_mut() {
-                        sheet.retry = seen.map(|seen| Which::Edit { id: id.clone(), seen });
+                        sheet.retry = Some(Which::Edit { id: id.clone(), seen });
                         sheet.fault = Some(fault_words(&fault));
-                        sheet.refused = None;
+                        sheet.refused = Some(Stop::Projects);
                     }
-                    cx.notify();
+                    self.assistant_sheet_go(Stop::Projects, window, cx);
                     return;
                 }
                 self.assistants.sheet = None;
@@ -923,14 +957,24 @@ impl Workspace {
                 let stop = match &fault {
                     crate::assistants::Fault::Name(_) | crate::assistants::Fault::NameTaken { .. } | crate::assistants::Fault::NameWasUsed { .. } => Some(Stop::Name),
                     crate::assistants::Fault::Place(_) | crate::assistants::Fault::Scope(_) => Some(Stop::Projects),
+                    crate::assistants::Fault::Text(_) => Some(match fields.invalid_text() {
+                        Some(logic::InvalidText::Rules) => Stop::Rules,
+                        Some(logic::InvalidText::Model) => Stop::Model,
+                        Some(logic::InvalidText::WorkModel) => Stop::WorksModel,
+                        _ => Stop::Role,
+                    }),
                     _ => None,
                 };
                 if let Some(sheet) = self.assistants.sheet.as_mut() {
+                    if stop == Some(Stop::WorksModel) {
+                        sheet.more = true;
+                    }
                     sheet.fault = Some(fault_words(&fault));
                     sheet.refused = stop;
                 }
-                if let Some(stop) = stop {
-                    self.assistant_sheet_go(stop, window, cx);
+                match stop {
+                    Some(model @ (Stop::Model | Stop::WorksModel)) => self.assistant_sheet_open_list(model, window, cx),
+                    _ => self.assistant_sheet_go(stop.unwrap_or(Stop::Name), window, cx),
                 }
                 cx.notify();
             }
@@ -996,7 +1040,7 @@ impl Workspace {
         match key {
             "escape" => {
                 cx.stop_propagation();
-                if sheet.open.take().is_some() {
+                if sheet.cancel_list() {
                     // The keyboard comes back to the line from the head of a list of models, which goes with the list: left there it would be in a field that is no longer drawn.
                     self.assistant_sheet_go(stop, window, cx);
                 } else {
@@ -1008,6 +1052,7 @@ impl Workspace {
                 if sheet.open == Some(Stop::Projects) && sheet.other_folder {
                     self.assistant_sheet_choose_folder(window, cx);
                 } else if sheet.open.take().is_some() {
+                    sheet.before_list = None;
                     self.assistant_sheet_go(stop, window, cx);
                 } else if !typing && matches!(stop, Stop::Model | Stop::WorksModel | Stop::Agent | Stop::Projects) {
                     self.assistant_sheet_open_list(stop, window, cx);
@@ -1531,7 +1576,11 @@ impl Workspace {
                 let id = "assistant-sheet-folders-done";
                 let button = widgets::button(id, tr!("Done"), widgets::Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
-                    this.assistant_sheet_put_list_away(window, cx);
+                    if let Some(sheet) = this.assistants.sheet.as_mut() {
+                        sheet.open = None;
+                        sheet.before_list = None;
+                    }
+                    this.assistant_sheet_go(Stop::Projects, window, cx);
                 }));
                 probe::named(button, || id.to_string()).into_any_element()
             });
@@ -1586,7 +1635,7 @@ impl Workspace {
                 .child(note(hint.to_string(), theme.text_dim))
                 .into_any_element()
         };
-        let reach_section = (!editing).then(|| section(label(tr!("Use"), Stop::Reach), reach_body));
+        let reach_section = (!editing && sheet.retry.is_none()).then(|| section(label(tr!("Use"), Stop::Reach), reach_body));
 
         // The options that most people leave alone.
         let more_id = "assistant-sheet-more";
@@ -1836,15 +1885,17 @@ impl Workspace {
     fn assistant_sheet_open_list(&mut self, stop: Stop, window: &mut Window, cx: &mut Context<Self>) {
         let opening = self.assistants.sheet.as_ref().is_some_and(|sheet| sheet.open != Some(stop));
         if let Some(sheet) = self.assistants.sheet.as_mut() {
-            sheet.flip_list(stop);
+            sheet.cancel_list();
             if opening {
+                sheet.flip_list(stop);
                 sheet.reveal(stop);
             }
             if opening && stop == Stop::Projects {
                 sheet.other_folder = sheet.fields.reach == Reach::Project && sheet.folders.is_empty();
                 sheet.at = sheet.fields.folders.first().and_then(|chosen| sheet.folders.iter().position(|folder| folder == chosen)).unwrap_or(0);
                 let offset = usize::from(sheet.fields.reach == Reach::Personal);
-                sheet.folder_scroll.scroll_to_item(if sheet.fields.folders.is_empty() { 0 } else { sheet.at + offset });
+                let first = if sheet.fields.folders.is_empty() { 0 } else { sheet.at + offset };
+                sheet.folder_scroll.scroll_to_item(first);
             }
         }
         if opening && matches!(stop, Stop::Model | Stop::WorksModel) {
@@ -1966,7 +2017,8 @@ impl Workspace {
         }
         sheet.folder_request += 1;
         let request = sheet.folder_request;
-        sheet.open = None;
+        // Browsing to the dialog is not a grant. Cancel and invalid answers keep the previous choice.
+        sheet.cancel_list();
         self.assistant_sheet_go(Stop::Projects, window, cx);
         let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(tr!("Choose").into()) });
         cx.spawn_in(window, async move |this, cx| {
@@ -2018,7 +2070,7 @@ impl Workspace {
     /// is then one that means the sheet itself.
     fn assistant_sheet_put_list_away(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(sheet) = self.assistants.sheet.as_mut() else { return false };
-        if sheet.open.take().is_none() {
+        if !sheet.cancel_list() {
             return false;
         }
         let stop = sheet.stop;

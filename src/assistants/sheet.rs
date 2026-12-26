@@ -76,7 +76,32 @@ fn seat_of(agent: &str, model: &str) -> Seat {
     Seat { agent: agent.trim().to_string(), model: Some(model.trim().to_string()).filter(|model| !model.is_empty()) }
 }
 
+/// Locate a text refusal using the same validators as the write, without matching error messages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InvalidText {
+    Rules,
+    Role,
+    Model,
+    WorkModel,
+}
+
 impl Fields {
+    pub(crate) fn invalid_text(&self) -> Option<InvalidText> {
+        if names::conversation_rules(&self.conversation_rules).is_err() {
+            return Some(InvalidText::Rules);
+        }
+        for (value, what, field) in [
+            (self.role.as_str(), "role", InvalidText::Role),
+            (self.model.trim(), "model", InvalidText::Model),
+            (self.works_model.trim(), "model", InvalidText::WorkModel),
+        ] {
+            if names::line(value, what, true).is_err() {
+                return Some(field);
+            }
+        }
+        None
+    }
+
     /// An empty sheet for an assistant of `reach`, with the Project of the folder that the person is in already named where there is one: they asked from there. Where none is named a personal
     /// assistant is made all the same, and works in a folder of its own (`settle_home`).
     pub fn empty(reach: Reach, folder: Option<PathBuf>) -> Fields {
@@ -153,6 +178,11 @@ impl Fields {
 /// Saves what the sheet holds: a new assistant (`Form::New`), or the changes to the one that the sheet was opened for, from the revision it was opened at. All of it is written at once or none
 /// of it is. Says the assistant.
 pub fn save(store: &Store, form: &Form, fields: &Fields, host: &str) -> Result<AssistantId, Fault> {
+    save_revision(store, form, fields, host).map(|(id, _)| id)
+}
+
+/// Capture the revision inside the write. A home retry must never adopt a concurrent edit.
+pub(crate) fn save_revision(store: &Store, form: &Form, fields: &Fields, host: &str) -> Result<(AssistantId, u64), Fault> {
     let rules = names::conversation_rules(&fields.conversation_rules)?;
     store.change(|snapshot, now| {
         let id = match form {
@@ -171,7 +201,7 @@ pub fn save(store: &Store, form: &Form, fields: &Fields, host: &str) -> Result<A
                 one.changed = now;
             }
         }
-        Ok(id)
+        Ok((id, one.revision))
     })
 }
 
@@ -325,4 +355,59 @@ pub fn consequences(snapshot: &Snapshot, form: &Form, fields: &Fields) -> Vec<Co
         }
     }
     said
+}
+
+#[cfg(test)]
+mod draft_tests {
+    use super::*;
+
+    #[test]
+    fn a_retry_after_a_partial_save_cannot_overwrite_another_windows_advanced_options() {
+        use super::super::fixtures::{place, store_at};
+        let store = store_at(&place("sheet-concurrent-retry"));
+        let mut fields = Fields::empty(Reach::Personal, None);
+        fields.name = "Robin".into();
+        fields.agent = "claude".into();
+        fields.conversation_rules = "first".into();
+        let (id, seen) = save_revision(&store, &Form::New, &fields, "").unwrap();
+        let retry = Form::Edit { id: id.clone(), seen };
+        fields.conversation_rules = "second".into();
+        fields.works_agent = "codex".into();
+        fields.works_model = "custom/work".into();
+        let (_, revision) = save_revision(&store, &retry, &fields, "").unwrap();
+        assert!(revision > seen);
+        let mut older = fields.clone();
+        older.works_model.clear();
+        assert!(matches!(save_revision(&store, &retry, &older, ""), Err(Fault::Stale { .. })));
+        let saved = store.read();
+        let one = saved.get(&id).unwrap();
+        assert_eq!(one.revision, revision);
+        assert_eq!(Fields::of(one), fields);
+        assert_eq!(saved.active().count(), 1);
+    }
+
+    #[test]
+    fn recovery_preserves_the_single_seat_and_does_not_carry_work_between_forms() {
+        let mut first = Fields::empty(Reach::Personal, None);
+        first.agent = "a".into();
+        first.model = "custom".into();
+        first.conversation_rules = "x".repeat(601);
+        assert_eq!(first.invalid_text(), Some(InvalidText::Rules));
+        first.conversation_rules.clear();
+        first.role = "x".repeat(121);
+        assert_eq!(first.invalid_text(), Some(InvalidText::Role));
+        first.role.clear();
+        first.works_model = "x".repeat(121);
+        assert_eq!(first.invalid_text(), Some(InvalidText::WorkModel));
+        first.works_model.clear();
+        assert_eq!(first.invalid_text(), None);
+        assert!(first.seats().1.is_none());
+        first.works_model = "worker".into();
+        assert_eq!(first.seats().1.unwrap().agent, "a");
+        let mut second = Fields::empty(Reach::Personal, None);
+        second.agent = "b".into();
+        assert_eq!(second.seats().1, None);
+        assert!(second.folders.is_empty());
+        assert_eq!(first.seats().1.unwrap().model.as_deref(), Some("worker"));
+    }
 }

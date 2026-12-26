@@ -30,9 +30,45 @@ pub(super) fn local_folder(path: &std::path::Path) -> Option<std::path::PathBuf>
     })?
 }
 
+/// Only automatic suggestions use this filter. A person can still pick an arbitrary directory.
+pub(super) fn suggest(path: &std::path::Path, temporary: &std::path::Path) -> bool {
+    if !path.is_absolute() || path.parent().is_none() {
+        return false;
+    }
+    if path.starts_with(temporary) || path.starts_with("/tmp") || path.starts_with("/private/tmp")
+        || path.starts_with("/var/folders") || path.starts_with("/private/var/folders")
+    {
+        return false;
+    }
+    !path.ancestors().any(|dir| {
+        let Some(name) = dir.file_name().and_then(|part| part.to_str()) else { return false };
+        let name = name.to_ascii_lowercase();
+        matches!(name.as_str(), "scratch" | ".scratch" | ".tmp" | "test" | "tests" | "testdata" | "fixtures")
+            || name.starts_with("cursio-test-") || name.starts_with("cursio-scratch-")
+            || name.starts_with("test-") || name.starts_with("scratch-")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scratch_roots_are_not_suggested_and_explicit_picks_are_independent() {
+        let temporary = std::env::temp_dir();
+        for path in ["cursio-example-123-45", "scratch-17/repo", "test-run/sub", "cursio-pages-12-34/sub", "repo/tests/sample"] {
+            assert!(!suggest(&temporary.join(path), &temporary));
+        }
+        let here = std::path::Path::new(file!()).canonicalize().unwrap();
+        let folder = here.parent().unwrap();
+        let root = here.ancestors().last().unwrap().join("Projects");
+        assert!(suggest(&root.join("contest"), &temporary));
+        assert!(!suggest(&root.join("tests/fixture"), &temporary));
+        assert!(!suggest(&root.join("scratch/child"), &temporary));
+        assert!(!suggest(&root.join("test-run/repo"), &temporary));
+        assert!(!suggest(&root.join("prototype"), &root));
+        assert_eq!(local_folder(folder).as_deref(), Some(folder));
+    }
 
     #[test]
     fn invalid_answers_can_be_retried_without_using_the_process_directory() {
