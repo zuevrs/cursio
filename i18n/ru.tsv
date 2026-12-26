@@ -13204,3 +13204,5 @@ Same	Совпадает
 Unsupported template version. Ask for a compatible copy.	Версия шаблона не поддерживается. Запросите совместимую копию.
 Blocked · Unblock	Заблокировано · Разблокировать
 Reopen to check access and try again.	Откройте снова, проверьте доступ и повторите попытку.
+the lease changed: preview again	Доступ к окну изменился. Запросите новый просмотр.
+the window gave a tree that has invalid control data	Окно вернуло некорректные данные об элементах управления.
