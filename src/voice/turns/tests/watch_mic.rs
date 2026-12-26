@@ -330,17 +330,22 @@ fn what_is_not_a_watch_is_not_handed_on_and_nothing_is_opened_for_it() {
     assert!(eyes.adopted.borrow().is_empty());
 }
 
+fn local_input(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
+    assert!(settings.on_device && settings.keep.is_none());
+    let eyes = eyes();
+    *eyes.sink.borrow_mut() = Some(sink);
+    Ok(Box::new(Staring(eyes)))
+}
+
+fn duplex_mic() -> SenseMic {
+    mic().with_processed(local_input)
+}
+
 #[test]
 fn duplex_listening_keeps_words_private_until_the_same_input_is_adopted() {
-    fn local(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
-        assert!(settings.on_device && settings.keep.is_none());
-        let eyes = eyes();
-        *eyes.sink.borrow_mut() = Some(sink);
-        Ok(Box::new(Staring(eyes)))
-    }
     let eyes = fresh();
     eyes.processing.set(Some(true));
-    let mut m = mic().with_processed(local);
+    let mut m = duplex_mic();
     let watch = id(1);
     m.watch_reply(watch, "ru-RU", "Слушаю. Сейчас активных задач нет.").unwrap();
     let send = |words: &str| eyes.sink.borrow().as_ref().unwrap().unbounded_send(Heard::Words(words.into())).unwrap();
@@ -354,4 +359,65 @@ fn duplex_listening_keeps_words_private_until_the_same_input_is_adopted() {
     m.cancel(talk);
     assert!(!m.busy());
     assert_eq!(eyes.closed.get(), 1);
+}
+
+#[test]
+fn terminal_batches_cannot_interrupt_playback_or_reach_a_restarted_call() {
+    let eyes = fresh();
+    eyes.processing.set(Some(true));
+    let mut m = duplex_mic();
+    for terminal in [Heard::Said("build complete".into()), Heard::Failed("offline".into())] {
+        let watch = id(1);
+        m.watch_reply(watch, "en", "Build complete.").unwrap();
+        let old = eyes.sink.borrow().clone().unwrap();
+        for event in [Heard::Level(0.6), Heard::Words("wait a second".into()), terminal] {
+            old.unbounded_send(event).unwrap();
+        }
+        assert_eq!(m.poll(), vec![MicEvent::Heard(watch, Heard::Failed(String::new()))]);
+        m.unwatch(watch);
+        assert!(!m.busy());
+
+        let next = id(1);
+        m.watch_reply(next, "en", "New reply").unwrap();
+        assert!(old.unbounded_send(Heard::Said("late".into())).is_err());
+        let sink = eyes.sink.borrow().clone().unwrap();
+        sink.unbounded_send(Heard::Said("Please wait".into())).unwrap();
+        assert_eq!(m.poll(), vec![MicEvent::Interruption(next)]);
+        let talk = CaptureId::new(next.call(), 2);
+        m.adopt(next, talk, Duration::ZERO, "en", true).unwrap();
+        assert_eq!(m.poll(), vec![MicEvent::Heard(talk, Heard::Said("Please wait".into()))]);
+        assert!(!m.busy());
+    }
+}
+
+#[test]
+fn a_delayed_handover_keeps_the_first_word_and_waits_for_the_last_syllable() {
+    use std::time::Instant;
+    thread_local! {
+        static NOW: Cell<Instant> = Cell::new(Instant::now());
+    }
+    let eyes = fresh();
+    eyes.processing.set(Some(true));
+    let mut m = SenseMic::with_clock(senses(), || NOW.with(Cell::get))
+        .with_processed(local_input);
+    let watch = id(1);
+    let talk = CaptureId::new(watch.call(), 2);
+    m.watch_reply(watch, "en", "Build complete").unwrap();
+    let sink = eyes.sink.borrow().clone().unwrap();
+    sink.unbounded_send(Heard::Words("wait".into())).unwrap();
+    assert_eq!(m.poll(), vec![MicEvent::Interruption(watch)]);
+    let advance = |ms| NOW.with(|t| t.set(t.get() + Duration::from_millis(ms)));
+    advance(1800);
+    m.adopt(watch, talk, Duration::ZERO, "en", true).unwrap();
+    sink.unbounded_send(Heard::Level(0.0)).unwrap();
+    assert_eq!(m.poll(), vec![
+        MicEvent::Heard(talk, Heard::Words("wait".into())),
+        MicEvent::Heard(talk, Heard::Level(0.0)),
+    ]);
+    m.stop_question(talk);
+    assert_eq!(eyes.closed.get(), 0);
+    advance(200);
+    sink.unbounded_send(Heard::Said("wait here".into())).unwrap();
+    assert_eq!(m.poll(), vec![MicEvent::Heard(talk, Heard::Said("wait here".into()))]);
+    assert!(!m.busy());
 }

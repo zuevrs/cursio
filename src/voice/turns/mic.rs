@@ -92,6 +92,9 @@ struct Duplex {
 impl Duplex {
     fn drain(&mut self, now: Instant, events: &mut Vec<MicEvent>) {
         let input = &mut self.input;
+        // The driver can adopt synchronously on any level. Resolve terminal
+        // events in this batch before offering it a microphone.
+        let first = events.len();
         input.take_in(now);
         while let Some(heard) = input.queue.pop_front() {
             match &heard {
@@ -107,10 +110,13 @@ impl Duplex {
             }
         }
         if let Some(why) = input.ear.lost() {
+            events.truncate(first);
+            self.latest = None;
             events.push(MicEvent::Lost(input.id, why));
         } else if self.latest.is_some() {
             events.push(MicEvent::Interruption(input.id));
         } else if input.over {
+            events.truncate(first);
             events.push(MicEvent::Heard(input.id, Heard::Failed(String::new())));
         }
     }
@@ -359,7 +365,15 @@ impl Microphone for SenseMic {
             }
             info!("voice duplex: adopted frames={} speech={}", d.frames, d.latest.is_some());
             d.input.id = id;
-            if let Some(words) = d.latest { d.input.queue.push_back(words) }
+            // The reply may have been stable for seconds. Start the endpoint
+            // clock at handover and retain the actual speech levels for the tail.
+            d.input.shown = None;
+            if let Some(words) = d.latest {
+                if let Heard::Words(text) = &words {
+                    d.input.shown = Some((text.clone(), (self.clock)()));
+                }
+                d.input.queue.push_back(words);
+            }
             self.open.push(d.input);
             return Ok(());
         }
