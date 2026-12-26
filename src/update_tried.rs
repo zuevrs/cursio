@@ -17,9 +17,10 @@ fn path() -> PathBuf {
     crate::config::data_dir().join(FILE)
 }
 
-/// Whether the switch must leave `offered` to the person's press: it is the version that was begun last, and no window of its build has worked since.
+/// Whether the switch must leave `offered` to the person's press: only a later release can resume unattended restarts after a failure.
 pub(crate) fn blocks(tried: Option<&str>, offered: &str) -> bool {
-    tried == Some(offered)
+    // A stale feed after rollback must not restart into an older build either.
+    tried.is_some_and(|last| !crate::update_version::app_upgrade(last, offered))
 }
 
 /// The version that the file at `path` names: none where there is no file, it cannot be read, or what it says is no version.
@@ -31,7 +32,7 @@ pub(crate) fn read_at(path: &Path) -> Option<String> {
 
 /// Writes `version` as the one that was begun. A file that cannot be written holds nothing back, as no one is kept from an update by a disk that refuses a few letters.
 pub(crate) fn mark_at(path: &Path, version: &str) {
-    if crate::update_version::is_version(version) {
+    if crate::update_version::app_release(version) {
         let _ = crate::atomic_file::write(path, format!("{version}\n").as_bytes(), crate::atomic_file::Mode::Usual);
     }
 }

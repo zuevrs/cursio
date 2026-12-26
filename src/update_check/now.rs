@@ -76,7 +76,7 @@ pub fn remembered(answer: &Answer, asked_at: Option<u64>) -> Option<u64> {
 /// runs: a newest that is not newer than it is `up to date`, with the version that was asked about.
 pub fn said(answer: &Answer, why: Option<&str>, installed: &str) -> String {
     match answer {
-        Answer::Newest(version) if update_version::is_newer(installed, version) => format!("{version} is out"),
+        Answer::Newest(version) if update_version::app_upgrade(installed, version) => format!("{version} is out"),
         Answer::Newest(_) => format!("Cursio is up to date ({installed})"),
         Answer::NoRelease => NO_RELEASE.to_string(),
         Answer::Nothing => match why.map(str::trim).filter(|why| !why.is_empty()) {

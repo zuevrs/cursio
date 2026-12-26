@@ -345,3 +345,62 @@ fn the_agents_half_runs_where_a_repository_is_told_or_the_run_is_a_persons_own_a
     // This run is a unit test, which is no person's: the door that a person's window has is shut for it.
     assert!(!own_run());
 }
+
+#[test]
+fn app_answers_survive_offline_restarts_and_only_advance_after_recovery() {
+    let dir = crate::testkit::scratch::Scratch::new("app-release-retry");
+    dir.create();
+    let cache = dir.path().join("update.json");
+    let marker = dir.path().join("update-tried");
+    let restart = |record: Record| {
+        record.save(&cache);
+        Record::load(&cache)
+    };
+    let stable = |tag: &str| head_with(&tag_head(tag), REPO, update_version::app_tag);
+    let initial = Record { agents_answered: NOW, agents_shown: vec!["codex 3.0.0".into()], ..Record::default() };
+    let offered = restart(learn(initial, &stable("v1.2.0"), NOW, true));
+    assert_eq!(offered.newer_than("1.1.0"), Some("1.2.0"));
+    assert!(!due(&offered, NOW + 1));
+    crate::update_tried::mark_at(&marker, "1.2.0");
+    crate::update_tried::reached_at(&marker, "1.1.0");
+    let offline = restart(learn(offered, &Answer::Nothing, NOW + 2, false));
+    assert!(due(&offline, NOW + 3) && failed_lately(&offline, NOW + 3));
+    assert!(offline.failed.is_empty());
+    assert_eq!(offline.newer_than("1.1.0"), Some("1.2.0"));
+    let tried = crate::update_tried::read_at(&marker);
+    assert!(crate::update_tried::blocks(tried.as_deref(), "1.2.0"));
+    assert!(crate::update_tried::blocks(tried.as_deref(), "1.1.9"));
+    let mut stale = offline;
+    for (at, tag) in [(NOW + 4, "dev-99999"), (NOW + 5, "v9.0.0-dev.42")] {
+        assert_eq!(stable(tag), Answer::Nothing);
+        stale = restart(learn(stale, &stable(tag), at, true));
+    }
+    assert!(!due(&stale, NOW + 6) && failed_lately(&stale, NOW + 6));
+    let feed = format!(r#"<feed><entry><link href="https://github.com/{REPO}/releases/tag/v1.3.0"/></entry></feed>"#);
+    let recovered = restart(learn(stale, &feed::read_feed(&feed, REPO), NOW + 7, false));
+    assert!(!failed_lately(&recovered, NOW + 8) && !due(&recovered, NOW + 8));
+    assert_eq!(recovered.newer_than("1.1.0"), Some("1.3.0"));
+    assert!(!crate::update_tried::blocks(tried.as_deref(), &recovered.newest));
+    assert_eq!(recovered.agents_answered, NOW);
+    assert_eq!(recovered.agents_shown, ["codex 3.0.0"]);
+    crate::update_tried::mark_at(&marker, &recovered.newest);
+    crate::update_tried::reached_at(&marker, "1.3.0");
+    assert_eq!(crate::update_tried::read_at(&marker), None);
+    assert_eq!(recovered.newer_than("1.3.0"), None);
+    let old = restart(learn(recovered, &stable("v1.0.0"), NOW + 9, false));
+    assert_eq!(old.newer_than("1.3.0"), None);
+}
+
+#[test]
+fn only_app_tags_enter_the_app_comparison() {
+    for version in ["12345678", "9.0.0-dev.1", "9.0.0-abcdef1", "9.0.0+git.42", "9.0.0-alpha.01", "09.0.0"] {
+        let cached = Record { newest: version.into(), answered: NOW, ..Record::default() };
+        assert_eq!(cached.newer_than("1.0.0"), None);
+        assert!(due(&cached, NOW + 1));
+        assert!(!update_version::app_upgrade(version, "10.0.0"));
+    }
+    let head = tag_head("rust-v9.0.0");
+    assert_eq!(read_head(&head, REPO), Answer::Newest("9.0.0".into()));
+    assert_eq!(head_with(&head, REPO, update_version::app_tag), Answer::Nothing);
+    assert_eq!(feed::read_feed("<feed>", REPO), Answer::Nothing);
+}

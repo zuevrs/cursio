@@ -145,6 +145,8 @@ pub fn release_url(repo: &str, version: &str) -> String {
     format!("https://github.com/{repo}/releases/tag/{}", update_version::tag_of(version))
 }
 
+type TagReader = fn(&str) -> Option<String>;
+
 /// What GitHub said.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
@@ -159,6 +161,10 @@ pub enum Answer {
 /// The answer in the head that the program wrote: the status line, then the headers, one of them `location`. A status that is not a
 /// redirect, no location, a place that is not this repository's releases, a tag that is not a version, all say nothing.
 pub fn read_head(head: &str, repo: &str) -> Answer {
+    head_with(head, repo, update_version::from_tag)
+}
+
+fn head_with(head: &str, repo: &str, parse: TagReader) -> Answer {
     let mut lines = head.lines();
     let status = lines.next().unwrap_or("");
     let code: u16 = status.split_whitespace().nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
@@ -169,13 +175,13 @@ pub fn read_head(head: &str, repo: &str) -> Answer {
         .map_while(|line| (!line.trim().is_empty()).then_some(line))
         .find_map(|line| line.split_once(':').filter(|(name, _)| name.trim().eq_ignore_ascii_case("location")).map(|(_, value)| value.trim()));
     match location {
-        Some(location) => read_location(location, repo),
+        Some(location) => read_location(location, repo, parse),
         None => Answer::Nothing,
     }
 }
 
 /// The place that GitHub sent to, as an answer about `repo`.
-fn read_location(location: &str, repo: &str) -> Answer {
+fn read_location(location: &str, repo: &str, parse: TagReader) -> Answer {
     if location.is_empty() || location.len() > MOST_ADDRESS {
         return Answer::Nothing;
     }
@@ -196,7 +202,7 @@ fn read_location(location: &str, repo: &str) -> Answer {
     match parts.next() {
         None => Answer::NoRelease,
         Some("tag") => match (parts.next(), parts.next()) {
-            (Some(tag), None) => update_version::from_tag(tag).map_or(Answer::Nothing, Answer::Newest),
+            (Some(tag), None) => parse(tag).map_or(Answer::Nothing, Answer::Newest),
             _ => Answer::Nothing,
         },
         Some(_) => Answer::Nothing,
@@ -206,23 +212,23 @@ fn read_location(location: &str, repo: &str) -> Answer {
 /// Asks `program` (`curl`) for the head of the latest release of `repo` and reads what comes back. A program that cannot be started,
 /// that ends in an error, that writes more than a head is, or that writes what is not an answer, is `Nothing`.
 pub fn ask(program: &OsStr, repo: &str) -> Answer {
-    ask_why(program, repo).0
+    ask_url(program, repo, &latest_url(repo), false, update_version::from_tag).0
 }
 
 /// `ask`, and with it what to say when there was no answer (`now::look_trouble`, `io_words::not_started`, `now::head_words`): the sentence of
 /// `Check for Updates` is `Could not reach GitHub: why`. The request is made as every request of the updater is (`transport`): the same words, the computer's proxy where it has one, and
 /// two more tries after a failure of the road.
 pub fn ask_why(program: &OsStr, repo: &str) -> (Answer, Option<String>) {
-    ask_url(program, repo, &latest_url(repo), false)
+    ask_url(program, repo, &latest_url(repo), false, update_version::app_tag)
 }
 
 /// `ask_why` against a stand-in on this computer's own address, in plain http (`testkit::release_server`): nothing but a test can name one.
 #[cfg(test)]
 pub fn ask_why_from(program: &OsStr, repo: &str, origin: &str) -> (Answer, Option<String>) {
-    ask_url(program, repo, &format!("{origin}/{repo}/releases/latest"), true)
+    ask_url(program, repo, &format!("{origin}/{repo}/releases/latest"), true, update_version::app_tag)
 }
 
-fn ask_url(program: &OsStr, repo: &str, url: &str, local: bool) -> (Answer, Option<String>) {
+fn ask_url(program: &OsStr, repo: &str, url: &str, local: bool, parse: TagReader) -> (Answer, Option<String>) {
     let request = transport::Request::new(url, transport::Ask::Head, transport::LOOK).local(local);
     let route = transport::route_for(&request);
     // A run that used up its time is not made again here: the person who pressed `Check for Updates` waits behind it, and the window looks again by its own pauses (`look_again_after`).
@@ -232,7 +238,7 @@ fn ask_url(program: &OsStr, repo: &str, url: &str, local: bool) -> (Answer, Opti
         Err(stop) => return (Answer::Nothing, Some(stop.look_words(&route))),
     };
     let head = String::from_utf8_lossy(&head);
-    let answer = read_head(&head, repo);
+    let answer = head_with(&head, repo, parse);
     let why = (answer == Answer::Nothing).then(|| now::head_words(&head));
     (answer, why)
 }
@@ -248,6 +254,8 @@ pub struct Record {
     pub newest: String,
     /// When the asks that failed were made (seconds), the ones of the last day.
     pub failed: Vec<u64>,
+    /// A manual check lost its connection. Retry on restart without spending the daily failure budget.
+    pub retry_app_at: u64,
     /// The version whose card was shown: the card comes once for each version.
     pub shown: String,
     /// When the last look at the agents' places was made and found its answer (seconds since 1970); 0 when none has. It is a day of its own:
@@ -380,21 +388,31 @@ impl Record {
 
     /// The version that is newer than `installed`, when the last answer named one.
     pub fn newer_than(&self, installed: &str) -> Option<&str> {
-        (!self.newest.is_empty() && update_version::is_newer(installed, &self.newest)).then_some(self.newest.as_str())
+        update_version::app_upgrade(installed, &self.newest).then_some(self.newest.as_str())
     }
 }
 
 /// Whether an ask may be made at `now` (seconds since 1970): not when an answer came in the last 24 hours, and, when asks have failed,
 /// not the third in a day. A time in the future (the clock was put back) counts for nothing, so that a wrong clock cannot stop the asks.
 pub fn due(record: &Record, now: u64) -> bool {
-    asks_due(record.answered, &record.failed, now)
+    asks_due(app_answered(record), &record.failed, now)
+}
+
+/// An old cache may contain a development tag. Its timestamp cannot suppress a fresh check.
+fn app_answered(record: &Record) -> u64 {
+    if record.retry_app_at != 0 || (!record.newest.is_empty() && !update_version::app_release(&record.newest)) {
+        return 0;
+    }
+    record.answered
 }
 
 /// Whether the last ask that was made got no answer and none has come since: an ask of this day failed, and no answer is a day old. A window that holds such a record looks again by itself
 /// (`workspace/update_now.rs`): the two failed asks of a day close the starts of the app, and a failed look must not be the last word until tomorrow.
 pub fn failed_lately(record: &Record, now: u64) -> bool {
     let lately = |at: u64| now.checked_sub(at).is_some_and(|age| age < DAY);
-    !(record.answered != 0 && lately(record.answered)) && record.failed.iter().any(|at| lately(*at))
+    let answered = app_answered(record);
+    (record.retry_app_at != 0 && lately(record.retry_app_at))
+        || (!(answered != 0 && lately(answered)) && record.failed.iter().any(|at| lately(*at)))
 }
 
 /// `due` for one kind of ask: when its last answer came and when its failed ones were made. The app's ask and the agents' are two of them.
@@ -455,25 +473,26 @@ pub fn ask_on(channel: crate::config::UpdateChannel, program: &OsStr, repo: &str
 }
 
 /// What an answer does to the record. An answer that named a version or said there is none replaces what was found and forgets the failures;
-/// one that failed is counted for the day when `count_failed` (the daily check), and is not when it is a look that a person asked for
-/// (`now`): that one said so in a sentence, and the next start asks as it would have.
+/// only scheduled failures spend the daily budget. A manual failure still needs a retry after restart.
 pub fn learn(mut record: Record, answer: &Answer, now: u64, count_failed: bool) -> Record {
     match answer {
-        Answer::Newest(version) => {
+        Answer::Newest(version) if update_version::app_release(version) => {
+            record.retry_app_at = 0;
             record.answered = now;
             record.newest = version.clone();
             record.failed.clear();
         }
         Answer::NoRelease => {
+            record.retry_app_at = 0;
             record.answered = now;
             record.newest.clear();
             record.failed.clear();
         }
-        Answer::Nothing if count_failed => {
+        _ if count_failed => {
             record.failed.retain(|at| now.checked_sub(*at).is_some_and(|age| age < DAY));
             record.failed.push(now);
         }
-        Answer::Nothing => {}
+        _ => record.retry_app_at = now,
     }
     record
 }

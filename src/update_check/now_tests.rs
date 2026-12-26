@@ -225,7 +225,8 @@ fn an_answer_that_a_person_asked_for_is_learned_as_the_daily_one_is_and_a_failur
     let none = learn(start.clone(), &Answer::NoRelease, NOW, false);
     assert_eq!((none.answered, none.newest.as_str(), none.failed.len()), (NOW, "", 0));
     let failed_by_a_press = learn(start.clone(), &Answer::Nothing, NOW, false);
-    assert_eq!(failed_by_a_press, start, "a press that failed leaves the record as it was: the next start asks as it would have");
+    // A manual failure now survives restart independently of the daily budget.
+    assert_eq!(failed_by_a_press, Record { retry_app_at: NOW, ..start.clone() });
     let failed_by_the_day = learn(start.clone(), &Answer::Nothing, NOW, true);
     assert_eq!(failed_by_the_day.failed, vec![NOW - 100, NOW], "the daily check counts its failure");
 }

@@ -186,6 +186,28 @@ pub fn is_version(text: &str) -> bool {
     read(text).is_some()
 }
 
+/// Cursio publishes three numeric components and numbered prereleases. Vendor tag prefixes,
+/// development revisions and build stamps cannot identify an app download.
+pub(crate) fn app_release(text: &str) -> bool {
+    let Some(version) = read(text) else { return false };
+    let mut parts = text.split(['.', '-']);
+    let canonical = |part: &str| part == "0" || !part.starts_with('0');
+    version.core.len() == 3 && text.starts_with(|c: char| c.is_ascii_digit())
+        && text.trim() == text && !text.contains('+')
+        && parts.by_ref().take(3).all(canonical)
+        && (version.pre.is_empty() || matches!((parts.next(), parts.next(), parts.next()),
+            (Some("alpha" | "beta" | "rc"), Some(n), None) if canonical(n) && number(n).is_some()))
+}
+
+pub(crate) fn app_tag(tag: &str) -> Option<String> {
+    let version = tag.strip_prefix('v')?;
+    app_release(version).then(|| version.to_owned())
+}
+
+pub(crate) fn app_upgrade(installed: &str, offered: &str) -> bool {
+    app_release(installed) && app_release(offered) && is_newer(installed, offered)
+}
+
 /// The tag that a release of this version is published under: `v` and the version (`0.1.0-alpha.2` is `v0.1.0-alpha.2`). The one place that
 /// builds a tag from a version; `from_tag` is the way back.
 pub fn tag_of(version: &str) -> String {

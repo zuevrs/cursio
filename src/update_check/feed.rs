@@ -8,7 +8,7 @@
 //!
 //! The feed is read as text and never as XML: only its first `MOST_FEED_BYTES` are taken (its head and its first entries, the newest come first), at the
 //! most `MOST_ENTRIES` entries are looked at, and from each entry ONLY the address of its link to `releases/tag/TAG` of this repository is read, never its
-//! title or its notes, whatever markup they carry. A tag that is not a version (`update_version::from_tag`) is passed over. `read_feed` is pure and has
+//! title or its notes, whatever markup they carry. A tag that is not a version (`update_version::app_tag`) is passed over. `read_feed` is pure and has
 //! literal tests; `ask_why` is what runs `curl`, and is tested with a stand-in.
 //!
 //! `check_updates = false` asks nothing, on either channel; the window decides that before anything here is called.
@@ -55,11 +55,17 @@ pub fn read_feed(feed: &str, repo: &str) -> Answer {
     for chunk in feed.split("<entry").skip(1).filter(|chunk| chunk.starts_with(['>', ' ', '\n', '\r', '\t'])).take(MOST_ENTRIES) {
         entries += 1;
         let version = chunk
-            .split("href=\"")
+            .split("</entry>")
+            .next()
+            .unwrap_or_default()
+            .split("<link")
             .skip(1)
-            .filter_map(|rest| rest.split('"').next())
+            .filter(|link| link.starts_with(char::is_whitespace))
+            .filter_map(|link| link.split_once('>').map(|(attributes, _)| attributes))
+            .filter_map(|attributes| attributes.split_whitespace().find_map(|field| field.strip_prefix("href=\"")))
+            .filter_map(|rest| rest.split_once('"').map(|(href, _)| href))
             .filter_map(|link| tag_of_link(link, repo))
-            .find_map(update_version::from_tag);
+            .find_map(update_version::app_tag);
         if let Some(version) = version
             && newest.as_deref().is_none_or(|have| update_version::is_newer(have, &version))
         {
@@ -68,7 +74,9 @@ pub fn read_feed(feed: &str, repo: &str) -> Answer {
     }
     match newest {
         Some(version) => Answer::Newest(version),
-        None if entries == 0 && feed.contains("<feed") => Answer::NoRelease,
+        None if entries == 0 && feed.split_once("<feed").is_some_and(|(_, rest)| {
+            rest.starts_with('>') || rest.starts_with(char::is_whitespace)
+        }) && feed.trim_end().ends_with("</feed>") => Answer::NoRelease,
         None => Answer::Nothing,
     }
 }
