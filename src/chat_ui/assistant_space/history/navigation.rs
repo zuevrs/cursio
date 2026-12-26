@@ -4,6 +4,8 @@ use gpui_kit::ScrollAnchor;
 #[derive(Default)]
 pub(in crate::chat_ui::assistant_space) struct Navigation {
     pub(super) expanded: std::collections::HashSet<String>,
+    pub(super) scope: Scope,
+    pub(super) query: String,
     selected: Option<Go>,
     rows: Vec<Go>,
     anchor: Option<ScrollAnchor>,

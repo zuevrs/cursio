@@ -1,5 +1,14 @@
 //! Search only the conversations and tasks that this assistant's page is already allowed to show.
 mod collection;
+mod scope;
+use scope::Scope;
+
+impl Scope {
+    fn includes(self, task: &Task) -> bool {
+        self.accepts(task.stand == Stand::Done, matches!(task.stand, Stand::Blocked | Stand::Failed))
+    }
+}
+
 mod navigation;
 pub(super) use navigation::Navigation;
 use super::*;
@@ -111,7 +120,12 @@ impl ChatView {
         if count > 0 {
             context.push(format!("{} {count}", tr!("Tasks")));
         }
-        context.extend([&chat.agent, &chat.project].into_iter().filter(|s| !s.is_empty()).cloned());
+        if let Some((_, task)) = work.iter().filter(|(_, task)| {
+            !task.title.trim().is_empty() && task.title != chat.title && task.title != task.key
+        }).max_by_key(|(_, task)| task.at) {
+            context.insert(0, format!("{} · {}", task.stand.words(), task.title.trim()));
+        }
+        context.extend([&chat.project, &chat.agent].into_iter().filter(|s| !s.is_empty()).cloned());
         context.join(" · ")
     }
 
@@ -128,14 +142,21 @@ impl ChatView {
         if !shown || self.assistant_page.tab != PageTab::History {
             self.assistant_page.saved_search.borrow_mut().take();
             if self.assistant_page.search.take().is_some() {
-                *self.assistant_page.history_keys.get_mut() = Navigation::default();
+                self.assistant_page.history_keys.get_mut().reset();
                 self.assistant_page.history_scroll.set_offset(gpui_kit::Point::default());
             }
         } else if self.assistant_page.search.is_none() {
             let field = cx.new(|cx| Field::new(tr!("Search Threads, tasks and messages"), self.theme, WORDS, window, cx));
-            *self.assistant_page.history_keys.get_mut() = Navigation::default();
+            let query = &self.assistant_page.history_keys.get_mut().query;
+            if !query.is_empty() {
+                field.update(cx, |field, cx| field.preset(query, window, cx));
+            }
             self.assistant_page.folded_history.clear();
-            cx.subscribe(&field, |this, _, _: &FieldEvent, cx| {
+            cx.subscribe(&field, |this, field, _: &FieldEvent, cx| {
+                if this.assistant_page.search.as_ref() != Some(&field) {
+                    return;
+                }
+                this.assistant_page.history_keys.get_mut().query = field.read(cx).text().to_owned();
                 this.assistant_page.saved_search.get_mut().take();
                 this.assistant_page.history_keys.get_mut().reset();
                 this.assistant_page.folded_history.clear();
@@ -144,6 +165,20 @@ impl ChatView {
             }).detach();
             self.assistant_page.search = Some(field);
         }
+    }
+
+    fn change_history_scope(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
+        let page = &mut self.assistant_page;
+        let keys = page.history_keys.get_mut();
+        keys.scope = scope;
+        keys.reset();
+        page.saved_search.get_mut().take();
+        page.folded_history.clear();
+        page.history_scroll.set_offset(gpui_kit::Point::default());
+        if let Some(field) = &page.search {
+            window.focus(&field.read(cx).focus.clone(), cx);
+        }
+        cx.notify();
     }
 
     pub(super) fn history_bar(&self, field: &Entity<Field>, cx: &mut Context<Self>) -> AnyElement {
@@ -169,6 +204,19 @@ impl ChatView {
                 page.history_scroll.set_offset(gpui_kit::Point::default());
                 cx.notify();
             }));
+        let scope = self.assistant_page.history_keys.borrow().scope;
+        let label = match scope {
+            Scope::All => tr!("All"),
+            Scope::Unfinished => tr!("Unfinished"),
+            Scope::Errors => tr!("Errors"),
+        };
+        let filter = crate::controls::chip("assistant-history-scope", label, theme)
+            .selected(scope != Scope::All)
+            .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.change_history_scope(scope.next(), window, cx);
+            }));
         let input = field.clone();
         let row = div()
             .id("assistant-history-search")
@@ -177,6 +225,7 @@ impl ChatView {
             .child(glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint))
             .child(div().flex_1().min_w_0().overflow_hidden().child(field.clone()))
             .when(!field.read(cx).text().is_empty(), |row| row.child(named(button, || "assistant-history-clear".to_string())))
+            .child(named(filter, || "assistant-history-scope".to_string()))
             .child(named(direction, || "assistant-history-order".to_string()))
             .on_click({
                 let focus = field.read(cx).focus.clone();
@@ -184,6 +233,9 @@ impl ChatView {
             })
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
+                    "escape" if input.read(cx).text().is_empty() && scope != Scope::All => {
+                        this.change_history_scope(Scope::All, window, cx);
+                    }
                     "escape" if input.read(cx).text().is_empty() => window.focus(&this.focus, cx),
                     "escape" => input.update(cx, |field, cx| field.clear(window, cx)),
                     key @ ("enter" | "down" | "up") if event.keystroke.modifiers == Default::default() => {
@@ -199,6 +251,9 @@ impl ChatView {
 
     /// The bounded activity feed is not the inventory of readable Threads.
     pub(super) fn history_rows(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if self.assistant_page.history_keys.borrow().scope != Scope::All {
+            return self.history_hits(space, &[], cx);
+        }
         self.begin_results();
         let mut rows = Vec::new();
         let ids = numbers(space);
@@ -350,6 +405,7 @@ impl ChatView {
     /// A task can point back only to its recorded caller, never to a similar title or to the current Thread by default.
     pub(super) fn history_hits(&self, space: &Space, words: &[String], cx: &mut Context<Self>) -> Vec<AnyElement> {
         self.begin_results();
+        let scope = self.assistant_page.history_keys.borrow().scope;
         let matches = |title: &str, agent: &str| {
             let haystack = crate::fold::lower(&format!("{title} {agent}"));
             words.iter().all(|word| haystack.contains(word))
@@ -363,14 +419,14 @@ impl ChatView {
             let title = heading(chat, &ids);
             let found = matches(&title, &format!("{} {}", chat.agent, chat.project));
             let mut work = related(&space.tasks, &chat.binding);
-            work.retain(|(at, task)| (found || matches(&task.title, &task.executor)) && linked.insert(*at));
-            if found || !work.is_empty() {
+            work.retain(|(at, task)| scope.includes(task) && (found || matches(&task.title, &task.executor)) && linked.insert(*at));
+            if (found && scope == Scope::All) || !work.is_empty() {
                 let name = format!("assistant-history-chat-{index}");
                 let detail = Self::chat_detail(chat, &work);
                 let go = Go::Conversation(chat.binding.clone());
                 // Keep the caller clickable, but let Return land directly on a matching task.
                 let talk = self.result_line(name, title, detail, dim(self.theme), go, cx);
-                if !found {
+                if !found && scope == Scope::All {
                     self.assistant_page.history_keys.borrow_mut().exclude_caller();
                 }
                 if work.is_empty() {
@@ -381,10 +437,11 @@ impl ChatView {
             }
         }
         let tasks = ordered(space.tasks.iter().enumerate().collect(), oldest).into_iter()
-            .filter(|(at, task)| !linked.contains(at) && matches(&task.title, &task.executor))
+            .filter(|(at, task)| scope.includes(task) && !linked.contains(at) && matches(&task.title, &task.executor))
             .map(|(at, task)| self.worker_hit(at, task, cx)).collect();
+        let messages = if scope == Scope::All { self.message_hits(space, words, cx) } else { Vec::new() };
         let mut sections = Vec::new();
-        for (title, items) in [(tr!("Threads"), rows), (tr!("Tasks"), tasks), (tr!("Messages"), self.message_hits(space, words, cx))] {
+        for (title, items) in [(tr!("Threads"), rows), (tr!("Tasks"), tasks), (tr!("Messages"), messages)] {
             if !items.is_empty() {
                 sections.push(div().w_full().flex().flex_col().gap(px(S2)).child(part_title(self.theme, title)).child(lines(self.theme, items)).into_any_element());
             }
@@ -396,7 +453,7 @@ impl ChatView {
     }
 
     fn history_group(&self, binding: &str, talk: AnyElement, work: Vec<(usize, &Task)>, cx: &mut Context<Self>) -> AnyElement {
-        let searching = self.assistant_page.search.as_ref()
+        let searching = self.assistant_page.history_keys.borrow().scope != Scope::All || self.assistant_page.search.as_ref()
             .is_some_and(|field| !model_search::words_of(field.read(cx).text()).is_empty());
         // The idle collection opens on demand. A new search reveals the matching workers.
         let folded = if searching {

@@ -167,6 +167,9 @@ impl ChatView {
         let given = self.space_given(wanted && !self.delegate_pending(cx), cx);
         let target = given.as_ref().and_then(|page| page.target.clone());
         if self.assistant_page.target != target {
+            self.assistant_page.search = None;
+            self.assistant_page.saved_search.get_mut().take();
+            *self.assistant_page.history_keys.get_mut() = history::Navigation::default();
             self.assistant_page.confirmation.cancel();
             self.assistant_page.settings = false;
             self.assistant_page.preferences = None;
