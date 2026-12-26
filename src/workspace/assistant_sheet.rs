@@ -116,7 +116,7 @@ pub(super) enum Began {
 
 /// Where a sheet begins.
 enum Start {
-    SharedRole { name: String, role: String, instructions: String },
+    SharedRole { agent: String, name: String, role: String, instructions: String },
     /// Empty: a new assistant.
     Fresh,
     /// The assistant that is changed.
@@ -636,8 +636,8 @@ impl Workspace {
             .unwrap_or_default()
     }
 
-    pub(super) fn open_shared_role(&mut self, name: String, role: String, instructions: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.begin_assistant_sheet(Start::SharedRole { name, role, instructions }, window, cx);
+    pub(super) fn open_shared_role(&mut self, agent: String, name: String, role: String, instructions: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.begin_assistant_sheet(Start::SharedRole { agent, name, role, instructions }, window, cx);
     }
 
     fn begin_assistant_sheet(&mut self, start: Start, window: &mut Window, cx: &mut Context<Self>) {
@@ -647,8 +647,11 @@ impl Workspace {
         }
         let base = Rc::new(self.assistants.store.read());
         let (form, fields, began) = match &start {
-            Start::SharedRole { name, role, instructions } => {
+            Start::SharedRole { agent, name, role, instructions } => {
                 let mut fields = derive::of_role(role, None);
+                if self.assistant_agents_offered(&[]).iter().any(|entry| &entry.key == agent) {
+                    fields.agent = agent.clone();
+                }
                 fields.name = name.clone();
                 fields.conversation_rules = instructions.clone();
                 (Which::New, fields, None)
