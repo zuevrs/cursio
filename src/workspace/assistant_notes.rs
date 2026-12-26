@@ -13,6 +13,9 @@
 //!
 //! Local windows share the decisions with hand-offs. A remote window never consults this computer’s store.
 
+mod filter;
+use filter::Filter;
+
 use super::assistant_notes_background::{Making, Unsent, Wake, Wakes, Whose, making_of, whose_of};
 use super::delegate::wake::{Engine, Look};
 use super::*;
@@ -107,6 +110,10 @@ pub(super) struct Edit {
 
 /// The card while it is open.
 pub(super) struct Card {
+    search: Entity<Field>,
+    filter: Filter,
+    removing: Option<(DecisionId, u64)>,
+    recovery: Option<String>,
     pub(super) id: AssistantId,
     name: String,
     /// The agents that the assistant works with (by the key of their cards): a decision can be made to hold for one of them only.
@@ -447,10 +454,12 @@ impl Workspace {
             agents.push(works);
         }
         let theme = self.theme;
+        let search = cx.new(|cx| Field::new(tr!("Search decisions"), theme, 13.0, window, cx));
         let draft = cx.new(|cx| Field::new(tr!("Say it once, in a few words"), theme, 13.0, window, cx));
         let when = cx.new(|cx| Field::new(tr!("When, like weekdays 09:00 or every 2h"), theme, 13.0, window, cx));
         let what = cx.new(|cx| Field::new(tr!("What it should do each time"), theme, 13.0, window, cx));
         let typing = vec![
+            cx.subscribe(&search, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx)),
             cx.subscribe(&draft, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx)),
             cx.subscribe(&when, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx)),
             cx.subscribe(&what, |this, _, _: &FieldEvent, cx| this.assistant_notes_typed(cx)),
@@ -483,6 +492,10 @@ impl Workspace {
         self.notes_set_lines_aside(cx);
         self.assistants.notes.card = Some(Card {
             id,
+            search,
+            filter: Filter::All,
+            removing: None,
+            recovery: None,
             name: one.name.clone(),
             agents,
             places,
@@ -526,6 +539,7 @@ impl Workspace {
         if let Some(card) = self.assistants.notes.card.as_mut() {
             card.fault = None;
             card.clearing = None;
+            card.removing = None;
         }
         cx.notify();
     }
@@ -546,6 +560,7 @@ impl Workspace {
         card.history = wake.rows(&card.id);
         card.base = base;
         card.book = book;
+        card.removing = None;
         card.clearing = None;
         card.choosing = None;
     }
@@ -608,6 +623,10 @@ impl Workspace {
         );
         if made.is_ok() {
             draft.update(cx, |field, cx| field.clear(window, cx));
+            if let Some(card) = self.assistants.notes.card.as_mut() {
+                card.filter = Filter::All;
+                card.search.update(cx, |field, cx| field.clear(window, cx));
+            }
         }
     }
 
@@ -652,6 +671,7 @@ impl Workspace {
     /// Showing the possible recipients does not change the stored rule or the draft.
     fn notes_choose_agent(&mut self, choice: Option<DecisionId>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        card.removing = None;
         card.choosing = choice;
         card.clearing = None;
         window.focus(&card.focus, cx);
@@ -683,9 +703,10 @@ impl Workspace {
     /// A press on `Clear all`: the first asks again (the label says how many go), the second takes every decision of this assistant in this Project, the proposals too.
     pub(super) fn notes_clear(&mut self, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        card.removing = None;
         card.choosing = None;
         let Some(project) = card.project().cloned() else { return };
-        if card.view != View::Decisions || card.edit.is_some() {
+        if card.view != View::Decisions || card.edit.is_some() || card.recovery.is_some() {
             return;
         }
         if card.clearing.take().as_ref() != Some(&project) {
@@ -713,7 +734,7 @@ impl Workspace {
     /// A press on the line that corrects a decision: its words are in the line, and nothing is changed until it is saved.
     pub(super) fn notes_begin_edit(&mut self, id: DecisionId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_ref() else { return };
-        if card.edit.is_some() {
+        if card.edit.is_some() || card.recovery.is_some() {
             return;
         }
         let Some((seen, text)) = card.book.get(&id).map(|one| (one.revision, one.text.clone())) else { return };
@@ -724,6 +745,7 @@ impl Workspace {
         if let Some(card) = self.assistants.notes.card.as_mut() {
             card.choosing = None;
             card.clearing = None;
+            card.removing = None;
             card.edit = Some(Edit { id, seen, field });
             card.fault = None;
         }
@@ -747,6 +769,9 @@ impl Workspace {
             cx,
         );
         if matches!(made, Ok(()) | Err(Fault::Stale { .. } | Fault::Unknown(_))) {
+            if made.is_err() && let Some(card) = self.assistants.notes.card.as_mut() {
+                card.recovery = Some(words);
+            }
             self.notes_end_edit(window, cx);
         }
     }
@@ -769,6 +794,7 @@ impl Workspace {
         let on_a_choice = self.notes_keyboard_on_a_choice(window, cx);
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         card.view = view;
+        card.removing = None;
         card.choosing = None;
         card.clearing = None;
         let focus = match (view, card.edit.as_ref()) {
@@ -808,7 +834,15 @@ impl Workspace {
         }
         let lines_were = card.whose_lines();
         let draft_was = card.project().cloned();
+        if card.recovery.is_some() {
+            card.fault = Some(tr!("Restore your unsaved edit first.").to_string());
+            cx.notify();
+            return;
+        }
         card.at = at;
+        card.filter = Filter::All;
+        card.search.update(cx, |field, cx| field.clear(window, cx));
+        card.removing = None;
         card.choosing = None;
         card.clearing = None;
         card.fault = None;
@@ -890,6 +924,20 @@ impl Workspace {
         match event.keystroke.key.as_str() {
             "escape" => {
                 cx.stop_propagation();
+                if view == View::Decisions && let Some(card) = self.assistants.notes.card.as_mut() {
+                    if card.removing.take().is_some() {
+                        window.focus(&card.focus, cx);
+                        cx.notify();
+                        return;
+                    }
+                    if !editing && card.choosing.is_none() && (!card.search.read(cx).text().is_empty() || card.filter != Filter::All) {
+                        card.filter = Filter::All;
+                        card.search.update(cx, |field, cx| field.clear(window, cx));
+                        window.focus(&card.focus, cx);
+                        cx.notify();
+                        return;
+                    }
+                }
                 // A correction that was left open while another list was looked at is not what Escape ends there: it leaves.
                 if self.assistants.notes.card.as_ref().is_some_and(|card| card.choosing.is_some()) {
                     self.notes_choose_agent(None, window, cx);
@@ -907,6 +955,10 @@ impl Workspace {
             "enter" => {
                 // Return belongs to the card only where words are typed, and it does what the line that has the keyboard is for. A button or a choice that has the keyboard is pressed by Return
                 // itself (GPUI does it as the key comes up), and what is typed in a line is then neither kept nor lost by it.
+                if view == View::Decisions && self.assistants.notes.card.as_ref().is_some_and(|card| card.search.read(cx).focus.is_focused(window)) {
+                    cx.stop_propagation();
+                    return;
+                }
                 let (in_correction, in_draft, in_wake) = self.assistants.notes.card.as_ref().map_or((false, false, false), |card| {
                     (
                         card.edit.as_ref().is_some_and(|edit| edit.field.read(cx).focus.is_focused(window)),
@@ -1008,10 +1060,15 @@ impl Workspace {
         if one.state == State::Proposed {
             facts.push(tr!("Waiting for your yes").to_string());
         } else if one.required {
-            facts.push(tr!("Rule to keep").to_string());
+            facts.push(tr!("Required").to_string());
+        } else {
+            facts.push(tr!("Optional").to_string());
         }
         if let Reach::Agent { agent } = &one.reach {
             facts.push(tr_f!("Only for {agent}", agent = agent_name(agent)));
+        }
+        if one.reach == Reach::Project && in_reach {
+            facts.push(tr!("All agents in this Project").to_string());
         }
         if !in_reach {
             facts.push(tr_f!("Project {id}", id = one.project.as_str()));
@@ -1058,7 +1115,8 @@ impl Workspace {
             });
             let label = anatomy::sub(theme.text_dim).flex_1().min_w_0().truncate().id(SharedString::from(format!("assistant-notes-origin-{at}")))
                 .tooltip(widgets::tip_of(words.clone(), None, theme)).child(SharedString::from(words));
-            Some(div().w_full().min_w_0().flex().items_center().gap(px(design::SM)).child(label).child(button))
+            Some(div().w_full().min_w_0().flex().items_center().gap(px(design::SM)).child(label)
+                .children((card.edit.is_none() && card.recovery.is_none()).then_some(button)))
         } else {
             None
         };
@@ -1067,6 +1125,19 @@ impl Workspace {
         if editing.is_some() {
             acts.push(self.notes_button(format!("assistant-notes-edit-save-{at}"), tr!("Save"), widgets::Kind::Primary, cx, |this, window, cx| this.notes_save_edit(window, cx)));
             acts.push(self.notes_button(format!("assistant-notes-edit-cancel-{at}"), tr!("Cancel"), widgets::Kind::Quiet, cx, |this, window, cx| this.notes_end_edit(window, cx)));
+        } else if card.edit.is_some() {
+            // The open editor owns this revision until Save or Escape.
+        } else if card.removing.as_ref().is_some_and(|(key, revision)| key == &id && *revision == seen) {
+            let gone = id.clone();
+            acts.push(self.notes_button(format!("assistant-notes-confirm-{at}"), tr!("Remove required rule"), widgets::Kind::Primary, cx,
+                move |this, _, cx| this.notes_remove(gone.clone(), seen, cx)));
+            acts.push(self.notes_button(format!("assistant-notes-cancel-{at}"), tr!("Cancel"), widgets::Kind::Quiet, cx, |this, window, cx| {
+                if let Some(card) = this.assistants.notes.card.as_mut() {
+                    card.removing = None;
+                    window.focus(&card.focus, cx);
+                }
+                cx.notify();
+            }));
         } else if can_limit && card.choosing.as_ref() == Some(&id) {
             for agent in &card.agents {
                 let (narrow, key) = (id.clone(), agent.clone());
@@ -1086,7 +1157,7 @@ impl Workspace {
                 let keep = id.clone();
                 acts.push(self.notes_button(format!("assistant-notes-keep-{at}"), tr!("Keep"), widgets::Kind::Primary, cx, move |this, _, cx| this.notes_accept(keep.clone(), seen, cx)));
             }
-            if in_reach && card.edit.is_none() && !one.text.contains('\n') {
+            if in_reach && card.recovery.is_none() && !one.text.contains('\n') {
                 let edit = id.clone();
                 acts.push(self.notes_button(format!("assistant-notes-edit-{at}"), tr!("Edit"), widgets::Kind::Quiet, cx, move |this, window, cx| this.notes_begin_edit(edit.clone(), window, cx)));
             }
@@ -1109,7 +1180,20 @@ impl Workspace {
             }
             let words = if one.state == State::Proposed { tr!("Dismiss") } else { tr!("Remove") };
             let gone = id.clone();
-            acts.push(self.notes_button(format!("assistant-notes-remove-{at}"), words, widgets::Kind::Quiet, cx, move |this, _, cx| this.notes_remove(gone.clone(), seen, cx)));
+            let one_required = one.required && one.is_accepted();
+            acts.push(self.notes_button(format!("assistant-notes-remove-{at}"), words, widgets::Kind::Quiet, cx, move |this, window, cx| {
+                if in_reach && one_required {
+                    if let Some(card) = this.assistants.notes.card.as_mut() {
+                        card.removing = Some((gone.clone(), seen));
+                        card.clearing = None;
+                        card.choosing = None;
+                        window.focus(&card.focus, cx);
+                    }
+                    cx.notify();
+                } else {
+                    this.notes_remove(gone.clone(), seen, cx);
+                }
+            }));
         }
         // The buttons keep to the right edge where they stand beside what is said of the decision and where they wrap under it (the auto margin takes the room that it leaves).
         let buttons = div().min_w_0().max_w_full().flex().flex_wrap().items_center().justify_end().ml_auto().gap(px(design::XS)).children(acts);
@@ -1169,12 +1253,83 @@ impl Workspace {
             out.push(div().flex().flex_wrap().gap(px(design::XS)).children(chips).into_any_element());
         }
         let shown = card.shown();
+        let query = card.search.read(cx).text().trim().to_lowercase();
+        if card.clearing.is_none() {
+            if let Some(owner) = card.base.get(&card.id).filter(|owner| owner.is_active()) {
+                let profile = card.id.clone();
+                let settings = (card.edit.is_none() && card.recovery.is_none()).then(|| self.notes_button("assistant-notes-personality".into(), tr!("Edit personality"), widgets::Kind::Secondary, cx, move |this, window, cx| {
+                    this.notes_set_lines_aside(cx);
+                    if let Some(card) = this.assistants.notes.card.take() && let Some(project) = card.project() {
+                        this.assistants.notes.unsaved.set_aside(&card.id, project, card.draft.read(cx).text());
+                    }
+                    this.open_assistant_sheet(Some(profile.clone()), window, cx);
+                }));
+                out.push(div().flex().flex_wrap().items_center().gap(px(design::SM))
+                    .child(anatomy::sub(theme.text_dim).flex_1().min_w_0().truncate().child(SharedString::from(owner.role.clone())))
+                    .children(settings).into_any_element());
+                if !owner.conversation_rules.trim().is_empty() && query.is_empty() && card.filter == Filter::All {
+                    out.push(self.notes_words(&owner.conversation_rules, "assistant-notes-instructions".into()));
+                }
+            }
+            out.push(Self::notes_line(tr!("Only saved decisions guide new work. Memory grants no access.").to_string(), theme.text_dim));
+            if card.edit.is_none() && (!shown.is_empty() || !query.is_empty() || card.filter != Filter::All) {
+                out.push(self.notes_well(&card.search, "assistant-notes-search", window, cx));
+                let mut filters = Vec::new();
+                for (choice, key, label) in [
+                    (Filter::All, "assistant-notes-filter-all", tr!("All")),
+                    (Filter::Proposed, "assistant-notes-filter-proposed", tr!("Proposed")),
+                    (Filter::Saved, "assistant-notes-filter-saved", tr!("Saved")),
+                    (Filter::Required, "assistant-notes-filter-required", tr!("Required")),
+                    (Filter::Optional, "assistant-notes-filter-optional", tr!("Optional")),
+                ] {
+                    let stop = self.assistants.stop_of(key, cx);
+                    let segment = controls::segment(key, label, card.filter == choice, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            if let Some(card) = this.assistants.notes.card.as_mut() {
+                                card.filter = choice;
+                                card.removing = None;
+                                card.choosing = None;
+                                let focus = this.assistants.stop_of(key, cx);
+                                window.focus(&focus, cx);
+                            }
+                            cx.notify();
+                        }));
+                    filters.push(probe::named(controls::key_stop(segment, &stop, key, &theme), move || key.to_string()));
+                }
+                out.push(div().flex().flex_wrap().gap(px(design::XS)).children(filters).into_any_element());
+            }
+        }
+        if let Some(words) = &card.recovery {
+            out.push(Self::notes_line(tr!("Your unsaved edit").to_string(), theme.warn));
+            out.push(self.notes_words(words, "assistant-notes-recovery-text".into()));
+            out.push(self.notes_button("assistant-notes-recover".into(), tr!("Restore to draft"), widgets::Kind::Secondary, cx, |this, window, cx| {
+                let Some(card) = this.assistants.notes.card.as_mut() else { return };
+                if card.project().is_none() || !card.draft.read(cx).text().is_empty() {
+                    card.fault = Some(tr!("Save your draft first.").to_string());
+                } else if let Some(words) = card.recovery.take() {
+                    card.draft.update(cx, |field, cx| field.preset(&words, window, cx));
+                    window.focus(&card.draft.read(cx).focus, cx);
+                }
+                cx.notify();
+            }));
+        }
         if card.count() == 0 {
             out.push(Self::notes_line(tr!("It is allowed in no Project yet, so nothing can be kept for it: allow one in its settings first").to_string(), theme.text_dim));
-        } else if shown.is_empty() {
+        } else if shown.is_empty() && query.is_empty() && card.filter == Filter::All {
             out.push(Self::notes_line(nothing_kept_words(card.in_its_own_folder()).to_string(), theme.text_dim));
         }
-        let rows: Vec<gpui_kit::AnyElement> = shown.iter().enumerate().map(|(at, one)| self.notes_decision(card, at, one, window, cx)).collect();
+        // Keep the original probe indices and revision checks even when the list is filtered.
+        let rows: Vec<gpui_kit::AnyElement> = shown.iter().enumerate().filter(|(_, one)| {
+            let title = one.source.as_ref().filter(|source| !query.is_empty() && !source.title.chars().any(char::is_control)
+                && matches!(way(&card.base, one, ""), Way::Open { .. }) && crate::report::redact(&source.title) == source.title)
+                .map_or("", |source| source.title.as_str());
+            card.edit.as_ref().is_some_and(|edit| edit.id == one.id)
+                || card.filter.matches(one.state == State::Proposed, one.required, &query, &one.text, title)
+        }).map(|(at, one)| self.notes_decision(card, at, one, window, cx)).collect();
+        if rows.is_empty() && (!query.is_empty() || card.filter != Filter::All) {
+            out.push(Self::notes_line(tr!("No matching decisions").to_string(), theme.text_dim));
+        }
         if !rows.is_empty() {
             out.push(div().id("assistant-notes-list").flex().flex_col().gap(px(design::XS)).children(rows).into_any_element());
         }
@@ -1342,7 +1497,7 @@ impl Workspace {
         let close = self.notes_button("assistant-notes-close".to_string(), tr!("Close"), widgets::Kind::Quiet, cx, |this, window, cx| this.leave_assistant_notes(window, cx));
         let mut foot: Vec<gpui_kit::AnyElement> = Vec::new();
         let kept = card.shown().len();
-        if card.view == View::Decisions && card.project().is_some() && kept > 0 && card.edit.is_none() {
+        if card.view == View::Decisions && card.removing.is_none() && card.recovery.is_none() && card.project().is_some() && kept > 0 && card.edit.is_none() && card.filter == Filter::All && card.search.read(cx).text().is_empty() {
             let words = if card.clearing.is_some() {
                 tr_n!(kept, "Remove {n} decision", "Remove {n} decisions")
             } else {
