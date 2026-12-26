@@ -110,6 +110,11 @@ impl Turns {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn reply_voice(&mut self, voice: &crate::config::VoiceConfig) {
+        self.speaker.call_voice(voice);
+    }
+
     pub fn with_routes(mut self, routes: Box<dyn Routes>) -> Turns {
         self.routes = routes;
         self

@@ -2440,6 +2440,8 @@ pub struct VoiceConfig {
     /// of the reply's language. A spoken conversation and reading a passage aloud read it alike.
     pub speech_voice: String,
     /// Optional local synthesis of text replies in calls on Mac. Both absolute paths are required.
+    pub subscription_voice: String,
+    pub piper_disabled: bool,
     pub piper_binary: String,
     pub piper_model: String,
     /// How fast replies are read aloud.
@@ -2477,6 +2479,8 @@ impl Default for VoiceConfig {
             on_device: true,
             send_words: Vec::new(),
             speech_voice: String::new(),
+            subscription_voice: String::new(),
+            piper_disabled: false,
             piper_binary: String::new(),
             piper_model: String::new(),
             speech_rate: SpeechRate::Normal,

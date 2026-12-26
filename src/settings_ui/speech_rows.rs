@@ -15,7 +15,7 @@ use std::time::Duration;
 pub(super) const VOICE_TITLE: &str = tr_const!("Reply voice");
 pub(super) const VOICE_ABOUT: &str = tr_const!("A chosen voice reads its own language, the Mac the rest");
 const VOICE_ABOUT_PC: &str = tr_const!("A chosen voice reads its own language, Windows the rest");
-pub(super) const VOICE_WORDS: &str = "voice speak speech read aloud reply say tts speaker installed accent siri try sample listen hear conversation";
+pub(super) const VOICE_WORDS: &str = "piper engine call language subscription voice speak speech read aloud reply say tts speaker installed accent siri try sample listen hear conversation";
 /// The row of the pace.
 pub(super) const SPEED_TITLE: &str = tr_const!("Speaking speed");
 pub(super) const SPEED_ABOUT: &str = tr_const!("For voice calls and for Read aloud");
@@ -102,7 +102,9 @@ impl SettingsView {
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| if playing { this.speech_stop(cx) } else { this.speech_try(cx) })),
             || "voice-speech-try".to_string(),
         );
-        let control = div().flex().items_center().gap(px(controls::SM)).child(picker).child(try_it);
+        let local = reply_engine(voice) != ReplyEngine::System && cfg!(target_os = "macos");
+        let control = div().flex().items_center().gap(px(controls::SM))
+            .children((!local).then_some(picker)).child(try_it);
         let hint = Some(self.speech_hint());
         let speed = self.segments_said(
             "voice-speech-rate",
@@ -121,7 +123,16 @@ impl SettingsView {
     pub(super) fn speech_hint(&self) -> (String, Hsla) {
         let known = self.speech.voices.borrow();
         match &self.speech.refused {
+            Some(Wrong::Voice(_)) if reply_engine(&self.config.voice) == ReplyEngine::Piper =>
+                (tr!("Piper failed. Check the executable and model or select System").to_string(), self.theme.warn),
             Some(why) => (refused_words(why), self.theme.warn),
+            None if reply_engine(&self.config.voice) == ReplyEngine::Piper => {
+                let name = std::path::Path::new(&self.config.voice.piper_model).file_stem().unwrap_or_default().to_string_lossy();
+                (name.into_owned(), self.theme.text_dim)
+            }
+            None if reply_engine(&self.config.voice) == ReplyEngine::Incomplete =>
+                (tr!("Piper configuration incomplete").to_string(), self.theme.warn),
+            None if known.as_deref().is_some_and(<[_]>::is_empty) => (tr!("No system voices found").to_string(), self.theme.warn),
             None if is_gone(known.as_deref(), &self.config.voice.speech_voice) && mac_only::windows_here() => (tr!("That voice is not installed; the voice of Windows reads").to_string(), self.theme.warn),
             None if is_gone(known.as_deref(), &self.config.voice.speech_voice) => (tr!("That voice is not installed; the Mac's voice reads").to_string(), self.theme.warn),
             None => (tr!(voice_about()).to_string(), self.theme.text_dim),
@@ -210,6 +221,7 @@ impl SettingsView {
             Err(why) => self.speech.refused = Some(why),
             Ok(true) => {}
         }
+
         self.speech.sample = None;
         cx.notify();
         false

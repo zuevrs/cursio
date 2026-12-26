@@ -35,7 +35,7 @@ pub(crate) enum Wrong {
 pub(crate) struct Sample {
     ticket: Ticket,
     id: SpeechId,
-    selection: Option<(Prefs, String, String)>,
+    selection: Option<(Prefs, String, String, bool)>,
 }
 
 impl Sample {
@@ -45,8 +45,8 @@ impl Sample {
     }
 
     pub(crate) fn matches_config(&self, config: &crate::config::VoiceConfig) -> bool {
-        self.selection.as_ref().is_none_or(|(prefs, binary, model)| {
-            *prefs == chosen_in(config) && *binary == config.piper_binary && *model == config.piper_model
+        self.selection.as_ref().is_none_or(|(prefs, binary, model, disabled)| {
+            *prefs == chosen_in(config) && *binary == config.piper_binary && *model == config.piper_model && *disabled == config.piper_disabled
         })
     }
 
@@ -91,9 +91,9 @@ pub(crate) fn play(chosen: &Prefs, language: &str, voice_language: Option<&str>)
 
 pub(crate) fn play_config(config: &crate::config::VoiceConfig, language: &str, voice_language: Option<&str>) -> Result<Sample, Wrong> {
     let chosen = chosen_in(config);
-    let local = cfg!(target_os = "macos") && (!config.piper_binary.is_empty() || !config.piper_model.is_empty());
+    let local = cfg!(target_os = "macos") && !config.piper_disabled && (!config.piper_binary.is_empty() || !config.piper_model.is_empty());
     let mut sample = start(&chosen, language, voice_language.filter(|_| !local), local.then_some(config))?;
-    sample.selection = Some((chosen, config.piper_binary.clone(), config.piper_model.clone()));
+    sample.selection = Some((chosen, config.piper_binary.clone(), config.piper_model.clone(), config.piper_disabled));
     Ok(sample)
 }
 

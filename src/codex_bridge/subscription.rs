@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChanged }
+pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChanged, VoiceUnavailable }
 
 pub(crate) mod assignment;
 mod sequence;
@@ -39,19 +39,35 @@ pub(crate) fn available() -> bool {
 
 impl Preview {
     pub(crate) fn begin() -> Option<Self> {
-        Self::launch(None, None, None)
+        Self::begin_with_voice("")
+    }
+
+    pub(crate) fn begin_with_voice(saved: &str) -> Option<Self> {
+        Self::launch(saved.to_owned(), None, None, None)
     }
 
     pub(crate) fn for_tasks(tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
-        Self::launch(None, None, Some(tasks))
+        Self::for_tasks_with_voice("", tasks)
+    }
+
+    pub(crate) fn for_tasks_with_voice(saved: &str, tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
+        Self::launch(saved.to_owned(), None, None, Some(tasks))
     }
 
     pub(crate) fn begin_in_thread(thread: super::ConfirmedThread, tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
-        Self::launch(Some(thread.thread_id), None, Some(tasks))
+        Self::begin_in_thread_with_voice("", thread, tasks)
+    }
+
+    pub(crate) fn begin_in_thread_with_voice(saved: &str, thread: super::ConfirmedThread, tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
+        Self::launch(saved.to_owned(), Some(thread.thread_id), None, Some(tasks))
     }
 
     pub(crate) fn for_window(press: WindowPress) -> Option<Self> {
-        Self::launch(None, Some(press), None)
+        Self::for_window_with_voice("", press)
+    }
+
+    pub(crate) fn for_window_with_voice(saved: &str, press: WindowPress) -> Option<Self> {
+        Self::launch(saved.to_owned(), None, Some(press), None)
     }
 
     // A window can be lent once during a call. A change of lease ends the
@@ -60,14 +76,14 @@ impl Preview {
         self.attach.try_send(press).is_ok()
     }
 
-    fn launch(source: Option<String>, press: Option<WindowPress>, tasks: Option<mpsc::SyncSender<assignment::Request>>) -> Option<Self> {
+    fn launch(saved: String, source: Option<String>, press: Option<WindowPress>, tasks: Option<mpsc::SyncSender<assignment::Request>>) -> Option<Self> {
         if crate::flavour::scripted() || !available() { return None }
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let (tx, events) = mpsc::channel();
         let (attach, grants) = mpsc::sync_channel(1);
         std::thread::Builder::new().name("Codex voice preview".into()).spawn(move || {
-            let stage = perform(true, &flag, Some((&tx, &grants, tasks.as_ref())), source.as_deref(), press);
+            let stage = perform(&saved, true, &flag, Some((&tx, &grants, tasks.as_ref())), source.as_deref(), press);
             let _ = tx.send(stage);
         }).ok()?;
         Some(Self { stop, events, attach })
@@ -808,13 +824,19 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     else { Err("No voice transcript") }
 }
 
-fn prepare_server(folder: &Path, home: &Path) -> Result<Pipe> {
+const VOICE_MISSING: &str = "Saved voice unavailable";
+
+fn prepare_server(saved: &str, folder: &Path, home: &Path) -> Result<Pipe> {
     let mut server = Pipe::open(false,folder,home)?;
     server.rpc(1,"initialize",json!({"clientInfo":{"name":"cursio","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}))?;
     server.send(json!({"method":"initialized","params":{}}))?;
     let voices = initial_check(&mut server)?;
     let n = voices["voices"]["v3"].as_array().filter(|v| !v.is_empty()).ok_or("Missing V3 voices")?.len();
     println!("ChatGPT plan available. {n} V3 voices.");
+    let live = voices["voices"]["v3"].as_array().ok_or("Missing voices")?;
+    if !crate::settings_ui::voice_terms_page::engine::offered(saved, live.iter().filter_map(Value::as_str)) {
+        return Err(VOICE_MISSING)
+    }
     Ok(server)
 }
 
@@ -834,12 +856,12 @@ fn prepare_media(folder: &Path, home: &Path) -> Result<(Pipe, String)> {
     Ok((host, sdp))
 }
 
-fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Result<()> {
+fn start(saved: &str, folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Result<()> {
     current(stop)?;
     let (mut server, (mut host, sdp)) = std::thread::scope(|scope| -> Result<_> {
         let media = std::thread::Builder::new().name("Voice offer".into())
             .spawn_scoped(scope, || prepare_media(folder, home)).map_err(|_| "Voice worker")?;
-        let server = prepare_server(folder, home);
+        let server = prepare_server(saved, folder, home);
         let offer = media.join().map_err(|_| "Voice offer failed")?;
         Ok((server?, offer?))
     })?;
@@ -851,7 +873,11 @@ fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<C
     let items = history(&mut server, source)?;
     current(stop)?;
     if !items.is_empty() { println!("Thread history prepared: {} messages",items.len()); }
-    let thread = server.rpc(5,"thread/start",voice_thread(folder))?;
+    let mut params = voice_thread(folder);
+    if !saved.is_empty() {
+        params["config"]["realtime"] = json!({"voice": saved});
+    }
+    let thread = server.rpc(5,"thread/start",params)?;
     if thread["thread"]["ephemeral"] != true { return Err("Missing temporary thread") }
     if thread["modelProvider"] != "openai" { return Err("Wrong provider") }
     let id = thread["thread"]["id"].as_str().filter(|s| !s.is_empty()).ok_or("No voice thread")?;
@@ -875,20 +901,20 @@ fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<C
 }
 
 pub(super) fn run(call: bool) -> i32 {
-    i32::from(perform(call, &AtomicBool::new(false), None, None, None) != Stage::Ended)
+    i32::from(perform("", call, &AtomicBool::new(false), None, None, None) != Stage::Ended)
 }
 
-fn perform(call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Stage {
+fn perform(saved: &str, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Stage {
     let Some(home) = std::env::var_os("HOME") else { return Stage::Failed };
     let Ok(tag) = session_id() else { return Stage::Failed };
     let folder = std::env::temp_dir().join(format!("cursio-voice-{tag}"));
     if crate::peer::private_folder(&folder).is_err() { return Stage::Failed }
-    let result = start(&folder,Path::new(&home),call,stop,ui,source,press);
+    let result = start(saved, &folder,Path::new(&home),call,stop,ui,source,press);
     let _ = std::fs::remove_dir(&folder);
     match result {
         Ok(()) => Stage::Ended,
         Err("Cancelled") => Stage::Ended,
-        Err(stage) => { eprintln!("Codex voice: {stage}"); if stage == ACCOUNT_CHANGED { Stage::AccountChanged } else { Stage::Failed } }
+        Err(stage) => { eprintln!("Codex voice: {stage}"); if stage == VOICE_MISSING { Stage::VoiceUnavailable } else if stage == ACCOUNT_CHANGED { Stage::AccountChanged } else { Stage::Failed } }
     }
 }
 

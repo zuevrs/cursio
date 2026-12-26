@@ -184,6 +184,7 @@ impl Drop for WindowCall {
 
 pub(super) struct Direct {
     recovery: recovery::Recovery,
+    preset: String,
     tasks: Tasks,
     recipient: Option<String>,
     local_intro: Option<Intro>,
@@ -209,7 +210,7 @@ impl Direct {
     }
 
     pub(super) fn new(owner: Binding) -> Self {
-        Self { recovery: recovery::Recovery::default(), tasks: Tasks::default(), recipient: None, local_intro: None, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
+        Self { preset: String::new(), recovery: recovery::Recovery::default(), tasks: Tasks::default(), recipient: None, local_intro: None, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
     }
 
     pub(super) fn restore_local(self, seat: &mut Seat) {
@@ -234,8 +235,8 @@ impl Direct {
         self.channel = if self.recipient.is_some() {
             let (send, inbox) = mpsc::sync_channel(1);
             self.tasks.incoming = Some(inbox);
-            Preview::for_tasks(send)
-        } else { Preview::begin() };
+            Preview::for_tasks_with_voice(&self.preset, send)
+        } else { Preview::begin_with_voice(&self.preset) };
     }
 
     fn fail(&mut self) {
@@ -282,7 +283,7 @@ impl Direct {
         if self.channel.is_none() {
             let (send, inbox) = mpsc::sync_channel(1);
             self.tasks.incoming = Some(inbox);
-            self.channel = Preview::begin_in_thread(owner, send);
+            self.channel = Preview::begin_in_thread_with_voice(&self.preset, owner, send);
             if self.channel.is_none() { self.fail() }
         }
     }
@@ -326,6 +327,7 @@ impl Shell {
         direct.checked = None;
         direct.control = Some(WindowCall { thread: thread.clone(), call: seat.number, mark: None, until: now + Duration::from_secs(4) });
         direct.stage = Stage::Connecting;
+        direct.preset = self.config.voice.subscription_voice.clone();
         direct.local_intro = seat.intro.take();
         seat.focus = Some(true);
         if share::command(&thread, command).is_err() { direct.fail(); }
@@ -346,6 +348,7 @@ impl Shell {
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return };
         if direct.stage != Stage::Offer { return }
         direct.stage = Stage::Connecting;
+        direct.preset = self.config.voice.subscription_voice.clone();
         direct.local_intro = seat.intro.take();
         seat.focus = Some(true);
         direct.recipient = recipient;
@@ -408,7 +411,7 @@ impl Shell {
                 if let Some(channel) = direct.channel.as_ref() {
                     if !channel.attach(action) { direct.fail(); }
                 } else {
-                    direct.channel = Preview::for_window(action);
+                    direct.channel = Preview::for_window_with_voice(&direct.preset, action);
                     if direct.channel.is_none() { direct.fail(); }
                 }
             }

@@ -986,6 +986,9 @@ pub enum Pick {
     AgentsMaySwitchMode(bool),
     /// The installed voice that reads a reply aloud for its own language (`voice.speech_voice`), by the system's name for it; empty leaves the choice to the Mac and takes the key out of the file.
     SpeechVoice(String),
+    SubscriptionVoice(String),
+    PiperFile(bool, String),
+    PiperDisabled(bool),
     /// How fast replies are read aloud (`voice.speech_rate`).
     SpeechRate(config::SpeechRate),
     /// How the wave button begins the next spoken conversation, hands-free or hold to talk (`voice.call_mode`): the way that the person chose last, from the menu of the wave, the gear of the strip or Settings.
@@ -1641,6 +1644,12 @@ impl Pick {
             Pick::AgentsMaySwitchMode(on) => one("", "agents_may_switch_mode", Setting::Bool(*on)),
             Pick::SpeechVoice(voice) if voice.trim().is_empty() => vec![Change::Unset { table: "voice", key: "speech_voice" }],
             Pick::SpeechVoice(voice) => one("voice", "speech_voice", Setting::Text(voice.trim().to_string())),
+            Pick::SubscriptionVoice(name) => one("voice", "subscription_voice", Setting::Text(name.clone())),
+            Pick::PiperFile(model, path) => vec![
+                Change::Set { table: "voice", key: if *model { "piper_model" } else { "piper_binary" }, value: Setting::Text(path.clone()) },
+                Change::Set { table: "voice", key: "piper_disabled", value: Setting::Bool(true) },
+            ],
+            Pick::PiperDisabled(disabled) => one("voice", "piper_disabled", Setting::Bool(*disabled)),
             Pick::SpeechRate(rate) => one("voice", "speech_rate", Setting::Text(rate.word().to_string())),
             Pick::CallMode(mode) => one("voice", "call_mode", Setting::Text(mode.word().to_string())),
             Pick::DictationRecognizer(kind) => one("voice", "recognizer", Setting::Text(kind.word().to_string())),

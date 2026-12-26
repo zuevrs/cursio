@@ -105,13 +105,13 @@ pub(super) fn plan(snapshot: &Snapshot, gear: &Gear) -> Vec<Row> {
         Row::When(tr!("From your next words")),
         Row::List {
             name: "language",
-            label: tr_f!("Language: {language}", language = shown(&gear.languages, &gear.language, &gear.language)),
+            label: tr_f!("Listen in: {language}", language = shown(&gear.languages, &gear.language, &gear.language)),
             choices: gear.languages.iter().map(|(label, value)| choice("language", label, value, *value == gear.language, CallChoice::Language(value.clone()))).collect(),
         },
         Row::When(tr!("From the next reply")),
         Row::List {
             name: "voice",
-            label: tr_f!("Voice: {voice}", voice = shown(&gear.voices, &gear.voice, tr!("System"))),
+            label: tr_f!("Reply voice: {voice}", voice = shown(&gear.voices, &gear.voice, tr!("System"))),
             choices: gear.voices.iter().map(|(label, value)| choice("voice", label, value, *value == gear.voice, CallChoice::Voice(value.clone()))).collect(),
         },
         Row::List {

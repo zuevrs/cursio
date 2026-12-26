@@ -738,7 +738,7 @@ mod mac {
 
     impl Speaker for MacVoice {
         fn call_voice(&mut self, config: &crate::config::VoiceConfig) {
-            let next = super::piper::Source::from_paths(&config.piper_binary, &config.piper_model);
+            let next = if config.piper_disabled { None } else { super::piper::Source::from_paths(&config.piper_binary, &config.piper_model) };
             if self.local != next {
                 self.cut();
                 self.local = next;

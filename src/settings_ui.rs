@@ -171,7 +171,8 @@ mod computer_looks_rows;
 // The Dictation page's block `Words that send` (`voice.send_words`, b3379).
 mod send_words_row;
 // The Dictation page's block `Corrected words` (`[[voice_term]]`): the list of what a person put right in dictated words, to change, take out and undo.
-mod voice_terms_page;
+pub(crate) mod voice_terms_page;
+pub(crate) use voice_terms_page::{reply_engine, engine::Engine as ReplyEngine};
 // What that block holds of a change that is on its way to the writer and of the way back from the one before.
 mod voice_terms_undo;
 // The block `Custom instructions` in the fold `More` of the Agents page: one text that every agent is told (`custom_instructions`, b2751).
@@ -5234,6 +5235,13 @@ impl SettingsView {
             Page::Dictation => {
                 let mut entries = vec![(tr!("Dictation"), tr!(dictation_page::main_about()).to_string(), "voice talk microphone speech", None)];
                 // Under a switch that is off nothing stands (`calm::dependents`); the rows that only typed dictation reads are not found on Windows (`mac_only::ABSENT`, taken out below).
+                if !self.config.voice.enabled {
+                    if cfg!(target_os = "macos") { entries.push((tr!(voice_terms_page::PIPER_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None)); entries.push((tr!(voice_terms_page::PLAN_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None)); }
+                    entries.push((tr!(voice_terms_page::ENGINE_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None));
+                    entries.push((tr!(dictation_page::LANGUAGE_TITLE), tr!(LANGUAGE_DETAIL).to_string(), LANGUAGE_WORDS, None));
+                    entries.push((tr!(speech_rows::VOICE_TITLE), tr!(speech_rows::voice_about()).to_string(), speech_rows::VOICE_WORDS, None));
+                    entries.push((tr!(speech_rows::SPEED_TITLE), tr!(speech_rows::SPEED_ABOUT).to_string(), speech_rows::SPEED_WORDS, None));
+                }
                 if self.config.voice.enabled {
                     entries.push((
                         shortcut_name(Shortcut::Dictation),
@@ -5253,6 +5261,8 @@ impl SettingsView {
                             entries.push((tr!("Microphone and speech"), why.clone(), "permission denied access", None));
                         }
                     }
+                    if cfg!(target_os = "macos") { entries.push((tr!(voice_terms_page::PIPER_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None)); entries.push((tr!(voice_terms_page::PLAN_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None)); }
+                    entries.push((tr!(voice_terms_page::ENGINE_TITLE), String::new(), voice_terms_page::ENGINE_WORDS, None));
                     entries.extend([
                         (tr!(dictation_page::LANGUAGE_TITLE), tr!(LANGUAGE_DETAIL).to_string(), LANGUAGE_WORDS, None),
                         (tr!(dictation_page::MICROPHONE_TITLE), tr!(INPUT_DETAIL).to_string(), INPUT_WORDS, None),
