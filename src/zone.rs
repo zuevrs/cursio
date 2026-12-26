@@ -10,6 +10,15 @@ pub type Unix = i64;
 
 pub const DAY: i64 = 86_400;
 
+/// The first occurrence of this local time after now. A skipped time resolves
+/// to the jump, and a repeated time can still have a second occurrence.
+pub(crate) fn moment_of(zone: &Zone, day: i64, seconds: i64, now: i64) -> Option<i64> {
+    match zone.resolve(day.checked_mul(DAY)?.checked_add(seconds)?) {
+        Wall::One(at) | Wall::Skipped(at) => (at > now).then_some(at),
+        Wall::Twice(first, second) => [first, second].into_iter().find(|at| *at > now),
+    }
+}
+
 /// The day number (days since 1970-01-01) of a date of the Gregorian calendar.
 pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };

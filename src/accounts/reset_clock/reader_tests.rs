@@ -134,12 +134,13 @@ fn the_clock_reader_is_defined_once_and_the_window_reads_that_one() {
         "fn clock_reset(words: &str, lower: &str, now: i64)",
         "fn zone_named(name: &str) -> Option<Rc<Zone>>",
         "fn day_and_clock(text: &str)",
-        "fn moment_of(zone: &Zone, day: i64",
         "fn reset_at(zone: &Zone, on: On",
         "static ZONES: RefCell<",
     ] {
         assert_eq!(at(needle), [reader_file.as_str()], "`{needle}` stands in these files of the source");
     }
+    // Account reset and snooze share the same wall clock resolution, including DST folds.
+    assert_eq!(at("fn moment_of(zone: &Zone, day: i64"), ["zone.rs"]);
     let window = std::fs::read_to_string(root.join("workspace/limit_resume.rs")).expect("workspace/limit_resume.rs");
     assert!(window.contains("accounts::reset_clock::clock_reset("), "the window does not read the clock reader of the accounts");
     assert!(window.contains("(at > now && at <= now.saturating_add(farthest))"), "the window keeps its bound in `reset_of`");

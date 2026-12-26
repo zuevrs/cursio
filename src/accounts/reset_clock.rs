@@ -7,7 +7,8 @@
 //! not told from a number of something else), or a clock or a date that is not one, the words say nothing and the profile that said them
 //! is kept out of the rotation only as long as the ceiling for words with no time says (`EXHAUSTED_CEILING`).
 
-use crate::zone::{self, Wall, Zone};
+use crate::zone::{self, Zone};
+use crate::zone::moment_of;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -121,16 +122,6 @@ fn day_and_clock(text: &str) -> Option<(On, i64, &str)> {
     }
     let (seconds, after) = clock_of(rest)?;
     Some((on, seconds, after))
-}
-
-/// The instant at which the wall clock of `zone` says `seconds` into the day `day` (a day number as the clock counts them), if that is after
-/// `now`. A clock that is said twice in a night (the hour that a clock repeats) is the first of the two that is still ahead; one that is
-/// never said (the hour that a clock skips) is the instant that the clock jumps over it, as a schedule reads it.
-fn moment_of(zone: &Zone, day: i64, seconds: i64, now: i64) -> Option<i64> {
-    match zone.resolve(day.checked_mul(zone::DAY)?.checked_add(seconds)?) {
-        Wall::One(at) | Wall::Skipped(at) => (at > now).then_some(at),
-        Wall::Twice(first, second) => [first, second].into_iter().find(|at| *at > now),
-    }
 }
 
 /// The first moment after `now` that the wall clock of `zone` says `seconds` into the day that `on` names.

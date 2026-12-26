@@ -3,7 +3,8 @@
 //! chosen on a clock goes through the zone (`Zone::resolve`), so that the night in which a clock is set forward or back neither loses an hour nor
 //! makes a time twice.
 
-use crate::zone::{self, Wall, Zone};
+use crate::zone::{self, Zone};
+pub(super) use crate::zone::moment_of;
 
 const MINUTE_MS: i64 = 60_000;
 const HOUR_MS: i64 = 60 * MINUTE_MS;
@@ -61,16 +62,6 @@ impl Choice {
 pub struct Preset {
     pub choice: Choice,
     pub until: Option<i64>,
-}
-
-/// The first moment after `now` (seconds) at which the clock of `zone` says `seconds` into the day `day` (a day number as the clock counts them). A time that the
-/// clock says twice in a night (the hour it repeats) is the first of the two that is still ahead; one that it never says (the hour it skips) is the
-/// instant that it jumps over it.
-pub(super) fn moment_of(zone: &Zone, day: i64, seconds: i64, now: i64) -> Option<i64> {
-    match zone.resolve(day.checked_mul(zone::DAY)?.checked_add(seconds)?) {
-        Wall::One(at) | Wall::Skipped(at) => (at > now).then_some(at),
-        Wall::Twice(first, second) => [first, second].into_iter().find(|at| *at > now),
-    }
 }
 
 /// A moment, rounded up to the whole minute: what is said of it (`17:42`) is then what it is.
