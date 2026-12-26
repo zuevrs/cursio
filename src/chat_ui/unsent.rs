@@ -24,6 +24,8 @@
 //! puts before the first message (`restart_prelude`: it went with the first try, and the words go again without it); and a message that begins with `/`, `!` or `#` is kept until the server read it and no
 //! longer (the agent may show no row for it, and a row that never comes would be taken for a message that never arrived).
 
+mod recovery;
+
 use super::foot_card::{FootCard, Sign, Way};
 use super::thread_card::Row;
 use super::view_draft::with_indent;
@@ -66,10 +68,10 @@ pub(super) struct Unsent {
     saved: u64,
     /// The keys whose files were read for this Thread.
     read: Vec<String>,
-    /// The pane and the session that the keys were last made for: they are asked for again only when one changed.
-    keyed: Option<(u32, String)>,
+    /// The pane, session and assistant scope that the keys were last made for: they are asked for again only when one changed.
+    keyed: Option<(u32, String, Option<String>)>,
     /// What the Thread's rows and the book were at the last look: the rows are asked again only when one of them moved.
-    looked: Option<(u64, u64)>,
+    looked: recovery::LastLook,
 }
 
 /// What the file of a message says about a file that went with it, from the disk as it is now: its size and its time, or none where it is not there.
@@ -238,8 +240,17 @@ impl ChatView {
         }
     }
 
+    // A reconnect keeps the old rows while the new agent and account are
+    // being declared. Neither those rows nor a stale card may claim a send.
+    fn send_owner_pending(&self, cx: &App) -> bool {
+        self.terminal.read(cx).chat().is_some_and(|log| log.awaiting_declaration && !log.over) || self.awaiting_remote_account(cx)
+    }
+
     /// The book is written under every key that the Thread's draft is, and the file of a key that holds nothing of the book's is let go of.
     pub(super) fn sends_save_now(&mut self, cx: &mut Context<Self>) {
+        if self.send_owner_pending(cx) {
+            return;
+        }
         self.sends_adopt(cx);
         let Some(state) = crate::scrollsave::draft_state_dir() else { return };
         let keys = self.draft_keys_all(cx);
@@ -247,7 +258,7 @@ impl ChatView {
             let sends = self.terminal.read(cx).sends();
             (sends.rev(), sends.records())
         };
-        if sends_kept::write_in(&state, &keys, &records).is_ok() {
+        if keys.iter().any(|key| !key.is_empty()) && sends_kept::write_in(&state, &keys, &records).is_ok() {
             self.unsent.saved = rev;
         }
     }
@@ -265,18 +276,24 @@ impl ChatView {
         let stale = {
             let terminal = self.terminal.read(cx);
             let session = terminal.session().unwrap_or_default();
-            self.unsent.keyed.as_ref().is_none_or(|(pane, was)| *pane != terminal.pane_id() || was != session)
+            self.unsent.keyed.as_ref().is_none_or(|(pane, was, scope)| {
+                *pane != terminal.pane_id() || was != session || scope.as_deref() != terminal.draft_scope()
+            })
         };
-        if !stale || self.awaiting_remote_account(cx) {
+        if !stale || self.send_owner_pending(cx) {
             return;
         }
-        let (pane, session) = {
+        let (pane, session, scope) = {
             let terminal = self.terminal.read(cx);
-            (terminal.pane_id(), terminal.session().unwrap_or_default().to_string())
+            (terminal.pane_id(), terminal.session().unwrap_or_default().to_string(), terminal.draft_scope().map(str::to_owned))
         };
-        self.unsent.keyed = Some((pane, session.clone()));
         let Some(state) = crate::scrollsave::draft_state_dir() else { return };
-        let fresh: Vec<String> = self.draft_keys_all(cx).into_iter().filter(|key| !self.unsent.read.contains(key)).collect();
+        let keys = self.draft_keys_all(cx);
+        if keys.is_empty() {
+            return;
+        }
+        self.unsent.keyed = Some((pane, session.clone(), scope));
+        let fresh: Vec<String> = keys.into_iter().filter(|key| !self.unsent.read.contains(key)).collect();
         let mut records: Vec<Kept> = Vec::new();
         for key in &fresh {
             records.extend(sends_kept::read_in(&state, std::slice::from_ref(key)));
@@ -301,12 +318,14 @@ impl ChatView {
 
     /// The rows are counted against the open messages of this Thread, when they are to be read and something moved since the last look.
     fn sends_look(&mut self, cx: &mut Context<Self>) {
-        let Some(shown) = self.shown_now(cx) else { return };
-        let (told, rev) = (self.terminal.read(cx).chat().map_or(0, |log| log.told), self.terminal.read(cx).sends().rev());
-        if self.unsent.looked == Some((told, rev)) {
+        if self.send_owner_pending(cx) {
             return;
         }
+        let Some(shown) = self.shown_now(cx) else { return };
         let now = self.who_now(cx);
+        if self.unsent.looked.unchanged(&now, shown, self.terminal.read(cx).sends().rev()) {
+            return;
+        }
         // What was said into a call is noted in the Thread, by the names of the rows that show it, before the book lets those messages go: the book has nothing of one afterwards, and a call that
         // ends before an agent's tool asks for something has no say in what the Thread was asked for (`ChatLog::spoken_turn`).
         let spoken = self.terminal.read(cx).sends().spoken_shown(shown, &now);
@@ -317,7 +336,7 @@ impl ChatView {
             self.terminal.update(cx, |terminal, _| terminal.keep_spoken_calls(&calls));
         }
         let changed = self.terminal.update(cx, |terminal, _| terminal.sends_mut().reconcile(shown, &now));
-        self.unsent.looked = Some((told, self.terminal.read(cx).sends().rev()));
+        self.unsent.looked.remember(now, shown, self.terminal.read(cx).sends().rev());
         if changed {
             cx.notify();
         }
@@ -335,7 +354,7 @@ impl ChatView {
             under = format!("{under} {}", tr!(NOT_LOADED));
         }
         let facts = self.send_facts_of(cx);
-        let mut again = !warned && self.retry_link_ready(cx);
+        let mut again = !warned && self.retry_link_ready(false, cx);
         // The files that went with it are asked of the disk on threads of their own and waited for a blink, at every frame that draws the card: a folder that does not answer holds no frame. A file that it keeps
         // stands as it was marked, and the press asks again and says so where the folder still does not answer (`unsent_say_again`).
         let looked = Looked::of(&sent.trace.marks, "unsent", crate::stuck_disk::patience());
@@ -365,9 +384,12 @@ impl ChatView {
 
     // The last ready event can outlive the connection. Keep the draft available while
     // the server is away, but do not offer a second delivery before it comes back.
-    fn retry_link_ready(&self, cx: &App) -> bool {
+    fn retry_link_ready(&self, fresh: bool, cx: &App) -> bool {
         let terminal = self.terminal.read(cx);
-        !terminal.lost && !terminal.reconnecting
+        let declared = terminal.chat().is_some_and(|log| !log.asleep && !log.waking && !log.login);
+        recovery::retry_ready(!terminal.lost && !terminal.reconnecting, declared && !self.send_owner_pending(cx), || {
+            self.local && self.draft_machine(cx).is_empty() && crate::workspace::Workspace::account_moved_for_send(terminal, fresh)
+        })
     }
 
     /// What the Thread says now of whether it can be spoken to.
@@ -383,7 +405,7 @@ impl ChatView {
     /// The card over the field: the first message that the agent may not have, with the ways to deal with it. Nothing where a question stands, or nothing is offered.
     pub(super) fn unsent_strip(&mut self, asking: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         forget_named("chat-unsent");
-        if asking || !self.terminal.read(cx).sends().is_offering() {
+        if asking || !self.terminal.read(cx).sends().is_offering() || self.send_owner_pending(cx) {
             return None;
         }
         let now = self.who_now(cx);
@@ -420,6 +442,9 @@ impl ChatView {
 
     /// `Dismiss`: the message is let go of.
     pub(super) fn unsent_dismiss(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.send_owner_pending(cx) {
+            return;
+        }
         let now = self.who_now(cx);
         if !self.terminal.read(cx).sends().offered(&now).first().is_some_and(|sent| sent.trace.id == id) {
             return;
@@ -435,6 +460,9 @@ impl ChatView {
     /// let go of once the field has the message: where a file's folder does not answer, or the files of the field leave no room for the message's, the field is not touched and the card stays, to be pressed
     /// again when the folder is back or room is made.
     pub(super) fn unsent_put_back(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.send_owner_pending(cx) {
+            return;
+        }
         let now = self.who_now(cx);
         let Some(sent) = self.terminal.read(cx).sends().offered(&now).into_iter().next().filter(|sent| sent.trace.id == id).cloned() else { return };
         // Only a message of this Thread comes into its field: the same check as the card's.
@@ -555,7 +583,8 @@ impl ChatView {
     /// `Send again`: the same words, chips and files go to the agent as a message of the person's, once. Every check is made again here, at the press: the Thread may have become another since the card
     /// was drawn. The new attempt is written down before the line is asked and takes the place of the old record only when the line took it; a line that refuses leaves the record where it was.
     pub(super) fn unsent_say_again(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.retry_link_ready(cx) {
+        if !self.retry_link_ready(true, cx) {
+            cx.notify();
             return;
         }
         let now = self.who_now(cx);
