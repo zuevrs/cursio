@@ -20,11 +20,35 @@ fn pages(out: &mut Vec<Row>, offset: usize, total: usize, page: impl Fn(usize) -
     }
 }
 
+// Keep original indices across hidden grants. The Workspace rechecks the
+// revision and the selected grant before starting a read.
+pub(super) fn locations(labels: impl Iterator<Item = Option<String>>) -> Vec<Row> {
+    let mut out = vec![
+        button(tr!("Back"), "back", Page::Browse(Folder::default())),
+        button(tr!("Manage Projects…"), "project", Page::Project),
+    ];
+    for (index, label) in labels.enumerate() {
+        if let Some(label) = label {
+            out.push(button(&label, &format!("location-{index}"), Page::Select(index)));
+        }
+    }
+    out
+}
+
+pub(super) fn missing_location(index: usize) -> Vec<Row> {
+    vec![
+        note(tr!("This file or folder is no longer available."), "missing"),
+        button(tr!("Retry"), "retry", Page::Select(index)),
+        button(tr!("Switch folder…"), "locations", Page::Locations),
+        button(tr!("Manage Projects…"), "project", Page::Project),
+    ]
+}
+
 pub(super) fn unavailable() -> Vec<Row> {
     vec![
         note(tr!("This file or folder is no longer available."), "missing"),
-        button(tr!("Files"), "folder", Page::Retry),
-        button(tr!("Changes"), "changes", Page::Changes(0)),
+        button(tr!("Files"), "folder", Page::Browse(Folder::default())),
+        button(tr!("Switch folder…"), "locations", Page::Locations),
     ]
 }
 
@@ -32,16 +56,16 @@ fn title(folder: &Path) -> String {
     crate::graphemes::middle(&folder.to_string_lossy(), 48)
 }
 
-pub(super) fn browse(root: &Path, folder: Folder) -> Option<Vec<Row>> {
-    let list = path::list(root, &folder.relative, &folder.extension)?;
+pub(super) fn browse(root: &path::Directory, folder: Folder) -> Option<Vec<Row>> {
+    let list = root.list(&folder.relative, &folder.extension)?;
     let mut out = Vec::new();
     if let Some(parent) = folder.relative.parent() {
         let up = Folder { relative: parent.to_owned(), offset: 0, ..folder.clone() };
         out.push(button(tr!("Back"), "back", Page::Browse(up)));
     }
-    let here = if folder.relative.as_os_str().is_empty() { root.file_name()? } else { folder.relative.as_os_str() };
+    let here = if folder.relative.as_os_str().is_empty() { root.path().file_name()? } else { folder.relative.as_os_str() };
     out.push(button(&format!("{} · {}", tr!("Files"), title(Path::new(here))), "folder", Page::Browse(Folder::default())));
-    out.push(button(tr!("Changes"), "changes", Page::Changes(0)));
+
     let filter = if folder.extension.is_empty() { tr!("Filter").to_string() } else { format!("*.{}", folder.extension) };
     out.push(button(&filter, "filter", Page::Filter(folder.clone())));
     out.push(button(tr!("Refresh"), "refresh", Page::Browse(folder.clone())));
@@ -62,8 +86,8 @@ pub(super) fn browse(root: &Path, folder: Folder) -> Option<Vec<Row>> {
     Some(out)
 }
 
-pub(super) fn filters(root: &Path, folder: Folder) -> Option<Vec<Row>> {
-    let list = path::list(root, &folder.relative, "")?;
+pub(super) fn filters(root: &path::Directory, folder: Folder) -> Option<Vec<Row>> {
+    let list = root.list(&folder.relative, "")?;
     let mut out = vec![
         button(tr!("Back"), "back", Page::Browse(folder.clone())),
         button(tr!("All files"), "all", Page::Browse(Folder { extension: String::new(), offset: 0, ..folder.clone() })),
@@ -82,7 +106,7 @@ pub(super) fn filters(root: &Path, folder: Folder) -> Option<Vec<Row>> {
 }
 
 pub(super) fn changes(tasks: &[&Operation], offset: usize) -> Vec<Row> {
-    let mut out = vec![button(tr!("Files"), "folder", Page::Retry)];
+    let mut out = vec![button(tr!("Files"), "folder", Page::Browse(Folder::default()))];
     if tasks.is_empty() { out.push(note(tr!("No saved file changes"), "empty")); }
     for (index, task) in tasks.iter().skip(offset).take(PAGE).enumerate() {
         let Some(key) = identity(task) else { continue };
@@ -152,12 +176,25 @@ mod tests {
     }
 
     #[test]
+    fn hidden_grants_do_not_shift_the_selected_project() {
+        for _ in 0..2 {
+            let rows = locations([Some("own".into()), None, Some("other".into())].into_iter());
+            assert!(rows.iter().all(|row| row.1 != "location-1"));
+            assert!(matches!(pick(rows, "location-2"), Page::Select(2)));
+            assert!(matches!(pick(locations(std::iter::empty()), "project"), Page::Project));
+            assert!(matches!(pick(unavailable(), "folder"), Page::Browse(_)));
+            assert!(matches!(pick(missing_location(2), "retry"), Page::Select(2)));
+        }
+    }
+
+    #[test]
     fn filter_open_return_and_clear_twice() {
         let temp = std::env::temp_dir().join(format!("files-flow-{}", std::process::id()));
         std::fs::create_dir(&temp).unwrap();
         let root = crate::os_fs::canonical(&temp).unwrap();
         std::fs::write(root.join("code.rs"), "mod check;").unwrap();
         std::fs::write(root.join("note.txt"), "review").unwrap();
+        let root = path::Directory::project(&root).unwrap();
         for _ in 0..2 {
             let Page::Filter(folder) = pick(browse(&root, Folder::default()).unwrap(), "filter") else { panic!() };
             let options = filters(&root, folder).unwrap();
@@ -166,14 +203,14 @@ mod tests {
                 _ => None,
             }).unwrap();
             let Page::File(folder, file, _) = pick(browse(&root, folder).unwrap(), "file-0") else { panic!() };
-            let text = path::inspect(&root, &file).unwrap();
+            let text = root.inspect(&file).unwrap();
             let rows = preview(&file, text, 0, Page::Browse(folder), |_| Page::Retry);
             let Page::Browse(back) = pick(rows, "back") else { panic!() };
             assert_eq!(back.extension, "rs");
             let Page::Browse(all) = pick(filters(&root, back).unwrap(), "all") else { panic!() };
             assert!(all.extension.is_empty());
         }
-        std::fs::remove_dir_all(&root).unwrap();
+        std::fs::remove_dir_all(root.path()).unwrap();
     }
 
     #[test]

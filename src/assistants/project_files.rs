@@ -17,6 +17,47 @@ pub(crate) fn allowed(root: &Path) -> bool {
         })
 }
 
+/// Only the exact stored home can cross the hidden application directory.
+/// Its leaf can predate a rename. Never derive it from the current display name.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Directory(PathBuf);
+
+impl Directory {
+    pub(crate) fn project(root: &Path) -> Option<Self> {
+        allowed(root).then(|| Self(root.to_owned()))
+    }
+
+    pub(crate) fn personal(base: &Path, root: &Path, owner: &str) -> Option<Self> {
+        let leaf = root.file_name()?.to_str()?;
+        let parent = base.join(owner);
+        let expected = parent.join(leaf);
+        (base.file_name()? == "assistant-homes" && root.is_absolute() && root == expected && !owner.is_empty()
+            && Path::new(owner).file_name()?.to_str()? == owner
+            && visible_leaf(leaf) && metadata(base)?.is_dir() && metadata(&parent)?.is_dir()
+            && crate::os_fs::canonical(root).ok()? == root).then_some(Self(expected))
+    }
+
+    pub(crate) fn personal_folder(&self) -> bool {
+        self.0.iter().any(|part| part.eq_ignore_ascii_case("assistant-homes"))
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+
+    pub(crate) fn list(&self, folder: &Path, filter: &str) -> Option<Listing> {
+        listing(&self.0, folder, filter)
+    }
+
+    pub(crate) fn inspect(&self, name: &str) -> Option<Preview> {
+        preview(&self.0, name)
+    }
+}
+
+fn visible_leaf(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+}
+
 fn visible(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.') && !name.contains([':', '/', '\\'])
         && !name.chars().any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
@@ -25,12 +66,43 @@ fn visible(name: &str) -> bool {
             "pem" | "key" | "p12" | "pfx" | "kdbx")
 }
 
+// File identity alone does not distinguish a hard link into another home.
+#[cfg(windows)]
+fn single_name(file: &fs::File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use std::ffi::c_void;
+    #[repr(C)]
+    #[derive(Default)]
+    struct StandardInfo {
+        allocation: i64,
+        size: i64,
+        links: u32,
+        deleting: u8,
+        directory: u8,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetFileInformationByHandleEx(handle: *mut c_void, class: i32, info: *mut c_void, length: u32) -> i32;
+    }
+    let mut info = StandardInfo::default();
+    // SAFETY: FileStandardInfo (1) writes a FILE_STANDARD_INFO into the live buffer.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(file.as_raw_handle(), 1, (&mut info as *mut StandardInfo).cast(), std::mem::size_of::<StandardInfo>() as u32)
+    };
+    ok != 0 && info.links == 1 && info.deleting == 0
+}
+
 fn metadata(path: &Path) -> Option<fs::Metadata> {
     let meta = path.symlink_metadata().ok()?;
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         if meta.file_attributes() & 0x400 != 0 { return None }
+        if meta.is_file() {
+            use std::os::windows::fs::OpenOptionsExt;
+            let file = fs::OpenOptions::new().access_mode(0).custom_flags(0x00200000).open(path).ok()?;
+            if !single_name(&file) { return None }
+        }
     }
     #[cfg(unix)]
     {
@@ -41,7 +113,7 @@ fn metadata(path: &Path) -> Option<fs::Metadata> {
 }
 
 fn locate(root: &Path, relative: &Path) -> Option<PathBuf> {
-    if !allowed(root) || !metadata(root)?.is_dir() || crate::os_fs::canonical(root).ok()? != root {
+    if !metadata(root)?.is_dir() || crate::os_fs::canonical(root).ok()? != root {
         return None;
     }
     let mut found = root.to_owned();
@@ -55,6 +127,11 @@ fn locate(root: &Path, relative: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn resolve(root: &Path, relative: &str) -> Option<PathBuf> {
+    if !allowed(root) { return None }
+    regular(root, relative)
+}
+
+fn regular(root: &Path, relative: &str) -> Option<PathBuf> {
     let found = locate(root, Path::new(relative))?;
     metadata(&found)?.is_file().then_some(found)
 }
@@ -64,7 +141,7 @@ pub(crate) struct Listing {
     pub limited: bool,
 }
 
-pub(crate) fn list(root: &Path, folder: &Path, filter: &str) -> Option<Listing> {
+fn listing(root: &Path, folder: &Path, filter: &str) -> Option<Listing> {
     let dir = locate(root, folder)?;
     let mut items = dir.read_dir().ok()?;
     let mut entries = Vec::new();
@@ -88,8 +165,8 @@ pub(crate) enum Preview {
     Binary,
 }
 
-pub(crate) fn inspect(root: &Path, name: &str) -> Option<Preview> {
-    let path = resolve(root, name)?;
+fn preview(root: &Path, name: &str) -> Option<Preview> {
+    let path = regular(root, name)?;
     let before = metadata(&path)?;
     if before.len() > LIMIT { return Some(Preview::Large) }
     #[cfg(windows)]
@@ -112,20 +189,26 @@ pub(crate) fn inspect(root: &Path, name: &str) -> Option<Preview> {
     }
     let file = options.open(&path).ok()?;
     let opened = file.metadata().ok()?;
-    if !opened.is_file() || resolve(root, name)? != path { return None }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let same = |m: &fs::Metadata| (m.dev(), m.ino()) == (opened.dev(), opened.ino()) && m.nlink() == 1;
-        if !same(&before) || !same(&metadata(&path)?) { return None }
-    }
-    #[cfg(windows)]
-    if crate::os_query::held_identity(&file)? != expected || crate::os_query::file_identity(&path)? != expected {
-        return None;
-    }
+    if !opened.is_file() { return None }
+    let unchanged = || {
+        if regular(root, name)? != path { return None }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let same = |m: &fs::Metadata| (m.dev(), m.ino()) == (opened.dev(), opened.ino()) && m.nlink() == 1;
+            if !same(&before) || !same(&metadata(&path)?) { return None }
+        }
+        #[cfg(windows)]
+        if !single_name(&file) || crate::os_query::held_identity(&file)? != expected || crate::os_query::file_identity(&path)? != expected {
+            return None;
+        }
+        Some(())
+    };
+    unchanged()?;
     let mut bytes = Vec::new();
-    file.take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
+    (&file).take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
     if bytes.len() as u64 > LIMIT { return Some(Preview::Large) }
+    unchanged()?;
     Some(match String::from_utf8(bytes) {
         Ok(words) if !words.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n')) => Preview::Text(words),
         _ => Preview::Binary,
@@ -136,13 +219,55 @@ pub(crate) fn inspect(root: &Path, name: &str) -> Option<Preview> {
 mod tests {
     use super::*;
 
+    fn list(root: &Path, folder: &Path, filter: &str) -> Option<Listing> {
+        Directory::project(root)?.list(folder, filter)
+    }
+
+    fn inspect(root: &Path, file: &str) -> Option<Preview> {
+        Directory::project(root)?.inspect(file)
+    }
+
+    #[test]
+    fn personal_access_tracks_the_owner_and_survives_a_display_rename() {
+        let Fixture(ref base) = Fixture::new("personal");
+        let homes = base.join("assistant-homes");
+        let mine = homes.join("one/Original");
+        let theirs = homes.join("two/Original");
+        for root in [&mine, &theirs] {
+            fs::create_dir_all(root).unwrap();
+            fs::write(root.join("note"), root.parent().unwrap().file_name().unwrap().to_str().unwrap()).unwrap();
+            assert!(Directory::project(root).is_none());
+        }
+        assert!(Directory::personal(base, &mine, "one").is_none());
+        assert!(resolve(&mine, "note").is_none());
+        let own = || Directory::personal(&homes, &mine, "one");
+        for _ in 0..2 {
+            assert!(Directory::personal(&homes, &theirs, "one").is_none());
+            assert!(Directory::personal(&homes, &mine, "two").is_none());
+            let dir = own().unwrap();
+            assert!(matches!(dir.inspect("note"), Some(Preview::Text(t)) if t == "one"));
+            assert!(dir.inspect("../../two/Original/note").is_none());
+            fs::rename(&mine, base.join("away")).unwrap();
+            assert!(own().is_none());
+            assert!(dir.list(Path::new(""), "").is_none());
+            #[cfg(unix)]
+            {
+                std::os::unix::fs::symlink(&theirs, &mine).unwrap();
+                assert!(own().is_none());
+                assert!(dir.inspect("note").is_none());
+                fs::remove_file(&mine).unwrap();
+            }
+            fs::rename(base.join("away"), &mine).unwrap();
+        }
+    }
+
     struct Fixture(PathBuf);
 
     impl Fixture {
         fn new(case: &str) -> Self {
             let folder = std::env::temp_dir().join(format!("files-{}-{case}", std::process::id()));
             fs::create_dir(&folder).unwrap();
-            Self(folder.canonicalize().unwrap())
+            Self(crate::os_fs::canonical(folder).unwrap())
         }
     }
 
@@ -201,13 +326,18 @@ mod tests {
         assert!(inspect(&own, other.join("memo").to_str().unwrap()).is_none());
         assert!(list(&own, Path::new(""), "").unwrap().entries.is_empty());
         assert!(!allowed(&own.join("assistant-homes/one/room")));
+        fs::hard_link(other.join("memo"), own.join("alias")).unwrap();
+        assert!(inspect(&own, "alias").is_none());
+        assert!(resolve(&own, "alias").is_none());
+        fs::remove_file(own.join("alias")).unwrap();
+        assert!(matches!(inspect(&other, "memo"), Some(Preview::Text(_))));
+        assert!(list(&own, Path::new(""), "").unwrap().entries.is_empty());
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(&other, own.join("out")).unwrap();
             std::os::unix::fs::symlink(other.join("memo"), own.join("name")).unwrap();
-            fs::hard_link(other.join("memo"), own.join("alias")).unwrap();
             assert!(list(&own, Path::new("out"), "").is_none());
-            for file in ["out/memo", "name", "alias"] { assert!(inspect(&own, file).is_none()); }
+            for file in ["out/memo", "name"] { assert!(inspect(&own, file).is_none()); }
         }
     }
 

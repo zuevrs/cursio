@@ -12,8 +12,11 @@ mod rows;
 #[derive(Clone, PartialEq, Eq)]
 struct Scope {
     tie: Of,
+    thread: PathBuf,
     root: PathBuf,
-    folder: PathBuf,
+    folder: path::Directory,
+    selected: usize,
+    current: usize,
     since: u64,
     revision: u64,
 }
@@ -32,6 +35,8 @@ enum Page {
     File(Folder, String, usize),
     Changes(usize),
     Result(usize, OperationId, String, Option<String>, usize),
+    Locations,
+    Select(usize),
     Project,
     Retry,
 }
@@ -40,13 +45,13 @@ struct Row(String, String, Option<Page>);
 
 fn belongs(task: &Operation, scope: &Scope) -> bool {
     let tie = &scope.tie;
-    task.owner == tie.assistant && task.project == tie.project && task.host.is_empty()
+    scope.current == scope.selected && task.owner == tie.assistant && task.project == tie.project && task.host.is_empty()
         && task.caller.host.is_empty() && task.account == tie.account && task.caller.agent == tie.agent && task.replaced_by.is_none()
-        && task.tree.is_some() && task.report.is_some() && Path::new(&task.folder) == scope.root && scope.root == scope.folder
+        && task.tree.is_some() && task.report.is_some() && Path::new(&task.folder) == scope.root && scope.root == scope.folder.path()
 }
 
 impl Workspace {
-    fn files_for_assistant(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<Scope> {
+    fn files_for_assistant(&self, pane: PaneId, selected: Option<usize>, cx: &gpui_kit::App) -> Option<Scope> {
         if self.tabs.get(self.active)?.focused != pane { return None }
         let tie = self.space_tie(pane, cx)?;
         let people = self.assistants.store.read();
@@ -54,22 +59,42 @@ impl Workspace {
         let terminal = self.panes.get(&pane)?.terminal.read(cx);
         let thread = terminal.chat()?.folder()?;
         let cleared = people.clear(&tie.assistant, "", &thread).ok()?;
-        if thread != cleared.folder || cleared.project != tie.project || !path::allowed(&cleared.root) || !path::allowed(&cleared.folder) {
-            return None;
-        }
+        if thread != cleared.folder || cleared.project != tie.project { return None }
         let one = people.get(&tie.assistant)?;
-        let grant = one.allowed.iter().find(|grant| grant.project == tie.project)?;
-        if Path::new(&grant.root) != cleared.root || crate::assistants::store::is_home(&grant.root)
-            || people.all().iter().flat_map(|person| &person.allowed).any(|other| {
-                other.project != tie.project && Path::new(&other.root).starts_with(&cleared.folder)
-            }) {
+        let current = one.allowed.iter().position(|grant| grant.project == tie.project)?;
+        let selected = selected.unwrap_or(current);
+        let grant = one.allowed.get(selected)?;
+        // An explicit switch reads only an existing grant. Keep the live Thread's
+        // narrower boundary when returning to its Project.
+        let place = if selected == current {
+            cleared
+        } else {
+            people.clear(&tie.assistant, "", Path::new(&grant.root)).ok()?
+        };
+        if place.project != grant.project || Path::new(&grant.root) != place.root { return None }
+        let folder = if crate::assistants::store::is_home(&grant.root) {
+            let home = self.assistants.store.home_of(&tie.assistant, "");
+            if place.folder != place.root || crate::assistants::store::owner_of_home(&grant.root).as_ref() != Some(&tie.assistant) {
+                return None;
+            }
+            path::Directory::personal(home.parent()?.parent()?, &place.root, tie.assistant.as_str())?
+        } else {
+            if !path::allowed(&place.root) { return None }
+            path::Directory::project(&place.folder)?
+        };
+        let personal = folder.personal_folder();
+        if people.all().iter().any(|person| person.allowed.iter().any(|other| {
+            let other_root = Path::new(&other.root);
+            (other.project != grant.project && other_root.starts_with(folder.path()))
+                || (personal && person.id != one.id && folder.path().starts_with(other_root))
+        })) {
             return None;
         }
-        Some(Scope { tie, root: cleared.root, folder: cleared.folder, since: grant.since, revision: people.revision() })
+        Some(Scope { tie, thread, root: place.root, folder, selected, current, since: grant.since, revision: people.revision() })
     }
 
     pub(super) fn assistant_files(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(scope) = self.files_for_assistant(pane, cx) else {
+        let Some(scope) = self.files_for_assistant(pane, None, cx) else {
             return self.files_recover(pane, window, cx);
         };
         self.files_load(pane, scope, Page::Browse(Folder::default()), window, cx);
@@ -89,7 +114,7 @@ impl Workspace {
     fn files_recover(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let rows = vec![
             Row(tr!("Check the assistant’s folder and Project access, then reopen Files.").into(), "unavailable".into(), None),
-            Row(tr!("Project").into(), "project".into(), Some(Page::Project)),
+            Row(tr!("Manage Projects…").into(), "project".into(), Some(Page::Project)),
             Row(tr!("Retry").into(), "retry".into(), Some(Page::Retry)),
         ];
         self.files_menu_rows(pane, None, rows, window, cx);
@@ -104,12 +129,20 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let ready = cx.background_executor().spawn(async move {
                 match page {
-                    Page::Browse(folder) => rows::browse(&held.folder, folder),
+                    Page::Browse(folder) => {
+                        let mut rows = rows::browse(&held.folder, folder)?;
+                        let kind = if held.folder.personal_folder() { tr!("Personal files") } else { tr!("Project files") };
+                        rows.insert(0, Row(format!("{kind} · {}", tr!("Switch folder…")), "locations".into(), Some(Page::Locations)));
+                        if held.selected == held.current {
+                            rows.insert(2, Row(tr!("Changes").into(), "changes".into(), Some(Page::Changes(0))));
+                        }
+                        Some(rows)
+                    }
                     Page::Filter(folder) => rows::filters(&held.folder, folder),
                     Page::File(folder, name, start) => {
                         let back = Page::Browse(folder.clone());
                         let file = folder.relative.join(&name);
-                        let content = path::inspect(&held.folder, file.to_str()?)?;
+                        let content = held.folder.inspect(file.to_str()?)?;
                         Some(rows::preview(&name, content, start, back, |at| Page::File(folder.clone(), name.clone(), at)))
                     }
                     Page::Changes(offset) => {
@@ -147,7 +180,7 @@ impl Workspace {
                         let result = |file, at| Page::Result(offset, id.clone(), key.clone(), file, at);
                         let lines = if let Some(file) = name {
                             if !proof.paths.contains(&file) { return None }
-                            let content = path::inspect(&root, &file)?;
+                            let content = path::Directory::project(&root)?.inspect(&file)?;
                             if !current() { return None }
                             rows::preview(&file, content, start, result(None, 0), |at| result(Some(file.clone()), at))
                         } else {
@@ -159,7 +192,7 @@ impl Workspace {
                             && Proof::read(now)?.paths == proof.paths && caller_matches(now, &stores.people.read(), &held.tie)
                             && stores.people.still(now).is_ok()).then_some(lines)
                     }
-                    Page::Retry | Page::Project => None,
+                    Page::Retry | Page::Project | Page::Locations | Page::Select(_) => None,
                 }
             }).await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -169,7 +202,7 @@ impl Workspace {
                 if this.tabs.get(this.active).is_none_or(|tab| tab.focused != pane) {
                     return this.close_tab_menu(window, cx);
                 }
-                if this.files_for_assistant(pane, cx).as_ref() != Some(&scope) {
+                if this.files_for_assistant(pane, Some(scope.selected), cx).as_ref() != Some(&scope) {
                     return this.files_recover(pane, window, cx);
                 }
                 let rows = ready.unwrap_or_else(rows::unavailable);
@@ -216,10 +249,35 @@ impl Workspace {
                                 }
                             }
                             _ => {
-                                let Some(scope) = scope.clone().filter(|held| this.files_for_assistant(pane, cx).as_ref() == Some(held)) else {
+                                let Some(scope) = scope.clone().filter(|held| this.files_for_assistant(pane, Some(held.selected), cx).as_ref() == Some(held)) else {
                                     return this.files_recover(pane, window, cx);
                                 };
-                                this.files_load(pane, scope, action.clone(), window, cx);
+                                match &action {
+                                    Page::Locations => {
+                                        let people = this.assistants.store.read();
+                                        let Some(one) = people.get(&scope.tie.assistant).filter(|_| people.revision() == scope.revision) else {
+                                            return this.files_recover(pane, window, cx);
+                                        };
+                                        let rows = rows::locations(one.allowed.iter().map(|grant| {
+                                            if crate::assistants::store::is_home(&grant.root) {
+                                                return (crate::assistants::store::owner_of_home(&grant.root).as_ref() == Some(&one.id))
+                                                    .then(|| tr!("Personal files").to_owned());
+                                            }
+                                            path::allowed(Path::new(&grant.root)).then(|| crate::graphemes::middle(&grant.root, 52))
+                                        }));
+                                        this.files_menu_rows(pane, Some(scope), rows, window, cx);
+                                    }
+                                    Page::Select(index) => {
+                                        let Some(next) = this.files_for_assistant(pane, Some(*index), cx)
+                                            .filter(|next| next.tie == scope.tie && next.thread == scope.thread && next.revision == scope.revision) else {
+                                            let rows = rows::missing_location(*index);
+                                            this.files_menu_rows(pane, Some(scope), rows, window, cx);
+                                            return;
+                                        };
+                                        this.files_load(pane, next, Page::Browse(Folder::default()), window, cx);
+                                    }
+                                    _ => this.files_load(pane, scope, action.clone(), window, cx),
+                                }
                             }
                         }
                     }).ok();
