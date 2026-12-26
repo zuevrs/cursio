@@ -366,6 +366,10 @@ impl Workspace {
                 None => self.space_says(tr!("The Thread that wrote it is not open here").to_string(), cx),
             },
             _ => {
+                // A restored row has no live details when its helper is closed.
+                if helper.is_none() && task.report.as_ref().is_some_and(|report| report.kind == crate::assistant_tasks::record::Kind::Result) {
+                    return self.delegate_saved_result(pane, task, cx);
+                }
                 let key = task.id.report_key(task.round);
                 let told = caller.filter(|caller| {
                     let chat = self.panes.get(caller).and_then(|held| held.chat.clone());
