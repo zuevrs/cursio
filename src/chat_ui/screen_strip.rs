@@ -268,7 +268,7 @@ impl Render for Strip {
             .when_some(access.filter(|_| live.asking.is_none()), |bar, lease| {
                 bar.child(named(
                     widgets::button("screen-strip-do", tr!("Do"), widgets::Kind::Quiet, theme)
-                        .tooltip(move |window, cx| widgets::tip_of(tr!("Allow control of this window?").to_string(), None, theme)(window, cx))
+                        .tooltip(tr!("Allow control of this window?"))
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                             share::with(|ui| {
                                 let current = ui.owner().and_then(|owner| ui.work_and_front(owner));

@@ -49,7 +49,7 @@ impl Workspace {
                     rows.push((id, label, Step::Export(item)));
                 }
                 rows.push(("assistant-share-paste", tr!("Review template from clipboard"), Step::Paste));
-                tr!("Share only a role")
+                tr!("Share only a role").to_string()
             }
             Step::Paste => {
                 let item = cx.read_from_clipboard().and_then(|clip| clip.text())

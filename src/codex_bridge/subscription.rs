@@ -773,7 +773,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
         if playback.sample(Instant::now(), speaker, mic, muted && dispatch.reading) {
             dispatch.interrupt();
             next = None;
-            delegated = false;
+            dialogue.retire();
         }
         // Keep WebRTC duplex. Only gate capture for external system speech,
         // which the host cannot subtract from its echo reference.
