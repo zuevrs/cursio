@@ -19,9 +19,10 @@ fn the_first_tree_includes_delayed_window_controls_but_a_later_change_still_stop
         group.children.push(AxNode { role: "AXGroup".into(), ..AxNode::default() });
     }));
     let frame = rig.frame();
-    assert_eq!(rig.fixture.trees_read.get(), 2);
-    assert_eq!(rig.frame(), frame);
+    // The new references must survive one complete traversal.
     assert_eq!(rig.fixture.trees_read.get(), 3);
+    assert_eq!(rig.frame(), frame);
+    assert_eq!(rig.fixture.trees_read.get(), 4);
     rig.fixture.trees.get_mut(&FIXTURE_WINDOW).unwrap()[0].children[3].title = "Replace".into();
     let request = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
     assert_eq!(code(&rig.ask(request)), "stale_frame");
@@ -38,4 +39,76 @@ fn an_ordinary_tree_is_read_once_and_a_permanently_empty_group_is_bounded() {
     assert_eq!(rig.frame(), first);
     assert_eq!(rig.fixture.trees_read.get(), 3);
     assert!(rig.fixture.pressed.is_empty());
+}
+
+#[test]
+fn the_next_visible_control_is_in_the_first_preview_after_a_press() {
+    let mut rig = Rig::armed(true);
+    let frame = rig.frame();
+    let press = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+    assert_eq!(rig.ask(press.clone())["ok"], true);
+    assert_eq!(code(&rig.ask(press)), "stale_frame");
+    rig.fixture.during_first_look = Some(Box::new(|mac| {
+        let form = &mut mac.trees.get_mut(&FIXTURE_WINDOW).unwrap()[0];
+        form.children.insert(0, node("AXGroup", "", (110., 110., 10., 10.)));
+        form.children[4].title = "Continue".into();
+    }));
+    let frame = rig.frame();
+    let next = rig.request("act", json!({ "frame": frame, "selector": { "ref": 6 }, "action": "press" }));
+    assert_eq!(rig.ask(next)["ok"], true);
+    assert_eq!(rig.fixture.pressed, [(FIXTURE_WINDOW, vec![0, 3]), (FIXTURE_WINDOW, vec![0, 4])]);
+    assert_eq!(rig.fixture.pressed_objects[1].2, "Continue");
+}
+
+#[test]
+fn changes_during_the_path_walk_cannot_redirect_a_press() {
+    let changes: [Change; 4] = [
+        Box::new(|mac: &mut Fixture| mac.sibling_focused = true),
+        Box::new(|mac| mac.displays[0].scale = 1.5),
+        Box::new(|mac| { mac.started.insert(FIXTURE_PID, FIXTURE_STARTED + 1); }),
+        Box::new(|mac| { mac.trees.get_mut(&FIXTURE_WINDOW).unwrap()[0].children.pop(); }),
+    ];
+    for change in changes {
+        let mut rig = Rig::armed(true);
+        rig.fixture.while_the_path_is_walked = Some(change);
+        assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], false);
+        assert!(rig.fixture.pressed.is_empty());
+    }
+}
+
+#[test]
+fn display_order_is_irrelevant_but_each_scale_and_thread_are_bound() {
+    let mut rig = Rig::armed(true);
+    rig.fixture.displays.push(Display { id: 92, x: -1280., y: 0., width: 1280., height: 900., scale: 1.25 });
+    let frame = rig.frame();
+    rig.fixture.displays.reverse();
+    assert_eq!(rig.frame(), frame);
+    let mut press = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+    press["thread"] = json!("thread-2");
+    assert_eq!(code(&rig.ask(press.clone())), "context_mismatch");
+    press["thread"] = json!("thread-1");
+    rig.fixture.displays[0].scale = 2.;
+    assert_eq!(code(&rig.ask(press)), "stale_frame");
+    assert!(rig.fixture.pressed.is_empty());
+    assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+}
+
+#[test]
+fn a_changing_confirmation_is_refused_and_the_next_unbound_read_recovers() {
+    let mut rig = cold();
+    rig.fixture.during_first_look = Some(Box::new(|mac| {
+        mac.trees.get_mut(&FIXTURE_WINDOW).unwrap()[0].children.pop();
+        mac.during_first_look = Some(Box::new(|mac| {
+            mac.trees.get_mut(&FIXTURE_WINDOW).unwrap()[0].children.pop();
+        }));
+    }));
+    let preview = rig.request("preview", json!({}));
+    assert_eq!(code(&rig.ask(preview)), "stale_frame");
+    assert!(rig.fixture.pressed.is_empty());
+    let frame = rig.frame();
+    rig.fixture.trees.get_mut(&FIXTURE_WINDOW).unwrap()[0].children[3].title = "Replace".into();
+    let bound = rig.request("preview", json!({ "frame": frame, "selector": { "ref": 5 } }));
+    assert_eq!(code(&rig.ask(bound)), "stale_frame");
+    assert!(rig.fixture.pressed.is_empty());
+    assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
 }

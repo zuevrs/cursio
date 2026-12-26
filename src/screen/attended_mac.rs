@@ -87,6 +87,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 mod capture;
 mod target;
+mod settle;
 
 // ---- the words of the door -------------------------------------------------------------------------------
 
@@ -1241,6 +1242,7 @@ impl Session {
 
     fn clear(&mut self) {
         self.armed = None;
+        self.initial_tree = None;
         self.missing = None;
         self.left = None;
         *self.mark() = None;
@@ -1853,6 +1855,7 @@ fn arm_in(session: &mut Session, mac: &mut impl Mac, grant: Grant) -> Result<(),
         if acts { "" } else { " (looking only)" }
     ));
     let ends_at = mac.now_ms() + seconds * 1000;
+    session.initial_tree = None;
     session.armed = Some(Armed { grant, identity, window, generation, creation, acts, ends_at, earlier, display: None });
     begin_held_back(session, mac);
     Ok(())
@@ -2027,7 +2030,7 @@ fn look(armed: &Armed, mac: &impl Mac, window: &Window, epoch: u64) -> Result<Lo
     if !is_of_window(&roots, window) {
         return Err(Refusal::WrongTree);
     }
-    let displays = mac.displays().map_err(Refusal::Platform)?;
+    let displays = window_displays(mac)?;
     let (outline, snapshot) = build_outline(window, &roots, MOST_TREE_DEPTH);
     let frame = frame_token(armed, epoch, window, &roots, &snapshot, &displays);
     Ok(Look { outline, snapshot, roots, frame, displays })
@@ -2068,14 +2071,17 @@ fn frame_token(
     snapshot: &TreeSnapshot,
     displays: &[Display],
 ) -> String {
-    let mut text = format!("{}|{}|{}|{epoch}\n{}", armed.window, armed.generation, armed.grant.lease, display_lines(displays));
+    let context = (&armed.grant.thread, &armed.grant.lease, &armed.window, &armed.generation, epoch);
+    let mut text = format!("{context:?}\n{}", display_lines(displays));
     for entry in &snapshot.refs {
-        let on = node_at(roots, &entry.path).and_then(|node| node.enabled);
+        let node = node_at(roots, &entry.path);
+        let on = node.and_then(|node| node.enabled);
+        let subrole = node.and_then(|node| node.subrole.as_deref());
         let place = entry.frame.map(|(x, y, width, height)| {
             format!("{}:{}:{}:{}", (x - window.x).round(), (y - window.y).round(), width.round(), height.round())
         });
         text.push_str(&format!(
-            "{}|{:?}|{}|{}|{on:?}|{}|{place:?}\n",
+            "{}|{:?}|{:?}|{:?}|{on:?}|{}|{place:?}|{subrole:?}\n",
             entry.index, entry.path, entry.role, entry.label, entry.can_press
         ));
     }
@@ -2124,16 +2130,6 @@ fn element_evidence(entry: &TreeRef, node: &AxNode, window: &Window) -> Value {
     })
 }
 
-// AppKit can populate the zoom button's auxiliary group asynchronously on
-// the first AX traversal. That changes subsequent reference numbers even in
-// an otherwise static window. Never drop nodes from the frame comparison.
-fn pending_window_controls(roots: &[AxNode]) -> bool {
-    roots.iter().any(|node| {
-        node.subrole.as_deref() == Some("AXZoomButton")
-            && node.children.iter().any(|child| child.role == "AXGroup" && child.children.is_empty())
-    })
-}
-
 fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Result<Value, Refusal> {
     let interlock = session.interlock.clone();
     let armed = gate(session, mac, request, false)?;
@@ -2147,17 +2143,25 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
     // Settle only a new, unbound observation. A selector, a picture and
     // every press must still refer to the exact frame the caller saw.
     if session.initial_tree != Some(epoch) && request.frame.is_none() && request.selector.is_none() && request.image.is_none() {
-        if pending_window_controls(&seen.roots) {
-            mac.settle_window_controls(&interlock, epoch);
-            if !interlock.unchanged_since(epoch) {
-                return Err(Refusal::Interrupted);
-            }
-            let current = gate(session, mac, request, false)?;
-            still_the_window(&current, mac, &session.registry, &window)?;
-            seen = look(&current, mac, &window, epoch)?;
-            still_the_window(&current, mac, &session.registry, &window)?;
+        // A press may replace all content below an already populated window.
+        if session.initial_tree.is_some() || settle::pending(&seen.roots) {
+            seen = settle::stable(seen, |tree| &tree.frame, || {
+                mac.settle_window_controls(&interlock, epoch);
+                if !interlock.unchanged_since(epoch) {
+                    return Err(Refusal::Interrupted);
+                }
+                let current = gate(session, mac, request, false)?;
+                still_the_window(&current, mac, &session.registry, &window)?;
+                let next = look(&current, mac, &window, epoch)?;
+                still_the_window(&current, mac, &session.registry, &window)?;
+                Ok(next)
+            }, Refusal::Stale)?;
+            gate(session, mac, request, false)?;
         }
         session.initial_tree = Some(epoch);
+    }
+    if request.frame.as_deref().is_some_and(|expected| expected != seen.frame) {
+        return Err(Refusal::Stale);
     }
     let mut evidence = json!({
         "state": State::Running.word(),
@@ -2177,9 +2181,6 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
     // that was asked to give a picture is not a yes without one. The window must be the same one when the picture is made, and after it. One that names a size and a
     // weight is given as bytes (`window_bytes`), which says that nothing protected was in it (`masked`) when, and only when, that is so; the earlier way is a file.
     if let Some(fit) = request.image {
-        if request.frame.as_deref() != Some(seen.frame.as_str()) {
-            return Err(Refusal::Stale);
-        }
         if request.bounded {
             evidence["image"] = window_bytes(session, mac, &armed, &window, &seen, epoch, fit)?;
             evidence["masked"] = json!(true);
@@ -2646,11 +2647,19 @@ struct Scene {
     watching: bool,
 }
 
+// CG may enumerate the same screens in a different order. Keep each
+// scale attached to its server ID and compare the entire arrangement.
+fn window_displays(mac: &impl Mac) -> Result<Vec<Display>, Refusal> {
+    let mut displays = mac.displays().map_err(Refusal::Platform)?;
+    displays.sort_by_key(|screen| screen.id);
+    Ok(displays)
+}
+
 fn scene(mac: &impl Mac) -> Result<Scene, Refusal> {
     // The slow read first: the geometry is read last, as near to the action as it can be.
     let front = mac.front();
     let windows = mac.windows().map_err(Refusal::Platform)?;
-    let displays = mac.displays().map_err(Refusal::Platform)?;
+    let displays = window_displays(mac)?;
     Ok(Scene { front, windows, displays, watching: mac.watching() })
 }
 
@@ -2768,7 +2777,8 @@ fn seeable(window: &Window, seen: &Look, entry: &TreeRef, now: &Scene) -> Result
     if !same_place(here, window, 0.5) {
         return Err(Refusal::Stale);
     }
-    if now.displays != seen.displays || !now.displays.iter().all(Display::scale_is_known) {
+    if now.displays != seen.displays || !now.displays.iter().all(Display::is_sound)
+        || now.displays.windows(2).any(|pair| pair[0].id == pair[1].id) {
         return Err(Refusal::DisplayChanged);
     }
     for (x, y) in entry.frame.and_then(places).ok_or(Refusal::Occluded)? {
@@ -2853,6 +2863,16 @@ fn show(session: &mut Session, mac: &impl Mac, request: &Request) -> Result<Valu
     Ok(done(None, json!({ "state": State::Running.word(), "highlight": shown })))
 }
 
+// The AX path walk can outlast the scene checked before it began.
+fn at_dispatch(mac: &impl Mac, armed: &Armed, window: &Window, seen: &Look, entry: &TreeRef, lock: &Interlock, epoch: u64) -> bool {
+    mac.started(window.pid) == Some(armed.identity.started)
+        && look(armed, mac, window, epoch).is_ok_and(|fresh| fresh.frame == seen.frame)
+        && scene(mac).is_ok_and(|now| !has_a_twin(window, &now.windows) && ready(mac, lock, window, seen, entry, &now).is_ok())
+        && mac.can_control()
+        && mac.now_ms() < armed.ends_at
+        && lock.unchanged_since(epoch)
+}
+
 /// One action on one element. A replay is the same, but for the steps of an earlier run on the app as it was built then: the elements
 /// are named by what they are, never by a number from a look at another window, and the window is a different one from the window
 /// those steps were done on (the new build's, which the person approved as a window of its own).
@@ -2922,8 +2942,10 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
     // that closed leaves the app's next window to be taken for it, and a list that was laid out again puts another element at the end of the
     // same path. What is found is not told to the agent or written down. The walk is slow, and this is the last moment in which the person's hands can still be heard: one that came in
     // during it makes the press old, as it makes everything else that was in flight.
-    let meant = |found: &Found| {
+    let meant = |boundary: &_, found: &Found| {
         interlock.unchanged_since(epoch) && is_the_window(&window, found.window_number, found.window_frame) && is_the_element(entry, &found.element)
+            && node.subrole == found.element.subrole
+            && at_dispatch(boundary, &armed, &window, &seen, entry, &interlock, epoch)
     };
     if !mac.can_control() {
         return Err(Refusal::NoAccess);
@@ -2932,6 +2954,9 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
         return Err(Refusal::Expired);
     }
     let pressed = mac.press(&window, &entry.path, &meant);
+    if interlock.read().0 == State::Paused(Why::Focus) {
+        return Err(Refusal::Paused(Why::Focus));
+    }
     if !mac.can_control() {
         return Err(Refusal::NoAccess);
     }
@@ -2945,6 +2970,9 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
         // Nothing was pressed: another element or window stood there, or the person came in, and then it is told as that.
         return Err(if interlock.unchanged_since(epoch) { Refusal::Stale } else { Refusal::Interrupted });
     }
+    // Consume this frame even when AX still shows the old tree.
+    session.initial_tree = Some(epoch);
+    interlock.cell().epoch += 1;
     session.ran.record(&armed.grant.thread, armed.identity);
     // The press changed the window, so what was seen of it before is not on offer after it: the pictures of it go, and so does the mark that
     // pointed into it. The next look is a new one.
@@ -3092,7 +3120,7 @@ trait Mac {
     fn settle_window_controls(&mut self, _lock: &Interlock, _epoch: u64) {}
     /// Presses the element at the end of `path` in the window, but only if `meant` says that what is found there at that moment is the one
     /// that was looked at: a path says where to look, and nothing says that what stands at its end now is what stood there before.
-    fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Found) -> bool) -> Result<Pressed, String>;
+    fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Self, &Found) -> bool) -> Result<Pressed, String>;
     /// Whether macOS has let this record the screen (Screen Recording). Asking for it is the host's, never this module's.
     fn can_record(&self) -> bool;
     /// A folder for pictures that only the person who runs this can open, made if it is not there.
@@ -3181,8 +3209,8 @@ impl Mac for RealMac {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
-    fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Found) -> bool) -> Result<Pressed, String> {
-        platform::press_element_if(window, path, &|found| platform::can_control() && meant(found))
+    fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Self, &Found) -> bool) -> Result<Pressed, String> {
+        platform::press_element_if(window, path, &|found| platform::can_control() && meant(self, found))
     }
     fn can_record(&self) -> bool {
         platform::can_record()
@@ -3652,7 +3680,7 @@ pub(crate) mod tests {
         pressed_objects: Vec<(u32, String, String)>,
         /// A change in the app that comes after the last check and before the press, which is when the platform walks the path again.
         after_the_last_check: Option<Change>,
-        /// A change during the one wait for the initial window tree.
+        /// A change at the next wait between tree reads.
         during_first_look: Option<Change>,
         /// What happens inside the next press, while the platform has the window and walks the path to the element, before it asks whether that is what was meant: the last moment
         /// there is for a person's hands (or a pause from the controller) to come in.
@@ -3981,7 +4009,7 @@ pub(crate) mod tests {
             self.read_ids.borrow_mut().push(window.id);
             self.trees.get(&window.id).cloned().ok_or_else(|| "no accessible windows".to_string())
         }
-        fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Found) -> bool) -> Result<Pressed, String> {
+        fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Self, &Found) -> bool) -> Result<Pressed, String> {
             // As the platform does it: the window is found again, the path is walked in it, what stands at its end is shown to `meant`, and if that
             // says yes it is pressed. The walk is the slow part, and what a person or the controller does in it comes before `meant`.
             if let Some(change) = self.while_the_path_is_walked.take() {
@@ -4001,7 +4029,7 @@ pub(crate) mod tests {
                     ..AxNode::default()
                 },
             };
-            if !self.control || !meant(&found) {
+            if !self.control || !meant(self, &found) {
                 return Ok(Pressed::Another);
             }
             if !node.can_press {
@@ -4979,8 +5007,8 @@ pub(crate) mod tests {
             fn tree(&self, _: &Window, _: usize) -> Result<Vec<AxNode>, String> {
                 panic!("a fault in the platform")
             }
-            fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Found) -> bool) -> Result<Pressed, String> {
-                self.0.press(window, path, meant)
+            fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Self, &Found) -> bool) -> Result<Pressed, String> {
+                self.0.press(window, path, &|_, found| meant(self, found))
             }
             fn can_record(&self) -> bool {
                 self.0.can_record()
