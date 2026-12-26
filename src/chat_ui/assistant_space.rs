@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 mod connections;
 mod overview;
+mod settings;
 mod starter;
 mod history;
 
@@ -46,6 +47,11 @@ pub enum Act {
     /// The tab, or the way (page or conversation), changed: the window keeps it for this assistant.
     Viewed(View),
     NewConversation,
+    Edit,
+    Agent,
+    Project,
+    Automations,
+    Notifications,
     /// A line was pressed: the window reads the records again and goes where the line leads.
     Open(Go),
     /// The `...` of the head: the menu of the assistant, at the press.
@@ -56,6 +62,7 @@ pub enum Act {
 #[derive(Default)]
 pub(super) struct Shown {
     tab: PageTab,
+    settings: bool,
     task_filter: Option<Stand>,
     pub(super) search: Option<Entity<Field>>,
     messages: Option<Rc<dyn Fn(&[String], &App) -> Option<crate::assistant_space::messages::saved::Request>>>,
@@ -198,6 +205,7 @@ impl ChatView {
         self.assistant_page.task_filter = None;
         self.assistant_page.saved_search.get_mut().take();
         self.assistant_page.search = None;
+        self.assistant_page.settings = false;
         self.assistant_page.away = true;
         self.page_moved(cx);
     }
@@ -264,6 +272,7 @@ impl ChatView {
     }
 
     fn set_space_tab(&mut self, tab: PageTab, cx: &mut Context<Self>) {
+        self.assistant_page.settings = false;
         if self.assistant_page.tab == tab {
             self.clear_proof();
             cx.notify();
@@ -405,7 +414,7 @@ impl ChatView {
             .pb(px(14.0))
             .flex()
             .items_center()
-            .gap(px(16.0))
+            .gap(px(S2))
             .child(named(picture, || "assistant-space-picture".to_string()))
             .child(
                 div()
@@ -421,6 +430,7 @@ impl ChatView {
                     .child(sub)
                     .children(agent),
             )
+            .child(self.settings_button(cx))
             .child(named(div().flex_none().child(more), || "assistant-space-more".to_string()));
         let thread = named(thread, move || current.map_or_else(|| "assistant-space-talk".to_string(), |at| format!("assistant-space-chat-{at}")));
         let fresh = widgets::button("assistant-space-new", tr!("New Thread"), widgets::Kind::Secondary, theme)
@@ -543,13 +553,16 @@ impl ChatView {
     fn space_overview(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
         let mut sections = Vec::new();
+        let mut threads = space.chats.iter().any(|chat| !chat.here && !chat.binding.is_empty())
+            .then(|| self.overview_threads(space, cx));
         let recent = space.today.items.is_empty() && !space.tasks.iter().any(|task| task.stand == Stand::Working);
 
-        // Suggestions ask for a decision in Today. Until one is kept, an empty Memory section beneath them is misleading.
-        let suggestions = space.notes.iter().any(|note| note.waits);
         let items = overview::priorities(&space.today.items, &space.tasks, crate::assistant_space::MOST_TODAY);
+        let pending = overview::needs_attention(&items);
+        if !pending {
+            sections.extend(threads.take());
+        }
         if !items.is_empty() {
-            let pending = items[0].stand.asks_you();
             let heading = if items.iter().all(|item| item.stand.asks_you()) {
                 tr!("Needs you")
             } else if recent || pending {
@@ -579,6 +592,7 @@ impl ChatView {
                 .child(lines(theme, today_rows));
             sections.push(today.into_any_element());
         }
+        sections.extend(threads);
         if space.tasks.is_empty() && space.today.items.is_empty() {
             let assign = widgets::button("assistant-space-assign", tr!("Draft a task"), widgets::Kind::Secondary, theme)
                 .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
@@ -595,22 +609,17 @@ impl ChatView {
                 }));
             sections.push(div().w_full().flex().flex_col().gap(px(8.0))
                 .child(part_title(theme, tr!("Tasks")))
-                .child(self.nothing_words(tr!("Describe the goal and the result you want. Check Tasks for questions and progress.")))
                 .child(div().flex().child(named(div().flex_none().child(assign), || "assistant-space-assign".to_string()))).into_any_element());
         }
-        if space.chats.iter().any(|chat| !chat.here && !chat.binding.is_empty()) {
-            sections.push(self.overview_threads(space, cx));
-        }
         let memory_rows: Vec<AnyElement> = space.pinned().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-pinned-{at}"), note, cx)).collect();
-        if !memory_rows.is_empty() || (!suggestions && !space.tasks.is_empty()) {
+        if !memory_rows.is_empty() {
             let memory = div()
                 .w_full()
                 .flex()
                 .flex_col()
                 .gap(px(8.0))
-                .child(self.memory_head(if memory_rows.is_empty() { tr!("Open Memory") } else { tr!("View all") }, "assistant-space-memory-all", cx))
-                .when(memory_rows.is_empty(), |column| column.child(self.nothing_words(tr!("Add a decision to Memory so it can guide future Threads in this Project."))))
-                .when(!memory_rows.is_empty(), |column| column.child(lines(theme, memory_rows)));
+                .child(self.memory_head(tr!("View all"), "assistant-space-memory-all", cx))
+                .child(lines(theme, memory_rows));
             sections.push(memory.into_any_element());
         }
 
@@ -686,16 +695,15 @@ impl ChatView {
     /// The page, in the column of the Thread: the head and the tabs stay where they are and the tab's own lines scroll under them.
     pub(super) fn space_page(&self, space: &Space, margin: f32, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.assistant_page.tab;
+        if self.assistant_page.settings {
+            return self.space_settings(space, margin, cx);
+        }
         let proof = self.result_page(space, cx);
         let search = self.assistant_page.search.as_ref().filter(|_| proof.is_none()).map(|field| self.history_bar(field, cx));
         let top = in_column(div().w_full().px(px(margin)).flex().flex_col().child(self.space_head(space, cx)).child(self.space_tabs(space, cx)).children(search));
         let history_visible = tab == PageTab::History && proof.is_none();
         let body = proof.unwrap_or_else(|| match tab {
-            PageTab::Overview => {
-                let mut sections = self.space_overview(space, cx);
-                sections.push(self.space_connections(cx));
-                sections
-            }
+            PageTab::Overview => self.space_overview(space, cx),
             PageTab::Tasks => self.space_tasks(space, cx),
             PageTab::Memory => self.space_memory(space, cx),
             PageTab::History => self.space_history(space, cx),

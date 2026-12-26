@@ -13,6 +13,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn repeated_outcomes_leave_room_for_other_work() {
+        let tasks = [1, 1, 2, 3];
+        let rows = highlights(&[3], &tasks, |item| *item == 3, 3);
+        assert_eq!(rows, [&3, &1, &2]);
+    }
+
+    #[test]
     fn replacement_opens_the_thread_but_an_explicit_visit_recovers_home() {
         assert!(restore_thread(true, false));
         assert!(!restore_thread(true, true));
@@ -54,6 +61,13 @@ pub(super) fn highlights<'a, T: PartialEq>(today: &'a [T], tasks: &'a [T], activ
             rows.push(item);
         }
     }
-    rows.extend(tasks.iter().filter(|item| !active(item)).take(limit - rows.len()));
+    for item in tasks.iter().filter(|item| !active(item)) {
+        if rows.len() == limit {
+            break;
+        }
+        if !rows.contains(&item) {
+            rows.push(item);
+        }
+    }
     rows
 }

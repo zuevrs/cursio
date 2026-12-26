@@ -6,6 +6,11 @@ pub(super) fn priorities<'a>(today: &'a [Task], tasks: &'a [Task], limit: usize)
     super::starter::highlights(today, tasks, |item| item.stand.asks_you(), limit)
 }
 
+/// Keep questions above the conversation list, even after a day boundary.
+pub(super) fn needs_attention(items: &[&Task]) -> bool {
+    items.first().is_some_and(|item| item.stand.asks_you())
+}
+
 /// Use the latest task from this conversation only. A missing caller is not a match.
 fn subject<'a>(chat: &'a Chat, tasks: &'a [Task], fallback: &str) -> &'a str {
     let title = chat.title.trim();
@@ -73,6 +78,8 @@ mod tests {
         let running = task("r", Stand::Working);
         let tasks = [question.clone(), blocked.clone(), running.clone()];
         let today = [question.clone(), running];
+        assert!(needs_attention(&priorities(&today, &tasks, 1)));
+        assert!(!needs_attention(&priorities(&[], &[], 1)));
         assert_eq!(priorities(&today, &tasks, 2), [&question, &blocked]);
     }
 
