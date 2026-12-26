@@ -164,6 +164,7 @@ impl Handoffs<'_> {
     /// covers it, so it is never given a yes but a person's, for these very decisions, and a Keep question is never asked of it. The words are the caller's to have read just now: the door looks at
     /// the assistant, the Project, the Computer, the agent and the folder, and takes the decisions as they are given.
     pub fn offer_with(&self, ask: &Handoff<'_>, here: &Here<'_>, decisions: &dyn Fn(&ProjectId) -> Vec<Carried>) -> Result<Offer, Refused> {
+        crate::assistant_availability::check(ask.owner.as_str()).map_err(Refused::People)?;
         let people = self.people.read();
         let owner = people.get(ask.owner).ok_or_else(|| Refused::People("there is no such assistant".to_string()))?;
         let who = Identity { host: ask.host.to_string(), agent: owner.seat_for(Part::Works).agent.clone(), account: here.account.to_string() };

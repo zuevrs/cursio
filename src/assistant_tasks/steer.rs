@@ -96,6 +96,7 @@ impl Dispatcher<'_> {
             return Err(Fault::Phase { id: op.id.clone(), phase: op.phase, doing: "followed up" }.into());
         }
         self.gate(&op, here)?;
+        crate::assistant_availability::check(op.owner.as_str()).map_err(Refused::NotStarted)?;
         if op.phase != Phase::Running {
             match self.finder.find(&self.lookup(&op, None, Some(&child.native))) {
                 Found::Live { .. } | Found::Resting { .. } => {}

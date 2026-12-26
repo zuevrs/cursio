@@ -78,6 +78,12 @@ fn sweep(dir: &std::path::Path) {
     }
 }
 
+/// Check the bound caller before consuming the one-shot file.
+pub(crate) fn take_for(key: &str, owner: &str) -> Result<Request, String> {
+    crate::assistant_availability::check(owner)?;
+    take(key)
+}
+
 /// Reads the request under `key` and takes the file away, so that it is read once.
 pub fn take(key: &str) -> Result<Request, String> {
     if !is_key(key) {

@@ -221,7 +221,7 @@ impl<'a> Driver<'a> {
         let gap = self.tick(now);
         out.settled = self.settle_at(now, gap, &mut out.trouble);
         let book = self.triggers.read();
-        for one in book.all().iter().filter(|one| one.is_enabled()) {
+        for one in book.all().iter().filter(|one| one.is_enabled() && !crate::assistant_availability::paused(one.assistant.as_str())) {
             match Source::parse(&one.when) {
                 Ok(Source::Time(spec)) => self.time(one, &spec, now, &mut out),
                 Ok(Source::Files { glob, debounce }) => self.files(one, &glob, debounce, book.is_busy(&one.id), now, &mut out),
@@ -391,7 +391,7 @@ impl<'a> Driver<'a> {
         let mut out = Stepped::default();
         let book = self.triggers.read();
         for news in heard {
-            for one in book.all().iter().filter(|one| one.is_enabled()) {
+            for one in book.all().iter().filter(|one| one.is_enabled() && !crate::assistant_availability::paused(one.assistant.as_str())) {
                 let Ok(Source::Github(event)) = Source::parse(&one.when) else { continue };
                 if event != news.event || !same_folder(&one.folder, &news.folder) {
                     continue;
@@ -434,6 +434,9 @@ impl<'a> Driver<'a> {
     fn wake_batch(&self, one: &Trigger, mut want: Want, line: Option<&str>, batch: Option<(PrEvent, &[u64])>, now: i64) -> Woke {
         if !want.cause.by_hand() && one.approved.is_none() {
             return self.refuse(one, &want, Barred::not_switched_on_for("approval"), now);
+        }
+        if let Err(why) = crate::assistant_availability::check(one.assistant.as_str()) {
+            return Woke::Refused { n: None, barred: Barred::Scope(why) };
         }
         let stand = match self.door.stand(one) {
             Ok(stand) => stand,

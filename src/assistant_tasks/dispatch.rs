@@ -217,6 +217,7 @@ impl Dispatcher<'_> {
         if let Some(start) = &op.start {
             return self.settle_mark(&op, start);
         }
+        crate::assistant_availability::check(op.owner.as_str()).map_err(Refused::NotStarted)?;
         let gated = self.gate(&op, here)?;
         let claimed = self.tasks.change(|book, now| {
             book.approve(id, &gated.grant, now)?;
@@ -302,6 +303,7 @@ impl Dispatcher<'_> {
             self.tasks.change(|book, now| book.placed(&op.id, place, now)).map_err(|fault| nothing(fault.into()))?;
         }
         let last = self.gate(op, here).map_err(nothing)?;
+        crate::assistant_availability::check(op.owner.as_str()).map_err(Refused::NotStarted).map_err(nothing)?;
         let Some(text) = op.packet.text.as_deref() else { return Err(nothing(Refused::NoBrief)) };
         let from = self.people.read().get(&op.owner).map_or_else(|| "an assistant".to_string(), |one| one.name.clone());
         let message = brief::first_message(&from, &folder, text);

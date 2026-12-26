@@ -428,6 +428,9 @@ impl Door for OfferDoor<'_> {
     }
 
     fn launch(&self, trigger: &Trigger, shot: &Shot<'_>) -> Launched {
+        if let Err(why) = crate::assistant_availability::check(trigger.assistant.as_str()) {
+            return Launched::Refused(Barred::Scope(why));
+        }
         let stand = match self.stand(trigger) {
             Ok(stand) => stand,
             Err(barred) => return Launched::Refused(barred),

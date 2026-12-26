@@ -39,6 +39,7 @@ impl Dispatcher<'_> {
     /// Writes the task that `ask` says down and, as `go` says, goes on with it. A task that the same press or run made already is the one that is answered, and goes on from where it stands:
     /// a task that runs answers with its Thread and starts nothing, one that is over is left as it is.
     pub fn hand_out(&self, ask: &Proposal<'_>, here: &Here<'_>, go: Go) -> Result<Handed, Refused> {
+        crate::assistant_availability::check(ask.owner.as_str()).map_err(Refused::NotStarted)?;
         let proposed = self.tasks.propose(&self.people.read(), &here.facts, &self.limits, ask)?;
         let id = proposed.id;
         let mut held = None;

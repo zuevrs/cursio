@@ -37,6 +37,7 @@ mod task_find;
 // The command that an assistant's own tools run to ask for work to be handed to another agent, and the file it leaves for the window to read (`assistant_cmd.rs`, `assistant_hand.rs`).
 mod assistant_cmd;
 mod assistant_hand;
+mod assistant_availability;
 // What an assistant may hand to another agent: the preview a person says yes to, the rights they give and the rules they keep (`assistant_grants.rs`).
 mod assistant_grants;
 // The work that an assistant hands to another agent, and the file it is kept in (`assistant_tasks.rs`).

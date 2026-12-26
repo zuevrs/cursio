@@ -891,7 +891,11 @@ impl Workspace {
 
     /// What an assistant's tool asked over the door (`cursio assistant hand`): the request is read from its file, once, and made a proposal. The answer is the task that the card stands for.
     pub(crate) fn hand_asked(&mut self, pane: PaneId, key: &str, spoken: bool, window: &mut Window, cx: &mut Context<Self>) -> Said {
-        let request = match crate::assistant_hand::take(key) {
+        let owner = match self.delegate_caller(pane, cx) {
+            Ok((owner, _)) => owner,
+            Err(why) => return Said::Refused(why),
+        };
+        let request = match crate::assistant_hand::take_for(key, owner.as_str()) {
             Ok(request) => request,
             Err(why) => return Said::Refused(why),
         };
@@ -922,6 +926,7 @@ impl Workspace {
     /// started. Where a rule that a person made covers a request that was not spoken, the work begins and the person sees its Thread.
     pub(super) fn delegate_propose(&mut self, pane: PaneId, proposal: Proposal, window: &mut Window, cx: &mut Context<Self>) -> Result<Proposed, String> {
         let (owner, caller) = self.delegate_caller(pane, cx)?;
+        crate::assistant_availability::check(owner.as_str())?;
         let folder = match proposal.folder.clone() {
             Some(folder) => folder,
             None => self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).cwd.clone()).ok_or_else(|| tr!("This Thread has no folder, so there is no Project to hand work over in").to_string())?,
@@ -1382,6 +1387,14 @@ impl Workspace {
         }
         if self.delegate.starting.iter().any(|one| one.key == job.key) {
             let _ = back.send(Err(Failed::Unknown(tr!("This start is being made already").to_string())));
+            return;
+        }
+        let Some(owner) = self.delegate.stores.tasks.read().get(&job.id).map(|task| task.owner.clone()) else {
+            let _ = back.send(Err(nothing(tr!("This task is unavailable").to_string())));
+            return;
+        };
+        if let Err(why) = crate::assistant_availability::check(owner.as_str()) {
+            let _ = back.send(Err(nothing(why)));
             return;
         }
         let Some(entry) = self.assistant_entry(&job.agent) else {
