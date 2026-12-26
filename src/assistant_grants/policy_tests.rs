@@ -195,17 +195,18 @@ fn two_presses_at_one_moment_start_one_thread_under_one_yes() {
 }
 
 #[test]
-fn two_starts_at_one_moment_under_one_yes_reach_the_agent_once_even_where_the_tasks_own_mark_is_not_asked() {
+fn two_starts_at_one_moment_under_one_yes_reach_the_agent_once_with_the_same_claim() {
     let rig = Rig::with("guard-race", Agents::new().slow(Duration::from_millis(80)));
     let door = rig.door("run-a");
     let offer = offered(&rig, &door, "press-1");
     say_yes(&rig, &door, &offer).unwrap();
     let preview = offer.preview.clone().expect("a preview to show");
     let message = crate::handoff::first_prompt("Reviewer", &rig.world.root.to_string_lossy(), crate::handoff::Where::Inline(preview.brief()));
+    let claim = rig.world.tasks.change(|book, now| book.claim_for_guard_test(&offer.operation, "run-a", now)).unwrap();
     let guarded = GuardedStarter { inner: &rig.agents, tasks: &rig.world.tasks, people: &rig.world.people, grants: &rig.world.grants, confinement: &rig.held, run: "run-a" };
     let request = StartRequest {
         id: &offer.operation,
-        key: "key-1",
+        key: &claim.key,
         host: "",
         account: ACCOUNT,
         agent: "codex",

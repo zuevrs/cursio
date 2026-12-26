@@ -200,6 +200,11 @@ impl Book {
 
     /// Marks one try to start for the task `id` and says its number and key. The task has to be waiting with no try marked; the caps of what runs are looked at in the same change; a try that
     /// is marked already is `Fault::Starting`, so that of two presses at one moment only one starts the Thread.
+    #[cfg(test)]
+    pub(crate) fn claim_for_guard_test(&mut self, id: &OperationId, run: &str, now: u64) -> Result<Claimed, Fault> {
+        self.claim(id, run, &Limits::default(), now)
+    }
+
     pub(super) fn claim(&mut self, id: &OperationId, run: &str, limits: &Limits, now: u64) -> Result<Claimed, Fault> {
         let at = self.slot(id)?;
         let one = &self.operations[at];

@@ -148,8 +148,9 @@ fn a_start_in_the_project_folder_of_work_that_changes_files_is_refused_by_the_gu
     let door = rig.door("run-a");
     let offer = edit_offer(&rig, &door, "press-1");
     yes(&rig, &door, &offer);
+    let claim = rig.world.tasks.change(|book, now| book.claim_for_guard_test(&offer.operation, "run-a", now)).unwrap();
     let guarded = GuardedStarter { inner: &rig.agents, tasks: &rig.world.tasks, people: &rig.world.people, grants: &rig.world.grants, confinement: &rig.held, run: "run-a" };
-    let refused = guarded.start(&request(&offer, &rig.world.root, Access::Edit));
+    let refused = guarded.start(&StartRequest { key: &claim.key, ..request(&offer, &rig.world.root, Access::Edit) });
     assert!(matches!(refused, Err(Failed::Nothing(_))), "{refused:?}");
     assert_eq!(rig.agents.threads(), 0);
     assert_eq!(door.grant_of(&offer.operation).unwrap().state, State::Given, "the yes was not used by a start that was refused");
@@ -161,13 +162,14 @@ fn a_start_in_another_folder_than_the_one_that_was_shown_is_refused_by_the_guard
     let door = rig.door("run-a");
     let offer = offered(&rig, &door, "press-1");
     yes(&rig, &door, &offer);
+    let claim = rig.world.tasks.change(|book, now| book.claim_for_guard_test(&offer.operation, "run-a", now)).unwrap();
     let guarded = GuardedStarter { inner: &rig.agents, tasks: &rig.world.tasks, people: &rig.world.people, grants: &rig.world.grants, confinement: &rig.held, run: "run-a" };
     let inside = rig.world.root.join("src");
     for folder in [rig.world.top.as_path(), inside.as_path()] {
-        let refused = guarded.start(&request(&offer, folder, Access::Read));
+        let refused = guarded.start(&StartRequest { key: &claim.key, ..request(&offer, folder, Access::Read) });
         assert!(matches!(refused, Err(Failed::Nothing(_))), "{folder:?}: {refused:?}");
     }
-    let refused = guarded.start(&request(&offer, &rig.world.root, Access::Edit));
+    let refused = guarded.start(&StartRequest { key: &claim.key, ..request(&offer, &rig.world.root, Access::Edit) });
     assert!(matches!(refused, Err(Failed::Nothing(_))), "more than was shown: {refused:?}");
     assert_eq!(rig.agents.threads(), 0);
 }

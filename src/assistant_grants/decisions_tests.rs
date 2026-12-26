@@ -350,13 +350,14 @@ fn a_start_with_other_words_than_the_decisions_that_were_shown_reaches_no_agent(
     let offer = offered_with(&rig, &door, "press-1", &[rule("r-1", "Never push to main."), note("n-1", "Use tabs.")]).unwrap();
     say_yes(&rig, &door, &offer).unwrap();
     let preview = offer.preview.clone().expect("a preview to show");
+    let claim = rig.world.tasks.change(|book, now| book.claim_for_guard_test(&offer.operation, "run-a", now)).unwrap();
     let guarded = GuardedStarter { inner: &rig.agents, tasks: &rig.world.tasks, people: &rig.world.people, grants: &rig.world.grants, confinement: &rig.held, run: "run-a" };
     let root = rig.world.root.to_string_lossy().to_string();
     let start_with = |brief: &str| {
         let first_message = crate::handoff::first_prompt("Reviewer", &root, crate::handoff::Where::Inline(brief));
         guarded.start(&StartRequest {
             id: &offer.operation,
-            key: "key-1",
+            key: &claim.key,
             host: "",
             account: ACCOUNT,
             agent: "codex",
