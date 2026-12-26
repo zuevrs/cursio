@@ -1,5 +1,15 @@
 use super::*;
 
+#[test]
+fn the_manual_stop_only_repeats_a_block_when_both_kind_and_cause_match() {
+    use crate::assistant_triggers::door::Barred;
+    let ended = Barred::Changed("old thread".into());
+    let who = Who::Cannot(ended.clone());
+    assert!(same_block(&who, &RunStop::Cannot(ended)));
+    assert!(!same_block(&who, &RunStop::Cannot(Barred::Changed("new account".into()))));
+    assert!(!same_block(&who, &RunStop::Cannot(Barred::Agent("old thread".into()))));
+}
+
 fn line(n: u64, stage: Stage) -> Line {
     Line { n, at: 100, stage, skip: None, words: String::new(), task: None, native: None }
 }

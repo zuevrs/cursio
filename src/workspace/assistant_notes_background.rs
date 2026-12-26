@@ -28,7 +28,7 @@ use crate::assistant_tasks::record::Access;
 use crate::assistant_triggers::Fault as WakeFault;
 use crate::assistant_triggers::event::{WHEN_FILES, WHEN_HOURLY, WHEN_WEEKDAYS};
 use crate::assistant_triggers::history::outcome_of;
-use crate::assistant_triggers::preview::{Check, First, Preview, Waits, Who};
+use crate::assistant_triggers::preview::{Check, First, Preview, Stop as RunStop, Waits, Who};
 use crate::assistant_triggers::record::{Pause, Stage, Stand, TriggerId};
 use crate::assistant_triggers::status::{Line, Said, Status};
 use crate::assistants::agent::Part;
@@ -402,6 +402,7 @@ pub(super) fn lines_of(wake: &Wakes, now: i64) -> Vec<(String, Say)> {
             match &preview.charge.by_hand {
                 Ok(()) if pending_run(status.last_run.as_ref()) => {}
                 Ok(()) => details.push((tr!("A run you ask for may start now, and may cost a request").to_string(), Say::Quiet)),
+                Err(stop) if same_block(&preview.who, stop) => {}
                 Err(stop) => out.push((tr_f!("A run you ask for cannot start now: {why}", why = stop.words()), Say::Warn)),
             }
         }
@@ -486,6 +487,11 @@ fn recent_activity<'a>(event: Option<&'a Line>, run: Option<&'a Line>) -> Option
     run.or(event)
 }
 
+/// The same door can prevent both scheduled and manual work. Only a separate reason needs a second warning.
+fn same_block(who: &Who, stop: &RunStop) -> bool {
+    matches!((who, stop), (Who::Cannot(first), RunStop::Cannot(second)) if first == second)
+}
+
 fn summary_of(wake: &Wakes, now: i64, acts: &[Do]) -> Vec<(String, Say)> {
     let status = &wake.status;
     let mut rows = Vec::new();
@@ -505,7 +511,9 @@ fn summary_of(wake: &Wakes, now: i64, acts: &[Do]) -> Vec<(String, Say)> {
         if let Some(change) = preview.differs {
             rows.push((tr_f!("What it was turned on for has changed: {what}", what = differs_words(change)), Say::Warn));
         }
-        if let Err(stop) = &preview.charge.by_hand {
+        if let Err(stop) = &preview.charge.by_hand
+            && !same_block(&preview.who, stop)
+        {
             rows.push((tr_f!("A run you ask for cannot start now: {why}", why = stop.words()), Say::Warn));
         }
         if acts.iter().any(|act| matches!(act, Do::Try | Do::Check | Do::TurnOn | Do::Resume)) {
@@ -664,7 +672,7 @@ impl Workspace {
             .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(wake.status.name.clone())))
             .child(div().flex_none().text_size(px(11.5)).text_color(ink(say)).child(SharedString::from(word)));
         let actions = acts_of(wake);
-        let summary = summary_of(wake, moment, &actions).into_iter().map(|(words, say)| Self::notes_line(words, ink(say)));
+        let summary = summary_of(wake, moment, &actions);
         let id = wake.status.id.clone();
         let label = if expanded { tr!("Show less") } else { tr!("Details") };
         let details = self.notes_button(format!("assistant-notes-wake-details-{at}"), label, widgets::Kind::Quiet, cx, move |this, _, cx| {
@@ -689,7 +697,9 @@ impl Workspace {
             .chain([details])
             .collect();
         let buttons = div().flex().flex_wrap().items_center().gap(px(design::XS)).children(acts);
-        let lines = expanded.then(|| lines_of(wake, moment)).into_iter().flatten().map(|(words, say)| Self::notes_line(words, ink(say)));
+        let lines = expanded.then(|| lines_of(wake, moment)).into_iter().flatten()
+            .filter(|line| !summary.contains(line))
+            .map(|(words, say)| Self::notes_line(words, ink(say)));
         let block = div()
             .id(SharedString::from(format!("assistant-notes-wake-{at}")))
             .w_full()
@@ -701,7 +711,7 @@ impl Workspace {
             .bg(design::wash(&theme))
             .shaped(design::Form::Control)
             .child(head)
-            .children(summary)
+            .children(summary.iter().map(|(words, say)| Self::notes_line(words.clone(), ink(*say))))
             .child(buttons)
             .children(lines);
         probe::named(block, move || format!("assistant-notes-wake-{at}")).into_any_element()
