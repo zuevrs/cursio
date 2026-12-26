@@ -43,6 +43,11 @@ impl Engine {
         // The adapter is recovering this very turn. Even if it never emits
         // a chunk, it may already have handed the prompt to the server.
         self.again.provider_wait();
+        // The adapter can report its own retry just after the RPC error.
+        // Keep the delivery evidence, but do not revive the finished request's live line.
+        if self.again.waiting.is_some() {
+            return;
+        }
         let number = |key: &str| params.get(key).and_then(Value::as_u64).and_then(|number| u32::try_from(number).ok());
         let words = Reconnecting::of_tries(number("attempt"), number("maxAttempts")).told();
         let standing = self.working_words().map(str::to_string);
@@ -115,5 +120,25 @@ mod tests {
             talk.settle();
             assert_eq!(prompts_sent(&talk).len(), if blocked { 1 } else { 2 }, "{command} {session}");
         }
+    }
+
+    #[test]
+    fn provider_recovery_during_backoff_prevents_a_second_send() {
+        let command_line = crate::vendors::VendorId::Devin.spec().default_acp_command.unwrap();
+        let mut talk = Talk::new(Options { command: command_line.split_whitespace().map(str::to_string).collect(), ..chatty() });
+        talk.engine.tries_again_by(|| true, None);
+        talk.up();
+        talk.says(chat::Input::Say { text: "once".into(), files: Vec::new() });
+        talk.settle();
+        let id = last_prompt(&talk);
+        talk.hears(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":"503 Service Unavailable"}}));
+        assert!(talk.engine.waits_to_retry());
+        talk.hears(json!({"jsonrpc":"2.0","method":RETRY,"params":{"sessionId":"s1","attempt":1}}));
+        talk.later(std::time::Duration::from_secs(60));
+        talk.ev(Ev::Tick);
+        talk.settle();
+        assert!(!talk.engine.waits_to_retry());
+        assert_eq!(prompts_sent(&talk), ["once"]);
+        assert!(talk.engine.is_at_rest());
     }
 }

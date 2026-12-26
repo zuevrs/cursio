@@ -49,9 +49,24 @@ const SESSION_BUSY: i64 = -32003;
 
 /// A refusal hint can be attached to a transport error. Loss of the
 /// response takes precedence even on the short busy retry path.
-fn response_lost(failure: &Failure, text: &str) -> bool {
-    boundary::stream_drop(text) || failure.data.as_ref().and_then(|data| data.get("codexErrorInfo")).is_some_and(|info| {
-        info.as_str() == Some("responseStreamDisconnected") || info.get("responseStreamDisconnected").is_some()
+fn response_lost(failure: &Failure) -> bool {
+    if boundary::uncertain(&failure.message, READ) {
+        return true;
+    }
+    let Some(data) = failure.data.as_ref() else { return false };
+    if let Some(line) = data.as_str() {
+        return boundary::uncertain(line, READ);
+    }
+    if ["details", "message", "additionalDetails", "additional_details"].iter()
+        .filter_map(|key| data.get(*key).and_then(Value::as_str))
+        .any(|line| boundary::uncertain(line, READ))
+    {
+        return true;
+    }
+    // Wire events use snake_case, while the ACP bridge uses camelCase.
+    ["codexErrorInfo", "codex_error_info"].iter().filter_map(|key| data.get(*key)).any(|info| {
+        ["responseStreamDisconnected", "response_stream_disconnected"].iter()
+            .any(|tag| info.as_str() == Some(*tag) || info.get(*tag).is_some())
     })
 }
 
@@ -60,7 +75,7 @@ fn response_lost(failure: &Failure, text: &str) -> bool {
 /// message may be sent again, and nothing is done twice.
 pub(super) fn is_busy_refusal(failure: &Failure) -> bool {
     let text = words_of(failure);
-    if response_lost(failure, &text) {
+    if response_lost(failure) || boundary::expired(&text) {
         return false;
     }
     let reason = failure.data.as_ref().and_then(|data| data.get("reason")).and_then(Value::as_str);
@@ -362,7 +377,7 @@ pub(super) fn decide(facts: &Facts) -> Verdict {
     if boundary::expired(&text) {
         return Verdict::Never(Why::SignedOut);
     }
-    if response_lost(facts.failure, &text)
+    if response_lost(facts.failure)
         && facts.cause.is_none_or(|cause| refused_by(cause).is_none())
     {
         return Verdict::Never(never(facts.failure, &text).unwrap_or(Why::Unknown));
@@ -723,6 +738,13 @@ impl Engine {
         self.chat.retrying = None;
     }
 
+    pub(super) fn warn_uncertain(&mut self, out: &mut Vec<Out>) {
+        let text = format!("{}. {}", tr!("Message may not have arrived"), tr!("Look in its Thread before sending this again"));
+        let shown = self.look.red(&format!("  {text}"));
+        self.note(out, &shown);
+        self.window(out, chat::Event::Note { text, bad: true });
+    }
+
     /// What the agent answered to the turn. The answer is given back where the turn is over, and kept where the turn is to be sent
     /// again: a wait begins, which the window is told, and nothing of the turn ends (no footer, no card, no next message).
     pub(super) fn try_again(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) -> Option<Result<Value, Failure>> {
@@ -730,6 +752,11 @@ impl Engine {
         // replace the first outcome or restart its timer.
         if self.again.waiting.is_some() {
             return None;
+        }
+        if self.cancelling.is_none() && result.as_ref().is_err_and(|failure| self.again.provider_waited || response_lost(failure)) {
+            self.warn_uncertain(out);
+            self.again.finish();
+            return Some(result);
         }
         if self.replay_blocked() {
             self.again.finish();
@@ -815,6 +842,9 @@ impl Engine {
     /// Time passes: a wait tells a window how long is left when the whole seconds change, and the turn is sent again when it is over.
     pub(super) fn again_tick(&mut self, out: &mut Vec<Out>) {
         if self.again.waiting.is_some() && self.replay_blocked() {
+            if self.again.provider_waited && self.cancelling.is_none() {
+                self.warn_uncertain(out);
+            }
             return self.end_wait(out);
         }
         let Some(wait) = self.again.waiting.as_mut() else { return };
@@ -942,6 +972,24 @@ mod tests {
         assert_eq!(decide(&Facts { cause: Some(FailureCause::RateLimit), ..facts(&overloaded) }), Verdict::Never(Why::Limit));
         let limit = failure(INTERNAL_ERROR, "429 rate limit reached", None);
         assert_eq!(decide(&Facts { cause: Some(FailureCause::ServiceBusy), ..facts(&limit) }), EIGHT);
+    }
+
+    #[test]
+    fn refusal_cannot_mask_another_diagnostic() {
+        for data in [
+            json!({"codex_error_info":{"response_stream_disconnected":{"http_status_code":null}}}),
+            json!({"codex_error_info":"response_stream_disconnected"}),
+            json!({"details":"busy","message":"connection reset after write"}),
+            json!({"details":null,"message":"response lost"}),
+            json!({"additional_details":"stream disconnected before completion"}),
+            json!({"additionalDetails":"connection closed before response"}),
+            json!({"codexErrorInfo":{"responseStreamDisconnected":{}}}),
+        ] {
+            let error = Failure { code: SESSION_BUSY, message: "busy: 503 Service Unavailable".into(), data: Some(data) };
+            assert!(!is_busy_refusal(&error));
+            let lost = Facts { cause: Some(FailureCause::ConnectionLost), ..facts(&error) };
+            assert!(matches!(decide(&lost), Verdict::Never(_)));
+        }
     }
 
     #[test]
@@ -1185,12 +1233,11 @@ mod tests {
         // A failure of a megabyte, with the service's word at its very end: not read that far, so it is not known.
         let long = format!("{}fetch failed", "a".repeat(1 << 20));
         assert_eq!(verdict(&long), Verdict::Never(Why::Unknown));
-        // With the word at its start, it is the word that is read, and it is known.
-        let long = format!("fetch failed. {}", "a".repeat(1 << 20));
-        assert_eq!(verdict(&long), EIGHT);
-        // A Never past the bound is not read either; the table is what answers, and it is the same for the next word.
-        let long = format!("fetch failed {} rate limit", "a".repeat(1 << 20));
-        assert_eq!(verdict(&long), EIGHT);
+        // A truncated diagnostic can hide delivery evidence after a retryable prefix.
+        for tail in ["", " rate limit", " response lost"] {
+            let long = format!("fetch failed {}{tail}", "a".repeat(1 << 20));
+            assert_eq!(verdict(&long), Verdict::Never(Why::Unknown));
+        }
         // A cut that would fall inside a character falls before it: nothing panics at any length round the bound.
         for pad in 0..8 {
             let wide = format!("{}{}", "x".repeat(READ - 4 + pad), "\u{1f4a5}".repeat(40));
@@ -1215,7 +1262,7 @@ mod tests {
         let more = Failure { code: INTERNAL_ERROR, message: "Internal error".into(), data: Some(json!({"details": format!("{}fetch failed", "z".repeat(1 << 20))})) };
         assert_eq!(decide(&facts(&more)), Verdict::Never(Why::Unknown));
         let early = Failure { code: INTERNAL_ERROR, message: "Internal error".into(), data: Some(json!({"details": format!("fetch failed. {}", "z".repeat(1 << 20))})) };
-        assert_eq!(decide(&facts(&early)), EIGHT);
+        assert_eq!(decide(&facts(&early)), Verdict::Never(Why::Unknown));
         // Details that are no text (a number, a list, null) are none.
         for data in [json!(7), json!([1, 2]), Value::Null, json!({"details": 5}), json!({"details": null})] {
             let odd = Failure { code: INTERNAL_ERROR, message: "Internal error".into(), data: Some(data) };

@@ -15,7 +15,19 @@ pub(super) fn stream_drop(text: &str) -> bool {
         "disconnected before result",
         "connection closed before response",
         "response lost",
+        "connection reset by peer after write",
+        "econnreset after write",
+        "socket hang up after write",
+        "timed out waiting for response",
+        "timed out waiting for a response",
     ])
+}
+
+/// Inspect each diagnostic separately. A short busy hint in one field
+/// must not conceal a lost response in another. Never infer permission
+/// to resend from a diagnostic whose tail we did not inspect.
+pub(super) fn uncertain(line: &str, limit: usize) -> bool {
+    line.len() > limit || stream_drop(&line.to_ascii_lowercase())
 }
 
 pub(super) fn says_any(text: &str, phrases: &[&str]) -> bool {
@@ -42,6 +54,17 @@ pub(super) fn has(text: &str, phrase: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_diagnostics_fail_closed_even_at_a_multibyte_cut() {
+        for line in ["Busy: ECONNRESET after write", "503: timed out waiting for a response",
+            "socket hang up after write", "connection RESET by peer after write"] {
+            assert!(uncertain(line, 128));
+        }
+        assert!(uncertain("busy 💡", 6));
+        assert!(!uncertain("busy", 4));
+        assert!(!uncertain("connection refused", 128));
+    }
 
     #[test]
     fn response_loss_and_expiry_are_distinct_from_connect_failure() {

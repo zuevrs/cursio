@@ -37,8 +37,8 @@ fn retry_pipe_peer() {
                     }
                     "ambiguous" => {
                         println!("{}", json!({"jsonrpc":"2.0","id":id,"error":{
-                            "code":-32003,"message":"Session busy: connection reset after write",
-                            "data":{"reason":"session_busy"}
+                            "code":-32003,"message":"Session busy",
+                            "data":{"reason":"session_busy","details":"busy","message":"response lost"}
                         }}));
                         continue;
                     }
@@ -93,24 +93,41 @@ fn retry_pipe_disconnect_resume_and_refusal() {
         if !resume {
             say(&mut talk, "uncertain");
             say(&mut talk, "pending");
+            say(&mut talk, "second");
             say(&mut other, "independent");
             exchange(&mut talk);
             assert!(talk.exit.is_some());
-            assert_eq!(talk.engine.queued_words(), ["pending"]);
+            assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Note { bad: true, .. })));
+            assert_eq!(talk.engine.queued_words(), ["pending", "second"]);
             assert_eq!(prompts_sent(&talk), ["uncertain"]);
             assert_eq!(prompts_sent(&other), ["independent"]);
         } else {
-            assert_eq!(talk.engine.queued_words(), ["pending"]);
+            assert_eq!(talk.engine.queued_words(), ["pending", "second"]);
             assert!(prompts_sent(&talk).is_empty());
-            // The first acknowledgement immediately releases the next queued message.
+            // A stale click after restoration cannot release the queue.
+            talk.says(chat::Input::SendNow { at: 0, text: "obsolete".into() });
+            assert!(prompts_sent(&talk).is_empty());
             say(&mut talk, "ambiguous");
             assert_eq!(prompts_sent(&talk), ["pending"]);
             exchange(&mut talk);
-            assert_eq!(prompts_sent(&talk), ["pending", "ambiguous"]);
+            assert_eq!(prompts_sent(&talk), ["pending", "second"]);
+            exchange(&mut talk);
+            assert_eq!(prompts_sent(&talk), ["pending", "second", "ambiguous"]);
+            talk.heard();
+            exchange(&mut talk);
+            assert!(!talk.engine.waits_to_retry());
+            assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Note { bad: true, .. })));
+            // The person elects to send the same message once more.
+            say(&mut talk, "ambiguous");
             exchange(&mut talk);
             assert!(!talk.engine.waits_to_retry());
             say(&mut talk, "refused");
+            let refused_id = talk.sent.last().unwrap()["id"].clone();
             exchange(&mut talk);
+            assert!(talk.engine.waits_to_retry());
+            talk.hears(json!({"jsonrpc":"2.0","id":refused_id,"result":{"stopReason":"end_turn"}}));
+            assert!(talk.engine.waits_to_retry());
+            talk.hears(json!({"jsonrpc":"2.0","id":refused_id,"error":{"code":-32000,"message":"Authentication required"}}));
             assert!(talk.engine.waits_to_retry());
             talk.later(Duration::from_secs(2));
             talk.ev(Ev::Tick);
@@ -118,11 +135,26 @@ fn retry_pipe_disconnect_resume_and_refusal() {
             assert!(!talk.engine.waits_to_retry());
             exchange(&mut talk);
             assert!(talk.engine.is_at_rest());
-            assert_eq!(prompts_sent(&talk), ["pending", "ambiguous", "refused", "refused"]);
+            assert!(talk.engine.queued_words().is_empty());
+            assert_eq!(prompts_sent(&talk), ["pending", "second", "ambiguous", "ambiguous", "refused", "refused"]);
         }
         drop(input);
         assert!(child.wait().unwrap().success());
         if !resume {
+            // The same server id is not a queue key across agents.
+            let mut foreign = Talk::new(Options {
+                command: vec!["/opt/fake/other".into()],
+                resume: Some("pipe-session".into()),
+                ..chatty()
+            });
+            foreign.engine.queue_folder = talk.engine.queue_folder.clone();
+            crate::acp::tests::up_with(&mut foreign, json!({"loadSession":true}));
+            let id = foreign.sent.last().unwrap()["id"].clone();
+            foreign.hears(json!({"jsonrpc":"2.0","id":id,"result":{"sessionId":"pipe-session"}}));
+            assert!(foreign.engine.is_at_rest());
+            assert!(foreign.engine.queued_words().is_empty());
+            assert!(prompts_sent(&foreign).is_empty());
+
             let mut opts = chatty();
             opts.command = vec!["/opt/fake/claude".into(), "--acp".into()];
             opts.resume = Some("pipe-session".into());
@@ -132,4 +164,32 @@ fn retry_pipe_disconnect_resume_and_refusal() {
             talk.engine.tries_again_by(|| true, None);
         }
     }
+}
+
+#[test]
+fn retry_pipe_closed_before_first_write() {
+    // Close the peer before handing it the first frame. The engine has
+    // already emitted the prompt, so EOF alone cannot authorize a replay.
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["retry::pipe::retry_pipe_peer", "--ignored", "--nocapture", "--test-threads=1"])
+        .stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
+    // Reap our own stub before writing so the outcome is independent of scheduling.
+    let mut input = child.stdin.take().unwrap();
+    child.kill().unwrap();
+    child.wait().unwrap();
+
+    let mut talk = Talk::new(chatty());
+    talk.engine.tries_again_by(|| true, None);
+    talk.up();
+    say(&mut talk, "before");
+    say(&mut talk, "later");
+    let frame = talk.sent.last().unwrap();
+    assert_eq!(frame["method"], "session/prompt");
+    assert!(writeln!(input, "{frame}").is_err());
+    talk.ev(Ev::Gone(None));
+    talk.later(Duration::from_secs(60));
+    talk.ev(Ev::Tick);
+    assert_eq!(prompts_sent(&talk), ["before"]);
+    assert_eq!(talk.engine.queued_words(), ["later"]);
+    assert!(!talk.engine.waits_to_retry());
 }
