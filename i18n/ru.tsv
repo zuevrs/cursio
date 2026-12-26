@@ -13178,3 +13178,6 @@ This request is already being read	Этот запрос уже читают
 Invalid task request file	Неверный файл запроса задачи
 This request has expired	Срок действия запроса истёк
 This request belongs to another assistant or Thread	Запрос относится к другому ассистенту или треду
+The assistant needs an answer before work can continue	Чтобы продолжить работу, помощнику нужен ответ
+Check the Worktree and the approved folder, then ask the helper to try again	Проверьте Worktree и разрешённую папку, затем попросите помощника повторить попытку
+The helper finished in a different folder. Check its Thread and try again	Помощник завершил работу в другой папке. Проверьте его Thread и повторите попытку
