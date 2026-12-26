@@ -93,3 +93,92 @@ pub(crate) fn put_app(folder: &Path, name: &str, version: &str, wire: u32) {
         format!("#!/bin/sh\ncase \"$1\" in\n  --version) echo 'cursio {version}' ;;\n  --wire) echo {wire} ;;\nesac\n"),
     );
 }
+
+/// The image boundary is a folder beside the signed three-byte fixture. Only the fake bundle's programs run.
+pub(crate) fn restart_after_failure(root: &Path, dmg: &Path, version: &str, fetch_again: impl Fn()) {
+    use super::{Programs, check, pending_file, relaunch, replace_keeping, stage, staged, still_stands, take_note};
+    use crate::update_tried;
+    use crate::win_install::says::{self, Language};
+    use std::fs;
+    use std::time::{Duration, Instant};
+
+    let base = root.parent().unwrap();
+    let app = base.join("Test Apps").join("Cursio.app");
+    let program = |place: &Path| place.join("Contents/MacOS/cursio");
+    let old = "9.9.8";
+    put_app(app.parent().unwrap(), "Cursio.app", old, 7);
+    let source = PathBuf::from(format!("{}.contents", dmg.display()));
+    put_app(&source, "Cursio.app", version, 7);
+    let log = base.join("copies");
+    let opened = base.join("opened");
+    let done = base.join("done");
+    let mut tools = Programs {
+        hdiutil: hdiutil(&base.join("attach"), &log, Hdiutil { refuses: false, busy: 0 }),
+        ditto: ditto(&base.join("copy"), &log, Ditto::Full),
+        open: executable(&base.join("open"), format!("#!/bin/sh\n\"$2/Contents/MacOS/cursio\" --version >> {}\n", sq(&opened))),
+        sh: executable(&base.join("helper"), format!("#!/bin/sh\n/bin/sh \"$@\" && echo ok > {}\n", sq(&done))),
+        detach_pause: Duration::from_millis(1),
+    };
+    let copy = staged(root, &app, version).unwrap();
+    assert!(stage(&tools, root, &app, version, dmg).is_err());
+    assert!(!copy.exists());
+    assert_eq!(says::version_of(&program(&app)).unwrap(), old);
+    tools.ditto = ditto(&base.join("copy-ok"), &log, Ditto::Copies);
+    stage(&tools, root, &app, version, dmg).unwrap();
+    executable(&program(&copy), "#!/bin/sh\necho cursio 9.9.7\n".to_string());
+    assert!(check(root, &app, version, 7, says::ask).is_err());
+    assert!(!copy.exists());
+
+    let tried = root.join("tried");
+    let other = base.join("Another assistant");
+    put_app(&other, "Cursio.app", version, 7);
+    let sibling = other.join("Cursio.app");
+    let other_tried = other.join("tried");
+    update_tried::mark_at(&other_tried, old);
+    let wait = |file: &Path| {
+        let until = Instant::now() + Duration::from_secs(30);
+        while !fs::read_to_string(file).is_ok_and(|s| s.ends_with('\n')) {
+            assert!(Instant::now() < until, "{}", file.display());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    for retry in [false, true] {
+        assert_eq!(stage(&tools, root, &app, version, dmg).unwrap(), copy);
+        assert_eq!(check(root, &app, version, 7, says::ask).unwrap().language, Language::Same);
+        still_stands(&app, old).unwrap();
+        let replaced = replace_keeping(root, &app, version).unwrap();
+        update_tried::mark_at(&tried, version);
+        let mut child = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        relaunch::spawn(&tools, pid, root, &app, version, &replaced, if retry { 10 } else { 0 }).unwrap();
+        if retry {
+            wait(&opened);
+            let running = says::ask(&program(&app)).unwrap();
+            assert_eq!((running.version.as_str(), running.wire), (version, 7));
+            assert!(!relaunch::acknowledge(root, version, || super::running::bundle_of(&program(&sibling))));
+            assert!(!super::came_up(root, version));
+            assert!(!relaunch::acknowledge(root, old, || Some(app.clone())));
+            assert!(relaunch::acknowledge(root, &running.version, || super::running::bundle_of(&program(&app))));
+            update_tried::reached_at(&tried, &running.version);
+        }
+        wait(&done);
+        assert!(!pending_file(root).exists());
+        if !retry {
+            assert_eq!(fs::read_to_string(&opened).unwrap(), format!("cursio {version}\ncursio {old}\n"));
+            assert_eq!(take_note(root).unwrap().0, version);
+            assert_eq!(says::version_of(&program(&app)).unwrap(), old);
+            update_tried::reached_at(&tried, old);
+            assert!(update_tried::blocks(update_tried::read_at(&tried).as_deref(), version));
+            fs::remove_file(&opened).unwrap();
+            fs::remove_file(&done).unwrap();
+            fetch_again();
+        } else {
+            assert_eq!(fs::read_to_string(&opened).unwrap(), format!("cursio {version}\n"));
+            assert_eq!(says::version_of(&program(&replaced.previous)).unwrap(), old);
+            assert_eq!(update_tried::read_at(&tried), None);
+            assert_eq!(update_tried::read_at(&other_tried).as_deref(), Some(old));
+            assert_eq!(take_note(root), None);
+        }
+    }
+}

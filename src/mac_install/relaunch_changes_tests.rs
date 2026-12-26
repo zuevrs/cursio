@@ -32,6 +32,8 @@ enum Change {
     AnotherCopy,
     /// The folder that holds the app can no longer be written to.
     FolderLocked,
+    BackupMoved,
+    LaterAttempt,
 }
 
 struct World {
@@ -89,6 +91,8 @@ impl World {
                 "mkdir -p {} && mv {app} {moved} && mkdir -p {app}/Contents && printf newer > {app}/Contents/who",
                 sq(self.moved.parent().unwrap())
             ),
+            Change::LaterAttempt => format!("printf later > {}", sq(&pending_file(&self.root))),
+            Change::BackupMoved => format!("mkdir -p {} && mv {} {moved}", sq(self.moved.parent().unwrap()), sq(&self.previous)),
             Change::FolderLocked => format!("chmod a-w {parent}"),
         }
     }
@@ -204,5 +208,27 @@ fn a_folder_that_cannot_be_written_to_leaves_both_apps_where_they_are_and_claims
     assert!(!world.aside.exists());
     assert_eq!(world.note(), None);
     assert!(!pending_file(&world.root).exists());
+    assert_eq!(world.opens(), 1);
+}
+
+#[test]
+fn a_missing_backup_never_leaves_the_install_path_empty() {
+    let world = world("mac-backup-moved");
+    assert_eq!(world.run(Change::BackupMoved), "0");
+    assert_eq!(who(&world.app), "new");
+    assert_eq!(who(&world.moved), "old");
+    assert!(!world.aside.exists());
+    assert_eq!(world.note(), None);
+    assert_eq!(world.opens(), 1);
+}
+
+#[test]
+fn the_helper_of_an_earlier_try_leaves_the_later_marker_and_both_apps_alone() {
+    let world = world("mac-relaunch-later-marker");
+    assert_eq!(world.run(Change::LaterAttempt), "0");
+    assert_eq!(std::fs::read_to_string(pending_file(&world.root)).unwrap(), "later");
+    assert_eq!(who(&world.app), "new");
+    assert_eq!(who(&world.previous), "old");
+    assert_eq!(world.note(), None);
     assert_eq!(world.opens(), 1);
 }

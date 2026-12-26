@@ -218,11 +218,12 @@ fn every_place_is_a_parameter_of_the_script_with_the_systems_own_path() {
             aside.display().to_string(),
             "7".to_string(),
             PUT_BACK.to_string(),
+            super::relaunch::marker_for(&world.app, VERSION).unwrap().trim_end().to_string(),
         ]
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "/usr/bin:/bin", "the helper runs with the system's own folders");
     assert!(aside.parent().unwrap().is_dir(), "the folder that the new app goes back to exists before the helper starts");
-    assert_eq!(std::fs::read_to_string(pending_file(&world.root)).unwrap(), format!("{VERSION}\n"));
+    assert_eq!(std::fs::read_to_string(pending_file(&world.root)).unwrap(), super::relaunch::marker_for(&world.app, VERSION).unwrap());
 }
 
 #[test]

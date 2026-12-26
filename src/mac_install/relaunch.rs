@@ -20,40 +20,49 @@ use std::process::Stdio;
 const UP_WITHIN_SECONDS: u64 = 60;
 
 /// The helper. Parameters: this window's process, the program that opens an app, the app, the marker, the old app that was kept, the note, the version, where the new app goes back to, how many seconds the
-/// new build has, and the sentence of the note. The old app is kept at the very place where the new one goes back to when the exchange could not move it into `previous` (`swap::replace`): `mv` of one folder
+/// new build has, the sentence of the note and the expected marker. The old app is kept at the very place where the new one goes back to when the exchange could not move it into `previous` (`swap::replace`): `mv` of one folder
 /// onto another that is there puts it INSIDE, so then the two change places through a name that is free.
 ///
 /// What it finds when it comes to put the old app back is not always what it left. It writes down which folder the new app is (`placed`: the number of its folder, taken as the helper begins, while the app in
 /// the place is the one that `replace` put there), and a place that holds another folder at the end is not the new build's any more (the person moved the app, or put another copy in its place, newer or not):
 /// that is theirs, and the helper moves nothing and tells nothing of it. The folder that the new app is to go back to (`aside`) is made again where an update that began another try has swept the stage.
-const SCRIPT: &str = r#"pid=$1; open=$2; app=$3; pending=$4; backup=$5; note=$6; version=$7; aside=$8; up=$9; why=${10}
-placed=$(ls -di "$app" 2>/dev/null | awk '{print $1}')
+const SCRIPT: &str = r#"pid=$1; open=$2; app=$3; pending=$4; backup=$5; note=$6; version=$7; aside=$8; up=$9; why=${10}; marker=${11}
+folder() {
+  [ -d "$1" ] && [ ! -L "$1" ] && ls -di "$1" 2>/dev/null | awk '{print $1}'
+}
+placed=$(folder "$app")
+kept=$(folder "$backup")
+[ -n "$placed" ] && [ -n "$kept" ] || exit 1
 n=0
 while kill -0 "$pid" 2>/dev/null; do
   n=$((n + 1))
   if [ "$n" -gt 600 ]; then exit 0; fi
   sleep 0.2
 done
+[ "$(cat "$pending")" = "$marker" ] || exit 0
 if "$open" -n "$app" >/dev/null 2>&1; then
   n=0
   while [ -e "$pending" ]; do
+    [ "$(cat "$pending")" = "$marker" ] || exit 0
     n=$((n + 1))
     if [ "$n" -gt "$up" ]; then break; fi
     sleep 1
   done
   if [ ! -e "$pending" ]; then exit 0; fi
 fi
-rm -f "$pending"
-now=$(ls -di "$app" 2>/dev/null | awk '{print $1}')
-if [ -n "$placed" ] && [ "$now" != "$placed" ]; then exit 0; fi
+[ "$(cat "$pending")" = "$marker" ] || exit 0
+rm -f "$pending" || exit 1
+[ "$(folder "$app")" = "$placed" ] || exit 0
+[ "$(folder "$backup")" = "$kept" ] || exit 0
 mkdir -p "${aside%/*}" || exit 1
 if [ "$backup" = "$aside" ]; then
   moving="$aside.moving"
-  rm -rf "$moving"
+  [ ! -e "$moving" ] && [ ! -L "$moving" ] || exit 1
   mv "$app" "$moving" || exit 1
   if ! mv "$backup" "$app"; then mv "$moving" "$app"; exit 1; fi
   mv "$moving" "$aside"
 else
+  [ ! -e "$aside" ] && [ ! -L "$aside" ] || exit 1
   mv "$app" "$aside" || exit 1
   if ! mv "$backup" "$app"; then mv "$aside" "$app"; exit 1; fi
 fi
@@ -75,8 +84,9 @@ pub(super) fn spawn(programs: &Programs, pid: u32, root: &Path, app: &Path, vers
     if let Some(folder) = aside.parent() {
         std::fs::create_dir_all(folder).map_err(|error| io_words::why(&error))?;
     }
+    let marker = marker_for(app, version).map_err(|error| io_words::why(&error))?;
     let _ = std::fs::remove_file(&note);
-    atomic_file::write(&pending, format!("{version}\n").as_bytes(), Mode::Usual).map_err(|error| io_words::why(&error))?;
+    atomic_file::write(&pending, marker.as_bytes(), Mode::Usual).map_err(|error| io_words::why(&error))?;
     let mut command = crate::os_exec::command(&programs.sh);
     command
         .arg("-c")
@@ -92,6 +102,7 @@ pub(super) fn spawn(programs: &Programs, pid: u32, root: &Path, app: &Path, vers
         .arg(&aside)
         .arg(up_within.to_string())
         .arg(tr!("the new build did not start, so the old one was put back"))
+        .arg(marker.trim_end())
         .env("PATH", "/usr/bin:/bin")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -170,12 +181,37 @@ fn start_reopen(programs: &Programs, pid: u32, app: &Path, forward: bool) -> Res
     command.spawn().map(drop).map_err(|error| io_words::not_started("sh", &error))
 }
 
-/// The new build says it came up: where the marker names this build's own version, it is taken away, which is what the helper waits for, and the way back that the update put aside (`replace_keeping`) goes with
-/// it, for the build that ran is the way back now. True where the marker was there. A marker that names another version is none of this build's and is left.
+/// A second copy of the same release can share the data folder. Only the bundle we placed may acknowledge this restart.
+pub(super) fn marker_for(app: &Path, version: &str) -> std::io::Result<String> {
+    let meta = std::fs::symlink_metadata(app)?;
+    if !meta.is_dir() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        Ok(format!("{version}\n{}:{}\n", meta.dev(), meta.ino()))
+    }
+    #[cfg(not(unix))]
+    Ok(format!("{version}\n"))
+}
+
 pub fn came_up(root: &Path, own: &str) -> bool {
+    acknowledge(root, own, || super::running::bundle_of(&std::env::current_exe().ok()?))
+}
+
+pub(super) fn acknowledge(root: &Path, own: &str, running: impl FnOnce() -> Option<std::path::PathBuf>) -> bool {
     let pending = pending_file(root);
     let Some(text) = crate::os_fs::read_text_up_to(&pending, 256) else { return false };
-    let said = !own.is_empty() && text.lines().next().is_some_and(|line| line.trim() == own) && std::fs::remove_file(&pending).is_ok();
+    let mut lines = text.lines();
+    if own.is_empty() || lines.next().map(str::trim) != Some(own) {
+        return false;
+    }
+    // Older helpers wrote only the version. A partial or malformed identity must never match.
+    if lines.next().is_some() && running().and_then(|app| marker_for(&app, own).ok()).as_ref() != Some(&text) {
+        return false;
+    }
+    let said = std::fs::remove_file(&pending).is_ok();
     if said {
         let_go(root, own);
     }

@@ -239,6 +239,20 @@ exit 0
     }
 
     #[test]
+    fn signed_download_survives_a_failed_install_and_a_second_start() {
+        let release = Release::signed("mac-restart");
+        let fetch = || release.fetch_as(Some(&release.key), Some(VERSION));
+        release.put("sig.bin", SIG_OTHER_KEY);
+        assert!(matches!(fetch(), (Outcome::Failed(Failure::Signature), _)));
+        assert!(!release.tag_dir().join(NAME).exists());
+        release.serve_list(DL_LIST, DL_LIST_SIG);
+        let (Outcome::Whole(image), Trust::Signed) = fetch() else { panic!("expected a signed image") };
+        crate::mac_install::kit::restart_after_failure(&release.root, &image, VERSION, || {
+            assert_eq!(fetch(), (Outcome::Had(image.clone()), Trust::Signed));
+        });
+    }
+
+    #[test]
     fn a_release_whose_list_is_signed_by_the_key_is_taken_and_told_signed_and_the_pair_is_kept() {
         let release = Release::signed("signed");
         let (outcome, trust) = release.fetch();
