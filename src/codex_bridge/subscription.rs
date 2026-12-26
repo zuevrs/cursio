@@ -703,44 +703,28 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                         }
                         continue;
                     }
-                    if v["method"] == "thread/realtime/transcript/delta" && v["params"]["role"] == "user"
+                    if let Some(id) = v["params"]["realtimeSessionId"].as_str() && id != session {
+                        return Err("Voice session changed")
+                    }
+                    if v["id"].is_null() && v["method"] == "thread/realtime/transcript/delta" && v["params"]["role"] == "user"
                         && v["params"]["threadId"] == thread && v["params"]["delta"].as_str().is_some_and(|s| !s.trim().is_empty()) {
                         interrupt.pending = None;
                         if waiting { speech_id += 2; waiting = false; }
-                    }
-                    if let Some(id) = v["params"]["realtimeSessionId"].as_str() && id != session {
-                        return Err("Voice session changed")
                     }
                     if let Some(request) = interrupt.cancel(&v, thread) {
                         server.send(request)?;
                         if probe.is_some() { println!("Turn cancelling"); }
                         continue;
                     }
-                    let ready = if interrupt.acknowledged(&v)? {
+                    if interrupt.acknowledged(&v)? {
                         if probe.is_some() { println!("Turn cancelled"); }
-                        if interrupt.waiting { None } else { interrupt.pending.take() }
                     } else {
                         event(&v,thread)?;
                         signals.observe(&v);
-                        if !handover.observe(&v) || (press.is_none() && tasks.is_none()) { None } else {
-                            let line = dialogue.observe(&v, thread, session, &mut dispatch, &mut next, &press);
-                            if line.is_some() && probe.is_some() { println!("Window turn complete"); }
-                            if interrupt.waiting {
-                                if line.is_some() { interrupt.pending = line; }
-                                None
-                            } else { line }
-                        }
-                    };
-                    if let Some((text, handoff)) = ready {
-                        if dispatch.busy() || next.is_some() || deadline.is_some_and(|at| Instant::now() >= at) { continue }
-                        let outcome = route_order(&text, thread, &mut press, stop, &mut next, &mut dispatch, handoff);
-                        if probe.is_some() && dispatch.busy() { println!("Thread request sent"); }
-                        if let Some(result) = outcome {
-                            waiting = true;
-                            current(stop)?;
-                            speech_id += 2;
-                            server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
-                            println!("Window result sent");
+                        if handover.observe(&v) && (press.is_some() || tasks.is_some())
+                            && let Some(line) = dialogue.observe(&v, thread, session, &mut dispatch, &mut next, &press) {
+                            if probe.is_some() { println!("Window turn complete"); }
+                            interrupt.pending = Some(line);
                         }
                     }
                     if let Some(words) = probe.as_mut() {
@@ -774,6 +758,19 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
             dispatch.interrupt();
             next = None;
         }
+        let ready = super::live::media::release(&mut interrupt.pending, drained, interrupt.waiting, stop);
+        if let Some((text, handoff)) = ready && !dispatch.busy() && next.is_none()
+            && deadline.is_none_or(|at| Instant::now() < at) {
+            let outcome = route_order(&text, thread, &mut press, stop, &mut next, &mut dispatch, handoff);
+            if probe.is_some() && dispatch.busy() { println!("Thread request sent"); }
+            if let Some(result) = outcome {
+                waiting = true;
+                current(stop)?;
+                speech_id += 2;
+                server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
+                println!("Window result sent");
+            }
+        }
         if drained && !waiting && !interrupt.waiting && let Some(result) = dispatch.result() {
             current(stop)?;
             waiting = true;
@@ -794,7 +791,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
         // Keep WebRTC duplex. Only gate capture for external system speech,
         // which the host cannot subtract from its echo reference.
         let grant = playback.grant(dispatch.reading);
-        if muted != grant {
+        if muted != grant || dispatch.muted.load(Ordering::Acquire) != grant {
             host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":grant,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
             muted = grant;
             dispatch.muted.store(grant, Ordering::Release);
