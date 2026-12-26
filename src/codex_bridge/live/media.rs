@@ -6,14 +6,21 @@ use std::time::{Duration, Instant};
 pub(crate) fn receive<T>(input: &Receiver<T>, until: Instant, stop: &AtomicBool, failure: &'static str)
     -> Result<T, &'static str>
 {
+    receive_while(input, until, || stop.load(Ordering::Acquire), failure)
+}
+
+pub(crate) fn receive_while<T>(input: &Receiver<T>, until: Instant, cancelled: impl Fn() -> bool, failure: &'static str)
+    -> Result<T, &'static str>
+{
     loop {
-        if stop.load(Ordering::Acquire) { return Err("Cancelled") }
+        if cancelled() { return Err("Cancelled") }
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() { return Err(failure) }
         let wait = left.min(Duration::from_millis(50));
         match input.recv_timeout(wait) {
             Ok(value) => {
-                if stop.load(Ordering::Acquire) { return Err("Cancelled") }
+                if cancelled() { return Err("Cancelled") }
+                if Instant::now() >= until { return Err(failure) }
                 return Ok(value)
             }
             Err(RecvTimeoutError::Disconnected) => return Err(failure),

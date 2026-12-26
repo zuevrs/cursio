@@ -1,0 +1,326 @@
+//! One attempt owns both workers and the whole remote handshake. An RPC
+//! acknowledgement alone says nothing about the remote audio transport.
+use super::super::live::media;
+use super::Result;
+use serde_json::Value;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
+use std::time::{Duration, Instant};
+
+// A stalled child can fill its stdin with one history-bearing request.
+// Keep the owner free to kill the child on cancellation. At most one normal
+// write is outstanding. Teardown can enqueue mute and close without waiting.
+pub(super) struct Writer(SyncSender<(Vec<u8>, Sender<()>)>);
+
+impl Writer {
+    pub(super) fn new(mut input: impl std::io::Write + Send + 'static) -> Result<Self> {
+        let (sender, pending) = mpsc::sync_channel::<(Vec<u8>, Sender<()>)>(2);
+        std::thread::Builder::new().name("Voice writer".into()).spawn(move || {
+            for (bytes, done) in pending {
+                if input.write_all(&bytes).and_then(|_| input.flush()).is_err() { break }
+                let _ = done.send(());
+            }
+        }).map_err(|_| "Voice writer")?;
+        Ok(Self(sender))
+    }
+
+    pub(super) fn queue(&self, bytes: Vec<u8>) -> Result<Receiver<()>> {
+        let (done, sent) = mpsc::channel();
+        self.0.try_send((bytes, done)).map_err(|_| "Voice pipe unavailable")?;
+        Ok(sent)
+    }
+}
+
+// A failed worker wakes its peer without turning a failure into user hangup.
+// Join before returning so a later call never inherits a pending voice claim.
+pub(super) fn parallel<A: Send, B>(
+    failed: &AtomicBool,
+    local: impl FnOnce() -> Result<A> + Send,
+    server: impl FnOnce() -> Result<B>,
+) -> Result<(A, B)> {
+    fn run<T>(failed: &AtomicBool, work: impl FnOnce() -> Result<T>) -> Result<T> {
+        work().inspect_err(|_| failed.store(true, Ordering::Release))
+    }
+
+    std::thread::scope(|scope| {
+        let worker = std::thread::Builder::new().name("Voice setup".into())
+            .spawn_scoped(scope, || run(failed, local)).map_err(|_| "Voice worker")?;
+        let remote = run(failed, server);
+        let media = worker.join().map_err(|_| "Voice setup failed")?;
+        match (media, remote) {
+            (Ok(local), Ok(server)) => Ok((local, server)),
+            (Err(error), Ok(_) | Err("Cancelled")) => Err(error),
+            (_, Err(error)) => Err(error),
+        }
+    })
+}
+
+pub(super) struct Timing {
+    origin: Instant,
+    enabled: bool,
+}
+
+impl Timing {
+    pub(super) fn new(enabled: bool) -> Self {
+        Self { origin: Instant::now(), enabled }
+    }
+
+    pub(super) fn mark(&self, phase: &'static str) {
+        if self.enabled { println!("Voice {phase} +{} ms", self.origin.elapsed().as_millis()); }
+    }
+}
+
+pub(super) const START: u64 = 8;
+pub(super) const STOP: u64 = 9;
+const REMOTE: Duration = Duration::from_secs(45);
+pub(super) const TRANSPORT: Duration = Duration::from_secs(20);
+
+// Codex submits the operation before returning the empty RPC response.
+// The matching session and thread must both be established before applying
+// the SDP. Progress never resets the remote budget.
+pub(super) fn negotiate(
+    thread: &str,
+    session: &str,
+    timing: &Timing,
+    now: impl Fn() -> Instant,
+    mut next: impl FnMut(Instant) -> Result<Value>,
+    apply: impl FnOnce(String, Instant) -> Result<()>,
+) -> Result<()> {
+    let end = now() + REMOTE;
+    let (mut accepted, mut started, mut answer) = (false, false, None);
+    loop {
+        let v = next(end)?;
+        let p = &v["params"];
+        if let Some(value) = p.get("realtimeSessionId") && !value.is_null() && value != session {
+            return Err("Voice session changed")
+        }
+        if v["id"] == START {
+            if accepted || v.get("method").is_some() || v.get("error").is_some() || !v["result"].is_object() {
+                return Err("Realtime start declined")
+            }
+            accepted = true;
+            timing.mark("start acknowledged");
+        } else {
+            match v["method"].as_str() {
+                Some("thread/realtime/started") if !started && v.get("id").is_none() => {
+                    if p["threadId"] != thread || p["version"] != "v3" || p["realtimeSessionId"] != session {
+                        return Err("Voice identity mismatch")
+                    }
+                    started = true;
+                    timing.mark("remote started");
+                }
+                Some("thread/realtime/sdp") if answer.is_none() && v.get("id").is_none() => {
+                    if p["threadId"] != thread { return Err("Unexpected voice answer") }
+                    let sdp = p["sdp"].as_str().filter(|s| !s.trim().is_empty() && s.len() <= 65536).ok_or("Voice answer")?;
+                    answer = Some(sdp.to_owned());
+                    timing.mark("remote answer");
+                }
+                _ => super::event(&v, thread)?,
+            }
+        }
+        if accepted && started && let Some(sdp) = answer.take() {
+            timing.mark("applying answer");
+            return apply(sdp, now() + TRANSPORT)
+        }
+    }
+}
+
+pub(super) const BACKLOG: usize = 64;
+
+// The server may revoke the session while the local host is attaching.
+// Preserve normal frames for the live loop, in order, within the pipe bound.
+pub(super) fn check_pending(
+    output: &Receiver<Value>,
+    pending: &mut VecDeque<Value>,
+    thread: &str,
+    session: &str,
+) -> Result<()> {
+    loop {
+        match output.try_recv() {
+            Ok(frame) => {
+                if pending.len() >= BACKLOG { return Err("Voice setup overflow") }
+                if let Some(id) = frame["params"]["realtimeSessionId"].as_str() && id != session {
+                    return Err("Voice session changed")
+                }
+                super::event(&frame, thread)?;
+                pending.push_back(frame);
+            }
+            Err(mpsc::TryRecvError::Empty) => return Ok(()),
+            Err(mpsc::TryRecvError::Disconnected) => return Err("Voice connection lost"),
+        }
+    }
+}
+
+// A cancelled call relinquishes both child processes without waiting for
+// a remote close. An unrelated notification cannot confirm this call.
+pub(super) fn stopped(output: &Receiver<Value>, thread: &str, stop: &AtomicBool, until: Instant) -> bool {
+    while let Ok(line) = media::receive(output, until, stop, "Stop not confirmed") {
+        if line["id"] == STOP {
+            return line.get("method").is_none() && line.get("error").is_none() && line["result"].is_object()
+        }
+        if line["method"] == "thread/realtime/closed" && line.get("id").is_none() && line["params"]["threadId"] == thread {
+            return true
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::cell::Cell;
+
+    fn signals(thread: &str, session: &str) -> [Value; 3] {
+        [
+            json!({"id":START,"result":{}}),
+            json!({"method":"thread/realtime/started","params":{
+                "threadId":thread,"version":"v3","realtimeSessionId":session}}),
+            json!({"method":"thread/realtime/sdp","params":{"threadId":thread,"sdp":"v=0"}}),
+        ]
+    }
+
+    #[test]
+    fn slow_remote_progress_does_not_consume_transport_time_or_renew_the_rpc() {
+        let start = Instant::now();
+        let now = Cell::new(start);
+        let mut frames = signals("alpha", "north").into_iter();
+        let mut delay = [REMOTE / 4, REMOTE / 2, REMOTE / 5].into_iter();
+        negotiate("alpha", "north", &Timing::new(false), || now.get(), |end| {
+            assert_eq!(end, start + REMOTE);
+            now.set(now.get() + delay.next().unwrap());
+            frames.next().ok_or("EOF")
+        }, |_, until| {
+            assert_eq!(until, now.get() + TRANSPORT);
+            now.set(now.get() + TRANSPORT / 2);
+            assert!(now.get() > start + REMOTE && now.get() < until);
+            Ok(())
+        }).unwrap();
+    }
+
+    #[test]
+    fn interrupted_attempts_never_supply_missing_signals_to_the_next_call() {
+        let [ack, started, answer] = signals("east", "first");
+        let run = |session: &str, frames: Vec<Value>| {
+            let mut queue = frames.into_iter();
+            negotiate("east", session, &Timing::new(false), Instant::now,
+                |_| queue.next().ok_or("Expired"), |_, _| Ok(()))
+        };
+        assert_eq!(run("first", vec![ack.clone(), answer.clone()]), Err("Expired"));
+        assert!(run("second", vec![started]).is_err());
+        let [accepted, fresh, sdp] = signals("east", "second");
+        assert_eq!(run("second", vec![fresh.clone()]), Err("Expired"));
+        for bad in [
+            ack.clone(), json!({"id":START,"result":null}), json!({"id":START,"error":{}}),
+            signals("west", "second")[2].clone(), json!({"method":"account/updated"}),
+            json!({"method":"thread/realtime/closed","params":{"threadId":"east"}}),
+        ] {
+            assert!(run("second", vec![ack.clone(), bad, fresh.clone(), sdp.clone()]).is_err());
+        }
+        assert!(run("second", vec![answer.clone(), answer, fresh.clone(), accepted.clone()]).is_err());
+        assert_eq!(run("second", vec![fresh, sdp, accepted]), Ok(()));
+    }
+
+    #[test]
+    fn worker_failure_interrupts_a_silent_peer_and_does_not_poison_a_new_call() {
+        let failed = AtomicBool::new(false);
+        let (_tx, rx) = mpsc::channel::<()>();
+        let (ready, waiting) = mpsc::sync_channel(0);
+        let result = parallel(&failed, move || {
+            waiting.recv().unwrap();
+            Err::<(), _>("Offer unavailable")
+        }, || {
+            ready.send(()).unwrap();
+            media::receive_while(&rx, Instant::now() + crate::testkit::slack_for(Duration::from_secs(2)),
+                || failed.load(Ordering::Acquire), "Expired")
+        });
+        assert_eq!(result, Err("Offer unavailable"));
+        let fresh = AtomicBool::new(false);
+        assert_eq!(parallel(&fresh, || Ok(()), || Ok(())), Ok(((), ())));
+        assert!(!fresh.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn shutdown_observes_only_its_own_confirmation_and_hangup_skips_the_wait() {
+        let (send, input) = mpsc::channel();
+        let stop = AtomicBool::new(true);
+        let end = Instant::now() + crate::testkit::slack_for(Duration::from_secs(2));
+        send.send(json!({"id":STOP,"result":{}})).unwrap();
+        assert!(!stopped(&input, "one", &stop, end));
+        assert!(input.try_recv().is_ok());
+        stop.store(false, Ordering::Release);
+        send.send(json!({"method":"thread/realtime/closed","params":{"threadId":"two"}})).unwrap();
+        send.send(json!({"id":STOP,"error":{},"result":{}})).unwrap();
+        assert!(!stopped(&input, "one", &stop, end));
+        send.send(json!({"method":"thread/realtime/closed","params":{"threadId":"one"}})).unwrap();
+        assert!(stopped(&input, "one", &stop, end));
+        drop(send);
+        assert!(!stopped(&input, "one", &stop, end));
+    }
+
+    #[test]
+    fn blocked_writer_can_be_abandoned_without_replaying_the_request() {
+        struct Blocked(Sender<Vec<u8>>, Receiver<()>);
+        impl std::io::Write for Blocked {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                self.0.send(data.to_vec()).unwrap();
+                self.1.recv().unwrap();
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+
+        let (sent, writes) = mpsc::channel();
+        let (release, stalled) = mpsc::channel();
+        let writer = Writer::new(Blocked(sent, stalled)).unwrap();
+        let receipt = writer.queue(vec![7, 3]).unwrap();
+        let limit = Instant::now() + crate::testkit::slack_for(Duration::from_secs(2));
+        assert_eq!(writes.recv_timeout(crate::testkit::slack_for(Duration::from_secs(2))).unwrap(), vec![7, 3]);
+        let stop = AtomicBool::new(true);
+        assert_eq!(media::receive(&receipt, limit, &stop, "Expired"), Err("Cancelled"));
+        drop(writer);
+        release.send(()).unwrap();
+        assert!(receipt.recv_timeout(crate::testkit::slack_for(Duration::from_secs(2))).is_ok());
+        assert_eq!(writes.recv_timeout(crate::testkit::slack_for(Duration::from_secs(2))), Err(mpsc::RecvTimeoutError::Disconnected));
+    }
+
+    #[test]
+    fn queued_remote_close_prevents_partial_readiness_during_device_setup() {
+        let (tx, rx) = mpsc::channel();
+        let mut pending = VecDeque::new();
+        let frame = json!({"method":"thread/realtime/itemAdded","params":{"threadId":"oak","item":{"type":"message"}}});
+        tx.send(frame.clone()).unwrap();
+        check_pending(&rx, &mut pending, "oak", "sun").unwrap();
+        assert_eq!(pending.front(), Some(&frame));
+        tx.send(json!({"method":"thread/realtime/closed","params":{"threadId":"oak"}})).unwrap();
+        assert!(check_pending(&rx, &mut pending, "oak", "sun").is_err());
+        drop(tx);
+        assert!(check_pending(&rx, &mut pending, "oak", "sun").is_err());
+    }
+
+    #[test]
+    fn expired_local_answer_is_terminal_and_a_fresh_attempt_can_open() {
+        let clock = Cell::new(Instant::now());
+        let stop = AtomicBool::new(false);
+        let (old_tx, old_rx) = mpsc::channel();
+        let mut frames = signals("maple", "earlier").into_iter();
+        let outcome = negotiate("maple", "earlier", &Timing::new(false), || clock.get(),
+            |_| frames.next().ok_or("EOF"), |_, until| {
+                clock.set(until);
+                let remaining = until.saturating_duration_since(clock.get());
+                media::receive(&old_rx, Instant::now() + remaining, &stop, "Expired")
+            });
+        assert_eq!(outcome, Err("Expired"));
+        old_tx.send(()).unwrap();
+
+        let (tx, fresh) = mpsc::channel();
+        let mut frames = signals("maple", "later").into_iter();
+        negotiate("maple", "later", &Timing::new(false), || clock.get(),
+            |_| frames.next().ok_or("EOF"), |_, until| {
+                tx.send(()).unwrap();
+                media::receive(&fresh, until, &stop, "Expired")
+            }).unwrap();
+        assert_eq!(old_rx.try_recv(), Ok(()));
+    }
+}

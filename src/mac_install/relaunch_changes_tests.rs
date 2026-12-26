@@ -32,6 +32,7 @@ enum Change {
     AnotherCopy,
     /// The folder that holds the app can no longer be written to.
     FolderLocked,
+    ProgramReplaced,
     BackupMoved,
     LaterAttempt,
 }
@@ -66,7 +67,10 @@ fn world(name: &str) -> World {
     let root = base.join("Data folder's");
     let previous = previous_of(&root, &app).unwrap();
     for (place, who) in [(&app, "new"), (&previous, "old")] {
-        std::fs::create_dir_all(place.join("Contents")).unwrap();
+        let contents = place.join("Contents");
+        std::fs::create_dir_all(contents.join("MacOS")).unwrap();
+        std::fs::write(contents.join("Info.plist"), "<plist><dict/></plist>").unwrap();
+        std::fs::write(contents.join("MacOS/cursio"), who).unwrap();
         std::fs::write(place.join("Contents").join("who"), who).unwrap();
     }
     let aside = staged(&root, &app, VERSION).unwrap();
@@ -92,6 +96,10 @@ impl World {
                 sq(self.moved.parent().unwrap())
             ),
             Change::LaterAttempt => format!("printf later > {}", sq(&pending_file(&self.root))),
+            Change::ProgramReplaced => {
+                let program = sq(&self.app.join("Contents/MacOS/cursio"));
+                format!("mv {program} {program}.saved && printf later > {program}")
+            }
             Change::BackupMoved => format!("mkdir -p {} && mv {} {moved}", sq(self.moved.parent().unwrap()), sq(&self.previous)),
             Change::FolderLocked => format!("chmod a-w {parent}"),
         }
@@ -145,7 +153,7 @@ impl World {
     /// The old app is back in the place, the new one is in its stage, and the note says so.
     fn put_back(&self, new: &str) {
         assert_eq!((who(&self.app), who(&self.aside)), ("old".to_string(), new.to_string()), "the old app is back, the new one is in its stage");
-        assert_eq!(self.note(), Some(format!("{VERSION}\n{PUT_BACK}\n")));
+        assert_eq!(self.note(), Some(format!("{VERSION}\n{PUT_BACK}\n{}\n", super::relaunch::build_id(&self.app).unwrap())));
         assert!(!pending_file(&self.root).exists(), "the marker does not outlive the start");
         assert!(!self.previous.exists(), "the way back is the app again");
         assert_eq!(self.opens(), 2, "the new app, which could not be opened, and then the old one in its place");
@@ -231,4 +239,12 @@ fn the_helper_of_an_earlier_try_leaves_the_later_marker_and_both_apps_alone() {
     assert_eq!(who(&world.previous), "old");
     assert_eq!(world.note(), None);
     assert_eq!(world.opens(), 1);
+}
+
+#[test]
+fn replacing_the_executable_inside_the_same_bundle_cancels_rollback() {
+    let world = world("mac-relaunch-changes-program");
+    assert_eq!(world.run(Change::ProgramReplaced), "0");
+    world.left_alone("new", "gone");
+    assert_eq!(std::fs::read(world.app.join("Contents/MacOS/cursio")).unwrap(), b"later");
 }

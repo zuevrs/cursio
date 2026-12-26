@@ -113,7 +113,7 @@ fn visible(name: &str) -> bool {
 
 // File identity alone does not distinguish a hard link into another home.
 #[cfg(windows)]
-fn single_name(file: &fs::File) -> bool {
+pub(crate) fn single_name(file: &fs::File) -> bool {
     use std::os::windows::io::AsRawHandle;
     use std::ffi::c_void;
     #[repr(C)]

@@ -2,9 +2,9 @@
 //! start from an adapter. Both the credentials and the media stay with Codex.
 use serde_json::{Value, json};
 use super::presets;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
@@ -14,6 +14,8 @@ pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChan
 
 pub(crate) mod assignment;
 mod sequence;
+mod connection;
+use connection::Timing;
 mod route;
 mod dialogue;
 pub(crate) use route::Choice;
@@ -110,10 +112,11 @@ impl Preview {
         let capture = Arc::new(Capture::default());
         let input = capture.clone();
         let flag = stop.clone();
+        let timing = Timing::new(assignment::tracing());
         let (tx, events) = mpsc::channel();
         let (attach, grants) = mpsc::sync_channel(1);
         std::thread::Builder::new().name("Codex voice preview".into()).spawn(move || {
-            let stage = perform(&saved, true, &flag, Some((&tx, &grants, tasks.as_ref(), &input)), source.as_deref(), press);
+            let stage = perform(timing, &saved, true, &flag, Some((&tx, &grants, tasks.as_ref(), &input)), source.as_deref(), press);
             let _ = tx.send(stage);
         }).ok()?;
         Some(Self { stop, events, attach, capture })
@@ -163,9 +166,10 @@ const SECOND: Duration = Duration::from_secs(1);
 
 struct Pipe {
     child: Child,
-    input: ChildStdin,
+    input: connection::Writer,
     output: Receiver<Value>,
     media: bool,
+    failed: Arc<AtomicBool>,
     until: Instant,
 }
 
@@ -193,7 +197,7 @@ fn read_message(reader: &mut impl BufRead, media: bool) -> Option<Value> {
 }
 
 impl Pipe {
-    fn open(media: bool, folder: &Path, home: &Path) -> Result<Self> {
+    fn open(media: bool, folder: &Path, home: &Path, failed: Arc<AtomicBool>) -> Result<Self> {
         let path = Path::new(PACKAGE).join(if media { "codex-resources/voice/bin/codex-voice-host" }
             else { "CodexCLI.app/Contents/MacOS/codex" });
         if path.canonicalize().ok().as_ref() != Some(&path) { return Err("Missing Codex package") }
@@ -209,10 +213,14 @@ impl Pipe {
             cmd.current_dir(folder).args(["app-server","--stdio","--forced-login-method","chatgpt","-c","mcp_servers={}"]);
         }
         let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_| "Codex could not start")?;
-        let input = child.stdin.take().ok_or("stdin")?;
+        let stdin = child.stdin.take().ok_or("stdin")?;
         let mut reader = BufReader::new(child.stdout.take().ok_or("stdout")?);
-        let (tx, output) = mpsc::sync_channel(64);
-        let pipe = Self { child, input, output, media, until: Instant::now() + SECOND * 40 };
+        let (tx, output) = mpsc::sync_channel(connection::BACKLOG);
+        let input = connection::Writer::new(stdin).inspect_err(|_| {
+            let _ = child.kill();
+            let _ = child.wait();
+        })?;
+        let pipe = Self { child, input, output, media, failed, until: Instant::now() + SECOND * 40 };
         std::thread::Builder::new().name("voice control".into()).spawn(move || {
             while let Some(message) = read_message(&mut reader, media) {
                 if tx.send(message).is_err() { break }
@@ -221,31 +229,40 @@ impl Pipe {
         Ok(pipe)
     }
 
-    fn send(&mut self, message: Value) -> Result<()> {
+    fn encode(&self, message: Value) -> Result<Vec<u8>> {
         let mut bytes = serde_json::to_vec(&message).map_err(|_| "Invalid voice request")?;
         if self.media {
             if bytes.len() > MAX { return Err("Voice frame too long") }
-            self.input.write_all(&(bytes.len() as u32).to_be_bytes()).map_err(|_| "Voice host closed")?;
+            let size = (bytes.len() as u32).to_be_bytes();
+            bytes.splice(..0, size);
         } else { bytes.push(b'\n') }
-        self.input.write_all(&bytes).and_then(|_| self.input.flush()).map_err(|_| "Codex closed")
+        Ok(bytes)
     }
 
-    fn read(&self) -> Result<Value> {
-        self.output.recv_timeout(self.until.saturating_duration_since(Instant::now()).min(SECOND * 12))
-            .map_err(|_| if self.media { "No voice host reply" } else { "No app server reply" })
+    fn queue(&self, message: Value) -> Result<Receiver<()>> {
+        self.input.queue(self.encode(message)?)
+    }
+
+    fn send(&self, message: Value, stop: &AtomicBool) -> Result<()> {
+        let bytes = self.encode(message)?;
+        self.check(stop)?;
+        let sent = self.input.queue(bytes)?;
+        super::live::media::receive_while(&sent, self.until.min(Instant::now() + connection::TRANSPORT),
+            || stop.load(Ordering::Acquire) || self.failed.load(Ordering::Acquire), "Voice write failed")
+    }
+
+    fn check(&self, stop: &AtomicBool) -> Result<()> {
+        current(stop)?;
+        current(&self.failed)?;
+        if Instant::now() >= self.until { return Err("Voice setup timed out") }
+        Ok(())
     }
 
     fn exchange(&mut self, message: Value, expected: &'static str, stop: &AtomicBool) -> Result<Value> {
-        current(stop)?;
-        self.send(message)?;
-        let reply = super::live::media::receive(&self.output, self.until.min(Instant::now() + SECOND * 20), stop, expected)?;
-        if reply["type"] != expected { return Err(expected) }
-        Ok(reply)
-    }
-
-    fn host(&mut self, message: Value, expected: &'static str) -> Result<Value> {
-        self.send(message)?;
-        let reply = self.read()?;
+        self.send(message, stop)?;
+        let until = self.until.min(Instant::now() + connection::TRANSPORT);
+        let reply = super::live::media::receive_while(&self.output, until,
+            || stop.load(Ordering::Acquire) || self.failed.load(Ordering::Acquire), expected)?;
         if reply["type"] != expected { return Err(expected) }
         Ok(reply)
     }
@@ -264,8 +281,8 @@ trait Requests {
     fn rpc_observing(&mut self, id: u64, method: &'static str, params: Value,
                      mut updated: impl FnMut(&Value) -> Result<()>) -> Result<Value> {
         let started = Instant::now();
-        let trace = std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some();
-        if trace { println!("Voice check {id} begin"); }
+        let trace = assignment::tracing();
+        if trace { println!("Voice check {method} begin"); }
         self.request(json!({"id":id,"method":method,"params":params}))?;
         loop {
             let v = self.reply()?;
@@ -275,7 +292,7 @@ trait Requests {
                 continue;
             }
             if v["id"] == id && v.get("method").is_none() && v.get("error").is_none() {
-                if trace { println!("Voice check {id} {} ms", started.elapsed().as_millis()); }
+                if trace { println!("Voice check {method} {} ms", started.elapsed().as_millis()); }
                 return v.get("result").cloned().ok_or(method)
             }
             if v.get("id").is_some() { return Err("Session changed") }
@@ -290,18 +307,16 @@ struct Startup<'a> {
     stop: &'a AtomicBool,
 }
 
-fn startup_reply(output: &Receiver<Value>, until: Instant, stop: &AtomicBool) -> Result<Value> {
-    super::live::media::receive(output, until, stop, "No app server reply")
+fn startup_reply(output: &Receiver<Value>, until: Instant, stop: &AtomicBool, failed: &AtomicBool) -> Result<Value> {
+    super::live::media::receive_while(output, until, || stop.load(Ordering::Acquire) || failed.load(Ordering::Acquire), "No app server reply")
 }
 
 impl Requests for Startup<'_> {
     fn request(&mut self, message: Value) -> Result<()> {
-        current(self.stop)?;
-        if Instant::now() >= self.pipe.until { return Err("No app server reply") }
-        self.pipe.send(message)
+        self.pipe.send(message, self.stop)
     }
     fn reply(&mut self) -> Result<Value> {
-        startup_reply(&self.pipe.output, self.pipe.until, self.stop)
+        startup_reply(&self.pipe.output, self.pipe.until, self.stop, &self.pipe.failed)
     }
 }
 
@@ -694,7 +709,8 @@ const DEVICE_CHANGED: &str = "Voice device changed";
 
 fn endpoints(host: &mut Pipe, stop: &AtomicBool) -> Result<(String, String)> {
     let mut selected = |kind: &str| {
-        let reply = host.exchange(json!({"type":"listDevices","kind":kind}), "deviceList", stop).map_err(|_| DEVICE_CHANGED)?;
+        let reply = host.exchange(json!({"type":"listDevices","kind":kind}), "deviceList", stop)
+            .map_err(|error| if error == "Cancelled" { error } else { DEVICE_CHANGED })?;
         let devices = reply["devices"].as_array().ok_or(DEVICE_CHANGED)?;
         route::selected(devices.iter().map(|d| (d["name"].as_str(), d["isDefault"].as_bool())))
     };
@@ -707,70 +723,62 @@ fn verify_devices(host: &mut Pipe, stop: &AtomicBool, microphone: &str, speaker:
     Ok(())
 }
 
-fn connect(v3: Vec<String>, choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, items: Vec<Value>, stop: &AtomicBool, ui: Option<CallUi<'_>>, mut press: Option<WindowPress>) -> Result<()> {
+fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, items: Vec<Value>, stop: &AtomicBool, ui: Option<CallUi<'_>>, mut press: Option<WindowPress>) -> Result<()> {
     current(stop)?;
-    let end = Instant::now() + SECOND * 45;
     // A multi-action trial needs time for the agent's own approval review.
     // The CLI, ordinary calls and short probes retain their existing budgets.
-    let probe = std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some();
+    let probe = assignment::tracing();
     let long = ui.is_some() && probe && std::env::var("CURSIO_VOICE_PROBE_CHAIN").as_deref() == Ok("1");
-    let deadline = call_deadline(Instant::now(), ui.is_none() || probe, long);
-    server.until = end;
-    host.until = end;
+
     let tasks = ui.and_then(|(_, _, tasks, _)| tasks);
     let instruction = if press.as_ref().is_some_and(|w| w.task.is_some()) || tasks.is_some() { WINDOW_CALL } else { CONVERSATION };
+    // Permission can change during setup. Check before the paid request
+    // and again before opening devices after the remote wait.
+    if choice.has_access.is_some_and(|check| !check()) { return Err(DEVICE_CHANGED) }
     println!("Starting Codex Voice V3");
-    server.send(json!({"id":8,"method":"thread/realtime/start","params":{
+    timing.mark("sending start");
+    server.send(json!({"id":connection::START,"method":"thread/realtime/start","params":{
         "threadId":thread,"version":"v3","outputModality":"audio","realtimeSessionId":session,
         "initialItems":items,"prompt":instruction,"realtimeStartInstructions":instruction,
         "includeStartupContext":false,"clientManagedHandoffs":true,"transport":{"type":"webrtc","sdp":sdp}
-    }}))?;
-    let (mut accepted, mut started, mut answer) = (false,false,None);
-    while !accepted || !started || answer.is_none() {
-        let v = super::live::media::receive(&server.output, end, stop, "Voice connection lost")?;
-        if v["id"] == 8 {
-            if !v["error"].is_null() {
-                eprintln!("Start rejected, code {}",v["error"]["code"].as_i64().unwrap_or_default());
-                return Err("Realtime start declined")
-            }
-            accepted = v.get("result").is_some();
-            continue
-        }
-        let p = &v["params"];
-        match v["method"].as_str() {
-            Some("thread/realtime/started") if !started && v["id"].is_null() => {
-                if p["threadId"] != thread || p["version"] != "v3" || p["realtimeSessionId"] != session { return Err("Voice identity mismatch") }
-                started = true;
-            }
-            Some("thread/realtime/sdp") if v["id"].is_null() => {
-                if p["threadId"] != thread || answer.is_some() { return Err("Unexpected voice answer") }
-                answer = Some(p["sdp"].as_str().filter(|s| !s.is_empty() && s.len() <= 65536).ok_or("Voice answer")?.to_owned());
-            }
-            _ => event(&v, thread)?,
-        }
-    }
-    current(stop)?;
-    host.exchange(json!({"type":"applyAnswer","sdp":answer}),"transportReady", stop)?;
+    }}), stop)?;
+    timing.mark("start sent");
+    connection::negotiate(thread, session, timing, Instant::now, |end| {
+        super::live::media::receive(&server.output, end, stop, "Voice connection lost")
+    }, |answer, until| {
+        host.until = until;
+        host.exchange(json!({"type":"applyAnswer","sdp":answer}), "transportReady", stop)?;
+        Ok(())
+    })?;
+    let mut pending = std::collections::VecDeque::new();
+    connection::check_pending(&server.output, &mut pending, thread, session)?;
+    timing.mark("transport ready");
     println!("WebRTC connected");
     current(stop)?;
     host.until = Instant::now() + SECOND * 5;
     if choice.has_access.is_some_and(|check| !check()) { return Err(DEVICE_CHANGED) }
     let (microphone, speaker) = endpoints(host, stop)?;
     choice.route.lock().map_err(|_| DEVICE_CHANGED)?.devices(&microphone, &speaker)?;
-    host.until = Instant::now() + SECOND * 20;
+    host.until = Instant::now() + connection::TRANSPORT;
     let selection = json!({"microphone":microphone,"speaker":speaker});
     host.exchange(json!({"type":"openDevices","selection":selection}),"devicesOpened", stop).map_err(|_| DEVICE_CHANGED)?;
+    timing.mark("devices opened");
     host.until = Instant::now() + SECOND * 3;
     verify_devices(host, stop, &microphone, &speaker)?;
+    timing.mark("devices verified");
     let mut checked = Instant::now();
     current(stop)?;
     let probe_input = Capture::default();
     let input = ui.map_or(&probe_input, |(_, _, _, input)| input);
     let mut muted = input.requested.load(Ordering::Acquire);
     host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
+    current(stop)?;
+    connection::check_pending(&server.output, &mut pending, thread, session)?;
     input.applied.store(muted, Ordering::Release);
     let mut catalog = ui.map(|_| presets::Connection::new(v3));
     if let Some((tx, _, _, _)) = ui { tx.send(Stage::Listening).map_err(|_| "Cancelled")?; }
+    timing.mark("listening");
+    let deadline = call_deadline(Instant::now(), ui.is_none() || probe, long);
     println!("Listening");
     let mut heard = false;
     let mut delivery = super::live::media::Delivery::default();
@@ -790,6 +798,7 @@ fn connect(v3: Vec<String>, choice: &Choice, server: &mut Pipe, host: &mut Pipe,
 
     while deadline.is_none_or(|limit| Instant::now() < limit) {
         current(stop)?;
+        server.until = Instant::now() + connection::TRANSPORT;
         if checked.elapsed() >= SECOND {
             if choice.has_access.is_some_and(|check| !check()) { return Err(DEVICE_CHANGED) }
             host.until = Instant::now() + SECOND * 2;
@@ -800,7 +809,7 @@ fn connect(v3: Vec<String>, choice: &Choice, server: &mut Pipe, host: &mut Pipe,
         let mut drained = false;
         for _ in 0..64 {
             current(stop)?;
-            match server.output.try_recv() {
+            match pending.pop_front().map_or_else(|| server.output.try_recv(), Ok) {
                 Ok(v) => {
                     if let Some(id) = v["id"].as_i64() && v.get("method").is_none()
                         && let Some(connection) = &mut catalog
@@ -831,7 +840,7 @@ fn connect(v3: Vec<String>, choice: &Choice, server: &mut Pipe, host: &mut Pipe,
                         if waiting { speech_id += 2; waiting = false; }
                     }
                     if let Some(request) = interrupt.cancel(&v, thread) {
-                        server.send(request)?;
+                        server.send(request, stop)?;
                         if probe.is_some() { println!("Turn cancelling"); }
                         continue;
                     }
@@ -869,7 +878,7 @@ fn connect(v3: Vec<String>, choice: &Choice, server: &mut Pipe, host: &mut Pipe,
                 presets::Read::Voices => json!({}),
                 _ => json!({"refreshToken":false}),
             };
-            server.send(json!({"id":id,"method":step.method(),"params":params}))?;
+            server.send(json!({"id":id,"method":step.method(),"params":params}), stop)?;
         }
         // Under sustained traffic yield to audio inspection and Stop, but never
         // advance a grant or another click ahead of a queued interruption.
@@ -879,7 +888,7 @@ fn connect(v3: Vec<String>, choice: &Choice, server: &mut Pipe, host: &mut Pipe,
             current(stop)?;
             waiting = true;
             speech_id += 2;
-            server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
+            server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}), stop)?;
             println!("Window result sent");
         }
         // Drain events received before the grant, then accept only a new turn.
@@ -902,7 +911,7 @@ fn connect(v3: Vec<String>, choice: &Choice, server: &mut Pipe, host: &mut Pipe,
                 waiting = true;
                 current(stop)?;
                 speech_id += 2;
-                server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
+                server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}), stop)?;
                 println!("Window result sent");
             }
         }
@@ -910,7 +919,7 @@ fn connect(v3: Vec<String>, choice: &Choice, server: &mut Pipe, host: &mut Pipe,
             current(stop)?;
             waiting = true;
             speech_id += 2;
-            server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
+            server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}), stop)?;
             if probe.is_some() { println!("Thread status sent"); }
         }
         host.until = deadline.unwrap_or_else(|| Instant::now() + SECOND * 2).min(Instant::now() + SECOND * 2);
@@ -969,8 +978,10 @@ fn account_catalog(live: &[String], reply: &Value) -> Option<presets::Catalog> {
         reply["voices"].as_array()?.iter().map(|option| option["voice"].as_str()))
 }
 
-fn prepare_server(saved: &Choice, folder: &Path, home: &Path, stop: &AtomicBool) -> Result<(Pipe, Vec<String>)> {
-    let mut pipe = Pipe::open(false,folder,home)?;
+fn prepare_server(failed: Arc<AtomicBool>, saved: &Choice, folder: &Path, home: &Path, stop: &AtomicBool) -> Result<(Pipe, Vec<String>)> {
+    current(stop)?;
+    current(&failed)?;
+    let mut pipe = Pipe::open(false, folder, home, failed)?;
     let mut server = Startup { pipe: &mut pipe, stop };
     server.rpc(1,"initialize",json!({"clientInfo":{"name":"cursio","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}))?;
     server.request(json!({"method":"initialized","params":{}}))?;
@@ -989,78 +1000,104 @@ fn prepare_server(saved: &Choice, folder: &Path, home: &Path, stop: &AtomicBool)
 
 // No device opens during negotiation. Prepare the local offer while checking
 // the account, then join both before any history or SDP may leave the process.
-fn prepare_media(folder: &Path, home: &Path) -> Result<(Pipe, String)> {
-    let mut host = Pipe::open(true,folder,home)?;
+fn prepare_media(folder: &Path, home: &Path, stop: &AtomicBool, failed: Arc<AtomicBool>) -> Result<(Pipe, String)> {
+    current(stop)?;
+    current(&failed)?;
+    let mut host = Pipe::open(true, folder, home, failed)?;
     let manifest = std::fs::read(Path::new(PACKAGE).join("codex-resources/voice/manifest.json")).map_err(|_| "Voice package")?;
     let meta: Value = serde_json::from_slice(&manifest).map_err(|_| "Voice manifest")?;
-    host.host(json!({"type":"hello","protocol":1,"buildCommit":meta["buildCommit"]}),"ready")?;
-    host.host(json!({"type":"initializeRuntime"}),"runtimeReady")?;
+    let end = host.until;
+    let mut setup = |request: Value, expected: &'static str| {
+        host.until = end.min(Instant::now() + SECOND * 12);
+        host.exchange(request, expected, stop)
+    };
+    setup(json!({"type":"hello","protocol":1,"buildCommit":meta["buildCommit"]}),"ready")?;
+    setup(json!({"type":"initializeRuntime"}),"runtimeReady")?;
     let lock = home.join("Library/Application Support/com.openai.codex/voice.lock");
-    host.host(json!({"type":"claimVoice","lockPath":{"Unix":lock.as_os_str().as_encoded_bytes()}}),"voiceClaimed")?;
-    let offer = host.host(json!({"type":"startTransport"}),"offer")?;
+    setup(json!({"type":"claimVoice","lockPath":{"Unix":lock.as_os_str().as_encoded_bytes()}}),"voiceClaimed")?;
+    let offer = setup(json!({"type":"startTransport"}),"offer")?;
+    host.until = end;
     let sdp = offer["sdp"].as_str().filter(|s| s.contains("m=audio") && s.len() <= 65536).ok_or("Missing voice offer")?.to_owned();
     println!("Local WebRTC audio offer ready");
     Ok((host, sdp))
 }
 
-fn start(saved: &Choice, folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Result<()> {
+fn start(timing: &Timing, saved: &Choice, folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Result<()> {
     current(stop)?;
-    let ((mut server, v3), (mut host, sdp)) = std::thread::scope(|scope| -> Result<_> {
-        let media = std::thread::Builder::new().name("Voice offer".into())
-            .spawn_scoped(scope, || prepare_media(folder, home)).map_err(|_| "Voice worker")?;
-        let server = prepare_server(saved, folder, home, stop);
-        let offer = media.join().map_err(|_| "Voice offer failed")?;
-        Ok((server?, offer?))
+    let failed = Arc::new(AtomicBool::new(false));
+    let ((mut host, sdp), (mut server, v3)) = connection::parallel(&failed, || {
+        let offer = prepare_media(folder, home, stop, failed.clone())?;
+        timing.mark("local offer");
+        Ok(offer)
+    }, || {
+        let server = prepare_server(failed.clone(), saved, folder, home, stop)?;
+        timing.mark("server prepared");
+        Ok(server)
     })?;
     if !call {
-        host.host(json!({"type":"close"}),"closed")?;
+        host.exchange(json!({"type":"close"}),"closed", stop)?;
         return Ok(())
     }
     current(stop)?;
     host.until = Instant::now() + SECOND * 5;
-    let (input, output) = endpoints(&mut host, stop)?;
-    saved.route.lock().map_err(|_| DEVICE_CHANGED)?.devices(&input, &output)?;
+    // Enumeration opens no device. Overlap it with read-only context and
+    // ephemeral thread creation. Both must finish before the final checks.
     let mut startup = Startup { pipe: &mut server, stop };
-    let items = history(&mut startup, source)?;
-    current(stop)?;
-    if !items.is_empty() { println!("Thread history prepared: {} messages",items.len()); }
-    // V3 uses the service preference. The legacy realtime.voice key is ignored.
-    let params = voice_thread(folder);
-    let thread = startup.rpc(5,"thread/start",params)?;
-    if thread["thread"]["ephemeral"] != true { return Err("Missing temporary thread") }
-    if thread["modelProvider"] != "openai" { return Err("Wrong provider") }
+    let ((), (items, thread)) = connection::parallel(&failed, || {
+        let (input, output) = endpoints(&mut host, stop)?;
+        saved.route.lock().map_err(|_| DEVICE_CHANGED)?.devices(&input, &output)?;
+        timing.mark("devices checked");
+        Ok(())
+    }, || {
+        let items = history(&mut startup, source)?;
+        // V3 uses the service preference. The legacy realtime.voice key is ignored.
+        let thread = startup.rpc(5, "thread/start", voice_thread(folder))?;
+        if thread["thread"]["ephemeral"] != true { return Err("Missing temporary thread") }
+        if thread["modelProvider"] != "openai" { return Err("Wrong provider") }
+        timing.mark("thread prepared");
+        Ok((items, thread))
+    })?;
     let id = thread["thread"]["id"].as_str().filter(|s| !s.is_empty()).ok_or("No voice thread")?;
     let owner = account(&mut startup, 6).map_err(|_| ACCOUNT_CHANGED)?;
     saved.route.lock().map_err(|_| ACCOUNT_CHANGED)?.account(identity(&owner)?).map_err(|_| ACCOUNT_CHANGED)?;
     allowance(startup.rpc(7, "account/rateLimits/read", json!({}))?)?;
+    timing.mark("final checks complete");
     let session = session_id()?;
-    let result = connect(v3, saved, &mut server,&mut host,id,&session,&sdp,items,stop,ui,press);
-    host.until = Instant::now()+SECOND;
-    let _ = host.host(json!({"type":"setAudioControls","controls":{"microphoneMuted":true,"speakerSuppressed":true}}),"audioControlsApplied");
-    server.until = Instant::now()+SECOND*2;
-    let _ = server.send(json!({"id":9,"method":"thread/realtime/stop","params":{"threadId":id}}));
-    let _ = host.host(json!({"type":"close"}),"closed");
-    while Instant::now() < server.until {
-        let Ok(line) = server.read() else { break };
-        if (line["id"] == 9 && line.get("result").is_some()) || line["method"] == "thread/realtime/closed" {
-            println!("Codex call closed");
-            return result
-        }
+    let result = connect(timing, v3, saved, &mut server, &mut host, id, &session, &sdp, items, stop, ui, press);
+    timing.mark("closing");
+    // A timed-out host can still have an old reply queued. Send shutdown
+    // commands in order and release the device claim before waiting on Codex.
+    let _ = host.queue(json!({"type":"setAudioControls","controls":{"microphoneMuted":true,"speakerSuppressed":true}}));
+    let stopping = server.queue(json!({"id":connection::STOP,"method":"thread/realtime/stop","params":{"threadId":id}}));
+    let closing = host.queue(json!({"type":"close"}));
+    // Give the two local writes one shared polling interval on hangup, even
+    // when the reader is stuck. No stale reply can acknowledge a write.
+    let flush = Instant::now() + Duration::from_millis(50);
+    for sent in [closing, stopping].into_iter().flatten() {
+        let _ = sent.recv_timeout(flush.saturating_duration_since(Instant::now()));
     }
+    drop(host);
+    if connection::stopped(&server.output, id, stop, Instant::now() + SECOND * 2) {
+        timing.mark("closed");
+        println!("Codex call closed");
+        return result
+    }
+    timing.mark("stop unconfirmed");
     result.and(Err("Stop not confirmed"))
 }
 
 pub(super) fn run(call: bool) -> i32 {
-    i32::from(perform(&Choice::default(), call, &AtomicBool::new(false), None, None, None) != Stage::Ended)
+    i32::from(perform(Timing::new(assignment::tracing()), &Choice::default(), call, &AtomicBool::new(false), None, None, None) != Stage::Ended)
 }
 
-fn perform(saved: &Choice, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Stage {
+fn perform(timing: Timing, saved: &Choice, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Stage {
     let Some(home) = std::env::var_os("HOME") else { return Stage::Failed };
     let Ok(tag) = session_id() else { return Stage::Failed };
     let folder = std::env::temp_dir().join(format!("cursio-voice-{tag}"));
     if crate::peer::private_folder(&folder).is_err() { return Stage::Failed }
-    let result = start(saved, &folder,Path::new(&home),call,stop,ui,source,press);
+    let result = start(&timing, saved, &folder, Path::new(&home), call, stop, ui, source, press);
     let _ = std::fs::remove_dir(&folder);
+    timing.mark("released");
     if stop.load(Ordering::Acquire) { return Stage::Ended }
     match result {
         Ok(()) => Stage::Ended,
@@ -1091,14 +1128,15 @@ mod tests {
     fn cancelled_setup_cannot_consume_a_late_account_reply() {
         let (send, recv) = mpsc::channel();
         let stop = AtomicBool::new(true);
+        let failed = AtomicBool::new(false);
         let now = Instant::now();
         send.send(json!({"id": 6})).unwrap();
-        assert!(startup_reply(&recv, now + SECOND, &stop).is_err());
+        assert!(startup_reply(&recv, now + SECOND, &stop, &failed).is_err());
         stop.store(false, Ordering::Release);
-        assert!(startup_reply(&recv, now, &stop).is_err());
-        assert_eq!(startup_reply(&recv, Instant::now() + SECOND, &stop).unwrap()["id"], 6);
+        assert!(startup_reply(&recv, now, &stop, &failed).is_err());
+        assert_eq!(startup_reply(&recv, Instant::now() + SECOND, &stop, &failed).unwrap()["id"], 6);
         drop(send);
-        assert!(startup_reply(&recv, Instant::now() + SECOND, &stop).is_err());
+        assert!(startup_reply(&recv, Instant::now() + SECOND, &stop, &failed).is_err());
     }
 
     #[test]

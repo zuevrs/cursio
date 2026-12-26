@@ -19,6 +19,7 @@ use serde_json::{Map, Value, json};
 /// What a numbered element was when it was listed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Listed {
+    native: super::backend::Hwnd,
     pub runtime_id: Vec<i32>,
     pub role: String,
     pub name: String,
@@ -27,6 +28,8 @@ pub(super) struct Listed {
     pub ancestors: Vec<Ancestor>,
     pub depth: usize,
     pub focused: bool,
+    // Keep the full edit value private. A shortened outline cannot detect a changed suffix.
+    value: Option<String>,
     pub actions: Vec<&'static str>,
 }
 
@@ -177,9 +180,11 @@ fn describe(number: usize, depth: usize, element: &Element, geometry: &Geometry,
 fn observed(item: &Flat<'_>) -> Listed {
     let element = item.element;
     Listed {
+        native: element.native,
         ancestors: item.ancestors.iter().copied().map(Ancestor::from).collect(),
         depth: item.depth,
         focused: element.focused,
+        value: if element.patterns.value && !element.password { element.edit_before.clone().or_else(|| element.value.clone()) } else { None },
         runtime_id: element.runtime_id.clone(),
         role: element.role.clone(),
         name: element.name.clone(),
@@ -296,8 +301,10 @@ pub(super) fn resolve<'a>(selector: &Selector, frame: &'a Frame, snapshot: &Snap
         return Err(Refusal::new("offscreen_element", "that element has no place on the screen"));
     };
     let found = Found {
+        native: entry.native,
         ancestors: entry.ancestors.clone(),
         focused: element.focused,
+        edit_before: entry.value.clone(),
         owner_pid: identity.pid,
         runtime_id: element.runtime_id.clone(),
         role: element.role.clone(),

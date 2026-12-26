@@ -26,9 +26,14 @@ const UP_WITHIN_SECONDS: u64 = 60;
 /// The window supplies both directory identities before it quits. Check them
 /// again after waiting and before rolling back, even for another copy of the same version.
 const SCRIPT: &str = r#"pid=$1; open=$2; app=$3; pending=$4; backup=$5; note=$6; version=$7; aside=$8; up=$9; why=${10}; marker=${11}
-placed=${marker#*'
+tab=$(printf '\t')
+IFS="$tab" read -r parent slot placed binary program <<EOF
+${marker#*'
 '}
-kept=${12}
+EOF
+IFS="$tab" read -r kept old_binary old_program <<EOF
+${12}
+EOF
 attempt=${13}
 identity() {
   case "$(uname -s)" in
@@ -38,6 +43,20 @@ identity() {
 }
 folder() {
   [ -d "$1" ] && [ ! -L "$1" ] && identity "$1"
+}
+program_id() {
+  case "$(uname -s)" in
+    Darwin) stat -f '%d:%i:%z:%m' "$1" ;;
+    *) stat -c '%d:%i:%s:%Y' "$1" ;;
+  esac
+}
+same_build() {
+  [ "$(folder "$1")" = "$2" ] && [ ! -L "$1/Contents" ] && [ ! -L "$1/Contents/MacOS" ] &&
+    [ -f "$1/Contents/MacOS/$3" ] && [ ! -L "$1/Contents/MacOS/$3" ] &&
+    [ "$(program_id "$1/Contents/MacOS/$3")" = "$4" ]
+}
+in_place() {
+  [ "$(folder "${app%/*}")" = "$parent" ] && same_build "$app" "$placed" "$program" "$binary"
 }
 ours() {
   [ -f "$pending" ] && [ ! -L "$pending" ] && [ "$(identity "$pending")" = "$attempt" ] && [ "$(cat "$pending")" = "$marker" ]
@@ -52,7 +71,7 @@ while kill -0 "$pid" 2>/dev/null; do
   sleep 0.2
 done
 ours || exit 0
-[ "$(folder "$app")" = "$placed" ] || { release; exit 0; }
+in_place || { release; exit 0; }
 if "$open" -n "$app" >/dev/null 2>&1; then
   n=0
   while [ -e "$pending" ]; do
@@ -67,15 +86,21 @@ ours || exit 0
 # Keep the stage reserved through the last move. Claim the failed start
 # only if the new build has not already acknowledged it.
 lock="${pending%/*}/.lock"
-( set -C; echo "$$" > "$lock" ) 2>/dev/null || exit 0
+n=0
+until ( set -C; echo "$$" > "$lock" ) 2>/dev/null; do
+  ours || exit 0
+  n=$((n + 1))
+  [ "$n" -lt 25 ] || exit 0
+  sleep 0.2
+done
 owner=$(identity "$lock") || exit 1
 unlock() {
   [ ! -L "$lock" ] && [ "$(identity "$lock")" = "$owner" ] && rm -f "$lock"
 }
 trap 'release; unlock' EXIT
 ours || exit 0
-[ "$(folder "$app")" = "$placed" ] || exit 0
-[ "$(folder "$backup")" = "$kept" ] || exit 0
+in_place || exit 0
+same_build "$backup" "$kept" "$old_program" "$old_binary" || exit 0
 stage=${aside%/*}
 [ ! -L "$stage" ] && [ ! -L "${stage%/*}" ] && [ ! -L "${backup%/*}" ] || exit 1
 mkdir -p "$stage" || exit 1
@@ -85,19 +110,20 @@ move_free() {
 }
 destination=$aside
 if [ "$backup" = "$aside" ]; then destination="$aside.moving"; fi
-move_free "$app" "$destination" || exit 1
-if ! move_free "$backup" "$app" "$kept"; then
+ours && in_place || exit 0
+move_free "$app" "$destination" "$placed" || exit 1
+if ! same_build "$backup" "$kept" "$old_program" "$old_binary" || ! move_free "$backup" "$app" "$kept"; then
   move_free "$destination" "$app" "$placed"
   exit 1
 fi
-if [ "$destination" != "$aside" ]; then move_free "$destination" "$aside"; fi
-[ "$(folder "$app")" = "$kept" ] || exit 1
+if [ "$destination" != "$aside" ]; then move_free "$destination" "$aside" "$placed"; fi
+same_build "$app" "$kept" "$old_program" "$old_binary" || exit 1
+set -C
+[ ! -L "$note" ] && [ ! -e "$note" ] && printf '%s\n%s\n%s\n' "$version" "$why" "${12}" > "$note"
 release
 unlock || exit 1
 trap - EXIT
-[ "$(folder "$app")" = "$kept" ] || exit 1
-set -C
-[ ! -L "$note" ] && [ ! -e "$note" ] && printf '%s\n%s\n' "$version" "$why" > "$note"
+same_build "$app" "$kept" "$old_program" "$old_binary" || exit 1
 "$open" -n "$app" >/dev/null 2>&1
 exit 0
 "#;
@@ -121,8 +147,8 @@ pub(super) fn spawn(programs: &Programs, pid: u32, root: &Path, app: &Path, vers
     if replaced.previous.parent().is_some_and(Path::is_symlink) {
         return Err(io_words::why(&std::io::ErrorKind::InvalidInput.into()));
     }
-    let marker = marker_for(app, version).map_err(|error| io_words::why(&error))?;
-    let kept = folder_id(&replaced.previous).map_err(|error| io_words::why(&error))?;
+    let marker = receipt(app, version).map_err(|error| io_words::why(&error))?;
+    let kept = build_id(&replaced.previous).map_err(|error| io_words::why(&error))?;
     super::available(root)?;
     if note.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
         let _ = std::fs::remove_file(&note);
@@ -247,27 +273,69 @@ pub(super) fn folder_id(app: &Path) -> std::io::Result<String> {
     Ok(format!("{device}:{inode}"))
 }
 
+/// A bundle can be moved without changing its inode, or updated in place while the helper waits.
+/// Keep the original slot and executable with the receipt. The helper treats names only as data.
+pub(super) fn build_id(app: &Path) -> std::io::Result<String> {
+    let invalid = || std::io::Error::from(std::io::ErrorKind::InvalidData);
+    let contents = app.join("Contents");
+    let info = contents.join("Info.plist");
+    let macos = contents.join("MacOS");
+    if !super::real_folder(&contents) || !super::real_folder(&macos) || !info.symlink_metadata()?.is_file() {
+        return Err(invalid());
+    }
+    let text = crate::os_fs::read_text_up_to(&info, 1 << 20).ok_or_else(invalid)?;
+    let name = super::executable_name(&text).map_err(|_| invalid())?;
+    if name.chars().any(char::is_control) {
+        return Err(invalid());
+    }
+    let program = macos.join(&name);
+    let metadata = program.symlink_metadata()?;
+    if !metadata.is_file() {
+        return Err(invalid());
+    }
+    #[cfg(windows)]
+    let (device, inode) = super::standing::identity_of(&program).ok_or_else(invalid)?;
+    #[cfg(unix)]
+    let (device, inode) = crate::os_fs::file_identity(&metadata).ok_or_else(invalid)?;
+    let modified = metadata.modified()?.duration_since(std::time::UNIX_EPOCH).map_err(|_| invalid())?.as_secs();
+    Ok(format!("{}\t{device}:{inode}:{}:{modified}\t{name}", folder_id(app)?, metadata.len()))
+}
+
+pub(super) fn receipt(app: &Path, version: &str) -> std::io::Result<String> {
+    let parent = app.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+    let name = app.file_name().ok_or(std::io::ErrorKind::InvalidInput)?;
+    let slot: String = name.as_encoded_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(format!("{version}\n{}\t{slot}\t{}\n", folder_id(parent)?, build_id(app)?))
+}
+
+const MAX_RECEIPT: u64 = 2048;
+
 pub fn came_up(root: &Path, own: &str) -> bool {
     acknowledge(root, own, || super::running::bundle_of(&std::env::current_exe().ok()?))
 }
 
 pub(super) fn acknowledge(root: &Path, own: &str, running: impl FnOnce() -> Option<std::path::PathBuf>) -> bool {
     let pending = pending_file(root);
-    if !pending.symlink_metadata().is_ok_and(|meta| meta.is_file() && meta.len() < 256) {
+    if !pending.symlink_metadata().is_ok_and(|meta| meta.is_file() && meta.len() < MAX_RECEIPT) {
         return false;
     }
     let Ok(_turn) = super::restart::turn(root) else { return false };
     let Some(attempt) = super::standing::identity_of(&pending) else { return false };
-    let Some(text) = crate::os_fs::read_text_up_to(&pending, 256) else { return false };
+    let Some(text) = crate::os_fs::read_text_up_to(&pending, MAX_RECEIPT) else { return false };
     let mut lines = text.lines();
     if !super::valid_version(own) || lines.next().map(str::trim) != Some(own) {
         return false;
     }
-    // Older helpers wrote only the version. A partial or malformed identity must never match.
-    if lines.next().is_some() && running().and_then(|app| marker_for(&app, own).ok()).as_ref() != Some(&text) {
-        return false;
+    // Accept the two older protocols (version alone or version and folder).
+    // Compare the entire receipt so partial identities and extra fields never match.
+    if let Some(identity) = lines.next() {
+        let Some(app) = running() else { return false };
+        let expected = if identity.contains('\t') { receipt(&app, own) } else { marker_for(&app, own) };
+        if expected.as_ref().ok() != Some(&text) {
+            return false;
+        }
     }
-    if super::standing::identity_of(&pending) != Some(attempt) || crate::os_fs::read_text_up_to(&pending, 256).as_ref() != Some(&text) {
+    if super::standing::identity_of(&pending) != Some(attempt) || crate::os_fs::read_text_up_to(&pending, MAX_RECEIPT).as_ref() != Some(&text) {
         return false;
     }
     // A stranded backup must be safe before we retire the one before it.
@@ -283,6 +351,10 @@ pub(super) fn acknowledge(root: &Path, own: &str, running: impl FnOnce() -> Opti
 /// The note that a start which did not come up left, taken away as it is read: the version that was tried and the sentence that tells it. None where there is none, or where it is not a note. The helper
 /// that left it put the old build back, so the way back that the update had put aside (`replace_keeping`) goes back with it.
 pub fn take_note(root: &Path) -> Option<(String, String)> {
+    note_for(root, || super::running::bundle_of(&std::env::current_exe().ok()?))
+}
+
+pub(super) fn note_for(root: &Path, running: impl FnOnce() -> Option<std::path::PathBuf>) -> Option<(String, String)> {
     let path = note_file(root);
     if !path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
         return None;
@@ -290,7 +362,13 @@ pub fn take_note(root: &Path) -> Option<(String, String)> {
     let _turn = super::restart::turn(root).ok()?;
     super::available(root).ok()?;
     let text = crate::os_fs::read_text_up_to(&path, 2048)?;
-    let _ = std::fs::remove_file(&path);
+    // Older notes have only two lines. Leave an addressed note for the restored copy.
+    if let Some(owner) = text.lines().nth(2)
+        && build_id(&running()?).ok()?.as_str() != owner
+    {
+        return None;
+    }
+    std::fs::remove_file(&path).ok()?;
     let mut lines = text.lines();
     let version = lines.next()?.trim();
     let words = lines.next()?.trim();

@@ -624,16 +624,21 @@ impl Workspace {
                         let origin = crate::report::redact(&place.from);
                         lines.push(tr_f!("Project · {origin}", origin = origin));
                     }
-                    if let Some(target) = destination(&task, &proof, &result)
-                        && let Some(plan) = target.plan()
-                    {
-                        if plan.present() {
-                            lines.push(tr!("The Project already contains these changes.").to_string());
+                    match destination(&task, &proof, &result).ok_or(None).and_then(|target| target.review()) {
+                        Ok(plan) => {
+                            if plan.present() {
+                                lines.push(tr!("The Project already contains these changes.").to_string());
+                            }
+                            lines.extend(plan.preview.iter().map(|line| crate::report::redact(line)));
+                            patch = Some(plan.fingerprint);
                         }
-                        lines.extend(plan.preview.iter().map(|line| crate::report::redact(line)));
-                        patch = Some(plan.fingerprint);
-                    } else {
-                        lines.push(tr!("Check the original branch, commit and local edits, then refresh. Files stay in the Worktree.").to_string());
+                        Err(Some(path)) => {
+                            let path = crate::report::redact(path);
+                            lines.push(tr_f!("Check {path} in both folders for local or staged edits, links and file permissions, then refresh.", path = path));
+                        }
+                        Err(None) => {
+                            lines.push(tr!("Check the original branch, commit and local edits, then refresh. Files stay in the Worktree.").to_string());
+                        }
                     }
                 } else if can_review {
                     lines.push(tr!("Your decision is saved with the task. Files stay in the Worktree.").to_string());
@@ -693,7 +698,7 @@ impl Workspace {
                                     }
                                     if !saved {
                                         if approve.is_none() {
-                                            view.say_here(tr!("Check the Project and refresh before retrying. The Worktree is preserved.").to_string(), true, cx);
+                                            view.say_here(tr!("Compare the Project with the Worktree before retrying. Check for .cursio-* backups next to edited files, then refresh.").to_string(), true, cx);
                                         } else {
                                             view.say_here(tr!("Review could not be saved. Refresh the result and try again.").to_string(), true, cx);
                                         }

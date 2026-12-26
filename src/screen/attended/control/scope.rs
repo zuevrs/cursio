@@ -5,6 +5,15 @@ fn outside() -> Refusal {
     Refusal::new(Code::Denied, "this step is outside the spoken request")
 }
 
+fn observed_change(reply: &Value) -> Option<Value> {
+    if reply["isError"] != false { return None }
+    let text = reply.pointer("/content/0/text")?.as_str()?;
+    let data: Value = serde_json::from_str(text).ok()?;
+    let facts = &data["evidence"];
+    (data["ok"] == true && facts["next"] == "check_goal" && facts["result"]["status"] == "changed"
+        && matches!(facts["result"]["effect"].as_str(), Some("disabled" | "replaced"))).then_some(data)
+}
+
 impl Controller {
     /// Called only by the host, before delivering the final user transcript.
     /// No grant at admission means a text-only turn, including if a window
@@ -37,16 +46,26 @@ impl Controller {
         if arguments["op"] != "act" && arguments["op"] != "replay" {
             return call();
         }
-        let id = self.desk.locked().delegated.get(thread).map(|plan| plan.identity().clone());
-        let reply = call();
-        if let Some(id) = id && reply["isError"] != false {
+        let turn = self.desk.locked().delegated.get(thread).map(|p| (p.identity().clone(), p.dispatched()));
+        let mut reply = call();
+        let Some((id, before)) = turn else { return reply };
+        // This is the result constructed by our adapter, never a claim from the model.
+        let mut answer = observed_change(&reply);
+        let now = self.now();
+        let finished = {
             let mut desk = self.desk.locked();
+            desk.expire(now);
+            let epoch = desk.epoch;
             let awaiting = desk.lease.as_ref().is_some_and(|live| live.thread == thread
                 && desk.slate.pending.as_ref().is_some_and(|pending| pending.lease == live.id));
-            if !awaiting && let Some(plan) = desk.delegated.get_mut(thread)
-                && Arc::ptr_eq(&id, plan.identity()) {
-                plan.refuse();
-            }
+            let Some(plan) = desk.delegated.get_mut(thread).filter(|p| Arc::ptr_eq(&id, p.identity())) else { return reply };
+            if !awaiting && reply["isError"] != false { plan.refuse(); }
+            !awaiting && answer.is_some() && plan.observed(epoch, before)
+        };
+        if finished && let Some(data) = answer.as_mut() {
+            data["evidence"]["next"] = json!("stop");
+            data["evidence"]["reason"] = json!("All named controls were pressed. No further action is authorized for this turn.");
+            reply["content"][0]["text"] = Value::String(data.to_string());
         }
         reply
     }

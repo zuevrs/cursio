@@ -4,7 +4,7 @@
 mod mentions;
 use mentions::Mentions;
 use std::collections::VecDeque;
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}};
 
 #[derive(Debug)]
 pub(crate) struct Delegation {
@@ -13,23 +13,47 @@ pub(crate) struct Delegation {
     closed: Arc<AtomicBool>,
     remaining: VecDeque<String>,
     mentions: Option<Mentions>,
+    sent: usize,
+    observed: usize,
+    refused: bool,
+    receipt: Arc<AtomicUsize>,
 }
 
-pub(crate) struct DelegatedTurn(Arc<AtomicBool>);
+pub(crate) struct DelegatedTurn {
+    closed: Arc<AtomicBool>,
+    receipt: Arc<AtomicUsize>,
+    russian: bool,
+}
+
+impl DelegatedTurn {
+    /// Report presses only. A changed control cannot prove a broader business outcome.
+    pub(crate) fn report(&self) -> Option<String> {
+        let n = self.receipt.load(Ordering::Acquire);
+        match (n, self.russian) {
+            (0, _) => None,
+            (1, true) => Some("Кнопка нажата.".into()),
+            (1, false) => Some("Button pressed.".into()),
+            (_, true) => Some(format!("Нажато кнопок: {n}.")),
+            (_, false) => Some(format!("Pressed {n} buttons.")),
+        }
+    }
+}
 
 impl Drop for DelegatedTurn {
     fn drop(&mut self) {
-        self.0.store(true, Ordering::Release);
+        self.closed.store(true, Ordering::Release);
     }
 }
 
 impl Delegation {
     pub(crate) fn new(epoch: u64, cancelled: Arc<AtomicBool>, words: &str) -> (Self, DelegatedTurn) {
         let closed = Arc::new(AtomicBool::new(false));
-        let turn = DelegatedTurn(closed.clone());
+        let receipt = Arc::new(AtomicUsize::new(0));
+        let russian = words.contains(|c| matches!(c, 'а'..='я' | 'А'..='Я' | 'Ё' | 'ё'));
+        let turn = DelegatedTurn { closed: closed.clone(), receipt: receipt.clone(), russian };
         let remaining = orders(words).unwrap_or_default();
         let mentions = if remaining.is_empty() { Mentions::from_request(words) } else { None };
-        (Self { epoch, cancelled, closed, remaining, mentions }, turn)
+        (Self { epoch, cancelled, closed, remaining, mentions, sent: 0, observed: 0, refused: false, receipt }, turn)
     }
 
     fn live(&self, epoch: u64) -> bool {
@@ -53,16 +77,33 @@ impl Delegation {
     pub(crate) fn consume(&mut self, epoch: u64, expected: &str) -> bool {
         if !self.live(epoch) { return false }
         if let Some(mentions) = self.mentions.as_mut() {
-            return mentions.spend(expected);
+            if !mentions.spend(expected) { return false }
+            self.sent += 1;
+            return true;
         }
         if self.next(epoch) != Some(expected) {
             return false;
         }
         self.remaining.pop_front();
+        self.sent += 1;
         true
     }
 
+    /// The agent adapter compares both accessibility trees. Pair its verified
+    /// receipt with exactly one dispatch from this turn, even if calls overlap.
+    pub(super) fn observed(&mut self, epoch: u64, before: usize) -> bool {
+        if self.refused || !self.live(epoch) || self.observed != before || self.sent != before + 1 { return false }
+        self.observed += 1;
+        if !self.remaining.is_empty() || self.mentions.as_ref().is_some_and(|m| !m.exhausted()) { return false }
+        self.receipt.store(self.observed, Ordering::Release);
+        true
+    }
+
+    pub(super) fn dispatched(&self) -> usize { self.sent }
+
     pub(crate) fn refuse(&mut self) {
+        // A refusal is never an exhausted list, even if a late result arrives.
+        self.refused = true;
         self.remaining.clear();
         self.mentions = None;
     }
@@ -152,6 +193,36 @@ mod tests {
                 assert_eq!(orders(&text).unwrap(), VecDeque::from(labels));
             }
         }
+    }
+
+    #[test]
+    fn only_a_verified_transition_for_every_dispatch_can_end_the_spoken_turn() {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        for command in ["Press buttons Autumn and Winter", "Please choose Autumn then Winter. Tell me the result."] {
+            let (mut plan, turn) = Delegation::new(55, cancelled.clone(), command);
+            assert!(!plan.observed(55, 0));
+            assert!(plan.consume(55, "autumn"));
+            assert!(!plan.observed(55, 0));
+            assert!(turn.report().is_none());
+            assert!(plan.consume(55, "winter"));
+            assert!(turn.report().is_none());
+            assert!(!plan.observed(55, 0));
+            assert!(plan.observed(55, 1));
+            assert!(turn.report().is_some());
+            assert!(!plan.observed(55, 1));
+            assert!(!plan.consume(55, "next"));
+        }
+        let (mut late, turn) = Delegation::new(56, cancelled.clone(), "Press button Forest");
+        assert!(late.consume(56, "forest"));
+        assert!(!late.observed(57, 0));
+        late.refuse();
+        assert!(!late.observed(56, 0));
+        assert!(turn.report().is_none());
+        let (mut missed, turn) = Delegation::new(58, cancelled.clone(), "Select Tea then Milk");
+        assert!(missed.consume(58, "tea"));
+        assert!(missed.consume(58, "milk"));
+        assert!(!missed.observed(58, 1));
+        assert!(turn.report().is_none());
     }
 
     #[test]

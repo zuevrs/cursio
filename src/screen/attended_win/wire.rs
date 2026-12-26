@@ -20,7 +20,7 @@ const VERSION: i64 = 1;
 const LONGEST: usize = 200;
 
 /// The most characters that `set_value` puts into an element in one go.
-const MOST_SET: usize = 2000;
+pub(super) const MOST_SET: usize = 2000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Op {

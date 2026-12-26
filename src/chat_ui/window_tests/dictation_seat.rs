@@ -491,3 +491,24 @@ fn tab_puts_kept_words_in_and_escape_lets_them_go_and_neither_does_anything_wher
     assert_eq!((kept(cx, &view), told_words()), (None, Vec::<String>::new()), "Escape dismissed them, and it was not the stop of an agent");
     assert_eq!(draft(cx, &view), "one \u{4f60} fix the login x");
 }
+
+#[gpui_kit::test]
+fn cancelled_and_duplicate_results_leave_the_accepted_disk_record_alone(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("dictation-durable-field");
+    let _accounts = own_accounts("dictation-durable-field");
+    let (_guard, handle, view) = begun(cx, "", 0..0);
+    let keys = cx.update(|cx| view.read(cx).draft_keys_all(cx));
+    let disk = || crate::scrollsave::read_chat_draft_in(drafts.path(), &keys).unwrap();
+    assert_eq!(arrive(cx, handle, &view, true, &said("check indexes")), Wrote::Written);
+    let accepted = disk();
+    assert_eq!(accepted.text, draft(cx, &view));
+    assert!(!accepted.text.is_empty());
+    assert_eq!(arrive(cx, handle, &view, true, &said("duplicate")), Wrote::Gone);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| {
+        view.dictation_begins(TALK, window, cx);
+        view.dictation_ends(TALK);
+    })).unwrap();
+    assert_eq!(arrive(cx, handle, &view, true, &said("late result")), Wrote::Gone);
+    cx.update(|cx| view.read(cx).draft_save_now(cx));
+    assert_eq!(disk(), accepted);
+}

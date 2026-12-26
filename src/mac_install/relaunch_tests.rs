@@ -41,7 +41,10 @@ fn world(name: &str) -> World {
     let root = base.join("Data folder's");
     let backup = previous_of(&root, &app).unwrap();
     for (place, who) in [(&app, "new"), (&backup, "old")] {
-        std::fs::create_dir_all(place.join("Contents")).unwrap();
+        let contents = place.join("Contents");
+        std::fs::create_dir_all(contents.join("MacOS")).unwrap();
+        std::fs::write(contents.join("Info.plist"), "<plist><dict/></plist>").unwrap();
+        std::fs::write(contents.join("MacOS/cursio"), who).unwrap();
         std::fs::write(place.join("Contents").join("who"), who).unwrap();
     }
     let log = base.join("log.txt");
@@ -129,7 +132,7 @@ fn a_new_build_that_does_not_take_the_marker_away_is_replaced_by_the_old_one_and
     let lines = world.wait_for_lines(2);
     assert_eq!(lines, [format!("open -n {0}", world.app.display()), format!("open -n {0}", world.app.display())], "the new app, and then the old one in its place");
     assert_eq!((who(&world.app), who(&staged(&world.root, &world.app, VERSION).unwrap())), ("old".to_string(), "new".to_string()), "the old app is back, the new one is in its stage");
-    assert_eq!(world.note(), Some(format!("{VERSION}\n{PUT_BACK}\n")));
+    assert_eq!(world.note(), Some(format!("{VERSION}\n{PUT_BACK}\n{}\n", super::relaunch::build_id(&world.app).unwrap())));
     assert!(!pending_file(&world.root).exists(), "the marker does not outlive the start");
     assert!(!world.replaced.previous.exists(), "the way back is the app again, and is no longer a way back");
 }
@@ -155,7 +158,7 @@ fn a_new_build_that_does_not_come_up_changes_places_with_the_old_app_that_waits_
         assert!(!app.join(app.file_name().unwrap()).exists(), "no app is inside the other: {}", app.display());
     }
     assert!(!stage.with_file_name(format!("{}.moving", stage.file_name().unwrap().to_string_lossy())).exists(), "the name that was free for the change is free again");
-    assert_eq!(world.note(), Some(format!("{VERSION}\n{PUT_BACK}\n")));
+    assert_eq!(world.note(), Some(format!("{VERSION}\n{PUT_BACK}\n{}\n", super::relaunch::build_id(&world.app).unwrap())));
 }
 
 #[test]
@@ -166,7 +169,7 @@ fn an_app_that_cannot_be_opened_is_the_same_failure_and_the_old_one_is_opened_in
     let lines = world.wait_for_lines(2);
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert_eq!(who(&world.app), "old", "no wait for a marker that cannot come: the old app is back at once");
-    assert_eq!(world.note(), Some(format!("{VERSION}\n{PUT_BACK}\n")));
+    assert_eq!(world.note(), Some(format!("{VERSION}\n{PUT_BACK}\n{}\n", super::relaunch::build_id(&world.app).unwrap())));
 }
 
 #[test]
@@ -219,14 +222,14 @@ fn every_place_is_a_parameter_of_the_script_with_the_systems_own_path() {
             aside.display().to_string(),
             "7".to_string(),
             PUT_BACK.to_string(),
-            super::relaunch::marker_for(&world.app, VERSION).unwrap().trim_end().to_string(),
-            super::relaunch::folder_id(&world.replaced.previous).unwrap(),
+            super::relaunch::receipt(&world.app, VERSION).unwrap().trim_end().to_string(),
+            super::relaunch::build_id(&world.replaced.previous).unwrap(),
             format!("{}:{}", attempt.0, attempt.1),
         ]
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "/usr/bin:/bin", "the helper runs with the system's own folders");
     assert!(aside.parent().unwrap().is_dir(), "the folder that the new app goes back to exists before the helper starts");
-    assert_eq!(std::fs::read_to_string(pending_file(&world.root)).unwrap(), super::relaunch::marker_for(&world.app, VERSION).unwrap());
+    assert_eq!(std::fs::read_to_string(pending_file(&world.root)).unwrap(), super::relaunch::receipt(&world.app, VERSION).unwrap());
 }
 
 #[test]
@@ -369,7 +372,7 @@ fn a_new_build_that_does_not_come_up_leaves_the_old_app_with_the_way_back_of_the
     world.wait_for_lines(2);
     assert_eq!(who(&world.app), "old", "the old app is back in its place");
     assert!(held.is_dir(), "what the update put aside waits until the old app reads the note");
-    assert_eq!(take_note(&world.root), Some((VERSION.to_string(), PUT_BACK.to_string())));
+    assert_eq!(super::relaunch::note_for(&world.root, || Some(world.app.clone())), Some((VERSION.to_string(), PUT_BACK.to_string())));
     assert_eq!(who(&world.replaced.previous), "older", "the way back that the update before kept is the way back of the old app again");
     assert_eq!(who(&staged(&world.root, &world.app, VERSION).unwrap()), "new", "the new build waits in its stage");
     assert!(!held.exists());
@@ -382,7 +385,7 @@ fn the_next_attempt_at_the_same_release_keeps_its_own_marker() {
     let pending = pending_file(&world.root);
     let sibling = world.base.join("Elsewhere.app");
     std::fs::create_dir(&sibling).unwrap();
-    let marker = super::relaunch::marker_for(&world.app, VERSION).unwrap();
+    let marker = super::relaunch::receipt(&world.app, VERSION).unwrap();
     std::fs::write(&pending, &marker).unwrap();
     let first = world.base.join("first");
     assert!(!super::relaunch::acknowledge(&world.root, VERSION, || {
@@ -394,5 +397,91 @@ fn the_next_attempt_at_the_same_release_keeps_its_own_marker() {
     assert!(!super::relaunch::acknowledge(&world.root, VERSION, || Some(sibling)));
     assert!(super::relaunch::acknowledge(&world.root, VERSION, || Some(world.app.clone())));
     assert!(first.is_file());
+    assert_eq!(who(&world.replaced.previous), "old");
+}
+
+#[test]
+fn a_moved_build_cannot_confirm_the_original_slot_and_a_later_launch_can_retry() {
+    let world = world("mac-relaunch-offline");
+    let held = put_aside_in(&world);
+    let pending = pending_file(&world.root);
+    let receipt = super::relaunch::receipt(&world.app, VERSION).unwrap();
+    std::fs::write(&pending, &receipt).unwrap();
+    let moved = world.app.with_file_name("Another name.app");
+    std::fs::rename(&world.app, &moved).unwrap();
+    let confirm = |path: &Path| super::relaunch::acknowledge(&world.root, VERSION, || Some(path.to_owned()));
+    assert!(!confirm(&moved));
+    std::fs::create_dir(&world.app).unwrap();
+    assert!(!confirm(&world.app));
+    assert_eq!(std::fs::read_to_string(&pending).unwrap(), receipt);
+    assert!(held.exists());
+    std::fs::remove_dir(&world.app).unwrap();
+    std::fs::rename(&moved, &world.app).unwrap();
+    assert!(confirm(&world.app));
+    assert!(!confirm(&world.app));
+    assert!(!held.exists());
+}
+
+#[test]
+fn only_the_restored_copy_collects_the_rollback_note() {
+    let world = world("mac-relaunch-owner");
+    let programs = world.programs(Open::Fails);
+    spawn(&programs, ended(), &world.root, &world.app, VERSION, &world.replaced, 0).unwrap();
+    world.wait_for_lines(2);
+    let other = staged(&world.root, &world.app, VERSION).unwrap();
+    assert_eq!(super::relaunch::note_for(&world.root, || Some(other)), None);
+    assert!(world.note().is_some());
+    let read = || super::relaunch::note_for(&world.root, || Some(world.app.clone()));
+    assert_eq!(read().unwrap().0, VERSION);
+    assert_eq!(read(), None);
+}
+
+#[test]
+fn the_wrong_copy_cannot_cancel_timeout_and_the_next_try_can_confirm() {
+    let world = world("mac-relaunch-offline-retry");
+    let sibling = world.base.join("Elsewhere").join(world.app.file_name().unwrap());
+    std::fs::create_dir_all(&sibling).unwrap();
+    let pending = pending_file(&world.root);
+    let programs = world.programs(Open::Silent);
+    let confirm = |path: &Path| super::relaunch::acknowledge(&world.root, VERSION, || Some(path.to_owned()));
+    let aside = staged(&world.root, &world.app, VERSION).unwrap();
+
+    spawn(&programs, ended(), &world.root, &world.app, VERSION, &world.replaced, 1).unwrap();
+    world.wait_for_lines(1);
+    assert!(!confirm(&sibling));
+    world.wait_for_lines(2);
+    assert_eq!(who(&world.app), "old");
+    assert_eq!(who(&aside), "new");
+    assert!(!pending.exists());
+
+    // Simulate the next exchange. The first helper must have relinquished the stage.
+    std::fs::rename(&world.app, &world.replaced.previous).unwrap();
+    std::fs::rename(&aside, &world.app).unwrap();
+    spawn(&programs, ended(), &world.root, &world.app, VERSION, &world.replaced, 10).unwrap();
+    world.wait_for_lines(3);
+    assert!(confirm(&world.app));
+    assert!(!pending.exists());
+    assert_eq!(who(&world.replaced.previous), "old");
+    assert_eq!(world.note(), None);
+}
+
+#[test]
+fn an_abandoned_receipt_allows_a_fresh_attempt_without_crediting_the_sibling() {
+    let world = world("mac-relaunch-abandoned");
+    let pending = pending_file(&world.root);
+    let sibling = world.base.join("Secondary.app");
+    std::fs::rename(&world.app, &sibling).unwrap();
+    let earlier = super::relaunch::receipt(&sibling, VERSION).unwrap();
+    std::fs::write(&pending, earlier).unwrap();
+    std::fs::rename(&sibling, &world.app).unwrap();
+    assert!(!super::relaunch::acknowledge(&world.root, VERSION, || Some(world.app.clone())));
+    assert!(super::available(&world.root).is_err());
+    let abandoned = std::time::SystemTime::now() - Duration::from_secs(3600);
+    std::fs::File::options().write(true).open(&pending).unwrap().set_modified(abandoned).unwrap();
+    let programs = world.programs(Open::Silent);
+    spawn(&programs, ended(), &world.root, &world.app, VERSION, &world.replaced, 10).unwrap();
+    world.wait_for_lines(1);
+    assert!(super::relaunch::acknowledge(&world.root, VERSION, || Some(world.app.clone())));
+    assert_eq!(who(&world.app), "new");
     assert_eq!(who(&world.replaced.previous), "old");
 }

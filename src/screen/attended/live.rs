@@ -106,6 +106,11 @@ pub struct Peek {
 
 /// The platform's adapter as the host drives it: its door, and the host's side of it that nothing in a request can reach.
 pub trait Platform: Send + Sync {
+    /// A Windows pattern action outside the outline relay's press dialect.
+    fn windows_action(&self, _call: &Value) -> Option<Value> {
+        None
+    }
+
     /// The adapter's door: one request of boundary version 1 in, one answer out.
     fn call(&self, request: &Value) -> Value;
 
@@ -345,7 +350,12 @@ impl Live {
                 platform.call(request)
             }
         }));
-        let controller = Arc::new(Controller::new(mac.clone()).with_guard(policy));
+        let backend = {
+            let platform = platform.clone();
+            let relay = mac.clone();
+            move |call: &Value| platform.windows_action(call).unwrap_or_else(|| relay.handle(call))
+        };
+        let controller = Arc::new(Controller::new(Arc::new(backend)).with_guard(policy));
         install(controller.clone()).map_err(|_| Refusal::new(Code::Busy, "window control is already open"))?;
         let door = Arc::new(Door::new(controller.clone()));
         agent.connect(door.clone());

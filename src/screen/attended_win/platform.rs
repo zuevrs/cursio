@@ -93,6 +93,10 @@ impl<G: Gate> Looks<G> {
 }
 
 impl<G: Gate> Platform for Looks<G> {
+    fn windows_action(&self, call: &Value) -> Option<Value> {
+        super::windows_link::action(self, call)
+    }
+
     fn call(&self, request: &Value) -> Value {
         self.door.call(request)
     }

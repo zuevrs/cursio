@@ -501,3 +501,34 @@ fn moving_a_group_at_dispatch_requires_a_fresh_look_and_approval() {
     assert!(is_ok(&rig.act(&generation, &frame, 4, "invoke")));
     assert_eq!(rig.fake().done.len(), 1);
 }
+
+#[test]
+fn a_late_edit_cannot_overwrite_a_persons_same_prefix_replacement() {
+    let mut rig = Rig::new();
+    let original = "a".repeat(MOST_ELEMENT_TEXT + 1);
+    rig.fake().element_mut(3).edit_before = Some(original.clone());
+    let (generation, frame) = rig.open();
+    let request = |op, frame: &str| work(op, &generation, frame, by_ref(3), json!({ "kind": "set_value", "text": "revised" }));
+    assert!(is_ok(&rig.call(&request("show", &frame))));
+    rig.fake().before_perform = Some(Box::new(move |fake| fake.element_mut(3).edit_before = Some(original + "b")));
+    assert_eq!(code(&rig.call(&request("act", &frame))), "element_changed");
+    assert!(rig.fake().done.is_empty());
+    let (_, fresh) = rig.open();
+    assert!(is_ok(&rig.call(&request("show", &fresh))));
+    assert!(is_ok(&rig.call(&request("act", &fresh))));
+    assert_eq!(rig.fake().done.len(), 1);
+}
+
+#[test]
+fn rehosting_the_leaf_or_its_group_in_a_sibling_hwnd_cancels_the_call() {
+    for parent in [false, true] {
+        let mut rig = Rig::new();
+        let control = if parent { 1 } else { 2 };
+        rig.fake().element_mut(control).native = 904;
+        let (generation, frame) = rig.open();
+        assert!(is_ok(&rig.show(&generation, &frame, 2, "invoke")));
+        rig.fake().before_perform = Some(Box::new(move |fake| fake.element_mut(control).native += 1));
+        assert_eq!(code(&rig.act(&generation, &frame, 2, "invoke")), "element_changed");
+        assert!(rig.fake().done.is_empty());
+    }
+}

@@ -722,7 +722,9 @@ impl ChatView {
             Some(scope) => scoped_pane_draft_key(machine, term.pane_id(), scope),
             None => pane_draft_key(machine, term.pane_id()),
         });
-        if term.draft_scope().is_none() {
+        if let Some(scope) = term.draft_scope() {
+            self.draft_owner.bind_assistant(scope, term.session(), || self.assistant_draft_profile(cx));
+        } else {
             self.owned_drafts(machine, &mut keys, cx);
         }
         if keys.len() == 2 {
@@ -1034,6 +1036,14 @@ impl ChatView {
         keys
     }
 
+    /// Recheck live claims at the point of saving. A session that this
+    /// field read before another window claimed it is no longer writable.
+    fn composer_write_keys(&self, cx: &App) -> Vec<String> {
+        let mut keys = self.current_draft_keys(cx);
+        self.draft_owner.writable(&mut keys);
+        keys
+    }
+
     /// A pending remote slot is only a crash copy. It cannot restore a field until its owner is known.
     pub(crate) fn restart_field(&self, cx: &App) -> Option<(Vec<String>, crate::scrollsave::ChatDraft)> {
         if self.draft_kept_for_switch {
@@ -1043,19 +1053,20 @@ impl ChatView {
         if draft.is_empty() && self.draft_task.is_none() {
             return None;
         }
-        Some((self.draft_keys_all(cx), draft))
+        Some((self.composer_write_keys(cx), draft))
     }
 
     pub(crate) fn draft_save_now(&self, cx: &App) {
         if self.draft_kept_for_switch {
             return;
         }
-        let mut keys = self.draft_keys_all(cx);
+        let mut keys = self.composer_write_keys(cx);
         let draft = self.draft_now(cx);
         if let Some(state_dir) = crate::scrollsave::draft_state_dir() {
             if keys.is_empty() && let Some(slot) = self.pending_draft(&state_dir, cx) {
                 keys.push(slot);
             }
+            if self.draft_owner.promote(&state_dir, &keys, &draft) { return }
             let _ = crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &draft);
         }
     }
@@ -1066,12 +1077,13 @@ impl ChatView {
         if self.draft_kept_for_switch {
             return;
         }
-        let mut keys = self.draft_keys_all(cx);
+        let mut keys = self.composer_write_keys(cx);
         let draft = self.draft_now(cx);
         if let Some(state_dir) = crate::scrollsave::draft_state_dir() {
             if keys.is_empty() && let Some(slot) = self.pending_draft(&state_dir, cx) {
                 keys.push(slot);
             }
+            if self.draft_owner.promote(&state_dir, &keys, &draft) { return }
             crate::scrollsave::write_chat_draft_later(state_dir, keys, draft);
         }
     }
@@ -1152,7 +1164,7 @@ impl ChatView {
     /// next window of the same folder of data, and in a Thread that is given this session.
     pub(crate) fn draft_forget(&self, cx: &App) {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else { return };
-        let keys = self.draft_keys_all(cx);
+        let keys = self.composer_write_keys(cx);
         crate::scrollsave::clear_draft_in(&state_dir, &keys);
     }
 
@@ -1163,7 +1175,9 @@ impl ChatView {
     pub(crate) fn draft_forget_pane_number(&self, cx: &App) {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else { return };
         let numbers: Vec<String> = self.draft_keys_all(cx).into_iter().filter(|key| key.starts_with("chat-pane:")).collect();
-        crate::scrollsave::clear_draft_in(&state_dir, &numbers);
+        let mut fields = numbers.clone();
+        self.draft_owner.writable(&mut fields);
+        crate::scrollsave::clear_draft_in(&state_dir, &fields);
         // The messages that the agent may not have are the same: the session's file keeps them for the Thread that is resumed, the number's file would be read by a pane that is given the number.
         crate::sends_kept::clear_in(&state_dir, &numbers);
     }
@@ -1223,14 +1237,18 @@ impl ChatView {
     /// Keep the field intact, put the confirmed account's prior words aside with their
     /// attachments, and retire the crash copy only once the combined record is safe.
     fn keep_early_remote_words(&mut self, cx: &App) {
-        let Some(slot) = self.take_pending_draft(cx) else { return };
         let Some(state) = crate::scrollsave::draft_state_dir() else { return };
-        let keys = self.current_draft_keys(cx);
-        if keys.is_empty() || self.draft_now(cx).is_empty() { return }
+        let Some(slot) = self.confirmed_slot(cx) else { return };
+        let mut keys = self.current_draft_keys(cx);
+        if keys.is_empty() { return }
+        if self.draft_now(cx).is_empty() {
+            if self.draft_edited { self.retire_pending(&state, &slot); }
+            return;
+        }
         // Waking the same pane can declare the same account again. The saved
         // words then belong to the field already, not a second draft.
         if !keys.iter().any(|key| self.draft_keys.contains(key))
-            && let Some(saved) = crate::scrollsave::read_chat_draft_in(&state, &self.draft_read_keys(&keys, cx))
+            && let Some(saved) = self.read_composer(&state, &self.draft_read_keys(&keys, cx))
         {
             if !saved.text.trim().is_empty() || !saved.files.is_empty() {
                 let weights = draft_weights(&saved.files);
@@ -1246,8 +1264,9 @@ impl ChatView {
             }
         }
         self.draft_keys.extend(keys.iter().cloned());
-        if crate::scrollsave::write_chat_draft_whole_in(&state, &keys, &self.draft_now(cx)).is_ok() {
-            crate::scrollsave::clear_draft_in(&state, &[slot]);
+        self.draft_owner.writable(&mut keys);
+        if !keys.is_empty() && crate::scrollsave::write_chat_draft_whole_in(&state, &keys, &self.draft_now(cx)).is_ok() {
+            self.retire_pending(&state, &slot);
         }
     }
 
@@ -1286,13 +1305,16 @@ impl ChatView {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
             return;
         };
-        // A draft that was with the person's editor when a window before this one ended is the saved draft first (`draft_editor::left`).
-        crate::draft_editor::left::adopt(&state_dir, &keys);
-        // Only this pane's own keys are read. The words that a window before left under the number the pane had then were moved to the number it has now before any Thread
-        // was up (`carry_drafts_of_a_restart`), so there is no old number to look under here, and none that another pane's words could be found under. The number of the pane is read
-        // before the session (`own_first`): another Thread of the session may have written the session's key after this one did.
         let read = self.draft_read_keys(&keys, cx);
-        let Some(saved) = crate::scrollsave::read_chat_draft_in(&state_dir, &read)
+        let mut saved = self.read_composer(&state_dir, &read);
+        // An external editor can replace a file too. Give it only aliases
+        // this field is allowed to recover, after preserving unknown bytes.
+        let mut editor = read.clone();
+        self.draft_owner.editor_keys(&state_dir, &mut editor);
+        if !editor.is_empty() && crate::draft_editor::left::adopt(&state_dir, &editor) {
+            saved = self.read_composer(&state_dir, &read);
+        }
+        let Some(saved) = saved
             .or_else(|| self.legacy_resume_text(&state_dir, &read, cx)) else {
             return;
         };

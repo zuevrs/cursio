@@ -26,8 +26,10 @@ pub(super) fn slots(state: &Path, pane: &str) -> io::Result<BTreeSet<u64>> {
     Ok(ids)
 }
 
-fn records(state: &Path, key: &str) -> [PathBuf; 3] {
-    [scrollsave::draft_path(state, key), sends_kept::path(state, key), later_kept::path(state, key)]
+fn records(state: &Path, key: &str) -> [PathBuf; 4] {
+    let field = scrollsave::draft_path(state, key);
+    let stamp = field.with_extension("conversation");
+    [field, sends_kept::path(state, key), later_kept::path(state, key), stamp]
 }
 
 pub(in crate::chat_ui) fn restart(state: &Path, panes: impl Iterator<Item = (String, String)>) -> io::Result<()> {
@@ -140,7 +142,8 @@ mod tests {
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, bytes).unwrap();
         }
-        let [_, _, obstacle] = files(b);
+        fs::write(&files(a)[3], 79u64.to_le_bytes()).unwrap();
+        let [_, _, obstacle, _] = files(b);
         scrollsave::write_draft_in(state, &[key(b)], "second").unwrap();
         fs::create_dir(&obstacle).unwrap();
         let swap = || [(a.to_owned(), b.to_owned()), (b.to_owned(), a.to_owned())].into_iter();
@@ -153,6 +156,7 @@ mod tests {
         restart(state, swap()).unwrap();
         assert!(!blocked(state, a) && !blocked(state, b));
         assert_eq!(read(b), payload);
+        assert_eq!(fs::read(&files(b)[3]).unwrap(), 79u64.to_le_bytes());
         assert_eq!(fs::read(&files(b)[1]).unwrap(), b"uncertain");
         assert_eq!(fs::read(&obstacle).unwrap(), b"waiting");
         assert_eq!(read(a).text, "second");

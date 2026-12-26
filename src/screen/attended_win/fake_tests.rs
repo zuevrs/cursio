@@ -39,8 +39,10 @@ pub(super) fn element(id: i32, role: &str, name: &str, automation_id: &str, rect
         focused: false,
         pid: 2000,
         window: 0,
+        native: 0,
         patterns: Patterns::default(),
         value: None,
+        edit_before: None,
         cut: 0,
         children: Vec::new(),
     }

@@ -76,19 +76,19 @@ struct Walk {
 }
 
 impl Walk {
-    fn owns(&self, node: &IUIAutomationElement, root: bool) -> bool {
+    fn owned_handle(&self, node: &IUIAutomationElement, root: bool) -> Option<Hwnd> {
         // SAFETY: live UIA proxy and a stack PID output. Never follow a foreign native child.
         unsafe {
             if node.CurrentProcessId().ok().and_then(|id| u32::try_from(id).ok()) != Some(self.pid) {
-                return false;
+                return None;
             }
-            let Ok(handle) = node.CurrentNativeWindowHandle() else { return false };
+            let handle = node.CurrentNativeWindowHandle().ok()?;
             if handle.0.is_null() {
-                return !root;
+                return (!root).then_some(0);
             }
             let mut pid = 0;
-            (!root || handle == self.owner) && GetAncestor(handle, GA_ROOT) == self.owner
-                && GetWindowThreadProcessId(handle, Some(&mut pid)) != 0 && pid == self.pid
+            ((!root || handle == self.owner) && GetAncestor(handle, GA_ROOT) == self.owner
+                && GetWindowThreadProcessId(handle, Some(&mut pid)) != 0 && pid == self.pid).then_some(handle.0 as u64)
         }
     }
 
@@ -105,7 +105,7 @@ impl Walk {
             }
             current = parent;
         }
-        self.owns(&current, true)
+        self.owned_handle(&current, true) == Some(self.owner.0 as u64)
     }
 
     #[allow(non_upper_case_globals)]
@@ -114,9 +114,9 @@ impl Walk {
         if super::HALTS.waiting() {
             return Err(TreeError::Denied);
         }
-        if !self.owns(node, root) {
+        let Some(native) = self.owned_handle(node, root) else {
             return Ok(None);
-        }
+        };
         // SAFETY: all property reads use the same live proxy. UIA reports physical edges.
         unsafe {
             let password = node.CurrentIsPassword().map_err(|_| TreeError::Denied)?.as_bool();
@@ -138,16 +138,37 @@ impl Walk {
                 UIA_ListItemControlTypeId => "ListItem",
                 _ => "Control",
             };
+            // ValuePattern also exists on non-edit controls. Never turn a
+            // slider, combo or document into a text replacement by inference.
+            let mut patterns = Patterns {
+                invoke: node.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId).is_ok(),
+                ..Default::default()
+            };
+            let enabled = node.CurrentIsEnabled().is_ok_and(|v| v.as_bool());
+            let offscreen = node.CurrentIsOffscreen().map_or(true, |v| v.as_bool());
+            let mut edit_before = None;
+            if enabled && !offscreen && role == "Edit" && let Ok(value) = node.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
+                patterns.read_only = value.CurrentIsReadOnly().map_or(true, |v| v.as_bool());
+                if !patterns.read_only && !node.CurrentIsPassword().map_err(|_| TreeError::Denied)?.as_bool()
+                    && let Ok(previous) = value.CurrentValue()
+                    && previous.len() <= super::wire::MOST_SET * 2
+                    && let Ok(text) = String::try_from(&previous) {
+                    patterns.value = true;
+                    edit_before = Some(text);
+                }
+            }
+            if node.CurrentIsPassword().map_err(|_| TreeError::Denied)?.as_bool() {
+                return Ok(None);
+            }
             let mut item = Element {
-                runtime_id, role: role.into(), pid: self.pid, window: self.owner.0 as u64,
-                name: node.CurrentName().map_err(|_| TreeError::Denied)?.to_string(),
-                automation_id: node.CurrentAutomationId().map_err(|_| TreeError::Denied)?.to_string(),
-                enabled: node.CurrentIsEnabled().is_ok_and(|v| v.as_bool()),
-                offscreen: node.CurrentIsOffscreen().map_or(true, |v| v.as_bool()),
+                native, runtime_id, role: role.into(), pid: self.pid, window: self.owner.0 as u64,
+                name: String::try_from(node.CurrentName().map_err(|_| TreeError::Denied)?).map_err(|_| TreeError::Denied)?,
+                automation_id: String::try_from(node.CurrentAutomationId().map_err(|_| TreeError::Denied)?).map_err(|_| TreeError::Denied)?,
+                enabled, offscreen,
                 focused: node.CurrentHasKeyboardFocus().map_err(|_| TreeError::Denied)?.as_bool(),
                 focusable: node.CurrentIsKeyboardFocusable().is_ok_and(|v| v.as_bool()),
                 rect,
-                patterns: Patterns { invoke: node.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId).is_ok(), ..Default::default() },
+                patterns, edit_before,
                 ..Default::default()
             };
             if self.wanted.as_ref() == Some(&item.runtime_id) && self.selected.replace(node.clone()).is_some() {
@@ -205,33 +226,79 @@ pub(super) fn read(hwnd: Hwnd, owner_pid: u32, depth: usize, count: usize) -> Re
 }
 
 pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, current: impl FnOnce(&Snapshot) -> bool) -> Result<(), DoError> {
-    if !matches!(what, Do::Invoke | Do::Focus) {
+    if !matches!(what, Do::Invoke | Do::Focus | Do::SetValue(_)) {
         return Err(DoError::Denied);
     }
     let _apartment = apartment().map_err(|_| DoError::Denied)?;
     let (snapshot, mut walk) = walk(hwnd, target.owner_pid, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, Some(&target.runtime_id)).map_err(|_| DoError::Changed)?;
     let node = walk.selected.take().ok_or(DoError::Changed)?;
-    // SAFETY: hold the actual provider object through validation and dispatch on this apartment.
-    // No retry on an ambiguous provider failure: the action may already have taken effect.
-    unsafe {
-        let pattern = if matches!(what, Do::Invoke) {
-            Some(node.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId).map_err(|_| DoError::Denied)?)
-        } else {
-            None
-        };
+    let proxy = Proxy(&node);
+    super::receiver::send(&proxy, what, |write| {
         walk.wanted = None;
         if !walk.attached(&node, target) {
-            return Err(DoError::Changed);
+            return false;
         }
         walk.left = 1;
-        let item = walk.visit(&node, 0, false).map_err(|_| DoError::Changed)?.ok_or(DoError::Changed)?;
-        if !target.still_matches(&item)
-            || (pattern.is_some() && !item.patterns.invoke) || (pattern.is_none() && !item.focusable) || !current(&snapshot) {
-            return Err(DoError::Changed);
+        let Ok(Some(item)) = walk.visit(&node, 0, false) else { return false };
+        if !target.still_matches(&item) || (matches!(what, Do::Invoke) && !item.patterns.invoke)
+            || (matches!(what, Do::Focus) && !item.focusable) {
+            return false;
         }
-        match pattern {
-            Some(invoke) => invoke.Invoke(),
-            None => node.SetFocus(),
-        }.map_err(|_| DoError::Failed("Windows could not confirm the action".into()))
+        // SAFETY: the retained pattern, element and walker are in this apartment.
+        // Leave only the host's deadline, stop and exposure check after UIA.
+        unsafe {
+            if let Some((value, _)) = write {
+                if item.role != "Edit" || !item.patterns.value || item.patterns.read_only
+                    || value.CurrentIsReadOnly().map_or(true, |v| v.as_bool())
+                    || node.CurrentIsPassword().map_or(true, |v| v.as_bool()) {
+                    return false;
+                }
+                let Ok(before) = value.CurrentValue() else { return false };
+                if before.len() > super::wire::MOST_SET * 2 || item.edit_before.is_none()
+                    || item.edit_before != String::try_from(&before).ok() {
+                    return false;
+                }
+            }
+            !node.CurrentIsPassword().map_or(true, |v| v.as_bool()) && walk.owned_handle(&node, target.ancestors.is_empty()) == Some(target.native)
+                && runtime(&node).as_ref() == Some(&target.runtime_id) && current(&snapshot)
+        }
+    })
+}
+
+/// A borrowed proxy cannot outlive the apartment of the tree that selected it.
+struct Proxy<'a>(&'a IUIAutomationElement);
+
+fn unconfirmed(_: windows::core::Error) -> DoError {
+    DoError::Failed("Windows could not confirm the action".into())
+}
+
+impl super::receiver::Receiver for Proxy<'_> {
+    type Invoke = IUIAutomationInvokePattern;
+    type Edit = (IUIAutomationValuePattern, windows::core::BSTR);
+
+    fn button(&self) -> Result<Self::Invoke, DoError> {
+        // SAFETY: the pattern is taken from the selected element in this apartment.
+        unsafe { self.0.GetCurrentPatternAs(UIA_InvokePatternId) }.map_err(|_| DoError::Denied)
+    }
+
+    fn edit(&self, text: &str) -> Result<Self::Edit, DoError> {
+        // SAFETY: hold the pattern and the entire replacement through the final check.
+        let value = unsafe { self.0.GetCurrentPatternAs(UIA_ValuePatternId) }.map_err(|_| DoError::Denied)?;
+        Ok((value, windows::core::BSTR::from(text)))
+    }
+
+    fn invoke(&self, pattern: Self::Invoke) -> Result<(), DoError> {
+        // SAFETY: the approved node and its pattern are still live here.
+        unsafe { pattern.Invoke() }.map_err(unconfirmed)
+    }
+
+    fn focus(&self) -> Result<(), DoError> {
+        // SAFETY: SetFocus is addressed only to this validated element.
+        unsafe { self.0.SetFocus() }.map_err(unconfirmed)
+    }
+
+    fn replace(&self, (pattern, text): Self::Edit) -> Result<(), DoError> {
+        // SAFETY: the checked provider and BSTR both live through this single call.
+        unsafe { pattern.SetValue(&text) }.map_err(unconfirmed)
     }
 }

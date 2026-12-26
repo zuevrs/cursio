@@ -8,6 +8,8 @@ use crate::{atomic_file, later_kept, scrollsave, sends_kept};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
+mod conversation;
+mod recovery;
 mod restart;
 pub(super) use restart::{blocked, restart};
 
@@ -139,8 +141,18 @@ pub(super) struct Book {
     /// Resolve a profile only when the agent or session changes. Never look at a
     /// profile store or write a claim for each character typed in the composer.
     bound: RefCell<Option<Binding>>,
+    assistant: RefCell<Option<Assistant>>,
+    provisional: RefCell<Option<(String, String)>>,
+    recovery: RefCell<recovery::Recovery>,
     /// While there is only Hello, keep typing local. Never read a previous connection's staging file.
     pending: RefCell<Option<String>>,
+}
+
+struct Assistant {
+    scope: String,
+    session: String,
+    profile: Option<u64>,
+    aliases: Vec<(String, String)>,
 }
 
 struct Binding {
@@ -153,6 +165,151 @@ struct Binding {
     id: u64,
     earlier: Vec<u64>,
     dismissed: bool,
+}
+
+impl Book {
+    pub(super) fn bind_assistant(&self, scope: &str, session: Option<&str>, profile: impl FnOnce() -> Option<u64>) {
+        self.bound.borrow_mut().take();
+        let session = session.unwrap_or_default();
+        let mut current = self.assistant.borrow_mut();
+        if current.as_ref().is_none_or(|old| old.scope != scope || old.session != session) {
+            *current = Some(Assistant {
+                scope: scope.to_owned(), session: session.to_owned(), profile: profile(), aliases: Vec::new(),
+            });
+        }
+    }
+
+    /// The assistant and Project already identify the old format. A named
+    /// profile is an additional boundary. Never adopt an unclaimed copy
+    /// into a named profile or insert a different profile's files.
+    fn assistant_key(&self, state: &Path, key: &str) -> String {
+        let mut assistant = self.assistant.borrow_mut();
+        let Some(binding) = assistant.as_mut() else { return key.to_owned() };
+        if let Some((_, name)) = binding.aliases.iter().find(|(old, _)| old == key) {
+            return name.clone();
+        }
+        let name = match binding.profile {
+            None if marker(state, key).try_exists().is_ok_and(|exists| !exists) => key.to_owned(),
+            account => scoped(state, key, account.unwrap_or_else(|| identity(&binding.scope, "", None))),
+        };
+        if name != key {
+            let path = scrollsave::draft_path(state, key);
+            if path.is_file() { self.recovery.borrow_mut().unverified(path); }
+        }
+        binding.aliases.push((key.to_owned(), name.clone()));
+        name
+    }
+
+    /// Use the session if a pane belongs to another conversation. Until
+    /// Hello, give the new field its own crash copy.
+    fn composer_key(&self, state: &Path, key: &str, saving: bool) -> Option<String> {
+        let resolved = self.assistant_key(state, key);
+        let key = resolved.as_str();
+        if !key.starts_with("chat-pane:") { return Some(resolved) }
+        let mut book = self.bound.borrow_mut();
+        let assistant = self.assistant.borrow();
+        let session = if let Some(bound) = book.as_ref() {
+            if !bound.keys.iter().any(|(_, resolved)| resolved == key) { return None }
+            Some(bound.session.as_str())
+        } else {
+            assistant.as_ref().map(|binding| binding.session.as_str())
+        };
+        let id = session.filter(|id| !id.is_empty()).map(|id| scrollsave::checksum(id.as_bytes()));
+        let path = scrollsave::draft_path(state, key);
+        let claim = |stamp: &Path, bytes: &[u8]| {
+            !saving || atomic_file::write_new(stamp, bytes, atomic_file::PRIVATE).unwrap_or(false)
+        };
+        if conversation::permits(&path, id, claim) { return Some(key.to_owned()) }
+        if path.is_file() && let Some(bound) = book.as_mut() {
+            let number = scrollsave::checksum(key.as_bytes());
+            if !bound.earlier.contains(&number) {
+                bound.earlier.push(number);
+            }
+        }
+        if path.is_file() && book.is_none() {
+            self.recovery.borrow_mut().unverified(path);
+        }
+        // A named Thread can fall back to its session. An unnamed one needs
+        // a private crash copy and must never import the mismatched file.
+        if id.is_some() { return None }
+        let mut staging = self.provisional.borrow_mut();
+        if let Some((_, slot)) = staging.as_ref().filter(|(base, _)| base == key) {
+            return Some(slot.clone());
+        }
+        let mut free = None;
+        for slot in pending_keys(key) {
+            if !has_data(state, &slot) {
+                if free.is_none() { free = Some(slot) }
+            } else {
+                let prior = scrollsave::draft_path(state, &slot);
+                if prior.is_file() {
+                    self.recovery.borrow_mut().unverified(prior);
+                }
+            }
+        }
+        let slot = free?;
+        *staging = Some((key.to_owned(), slot.clone()));
+        Some(slot)
+    }
+
+    /// Only remove a private pre-session copy after its named replacement
+    /// (including files and pending edits) was written in full.
+    pub(super) fn promote(&self, state: &Path, keys: &[String], draft: &scrollsave::ChatDraft) -> bool {
+        if !keys.iter().any(|key| key.starts_with("chat-session:")) { return false }
+        let mut staging = self.provisional.borrow_mut();
+        let Some((_, slot)) = staging.as_ref() else { return false };
+        if draft.is_empty() {
+            scrollsave::clear_draft_in(state, keys);
+        } else if scrollsave::write_chat_draft_whole_in(state, keys, draft).is_err() {
+            return true;
+        }
+        scrollsave::clear_draft_in(state, std::slice::from_ref(slot));
+        if !has_data(state, slot) {
+            staging.take();
+        }
+        true
+    }
+
+    fn inspect_composer(&self, state: &Path, key: &String) -> Option<scrollsave::ChatDraft> {
+        let path = scrollsave::draft_path(state, key);
+        let saved = if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+            scrollsave::read_chat_draft_in(state, std::slice::from_ref(key))
+        } else { None };
+        self.recovery.borrow_mut().inspect(key, &path, saved.is_some());
+        saved
+    }
+
+    pub(super) fn editor_keys(&self, state: &Path, keys: &mut Vec<String>) {
+        keys.retain_mut(|key| {
+            let Some(name) = self.composer_key(state, key, false) else { return false };
+            if self.recovery.borrow().blocked.contains(&name) { return false }
+            *key = name;
+            true
+        });
+    }
+
+    pub(super) fn writable(&self, keys: &mut Vec<String>) {
+        if let Some(state) = scrollsave::draft_state_dir() {
+            keys.retain_mut(|key| {
+                let Some(target) = self.composer_key(&state, key, true) else { return false };
+                *key = target;
+                true
+            });
+            // A new alias may first appear after the person has typed.
+            // Inspect it once before a save can replace an unknown format.
+            for key in keys.iter() {
+                let inspect = {
+                    let recovery = self.recovery.borrow();
+                    !recovery.inspected.contains(key) || recovery.blocked.contains(key)
+                };
+                if inspect {
+                    let _ = self.inspect_composer(&state, key);
+                }
+            }
+        }
+        let recovery = self.recovery.borrow();
+        keys.retain(|key| !recovery.blocked.contains(key));
+    }
 }
 
 impl ChatView {
@@ -173,7 +330,17 @@ impl ChatView {
         Some(current)
     }
 
+    pub(super) fn assistant_draft_profile(&self, cx: &App) -> Option<u64> {
+        let term = self.terminal.read(cx);
+        let log = term.chat()?;
+        let agent = term.agent_card().map_or(log.who.as_str(), |vendor| vendor.key);
+        let folder = log.folder().or_else(|| term.cwd.clone());
+        let account = profile(agent, folder.as_deref(), self.local)?;
+        Some(identity(agent, &log.cwd, Some(&account)))
+    }
+
     pub(super) fn owned_drafts(&self, machine: &str, keys: &mut Vec<String>, cx: &App) {
+        self.draft_owner.assistant.borrow_mut().take();
         let term = self.terminal.read(cx);
         let Some(log) = term.chat() else { keys.clear(); return };
         let Some(state) = scrollsave::draft_state_dir() else { keys.clear(); return };
@@ -212,7 +379,7 @@ impl ChatView {
                 continue;
             }
             let name = scoped(&state, key, bound.id);
-            if name != *key && owner(&state, key).is_none() && has_data(&state, key) {
+            if name != *key && (scrollsave::draft_path(&state, key).is_file() || (owner(&state, key).is_none() && has_data(&state, key))) {
                 bound.earlier.push(scrollsave::checksum(key.as_bytes()));
             }
             if remote.is_some() {
@@ -266,6 +433,7 @@ impl ChatView {
                 || later_kept::path(state, base).try_exists().unwrap_or(true) {
                 continue;
             }
+            if !std::fs::symlink_metadata(scrollsave::draft_path(state, base)).is_ok_and(|meta| meta.is_file()) { continue }
             let Some(draft) = scrollsave::read_chat_draft_in(state, std::slice::from_ref(base)) else { continue };
             if draft.files.is_empty() && draft.edits.is_empty() && draft.open_edit.is_none()
                 && draft.chips.is_empty() && draft.front.is_none() {
@@ -294,13 +462,37 @@ impl ChatView {
         pending.clone()
     }
 
-    pub(super) fn take_pending_draft(&self, cx: &App) -> Option<String> {
+    pub(super) fn confirmed_slot(&self, cx: &App) -> Option<String> {
         if self.awaiting_remote_account(cx) { return None }
-        self.draft_owner.pending.borrow_mut().take()
+        self.draft_owner.pending.borrow().clone()
+    }
+
+    pub(super) fn retire_pending(&self, state: &Path, slot: &str) {
+        let mut pending = self.draft_owner.pending.borrow_mut();
+        if pending.as_deref() != Some(slot) { return }
+        scrollsave::clear_draft_in(state, &[slot.to_owned()]);
+        if !has_data(state, slot) {
+            pending.take();
+        }
     }
 
     pub(super) fn owned_before(&self, key: &str) -> bool {
-        self.draft_owner.bound.borrow().as_ref().is_none_or(|book| book.keys.iter().any(|(_, resolved)| resolved == key))
+        self.draft_owner.bound.borrow().as_ref().is_some_and(|book| book.keys.iter().any(|(_, resolved)| resolved == key))
+    }
+
+    /// Inspect each alias independently. A good session copy must not hide a
+    /// damaged pane copy that the next save would otherwise replace.
+    pub(super) fn read_composer(&self, state: &Path, keys: &[String]) -> Option<scrollsave::ChatDraft> {
+        scrollsave::settle_drafts();
+        let mut first = None;
+        for key in keys {
+            let Some(name) = self.draft_owner.composer_key(state, key, false) else { continue };
+            let saved = self.draft_owner.inspect_composer(state, &name);
+            if first.is_none() {
+                first = saved;
+            }
+        }
+        first
     }
 
     /// The empty Thread does not always show its initial notes. Keep one
@@ -311,42 +503,71 @@ impl ChatView {
         const SHOW: &str = "chat-recovery-show";
         const DISMISS: &str = "chat-recovery-dismiss";
         forget_named("chat-recovery");
-        if taken || self.terminal.read(cx).draft_scope().is_some() { return None }
+        if taken { return None }
+        let recovery = self.draft_owner.recovery.borrow();
+        let file = recovery.files.first().filter(|_| !recovery.dismissed).cloned();
         let book = self.draft_owner.bound.borrow();
-        let bound = book.as_ref()?;
-        if bound.dismissed { return None }
-        let draft = bound.earlier.first().copied();
-        let queue = if self.agent_is_here() {
+        let bound = book.as_ref().filter(|b| !b.dismissed && self.terminal.read(cx).draft_scope().is_none());
+        let draft = bound.and_then(|b| b.earlier.first().copied());
+        let queue = if file.is_none() && bound.is_some() && self.agent_is_here() {
             self.terminal.read(cx).chat()?.items.iter().rev().take(12).find_map(|item| match item {
                 crate::chat::Item::Note { text, bad: false } => u64::from_str_radix(crate::chat::queue_join::earlier_file(text)?, 16).ok(),
                 _ => None,
             })
         } else { None };
-        let title = match (draft, queue) {
-            (None, None) => return None,
-            (Some(_), None) => tr!("Earlier draft kept separately. Its agent or account is unknown."),
-            _ => tr!(crate::chat::queue_join::EARLIER),
+        let title = if file.is_some() {
+            if file.as_ref().is_some_and(|path| recovery.separate.contains(path)) {
+                tr!("Earlier draft kept separately. Check its Thread and account before using it.")
+            } else if recovery.blocked.is_empty() {
+                tr!("An unreadable draft was kept separately.")
+            } else {
+                tr!("Draft saving is limited. Move the unreadable file and try again.")
+            }
+        } else {
+            match (draft, queue) {
+                (None, None) => return None,
+                (Some(_), None) => tr!("Earlier draft kept separately. Check its Thread and account before using it."),
+                _ => tr!(crate::chat::queue_join::EARLIER),
+            }
         };
-        let id = bound.id;
+        let id = bound.map(|b| b.id);
+        let damaged = file.is_some();
+        drop(recovery);
+        drop(book);
         let show = Way::icon(SHOW, assets::FOLDER, tr!(crate::os_words::file_words(tr_const!("Show in Finder"))),
             cx.listener(move |this, _: &ClickEvent, _, cx| {
-                let mut book = this.draft_owner.bound.borrow_mut();
-                let Some(bound) = book.as_mut().filter(|b| b.id == id) else { return };
-                let Some(state) = scrollsave::draft_state_dir() else { return };
-                let path = if let Some(number) = draft {
-                    let Some(path) = reveal(&state, number) else { return };
-                    bound.earlier.clear();
-                    path
-                } else if let Some(number) = queue {
-                    bound.dismissed = true;
-                    scrollsave::queues_folder(&state).join(format!("{number:016x}.queue.json"))
-                } else { return };
-                drop(book);
-                crate::links::clicked(&crate::acp::file_uri(&path), cx);
+                let path = if let Some(file) = &file {
+                    let mut recovery = this.draft_owner.recovery.borrow_mut();
+                    if recovery.files.first() != Some(file) { return }
+                    recovery.files.remove(0);
+                    file.clone()
+                } else {
+                    let mut book = this.draft_owner.bound.borrow_mut();
+                    let Some(bound) = book.as_mut().filter(|b| Some(b.id) == id) else { return };
+                    let Some(state) = scrollsave::draft_state_dir() else { return };
+                    if let Some(number) = draft {
+                        let Some(path) = reveal(&state, number) else { return };
+                        bound.earlier.retain(|old| *old != number);
+                        path
+                    } else if let Some(number) = queue {
+                        bound.dismissed = true;
+                        scrollsave::queues_folder(&state).join(format!("{number:016x}.queue.json"))
+                    } else { return }
+                };
+                // A failed read can be a directory or a link. Reveal only
+                // the local folder in that case, never the link's target.
+                let Some(path) = (if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+                    Some(path.as_path())
+                } else {
+                    path.parent()
+                }) else { return };
+                crate::links::clicked(&crate::acp::file_uri(path), cx);
                 cx.notify();
             })).stop(self.stop_handle(SHOW, cx));
         let close = Way::icon(DISMISS, assets::CLOSE, tr!("Dismiss"), cx.listener(move |this, _: &ClickEvent, _, cx| {
-            if let Some(bound) = this.draft_owner.bound.borrow_mut().as_mut().filter(|b| b.id == id) {
+            if damaged {
+                this.draft_owner.recovery.borrow_mut().dismissed = true;
+            } else if let Some(bound) = this.draft_owner.bound.borrow_mut().as_mut().filter(|b| Some(b.id) == id) {
                 bound.dismissed = true;
             }
             cx.notify();
@@ -454,6 +675,31 @@ mod tests {
             assert_eq!(draft.files, [format!("/{account}/{child}")]);
         }
         assert!(scrollsave::read_chat_draft_in(state, &[key("main", "b")]).is_none());
+    }
+
+    #[test]
+    fn one_assistant_project_and_session_can_hold_separate_profile_copies() {
+        let scratch = crate::testkit::scratch::Scratch::new("assistant-account-boundary");
+        let state = scratch.create();
+        let base = String::from("chat-session::/member:project/repeat");
+        let resolve = |profile| {
+            let book = Book::default();
+            book.bind_assistant("member:project", Some("repeat"), || profile);
+            book.composer_key(state, &base, true).unwrap()
+        };
+        let save = |profile, text: &str| {
+            let draft = scrollsave::ChatDraft { text: text.into(), files: vec![format!("/{text}.txt")], ..Default::default() };
+            scrollsave::write_chat_draft_in(state, &[resolve(profile)], &draft).unwrap();
+        };
+        save(Some(565), "alpha");
+        assert!(scrollsave::read_chat_draft_in(state, &[resolve(Some(208))]).is_none());
+        save(Some(208), "beta");
+        save(None, "local");
+        for (profile, text) in [(Some(208), "beta"), (None, "local"), (Some(565), "alpha")] {
+            let saved = scrollsave::read_chat_draft_in(state, &[resolve(profile)]).unwrap();
+            assert_eq!(saved.text, text);
+            assert_eq!(saved.files, [format!("/{text}.txt")]);
+        }
     }
 }
 

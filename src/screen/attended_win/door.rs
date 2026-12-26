@@ -303,7 +303,7 @@ impl<G: Gate> Door<G> {
         if said("scope") != Some("window") {
             return Err(no("scope", "a window was lent, and nothing wider"));
         }
-        if request.get("generation").and_then(Value::as_str).is_some_and(|generation| generation != armed.generation) {
+        if (said("op") == Some("act") || request.contains_key("generation")) && said("generation") != Some(armed.generation.as_str()) {
             return Err(no("stale_frame", "that is not the generation of this lease"));
         }
         Ok(armed)
@@ -493,8 +493,19 @@ impl<G: Gate> Door<G> {
         if !armed.acts {
             return no("view_only", "the window was lent to be looked at, and not to be worked");
         }
-        if request.get("action").and_then(Value::as_str) != Some("press") {
-            return no("bad_request", "the door presses an element, and does nothing else");
+        let (word, action) = match request.get("action").and_then(Value::as_str) {
+            Some("press") => ("press", json!({ "kind": "invoke" })),
+            Some("focus") => ("focus", json!({ "kind": "focus" })),
+            Some("set_value") => {
+                let Some(text) = request.get("text").and_then(Value::as_str).filter(|text| !text.is_empty()) else {
+                    return no("bad_request", "a replacement needs text");
+                };
+                ("set_value", json!({ "kind": "set_value", "text": text }))
+            }
+            _ => return no("bad_request", "unsupported window action"),
+        };
+        if word != "set_value" && request.contains_key("text") {
+            return no("bad_request", "only a replacement takes text");
         }
         let (elem, frame) = match self.found(request) {
             Ok(found) => found,
@@ -503,34 +514,72 @@ impl<G: Gate> Door<G> {
         if elem.secure {
             return no("secret_field", "that field is typed by the person");
         }
-        if !elem.actions.iter().any(|action| action == "invoke") {
-            return no("failed", "that element did not offer a press in the last look");
+        if word != "press" {
+            if request.keys().any(|key| !matches!(key.as_str(),
+                "v" | "op" | "scope" | "thread" | "window" | "lease" | "generation" | "frame" | "selector" | "expected" | "action" | "text")) {
+                return no("bad_request", "unsupported action field");
+            }
+            let Some(expected) = request.get("expected") else {
+                return no("bad_request", "the host must identify the approved control");
+            };
+            if word == "set_value" && elem.role != "Edit" {
+                return no("bad_request", "only an edit control takes a replacement");
+            }
+            if expected.get("role").and_then(Value::as_str) != Some(elem.role.as_str())
+                || expected.get("label").and_then(Value::as_str) != Some(elem.name.as_str()) {
+                return no("tree_mismatch", "look again before acting on this control");
+            }
         }
-        let both = json!({ "frame": frame, "selector": { "ref": elem.number }, "action": { "kind": "invoke" } });
+        if !elem.actions.iter().any(|offered| action["kind"] == offered.as_str()) {
+            return no("failed", "that element did not offer this action in the last look");
+        }
+        let both = json!({ "frame": frame, "selector": { "ref": elem.number }, "action": action });
         let shown = self.gate.call(&Self::request(&armed, "show", both.clone()));
         if !is_ok(&shown) {
             return self.refused(&armed, &shown);
         }
+        let confirmed = |reply: &Value| {
+            let facts = &reply["evidence"];
+            Self::confirms(&armed, reply) && facts["frame"] == frame && facts["action"]["kind"] == action["kind"]
+                && facts["element"]["role"] == elem.role && facts["element"]["name"] == elem.name
+        };
+        if !confirmed(&shown) {
+            return self.unconfirmed(&armed);
+        }
         // Showing can block in the provider. Consent may have expired or been withdrawn meanwhile.
         match self.vet(request, false) {
-            Ok(now) if now.epoch == armed.epoch => {}
+            Ok(now) if now.epoch == armed.epoch && now.inside == armed.inside => {}
             Ok(_) => return no("stopped", "the lease changed while the element was shown"),
             Err(refusal) => return refusal,
         }
-        let done = self.gate.act_before(&Self::request(&armed, "act", both), armed.until);
-        // Whatever came of it the window is not what the tree said, and the host holds no frame of it either.
+        // Claim this observation once. A concurrent refresh, hold or re-arm
+        // must not authorize work on its replacement or lose its new frame.
         {
             let mut inner = self.inner.locked();
-            if inner.epoch == armed.epoch {
-                inner.seen = None;
+            if inner.epoch != armed.epoch || inner.standing != Standing::Running
+                || inner.seen.as_ref().is_none_or(|seen| seen.frame != frame) {
+                return no("stale_frame", "look again before acting");
             }
+            inner.seen = None;
         }
+        let done = self.gate.act_before(&Self::request(&armed, "act", both), armed.until);
         if !is_ok(&done) {
             return self.refused(&armed, &done);
         }
-        let acted = json!({ "action": "press", "replay": false, "element": facts_of(&elem) });
+        if !confirmed(&done) || done["evidence"]["mode"] != "live" {
+            return self.unconfirmed(&armed);
+        }
+        // An in-flight provider can return after revocation. Never publish a
+        // successful step into another lease or a held thread.
+        match self.vet(request, false) {
+            Ok(now) if now.epoch == armed.epoch && now.inside == armed.inside => {}
+            Ok(_) => return no("revoked", "the lease changed during the call"),
+            Err(refusal) => return refusal,
+        }
+        let acted = json!({ "action": word, "replay": false, "element": facts_of(&elem) });
         let evidence = json!({ "state": "running", "window": armed.window, "generation": armed.generation, "element": facts_of(&elem), "acted": acted });
-        json!({ "ok": true, "reason": "pressed", "evidence": evidence })
+        let reason = if word == "press" { "pressed" } else { "done" };
+        json!({ "ok": true, "reason": reason, "evidence": evidence })
     }
 
     /// A pause is not refused and does not ask who asks: whatever is armed is held, and whatever the adapter shows is dropped. A go on that was said before it is not for what is held now.
@@ -613,6 +662,10 @@ impl<G: Gate> Door<G> {
 }
 
 impl<G: Gate> Platform for Door<G> {
+    fn windows_action(&self, call: &Value) -> Option<Value> {
+        super::windows_link::action(self, call)
+    }
+
     fn call(&self, request: &Value) -> Value {
         let Some(request) = request.as_object() else { return no("bad_request", "a request is an object") };
         let op = request.get("op").and_then(Value::as_str);

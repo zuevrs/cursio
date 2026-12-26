@@ -166,7 +166,7 @@ pub(crate) fn restart_after_failure(root: &Path, dmg: &Path, version: &str, fetc
         assert!(!pending_file(root).exists());
         if !retry {
             assert_eq!(fs::read_to_string(&opened).unwrap(), format!("cursio {version}\ncursio {old}\n"));
-            assert_eq!(take_note(root).unwrap().0, version);
+            assert_eq!(relaunch::note_for(root, || Some(app.clone())).unwrap().0, version);
             assert_eq!(says::version_of(&program(&app)).unwrap(), old);
             update_tried::reached_at(&tried, old);
             assert!(update_tried::blocks(update_tried::read_at(&tried).as_deref(), version));

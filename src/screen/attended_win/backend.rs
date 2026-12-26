@@ -182,8 +182,12 @@ pub(super) struct Element {
     pub pid: u32,
     /// The root window of the element's own native window (`UIA_NativeWindowHandlePropertyId`, then `GetAncestor(GA_ROOT)`): 0 for an element that has none.
     pub window: Hwnd,
+    /// Exact native child, or zero for a virtual control. Distinct from the approved root.
+    pub native: Hwnd,
     pub patterns: Patterns,
     pub value: Option<String>,
+    /// Native edit precondition. Never included in the outline or action evidence.
+    pub edit_before: Option<String>,
     /// Children that the walk left out because of its own bounds.
     pub cut: usize,
     pub children: Vec<Element>,
@@ -229,6 +233,7 @@ pub(super) enum DoError {
 /// Stable context of a control, excluding transient focus and values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Ancestor {
+    native: Hwnd,
     pub runtime_id: Vec<i32>,
     role: String,
     name: String,
@@ -239,6 +244,7 @@ pub(super) struct Ancestor {
 impl From<&Element> for Ancestor {
     fn from(item: &Element) -> Self {
         Self {
+            native: item.native,
             runtime_id: item.runtime_id.clone(),
             role: item.role.clone(),
             name: item.name.clone(),
@@ -250,9 +256,11 @@ impl From<&Element> for Ancestor {
 
 #[derive(Clone, Debug)]
 pub(super) struct Found {
+    pub native: Hwnd,
     pub ancestors: Vec<Ancestor>,
     pub focused: bool,
     pub runtime_id: Vec<i32>,
+    pub edit_before: Option<String>,
     pub owner_pid: u32,
     pub role: String,
     pub name: String,
@@ -282,9 +290,9 @@ pub(super) fn within_approval(shown: u64, now: u64, lifetime: u64, until: u64, c
 
 impl Found {
     pub(super) fn still_matches(&self, item: &Element) -> bool {
-        self.owner_pid != 0 && self.owner_pid == item.pid && !self.runtime_id.is_empty() && item.runtime_id == self.runtime_id && item.rect == Some(self.rect)
+        self.owner_pid != 0 && self.owner_pid == item.pid && self.native == item.native && !self.runtime_id.is_empty() && item.runtime_id == self.runtime_id && item.rect == Some(self.rect)
             && item.name == self.name && item.role == self.role && item.automation_id == self.id
-            && item.focused == self.focused && item.enabled && !item.offscreen && !item.password
+            && item.edit_before == self.edit_before && item.focused == self.focused && item.enabled && !item.offscreen && !item.password
     }
 }
 
@@ -421,7 +429,7 @@ mod coverage {
 
     #[test]
     fn provider_replacement_and_motion_in_physical_pixels_reject_the_same_name() {
-        let target = Found { ancestors: Vec::new(), focused: false, owner_pid: 45, runtime_id: vec![1, 23], role: "Button".into(), name: "Run".into(), id: "run".into(), rect: Rect::new(-115, 49, 75, 30) };
+        let target = Found { native: 0, ancestors: Vec::new(), focused: false, edit_before: None, owner_pid: 45, runtime_id: vec![1, 23], role: "Button".into(), name: "Run".into(), id: "run".into(), rect: Rect::new(-115, 49, 75, 30) };
         let mut item = Element {
             pid: target.owner_pid, runtime_id: target.runtime_id.clone(), role: target.role.clone(), name: target.name.clone(),
             automation_id: target.id.clone(), rect: Some(target.rect), enabled: true, ..Default::default()

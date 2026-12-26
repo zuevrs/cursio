@@ -53,6 +53,8 @@
 #[cfg(all(windows, feature = "windows-automation", not(test)))]
 mod automation;
 mod backend;
+#[path = "attended/link/windows.rs"]
+mod windows_link;
 mod display;
 mod door;
 mod geometry;
@@ -62,6 +64,8 @@ mod offer;
 mod ops;
 mod platform;
 mod presence;
+#[cfg(any(test, all(windows, feature = "windows-automation")))]
+mod receiver;
 mod protect;
 mod revoke;
 #[cfg(all(windows, not(test)))]

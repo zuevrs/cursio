@@ -17,6 +17,7 @@ use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+mod edit_tests;
 mod expiry_tests;
 mod looks_tests;
 mod pause_tests;
@@ -121,6 +122,10 @@ struct Wire {
 }
 
 impl Platform for Wire {
+    fn windows_action(&self, call: &Value) -> Option<Value> {
+        super::windows_link::action(self, call)
+    }
+
     fn call(&self, request: &Value) -> Value {
         let op = request["op"].as_str().unwrap_or("?").to_string();
         self.seams.pass(&format!("relay:{op}:before"), None);
@@ -430,7 +435,7 @@ fn what_the_relay_does_not_carry_is_refused_by_the_host_and_never_reaches_the_ad
     let replay = said(&session, &json!({ "op": "replay", "frame": frame, "selector": { "id": "2" }, "action": { "kind": "press" } }));
     assert!(!is_ok(&replay), "{replay}");
     assert_eq!(session.world.ops(), before, "nothing of it crossed to the adapter");
-    // And the door itself does not press anything that is not a press, nor replay.
+    // Internal controller words and replay are not native door operations.
     for (op, more) in [("act", json!({ "frame": frame, "selector": { "ref": 3 }, "action": "type" })), ("replay", json!({}))] {
         let refused = session.door.call(&relay(&session, op, more));
         assert_eq!(code_of(&refused), "bad_request", "{op}: {refused}");

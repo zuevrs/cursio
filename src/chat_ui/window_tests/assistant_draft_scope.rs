@@ -178,3 +178,40 @@ fn a_thread_that_is_no_assistants_goes_on_reading_the_number_of_its_pane_before_
     let new = thread_of(cx, handle, None, 9, Some("plain-session"), true);
     assert_eq!(field(cx, &new), "words of the session", "and a pane with nothing under its number finds the session's");
 }
+
+#[gpui_kit::test]
+fn recycled_assistant_pane_before_hello_cannot_take_a_named_threads_files(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("named-then-unnamed");
+    let file = drafts.path().join("notes.txt");
+    std::fs::write(&file, "local attachment").unwrap();
+    let (_guard, handle, _terminal, _first) = chat_window(cx, true, Vec::new());
+    let first = thread_of(cx, handle, Some(ADA), 73, Some("history"), true);
+    cx.update(|cx| first.update(cx, |view, cx| view.attach(&[file.clone()], cx)));
+    says(cx, handle, &first, "review notes");
+    let next = thread_of(cx, handle, Some(ADA), 73, None, false);
+    assert!(field(cx, &next).is_empty());
+    assert!(cx.update(|cx| next.read(cx).attached().is_empty()));
+    says(cx, handle, &next, "new work");
+    let later = thread_of(cx, handle, Some(ADA), 73, None, false);
+    assert!(field(cx, &later).is_empty());
+    let back = thread_of(cx, handle, Some(ADA), 21, Some("history"), true);
+    assert_eq!(field(cx, &back), "review notes");
+    assert_eq!(cx.update(|cx| back.read(cx).attached()), [file.to_str().unwrap().to_owned()]);
+}
+
+#[gpui_kit::test]
+fn an_unreadable_session_survives_an_edit_and_the_replacement_reopens(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("recovery-across-edit");
+    let (_guard, handle, _terminal, _first) = chat_window(cx, true, Vec::new());
+    let key = format!("chat-session::/{ADA}/repair");
+    let path = scrollsave::draft_path(drafts.path(), &key);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let damaged = [255, 0, 10, 161];
+    std::fs::write(&path, damaged).unwrap();
+    let first = thread_of(cx, handle, Some(ADA), 42, Some("repair"), true);
+    assert!(field(cx, &first).is_empty());
+    says(cx, handle, &first, "after repair");
+    assert_eq!(std::fs::read(path.with_extension("unreadable")).unwrap(), damaged);
+    let next = thread_of(cx, handle, Some(ADA), 17, Some("repair"), true);
+    assert_eq!(field(cx, &next), "after repair");
+}

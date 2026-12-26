@@ -396,6 +396,7 @@ impl<B: Backend> Adapter<B> {
             shown_at,
         });
         Ok(Done::new("shown, waiting for the person").evidence(json!({
+            "window": known.identity.token(), "generation": work.generation, "frame": known.frame.token,
             "element": lookup::evidence_of(&found, &known.frame.geometry),
             "action": describe(&work.action),
             "app": said(&live.process.image),
@@ -474,6 +475,7 @@ impl<B: Backend> Adapter<B> {
             Err(DoError::Failed(why)) => return Err(Refusal::new("perform_failed", format!("the call failed: {}", said(&why)))),
         }
         Ok(Done::new("done").evidence(json!({
+            "window": known.identity.token(), "generation": work.generation, "frame": known.frame.token,
             "element": lookup::evidence_of(&found, &known.frame.geometry),
             "action": describe(&work.action),
             "mode": if mode == Mode::Live { "live" } else { "replay" },

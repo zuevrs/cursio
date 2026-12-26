@@ -192,3 +192,18 @@ fn a_new_pane_has_the_words_that_were_kept_for_the_session_and_a_pane_with_words
     let session = scrollsave::read_chat_draft_in(drafts.path(), &["chat-session::shared".to_string()]);
     assert_eq!(session.map(|draft| draft.text).as_deref(), Some("words of the session"), "reading them took none of them away");
 }
+
+#[gpui_kit::test]
+fn same_project_and_pane_with_a_new_conversation_cannot_restore_or_clear_the_previous_files(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("same-project-new-session");
+    let file = file_in(drafts.path(), "pending.txt");
+    let (_guard, handle, _terminal, _first) = chat_window(cx, true, Vec::new());
+    let first = thread_in(cx, handle, 79, "history", true);
+    written(cx, handle, &first, "unfinished", &file);
+    ChatView::carry_drafts_of_a_restart("", &[(79, 14)]);
+    let fresh = thread_in(cx, handle, 14, "different", false);
+    assert_eq!(held(cx, &fresh), (String::new(), Vec::new()));
+    cx.update(|cx| fresh.read(cx).draft_forget(cx));
+    let back = thread_in(cx, handle, 14, "history", true);
+    assert_eq!(held(cx, &back), ("unfinished".into(), vec![file.to_string_lossy().into_owned()]));
+}

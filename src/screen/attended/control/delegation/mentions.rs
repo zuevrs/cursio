@@ -78,6 +78,10 @@ impl Mentions {
         Some(title)
     }
 
+    pub(super) fn exhausted(&self) -> bool {
+        self.first == self.words.len()
+    }
+
     pub(super) fn spend(&mut self, label: &str) -> bool {
         let Some((_, end)) = self.span(label) else { return false };
         self.first = end;

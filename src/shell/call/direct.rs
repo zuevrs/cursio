@@ -48,7 +48,7 @@ impl ReadingReply {
 }
 
 struct Job {
-    screen_turn: Option<Box<dyn Send + Sync>>,
+    screen_turn: Option<crate::screen::attended::DelegatedTurn>,
     last_event: Instant,
     cancelled: Arc<AtomicBool>,
     muted: Arc<AtomicBool>,
@@ -94,12 +94,16 @@ impl Tasks {
                 let outcome = space.read(cx).voice_outcome(pane, job.attempt, cx);
                 // Recheck a blocked approval against new events before retrying it.
                 let approval = job.pending.take().is_some();
-                match delivery::batch(&mut job.tap, &events, outcome, &mut job.last_event, Instant::now(), approval, || {
+                // Read the host's verified receipt promptly. Do not wait on a model
+                // round trip or speak a second time when the Thread finishes.
+                let receipt = job.screen_turn.as_ref().and_then(|turn| turn.report());
+                let response = receipt.map_or_else(|| delivery::batch(&mut job.tap, &events, outcome, &mut job.last_event, Instant::now(), approval, || {
                     let Some((chat, false)) = space.read(cx).voice_chat_to_say(pane, cx) else { return false };
                     if crate::screen::attended::thread_name(chat.entity_id().as_u64()) != thread { return false }
                     let facts = chat.read(cx).voice_facts(cx);
                     facts.link_up && !facts.over && (facts.working || facts.ask_waits)
-                }) {
+                }), delivery::Response::Read);
+                match response {
                     delivery::Response::Wait => None,
                     delivery::Response::Signal(status) => Some(status),
                     delivery::Response::Read(text) => {
@@ -159,7 +163,7 @@ impl Tasks {
                 space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
                 return;
             };
-            Some(Box::new(turn) as Box<dyn Send + Sync>)
+            Some(turn)
         } else if grant.is_some() {
             space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
             return;

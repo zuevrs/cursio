@@ -8,10 +8,67 @@ use std::path::{Path, PathBuf};
 
 fn folder(memory: &Path) -> io::Result<PathBuf> {
     let parent = memory.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    if !memory.is_absolute() || !fs::symlink_metadata(parent)?.is_dir() {
+    if !memory.is_absolute() || !plain_directory(&fs::symlink_metadata(parent)?) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
+    check_components(parent)?;
     Ok(fs::canonicalize(parent)?.join("topic-documents"))
+}
+
+fn plain_directory(meta: &fs::Metadata) -> bool {
+    meta.is_dir() && !redirected(meta)
+}
+
+fn redirected(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x400 != 0 // FILE_ATTRIBUTE_REPARSE_POINT, including junctions
+    }
+    #[cfg(unix)]
+    {
+        meta.is_symlink()
+    }
+}
+
+fn check_components(dir: &Path) -> io::Result<()> {
+    for part in dir.ancestors().take_while(|part| part.parent().is_some()) {
+        // macOS exposes the system temporary directory through these aliases.
+        #[cfg(target_os = "macos")]
+        if part == Path::new("/var") || part == Path::new("/tmp") {
+            continue;
+        }
+        if !plain_directory(&fs::symlink_metadata(part)?) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+    }
+    Ok(())
+}
+
+// Deny delete sharing on Windows while a path-based publication or move is
+// in progress. Inspect each directory itself, without traversing a junction.
+#[cfg(windows)]
+fn hold_dir(dir: &Path) -> io::Result<Vec<fs::File>> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut held = Vec::new();
+    let components = dir.ancestors().take_while(|part| part.parent().is_some()).collect::<Vec<_>>();
+    for part in components.into_iter().rev() {
+        let handle = fs::OpenOptions::new().access_mode(0).share_mode(3)
+            .custom_flags(0x02000000 | 0x00200000).open(part)?; // BACKUP_SEMANTICS | OPEN_REPARSE_POINT
+        if !plain_directory(&handle.metadata()?) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        held.push(handle);
+    }
+    Ok(held)
+}
+
+fn private_dir(dir: &Path) -> io::Result<()> {
+    check_components(dir)?;
+    if !crate::os_fs::is_own_private_folder(&fs::symlink_metadata(dir)?) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(())
 }
 
 fn scope(owner: &AssistantId, project: &ProjectId) -> String {
@@ -34,17 +91,22 @@ impl Document {
 
     pub(crate) fn location(&self) -> io::Result<PathBuf> {
         let dir = folder(&self.memory)?;
+        #[cfg(windows)]
+        let _parent = hold_dir(dir.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
         atomic_file::private_folder(&dir)?;
-        if !crate::os_fs::is_own_private_folder(&fs::symlink_metadata(&dir)?) {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
+        private_dir(&dir)?;
         Ok(dir.join(&self.filename))
     }
 
     /// Recheck the whole projection even if the timestamp and length match.
     fn read(&self) -> io::Result<&str> {
-        let bytes = private_bytes(&self.location()?, self.body.len() as u64)?;
-        if bytes != self.body.as_bytes() {
+        let path = self.location()?;
+        let hash = crate::sha256::hex(self.body.as_bytes());
+        let base = path.with_extension("base");
+        if private_bytes(&base, 64)? != hash.as_bytes()
+            || private_bytes(&path, self.body.len() as u64)? != self.body.as_bytes()
+            || private_bytes(&base, 64)? != hash.as_bytes()
+        {
             return Err(io::ErrorKind::InvalidData.into());
         }
         Ok(&self.body)
@@ -63,8 +125,7 @@ impl Document {
         let mut bound = sections.next()?.to_owned();
         for (_, one) in rows {
             let (date, block) = sections.next()?.split_once('\n')?;
-            let identity = format!("{}:{}:{}:{}", doc.filename, one.id.as_str(), one.revision, crate::sha256::hex(one.text.as_bytes()));
-            bound.push_str(&format!("\n## {date} <!-- {} -->\n{block}", crate::sha256::hex(identity.as_bytes())));
+            bound.push_str(&format!("\n## {date} <!-- {} -->\n{block}", binding(&doc.filename, one)));
         }
         doc.body = bound;
         Some(doc)
@@ -73,10 +134,15 @@ impl Document {
     /// Only literal replacements are candidates. No extra rows, paths, metadata,
     /// implicit normalization or partial import of a malformed document.
     pub(crate) fn inspect(&self) -> io::Result<Snapshot> {
-        let bytes = private_bytes(&self.location()?, LIMIT)?;
+        let path = self.location()?;
+        let receipt = receipt_at(&path)?;
+        let bytes = private_bytes(&path, LIMIT)?;
+        if receipt_at(&path)? != receipt {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
         let fingerprint = crate::sha256::hex(&bytes);
         let edits = std::str::from_utf8(&bytes).ok().and_then(|text| self.changes(text));
-        Ok(Snapshot { fingerprint, edits })
+        Ok(Snapshot { fingerprint, receipt, edits })
     }
 
     fn changes(&self, text: &str) -> Option<Vec<(usize, String)>> {
@@ -135,29 +201,43 @@ impl Document {
     /// publishing so a failed creation or concurrent save cannot erase it.
     pub(crate) fn open(&self, reset: Option<&Snapshot>) -> io::Result<()> {
         let path = self.location()?;
+        #[cfg(windows)]
+        let _held = hold_dir(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
         match fs::symlink_metadata(&path) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound && reset.is_none() => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound && reset.is_none() => {
+                if let Some(old) = receipt_at(&path)? {
+                    save_receipt(&path, &old)?;
+                }
+            }
             Ok(_) if let Some(seen) = reset => {
                 seen.verify(self)?;
-                retire(&path, Some(&seen.fingerprint))?;
+                return retire(&path, Some(seen), |_| {
+                    self.publish(&path)?;
+                    Ok(false)
+                });
             }
             Ok(_) => {
-                self.verify()?;
-                return remember(&path, &self.body);
+                remember(&path, &self.body, true)?;
+                return self.verify();
             }
             Err(error) => return Err(error),
         }
-        if !atomic_file::write_new(&path, self.body.as_bytes(), atomic_file::PRIVATE)? {
+        self.publish(&path)
+    }
+
+    fn publish(&self, path: &Path) -> io::Result<()> {
+        if !atomic_file::write_new(path, self.body.as_bytes(), atomic_file::PRIVATE)? {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
-        self.verify()?;
-        remember(&path, &self.body)
+        remember(path, &self.body, false)?;
+        self.verify()
     }
 }
 
 #[derive(PartialEq, Eq)]
 pub(crate) struct Snapshot {
     fingerprint: String,
+    receipt: Option<String>,
     pub(crate) edits: Option<Vec<(usize, String)>>,
 }
 
@@ -193,8 +273,11 @@ impl Snapshot {
 const LIMIT: u64 = 2 * super::file::READ_AT_MOST;
 
 fn private_bytes(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+    #[cfg(windows)]
+    let _held = hold_dir(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    private_dir(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
     let before = fs::symlink_metadata(path)?;
-    if !before.is_file() || before.len() > limit {
+    if redirected(&before) || !before.is_file() || before.len() > limit {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut options = fs::OpenOptions::new();
@@ -210,12 +293,42 @@ fn private_bytes(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        options.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
+        options.share_mode(1).custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
     }
     #[cfg(windows)]
     let expected = crate::os_query::file_identity(path).ok_or(io::ErrorKind::InvalidData)?;
     let file = options.open(path)?;
     let meta = file.metadata()?;
+    check_file(&file, &meta)?;
+    #[cfg(unix)]
+    let same = crate::os_fs::file_identity(&before) == crate::os_fs::file_identity(&meta);
+    #[cfg(windows)]
+    let same = crate::os_query::held_identity(&file) == Some(expected);
+    if meta.len() != before.len() || !same {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut bytes = Vec::new();
+    (&file).take(meta.len() + 1).read_to_end(&mut bytes)?;
+    let after = file.metadata()?;
+    check_file(&file, &after)?;
+    private_dir(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    let named = fs::symlink_metadata(path)?;
+    #[cfg(unix)]
+    let current = crate::os_fs::file_identity(&named) == crate::os_fs::file_identity(&meta);
+    #[cfg(windows)]
+    let current = crate::os_query::file_identity(path) == Some(expected);
+    if !current || redirected(&named) || bytes.len() as u64 != meta.len() || after.len() != meta.len()
+        || after.modified()? != meta.modified()?
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(bytes)
+}
+
+fn check_file(_file: &fs::File, meta: &fs::Metadata) -> io::Result<()> {
+    if !meta.is_file() || redirected(meta) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -223,54 +336,213 @@ fn private_bytes(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
     }
-    #[cfg(unix)]
-    let same = crate::os_fs::file_identity(&before) == crate::os_fs::file_identity(&meta);
     #[cfg(windows)]
-    let same = crate::os_query::held_identity(&file) == Some(expected) && crate::os_query::file_identity(path) == Some(expected);
-    if !meta.is_file() || meta.len() != before.len() || !same {
-        return Err(io::ErrorKind::InvalidData.into());
+    if !crate::assistants::project_files::single_name(_file) {
+        return Err(io::ErrorKind::PermissionDenied.into());
     }
-    let mut bytes = Vec::new();
-    file.take(meta.len() + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 != meta.len() {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    Ok(bytes)
+    Ok(())
 }
 
-// This receipt is only for distinguishing generated bytes from user edits
-// during invalidation. It never authorizes a decision or supplies its identity.
-fn remember(path: &Path, body: &str) -> io::Result<()> {
+// Missing and damaged receipts must never turn an edit into generated data.
+fn receipt_at(path: &Path) -> io::Result<Option<String>> {
+    let receipt = path.with_extension("base");
+    match fs::symlink_metadata(&receipt) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+        Ok(_) => private_bytes(&receipt, LIMIT).map(|bytes| Some(crate::sha256::hex(&bytes))),
+    }
+}
+
+// Both directions must refuse a new occupant, including a dangling link.
+fn move_new(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    let _source_dir = hold_dir(from.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    #[cfg(windows)]
+    let _target_dir = hold_dir(to.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    for path in [from, to] {
+        private_dir(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    }
+    private_bytes(from, LIMIT)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let from = std::ffi::CString::new(from.as_os_str().as_bytes())?;
+        let to = std::ffi::CString::new(to.as_os_str().as_bytes())?;
+        // SAFETY: both paths are live NUL-terminated strings for this call.
+        #[cfg(target_os = "macos")]
+        let result = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
+        #[cfg(not(target_os = "macos"))]
+        let result = unsafe { libc::renameat2(libc::AT_FDCWD, from.as_ptr(), libc::AT_FDCWD, to.as_ptr(), libc::RENAME_NOREPLACE) };
+        if result != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn MoveFileW(from: *const u16, to: *const u16) -> i32;
+        }
+        let wide = |path: &Path| path.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+        let source = wide(from);
+        let target = wide(to);
+        // SAFETY: both UTF-16 buffers are terminated and live through the call.
+        if unsafe { MoveFileW(source.as_ptr(), target.as_ptr()) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+fn save_receipt(path: &Path, expected: &str) -> io::Result<()> {
+    let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    if receipt_at(path)?.as_deref() != Some(expected) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let backup = atomic_file::fresh_private_folder(dir, "recovery")?;
+    let saved = backup.join(path.file_name().ok_or(io::ErrorKind::InvalidInput)?);
+    let receipt = path.with_extension("base");
+    let saved_base = saved.with_extension("base");
+    if let Err(error) = move_new(&receipt, &saved_base) {
+        let _ = fs::remove_dir(backup);
+        return Err(error);
+    }
+    if receipt_at(&saved)?.as_deref() != Some(expected) || receipt_at(path)?.is_some() {
+        if move_new(&saved_base, &receipt).is_ok() {
+            let _ = fs::remove_dir(backup);
+        }
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(())
+}
+
+fn remember(path: &Path, body: &str, repair: bool) -> io::Result<()> {
+    if private_bytes(path, LIMIT)? != body.as_bytes() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
     let receipt = path.with_extension("base");
     let hash = crate::sha256::hex(body.as_bytes());
+    let expected = crate::sha256::hex(hash.as_bytes());
+    if let Some(old) = receipt_at(path)? {
+        if !repair {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        if old == expected {
+            return Ok(());
+        }
+        // Repair only an exact projection. Preserve even a partial sidecar.
+        save_receipt(path, &old)?;
+    }
     if !atomic_file::write_new(&receipt, hash.as_bytes(), atomic_file::PRIVATE)?
-        && private_bytes(&receipt, 64)? != hash.as_bytes()
+        || private_bytes(&receipt, 64)? != hash.as_bytes()
     {
         return Err(io::ErrorKind::InvalidData.into());
     }
     Ok(())
 }
 
-fn retire(path: &Path, expected: Option<&str>) -> io::Result<()> {
+fn binding(filename: &str, one: &Decision) -> String {
+    let identity = format!("{filename}:{}:{}:{}", one.id.as_str(), one.revision, crate::sha256::hex(one.text.as_bytes()));
+    crate::sha256::hex(identity.as_bytes())
+}
+
+// The receipt is editable too. Even a matching pair may be destroyed only
+// when the old decisions can reproduce it byte for byte. Never use disk
+// headings to select rows for an import. This check is for erasure alone.
+fn rebuildable(book: &Book, path: &Path, owner: &AssistantId, project: &ProjectId, bytes: &[u8]) -> Option<bool> {
+    let filename = path.file_name()?.to_str()?;
+    let text = std::str::from_utf8(bytes).ok()?;
+    let (title, sections) = text.strip_prefix("# ")?.split_once("\n\n## ")?;
+    let mut name = String::new();
+    let mut chars = title.chars();
+    while let Some(c) = chars.next() {
+        name.push(if c == '\\' { chars.next()? } else { c });
+    }
+    let mut known = book.of(owner, project).filter(|one| one.is_accepted())
+        .map(|one| (binding(filename, one), one)).collect::<BTreeMap<_, _>>();
+    let mut rows = Vec::new();
+    for section in sections.split("\n## ") {
+        let heading = section.lines().next()?;
+        let (_, mark) = heading.strip_suffix(" -->")?.rsplit_once(" <!-- ")?;
+        rows.push((rows.len(), known.remove(mark)?));
+    }
+    let doc = Document::projection(path, owner, project, &name, &rows)?;
+    Some(doc.filename == filename && doc.body.as_bytes() == bytes)
+}
+
+// Both index and book invalidation run before publication under the same
+// turn. Read the old authority once, lazily, only for candidate erasures.
+fn previous_book(memory: &Path) -> Option<Book> {
+    use super::file::{self, Found, Loaded};
+    let parent = memory.parent()?;
+    check_components(parent).ok()?;
+    let path = fs::canonicalize(parent).ok()?.join(memory.file_name()?);
+    let bytes = private_bytes(&path, file::READ_AT_MOST).ok()?;
+    let doc = serde_json::from_slice::<file::Doc>(&bytes).ok()?;
+    if !(1..=file::VERSION).contains(&doc.version) {
+        return None;
+    }
+    Some(Book::from_loaded(Loaded { doc, found: Found::Read }))
+}
+
+// A reset publishes inside the rollback boundary. Invalidation can only
+// request erasure after inspecting the detached bytes against the old book.
+fn retire(path: &Path, expected: Option<&Snapshot>, detached: impl FnOnce(&[u8]) -> io::Result<bool>) -> io::Result<()> {
     let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let receipt = path.with_extension("base");
+    let base = receipt_at(path)?;
+    let hash = crate::sha256::hex(&private_bytes(path, LIMIT)?);
+    if expected.is_some_and(|seen| seen.fingerprint != hash || seen.receipt != base) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
     let backup = atomic_file::fresh_private_folder(dir, "recovery")?;
     let saved = backup.join(path.file_name().ok_or(io::ErrorKind::InvalidInput)?);
-    if let Err(error) = crate::os_fs::rename_over(path, &saved) {
-        let _ = fs::remove_dir(backup);
-        return Err(error);
-    }
-    let hash = private_bytes(&saved, LIMIT).map(|data| crate::sha256::hex(&data));
-    let unchanged = hash.as_ref().is_ok_and(|digest| private_bytes(&receipt, 64).is_ok_and(|base| base == digest.as_bytes()));
-    if let Ok(meta) = fs::symlink_metadata(&receipt) && meta.is_file() {
-        fs::remove_file(receipt)?;
-    }
-    if let Some(seen) = expected {
-        if hash? != seen {
+    let saved_base = saved.with_extension("base");
+    let mut moved_base = false;
+    let mut moved_body = false;
+    // Only classify a detached pair. Never unlink the editor's live paths.
+    let result = (|| {
+        if base.is_some() {
+            move_new(&receipt, &saved_base)?;
+            moved_base = true;
+        }
+        move_new(path, &saved)?;
+        moved_body = true;
+        let bytes = private_bytes(&saved, LIMIT)?;
+        if receipt_at(&saved)? != base || crate::sha256::hex(&bytes) != hash
+            || receipt_at(path)?.is_some() || path.try_exists()?
+        {
             return Err(io::ErrorKind::InvalidData.into());
         }
-    } else if unchanged {
+        if expected.is_none() && base != Some(crate::sha256::hex(hash.as_bytes())) {
+            return Ok(false);
+        }
+        detached(&bytes)
+    })();
+    let erase = match result {
+        Ok(value) => value,
+        Err(error) => {
+            // A competing save wins its name. Leave anything we cannot safely
+            // put back in the private recovery folder for the next inspection.
+            let restored = !moved_body || move_new(&saved, path).is_ok();
+            if restored && moved_base && private_bytes(path, LIMIT).is_ok_and(|bytes| crate::sha256::hex(&bytes) == hash) {
+                let _ = move_new(&saved_base, &receipt);
+            }
+            let _ = fs::remove_dir(backup);
+            return Err(error);
+        }
+    };
+    #[cfg(windows)]
+    let held = hold_dir(&backup)?;
+    if erase && expected.is_none()
+        && private_bytes(&saved_base, 64)? == hash.as_bytes()
+        && crate::sha256::hex(&private_bytes(&saved, LIMIT)?) == hash
+    {
         fs::remove_file(saved)?;
+        fs::remove_file(saved_base)?;
+        #[cfg(windows)]
+        drop(held);
         let _ = fs::remove_dir(backup);
     }
     Ok(())
@@ -285,30 +557,40 @@ pub(crate) fn discard(memory: &Path, owner: &AssistantId, project: Option<&Proje
     let dir = folder(memory)?;
     match fs::symlink_metadata(&dir) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Ok(meta) if crate::os_fs::is_own_private_folder(&meta) => {}
+        Ok(_) => private_dir(&dir)?,
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     }
+    #[cfg(windows)]
+    let _held = hold_dir(&dir)?;
+    // Index::save passes the sibling index path for owner-wide invalidation.
+    let authority = if project.is_some() {
+        memory.to_owned()
+    } else {
+        let name = super::file::place_in(Path::new(""));
+        memory.with_file_name(name.file_name().ok_or(io::ErrorKind::InvalidInput)?)
+    };
+    let original = std::cell::OnceCell::new();
     let prefix = project.map_or_else(|| format!("{}-", owner.as_str()), |place| scope(owner, place));
-    for entry in fs::read_dir(dir)? {
+    for entry in fs::read_dir(&dir)? {
         let entry = entry?;
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
         let Some(tail) = name.strip_prefix(&prefix).and_then(|part| part.strip_suffix(".md")) else { continue };
-        let digest = if project.is_some() {
-            tail
+        let (place, digest) = if let Some(place) = project {
+            (place.clone(), tail)
         } else {
             let Some((place, key)) = tail.rsplit_once('-') else { continue };
-            if ProjectId::parse(place).is_none() {
-                continue;
-            }
-            key
+            let Some(place) = ProjectId::parse(place) else { continue };
+            (place, key)
         };
         if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
             continue;
         }
-        if entry.file_type()?.is_file() {
-            retire(&entry.path(), None)?;
-        }
+        let path = entry.path();
+        retire(&path, None, |bytes| {
+            let book = original.get_or_init(|| previous_book(&authority));
+            Ok(book.as_ref().and_then(|book| rebuildable(book, &path, owner, &place, bytes)) == Some(true))
+        })?;
     }
     Ok(())
 }
@@ -426,6 +708,141 @@ mod tests {
         let recovered = fs::read_dir(&dir).unwrap().filter_map(Result::ok).filter(|entry| entry.path().is_dir())
             .any(|entry| fs::read_to_string(entry.path().join(&doc.filename)).ok().as_ref() == Some(&later));
         assert!(recovered);
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn linked_body_or_receipt_blocks_reads_reset_and_cleanup_until_detached() {
+        let home = atomic_file::fresh_private_folder(&std::env::temp_dir(), "topic-alias").unwrap();
+        let memory = home.join("book");
+        let owner = AssistantId::fresh(|_| false).unwrap();
+        let project = ProjectId::of("desk", &home);
+        let doc = Document::new(&memory, &owner, &project, "notes", "generated".into());
+        doc.open(None).unwrap();
+        let path = doc.location().unwrap();
+        let receipt = path.with_extension("base");
+        for file in [&path, &receipt] {
+            let seen = doc.inspect().unwrap();
+            let original = fs::read(file).unwrap();
+            let alias = home.join("alias");
+            fs::hard_link(file, &alias).unwrap();
+            assert!(doc.inspect().is_err());
+            assert!(doc.open(Some(&seen)).is_err());
+            assert!(doc.open(None).is_err());
+            assert!(discard(&memory, &owner, None).is_err());
+            assert_eq!(fs::read(&alias).unwrap(), original);
+            assert!(path.exists() && receipt.exists());
+            fs::remove_file(alias).unwrap();
+            doc.open(None).unwrap();
+        }
+        discard(&memory, &owner, None).unwrap();
+        assert!(!path.exists() && !receipt.exists());
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn interrupted_receipts_and_untracked_edits_survive_repeated_publication() {
+        let home = atomic_file::fresh_private_folder(&std::env::temp_dir(), "topic-partial").unwrap();
+        let memory = home.join("book");
+        let owner = AssistantId::fresh(|_| false).unwrap();
+        let project = ProjectId::of("desk", &home);
+        let doc = Document::new(&memory, &owner, &project, "notes", "generated".into());
+        doc.open(None).unwrap();
+        let path = doc.location().unwrap();
+        let base = path.with_extension("base");
+        let dir = path.parent().unwrap();
+        let recovered = |file: &Path, bytes: &[u8]| fs::read_dir(dir).unwrap().filter_map(Result::ok)
+            .filter(|entry| entry.path().is_dir())
+            .any(|entry| fs::read(entry.path().join(file.file_name().unwrap())).is_ok_and(|data| data == bytes));
+        let write = |file: &Path, bytes: &[u8]| atomic_file::write(file, bytes, atomic_file::PRIVATE).unwrap();
+        write(&base, b"partial");
+        doc.open(None).unwrap();
+        assert!(recovered(&base, b"partial"));
+        fs::remove_file(&path).unwrap();
+        write(&base, b"orphan");
+        doc.open(None).unwrap();
+        assert!(recovered(&base, b"orphan"));
+        for (receipt, edit) in [(None, "outside"), (Some("short"), "updated"), (Some(""), "revised")] {
+            if let Some(text) = receipt {
+                write(&base, text.as_bytes());
+            } else {
+                fs::remove_file(&base).unwrap();
+            }
+            write(&path, edit.as_bytes());
+            assert!(doc.open(None).is_err());
+            discard(&memory, &owner, Some(&project)).unwrap();
+            assert!(recovered(&path, edit.as_bytes()));
+            assert!(!path.exists() && !base.exists());
+            doc.open(None).unwrap();
+            doc.open(None).unwrap();
+        }
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn editor_publication_between_detachment_and_cleanup_wins_both_names() {
+        let home = atomic_file::fresh_private_folder(&std::env::temp_dir(), "topic-race").unwrap();
+        let owner = AssistantId::fresh(|_| false).unwrap();
+        let project = ProjectId::of("office", &home);
+        let doc = Document::new(&home.join("book"), &owner, &project, "draft", "published".into());
+        doc.open(None).unwrap();
+        let path = doc.location().unwrap();
+        let base = path.with_extension("base");
+        let seen = doc.inspect().unwrap();
+        let failure = retire(&path, Some(&seen), |_| Err(io::ErrorKind::WriteZero.into())).unwrap_err();
+        assert_eq!(failure.kind(), io::ErrorKind::WriteZero);
+        doc.verify().unwrap();
+        retire(&path, None, |old| {
+            assert_eq!(old, b"published");
+            assert!(atomic_file::write_new(&path, b"editor", atomic_file::PRIVATE).unwrap());
+            assert!(atomic_file::write_new(&base, b"pending", atomic_file::PRIVATE).unwrap());
+            Ok(true)
+        }).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"editor");
+        assert_eq!(fs::read(&base).unwrap(), b"pending");
+        assert!(doc.open(None).is_err());
+        assert_eq!(fs::read(&base).unwrap(), b"pending");
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn recovery_never_replaces_a_concurrent_save_or_restores_an_alias() {
+        let home = atomic_file::fresh_private_folder(&std::env::temp_dir(), "topic-collision").unwrap();
+        let home = fs::canonicalize(home).unwrap();
+        let saved = home.join("saved");
+        let live = home.join("live");
+        atomic_file::write(&saved, b"earlier", atomic_file::PRIVATE).unwrap();
+        atomic_file::write(&live, b"later", atomic_file::PRIVATE).unwrap();
+        assert!(move_new(&saved, &live).is_err());
+        assert_eq!(fs::read(&live).unwrap(), b"later");
+        fs::remove_file(&live).unwrap();
+        fs::hard_link(&saved, &live).unwrap();
+        let alias = home.join("alias");
+        fs::rename(&live, &alias).unwrap();
+        assert!(move_new(&saved, &live).is_err());
+        assert!(!live.exists());
+        fs::remove_file(alias).unwrap();
+        move_new(&saved, &live).unwrap();
+        assert_eq!(private_bytes(&live, LIMIT).unwrap(), b"earlier");
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn directory_reparse_points_are_refused_even_above_the_memory_parent() {
+        let home = atomic_file::fresh_private_folder(&std::env::temp_dir(), "topic-junction").unwrap();
+        let outside = atomic_file::fresh_private_folder(&home, "other").unwrap();
+        let nested = atomic_file::fresh_private_folder(&outside, "nested").unwrap();
+        let alias = home.join("alias");
+        crate::os_fs::link_folder(&outside, &alias).unwrap();
+        let memory = alias.join(nested.file_name().unwrap()).join("book");
+        let owner = AssistantId::fresh(|_| false).unwrap();
+        let place = ProjectId::of("desk", &home);
+        let doc = Document::new(&memory, &owner, &place, "notes", "private".into());
+        assert!(doc.open(None).is_err());
+        assert!(discard(&memory, &owner, None).is_err());
+        assert!(!nested.join("topic-documents").exists());
+        fs::remove_dir(&alias).unwrap();
         fs::remove_dir_all(home).unwrap();
     }
 
