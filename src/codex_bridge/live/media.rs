@@ -12,17 +12,31 @@ pub(crate) fn receive<T>(input: &Receiver<T>, until: Instant, stop: &AtomicBool,
         if left.is_zero() { return Err(failure) }
         let wait = left.min(Duration::from_millis(50));
         match input.recv_timeout(wait) {
-            Ok(value) => return Ok(value),
+            Ok(value) => {
+                if stop.load(Ordering::Acquire) { return Err("Cancelled") }
+                return Ok(value)
+            }
             Err(RecvTimeoutError::Disconnected) => return Err(failure),
             Err(RecvTimeoutError::Timeout) => {}
         }
     }
 }
 
+// A cancellation acknowledgement can be followed by a queued barge-in.
+// Commit the latest completed order only at the empty edge of this call's
+// transport. A batch boundary, disconnect or Stop cannot authorize work.
+pub(crate) fn release<T>(pending: &mut Option<T>, drained: bool, cancelling: bool, stop: &AtomicBool) -> Option<T> {
+    if stop.load(Ordering::Acquire) {
+        *pending = None;
+        return None;
+    }
+    if drained && !cancelling { pending.take() } else { None }
+}
+
 #[derive(Default)]
 pub(crate) struct Playback {
     quiet_since: Option<Instant>,
-    talking: bool,
+    quiet: bool,
     onset: Option<Instant>,
 }
 
@@ -31,22 +45,32 @@ impl Playback {
     // quiet samples before granting the local reader access to the speaker.
     pub(crate) fn sample(&mut self, now: Instant, speaker: u64, mic: u64, reading: bool) -> bool {
         if speaker > 80 {
-            self.talking = true;
+            self.quiet = false;
             self.quiet_since = None;
         } else if now.duration_since(*self.quiet_since.get_or_insert(now)) >= Duration::from_millis(400) {
-            self.talking = false;
+            self.quiet = true;
         }
         // Only interrupt the local reader. Codex handles remote barge-in
         // itself. Never route a peak as a transcript or a command.
+        // A late remote frame preempts a running reader. Revoking capture
+        // alone would let the system voice continue over the new answer.
+        if reading && !self.quiet {
+            self.onset = None;
+            return true;
+        }
         if !reading || mic <= 80 {
             self.onset = None;
             return false;
         }
-        now.duration_since(*self.onset.get_or_insert(now)) >= Duration::from_millis(70)
+        if now.duration_since(*self.onset.get_or_insert(now)) < Duration::from_millis(70) {
+            return false;
+        }
+        self.onset = None;
+        true
     }
 
     pub(crate) fn grant(&self, requested: bool) -> bool {
-        requested && !self.talking
+        requested && self.quiet
     }
 }
 
@@ -72,6 +96,47 @@ mod tests {
         assert!(p.sample(at(1840), 0, 400, true));
         assert!(!p.grant(false));
         assert!(!p.sample(at(1920), 0, 400, false));
+    }
+
+    #[test]
+    fn late_remote_output_preempts_once_and_restart_requires_quiet() {
+        let start = Instant::now();
+        let mut reader = Playback::default();
+        assert!(!reader.grant(true));
+        reader.sample(start, 0, 0, false);
+        reader.sample(start + Duration::from_millis(400), 0, 0, false);
+        assert!(reader.grant(true));
+        assert!(reader.sample(start + Duration::from_millis(480), 500, 0, true));
+        assert!(!reader.grant(true));
+        let other = Playback::default();
+        assert!(!other.grant(true));
+        assert!(!reader.sample(start + Duration::from_millis(560), 0, 0, false));
+        assert!(!reader.grant(true));
+        reader.sample(start + Duration::from_millis(960), 0, 0, false);
+        assert!(reader.grant(true));
+        assert!(!other.grant(true));
+    }
+
+    #[test]
+    fn queued_interruption_wins_over_ack_and_pending_work_is_call_local() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let stop = AtomicBool::new(false);
+        let mut pending = Some(1);
+        let mut other = Some(9);
+        assert_eq!(release(&mut pending, true, true, &stop), None);
+        for event in [None, Some(2), Some(3)] { tx.send(event).unwrap(); }
+        while let Ok(event) = rx.try_recv() {
+            if event.is_some() { pending = event; }
+            assert_eq!(release(&mut pending, false, false, &stop), None);
+        }
+        assert_eq!(release(&mut pending, true, false, &stop), Some(3));
+        assert_eq!(release(&mut pending, true, false, &stop), None);
+        pending = Some(4);
+        stop.store(true, Ordering::Release);
+        assert_eq!(release(&mut pending, true, false, &stop), None);
+        stop.store(false, Ordering::Release);
+        assert_eq!(release(&mut pending, true, false, &stop), None);
+        assert_eq!(release(&mut other, true, false, &stop), Some(9));
     }
 
     #[test]
