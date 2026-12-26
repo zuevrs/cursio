@@ -1,5 +1,7 @@
 //! A Codex call. The separate preview never reads a Thread. Sharing recent
 //! messages takes its own press and a fresh check of the same relay on this pane.
+mod recovery;
+
 use super::*;
 use crate::codex_bridge::subscription::assignment::{Request, Status};
 use crate::voice::turns::{Call, Delivery, ReplyTap, Seen};
@@ -21,9 +23,13 @@ impl Drop for ReadingReply {
 
 impl ReadingReply {
     fn step(&mut self, muted: bool, language: &str) -> Option<Status> {
-        if self.since.elapsed() > Duration::from_secs(22) { return Some(Status::Check) }
+        // Waiting for remote audio to drain must not consume playback time.
+        // Keep a finite watchdog for a missing mute acknowledgement or completion.
+        let budget = if self.line.is_some() { 22 } else { 60 };
+        if self.since.elapsed() > Duration::from_secs(budget) { return Some(Status::Check) }
         if !muted { return None }
         if let Some(line) = self.line.take() {
+            self.since = Instant::now();
             if self.speaker.speak(self.id, &line, language).is_err() { return Some(Status::Replied) }
         }
         let trace = crate::codex_bridge::subscription::assignment::tracing();
@@ -44,6 +50,7 @@ struct Job {
     cancelled: Arc<AtomicBool>,
     muted: Arc<AtomicBool>,
     reading: Option<ReadingReply>,
+    pending: Option<Status>,
     announced: bool,
     tap: ReplyTap,
     attempt: Attempt,
@@ -53,12 +60,20 @@ struct Job {
 #[derive(Default)]
 struct Tasks {
     incoming: Option<mpsc::Receiver<Request>>,
+    window: Option<mpsc::Receiver<Request>>,
     waiting: Option<Request>,
     running: Option<Job>,
     count: u32,
 }
 
 impl Tasks {
+    fn clear(&mut self, seat: &Seat, cx: &mut Context<Shell>) {
+        if self.running.is_some() {
+            seat.workspace.update(cx, |ws, cx| ws.voice_tap(seat.pane, false, cx));
+        }
+        *self = Self::default();
+    }
+
     fn step(&mut self, seat: &Seat, thread: &str, config: &crate::config::VoiceConfig, cx: &mut Context<Shell>) {
         let (space, pane) = (&seat.workspace, seat.pane);
         // An interruption retires this reply, including a speaker that is already playing.
@@ -68,7 +83,9 @@ impl Tasks {
             space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
         }
         if let Some(job) = self.running.as_mut() {
-            let status = if let Some(reading) = job.reading.as_mut() {
+            let status = if job.pending.is_some() {
+                job.pending.take()
+            } else if let Some(reading) = job.reading.as_mut() {
                 reading.step(job.muted.load(Ordering::Acquire), &config.language)
             } else {
                 let events = space.update(cx, |ws, cx| ws.voice_events(pane, cx));
@@ -100,7 +117,8 @@ impl Tasks {
                 }
             };
             if let Some(result) = status {
-                let _ = job.notify.try_send(result);
+                job.pending = recovery::pending(&job.notify, result);
+                if job.pending.is_some() { return }
                 if result == Status::Local { return }
                 self.running = None;
                 space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
@@ -110,7 +128,8 @@ impl Tasks {
         // These tasks belong to one confirmed Thread or window. Losing the grant drops
         // the inbox and any waiting phrase. Never continue under a new grant.
         let first = self.waiting.is_none();
-        let Some(request) = self.waiting.take().or_else(|| self.incoming.as_ref()?.try_recv().ok()) else { return };
+        let Some(request) = self.waiting.take().or_else(|| self.incoming.as_ref()?.try_recv().ok())
+            .or_else(|| self.window.as_ref()?.try_recv().ok()) else { return };
         if !request.current(Instant::now()) { return }
         let Some((chat, false)) = space.read(cx).voice_chat_to_say(pane, cx) else { return };
         if crate::screen::attended::thread_name(chat.entity_id().as_u64()) != thread { return }
@@ -130,7 +149,7 @@ impl Tasks {
         let mut tap = ReplyTap::new();
         self.count += 1;
         tap.arm(TurnId::for_direct(call, self.count), &request.words);
-        self.running = Some(Job { cancelled: request.cancelled, muted: request.muted, reading: None, announced: false, tap, attempt, notify: request.answer });
+        self.running = Some(Job { cancelled: request.cancelled, muted: request.muted, reading: None, pending: None, announced: false, tap, attempt, notify: request.answer });
     }
 }
 
@@ -164,6 +183,7 @@ impl Drop for WindowCall {
 }
 
 pub(super) struct Direct {
+    recovery: recovery::Recovery,
     tasks: Tasks,
     recipient: Option<String>,
     local_intro: Option<Intro>,
@@ -189,7 +209,7 @@ impl Direct {
     }
 
     pub(super) fn new(owner: Binding) -> Self {
-        Self { tasks: Tasks::default(), recipient: None, local_intro: None, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
+        Self { recovery: recovery::Recovery::default(), tasks: Tasks::default(), recipient: None, local_intro: None, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
     }
 
     pub(super) fn restore_local(self, seat: &mut Seat) {
@@ -208,6 +228,14 @@ impl Direct {
 
     pub(super) fn controlling(&self) -> bool {
         self.stage == Stage::Listening || (self.busy() && self.control.is_some())
+    }
+
+    fn connect(&mut self) {
+        self.channel = if self.recipient.is_some() {
+            let (send, inbox) = mpsc::sync_channel(1);
+            self.tasks.incoming = Some(inbox);
+            Preview::for_tasks(send)
+        } else { Preview::begin() };
     }
 
     fn fail(&mut self) {
@@ -326,11 +354,7 @@ impl Shell {
         } else {
             direct.context = None;
             direct.checking = None;
-            direct.channel = if tasks {
-                let (send, inbox) = mpsc::sync_channel(1);
-                direct.tasks.incoming = Some(inbox);
-                Preview::for_tasks(send)
-            } else { Preview::begin() };
+            direct.connect();
             if direct.channel.is_none() { direct.fail() }
         }
         self.call_refresh(now, cx);
@@ -374,7 +398,7 @@ impl Shell {
                 };
                 control.mark = Some(mark.clone());
                 let (task, inbox) = mpsc::sync_channel(1);
-                direct.tasks.incoming = Some(inbox);
+                direct.tasks.window = Some(inbox);
                 let action = WindowPress {
                     task: Some(task),
                     used: Vec::new(),
@@ -393,19 +417,31 @@ impl Shell {
         if let Some(stage) = direct.channel.as_ref().and_then(Preview::next) {
             direct.stage = stage;
             if stage == Stage::Listening {
-                seat.begun = Some(now);
+                direct.recovery.listening();
+                seat.begun.get_or_insert(now);
                 seat.over = None;
             } else {
-                if direct.tasks.running.is_some() {
-                    seat.workspace.update(cx, |ws, cx| ws.voice_tap(seat.pane, false, cx));
-                }
-                direct.tasks = Tasks::default();
+                direct.tasks.clear(seat, cx);
                 direct.channel = None;
-                direct.control = None;
                 direct.checking = None;
-                direct.context = None;
                 direct.checked = None;
+                if direct.recovery.retry(stage == Stage::Failed, direct.control.is_some()) {
+                    direct.stage = Stage::Connecting;
+                    if direct.context.is_some() {
+                        if !direct.ask(seat, now, cx) { direct.fail() }
+                    } else {
+                        direct.connect();
+                        if direct.channel.is_none() { direct.fail() }
+                    }
+                } else {
+                    direct.control = None;
+                    direct.context = None;
+                }
             }
+        }
+        // A failed relay check or attachment also retires any active reader.
+        if !direct.busy() && direct.tasks.running.is_some() {
+            direct.tasks.clear(seat, cx);
         }
         if direct.stage == Stage::Listening && let Some(thread) = owner.as_deref()
             && (direct.control.as_ref().is_some_and(|c| c.current() && c.thread == thread)
