@@ -24,6 +24,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
+pub(super) mod access;
 mod sign_out;
 // A read that a test holds on its way back to the window, to see what the card does with a reply that comes late.
 #[cfg(all(test, feature = "offscreen"))]
@@ -251,8 +252,24 @@ impl SettingsView {
 
     /// `Sign in again` on an account: the agent's own sign-in for that account's folder is opened in a new tab, as `Add account` opens it.
     pub(in crate::settings_ui) fn account_sign_in(&mut self, product: Product, dir: &std::path::Path, cx: &mut Context<Self>) {
-        let Some(sign_in) = account_row::sign_in(product, dir) else { return };
+        if matches!(self.accounts_page.sign_outs.get(dir), Some(sign_out::Step::Asking { .. })) {
+            return;
+        }
+        if !self.account_names(product).iter().any(|info| info.dir == dir) {
+            self.accounts_read_again(cx);
+            cx.notify();
+            return;
+        }
+        let Some(sign_in) = account_row::sign_in(product, dir) else {
+            self.accounts_page.sign_outs.insert(dir.to_path_buf(), sign_out::Step::Said {
+                words: tr!("Could not open sign-in for this folder. Check the folder and try again.").to_string(),
+                failed: true,
+            });
+            cx.notify();
+            return;
+        };
         self.accounts_page.sign_outs.remove(dir);
+        cx.notify();
         cx.emit(account_row::sign_in_event(sign_in));
     }
 
@@ -260,6 +277,11 @@ impl SettingsView {
     /// Where Cursio signs out itself, over the agent's own protocol, the first press asks (the line under the account says what the next one does, and `Cancel` takes it back) and the second signs
     /// out. A press while the agent is being asked does nothing.
     fn account_sign_out(&mut self, product: Product, profile: &str, dir: &std::path::Path, cx: &mut Context<Self>) {
+        if !self.account_names(product).iter().any(|info| info.profile == profile && info.dir == dir) {
+            self.accounts_read_again(cx);
+            cx.notify();
+            return;
+        }
         let Some(plan) = sign_out::plan_for(crate::os_shell::typed_form(), product, dir) else { return };
         let asking = matches!(self.accounts_page.sign_outs.get(dir), Some(sign_out::Step::Asking { .. }));
         let sure = matches!(self.accounts_page.sign_outs.get(dir), Some(sign_out::Step::Sure));
@@ -287,7 +309,7 @@ impl SettingsView {
     }
 
     /// Asks the agent to sign out of the account whose folder is `dir`, out of the way of the window, and says what came of it. Where the agent cannot be run, does not say it can or says no, the line is
-    /// typed in a new tab instead (and the line under the account keeps the agent's own words), so that the press never ends with nothing to do.
+    /// typed in a new tab instead (and the line under the account gives only the next step), so that the press never ends with nothing to do.
     fn account_sign_out_ask(&mut self, product: Product, profile: String, dir: PathBuf, typed: sign_out::Tab, cx: &mut Context<Self>) {
         use crate::acp::SignedOut;
         let (agent, Some(var)) = (product.name(), accounts::env_var(product)) else { return };
@@ -380,23 +402,30 @@ impl SettingsView {
         let theme = self.theme;
         let at = format!("{}-{}", accounts::product_slug(product), probe::slug(&info.profile, || "account".to_string()));
         let dir = info.dir.clone();
+        let step = self.accounts_page.sign_outs.get(&dir);
+        let busy = matches!(step, Some(sign_out::Step::Asking { .. }));
         let sign_name = format!("accounts-sign-in-{at}");
         let sign = named(
-            card_kit::row_button(SharedString::from(sign_name.clone()), tr!(SIGN_IN_AGAIN), Kind::Quiet, theme).on_click({
-                let dir = dir.clone();
-                cx.listener(move |this, _: &ClickEvent, _, cx| this.account_sign_in(product, &dir, cx))
-            }),
+            card_kit::row_button(SharedString::from(sign_name.clone()), tr!(SIGN_IN_AGAIN), Kind::Quiet, theme)
+                .tab_stop(true)
+                .key_context(controls::stop_context(SharedString::from(sign_name.clone())))
+                .disabled(busy)
+                .on_click({
+                    let dir = dir.clone();
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.account_sign_in(product, &dir, cx))
+                }),
             move || sign_name,
         );
         // `Sign out` stands beside it where the agent's card knows a way to do it; where Cursio asked and waits for the second press, `Cancel` stands before it and `Sign in again` gives way: the
         // question is only whether to sign out.
         let plan = sign_out::plan_for(crate::os_shell::typed_form(), product, &dir);
-        let step = self.accounts_page.sign_outs.get(&dir);
         let sure = matches!(step, Some(sign_out::Step::Sure));
         let out = plan.as_ref().map(|_| {
             let out_name = format!("accounts-sign-out-{at}");
             let button = card_kit::row_button(SharedString::from(out_name.clone()), sign_out::button_words(step), if sure { Kind::Secondary } else { Kind::Quiet }, theme)
-                .disabled(matches!(step, Some(sign_out::Step::Asking { .. })))
+                .tab_stop(true)
+                .key_context(controls::stop_context(SharedString::from(out_name.clone())))
+                .disabled(busy)
                 .on_click({
                     let (dir, profile) = (dir.clone(), info.profile.clone());
                     cx.listener(move |this, _: &ClickEvent, _, cx| this.account_sign_out(product, &profile, &dir, cx))
@@ -406,19 +435,38 @@ impl SettingsView {
         let cancel = sure.then(|| {
             let cancel_name = format!("accounts-sign-out-cancel-{at}");
             named(
-                card_kit::row_button(SharedString::from(cancel_name.clone()), tr!("Cancel"), Kind::Quiet, theme).on_click({
-                    let dir = dir.clone();
-                    cx.listener(move |this, _: &ClickEvent, _, cx| this.account_sign_out_cancel(&dir, cx))
-                }),
+                card_kit::row_button(SharedString::from(cancel_name.clone()), tr!("Cancel"), Kind::Quiet, theme)
+                    .tab_stop(true)
+                    .key_context(controls::stop_context(SharedString::from(cancel_name.clone())))
+                    .on_click({
+                        let dir = dir.clone();
+                        cx.listener(move |this, _: &ClickEvent, _, cx| this.account_sign_out_cancel(&dir, cx))
+                    }),
                 move || cancel_name,
+            )
+        });
+        let pick = (!info.active && !sure && !self.account_removing(product, &info.profile)).then(|| {
+            let name = format!("accounts-use-{at}");
+            let profile = info.profile.clone();
+            named(
+                card_kit::row_button(SharedString::from(name.clone()), tr!("Use account"), Kind::Secondary, theme)
+                    .tab_stop(true)
+                    .key_context(controls::stop_context(SharedString::from(name.clone())))
+                    .disabled(busy)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.account_switch_ask(product, &profile, cx))),
+                move || name,
             )
         });
         let rename_name = format!("agent-account-rename-{at}");
         let rename = named(
-            card_kit::row_button(SharedString::from(rename_name.clone()), tr!(account_row::RENAME), Kind::Quiet, theme).on_click({
-                let profile = info.profile.clone();
-                cx.listener(move |this, _: &ClickEvent, window, cx| this.account_start_rename(product, &profile, window, cx))
-            }),
+            card_kit::row_button(SharedString::from(rename_name.clone()), tr!(account_row::RENAME), Kind::Quiet, theme)
+                .tab_stop(true)
+                .key_context(controls::stop_context(SharedString::from(rename_name.clone())))
+                .disabled(busy || sure)
+                .on_click({
+                    let profile = info.profile.clone();
+                    cx.listener(move |this, _: &ClickEvent, window, cx| this.account_start_rename(product, &profile, window, cx))
+                }),
             move || rename_name,
         );
         // `Remove` asks once: where it was pressed, the line under the account says what the second press deletes.
@@ -426,6 +474,9 @@ impl SettingsView {
         let remove_name = format!("agent-account-remove-{at}");
         let remove = {
             let button = card_kit::row_button(SharedString::from(remove_name.clone()), if removing { tr!(account_row::SURE_REMOVE) } else { tr!(account_row::REMOVE) }, if removing { Kind::Secondary } else { Kind::Quiet }, theme)
+                .tab_stop(true)
+                .key_context(controls::stop_context(SharedString::from(remove_name.clone())))
+                .disabled(busy || sure)
                 .on_click({
                     let profile = info.profile.clone();
                     cx.listener(move |this, _: &ClickEvent, _, cx| this.account_remove(product, &profile, cx))
@@ -446,8 +497,21 @@ impl SettingsView {
         let title = named(label, { let name = format!("accounts-{at}-title"); move || name });
         let place = place_words(place).map(|words| named(card_kit::tail_word(&theme, words), { let name = format!("accounts-place-{at}"); move || name }));
         // The buttons keep to the right edge where they stand beside the name and where they wrap under a name too long for the line (the auto margin takes the room that the name leaves).
-        let buttons =
-            div().flex().flex_wrap().items_center().ml_auto().gap_x(px(controls::XS)).gap_y(px(controls::XS)).children((!sure).then_some(sign)).children(cancel).children(out).child(rename).child(remove);
+        let buttons = div()
+            .min_w_0()
+            .max_w_full()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .ml_auto()
+            .gap_x(px(controls::XS))
+            .gap_y(px(controls::XS))
+            .children(pick)
+            .children((!sure).then_some(sign))
+            .children(cancel)
+            .children(out)
+            .child(rename)
+            .child(remove);
         let line = named(
             div()
                 .w_full()

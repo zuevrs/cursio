@@ -134,6 +134,7 @@ impl SettingsView {
             let count = self.more_value("agent-page-allowed-cursio-value", kinds.len().to_string());
             let head = self.more_row_tipped(tr!("Always allowed in this Thread"), self.more_hint(tr!("Cursio answers these asks for you until the Thread ends")), count);
             lines.push(self.more_line("agent-page-allowed-cursio", head));
+            lines.push(self.more_note("agent-page-allowed-scope", tr!("After you choose Forget, the agent asks again in this Thread. Project accounts stay the same.")));
             lines.extend(kinds.iter().map(|(key, words)| self.allowed_kind_line(key, words, cx)));
         }
         lines
@@ -320,11 +321,14 @@ impl SettingsView {
         let forget_name = format!("{name}-forget");
         let key = key.to_string();
         let forget = named(
-            widgets::button(SharedString::from(forget_name.clone()), tr!("Forget"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.catalogue.allowed.forget(&key);
-                cx.emit(SettingsEvent::ForgetAllowed(key.clone()));
-                cx.notify();
-            })),
+            widgets::button(SharedString::from(forget_name.clone()), tr!("Forget"), Kind::Quiet, theme)
+                .tab_stop(true)
+                .key_context(controls::stop_context(SharedString::from(forget_name.clone())))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.catalogue.allowed.forget(&key);
+                    cx.emit(SettingsEvent::ForgetAllowed(key.clone()));
+                    cx.notify();
+                })),
             move || forget_name,
         );
         // A command is said as it is typed, in the font of the terminal and without the marks that the chip of a Thread puts round it; a kind in words begins a sentence.

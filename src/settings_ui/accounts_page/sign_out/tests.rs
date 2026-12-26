@@ -58,3 +58,11 @@ fn the_button_says_sign_out_until_the_agent_is_being_asked_and_each_step_has_its
     assert_eq!(step.word(), "failed");
     assert_eq!(Step::Sure.word(), "sure");
 }
+
+#[test]
+fn fallback_never_displays_agent_output_or_the_shell_line() {
+    let tab = Tab { line: "private-launch-data".into(), then: "continue".into() };
+    for text in [failed("Agent", "work", "private-reply", &tab), not_asked("private-error", &tab)] {
+        assert!(!text.contains("private-"));
+    }
+}

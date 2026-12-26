@@ -91,15 +91,13 @@ pub(in crate::settings_ui) fn not_offered(agent: &str, tab: &Tab) -> String {
     tr_f!("{agent} does not offer to sign out from here. The line is typed in a new tab. {then}", agent = agent, then = tab.then.as_str())
 }
 
-/// What the line says when the agent was asked and did not sign out: its own words, and the line typed in a new tab in its place, so that a refusal is not where the press ends.
-pub(in crate::settings_ui) fn failed(agent: &str, account: &str, why: &str, tab: &Tab) -> String {
-    let why = why.trim_end_matches(['.', ' ']);
-    tr_f!("{agent} did not sign {account} out: {why}. The line is typed in a new tab. {then}", agent = agent, account = account, why = why, then = tab.then.as_str())
+/// Launch errors and agent replies can include private details. Only show the local fallback.
+pub(in crate::settings_ui) fn failed(agent: &str, account: &str, _why: &str, tab: &Tab) -> String {
+    tr_f!("Could not sign {account} out of {agent}. {then}", account = account, agent = agent, then = tab.then.as_str())
 }
 
-/// What the line says when the agent could not be started to be asked (`why` is the reason, in lower case): the line is typed in a new tab in its place.
-pub(in crate::settings_ui) fn not_asked(why: &str, tab: &Tab) -> String {
-    tr_f!("It could not be asked from here: {why}. The line is typed in a new tab. {then}", why = why, then = tab.then.as_str())
+pub(in crate::settings_ui) fn not_asked(_why: &str, tab: &Tab) -> String {
+    tr_f!("Could not reach the agent. {then}", then = tab.then.as_str())
 }
 
 #[cfg(test)]

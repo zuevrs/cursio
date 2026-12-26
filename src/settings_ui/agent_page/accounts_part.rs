@@ -17,7 +17,7 @@ use std::rc::Rc;
 /// The words that find the part: its name, and the words of what the Accounts page was found by.
 pub(in crate::settings_ui) const FRAME_ACCOUNTS: (&str, &str) = (
     tr_const!("Accounts"),
-    "accounts account profile profiles sign in again out login logout limits limit bar five hour week month used left rotation next order quota switch move add rename remove project",
+    "accounts account profile profiles default access recover sign in again out login logout limits limit bar five hour week month used left rotation next order quota switch move add rename remove project",
 );
 
 impl SettingsView {
@@ -60,10 +60,11 @@ impl SettingsView {
                 .px(px(controls::MD))
                 .py(px(crate::scale::row_pad(crate::scale::Row::Listed)))
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(px(controls::MD))
                 .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.0)).child(div().text_size(px(13.0)).text_color(theme.text).child(title)).children(lines))
-                .children(control.map(|control| div().flex_none().child(control))),
+                .children(control.map(|control| div().flex_none().ml_auto().child(control))),
             move || own,
         )
         .into_any_element()
@@ -98,7 +99,10 @@ impl SettingsView {
         let button = label.map(|label| {
             let id = row.entry.id.clone();
             named(
-                widgets::button("agent-page-sign-in", label, Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_sign_in(&id, cx))),
+                widgets::button("agent-page-sign-in", label, Kind::Secondary, theme)
+                    .tab_stop(true)
+                    .key_context(controls::stop_context("agent-page-sign-in"))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_sign_in(&id, cx))),
                 || "agent-page-sign-in".to_string(),
             )
             .into_any_element()
@@ -114,6 +118,10 @@ impl SettingsView {
         let now = limits::now();
         let infos = self.account_names(product);
         let read = self.accounts_page.read.iter().flatten().find(|agent| agent.product == product);
+        let active = infos.iter().filter(|info| info.active).map(|info| info.profile.as_str());
+        let read = read.filter(|agent| accounts_page::access::prediction_current(
+            active, agent.rows.iter().filter(|one| one.info.active).map(|one| one.info.profile.as_str()),
+        ));
         let rotates = crate::accounts::auto_rotate_in(&self.catalogue.accounts.base, product);
         // In the order the person put them in, else the one the rotation tries them in where that was read, and the accounts the read does not have yet after them.
         let order = self.accounts_shown(product, &infos);
@@ -141,6 +149,17 @@ impl SettingsView {
             rows.into_iter().map(|one| div().w_full().flex_none().px(px(controls::MD)).child(one).into_any_element()).collect(),
             |_| card_kit::hairline(&theme, Tone::Card, controls::MD).into_any_element(),
         );
+        let scope = if infos.iter().any(|info| info.active) {
+            tr!("New Threads use the account marked In use unless the project has its own account. Running Threads keep their account.")
+        } else {
+            tr!("New Threads use the agent’s own login unless the project has its own account.")
+        };
+        lines.insert(0, self.more_note("accounts-scope", scope));
+        if matches!(row.state, State::Failed(_)) {
+            lines.insert(1, self.more_note("accounts-check-failed", tr!("Account selection is saved locally. Check your connection and retry the agent check.")));
+        } else if row.state == State::NeedsSignIn && !infos.is_empty() {
+            lines.insert(1, self.more_note("accounts-recovery", tr!("Use Sign in again on the affected account. Finish in the agent’s tab, then return here.")));
+        }
         // Where the agent tells no windows the accounts have no bars, and a line says so once, where there are two of them to be told apart.
         if infos.len() >= 2 && !tells {
             lines.push(self.more_note("agent-page-accounts-no-bars", tr!(accounts_page::NO_WINDOWS)));
