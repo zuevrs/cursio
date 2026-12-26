@@ -35,6 +35,7 @@ pub(crate) fn release<T>(pending: &mut Option<T>, drained: bool, cancelling: boo
 
 #[derive(Default)]
 pub(crate) struct Playback {
+    inspected: Option<Instant>,
     quiet_since: Option<Instant>,
     quiet: bool,
     onset: Option<Instant>,
@@ -44,6 +45,13 @@ impl Playback {
     // Don't infer silence during a stalled inspection. Require consecutive
     // quiet samples before granting the local reader access to the speaker.
     pub(crate) fn sample(&mut self, now: Instant, speaker: u64, mic: u64, reading: bool) -> bool {
+        // A missing interval proves neither continuous speech nor silence.
+        // Keep an already playing reader until actual competing audio arrives.
+        if self.inspected.replace(now).is_some_and(|last| now.duration_since(last) > Duration::from_millis(240)) {
+            self.onset = None;
+            self.quiet_since = None;
+            if !reading { self.quiet = false; }
+        }
         if speaker > 80 {
             self.quiet = false;
             self.quiet_since = None;
@@ -88,6 +96,7 @@ mod tests {
         assert!(!p.grant(true));
         p.sample(at(1040), 400, 0, false);
         p.sample(at(1120), 0, 0, false);
+        p.sample(at(1320), 0, 0, false);
         p.sample(at(1520), 0, 0, false);
         assert!(p.grant(true));
         assert!(!p.sample(at(1600), 0, 300, true));
@@ -104,6 +113,7 @@ mod tests {
         let mut reader = Playback::default();
         assert!(!reader.grant(true));
         reader.sample(start, 0, 0, false);
+        reader.sample(start + Duration::from_millis(200), 0, 0, false);
         reader.sample(start + Duration::from_millis(400), 0, 0, false);
         assert!(reader.grant(true));
         assert!(reader.sample(start + Duration::from_millis(480), 500, 0, true));
@@ -112,6 +122,7 @@ mod tests {
         assert!(!other.grant(true));
         assert!(!reader.sample(start + Duration::from_millis(560), 0, 0, false));
         assert!(!reader.grant(true));
+        reader.sample(start + Duration::from_millis(760), 0, 0, false);
         reader.sample(start + Duration::from_millis(960), 0, 0, false);
         assert!(reader.grant(true));
         assert!(!other.grant(true));
@@ -137,6 +148,22 @@ mod tests {
         stop.store(false, Ordering::Release);
         assert_eq!(release(&mut pending, true, false, &stop), None);
         assert_eq!(release(&mut other, true, false, &stop), Some(9));
+    }
+
+    #[test]
+    fn stalled_inspection_does_not_join_unrelated_peaks_or_grant_stale_quiet() {
+        let mut reader = Playback::default();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        for ms in [0, 200, 400] { reader.sample(at(ms), 0, 0, false); }
+        assert!(reader.grant(true));
+        reader.sample(at(36400), 0, 0, false);
+        assert!(!reader.grant(true));
+        for ms in [36600, 36800] { reader.sample(at(ms), 0, 0, false); }
+        assert!(reader.grant(true));
+        assert!(!reader.sample(at(36880), 0, 200, true));
+        assert!(!reader.sample(at(38000), 0, 200, true));
+        assert!(reader.sample(at(38080), 0, 200, true));
     }
 
     #[test]
