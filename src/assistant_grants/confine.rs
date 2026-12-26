@@ -75,7 +75,7 @@ impl Cards {
         if table.floor == Level::Full {
             return Err(format!("{} has no approval step at all, so a task given to it cannot be held to {}", card.display_name, access.words()));
         }
-        let rows = || table.mode_power.iter().filter(|row| !table.is_terminal_only(row.id));
+        let rows = || table.mode_power.iter().filter(|row| !table.is_terminal_only(row.id) && !table.floor.above(row.level));
         let found = match access {
             Access::Read => rows().filter(|row| row.level == Level::Safe).min_by_key(|row| !plan_like(row)),
             Access::Edit => rows().find(|row| row.level == Level::Edits).or_else(|| rows().find(|row| row.level == Level::Safe)),

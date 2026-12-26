@@ -17,6 +17,7 @@
 
 use super::refs::{self, FileRef, Kind};
 use super::scope::{Actions, Material};
+use crate::assistant_tasks::evidence::WorktreeId;
 use crate::assistant_tasks::record::{Access, Executor, Operation};
 use crate::assistants::id::{AssistantId, ProjectId};
 use serde::{Deserialize, Serialize};
@@ -182,6 +183,8 @@ pub struct Preview {
     account: String,
     project: ProjectId,
     folder: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folder_id: Option<WorktreeId>,
     access: Access,
     title: String,
     statement: String,
@@ -371,7 +374,8 @@ impl Preview {
             host: basics.host.to_string(),
             account: basics.account.to_string(),
             project: basics.project.clone(),
-            folder: basics.folder.to_string_lossy().into_owned(),
+            folder: basics.folder.to_str().ok_or_else(|| Unfit::Line("The project path cannot be represented exactly.".into()))?.to_owned(),
+            folder_id: Some(WorktreeId::of(basics.folder).ok_or_else(|| Unfit::Line("The project folder could not be identified.".into()))?),
             access: basics.access,
             title,
             statement,
@@ -403,6 +407,12 @@ impl Preview {
         put(&mut text, &self.account);
         put(&mut text, self.project.as_str());
         put(&mut text, &self.folder);
+        if let Some(id) = self.folder_id {
+            put(&mut text, "folder identity");
+            put(&mut text, &id.device.to_string());
+            put(&mut text, &id.number.to_string());
+            put(&mut text, &id.born.to_string());
+        }
         put(&mut text, access_word(self.access));
         put(&mut text, &self.title);
         put(&mut text, &self.statement);
@@ -480,6 +490,15 @@ impl Preview {
     /// Whether every file that is named is still the one that was shown, looked at now: the path that no longer holds (and why) is the first that does not.
     pub fn targets_hold(&self) -> Result<(), (String, refs::Why)> {
         let folder = Path::new(&self.folder);
+        if self.folder_id.is_none() || self.folder_id != WorktreeId::of(folder) || !folder.is_dir() {
+            return Err((self.folder.clone(), refs::Why::Swapped));
+        }
+        self.targets_in(folder)
+    }
+
+    // The committed tree can contain a link where the working folder
+    // showed a regular file. Check the actual delivery location too.
+    pub(super) fn targets_in(&self, folder: &Path) -> Result<(), (String, refs::Why)> {
         for one in &self.files {
             refs::still_holds(folder, one).map_err(|why| (one.path.clone(), why))?;
         }
@@ -564,3 +583,79 @@ impl Preview {
 #[cfg(test)]
 #[path = "packet_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod delivery_tests {
+    use super::*;
+    use crate::assistant_grants::fixtures::{Setup, with};
+
+    #[test]
+    fn replacement_at_the_same_path_invalidates_even_a_words_only_grant() {
+        let world = Setup::new("replaced-folder");
+        let preview = world.preview();
+        let saved = world.folder.with_extension("prior");
+        std::fs::rename(&world.folder, &saved).unwrap();
+        std::fs::create_dir(&world.folder).unwrap();
+        assert!(preview.targets_hold().is_err());
+        assert_ne!(preview.digest(), world.preview().digest());
+        std::fs::remove_dir(&world.folder).unwrap();
+        std::fs::rename(saved, &world.folder).unwrap();
+        assert!(preview.targets_hold().is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_valid_project_reference_cannot_escape_from_the_delivery_folder() {
+        let world = Setup::new("delivery-link");
+        let preview = Preview::build(&world.basics(Access::Edit), &with("Review", &[], &["src/lib.rs"])).unwrap();
+        let delivery = world.folder.join("delivery");
+        std::fs::create_dir(&delivery).unwrap();
+        std::os::unix::fs::symlink(world.folder.join("src"), delivery.join("src")).unwrap();
+        assert!(preview.targets_hold().is_ok());
+        assert!(preview.targets_in(&delivery).is_err());
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use crate::assistant_grants::rig::{Reply, Rig, Wants, commit_repo, say_yes, thread_of, trees_of};
+    use std::{fs, path::Path, process::Command};
+
+    #[test]
+    fn retry_after_refusal_keeps_the_diff_and_a_closed_task_cannot_restart() {
+        let rig = Rig::new("edit-recovery");
+        let project = &rig.world.root;
+        if !commit_repo(project) {
+            return;
+        }
+        let door = rig.door("run-a");
+        let mut wants = Wants::edit(&rig, "press-recovery");
+        wants.files.push("README.md".into());
+        let offer = wants.offer(&rig, &door).unwrap();
+        say_yes(&rig, &door, &offer).unwrap();
+        rig.agents.script([Reply::Nothing("unavailable")]);
+        assert!(door.start(&offer.operation, &rig.here()).is_err());
+        let place = rig.world.tasks.read().get(&offer.operation).unwrap().place.clone().unwrap();
+        let tree = Path::new(&place.cwd);
+        let original = fs::read(project.join("README.md")).unwrap();
+        fs::write(tree.join("README.md"), "pending review").unwrap();
+        let switch = |args: &[&str]| {
+            let mut git = Command::new(crate::disk::git().unwrap());
+            crate::testkit::git::hermetic(&mut git);
+            assert!(git.current_dir(tree).args(args).output().unwrap().status.success());
+        };
+        switch(&["switch", "-qc", "different"]);
+        assert!(door.start(&offer.operation, &rig.here()).is_err());
+        assert_eq!(rig.agents.threads(), 0);
+        switch(&["switch", "-q", &place.branch]);
+        thread_of(door.start(&offer.operation, &rig.here()));
+        assert_eq!(rig.agents.threads(), 1);
+        assert_eq!(rig.agents.seen().last().unwrap().folder, tree);
+        door.stop(&offer.operation).unwrap();
+        assert!(door.start(&offer.operation, &rig.here()).is_err());
+        assert_eq!(rig.agents.seen().len(), 2);
+        assert_eq!(trees_of(project), 2);
+        assert_eq!(fs::read(tree.join("README.md")).unwrap(), b"pending review");
+        assert_eq!(fs::read(project.join("README.md")).unwrap(), original);
+    }
+}

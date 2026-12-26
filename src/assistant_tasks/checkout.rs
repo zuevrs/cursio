@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::io::Read;
 
 fn note(path: &Path) -> Option<String> {
@@ -10,23 +10,67 @@ fn note(path: &Path) -> Option<String> {
     (text.len() <= 65536).then_some(text)
 }
 
-// A saved directory can still exist after the Worktree was replaced.
+fn pointer(file: &Path) -> Option<PathBuf> {
+    let text = note(file)?;
+    file.parent()?.join(text.strip_prefix("gitdir: ")?.trim_end_matches(['\r', '\n'])).canonicalize().ok()
+}
+
+// A Worktree can itself be the project. Its administrative directory is
+// private, but the common directory has to be the same on both sides.
+fn common(admin: &Path) -> Option<PathBuf> {
+    let file = admin.join("commondir");
+    match file.symlink_metadata() {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => admin.canonicalize().ok(),
+        _ => admin.join(note(&file)?.trim_end_matches(['\r', '\n'])).canonicalize().ok(),
+    }
+}
+
+fn repository(folder: &Path) -> Option<(PathBuf, PathBuf)> {
+    for top in folder.ancestors() {
+        let dot = top.join(".git");
+        match dot.symlink_metadata() {
+            Ok(meta) if meta.is_dir() => return Some((top.to_owned(), dot.canonicalize().ok()?)),
+            Ok(_) => return Some((top.to_owned(), common(&pointer(&dot)?)?)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+// Require the same project subfolder in the task checkout. A nested
+// repository at the saved cwd would receive commands intended for its parent.
+pub(crate) fn belongs(project: &Path, root: &Path, cwd: &Path, branch: &str) -> Option<()> {
+    linked(root, cwd, branch)?;
+    let project = project.canonicalize().ok()?;
+    let (top, expected) = repository(&project)?;
+    let real_cwd = cwd.canonicalize().ok()?;
+    let real_root = root.canonicalize().ok()?;
+    let (actual, repo) = repository(&real_cwd)?;
+    let admin = pointer(&root.join(".git"))?;
+    (actual == real_root && expected == repo && common(&admin)? == expected
+        && admin.parent()? == expected.join("worktrees")
+        && real_root != top && real_cwd == real_root.join(project.strip_prefix(top).ok()?)).then_some(())
+}
+
 // Check both directions of Git's link before handing the folder to an agent.
 pub(super) fn linked(root: &Path, cwd: &Path, branch: &str) -> Option<()> {
     let relative = cwd.strip_prefix(root).ok()?;
+    if !root.is_absolute() || branch.is_empty() || relative.components().any(|part| !matches!(part, Component::Normal(_))) {
+        return None;
+    }
     let real = root.canonicalize().ok()?;
     if root.symlink_metadata().ok()?.file_type().is_symlink() || !cwd.is_dir() || cwd.canonicalize().ok()? != real.join(relative) {
         return None;
     }
     let dot = root.join(".git");
-    let target = note(&dot)?;
-    let admin = root.join(target.trim_end().strip_prefix("gitdir: ")?);
+    let admin = pointer(&dot)?;
     let back = note(&admin.join("gitdir"))?;
-    if admin.join(back.trim_end()).canonicalize().ok()? != dot.canonicalize().ok()? {
+    if admin.join(back.trim_end_matches(['\r', '\n'])).canonicalize().ok()? != dot.canonicalize().ok()? {
         return None;
     }
     let head = note(&admin.join("HEAD"))?;
-    (head.trim_end().strip_prefix("ref: refs/heads/")? == branch).then_some(())
+    (head.trim_end_matches(['\r', '\n']).strip_prefix("ref: refs/heads/")? == branch).then_some(())
 }
 
 #[cfg(test)]
@@ -43,15 +87,39 @@ mod tests {
             assert!(result.status.success(), "{args:?} {}", String::from_utf8_lossy(&result.stderr));
             result.stdout
         };
+        let scratch = project.canonicalize().unwrap();
+        let project = scratch.join("project");
+        fs::create_dir(&project).unwrap();
         git(&project, &["init", "-q"]);
         fs::write(project.join("item"), "base").unwrap();
-        git(&project, &["add", "item"]);
+        fs::create_dir(project.join("src")).unwrap();
+        fs::write(project.join("src/lib"), "source").unwrap();
+        git(&project, &["add", "item", "src"]);
         git(&project, &["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--no-gpg-sign", "-qm", "base"]);
         let head = git(&project, &["rev-parse", "HEAD"]);
         fs::write(project.join("item"), "local").unwrap();
-        let tree = project.join("worker");
-        git(&project, &["worktree", "add", "-qb", "worker", "worker"]);
-        assert!(linked(&tree, &tree, "worker").is_some());
+        let tree = scratch.join("worker");
+        git(&project, &["worktree", "add", "-qb", "worker", "../worker"]);
+        assert!(belongs(&project, &tree, &tree, "worker").is_some());
+        assert!(belongs(&project.join("src"), &tree, &tree.join("src"), "worker").is_some());
+        assert!(belongs(&project.join("src"), &tree, &tree, "worker").is_none());
+        assert!(linked(&tree, &tree.join("src/.."), "worker").is_none());
+        let other = project.join("other");
+        fs::create_dir(&other).unwrap();
+        git(&other, &["init", "-q"]);
+        assert!(belongs(&other, &tree, &tree, "worker").is_none());
+        let nested = tree.join("src/.git");
+        fs::create_dir(&nested).unwrap();
+        assert!(belongs(&project.join("src"), &tree, &tree.join("src"), "worker").is_none());
+        fs::remove_dir(nested).unwrap();
+        let pointer_file = tree.join(".git");
+        let admin = pointer(&pointer_file).unwrap();
+        let back = admin.join("gitdir");
+        let saved = fs::read(&back).unwrap();
+        fs::write(&back, project.join(".git").to_str().unwrap()).unwrap();
+        assert!(linked(&tree, &tree, "worker").is_none());
+        fs::write(back, saved).unwrap();
+        assert!(belongs(&project, &tree, &tree, "worker").is_some());
         assert_eq!(fs::read(tree.join("item")).unwrap(), b"base");
         fs::write(tree.join("item"), "edit").unwrap();
         assert!(!git(&tree, &["diff", "HEAD"]).is_empty());
@@ -65,8 +133,15 @@ mod tests {
             std::os::unix::fs::symlink(&project, &escape).unwrap();
             assert!(linked(&tree, &escape, "worker").is_none());
         }
+        git(&tree, &["switch", "-qc", "unrelated"]);
+        assert!(belongs(&project, &tree, &tree, "worker").is_none());
+        git(&tree, &["switch", "-q", "worker"]);
+        assert!(belongs(&project, &tree, &tree, "worker").is_some());
+        assert_eq!(git(&tree, &["diff", "--name-only", "HEAD"]), b"item\n");
+        assert_eq!(fs::read(tree.join("item")).unwrap(), b"edit");
+        assert_eq!(fs::read(project.join("item")).unwrap(), b"local");
         git(&tree, &["checkout", "--detach"]);
         assert!(linked(&tree, &tree, "worker").is_none());
-        fs::remove_dir_all(project).unwrap();
+        fs::remove_dir_all(scratch).unwrap();
     }
 }
