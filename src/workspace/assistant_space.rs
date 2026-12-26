@@ -317,6 +317,7 @@ impl Workspace {
             SpaceAct::ShareRole => self.assistant_share(pane, window, cx),
             SpaceAct::Computer => self.assistant_computer(pane, window, cx),
             SpaceAct::Toolbox => self.assistant_toolbox(pane, window, cx),
+            SpaceAct::Manage(agent, kind) => self.assistant_manage(pane, agent, kind, cx),
             SpaceAct::ReviewMemory => self.assistant_review(pane, window, cx),
             SpaceAct::Avatar => self.assistant_identity_menu(pane, window, cx),
             SpaceAct::Menu(at) => {

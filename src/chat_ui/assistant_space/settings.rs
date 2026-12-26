@@ -5,7 +5,7 @@ use gpui_kit::component::switch::Switch;
 
 // Read the preferences once on entry, never from the paint path.
 pub(super) struct Preferences {
-    id: String,
+    pub(super) id: String,
     notices: Choices,
     active: bool,
     error: Option<String>,
@@ -24,10 +24,22 @@ impl Preferences {
     }
 }
 
+pub(super) fn grouped(theme: Theme, rows: Vec<AnyElement>) -> Div {
+    lines(theme, rows).bg(design::fill(&theme, Tone::Card)).shaped(Form::Card).p(px(2.0))
+}
+
 impl ChatView {
+    pub(crate) fn assistant_settings_visible(&self, id: &str) -> bool {
+        self.space_is_up() && self.assistant_page.settings
+            && self.assistant_page.preferences.as_ref().is_some_and(|prefs| prefs.id == id)
+    }
+
     // Settings is a temporary layer. Keep the saved tab, filters and History field alive.
     fn settings_layer(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.assistant_page.settings = open;
+        if !open {
+            self.assistant_page.preferences = None;
+        }
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -75,17 +87,21 @@ impl ChatView {
             }));
         let head = div().w_full().flex().items_center().gap(px(S2)).py(px(S2))
             .child(named(div().flex_none().child(back), || "assistant-space-back".to_string()))
+            .child(div().flex_none().child(widgets::tile_painted(32.0,
+                widgets::Painted { on: theme.text, ..widgets::Painted::muted(theme) },
+                crate::workspace::assistant_identity::face(space.avatar, &space.name), None)))
             .child(part_title(theme, tr!("Settings")))
-            .child(div().min_w_0().truncate().text_color(dim(theme)).child(SharedString::from(space.name.clone())));
+            .child(div().min_w_0().truncate().text_color(theme.text).child(SharedString::from(space.name.clone())));
         let mut sections = Vec::new();
         let preferences = self.assistant_page.preferences.as_ref().filter(|prefs| prefs.id == space.assistant);
         // Reuse the Thread's approval picker, including its confirmation and agent-specific options.
         let setup = self.setup(cx);
-        let mut agent = space.chats.iter().find(|chat| chat.here).map_or_else(String::new, |chat| chat.agent.clone());
+        let current = self.settings_vendor(space, cx);
+        let mut agent = current.map_or_else(String::new, |id| id.spec().display_name.to_owned());
         if let Some(model) = &setup.footer.model && !model.chip.is_empty() && !agent.is_empty() {
             agent = format!("{agent} · {}", model.chip);
         }
-        let mut permissions = setup.access.as_ref().map(|plan| {
+        let mut permissions = setup.access.as_ref().filter(|_| current.is_some()).map(|plan| {
             let view = cx.entity().downgrade();
             let button = Button::new("assistant-space-access").tab_stop(true)
                 .label(SharedString::from(plan.words.clone()))
@@ -138,25 +154,30 @@ impl ChatView {
                     _ => "",
                 };
                 let key_action = action.clone();
+                let assistant = space.assistant.clone();
+                let key_assistant = assistant.clone();
                 let row = div().id(id).tab_index(0)
                     .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
-                    .on_key_down(cx.listener(move |_, event: &KeyDownEvent, _, cx| {
-                        if activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
+                    .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
+                        if view.assistant_settings_visible(&key_assistant) && view.focus.contains_focused(window, cx)
+                            && activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
                             cx.stop_propagation();
                             cx.emit(ChatEvent::AssistantSpace(key_action.clone()));
                         }
                     }))
                     .w_full().min_h(px(LINE_LEAST)).flex().items_center().gap(px(S2))
                     .px(px(S2)).cursor_pointer().shaped(Form::Control)
-                    .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Raised)))
+                    .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Card)))
                     .child(glyph(icon, crate::controls::ICON_SMALL, dim(theme)))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text).child(title))
-                    .when(!detail.is_empty(), |row| row.child(div().flex_1().min_w_0().truncate()
-                        .text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(detail.to_owned()))))
+                    .when(!detail.is_empty(), |row| row.child(div().flex_1().min_w_0().truncate().text_right()
+                        .text_size(px(WORDS)).text_color(dim(theme)).child(SharedString::from(detail.to_owned()))))
                     .child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, dim(theme)))
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
-                        cx.emit(ChatEvent::AssistantSpace(action.clone()));
+                        if view.assistant_settings_visible(&assistant) {
+                            cx.emit(ChatEvent::AssistantSpace(action.clone()));
+                        }
                     }));
                 named(row, move || id.to_string()).into_any_element()
             }).collect();
@@ -179,11 +200,11 @@ impl ChatView {
                     .child(div().min_w_0().flex_1().text_size(px(WORDS)).child(tr!("Active")))
                     .child(named(div().child(active), || "assistant-active-switch".to_string())).into_any_element());
             }
-            if matches!(group, Group::Access) {
-                rows.extend(self.space_connections(cx));
-            }
             sections.push(div().w_full().flex_none().flex().flex_col().gap(px(S2))
-                .child(part_title(theme, title)).child(lines(theme, rows)).into_any_element());
+                .child(part_title(theme, title)).child(grouped(theme, rows)).into_any_element());
+            if matches!(group, Group::Access) {
+                sections.extend(self.space_connections(current, cx));
+            }
         }
         if let Some(prefs) = preferences {
             let notices = prefs.notices.rows(&prefs.id, theme, |view: &mut Self, saved, result, cx| {
@@ -195,7 +216,7 @@ impl ChatView {
             }, cx);
             sections.push(div().w_full().flex_none().flex().flex_col().gap(px(S2))
                 .child(part_title(theme, tr!("Notifications")))
-                .child(lines(theme, vec![
+                .child(grouped(theme, vec![
                     div().px(px(S2)).child(notices).into_any_element(),
                     self.connection_line(tr!("App notifications"), String::new(),
                         ("assistant-space-notifications", Door::Notifications), cx),
@@ -212,8 +233,15 @@ impl ChatView {
                 }
                 let key = event.keystroke.key.as_str();
                 if key == "escape" {
+                    if event.is_held {
+                        cx.stop_propagation();
+                        return;
+                    }
                     cx.stop_propagation();
                     view.settings_layer(false, window, cx);
+                    return;
+                }
+                if !view.focus.is_focused(window) && matches!(key, "home" | "end") {
                     return;
                 }
                 let mut offset = scroll.offset();

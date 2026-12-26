@@ -2,7 +2,7 @@
 use super::*;
 use crate::vendors::{self, customize::{Cell, Kind}};
 
-mod names;
+pub(crate) mod names;
 
 #[derive(Clone, Copy)]
 enum Door {
@@ -19,12 +19,28 @@ impl Workspace {
         if self.tabs.get(self.active).map(|tab| tab.focused) != Some(pane) || self.machine.is_some() {
             return false;
         }
-        if !self.panes.get(&pane).and_then(|held| held.chat.as_ref()).is_some_and(|chat| chat.read(cx).space_is_up()) {
+        if !self.panes.get(&pane).and_then(|held| held.chat.as_ref()).is_some_and(|chat| chat.read(cx).assistant_settings_visible(expected.assistant.as_str())) {
             return false;
         }
         let seen = self.assistants.store.read();
         self.tie_of_pane(pane, &seen, cx).as_ref() == Some(expected)
             && seen.get(&expected.assistant).is_some_and(|one| one.is_active())
+    }
+
+    pub(super) fn assistant_manage(&mut self, pane: PaneId, agent: vendors::VendorId, kind: Option<Kind>, cx: &mut Context<Self>) {
+        let Some(tie) = self.space_tie(pane, cx).filter(|tie| self.toolbox_here(pane, tie, cx)) else {
+            return self.say_here(tr!("That assistant is not there any more").to_string(), true, cx);
+        };
+        let card = agent.spec();
+        let terminal = self.panes[&pane].terminal.read(cx);
+        if card.key != tie.agent || !Self::assistant_agent_matches(terminal, &tie.agent)
+            || kind.is_some_and(|kind| !matches!(card.customize.cell(kind), Cell::Has(_))) {
+            return self.say_here(tr!("Open the assistant’s Thread and try again").to_string(), true, cx);
+        }
+        match kind {
+            Some(kind) => cx.emit(WorkspaceEvent::Customize(Some(kind), Some(agent))),
+            None => cx.emit(WorkspaceEvent::Tools),
+        }
     }
 
     pub(super) fn assistant_toolbox(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
@@ -37,6 +53,9 @@ impl Workspace {
             return self.say_here(tr!("Open the assistant’s Thread and try again").to_string(), true, cx);
         };
         let agent = vendors::by_key(&tie.agent).filter(|id| id.spec().key == tie.agent && Self::assistant_agent_matches(terminal, &tie.agent));
+        let Some(agent) = agent else {
+            return self.say_here(tr!("Open the assistant’s Thread and try again").to_string(), true, cx);
+        };
         let mut rows = Vec::new();
         let live = log.ready && !log.over && !log.asleep && !log.waking && !log.agentless;
         if let Some((health, _)) = self.assistant_health_of(&tie.agent) {
@@ -49,25 +68,21 @@ impl Workspace {
             rows.push(Row(tr!("Thread offline or starting").to_string(), "status", None));
         }
         rows.push(Row(tr!("Agent settings affect other Threads").to_string(), "scope", None));
-        if let Some(id) = agent {
-            let card = id.spec();
-            rows.push(Row(format!("{} · {}", card.display_name, tr!("Agent settings")), "agent", Some(Door::Agent)));
-            for (kind, label, key) in [
-                (Kind::Servers, tr!("Manage MCP servers"), "servers"),
-                (Kind::Skills, tr!("Manage skills"), "skills"),
-                (Kind::Commands, tr!("Manage commands"), "commands"),
-            ] {
-                if matches!(card.customize.cell(kind), Cell::Has(_)) {
-                    rows.push(Row(label.to_string(), key, Some(Door::Customize(kind))));
-                }
+        let card = agent.spec();
+        rows.push(Row(format!("{} · {}", card.display_name, tr!("Agent settings")), "agent", Some(Door::Agent)));
+        for (kind, label, key) in [
+            (Kind::Servers, tr!("Manage MCP servers"), "servers"),
+            (Kind::Skills, tr!("Manage skills"), "skills"),
+            (Kind::Commands, tr!("Manage commands"), "commands"),
+        ] {
+            if matches!(card.customize.cell(kind), Cell::Has(_)) {
+                rows.push(Row(label.to_string(), key, Some(Door::Customize(kind))));
             }
-        } else {
-            rows.push(Row(tr!("Agents").to_string(), "agent", Some(Door::Agent)));
         }
         rows.push(Row(tr!("Cursio tools · All agents").to_string(), "tools", Some(Door::Tools)));
         rows.push(Row(tr!("Back to assistant").to_string(), "back", Some(Door::Back)));
 
-        let listed = names::reported(live, !log.voices.is_empty(), log.carried_by_fork, log.brief_rows);
+        let listed = names::reported(live, !log.voices.is_empty(), log.carried_by_fork, log.brief_rows.max(log.history));
         let mut servers = Vec::new();
         let mut mounted = Vec::new();
         for (server, tools) in log.mounts.toolbox_entries().iter().filter(|_| listed) {
@@ -75,12 +90,18 @@ impl Workspace {
             mounted.extend(tools.iter().filter_map(|tool| names::identifier(tool)).map(|tool| format!("{name} · {tool}")));
             servers.push(name);
         }
+        servers.sort();
+        servers.dedup();
+        mounted.sort();
+        mounted.dedup();
         let chat = held.chat.as_ref().filter(|_| live).map(|chat| chat.read(cx));
         let tools = chat.and_then(|chat| chat.assistant_tools(cx));
         let called = chat.filter(|_| listed).map(|chat| names::unique(chat.assistant_called_servers()));
-        let commands = names::unique(log.commands.iter().filter(|_| live).map(|command| command.name.clone()));
+        let commands = names::unique(log.commands.iter().filter(|_| listed).map(|command| command.name.clone()));
         let root = terminal.cwd.clone().or_else(|| log.folder());
+        let expected_root = root.clone();
         let who = log.who.clone();
+        let who_at_open = who.clone();
         let session = terminal.session().map(str::to_owned);
         let at = window.mouse_position();
         let theme = self.theme;
@@ -88,7 +109,6 @@ impl Workspace {
         let focus = window.focused(cx);
         cx.spawn_in(window, async move |this, cx| {
             let skills = cx.background_executor().spawn(async move {
-                agent?;
                 let own = crate::chat_offer::own_source(&who)?;
                 let home = crate::os_paths::home_var().map(std::path::PathBuf::from)?;
                 let root = root.as_deref().map(crate::disk::root_of);
@@ -102,7 +122,18 @@ impl Workspace {
             }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if !this.toolbox_here(pane, &tie, cx) || window.focused(cx) != focus
+                    || !Self::assistant_agent_matches(this.panes[&pane].terminal.read(cx), &tie.agent)
                     || this.panes[&pane].terminal.read(cx).session() != session.as_deref() {
+                    return;
+                }
+                let terminal = this.panes[&pane].terminal.read(cx);
+                let Some(log) = terminal.chat() else { return };
+                if terminal.cwd.clone().or_else(|| log.folder()) != expected_root || log.who != who_at_open {
+                    return;
+                }
+                let still_live = log.ready && !log.over && !log.asleep && !log.waking && !log.agentless;
+                if still_live != live || listed != names::reported(still_live, !log.voices.is_empty(),
+                    log.carried_by_fork, log.brief_rows.max(log.history)) {
                     return;
                 }
                 let (local_skills, local_commands) = match skills {
@@ -114,7 +145,7 @@ impl Workspace {
                     (tr!("MCP servers used in this Thread"), called),
                     (tr!("Reported MCP tools"), listed.then_some(mounted)),
                     (tr!("Cursio tools in this Thread"), tools),
-                    (tr!("Agent commands"), live.then_some(commands)),
+                    (tr!("Agent commands"), listed.then_some(commands)),
                     (tr!("Local skills"), local_skills),
                     (tr!("Local commands"), local_commands),
                 ];
@@ -136,16 +167,14 @@ impl Workspace {
                             owner.update(cx, |this, cx| {
                                 this.close_tab_menu(window, cx);
                                 if !this.toolbox_here(pane, &expected, cx)
+                                    || !Self::assistant_agent_matches(this.panes[&pane].terminal.read(cx), &expected.agent)
                                     || this.panes[&pane].terminal.read(cx).session() != session.as_deref() {
                                     return this.say_here(tr!("That assistant is not there any more").to_string(), true, cx);
                                 }
                                 match door {
-                                    Door::Customize(kind) => cx.emit(WorkspaceEvent::Customize(Some(kind), agent)),
+                                    Door::Customize(kind) => cx.emit(WorkspaceEvent::Customize(Some(kind), Some(agent))),
                                     Door::Tools => cx.emit(WorkspaceEvent::Tools),
-                                    Door::Agent => match agent {
-                                        Some(id) => cx.emit(WorkspaceEvent::AgentSettings(id)),
-                                        None => cx.emit(WorkspaceEvent::AgentCatalogue),
-                                    },
+                                    Door::Agent => cx.emit(WorkspaceEvent::AgentSettings(agent)),
                                     Door::Back => this.focus_current(window, cx),
                                 }
                             }).ok();

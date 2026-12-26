@@ -16,9 +16,27 @@ pub(crate) fn reported(live: bool, switched: bool, fork: bool, carried: usize) -
     live && !switched && !fork && carried == 0
 }
 
+/// Count a tool once per server, following the same filtering as the inventory.
+pub(crate) fn tool_count(mounts: &[(String, Vec<String>)]) -> usize {
+    mounts.iter().filter_map(|(server, tools)| Some((identifier(server)?, tools)))
+        .flat_map(|(server, tools)| tools.iter().filter_map(move |tool| Some((server.clone(), identifier(tool)?))))
+        .collect::<BTreeSet<_>>().len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_same_tool_on_two_servers_is_two_choices() {
+        let mounts = vec![
+            ("one".into(), vec!["read".into(), "read".into(), "bad name".into()]),
+            ("two".into(), vec!["read".into()]),
+            ("https://example.org".into(), vec!["other".into()]),
+        ];
+        assert_eq!(tool_count(&mounts), 2);
+    }
+
 
     #[test]
     fn avoid_inheriting_connections_from_an_earlier_agent() {

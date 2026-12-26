@@ -37,9 +37,36 @@ pub(super) fn current_calls(first_voice: bool, fork: bool, brief: usize, history
     first_voice && !fork && brief == 0 && history == 0
 }
 
+/// The title can stay the same across a switch. Check both the assistant binding and the live session.
+pub(super) fn same_page<T: Eq>(expected: &Option<T>, current: &Option<T>, session: Option<&str>, live: Option<&str>) -> bool {
+    expected == current && session == live
+}
+
+pub(super) fn belongs_to(binding: Option<&str>, here: &str, active: bool) -> bool {
+    active && binding.unwrap_or_default() == here
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reopening_the_same_vendor_with_a_different_binding_or_session_cancels_the_click() {
+        assert!(same_page(&Some(7), &Some(7), Some("a"), Some("a")));
+        assert!(!same_page(&Some(7), &Some(8), Some("a"), Some("a")));
+        assert!(!same_page(&Some(7), &Some(7), Some("a"), Some("b")));
+        assert!(!same_page(&Some(7), &None, Some("a"), None));
+    }
+
+    #[test]
+    fn retired_and_unrelated_chats_cannot_supply_a_model_or_inventory() {
+        assert!(!belongs_to(Some("one"), "two", true));
+        assert!(!belongs_to(None, "two", true));
+        assert!(!belongs_to(Some("one"), "one", false));
+        assert!(belongs_to(Some("one"), "one", true));
+        assert!(belongs_to(None, "", true));
+    }
+
 
     #[test]
     fn only_a_current_login_prompt_redirects_to_the_thread() {
