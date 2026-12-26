@@ -28,7 +28,7 @@ use super::make::zone_of;
 use super::notice::Notice;
 use super::preview::Preview;
 use super::record::{Cause, Pause, Quota, Spent, Stage, Stand, State, Trigger, TriggerId};
-use super::settle::{Update, Watched, follow};
+use super::settle::{Watched, follow};
 use super::status::{Looked, Status};
 use super::store::Triggers;
 use super::watch::{Cache, Eyes, LOOK_EVERY, Trouble};
@@ -97,8 +97,6 @@ struct Mind {
     cache: Cache,
     /// A fingerprint that differs from the baseline, and since when it has been seen: a change counts once it stays as it is for `debounce`.
     pending: Option<(String, i64)>,
-    /// The files are to be taken as they are at the next look, not as news: a run that could change them has just ended.
-    absorb: bool,
     looked: Looked,
 }
 
@@ -193,7 +191,7 @@ impl<'a> Driver<'a> {
     fn tick(&self, now: i64) -> i64 {
         let mut memory = self.lock();
         let gap = match memory.last {
-            Some(last) if now > last && now - last <= STEP_GAP => now - last,
+            Some(last) if now > last && now.saturating_sub(last) <= STEP_GAP => now.saturating_sub(last),
             _ => 0,
         };
         memory.last = Some(now);
@@ -241,13 +239,25 @@ impl<'a> Driver<'a> {
         let once = matches!(spec, Spec::Once { .. });
         let Some(moment) = event::moment(spec, &zone, handled, now) else {
             if once && let Some(at) = schedule::instant_of(spec, &zone).filter(|at| *at <= handled.min(now)) {
-                self.write(out, |book| book.over(&one.id, at, now));
+                self.write(out, |book| {
+                    if book.get(&one.id) == Some(one) {
+                        book.over(&one.id, at, now)?;
+                    }
+                    Ok(())
+                });
             }
             return;
         };
         if !moment.on_time() {
-            out.missed += 1;
-            self.write(out, |book| book.missed(&one.id, moment.due, moment.passed, once, now));
+            if self.write(out, |book| {
+                if book.get(&one.id) != Some(one) {
+                    return Ok(false);
+                }
+                book.missed(&one.id, moment.due, moment.passed, once, now)?;
+                Ok(true)
+            }) == Some(true) {
+                out.missed += 1;
+            }
             return;
         }
         let want = Want {
@@ -284,7 +294,7 @@ impl<'a> Driver<'a> {
             if now < mind.next_look {
                 return;
             }
-            mind.next_look = now + LOOK_EVERY;
+            mind.next_look = now.saturating_add(LOOK_EVERY);
             std::mem::take(&mut mind.cache)
         };
         let seen = self.eyes.look(Path::new(&one.folder), glob, &mut cache);
@@ -302,12 +312,12 @@ impl<'a> Driver<'a> {
             mind.looked.looks = mind.looked.looks.saturating_add(1);
             mind.looked.at = now;
             mind.looked.news = news;
-            if !news {
+            let absorb = busy && one.access == Access::Edit;
+            if !news || absorb {
                 mind.looked.quiet = mind.looked.quiet.saturating_add(1);
                 mind.pending = None;
             }
             // What a run does to the files is not what starts the next one: where a run that may change them is going, or has just ended, the files are taken as they are.
-            let absorb = std::mem::take(&mut mind.absorb) || (busy && one.access == Access::Edit);
             let ready = news
                 && !absorb
                 && event::stable_change(&mut mind.pending, &fingerprint, now, debounce);
@@ -316,7 +326,7 @@ impl<'a> Driver<'a> {
         if baseline.is_none() || (news && absorb) {
             self.write(out, |book| {
                 // A slow scan can finish after a pause, a new glob or another claim.
-                if book.get(&one.id).is_some_and(|current| current.is_enabled() && current.revision == one.revision && current.cursor.baseline == baseline) {
+                if book.get(&one.id) == Some(one) {
                     book.set_baseline(&one.id, &fingerprint)?;
                 }
                 Ok(())
@@ -344,7 +354,7 @@ impl<'a> Driver<'a> {
             let mut memory = self.lock();
             let mind = memory.mind(&one.id);
             match &woke {
-                Woke::Held(_) => mind.next_look = now + HELD_BACKOFF,
+                Woke::Held(_) => mind.next_look = now.saturating_add(HELD_BACKOFF),
                 Woke::Quiet(_) | Woke::Trouble(_) => {}
                 _ => mind.pending = None,
             }
@@ -356,12 +366,22 @@ impl<'a> Driver<'a> {
     fn trouble_of_look(&self, one: &Trigger, trouble: &Trouble, now: i64, out: &mut Stepped) {
         match trouble {
             Trouble::TooBroad(words) => {
-                self.write(out, |book| book.pause(&one.id, Pause::TooBroad, words, now));
+                self.write(out, |book| {
+                    if book.get(&one.id) == Some(one) {
+                        book.pause(&one.id, Pause::TooBroad, words, now)?;
+                    }
+                    Ok(())
+                });
             }
             Trouble::Missing(words) | Trouble::Unreadable(words) => {
                 let barred = Barred::Trouble(words.clone());
-                self.write(out, |book| book.barred(&one.id, Cause::Files, "files:trouble".to_string(), &Advance::Nothing, &barred, now));
-                self.lock().mind(&one.id).next_look = now + TROUBLE_BACKOFF;
+                self.write(out, |book| {
+                    if book.get(&one.id) == Some(one) {
+                        book.barred(&one.id, Cause::Files, "files:trouble".to_string(), &Advance::Nothing, &barred, now)?;
+                    }
+                    Ok(())
+                });
+                self.lock().mind(&one.id).next_look = now.saturating_add(TROUBLE_BACKOFF);
             }
         }
     }
@@ -412,19 +432,32 @@ impl<'a> Driver<'a> {
     }
 
     fn wake_batch(&self, one: &Trigger, mut want: Want, line: Option<&str>, batch: Option<(PrEvent, &[u64])>, now: i64) -> Woke {
+        if !want.cause.by_hand() && one.approved.is_none() {
+            return self.refuse(one, &want, Barred::not_switched_on_for("approval"), now);
+        }
         let stand = match self.door.stand(one) {
             Ok(stand) => stand,
-            Err(barred) => return self.refuse(&want, barred, now),
+            Err(barred) => return self.refuse(one, &want, barred, now),
         };
         // What a person asks for is their own act, as things are now: only a run that comes by itself is held to what the trigger was switched on for.
         let held_to = one.approved.as_ref().filter(|_| !want.cause.by_hand());
         if let Some(approved) = held_to
             && let Some(what) = approved.differs(&stand)
         {
-            return self.refuse(&want, Barred::not_switched_on_for(what), now);
+            return self.refuse(one, &want, Barred::not_switched_on_for(what), now);
         }
         want.active = self.active(one);
         let (decision, news) = match self.triggers.change(|book| {
+            if matches!(want.cause, Cause::Files) && book.get(&one.id) != Some(one) {
+                return Ok((Decision::Quiet(CHANGED_SINCE), None));
+            }
+            if !want.cause.by_hand() && !book.has_trial(one) {
+                if book.get(&one.id) == Some(one) {
+                    let barred = Barred::not_switched_on_for("trial");
+                    book.barred(&one.id, want.cause.clone(), want.key.clone(), &want.advance, &barred, now)?;
+                }
+                return Ok((Decision::Quiet(CHANGED_SINCE), None));
+            }
             let Some((event, numbers)) = batch else {
                 return book.decide(&want, &self.caps, now).map(|decision| (decision, None));
             };
@@ -444,10 +477,10 @@ impl<'a> Driver<'a> {
     /// A wake that could not be made a run before anything was claimed. What a person asked for is answered and nothing is written; an event is written down once and used up. Where the trigger was changed,
     /// switched off or paused after the wake was read, nothing is written either (a claim of it writes nothing too): a one-time trigger is not done, and an event is not used up, by a refusal that is of what
     /// the trigger used to be.
-    fn refuse(&self, want: &Want, barred: Barred, now: i64) -> Woke {
+    fn refuse(&self, observed: &Trigger, want: &Want, barred: Barred, now: i64) -> Woke {
         if !want.cause.by_hand() {
             let written = self.triggers.change(|book| {
-                if book.get(&want.trigger).is_some_and(|one| one.revision != want.seen) {
+                if book.get(&want.trigger) != Some(observed) {
                     return Ok(false);
                 }
                 book.barred(&want.trigger, want.cause.clone(), want.key.clone(), &want.advance, &barred, now).map(|()| true)
@@ -467,6 +500,12 @@ impl<'a> Driver<'a> {
     /// spares a task that would be written and taken back; it is not what binds the run: the door holds the task it writes to the same stand (`Shot::held_to`), a look that cannot be changed in between.
     fn unchanged(&self, one: &Trigger, held_to: Option<&Stand>) -> Option<Barred> {
         let approved = held_to?;
+        let current = self.triggers.read();
+        if !current.get(&one.id).is_some_and(|live| {
+            live.revision == one.revision && live.approved.as_ref() == Some(approved) && current.has_trial(live)
+        }) {
+            return Some(Barred::not_switched_on_for("approval"));
+        }
         match self.door.stand(one) {
             Ok(stand) => approved.differs(&stand).map(Barred::not_switched_on_for),
             Err(barred) => Some(barred),
@@ -562,7 +601,14 @@ impl<'a> Driver<'a> {
 
     fn settle_at(&self, now: i64, gap: i64, trouble: &mut Vec<String>) -> usize {
         let book = self.triggers.read();
-        let following: Vec<_> = book.receipts().iter().filter(|line| line.stage.is_open() || (line.stage == Stage::Unproven && line.task.is_some())).collect();
+        let following: Vec<_> = book.receipts().iter().filter(|line| {
+            if line.stage.is_open() {
+                return true;
+            }
+            // The task write can become visible after an uncertain launch with no task id.
+            line.stage == Stage::Unproven && (line.task.is_some() || book.get(&line.trigger)
+                .is_some_and(|one| line.n > one.cursor.counted_from && line.n == one.cursor.seq))
+        }).collect();
         if following.is_empty() {
             return 0;
         }
@@ -580,7 +626,7 @@ impl<'a> Driver<'a> {
                 })
                 .collect()
         };
-        let mut updates: Vec<Update> = Vec::new();
+        let mut updates = Vec::new();
         for (line, (awake, launching)) in following.iter().zip(facts) {
             let minutes = book.get(&line.trigger).map_or(Quota::default().minutes, |one| one.quota.minutes);
             let task = line.task_in(tasks.all());
@@ -590,7 +636,7 @@ impl<'a> Driver<'a> {
                 {
                     update.spent = self.meter.spent(task);
                 }
-                updates.push(update);
+                updates.push((*line, update));
             }
         }
         if updates.is_empty() {
@@ -599,7 +645,11 @@ impl<'a> Driver<'a> {
         let mut out = Stepped::default();
         let written = self.write(&mut out, |book| {
             let mut count = 0;
-            for update in &updates {
+            for (before, update) in &updates {
+                let original = book.receipt(&update.trigger, update.n);
+                if original != Some(*before) {
+                    continue;
+                }
                 if book.apply(update, now)? {
                     count += 1;
                 }
@@ -609,12 +659,8 @@ impl<'a> Driver<'a> {
         trouble.extend(out.trouble);
         let Some(count) = written else { return 0 };
         let mut memory = self.lock();
-        for update in updates.iter().filter(|update| !update.stage.is_open()) {
+        for (_, update) in updates.iter().filter(|(_, update)| !update.stage.is_open()) {
             memory.awake.remove(&(update.trigger.clone(), update.n));
-            let waits_for_files = book.get(&update.trigger).is_some_and(|one| one.access == Access::Edit && matches!(Source::parse(&one.when), Ok(Source::Files { .. })));
-            if waits_for_files {
-                memory.mind(&update.trigger).absorb = true;
-            }
         }
         count
     }
@@ -682,3 +728,6 @@ impl Book {
         Ok((decision, None))
     }
 }
+
+#[cfg(test)]
+mod recovery;

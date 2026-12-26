@@ -149,7 +149,7 @@ pub fn usage(book: &Book, trigger: &Trigger, active: &Active, caps: &Caps, now: 
 /// Whether one more run of `trigger` may take a place now, on the book as it stands.
 pub fn check(book: &Book, trigger: &Trigger, active: &Active, caps: &Caps, now: i64) -> Result<(), Held> {
     let mine: Vec<&Receipt> = book.receipts_of(&trigger.id).collect();
-    if mine.iter().any(|receipt| receipt.stage == Stage::Waiting) {
+    if mine.iter().any(|receipt| matches!(receipt.stage, Stage::Waiting | Stage::NeedsYou)) {
         return Err(Held::WaitsForYes);
     }
     let going = mine.iter().filter(|receipt| matches!(receipt.stage, Stage::Claimed | Stage::Running | Stage::NeedsYou)).count() as u32;

@@ -51,7 +51,12 @@ pub struct Update {
 
 /// How a task that ended ended, in the words of a receipt.
 fn ended(task: &Operation) -> (Stage, String) {
-    let report = || task.report.as_ref().map(|report| report.text.clone()).unwrap_or_default();
+    let report = || {
+        task.report.as_ref().filter(|report| {
+            report.link.host == task.host && report.link.agent == task.executor.agent
+                && task.child.as_ref().is_some_and(|child| child.native == report.link.thread)
+        }).map(|report| report.text.clone()).unwrap_or_default()
+    };
     match task.outcome {
         Some(Outcome::Done) => (Stage::Finished, report()),
         Some(Outcome::Blocked) => (Stage::Blocked, report()),
@@ -76,12 +81,12 @@ pub fn follow(line: &Receipt, task: Option<&Operation>, watched: &Watched, now: 
     // After approval, Waiting can briefly return to Claimed while the child starts.
     // The receipt already owns that task, so follow it without a second launch grace period.
     let attached = task.is_some_and(|op| line.task.as_ref() == Some(&op.id));
-    if line.stage == Stage::Claimed && (watched.launching || (!attached && now - line.at <= CLAIM_GRACE)) {
+    if line.stage == Stage::Claimed && (watched.launching || (!attached && now.saturating_sub(line.at) <= CLAIM_GRACE)) {
         return None;
     }
     let Some(task) = task else {
         let lost = match (line.stage, &line.task) {
-            (Stage::Claimed, None) => !watched.launching && now - line.at > CLAIM_GRACE,
+            (Stage::Claimed, None) => !watched.launching && now.saturating_sub(line.at) > CLAIM_GRACE,
             (Stage::Claimed | Stage::Waiting | Stage::Running | Stage::NeedsYou, Some(_)) => true,
             _ => false,
         };
@@ -154,7 +159,19 @@ impl Book {
         // A trial that waited for a person's yes and then started a Thread is a trial like any other: it showed what the trigger does, as it is (a trigger is not changed while a run of it is open).
         let trial = line.cause == Cause::Trial;
         let showed = trial && line.native.is_some() && update.stage.shows_trial();
-        if showed && self.get(&update.trigger).is_some_and(|one| !one.trial_current()) {
+        // Commit the need for a fresh baseline with the result, even if we exit before the next scan.
+        if !update.stage.is_open() && line.native.is_some()
+            && let Some(one) = self.get(&update.trigger)
+            && one.access == crate::assistant_tasks::record::Access::Edit
+            && one.cursor.baseline.is_some()
+            && update.n > one.cursor.counted_from
+        {
+            let at = self.slot(&update.trigger)?;
+            self.trigger_mut(at).cursor.baseline = None;
+        }
+        if showed && self.get(&update.trigger).is_some_and(|one| {
+            update.n > one.cursor.counted_from && !one.trial_current()
+        }) {
             self.tried(&update.trigger, update.n, now)?;
         }
         // Approval can arrive while a trial is running. Revoke only the approval tied to this receipt.

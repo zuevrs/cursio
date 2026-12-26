@@ -172,6 +172,8 @@ impl Book {
                 Some(slot) => {
                     let line = self.receipt_mut(slot);
                     line.repeats = line.repeats.saturating_add(1);
+                    line.cause = want.cause.clone();
+                    line.key = want.key.clone();
                     line.settled = Some(now);
                 }
                 None => self.push_skip(at, want.cause.clone(), want.key.clone(), held.skip(), &words, now)?,

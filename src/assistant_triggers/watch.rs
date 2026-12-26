@@ -12,9 +12,10 @@
 //! - it stops at `MOST_WALKED` entries, `MOST_FILES` matching files, `MOST_READ` bytes of content and `BUDGET` of time, and says so (`Trouble::TooBroad`): a look that was cut is never taken for a change;
 //! - a file above `MOST_FILE_BYTES` is told apart by its size and time and never read, and what was read once is not read again while its size and time are the same (`Cache`, kept in memory only).
 
+mod stamp;
+
 use crate::schedule;
 use std::collections::BTreeMap;
-use std::io::Read as _;
 use std::path::Path;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -55,7 +56,7 @@ pub struct Seen {
 /// What was learned of the files at earlier looks and may be used again: a file whose size and time are as they were has the content hash that it had. Never written to a disk.
 #[derive(Debug, Default)]
 pub struct Cache {
-    files: BTreeMap<String, (u128, u64, String)>,
+    files: BTreeMap<String, (stamp::Stamp, String)>,
 }
 
 /// How the files of a project are looked at: the disk, or a stand-in that says what it is told.
@@ -89,14 +90,8 @@ fn content(path: &Path, len: u64, at: u128, read: &mut u64) -> Result<String, Tr
     if *read > MOST_READ {
         return Err(broad(format!("the files are more than {} MiB to read", MOST_READ / (1024 * 1024))));
     }
-    let Ok(file) = std::fs::File::open(path) else { return Ok(format!("unread:{len}:{at}")) };
-    let mut bytes = Vec::new();
-    if file.take(MOST_FILE_BYTES + 1).read_to_end(&mut bytes).is_err() {
-        return Ok(format!("unread:{len}:{at}"));
-    }
-    if bytes.len() as u64 > MOST_FILE_BYTES {
-        return Ok(format!("big:{}:{at}", bytes.len()));
-    }
+    let bytes = stamp::read_exact_file(path, len)
+        .map_err(|error| Trouble::Unreadable(crate::io_words::why(&error)))?;
     Ok(crate::sha256::hex(&bytes))
 }
 
@@ -129,7 +124,8 @@ impl Eyes for Disk {
         let walk = builder.build();
         let (mut text, mut files, mut walked, mut read) = (String::new(), 0usize, 0usize, 0u64);
         let mut kept = BTreeMap::new();
-        for entry in walk.filter_map(Result::ok) {
+        for entry in walk {
+            let entry = entry.map_err(|_| Trouble::Unreadable("The project scan was incomplete.".into()))?;
             walked += 1;
             if walked > MOST_WALKED {
                 return Err(broad(format!("more than {MOST_WALKED} files and folders are below it")));
@@ -149,15 +145,16 @@ impl Eyes for Disk {
             if files > MOST_FILES {
                 return Err(broad(format!("it names more than {MOST_FILES} files")));
             }
-            let Ok(meta) = entry.metadata() else { continue };
+            let meta = entry.metadata().map_err(|_| Trouble::Unreadable("A watched file disappeared during the scan.".into()))?;
             let at = meta.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map_or(0, |time| time.as_nanos());
             let len = meta.len();
+            let stamp = stamp::Stamp::of(&meta);
             let hash = match cache.files.get(&name) {
-                Some((was_at, was_len, hash)) if *was_at == at && *was_len == len => hash.clone(),
+                Some((previous, hash)) if previous == &stamp && stamp.reusable() => hash.clone(),
                 _ => content(entry.path(), len, at, &mut read)?,
             };
             text.push_str(&format!("{name}\0{len}\0{hash}\n"));
-            kept.insert(name, (at, len, hash));
+            kept.insert(name, (stamp, hash));
         }
         cache.files = kept;
         Ok(Seen { fingerprint: crate::sha256::hex(text.as_bytes()), files })

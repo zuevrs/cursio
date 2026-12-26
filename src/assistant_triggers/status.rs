@@ -187,7 +187,7 @@ impl Book {
         let mut counts = Counts { today: runs_today(self, one, now), ..Counts::default() };
         let mut cost = Cost::default();
         for receipt in &mine {
-            counts.repeats += receipt.repeats;
+            counts.repeats = counts.repeats.saturating_add(receipt.repeats);
             match receipt.stage {
                 Stage::Skipped => counts.skipped += 1,
                 Stage::Waiting => counts.waiting += 1,
@@ -253,10 +253,17 @@ fn sum(total: Option<u64>, part: Option<u64>) -> Option<u64> {
 fn said(one: &Trigger, mine: &[&Receipt], looked: Looked) -> Said {
     match &one.state {
         State::Disabled => return Said::Off,
-        State::Done { .. } => return Said::Done,
+        State::Done { .. } if !mine.iter().any(|line| line.stage.is_open()) => return Said::Done,
+        State::Done { .. } => {}
         State::Paused { why: Pause::Manual, .. } => return Said::PausedByYou,
         State::Paused { why, .. } => return Said::Paused(*why),
         State::Enabled { .. } => {}
+    }
+    if mine.iter().any(|line| matches!(line.stage, Stage::Waiting | Stage::NeedsYou)) {
+        return Said::WaitingForYou;
+    }
+    if mine.iter().any(|line| line.stage.is_open()) {
+        return Said::Running;
     }
     if let Some(run) = mine.iter().rev().find(|line| line.is_run()) {
         match run.stage {
