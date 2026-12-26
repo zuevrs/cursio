@@ -21,6 +21,7 @@
 //! and is never money; and spend that nobody reported is NOT NONE.
 
 mod editor;
+mod review;
 
 use super::assistant_notes::{Card, dollars, outcome_words, sentence};
 use super::delegate::wake::Clock;
@@ -265,12 +266,15 @@ pub(super) fn said_words(said: Said) -> (String, Say) {
     }
 }
 
-/// What a trigger waits for, with the next moments in the zone that they are told in.
+fn precise_time(zone: &crate::zone::Zone, at: i64) -> String {
+    review::with_seconds(&zone.show(at), zone.civil(at).second)
+}
+
 fn waits_words(waits: &Waits) -> String {
     match waits {
         Waits::Times { next, .. } if next.is_empty() => tr!("No moment is left").to_string(),
         Waits::Times { zone, own, next } => {
-            let times = next.iter().map(|at| zone.show(*at)).collect::<Vec<_>>().join("; ");
+            let times = next.iter().map(|at| precise_time(zone, *at)).collect::<Vec<_>>().join("; ");
             if *own { tr_f!("Next: {times}", times = times) } else { tr_f!("Next, in the time zone of this Computer: {times}", times = times) }
         }
         Waits::Files { glob, every, debounce } => tr_f!(
@@ -528,13 +532,13 @@ fn summary_of(wake: &Wakes, now: i64, acts: &[Do]) -> Vec<(String, Say)> {
     let mut rows = Vec::new();
     if let Ok(preview) = &wake.preview {
         let cadence = if status.when == WHEN_FOUR_HOURS { tr!("Every 4 hours") } else { status.when.as_str() };
-        let schedule = match &preview.waits {
-            Waits::Times { zone, next, .. } if !next.is_empty() && preview.first == First::Running => {
-                tr_f!("{schedule} · Next: {next}", schedule = cadence, next = zone.show(next[0]))
+        let schedule = match (&status.next, &preview.waits) {
+            (crate::assistant_triggers::status::Next::At(at), Waits::Times { zone, .. }) => {
+                tr_f!("{schedule} · Next: {next}", schedule = cadence, next = precise_time(zone, *at))
             }
-            Waits::Times { next, .. } if !next.is_empty() => cadence.to_string(),
-            Waits::Files { .. } => status.when.clone(),
-            other => waits_words(other),
+            (crate::assistant_triggers::status::Next::Off, Waits::Times { .. }) => cadence.to_string(),
+            (_, Waits::Files { .. }) => status.when.clone(),
+            (_, other) => waits_words(other),
         };
         rows.push((schedule, Say::Plain));
         if matches!(&preview.who, Who::Cannot(crate::assistant_triggers::door::Barred::Changed(_))) && preview.made_in.binding.is_some() {
@@ -544,6 +548,12 @@ fn summary_of(wake: &Wakes, now: i64, acts: &[Do]) -> Vec<(String, Say)> {
             rows.push((tr_f!("It cannot run now: {why}", why = reason.words()), Say::Warn));
         }
         if let Some(change) = preview.differs {
+            if let Who::Ready(stand) = &preview.who {
+                rows.push((tr_f!("Current settings · {agent} · {host} · {account} · {folder}",
+                    agent = stand.model.as_ref().map_or_else(|| agent_name(&stand.agent), |model| format!("{} · {model}", agent_name(&stand.agent))),
+                    host = if stand.host.is_empty() { tr!("on this Computer") } else { stand.host.as_str() },
+                    account = stand.account, folder = stand.folder), Say::Plain));
+            }
             rows.push((tr_f!("What it was turned on for has changed: {what}", what = differs_words(change)), Say::Warn));
         }
         if let Err(stop) = &preview.charge.by_hand
@@ -561,21 +571,40 @@ fn summary_of(wake: &Wakes, now: i64, acts: &[Do]) -> Vec<(String, Say)> {
     } else if let Err(fault) = &wake.preview {
         rows.push((wake_fault_words(fault), Say::Bad));
     }
-    if let Some((why, _)) = &status.paused {
+    if let Some((why, note)) = &status.paused {
         if *why != Pause::Manual {
             rows.push((pause_words(*why), Say::Warn));
+        }
+        if let Some(reason) = pause_note(*why, note) {
+            rows.push((reason, Say::Warn));
         }
     }
     if let Some(run) = recent_activity(status.last.as_ref(), status.last_run.as_ref()) {
         let when = crate::elapsed::ago(now.saturating_sub(run.at).max(0));
-        rows.push((tr_f!("Last: {what}, {when}", what = last_words(run), when = when), Say::Quiet));
+        let outcome = match run.stage {
+            Stage::Waiting => tr!("Awaiting approval").to_string(),
+            Stage::Skipped => tr!("Skipped").to_string(),
+            _ => last_words(run),
+        };
+        rows.push((tr_f!("Last: {what}, {when}", what = outcome, when = when), Say::Quiet));
+        if !run.stage.is_open() && let Some(reason) = last_reason(run) {
+            rows.push((reason, Say::Quiet));
+        }
     } else {
         rows.push((tr!("No runs yet").to_string(), Say::Quiet));
     }
-    if let Some(hint) = waiting_hint(status) {
+    if waiting_operation(status).is_none() && let Some(hint) = waiting_hint(status) {
         rows.push((hint, Say::Warn));
     }
     rows
+}
+
+fn waiting_operation(status: &Status) -> Option<String> {
+    let run = status.last_run.as_ref()?;
+    if run.stage != Stage::Waiting {
+        return None;
+    }
+    run.task.as_ref().map(ToString::to_string)
 }
 
 fn pending_run(last: Option<&Line>) -> bool {
@@ -589,19 +618,32 @@ fn previous_run<'a>(event: Option<&Line>, run: Option<&'a Line>) -> Option<&'a L
 /// What can be asked of one trigger now: only what its state allows and what may start. Turning on, pausing and resuming start nothing, so they do not wait for the limits; a run by hand does, and
 /// is not offered where it is held, for the line above says why.
 pub(super) fn acts_of(wake: &Wakes) -> Vec<Do> {
-    let Ok(preview) = &wake.preview else { return Vec::new() };
+    let Ok(preview) = &wake.preview else {
+        use crate::assistant_triggers::status::Next;
+        return if matches!(wake.status.next, Next::At(_) | Next::Files { .. } | Next::News) {
+            vec![Do::Pause]
+        } else {
+            Vec::new()
+        };
+    };
     let able = matches!(preview.who, Who::Ready(_));
+    if preview.differs.is_some() && preview.first == First::Running {
+        return vec![Do::Pause];
+    }
     // A real running Thread proves that the trial started. Changing the schedule
     // must not start another run or approve a pending offer.
     let last = wake.status.last_run.as_ref();
     if able && last.is_some_and(|line| line.stage == Stage::Running && line.native.is_some()) {
         match preview.first {
             First::SwitchOn => return vec![Do::TurnOn],
-            First::Paused(Pause::Manual) => return vec![Do::Resume],
+            First::Paused(Pause::Manual) if preview.differs.is_none() => return vec![Do::Resume],
             _ => {}
         }
     }
     let open = pending_run(last);
+    if preview.differs.is_some() && preview.first == First::SwitchOn {
+        return if able && !open && preview.charge.by_hand.is_ok() { vec![Do::Try] } else { Vec::new() };
+    }
     available(preview.first, able, open, preview.charge.by_hand.is_ok(), wake.status.missed.is_some(), wake.status.failures)
 }
 
@@ -618,7 +660,7 @@ fn available(first: First, able: bool, open: bool, within_limits: bool, missed: 
             }
         }
         First::Paused(why) if able && !open => {
-            if may && (why == Pause::Failures && failures > 0 || missed) {
+            if may && (why == Pause::Changed || (why == Pause::Failures && failures > 0) || missed) {
                 acts.push(Do::Check);
             }
             acts.push(Do::Resume);
@@ -652,7 +694,30 @@ impl Do {
 }
 
 impl Workspace {
-    /// A press on one of the four: it is asked of `Wake`, and everything is read again after it, whatever came of it. What was refused is in the card, in words.
+    fn notes_review_request(&mut self, id: &TriggerId, op: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.delegate.forget();
+        self.notes_reload();
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        let request = card.wakes.iter().find(|item| &item.status.id == id)
+            .filter(|item| review::matches_request(&card.id, &item.status.assistant, waiting_operation(&item.status).as_deref(), op));
+        if let Some(item) = request
+            && let Some(rule) = self.assistants.notes.wake.original(id)
+            && rule.assistant == card.id && rule.revision == item.status.revision
+            && let Some(pane) = self.delegate_parent_of(&rule.source, cx)
+            && self.delegation_of(pane, cx).offers.iter().any(|offer| offer.op == op)
+            && let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone())
+        {
+            self.set_notes_aside(cx);
+            self.reveal(pane, window, cx);
+            chat.update(cx, |chat, cx| chat.review_operation(op, cx));
+            self.focus_current(window, cx);
+        } else if let Some(card) = self.assistants.notes.card.as_mut() {
+            card.fault = Some(tr!("Request unavailable. Check the latest run and reopen the original Thread.").to_string());
+        }
+        cx.notify();
+    }
+
+    /// A press on an action: it is asked of `Wake`, and everything is read again after it, whatever came of it. What was refused is in the card, in words.
     pub(super) fn notes_wake_do(&mut self, id: TriggerId, what: Do, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(owner) = self.assistants.notes.card.as_ref().map(|card| card.id.clone()) {
             self.wake_look(&owner);
@@ -665,16 +730,12 @@ impl Workspace {
         if let Some(card) = self.assistants.notes.card.as_mut() {
             card.fault = made.as_ref().err().map(wake_fault_words);
         }
-        // A successful trial may have left a question underneath this card. Reveal
-        // only its own live Thread. A refusal or a missing binding stays here.
-        if made.is_ok() && matches!(what, Do::Try)
-            && let Some(rule) = wake.original(&id)
-            && let Some(pane) = self.delegate_parent_of(&rule.source, cx)
-            && !self.delegation_of(pane, cx).offers.is_empty()
+        if made.is_ok() && matches!(what, Do::Try | Do::Check)
+            && let Some(op) = self.assistants.notes.card.as_ref()
+                .and_then(|card| card.wakes.iter().find(|item| item.status.id == id))
+                .and_then(|item| waiting_operation(&item.status))
         {
-            self.set_notes_aside(cx);
-            self.reveal(pane, window, cx);
-            self.focus_current(window, cx);
+            self.notes_review_request(&id, &op, window, cx);
         }
         // A trigger that is on wakes only while the window steps it (`delegate/wake.rs`): turning it on, or putting it back, starts that where it is not running.
         if made.is_ok() && matches!(what, Do::TurnOn | Do::Resume) {
@@ -688,6 +749,18 @@ impl Workspace {
     /// A press on `Remove`: the trigger goes as it stands, and everything is read again after it, whatever came of it. What was refused is in the card, in words, and the trigger stays where it was.
     pub(super) fn notes_wake_remove(&mut self, id: TriggerId, cx: &mut Context<Self>) {
         let wake = self.assistants.notes.wake.clone();
+        let current = self.assistants.notes.card.as_ref().and_then(|card| card.wakes.iter()
+            .find(|item| item.status.id == id && item.status.assistant == card.id));
+        if let Some(item) = current && let Some(rule) = wake.original(&id)
+            && (rule.assistant != item.status.assistant || rule.revision != item.status.revision)
+        {
+            self.notes_reload();
+            if let Some(card) = self.assistants.notes.card.as_mut() {
+                card.fault = Some(tr!("The rule or its permissions changed. Review it again.").to_string());
+            }
+            cx.notify();
+            return;
+        }
         let made = wake.remove(&id);
         self.notes_reload();
         if let Some(card) = self.assistants.notes.card.as_mut() {
@@ -724,6 +797,7 @@ impl Workspace {
         let details = self.notes_button(format!("assistant-notes-wake-details-{at}"), label, widgets::Kind::Quiet, cx, move |this, _, cx| {
             if let Some(card) = this.assistants.notes.card.as_mut() {
                 card.expanded_wake = (card.expanded_wake.as_ref() != Some(&id)).then(|| id.clone());
+                card.inspected_rule = card.expanded_wake.as_ref().and_then(|id| this.assistants.notes.wake.original(id));
                 cx.notify();
             }
         });
@@ -736,17 +810,57 @@ impl Workspace {
         let copy = self.notes_button(format!("assistant-notes-wake-copy-{at}"), tr!("Copy to draft"), widgets::Kind::Quiet, cx, move |this, window, cx| {
             this.notes_copy_rule(&copy_id, window, cx);
         });
-        let acts: Vec<gpui_kit::AnyElement> = actions
+        let review = waiting_operation(&wake.status).map(|op| {
+            let id = wake.status.id.clone();
+            self.notes_button(format!("assistant-notes-wake-review-{at}"), tr!("Review request"), widgets::Kind::Primary, cx, move |this, window, cx| {
+                this.notes_review_request(&id, &op, window, cx);
+            })
+        });
+        let changed = wake.preview.as_ref().is_ok_and(|preview| preview.differs.is_some() || preview.first == First::Paused(Pause::Changed));
+        let controls = actions
             .into_iter()
             .map(|what| {
                 let id = wake.status.id.clone();
                 let kind = if what == Do::Try || what == Do::TurnOn { widgets::Kind::Primary } else { widgets::Kind::Secondary };
-                self.notes_button(format!("assistant-notes-wake-{at}-{}", what.key()), what.words(), kind, cx, move |this, window, cx| this.notes_wake_do(id.clone(), what, window, cx))
-            })
+                if what == Do::Resume && changed && !expanded {
+                    return self.notes_button(format!("assistant-notes-wake-inspect-{at}"), tr!("Review changes"), kind, cx, move |this, _, cx| {
+                        if let Some(card) = this.assistants.notes.card.as_mut() {
+                            card.expanded_wake = Some(id.clone());
+                            card.inspected_rule = this.assistants.notes.wake.original(&id);
+                            cx.notify();
+                        }
+                    });
+                }
+                let revision = wake.status.revision;
+                let identity = wake.preview.as_ref().ok().map(|preview| preview.who.clone());
+                let label = if changed && what == Do::Resume { tr!("Resume with changes") } else { what.words() };
+                self.notes_button(format!("assistant-notes-wake-{at}-{}", what.key()), label, kind, cx, move |this, window, cx| {
+                    if what != Do::Pause {
+                        this.notes_reload();
+                        let current = this.assistants.notes.card.as_ref().and_then(|card| card.wakes.iter()
+                            .find(|item| item.status.id == id && item.status.assistant == card.id));
+                        if !current.is_some_and(|item| item.status.revision == revision
+                            && item.preview.as_ref().ok().map(|preview| &preview.who) == identity.as_ref()
+                            && acts_of(item).contains(&what))
+                        {
+                            if let Some(card) = this.assistants.notes.card.as_mut() {
+                                card.fault = Some(tr!("The rule or its permissions changed. Review it again.").to_string());
+                            }
+                            cx.notify();
+                            return;
+                        }
+                    }
+                    this.notes_wake_do(id.clone(), what, window, cx)
+                })
+            });
+        let acts: Vec<gpui_kit::AnyElement> = review.into_iter().chain(controls)
             .chain(removing)
             .chain([details, copy])
             .collect();
         let buttons = div().flex().flex_wrap().items_center().gap(px(design::XS)).children(acts);
+        let instructions = self.assistants.notes.card.as_ref().and_then(|card| card.inspected_rule.as_ref())
+            .filter(|rule| expanded && rule.id == wake.status.id && rule.assistant == wake.status.assistant && rule.revision == wake.status.revision)
+            .map(|rule| Self::notes_line(rule.brief.clone(), theme.text));
         let lines = expanded.then(|| lines_of(wake, moment)).into_iter().flatten()
             .filter(|line| !summary.contains(line))
             .map(|(words, say)| Self::notes_line(words, ink(say)));
@@ -761,8 +875,9 @@ impl Workspace {
             .bg(design::wash(&theme))
             .shaped(design::Form::Control)
             .child(head)
-            .children(summary.iter().map(|(words, say)| Self::notes_line(words.clone(), ink(*say))))
             .child(buttons)
+            .children(summary.iter().map(|(words, say)| Self::notes_line(words.clone(), ink(*say))))
+            .children(instructions)
             .children(lines);
         probe::named(block, move || format!("assistant-notes-wake-{at}")).into_any_element()
     }
@@ -784,6 +899,7 @@ impl Workspace {
     fn notes_review_existing(&mut self, id: TriggerId, cx: &mut Context<Self>) {
         self.notes_reload();
         if let Some(card) = self.assistants.notes.card.as_mut() {
+            card.inspected_rule = self.assistants.notes.wake.original(&id);
             card.expanded_wake = Some(id);
             card.fault = Some(tr!("This Project already has a four-hour check-in. Review its status above. Your draft is still here.").to_string());
         }
@@ -855,6 +971,7 @@ impl Workspace {
         }
         if let Ok(id) = made {
             if let Some(card) = self.assistants.notes.card.as_mut() {
+                card.inspected_rule = self.assistants.notes.wake.original(&id);
                 card.expanded_wake = Some(id);
             }
             for line in [&lines.0, &lines.1] {
@@ -970,6 +1087,7 @@ impl Workspace {
         let when = self.notes_well(&card.when, "assistant-notes-wake-when", window, cx);
         let times: Vec<gpui_kit::AnyElement> = [
             ("weekdays", tr!("Weekdays"), WHEN_WEEKDAYS),
+            ("minute", tr!("Every minute"), "every 1m"),
             ("daily", tr!("Daily"), crate::assistant_triggers::event::WHEN_DAILY),
             ("hourly", tr!("Hourly"), WHEN_HOURLY),
             ("4h", tr!("Every 4 hours"), crate::assistant_triggers::event::WHEN_FOUR_HOURS),
@@ -992,8 +1110,13 @@ impl Workspace {
         let preview = (!schedule.is_empty()).then(|| {
             use crate::assistant_triggers::event::Source;
             let (words, ink) = match Source::parse(schedule) {
-                Ok(Source::Time(_)) if schedule == WHEN_FOUR_HOURS => (tr!("Every 4 hours").to_string(), theme.text_dim),
-                Ok(Source::Time(_)) => (tr_f!("Local time · {when}", when = schedule), theme.text_dim),
+                Ok(Source::Time(spec)) => {
+                    let zone = crate::zone::Zone::local();
+                    match crate::schedule::next_after(&spec, self.notes_now(), &zone) {
+                        Some(at) => (tr_f!("If turned on now · Next: {time}", time = precise_time(&zone, at)), theme.text_dim),
+                        None => (tr!("No moment is left").to_string(), theme.warn),
+                    }
+                }
                 Ok(Source::Files { glob, .. }) => (tr_f!("Watch for changes in {pattern}", pattern = glob), theme.text_dim),
                 Ok(Source::Github(_)) => (tr!("Choose a time or a file change in this window.").to_string(), theme.warn),
                 Err(error) => (wake_fault_words(&error), theme.warn),

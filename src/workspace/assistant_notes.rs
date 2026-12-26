@@ -128,6 +128,8 @@ pub(super) struct Card {
     /// What wakes it, and how each stands now, as `Wake` said at the last look.
     pub(super) wakes: Vec<Wakes>,
     pub(super) expanded_wake: Option<TriggerId>,
+    /// Read on inspection, never from the render loop.
+    pub(super) inspected_rule: Option<crate::assistant_triggers::record::Trigger>,
     /// What it did, newest first, as `Wake` said at the last look.
     pub(super) history: Vec<Row>,
     /// The line that a new decision is typed in.
@@ -504,6 +506,7 @@ impl Workspace {
             book,
             base,
             wakes,
+            inspected_rule: target.as_ref().and_then(|id| wake.original(id)),
             expanded_wake: target,
             history,
             draft,
@@ -557,6 +560,7 @@ impl Workspace {
         if card.expanded_wake.as_ref().is_some_and(|id| !card.wakes.iter().any(|wake| &wake.status.id == id)) {
             card.expanded_wake = None;
         }
+        card.inspected_rule = card.expanded_wake.as_ref().and_then(|id| wake.original(id));
         card.history = wake.rows(&card.id);
         card.base = base;
         card.book = book;

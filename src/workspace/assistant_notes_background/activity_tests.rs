@@ -82,3 +82,13 @@ fn pause_stays_available_during_work_but_removal_waits_for_a_closed_run() {
     assert!(removable(Said::PausedByYou, Some(Stage::Stopped)));
     assert!(!removable(Said::Running, Some(Stage::Finished)));
 }
+
+#[test]
+fn changed_identity_requires_an_explicit_action_and_respects_the_run_limits() {
+    let paused = First::Paused(Pause::Changed);
+    assert!(available(paused, false, false, true, false, 0).is_empty());
+    assert!(available(paused, true, true, true, false, 0).is_empty());
+    assert_eq!(available(paused, true, false, false, false, 0), [Do::Resume]);
+    assert_eq!(available(paused, true, false, true, false, 0), [Do::Check, Do::Resume]);
+    assert_eq!(available(First::Trial, true, false, true, false, 0), [Do::Try]);
+}
