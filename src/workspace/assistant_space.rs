@@ -278,6 +278,10 @@ impl Workspace {
     /// What the page of the Thread in `pane` asked: to keep how it was left, to open the menu of its assistant, or to go where a line leads.
     pub(super) fn assistant_space_acted(&mut self, pane: PaneId, act: SpaceAct, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tie) = self.space_tie(pane, cx) else {
+            // A moved Project may have invalidated the binding since the page was painted.
+            if matches!(&act, SpaceAct::Files) {
+                return self.assistant_files(pane, window, cx);
+            }
             if !matches!(act, SpaceAct::Viewed(_)) {
                 self.space_says(tr!("That assistant is not there any more").to_string(), cx);
             }
