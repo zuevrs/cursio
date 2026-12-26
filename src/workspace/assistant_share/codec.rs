@@ -5,9 +5,21 @@ const LIMITS: [usize; 3] = [1024, 4096, 4096];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Words {
+    pub agent: String,
     pub name: String,
     pub role: String,
     pub instructions: String,
+}
+
+// Even a built-in alias can be a private executable name. Only exact card keys travel.
+pub(super) fn portable(key: &str) -> bool {
+    !key.is_empty() && key.len() <= 32 && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && crate::vendors::all().iter().any(|vendor| vendor.spec().key == key)
+}
+
+fn private_path(value: &str) -> bool {
+    value.contains('\\') || value.contains(":/") || value.contains("~/")
+        || value.match_indices('/').any(|(at, _)| value[..at].chars().next_back().is_none_or(|c| c.is_whitespace() || matches!(c, '=' | '(' | '[' | '"' | '\'' | '`' | ':')))
 }
 
 impl Words {
@@ -34,7 +46,7 @@ impl Words {
     fn valid(&self) -> bool {
         let fields = self.fields();
         fields.iter().any(|s| !s.is_empty()) && fields.into_iter().zip(LIMITS).all(|(s, limit)| {
-            s.len() <= limit && s.trim() == s && !s.chars().any(|c| {
+            s.len() <= limit && !private_path(s) && s.trim() == s && !s.chars().any(|c| {
                 c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
             })
         })
@@ -44,7 +56,14 @@ impl Words {
         if !self.valid() {
             return None;
         }
-        let mut line = PREFIX.to_owned();
+        let mut line = if self.agent.is_empty() {
+            PREFIX.to_owned()
+        } else {
+            if !portable(&self.agent) {
+                return None;
+            }
+            format!("cursio:role:v3/{}/", self.agent)
+        };
         for field in self.fields() {
             line.push_str(&format!("{:04x}", field.len()));
             line.push_str(field);
@@ -53,11 +72,20 @@ impl Words {
     }
 
     pub fn decode(text: &str) -> Option<Self> {
-        if text.len() > PREFIX.len() + 12 + LIMITS.iter().sum::<usize>() {
+        if text.len() > PREFIX.len() + 45 + LIMITS.iter().sum::<usize>() {
             return None;
         }
-        let mut rest = text.strip_prefix(PREFIX)?;
         let mut words = Self::default();
+        let mut rest = if let Some(body) = text.strip_prefix("cursio:role:v3/") {
+            let (agent, tail) = body.split_once('/')?;
+            if !portable(agent) {
+                return None;
+            }
+            words.agent = agent.into();
+            tail
+        } else {
+            text.strip_prefix(PREFIX)?
+        };
         for (field, limit) in [&mut words.name, &mut words.role, &mut words.instructions].into_iter().zip(LIMITS) {
             let (size, tail) = rest.split_at_checked(4)?;
             if !size.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f')) {
@@ -100,7 +128,7 @@ mod tests {
 
     #[test]
     fn exact_unicode_and_one_delivery() {
-        let words = Words { name: "👩🏽‍💻".into(), role: "A:b/日本語".into(), instructions: "e\u{301}  «/0000»".into() };
+        let words = Words { agent: String::new(), name: "👩🏽‍💻".into(), role: "A:b/日本語".into(), instructions: "e\u{301}  «/0000»".into() };
         let line = words.encode().unwrap();
         let pending = Once::new(Words::decode(&line));
         assert_eq!(pending.clone().take(), Some(Some(words)));
@@ -119,7 +147,7 @@ mod tests {
 
     #[test]
     fn only_selected_fields_survive() {
-        let source = Words { name: "Ada".into(), role: "Check".into(), instructions: "Ask first".into() };
+        let source = Words { agent: String::new(), name: "Ada".into(), role: "Check".into(), instructions: "Ask first".into() };
         for mask in 0..8 {
             let mut selected = Words::default();
             for index in 0..3 {
@@ -141,8 +169,23 @@ mod tests {
     }
 
     #[test]
+    fn recipient_can_recreate_only_a_public_agent() {
+        let mut words = Words { agent: "codex".into(), role: "Review".into(), ..Words::default() };
+        let line = words.encode().unwrap();
+        assert_eq!(Words::decode(&line), Some(words.clone()));
+        for private in ["", "Codex", "local-profile", "codex?access=all", "../codex"] {
+            assert!(Words::decode(&line.replace("/codex/", &format!("/{private}/"))).is_none());
+        }
+        for path in ["Read /Users/me/code", r"C:\private", "root=~/work", "file:///tmp/x"] {
+            words.instructions = path.into();
+            assert!(words.encode().is_none());
+            assert_eq!(Words::decode(&words.toggled(&words, 2).encode().unwrap()).unwrap().agent, "codex");
+        }
+    }
+
+    #[test]
     fn byte_limits_on_both_paths() {
-        let mut words = Words { name: "é".repeat(512), role: "字".repeat(1365), instructions: "🙂".repeat(1024) };
+        let mut words = Words { agent: String::new(), name: "é".repeat(512), role: "字".repeat(1365), instructions: "🙂".repeat(1024) };
         assert_eq!(Words::decode(&words.encode().unwrap()), Some(words.clone()));
         words.name.push('x');
         assert!(words.encode().is_none());

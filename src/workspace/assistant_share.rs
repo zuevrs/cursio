@@ -74,11 +74,17 @@ impl Workspace {
     fn share_step(&mut self, pane: PaneId, owner: &AssistantId, step: Step, window: &mut Window, cx: &mut Context<Self>) {
         let snapshot = self.assistants.store.read();
         let Some(one) = snapshot.get(owner).filter(|one| one.is_active() && matches!(one.scope, Scope::Personal)
-            && self.space_tie(pane, cx).is_some_and(|tie| &tie.assistant == owner) && self.machine.is_none()) else {
+            && snapshot.unread().is_empty() && one.host.is_empty()
+            && self.tabs.get(self.active).is_some_and(|tab| tab.focused == pane)
+            && self.tie_of_pane(pane, &snapshot, cx).is_some_and(|tie| &tie.assistant == owner && tie.host.is_empty()
+                && tie.agent == one.talks.agent)) else {
             self.say_here(tr!("Open a personal assistant to share a template").to_string(), true, cx);
             return;
         };
-        let current = || Words { name: one.name.clone(), role: one.role.clone(), instructions: one.conversation_rules.clone() };
+        let current = || Words {
+            agent: if codec::portable(&one.talks.agent) { one.talks.agent.clone() } else { String::new() },
+            name: one.name.clone(), role: one.role.clone(), instructions: one.conversation_rules.clone(),
+        };
         let mut rows = Vec::new();
         let mut preview = Vec::new();
         let labels = [tr!("Name"), tr!("Role"), tr!("Instructions")];
@@ -96,7 +102,7 @@ impl Workspace {
                     rows.push((id, label, Step::Export(Item::Sample(item))));
                 }
                 rows.push(("assistant-share-paste", tr!("Review template from clipboard"), Step::Paste));
-                preview.push(tr!("Only name, role and instructions").to_string());
+                preview.push(tr!("Name, role, instructions and public agent").to_string());
                 preview.push(tr!("No Project, history, memory or access").to_string());
                 preview.push(tr!("Review reads the clipboard once").to_string());
                 tr!("Local assistant template")
@@ -106,7 +112,7 @@ impl Workspace {
                     .and_then(|text| Item::parse(&text)).filter(Item::ready);
                 let Some(item) = item else {
                     self.share_step(pane, owner, Step::Choose, window, cx);
-                    self.say_here(tr!("Use a complete v1 or v2 template without secrets. Try again.").to_string(), true, cx);
+                    self.say_here(tr!("Check the template for missing text, paths or secrets.").to_string(), true, cx);
                     return;
                 };
                 return self.share_step(pane, owner, Step::Import(item), window, cx);
@@ -114,6 +120,12 @@ impl Workspace {
             Step::Export(ref item) | Step::Import(ref item) => {
                 let exporting = matches!(&step, Step::Export(_));
                 let words = item.words();
+                preview.push(tr!("Local copy only. No live access.").to_string());
+                if words.agent.is_empty() {
+                    preview.push(tr!("Choose an agent in the new draft").to_string());
+                } else {
+                    preview.push(format!("{} · {}", tr!("Agent"), crate::assistants::lines::agent_name(&words.agent)));
+                }
                 let source = if exporting { current() } else { Words::default() };
                 for (index, value) in words.fields().into_iter().enumerate() {
                     let included = !value.is_empty();
@@ -142,7 +154,7 @@ impl Workspace {
                         preview.push(tr!("Exclude fields with private details or credentials").to_string());
                         rows.push(("assistant-share-copy", tr!("Copy template"), Step::Copy(item.clone())));
                     } else {
-                        preview.push(tr!("Include at least one field. Exclude secrets and long fields.").to_string());
+                        preview.push(tr!("Select a field. Remove paths, secrets and long text.").to_string());
                     }
                     tr!("Template contents")
                 } else {
@@ -163,8 +175,8 @@ impl Workspace {
                     self.say_here(tr!("Finish the open assistant draft first").to_string(), true, cx);
                     return;
                 }
-                let Words { name, role, instructions } = item.words();
-                return self.open_shared_role(name, role, instructions, window, cx);
+                let Words { agent, name, role, instructions } = item.words();
+                return self.open_shared_role(agent, name, role, instructions, window, cx);
             }
         };
         if !matches!(step, Step::Choose) {
@@ -241,7 +253,7 @@ mod tests {
 
     #[test]
     fn import_and_export_have_the_same_sheet_limits() {
-        let source = Words { name: "👩‍💻".repeat(40), role: "界".repeat(120), instructions: "é".repeat(600) };
+        let source = Words { agent: String::new(), name: "👩‍💻".repeat(40), role: "界".repeat(120), instructions: "é".repeat(600) };
         let item = Item::Custom(source.clone());
         assert!(item.ready());
         assert_eq!(Item::parse(&item.line().unwrap()).filter(Item::ready).unwrap().words(), source);

@@ -62,9 +62,36 @@ impl Workspace {
 
     pub(super) fn assistant_computer(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tie) = self.space_tie(pane, cx) else {
-            return self.say_here_error(tr!("Open the assistant’s Thread again").to_string(), cx);
+            return self.computer_unavailable(pane, window, cx);
         };
         self.computer_page(pane, &tie, window, cx);
+    }
+
+    // A remote window has no local tie. Retry only resolves the original pane.
+    fn computer_unavailable(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let owner = cx.entity().downgrade();
+        let theme = self.theme;
+        let menu = controls::build_menu(window, cx, None, move |menu, _, menu_cx| {
+            let focus = menu.focus_handle(menu_cx);
+            menu.item(controls::menu_item(move |_, _| {
+                probe::named(controls::menu_line(tr!("Computer unavailable"), Default::default(), false, theme),
+                    || "assistant-computer-unavailable".to_string())
+            }).disabled(true)).item(controls::menu_item(move |_, _| {
+                probe::named(controls::menu_line(tr!("Retry"), Default::default(), true, theme),
+                    || "assistant-computer-retry".to_string())
+            }).on_click(move |_, window, cx| {
+                owner.update(cx, |this, cx| {
+                    if this.sidebar.menu_focus.as_ref() != Some(&focus) {
+                        return;
+                    }
+                    this.close_tab_menu(window, cx);
+                    if this.tabs.get(this.active).is_some_and(|tab| tab.focused == pane) {
+                        this.assistant_computer(pane, window, cx);
+                    }
+                }).ok();
+            }))
+        });
+        self.show_tab_menu("assistant-computer-menu", None, window.mouse_position(), menu, window, cx);
     }
 
     fn computer_page(&mut self, pane: PaneId, tie: &Of, window: &mut Window, cx: &mut Context<Self>) {
@@ -105,7 +132,7 @@ impl Workspace {
         let owner = cx.entity().downgrade();
         let theme = self.theme;
         let tie = tie.clone();
-        let menu = controls::build_menu(window, cx, None, move |mut menu, _, _| {
+        let menu = controls::build_menu(window, cx, None, move |mut menu, _, menu_cx| {
             menu = menu.min_w(px(246.0));
             for Row(label, key, action) in rows {
                 if key.starts_with("folder-") || key == "retry" {
@@ -123,8 +150,12 @@ impl Workspace {
                 let owner = owner.clone();
                 let tie = tie.clone();
                 let expected = details.clone();
+                let focus = menu.focus_handle(menu_cx);
                 menu = menu.item(item.on_click(move |_, window, cx| {
                     owner.update(cx, |this, cx| {
+                        if this.sidebar.menu_focus.as_ref() != Some(&focus) {
+                            return;
+                        }
                         this.close_tab_menu(window, cx);
                         if matches!(&action, Action::Back) {
                             return;
