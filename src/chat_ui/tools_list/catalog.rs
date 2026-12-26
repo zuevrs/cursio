@@ -1,7 +1,7 @@
 //! A call in a transcript proves only that the agent tried that name.
 //! Keep it separate even when its server has the same name as ours.
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Entry {
     pub name: String,
     pub title: String,
