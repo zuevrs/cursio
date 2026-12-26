@@ -109,6 +109,7 @@ fn standing_words(phase: Phase, at_work: &str) -> String {
 
 /// What the body of the panel is made of, read from the Thread when the body is drawn.
 struct Parts {
+    title: String,
     theme: Theme,
     mono: SharedString,
     /// The one line that says why there are no words, where the agent sends none.
@@ -181,6 +182,10 @@ impl Render for Body {
                 .left_0()
                 .size_full(),
             )
+            .child(named(
+                div().w_full().min_w_0().text_size(px(THREAD_META)).text_color(theme.text).whitespace_normal().child(SharedString::from(parts.title)),
+                || "chat-subagent-view-full-title".to_string(),
+            ))
             .children(note)
             .children(facts)
             .children(left_out)
@@ -193,9 +198,11 @@ impl ChatView {
     /// Opens the side view of the helper whose card has the call `key` (or, for a helper that only the roster tells of, its id): the card of the chip is put away, the Thread keeps its place
     /// under the panel, and the keyboard goes to the panel so that Escape is its own. The words of a helper whose agent keeps them in a file are asked for, once.
     pub(crate) fn open_subagent_view(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
+        // Inspecting a live helper does not acknowledge its future result.
+        if self.sub_entries(cx).iter().any(|entry| entry.key == key && entry.phase == Phase::Done) {
+            self.flipped.insert(format!("subagent-seen-{key}"));
+        }
         self.foot_close(cx);
-        // Opening it is reading it: a card that ended is no longer unread.
-        self.flipped.insert(format!("subagent-seen-{key}"));
         self.ask_for_words(&key, cx);
         let focus = cx.focus_handle();
         let (view, body_key) = (cx.entity().downgrade(), key.clone());
@@ -349,11 +356,15 @@ impl ChatView {
             let standard = tool.id.contains(":subagent:");
             let note = (!standard && !rich::has_words(&log.items, all_steps) && !log.can_steer_subagents && !log.reads_helpers).then(|| words::steps_only(&log.who));
             let left_out = log.subagents.iter().find(|sub| sub.id == tool.id).and_then(|sub| sub.glance.as_ref()).map(|glance| glance.words_left_out).filter(|count| *count > 0).map(words::left_out);
-            return Some(Parts { theme, mono, note, left_out, facts: read.facts, card: Some(Steps { ix, state, steps, cut, lines: read.lines, family: read.family }) });
+            let title = log.assigned.get(&tool.id).filter(|text| !text.trim().is_empty()).cloned()
+                .or_else(|| rich::delegated_title(&tool.title))
+                .unwrap_or(read.title);
+            return Some(Parts { title, theme, mono, note, left_out, facts: read.facts, card: Some(Steps { ix, state, steps, cut, lines: read.lines, family: read.family }) });
         }
         // A helper that only the roster tells of: what the roster says, and that nothing else is sent.
-        let metrics = log.subagents.iter().find(|sub| sub.id == key).and_then(rich::subagent_metrics);
-        Some(Parts { theme, mono, note: Some(words::roster_only().to_string()), left_out: None, facts: metrics, card: None })
+        let helper = log.subagents.iter().find(|sub| sub.id == key)?;
+        let metrics = rich::subagent_metrics(helper);
+        Some(Parts { title: super::subagent_list::roster_task(helper).into_owned(), theme, mono, note: Some(words::roster_only().to_string()), left_out: None, facts: metrics, card: None })
     }
 
     /// The panel over the Thread while a helper is open in it: a scrim that holds the pointer and puts the panel away when it is pressed, and at the right the panel: `Back` at its left
@@ -396,7 +407,7 @@ impl ChatView {
         });
         // A helper whose agent has no stop or steer of its own to press is asked in words: each ask the card allows puts one sentence to the agent that names the helper.
         let asks = face.asks.clone().map(|Asks { title, id, offered }| {
-            let mut buttons = div().flex_none().flex().items_center().gap(px(S1));
+            let mut buttons = div().min_w_0().flex().flex_wrap().items_center().gap(px(S1));
             if offered.steer {
                 let (steer_title, steer_id) = (title.clone(), id.clone());
                 buttons = buttons.child(named(
@@ -415,6 +426,24 @@ impl ChatView {
             buttons
         });
         // The head wraps: in a narrow window, or in a language of longer words, the buttons go under `Back` and stay at the right, whole, where they would else be cut off by the edge of the panel.
+        let next = if open.from_list {
+            let list = self.sub_listing(cx);
+            let mut rows = list.active.iter().chain(&list.recent);
+            let first = rows.clone().next();
+            rows.find(|entry| entry.key == open.key)
+                .and_then(|_| rows.next().or(first))
+                .filter(|entry| entry.key != open.key)
+                .map(|entry| {
+                    let key = entry.key.clone();
+                    named(
+                        thread_card::action(("chat-subagent-view-next-btn", 0), "subagent-view-next", tr!("Next"), dim(theme))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_subagent_view_from_list(key.clone(), window, cx))),
+                        || "chat-subagent-view-next".to_string(),
+                    )
+                })
+        } else {
+            None
+        };
         let top = div()
             .w_full()
             .min_w_0()
@@ -424,16 +453,18 @@ impl ChatView {
             .justify_between()
             .gap_y(px(S1))
             .child(back)
-            .child(div().flex_none().flex().items_center().gap(px(S1)).ml_auto().children(stop_button).children(asks));
+            .children(next)
+            .children(stop_button)
+            .children(asks);
         let title = named(
-            div().w_full().min_w_0().text_size(px(THREAD_ROW)).text_color(theme.text).font_weight(crate::theme::medium()).child(SharedString::from(face.title.clone())),
+            div().w_full().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(theme.text).font_weight(crate::theme::medium()).child(SharedString::from(face.title.clone())),
             || "chat-subagent-view-title".to_string(),
         );
         // How it stands, in one quiet line: the model, how it stands in words, and how long.
         let waits = face.phase == Phase::Waiting;
         let mut meta = div().w_full().min_w_0().flex().items_center().flex_wrap().gap_x(px(S2)).text_size(px(THREAD_META)).text_color(dim(theme));
         if let Some(model) = &face.model {
-            meta = meta.child(SharedString::from(model.clone()));
+            meta = meta.child(div().max_w_full().truncate().child(SharedString::from(model.clone())));
         }
         if waits {
             meta = meta.child(div().text_color(legible(theme.warn, theme)).child(tr!("Needs you")));

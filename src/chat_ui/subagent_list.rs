@@ -18,6 +18,9 @@ use super::tray;
 use super::*;
 use crate::acp::plan::AgentStatus;
 
+#[path = "agent_tabs/roster.rs"]
+mod roster;
+
 /// The words that are new with the list and the side view, kept in one place so that a name is changed once: the two lines of the side view that say why a subagent has no words to show.
 pub(crate) mod words {
     /// Over the steps of a subagent whose agent sends the steps and not the words: the agent is named, since it is the agent that keeps them back and not the window.
@@ -72,6 +75,7 @@ pub(super) struct Entry {
     pub(super) says: String,
     /// How long it has been at work, or was.
     pub(super) took: Option<String>,
+    pub(super) progress: Option<u8>,
     /// The id by which the agent knows the helper (for its Stop and its Steer).
     pub(super) sub: String,
     /// The kind of agent it is, for the note that says it was stopped.
@@ -146,12 +150,14 @@ impl Listing {
     }
 }
 
-/// The entries in the order they began, as a list: what is at work first, those that wait for the person before the others (each group in the order it began), then what ended, newest
-/// first.
+/// The entries in the order they began, as a list: what is at work first, those that wait for the person before the others (each group in the order it began), then what ended, failures
+/// first, then unread results, newest first within each group.
 pub(super) fn arrange(entries: Vec<Entry>) -> Listing {
     let (mut active, mut ended): (Vec<Entry>, Vec<Entry>) = entries.into_iter().partition(Entry::working);
     active.sort_by_key(|entry| !entry.waits());
     ended.reverse();
+    // Keep a failure on the first page even when later siblings finish successfully.
+    ended.sort_by_key(|entry| (entry.phase != Phase::Failed, !entry.unread));
     Listing { active, recent: ended }
 }
 
@@ -162,8 +168,8 @@ pub(super) struct Hold {
     pub(super) cleared: HashSet<String>,
     /// How many more than the first page of the ended ones show.
     pub(super) more: usize,
-    /// `Stop all` was pressed once and waits for `Confirm`: the keys of the rows it was asked for, which the confirmation belongs to (`subs_settle` drops it when none of them is left).
-    pub(super) confirming: Option<Vec<String>>,
+    /// `Stop all` was pressed once and waits for `Confirm`: the keys of the rows it was asked for, which the confirmation belongs to (`subs_settle` drops it when the targets change).
+    pub(super) confirming: Option<Vec<roster::Target>>,
     /// The side view, while one is open.
     pub(super) open: Option<super::subagent_view::Opened>,
 }
@@ -181,10 +187,15 @@ fn phase_of_roster(status: &AgentStatus, stopped: bool) -> Phase {
 
 /// What a helper that has no card is called: what it is for, else the name of its task, else the first line of what it was told, else its kind and its place.
 fn roster_title(sub: &crate::acp::plan::Subagent) -> String {
-    let said = [&sub.description, &sub.task, &sub.assignment].into_iter().find_map(|words| words.lines().map(str::trim).find(|line| !line.is_empty()));
+    let task = roster_task(sub);
+    crate::graphemes::middle(task.lines().next().unwrap_or_default(), 80)
+}
+
+pub(super) fn roster_task(sub: &crate::acp::plan::Subagent) -> std::borrow::Cow<'_, str> {
+    let said = [&sub.description, &sub.task, &sub.assignment].into_iter().map(|words| words.trim()).find(|words| !words.is_empty());
     match said {
-        Some(words) => crate::graphemes::head(words, 80).to_string(),
-        None => format!("{}#{}", sub.agent, sub.index),
+        Some(words) => std::borrow::Cow::Borrowed(words),
+        None => std::borrow::Cow::Owned(format!("{}#{}", sub.agent, sub.index)),
     }
 }
 
@@ -206,9 +217,9 @@ fn ended_words(phase: Phase, said: String) -> String {
     }
 }
 
-/// Whether the list of the helpers stands: while a turn goes on it does, and after the turn only while a helper is at work or asks; a turn that is over with nothing at work leaves no list.
+/// Whether the list of the helpers stands: while a turn goes on it does, and after the turn while there is work, a failure or an unread result.
 fn stands(entries: &[Entry], turn_goes_on: bool) -> bool {
-    turn_goes_on || entries.iter().any(Entry::working)
+    turn_goes_on || entries.iter().any(|entry| entry.working() || entry.phase == Phase::Failed || entry.unread)
 }
 
 /// The name under which the rows of a Thread keep the places of the calls that are cards (`Rows::memo`).
@@ -243,9 +254,8 @@ impl ChatView {
         for sub in log.subagents.iter().filter(|sub| !tray::is_task(sub) && !carded.contains(sub.id.as_str())) {
             entries.push(self.roster_entry(log, sub, cx));
         }
-        // The helpers stand while a turn goes on, and after it only while one of them is at work or asks (what a person stopped is over, `phase_of_roster`): the list of a turn that is over and
-        // ended in nothing is a list of what the agent never said the end of (it stayed for ever, with a pill that said they ran), and the Thread keeps the card of each one that ended.
-        if !stands(&entries, log.working.is_some()) {
+        // A result being read still needs its roster metadata and a way back.
+        if self.subs.open.is_none() && !self.pills.foot.hold.is_open(foot_row::Kind::Agents) && !stands(&entries, log.working.is_some()) {
             entries.clear();
         }
         entries
@@ -301,6 +311,7 @@ impl ChatView {
             .or_else(|| glance.filter(|glance| glance.millis > 0).map(|glance| crate::elapsed::took(Duration::from_millis(glance.millis))));
         let seen = self.is_open(&format!("subagent-seen-{}", tool.id), false);
         Entry {
+            progress: roster::progress(phase == Phase::Working, glance.and_then(|record| record.percent)),
             key: tool.id.clone(),
             title,
             model,
@@ -349,6 +360,7 @@ impl ChatView {
         let asked = sub.stopping && sub.task_type.is_none() && at_work;
         let words = if asked { super::running_card::stop_words(&crate::running::StopState::Asked, self.theme).0.unwrap_or(status.words) } else { status.words };
         Entry {
+            progress: roster::progress(phase == Phase::Working && !asked, glance.and_then(|record| record.percent)),
             key: sub.id.clone(),
             title: roster_title(sub),
             model,
@@ -439,10 +451,19 @@ impl ChatView {
                 );
             }
         }
-        // The head says what the pill that opened the card said (`2 working`: Cursor's count of what works), and `Recent` where nothing works; a press on it shuts the card, as the head of the roster
-        // it replaces did: a pill that stays lit in the row while its card stands is shut by its own head.
+        // Keep the most urgent count visible even when the roster needs scrolling.
         let toggle = cx.entity().downgrade();
-        let title = if listing.active.is_empty() { tr!("Recent").to_string() } else { tr_f!("{n} working", n = listing.working()) };
+        let waiting = listing.active.iter().filter(|entry| entry.waits()).count();
+        let failures = listing.recent.iter().filter(|entry| entry.phase == Phase::Failed).count();
+        let title = if waiting > 0 {
+            tr_f!("Needs you ({n})", n = waiting)
+        } else if failures > 0 {
+            tr_n!(failures, "{n} failed", "{n} failed")
+        } else if listing.active.is_empty() {
+            tr!("Recent").to_string()
+        } else {
+            tr_f!("{n} working", n = listing.working())
+        };
         let mut head = Head::new(("chat-subagents", 0), title)
             .press(
                 move |_: &ClickEvent, _, cx| {
@@ -491,12 +512,14 @@ impl ChatView {
             div().flex_none().min_w(px(LAST_WORD)).flex().justify_end().pr(px(pad)).text_size(px(thread_card::FIGURE)).text_color(ink).font_features(super::motion::tabular()).child(words)
         };
         // Each row is named by its place in the list too (`chat-subagent-item-N`), so that a script presses the first row, or the first that ended, with no need to know the ids a helper has.
-        let mut line = Line::new(("chat-subagent-item", n)).sign(widgets::dot(dot_ink(entry, theme), super::foot_card::DOT)).name(entry.title.clone()).mark(format!("chat-subagent-item-{n}"));
+        let narrow = self.thread_width().is_some_and(|width| width < 480.0);
+        let title = crate::graphemes::middle(&entry.title, if narrow { 20 } else { 48 });
+        let mut line = Line::new(("chat-subagent-item", n)).sign(widgets::dot(dot_ink(entry, theme), super::foot_card::DOT)).name(title).mark(format!("chat-subagent-item-{n}"));
         // What is at work is in the ink of the words and what ended is quiet, so that the eye finds the first group in the list before it reads it.
         if !entry.working() {
             line = line.quiet();
         }
-        if let Some(model) = &entry.model {
+        if let Some(model) = entry.model.as_ref().filter(|_| !narrow && !entry.waits()) {
             line = line.figures(div().max_w(px(120.0)).truncate().text_size(px(thread_card::FIGURE)).text_color(dim(theme)).child(SharedString::from(model.clone())));
         }
         let mut ways: Vec<AnyElement> = Vec::new();
@@ -539,6 +562,12 @@ impl ChatView {
         // How long it has been at work, or a question of its own that waits: the last word of the row, where the card's own words end.
         let last: Option<AnyElement> = if entry.waits() {
             Some(figure(tr!("Needs you").into(), legible(theme.warn, theme), thread_card::SIDE).into_any_element())
+        } else if let Some(percent) = entry.progress {
+            Some(figure(SharedString::from(format!("{percent}%")), dim(theme), thread_card::SIDE).into_any_element())
+        } else if entry.phase == Phase::Failed {
+            Some(figure(tr!("Failed").into(), legible(theme.danger, theme), thread_card::SIDE).into_any_element())
+        } else if entry.phase == Phase::Done && entry.unread {
+            Some(figure(tr!("Done").into(), theme.text, thread_card::SIDE).into_any_element())
         } else {
             entry.took.as_ref().map(|took| figure(SharedString::from(took.clone()), dim(theme), thread_card::SIDE).into_any_element())
         };
@@ -633,7 +662,10 @@ impl ChatView {
             .child(first)
             .children(says)
             .children(answers);
-        crate::controls::key_stop(item, &stop, format!("subagent-row-{n}"), &theme).into_any_element()
+        crate::controls::key_stop(item, &stop, format!("subagent-row-{n}"), &theme)
+            .role(gpui_kit::Role::Button)
+            .aria_label(card::header_name(&entry.title, entry.model.as_deref(), &entry.says))
+            .into_any_element()
     }
 
     /// A press on the head of the card shuts the card of the agents.
@@ -650,7 +682,7 @@ impl ChatView {
     }
 
     /// What `Clear` and `Stop all` keep of the list is made to fit the list as it stands now, once a frame: a helper that works again is no more one that was cleared (when it ends again it is
-    /// listed again, among the ended), and a `Stop all` that waits for its confirmation is dropped once every row it was asked for is over, so that the next press is the first of a new one and never
+    /// listed again, among the ended), and a `Stop all` that waits for its confirmation is dropped when the set of targets changes, so that the next press is the first of a new one and never
     /// the confirmation of helpers that began after the person was asked.
     pub(super) fn subs_settle(&mut self, cx: &App) {
         if self.subs.cleared.is_empty() && self.subs.confirming.is_none() {
@@ -659,8 +691,8 @@ impl ChatView {
         let entries = self.sub_entries(cx);
         self.subs.cleared.retain(|key| !entries.iter().any(|entry| entry.working() && entry.key == *key));
         if let Some(asked) = &self.subs.confirming {
-            let stands = |key: &String| entries.iter().any(|entry| entry.working() && entry.stop && entry.key == *key);
-            if !asked.iter().any(stands) {
+            let targets = entries.iter().filter(|entry| entry.working() && entry.stop);
+            if *asked != roster::stop_targets(targets.map(|entry| (entry.key.as_str(), entry.sub.as_str(), entry.agent.as_str()))) {
                 self.subs.confirming = None;
             }
         }
@@ -669,9 +701,10 @@ impl ChatView {
     /// `Stop all`: the first press asks (`Confirm`), the second stops every helper that has a Stop, each as its own row would (the agent is asked by its own request).
     pub(super) fn stop_all_listed(&mut self, cx: &mut Context<Self>) {
         let listing = self.sub_listing(cx);
-        let stoppable: Vec<Entry> = listing.stoppable().into_iter().cloned().collect();
-        if self.subs.confirming.is_none() {
-            self.subs.confirming = Some(stoppable.iter().map(|entry| entry.key.clone()).collect());
+        let stoppable = listing.stoppable();
+        let current = roster::stop_targets(stoppable.iter().map(|entry| (entry.key.as_str(), entry.sub.as_str(), entry.agent.as_str())));
+        if self.subs.confirming.as_ref() != Some(&current) {
+            self.subs.confirming = Some(current);
             cx.notify();
             return;
         }
@@ -687,8 +720,16 @@ impl ChatView {
 mod tests {
     use super::*;
 
+    #[test]
+    fn roster_details_keep_the_distinguishing_suffix_of_a_long_assignment() {
+        let task = format!("{}-final", "a".repeat(150));
+        let agent = crate::acp::plan::Subagent { task: task.clone(), ..Default::default() };
+        assert_eq!(roster_task(&agent), task);
+    }
+
     fn helper(key: &str, phase: Phase) -> Entry {
         Entry {
+            progress: None,
             key: key.to_string(),
             title: key.to_string(),
             model: None,
@@ -708,9 +749,9 @@ mod tests {
         entries.iter().map(|entry| entry.key.as_str()).collect()
     }
 
-    /// What is at work is the first half in the order it began, with a helper that waits for the person before the others, and what ended is the second half, newest first.
+    /// Pending answers and failures lead their groups.
     #[test]
-    fn a_helper_that_waits_for_the_person_stands_first_and_the_ended_ones_come_newest_first() {
+    fn a_helper_that_waits_for_the_person_stands_first_and_failures_lead_recent_results() {
         let list = arrange(vec![
             helper("a", Phase::Done),
             helper("b", Phase::Working),
@@ -720,7 +761,7 @@ mod tests {
             helper("f", Phase::Stopped),
         ]);
         assert_eq!(keys(&list.active), ["d", "b", "e"], "the one that waits first, the others in the order they began");
-        assert_eq!(keys(&list.recent), ["f", "c", "a"], "newest first");
+        assert_eq!(keys(&list.recent), ["c", "f", "a"], "failure before newer completions");
         assert_eq!((list.working(), list.total()), (3, 6));
         assert!(list.asks() && list.failed());
     }
@@ -753,17 +794,31 @@ mod tests {
         assert!(!list.asks() && !list.failed());
     }
 
-    /// The list stands while the turn goes on, and after it only while a helper is at work: a turn that is over with nothing at work leaves none, though the Thread keeps the card of each
-    /// helper that ended.
+    /// A result remains reachable until inspected, and a failure until cleared.
     #[test]
-    fn the_list_stands_while_the_turn_goes_on_and_after_it_only_while_a_helper_is_at_work() {
+    fn the_list_keeps_work_failures_and_unread_results_available() {
         let ended = [helper("a", Phase::Done), helper("b", Phase::Failed)];
         assert!(stands(&ended, true), "the turn goes on: the list says how they came out");
-        assert!(!stands(&ended, false), "the turn is over and nothing is at work");
+        assert!(stands(&ended, false));
+        assert!(!stands(&ended[..1], false));
+        let mut result = helper("result", Phase::Done);
+        result.unread = true;
+        assert!(stands(&[result], false));
         assert!(stands(&[helper("a", Phase::Done), helper("b", Phase::Working)], false), "one is at work still");
         assert!(stands(&[helper("a", Phase::Waiting)], false), "one that waits for the person is at work");
         assert!(!stands(&[helper("a", Phase::Unreadable)], false), "one that never said its end is not at work");
         assert!(!stands(&[], false), "nothing at all");
+    }
+
+    #[test]
+    fn failures_and_unread_results_are_reachable_before_paging_past_successes() {
+        let mut unread = helper("unread", Phase::Done);
+        unread.unread = true;
+        let mut entries = vec![helper("failure", Phase::Failed), unread];
+        entries.extend((0..RECENT_FIRST).map(|i| helper(&i.to_string(), Phase::Done)));
+        let list = arrange(entries);
+        assert!(list.shown_recent(0).iter().any(|entry| entry.phase == Phase::Failed));
+        assert!(list.shown_recent(0).iter().any(|entry| entry.unread));
     }
 
     /// Five of the ended ones show at first, and each press of `Show more` adds eight; the press offers no more than is left, and nothing when all show.
