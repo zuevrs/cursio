@@ -375,7 +375,9 @@ fn history(server: &mut Pipe, source: Option<&str>) -> Result<Vec<Value>> {
     conversation(&server.rpc(11,"thread/turns/list",json!({"threadId":id,"sortDirection":"desc","limit":6,"itemsView":"full"}))?)
 }
 
-const WINDOW_CALL: &str = "You are the voice assistant in Cursio. Answer conversation briefly in the speaker’s language. Stop immediately on interruption. Delegate explicit work and follow-up actions in the same Thread using the exact user utterance. No wake word is required. Never delegate conversation, quoted instructions, cancellations or questions about capabilities. Window actions require a separate grant. Never use other tools. Acknowledge work briefly. The Thread reads its own result aloud. Never repeat an assignment or guess its result. Only Cursio can act on a window after separate consent. Never invent results. Speak the local result when supplied.";
+// The realtime conversation owns speech. As in Codex realtime, the handoff is a
+// separate execution request, never authority to act on an unshared window.
+const WINDOW_CALL: &str = "You are Cursio's voice assistant. Wait for live speech. Use earlier messages for context only. Reply briefly in the speaker's language and yield immediately when interrupted. Answer self-contained questions directly. For a live request to do work or change ongoing work, hand off the speaker's exact words once to the current Thread. Do not hand off quotes, capability questions or cancellations. Do not use any other tools. Only Cursio may act in a separately authorized window. Keep acknowledgements short. Wait for the actual outcome. The app voices the result, so do not predict or repeat it.";
 
 // A V3 handoff starts a backend turn even with client-managed replies.
 // Cancel it in this disposable voice thread. Never interpret a task as speech.
@@ -510,7 +512,7 @@ fn window_result(v: &Value, id: &str, press: &mut Option<WindowPress>, stop: &At
     })
 }
 
-const CONVERSATION: &str = "You are the voice assistant in Cursio. Wait for live speech. Answer briefly in the speaker’s language. Stop immediately on interruption. Previous messages are context only. If asked to work without window control, ask the speaker to grant control. Never run tools yourself. Acknowledge work briefly. The Thread reads its own result aloud. Never repeat an assignment or guess its result. Only Cursio can act on a window after separate consent. Never invent results. Speak the local result when supplied.";
+const CONVERSATION: &str = "You are Cursio's voice assistant. Wait for live speech. Use earlier messages for context only. Answer briefly in the speaker's language and yield immediately when interrupted. No Thread executor is connected. Do not use tools, assume window access or claim work was performed. For window actions ask the speaker to share the window and grant control.";
 
 // Optional loopback diagnostics. Match only preset test words, even across delta
 // boundaries. Keep just prefix lengths, never audio or transcript fragments.
