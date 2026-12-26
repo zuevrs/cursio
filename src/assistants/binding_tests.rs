@@ -353,3 +353,80 @@ fn the_words_of_a_binding_that_cannot_be_used_say_what_to_do() {
     }
     assert!(!Fault::NoBinding(ghost_binding()).to_string().is_empty());
 }
+
+#[test]
+fn restored_folders_keep_distinct_bindings_and_reject_stale_grants() {
+    let mut all = empty();
+    let left = "/work/left/app";
+    let right = "/work/right/app";
+    let id = all.create(Draft { allowed: vec![allowed(left), allowed(right)], ..personal("Mira") }, 1).unwrap();
+    let other = in_two_projects(&mut all, "Robin");
+    let who = on("work");
+    let a = project(left);
+    let b = project(right);
+    let bound = all.bind(&id, Part::Talks, &a, &who, 2).unwrap();
+    all.attach_conversation(&id, &bound, "left-session").unwrap();
+    let second = all.bind(&id, Part::Talks, &b, &who, 3).unwrap();
+    assert!(all.binding_for_use(&other, &bound, &who, &a).is_err());
+    let one = &mut all.assistants[0];
+    assert!(one.opening_folder(None, None).is_none());
+    assert_eq!(one.opening_folder(None, Some(Path::new(right))), Some(Path::new(right)));
+    one.allowed.reverse();
+    let saved = one.allowed.pop().unwrap();
+    assert!(one.opening_folder(Some(&a), Some(Path::new(right))).is_none());
+    assert!(all.binding_for_use(&id, &bound, &who, &a).is_err());
+    all.assistants[0].allowed.push(saved);
+    all.assistants[0].host = "remote".into();
+    assert!(all.binding_for_use(&id, &bound, &who, &a).is_err());
+    all.assistants[0].host.clear();
+    all.assistants[0].allowed[1].root = right.into();
+    assert!(all.bind(&id, Part::Talks, &a, &who, 4).is_err());
+    all.assistants[0].allowed[1].root = left.into();
+    for now in 5..8 {
+        assert_eq!(all.bind(&id, Part::Talks, &a, &who, now).unwrap(), bound);
+        assert_eq!(all.bind(&id, Part::Talks, &b, &who, now).unwrap(), second);
+        assert_eq!(all.binding_for_use(&id, &bound, &who, &a).unwrap().conversation.as_deref(), Some("left-session"));
+    }
+}
+
+#[test]
+fn a_missing_root_never_redirects_to_the_surviving_grant() {
+    let base = place("binding-restore");
+    let left = base.with_extension("left").join("app");
+    let right = base.with_extension("right").join("app");
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::create_dir_all(&right).unwrap();
+    let first = super::boundary::grant("", &left, 1).unwrap();
+    let second = super::boundary::grant("", &right, 1).unwrap();
+    let mut all = empty();
+    let id = all.create(Draft { allowed: vec![first.clone(), second], ..personal("Mira") }, 1).unwrap();
+    let one = all.get(&id).unwrap();
+    let root = one.opening_folder(Some(&first.project), None).unwrap();
+    let moved = root.with_file_name("away");
+    std::fs::rename(root, &moved).unwrap();
+    assert!(one.opening_clearance(root).is_none());
+    std::fs::create_dir(root).unwrap();
+    assert!(one.opening_clearance(root).is_none());
+    std::fs::remove_dir(root).unwrap();
+    std::fs::rename(&moved, root).unwrap();
+    assert_eq!(one.opening_clearance(root).unwrap().project, first.project);
+}
+
+#[test]
+fn private_fallback_requires_the_same_assistant_and_an_existing_grant() {
+    let store = store_at(&place("binding-home"));
+    let mut all = empty();
+    let id = all.create(personal("Mira"), 1).unwrap();
+    let other = all.create(personal("Robin"), 1).unwrap();
+    let home = store.home_of(&id, "Mira");
+    let own = allowed(home.to_str().unwrap());
+    assert!(all.get(&id).unwrap().opening_folder(None, None).is_none());
+    all.assistants[0].allowed.push(own.clone());
+    all.assistants[1].allowed.push(own.clone());
+    assert_eq!(all.get(&id).unwrap().opening_folder(None, None), Some(home.as_path()));
+    assert!(all.get(&other).unwrap().opening_folder(Some(&own.project), None).is_none());
+    assert!(all.bind(&other, Part::Talks, &own.project, &on("work"), 2).is_err());
+    all.assistants[0].allowed.push(allowed("/work/Mira"));
+    assert_eq!(all.get(&id).unwrap().opening_folder(None, Some(Path::new("/unrelated"))), Some(home.as_path()));
+    assert_eq!(all.get(&id).unwrap().opening_folder(Some(&project("/work/Mira")), None), Some(Path::new("/work/Mira")));
+}

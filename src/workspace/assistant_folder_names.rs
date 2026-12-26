@@ -6,6 +6,17 @@
 use super::*;
 
 impl Workspace {
+    /// Keep a full path when two choices have the same visible name.
+    pub(super) fn assistant_folder_choice(&self, one: &crate::assistants::record::Assistant, root: &str) -> String {
+        let label = self.folder_label(Path::new(root));
+        if one.allowed.iter().any(|other| other.root != root && self.folder_label(Path::new(&other.root)) == label) {
+            root.to_owned()
+        } else {
+            label
+        }
+    }
+
+
     /// What the assistant whose folder of its own is `folder` is called now. None for any other folder, in a window of another Computer (it has none of this one's assistants), and where the file holds no
     /// assistant of that id (it was let go, or put away and then let go): the list says what the folder is called on the disk then, as it did.
     pub(super) fn home_name_of(&self, folder: &Path) -> Option<String> {

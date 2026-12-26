@@ -15,6 +15,7 @@
 //! either. A Project that is taken back ends its bindings, and an account that is gone ends the bindings that were made on it. Machine calls here do not change the assistant's revision: what a
 //! form was opened at is what a person edits, and a conversation that is attached in between is no reason to refuse the form.
 
+mod folders;
 mod session_name;
 
 use super::agent::Part;
@@ -244,6 +245,15 @@ impl Snapshot {
         }
         let found = one.bindings.iter().find(|have| &have.id == binding).ok_or_else(|| Fault::NoBinding(binding.clone()))?;
         found.holds_for(who, project).map_err(Fault::Binding)?;
+        if one.bound_folder(project).is_none() {
+            return Err(Fault::Binding(Mismatch::Project));
+        }
+        if one.host != who.host {
+            return Err(Fault::Binding(Mismatch::Host));
+        }
+        if one.seat_for(found.part).agent != who.agent {
+            return Err(Fault::Binding(Mismatch::Agent));
+        }
         Ok(found)
     }
 
@@ -263,7 +273,7 @@ impl Snapshot {
             if who.agent != one.seat_for(part).agent {
                 return Err(Fault::Scope("the binding is for another agent than the one set up for that part"));
             }
-            if !one.allowed.iter().any(|allowed| &allowed.project == project) {
+            if one.bound_folder(project).is_none() {
                 return Err(Fault::Scope("the assistant is not allowed in that Project"));
             }
             let same = |have: &&Binding| have.is_active() && have.part == part && &have.project == project;
@@ -284,7 +294,7 @@ impl Snapshot {
         let source = &one.bindings[slot];
         source.holds_for(who, project).map_err(Fault::Binding)?;
         if source.part != Part::Talks || source.conversation.is_none() || one.host != who.host
-            || one.seat_for(Part::Talks).agent != who.agent || !one.allowed.iter().any(|place| &place.project == project)
+            || one.seat_for(Part::Talks).agent != who.agent || one.bound_folder(project).is_none()
         {
             return Err(Fault::Scope("the original conversation is unavailable"));
         }
