@@ -114,6 +114,16 @@ impl Controller {
             let ok = said["ok"].as_bool() == Some(true);
             match (said["route"].as_str().unwrap_or_default(), ok) {
                 ("ignore", true) => return Heard::Ignore,
+                ("refuse", false) if matches!(said["why"].as_str(), Some("which_target" | "missing_target")) => {
+                    // A question about a target is the whole turn. Forwarding the
+                    // same correction to the agent could run a superseded step.
+                    let reason = if said["why"] == "which_target" {
+                        tr!("Which item? Say its role and name or position, for example the second button.")
+                    } else {
+                        tr!("I couldn't find that item. Which visible control do you mean?")
+                    };
+                    return Heard::Asked { consume: true, reply: json!({"v": 1, "ok": true, "reason": reason}) };
+                }
                 ("refuse", false) => return refused(&said),
                 ("pass", true) if NOT_TALK.contains(&said["why"].as_str().unwrap_or_default()) => {
                     if said["why"].as_str() == Some("nothing_to_stop") {
