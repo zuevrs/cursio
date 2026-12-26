@@ -204,7 +204,12 @@ impl Workspace {
             });
             // The agent may be asking already, in the very batch that made this Thread: the notice that ends the batch is queued ahead of the view's observer, so its card is looked at here.
             chat.update(cx, |chat, cx| chat.ask_first_look(window, cx));
-            let focused = cx.subscribe_in(&chat, window, move |this, _, event: &ChatEvent, window, cx| match event {
+            let focused = cx.subscribe_in(&chat, window, move |this, source, event: &ChatEvent, window, cx| match event {
+                // A queued action can outlive the pane's outgoing view.
+                ChatEvent::PickAgent { .. } | ChatEvent::PickAgentModel { .. } | ChatEvent::HandoffPreview { .. }
+                    | ChatEvent::ResumeThread(_) | ChatEvent::ForkThread(_)
+                    if this.panes.get(&id).and_then(|pane| pane.chat.as_ref()).map(|chat| chat.entity_id()) != Some(source.entity_id()) => {}
+
                 ChatEvent::Focused => this.note_focus(id, cx),
                 // What a conversation that could not go back to its session offers (see `chat_states`).
                 ChatEvent::OpenTerminal => this.open_in_terminal(id, window, cx),

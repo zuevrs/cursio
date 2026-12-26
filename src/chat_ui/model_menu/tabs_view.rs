@@ -72,8 +72,7 @@ pub(in crate::chat_ui) struct AgentTabs {
     lit: Option<usize>,
     /// Return came as Shift and Return (the menu asks for the action of Return, and a key that a hand keeps down is not told with it): the choice that follows leaves the menu where it is.
     keep_next: bool,
-    /// The agent the Thread was with when this list was made: a choice that comes after the Thread went to another agent is written to no one.
-    agent: String,
+    origin: agent_tabs::origin::Origin<crate::chat_ui::session_actions::MenuTarget>,
     scroll: ScrollHandle,
     /// How many draws are left to scroll the list to the model in use (the list opens, and a tab is lit, with the model in use in sight): the list has to have been laid out once
     /// to be scrolled, so the first draws of it may have to wait for that. Nothing is left once it is done, and where words are typed the list is from the top.
@@ -143,8 +142,8 @@ impl AgentTabs {
             focus.focus(window, cx);
             told.update(cx, |chat, _| chat.model_search = Some(known)).ok();
         });
-        let agent = view.upgrade().and_then(|chat| chat.read(cx).terminal.read(cx).chat().map(|log| log.who.clone())).unwrap_or_default();
-        AgentTabs { full: tabs, tabs: shown, at, lit_tab: own.clone(), anchor: own.clone(), named, widths, own_line, fitted_for: Some((width.to_bits(), crate::scale::percent(), own.clone(), own)), control, field, query: String::new(), lit: None, keep_next: false, agent, scroll: ScrollHandle::new(), to_in_use: DRAWS_TO_IN_USE, width, cap, opened_with: std::cell::OnceCell::new(), waiting_for: Default::default(), live, view, _field: query, _keys: keys }
+        let origin = agent_tabs::origin::Origin::new(view.upgrade().and_then(|chat| chat.read(cx).menu_origin(cx)));
+        AgentTabs { full: tabs, tabs: shown, at, lit_tab: own.clone(), anchor: own.clone(), named, widths, own_line, fitted_for: Some((width.to_bits(), crate::scale::percent(), own.clone(), own)), control, field, query: String::new(), lit: None, keep_next: false, origin, scroll: ScrollHandle::new(), to_in_use: DRAWS_TO_IN_USE, width, cap, opened_with: std::cell::OnceCell::new(), waiting_for: Default::default(), live, view, _field: query, _keys: keys }
     }
 
     /// Where the keyboard is while it is in the head: in the field.
@@ -215,20 +214,6 @@ impl AgentTabs {
         if self.field.read(cx).focus.is_focused(window) {
             self.keep_next = true;
         }
-    }
-
-    /// Whether the Thread is with the agent that this list was made for. The agent can change while the menu is open (a pick in an empty Thread switches the pane): a model of the old agent's list is then no
-    /// choice to make, and is written to no one.
-    fn same_agent(&self, cx: &App) -> bool {
-        // A list that was made before the Thread said who its agent is has nobody to compare with.
-        if self.agent.is_empty() {
-            return true;
-        }
-        let key = |who: &str| crate::vendors::by_name(who).map(|vendor| vendor.spec().key);
-        self.view.upgrade().and_then(|chat| chat.read(cx).terminal.read(cx).chat().map(|log| log.who.clone())).is_some_and(|now| match (key(&now), key(&self.agent)) {
-            (Some(now), Some(then)) => now == then,
-            _ => now == self.agent,
-        })
     }
 
     /// A choice was made in the Thread's own list: the menu is done, or where Shift was held it stays (`TabsEvent::Kept`) with the light where it was.
@@ -524,20 +509,32 @@ impl AgentTabs {
         cx.stop_propagation();
         let keep = std::mem::take(&mut self.keep_next) || window.modifiers().shift;
         if let Some(lit) = self.lit {
-            self.press(lit, keep, window, cx);
+            self.press(lit, None, keep, window, cx);
         }
     }
 
     /// A press on line `ix` of the plan, or Return on it: a model of the Thread's own agent is chosen and the menu is done (with Shift held, `keep`, it is chosen once and the menu stays for what is chosen
     /// about the model next); a model of another agent, or the row that goes on with it, asks for a preview with Shift and switches the Thread otherwise.
-    fn press(&mut self, ix: usize, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn press(&mut self, ix: usize, drawn: Option<&str>, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
         let alt = window.modifiers().alt;
-        match self.plan(cx).get(ix) {
+        let plan = self.plan(cx);
+        let entry = plan.get(ix);
+        // The catalogue can finish loading between draw and mouse up.
+        if drawn.is_some() && entry.and_then(agent_tabs::identity).as_deref() != drawn {
+            return;
+        }
+        let closing = match entry {
+            Some(Entry::Model(pick)) => !pick.who.own || !keep,
+            Some(Entry::Door(Door::Ready(_))) => false,
+            Some(Entry::Continue(_) | Entry::Door(_)) => true,
+            _ => return,
+        };
+        let current = self.view.upgrade().and_then(|chat| chat.read(cx).menu_origin(cx));
+        if !self.origin.accept(current, closing) {
+            return cx.emit(TabsEvent::Done);
+        }
+        match entry {
             Some(Entry::Model(pick)) if pick.who.own => {
-                // A list that was made for another agent than the Thread has now writes nothing: the choice would land on the wrong one.
-                if !self.same_agent(cx) {
-                    return cx.emit(TabsEvent::Done);
-                }
                 let (id, value) = (self.control.id.clone(), pick.value.clone());
                 let called = Called { what: WHAT_MODEL, title: pick.title.clone() };
                 let told = self.view.update(cx, |chat, cx| chat.change(&id, &value, Some(&called), false, cx)).unwrap_or(false);
@@ -846,6 +843,7 @@ impl AgentTabs {
                 let current = matches!(entry, Entry::Model(pick) if pick.current);
                 div().flex_none().size(px(12.0)).when(current, |this| this.child(glyph(assets::CHECK, 12.0, theme.text)))
             });
+            let drawn = agent_tabs::identity(entry);
             let line = div()
                 .id(("chat-model-line", ix))
                 .w_full()
@@ -865,7 +863,7 @@ impl AgentTabs {
                 }))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     let keep = window.modifiers().shift;
-                    this.press(ix, keep, window, cx)
+                    this.press(ix, drawn.as_deref(), keep, window, cx)
                 }))
                 .children(tick)
                 .child(div().flex_1().min_w_0().child(content));
