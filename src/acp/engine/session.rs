@@ -171,6 +171,9 @@ impl Engine {
 
     /// Says who this is and what it can do for the agent, to a connection that is new.
     pub(super) fn initialize(&mut self, out: &mut Vec<Out>) {
+        if (self.waking || self.recovery.reviewing || self.switching.is_some()) && self.profile_blocked(out) {
+            return;
+        }
         let id = self.next_id();
         self.enter(Phase::Init(id));
         // A connection that is new has not been said not to read yet.
@@ -373,7 +376,7 @@ impl Engine {
 
     /// `fatal_saying`, with `offer_log` for whether the lines that the agent printed are offered under the words: a failure whose own words name the cause is said by those words alone
     /// (`names_the_cause`), and the lines stay where the agent's output is kept.
-    fn fatal_offering(&mut self, words: String, unfinished: Option<String>, offer_log: bool, out: &mut Vec<Out>) {
+    pub(super) fn fatal_offering(&mut self, words: String, unfinished: Option<String>, offer_log: bool, out: &mut Vec<Out>) {
         // Once it is said that a session could not be gone back to, it is said.
         if self.stays {
             return;
@@ -519,6 +522,9 @@ impl Engine {
     /// may be one that is gone through in a browser, or at the terminal. Not for ever: a sign-in that shows no sign of life for
     /// `SIGN_IN_WITHIN` is given up on (the agent's own here, `sign_in_lapsed`; one at the terminal by `cli::run_login`).
     fn sign_in(&mut self, way: &AuthMethod, out: &mut Vec<Out>) {
+        if self.profile_blocked(out) {
+            return;
+        }
         match &way.login {
             Login::Agent => {
                 // A way that its card sends to the terminal (`SignInRoute::AtTerminal` names it): the page that the agent would drive ends in a code that a Thread has no place for, so the
@@ -629,6 +635,8 @@ impl Engine {
         if failure.refuses_the_account() {
             return self.account_refused(&failure, out);
         }
+        self.return_pending(out);
+        let failure = Failure { code: failure.code, message: tr!("Sign-in failed. Try signing in again.").to_string(), data: None };
         if self.opts.auth.is_none() && self.opts.interactive && !self.methods.is_empty() {
             let ways: Vec<String> = self
                 .methods
@@ -647,9 +655,9 @@ impl Engine {
     /// The agent's provider refused the account (`Failure::refuses_the_account`), at the start of a session or at a sign-in: the start ends with the provider's own words, as one sentence said by it, and
     /// under them what still works (`firstrun::refused_ways`). No card that asks to be signed in is made of it (the person is signed in, and the same words would come back), the tools are not given up
     /// for it and it is not asked for again. The window reads the cause from these words (`errors_form`), and a Thread that did not open says it in a sentence of its own.
-    fn account_refused(&mut self, failure: &Failure, out: &mut Vec<Out>) {
-        let said = failure.said().split_whitespace().collect::<Vec<_>>().join(" ");
-        let mut words = Self::no_session_after(&tr_f!("Google says: \u{201c}{said}\u{201d}", said = said));
+    fn account_refused(&mut self, _failure: &Failure, out: &mut Vec<Out>) {
+        self.return_pending(out);
+        let mut words = Self::no_session_after(tr!("This account cannot use the service. Check your account settings."));
         if let Some(ways) = self.vendor().and_then(crate::firstrun::refused_ways) {
             words = format!("{words}\n{ways}");
         }
@@ -678,6 +686,9 @@ impl Engine {
             return;
         };
         self.window(out, chat::Event::Login { on: false });
+        if self.profile_blocked(out) {
+            return;
+        }
         // The line that was run is the agent's own first screen, and the person left it: it ended on its own, which says nothing of whether they were signed in, so it is not taken for it.
         // The agent is begun again and finds out (`session_failed` asks again, with the reason, where it is not). What could not be run, or was given up on for want of any sign of the
         // person, is a failure as ever.
@@ -707,7 +718,9 @@ impl Engine {
                 self.tell(Self::signing_in_told(), out);
                 self.initialize(out);
             }
-            Err(why) => {
+            Err(_) => {
+                self.return_pending(out);
+                let why = tr!("Sign-in failed. Try signing in again.").to_string();
                 let by_hand = how_to_sign_in(&self.ways, &self.opts.command);
                 let words = format!("signing in failed: {why}; {by_hand}");
                 if self.opts.auth.is_some() {
@@ -747,6 +760,7 @@ impl Engine {
     pub(super) fn ask_to_sign_in(&mut self, why: &str, words: String, out: &mut Vec<Out>) {
         // It is said as the fact it is, in the words of a person (`pi is not signed in`), and not as a question that the agent asks of the person
         // (`Sign in to pi?`, build240, his A712): what is asked is under it, in the card's own words, and the ways are what is chosen from.
+        let words = if self.chat.on { tr!("Sign in again to continue.").to_string() } else { words };
         let question = sign_in_question(&self.who);
         let methods = self.ways.clone();
         let room = self.room();
@@ -799,7 +813,8 @@ impl Engine {
             }
             _ => {
                 self.window(out, chat::Event::Answered { id: chat_id, label: None, ok: false });
-                self.fatal(words, out);
+                self.return_pending(out);
+                self.fatal_offering(words, None, false, out);
             }
         }
     }
@@ -928,6 +943,9 @@ impl Engine {
     }
 
     pub(super) fn new_session(&mut self, out: &mut Vec<Out>) {
+        if self.profile_blocked(out) {
+            return;
+        }
         // The agent that signed itself in did: the Thread is told that it is not signing in any more.
         if matches!(self.phase, Phase::Auth(_)) {
             self.window(out, chat::Event::SignInByAgent { on: false, escape: false });
@@ -972,7 +990,7 @@ impl Engine {
             "session/load"
         } else if self.can_resume {
             "session/resume"
-        } else if self.chat.on && !self.waking && self.opts.resume.is_some() {
+        } else if self.chat.on && !self.waking && !self.recovery.reviewing && self.opts.resume.is_some() {
             if self.returning_to_assistant() {
                 return self.fatal(crate::acp::ASSISTANT_RESUME_UNAVAILABLE.to_string(), out);
             }
@@ -1074,6 +1092,14 @@ impl Engine {
     }
 
     pub(super) fn session_ready(&mut self, result: Value, out: &mut Vec<Out>) {
+        if (self.waking || self.recovery.reviewing || self.switching.is_some() || self.opts.resume.is_some()) && self.profile_blocked(out) {
+            return;
+        }
+        if self.recovery.reviewing && self.wrong_return(&result) {
+            self.return_pending(out);
+            return self.fatal_offering(tr!("The original session did not open. Resume this Thread again.").to_string(), None, false, out);
+        }
+        self.recovered_login(out);
         // A session is up: whoever came back from the agent's own screen is signed in (`still_signed_out`).
         self.back_from_screen = false;
         // What the request that began it carried of the folders that the Thread asked for is told now that the agent has taken it (`tell_folders`).
@@ -1350,9 +1376,13 @@ impl Engine {
         if self.start_means_setup(&failure) {
             failure.code = AUTH_REQUIRED;
         }
+        if self.expired_login(&failure) {
+            self.login_required(out);
+            failure = Failure { code: AUTH_REQUIRED, message: tr!("Sign in again to continue.").to_string(), data: None };
+        }
         // A start that failed for want of the agent's own services is asked for again once, in silence (b888): before the ways below, which take a failure of a
         // start for the tool servers' or the door's and would give the person's tools up for what the machine did.
-        if self.starts_again_after(&failure) {
+        if !failure.wants_signing_in() && self.starts_again_after(&failure) {
             return;
         }
         // A refusal for a settings file of the agent's own that is invalid (`data.settingsErrors`) says what to mend: the file, the key and the fix are in the agent's sentence, and it is none of the tools'
@@ -1423,7 +1453,7 @@ impl Engine {
         // first message, and a server that was restarted has lost the one that an agent of the person's own kept in its memory), and a new session loses nothing. What the Thread may do is not lost with it:
         // the new session is judged by what was kept for the one that was asked for (`scope.rs`), as it is for a Thread that is opened again, and the messages that waited in it come back, except for a
         // return that the window holds the rows of (`refused.rs`).
-        if (self.rows_held || self.opts.unspoken) && self.opts.resume.is_some() && self.opts.fork.is_none() && !self.waking && !failure.wants_signing_in()
+        if !self.recovery.reviewing && (self.rows_held || self.opts.unspoken) && self.opts.resume.is_some() && self.opts.fork.is_none() && !self.waking && !failure.wants_signing_in()
             && !self.returning_to_assistant()
         {
             let rows_held = std::mem::take(&mut self.rows_held);
@@ -1481,6 +1511,10 @@ impl Engine {
         }
         // The agent's own sentence about what went wrong (pi-acp: `Could not start pi: executable not found (command: pi). Pi needs to be installed ...`) is all that is said: what the agent printed
         // beside it is the dump of the request and of the error (`params: { cwd: ..., mcpServers: [] }`, `code: -32603`) and says it again in code, so it is not a second note under the first.
+        if wants_signing_in {
+            self.return_pending(out);
+            return self.fatal_offering(words, None, false, out);
+        }
         if names_the_cause(&failure.said()) {
             return self.fatal_offering(words, None, false, out);
         }

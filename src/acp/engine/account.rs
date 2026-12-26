@@ -26,6 +26,12 @@ pub(super) struct Transfer {
     pub(super) key: String,
 }
 
+impl Watch {
+    pub(super) fn selected(&self) -> Option<PathBuf> {
+        crate::accounts::active_env_for_in(&self.base, self.product, self.folder.as_deref(), 0).map(|(_, dir)| dir)
+    }
+}
+
 impl Switch {
     fn name(&self) -> String {
         self.target.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
@@ -83,7 +89,7 @@ impl Engine {
     /// Record the actual launch directory after the switch has been checked.
     pub(crate) fn began_with(&mut self, dir: Option<PathBuf>) {
         if let Some(watch) = self.account.as_mut() {
-            watch.began_with = dir;
+            self.recovery.replacement(watch.began_with.as_deref(), dir.as_deref());
         }
     }
 
@@ -381,7 +387,12 @@ impl Engine {
                 self.fatal(tr!("The account changed during startup. No messages were sent.").to_string(), out);
             }
             Ok(began_with) => {
-                self.began_with(began_with);
+                if let Some(watch) = self.account.as_mut() && self.switching.is_some() {
+                    // The explicit handover above verified this exact target.
+                    watch.began_with = began_with;
+                } else {
+                    self.began_with(began_with);
+                }
                 self.initialize(out);
             }
             Err(why) => {

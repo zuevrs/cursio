@@ -2148,6 +2148,7 @@ fn run(mut options: Options) -> i32 {
                     match start_agent_mode(&woken, &cwd, &tx, &backlog, omp_rpc).and_then(|fresh| fresh.for_same_thread(&engine)) {
                         Ok(fresh) => {
                             AGENT.store(fresh.pid, Ordering::Relaxed);
+                            engine.began_with(fresh.account.clone());
                             agent = Some(fresh);
                         }
                         // It cannot be run now (it was moved or taken away while the Thread slept): the engine is told as for an agent that ended

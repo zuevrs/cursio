@@ -1419,6 +1419,7 @@ pub struct Engine {
     /// The agent is being brought back from sleep (`asleep.rs`): it is asked for the session that the Thread has, and what it tells of it is not
     /// shown, for the window has every row.
     waking: bool,
+    recovery: asleep::Recovery,
     /// How the tools are given to the agent of this process, and the door of the Thread where they are given as an address (`door`).
     doorway: door::Doorway,
     /// Where the calls of the tool that asks the person arrive (`listen_for_tools`): the engine's own event channel; none in a test that has none.
@@ -1668,6 +1669,7 @@ impl Engine {
             model_wait: None,
             again: retry::Again::default(),
             waking: false,
+            recovery: asleep::Recovery::default(),
             doorway: door::Doorway::default(),
             events: None,
             tool_asks: std::collections::HashMap::new(),

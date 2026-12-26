@@ -303,7 +303,7 @@ impl Engine {
             && !self.compacting
             && self.cancelling.is_none();
         // A turn that failed in a way that may pass is not over: it waits, and is sent again (`retry`).
-        let Some(result) = self.try_again(result, out) else {
+        let Some(result) = self.retry_unless_signed_out(result, out) else {
             return;
         };
         if answered_nothing && let Some(command) = self.turn_command.clone() {
@@ -427,8 +427,7 @@ impl Engine {
             }
             // omp, with nothing signed in, says it in a few lines of its own: what to do about it is the line.
             (Err(failure), _) if crate::vendors::is_signed_out_error(failure.code, failure.data.as_ref()) => {
-                let who = self.opts.command.first().map(|program| base_name(program)).unwrap_or_default();
-                let line = format!("{who} is not signed in: start {who} in a pane and use /login, or set the provider's key");
+                let line = self.cause_words(Some(crate::vendors::FailureCause::SignedOut), "");
                 (self.look.red("\u{2717}"), line.clone(), AgentState::Error, line)
             }
             // An agent whose login ran out fails the prompt with ACP's own `Authentication required` (Claude Code, Codex, pi), and an agent that says
@@ -564,7 +563,9 @@ impl Engine {
         self.flush_held_wakes(out);
         // A limit that the rotation mended is the one failure whose follow-ups are meant to go on: they begin the agent again on the account
         // that was chosen (`account_restart`).
-        if state == AgentState::Error && !account_moved {
+        if state == AgentState::Error && self.chat.on && result.as_ref().is_err_and(|failure| self.expired_login(failure)) {
+            self.drop_queue_to_composer(out);
+        } else if state == AgentState::Error && !account_moved {
             self.hold_queue_after_failure(out);
         }
         self.next(out);
