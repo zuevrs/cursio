@@ -21,7 +21,13 @@ pub(crate) fn eligible(snapshot: &Snapshot, id: &AssistantId, binding: &Binding)
     }
     // A second claim can outlive a close. Never choose between owners by row order.
     let mut claims = snapshot.all().iter().flat_map(|one| {
-        one.bindings.iter().filter(move |tie| tie.id == binding.id || tie.conversation.as_deref() == Some(session))
+        one.bindings.iter().filter(move |tie| {
+            // Different providers can issue the same session id. While both are live the
+            // claim is ambiguous. A retired foreign id cannot displace the sole live
+            // recipient, but never let it reopen over that recipient either.
+            tie.id == binding.id || (tie.conversation.as_deref() == Some(session)
+                && (binding.retired.is_some() || tie.is_active() || tie.who.agent == binding.who.agent))
+        })
             .map(move |tie| (&one.id, tie))
     });
     claims.next() == Some((id, binding)) && claims.next().is_none()
@@ -83,6 +89,13 @@ mod tests {
         let mut duplicate = reload.clone();
         duplicate.assistants[0].bindings[0].conversation = Some("older".into());
         assert!(!eligible(&duplicate, &id, active));
+        let mut foreign = duplicate;
+        foreign.assistants[0].bindings[0].who.agent = "codex".into();
+        assert!(!eligible(&foreign, &id, active));
+        foreign.assistants[0].bindings[0].retired = Some(Retired { at: 20, why: Ended::Closed });
+        assert!(eligible(&foreign, &id, active));
+        foreign.assistants[0].bindings[0].who.agent = active.who.agent.clone();
+        assert!(!eligible(&foreign, &id, active));
         for why in [Ended::AgentChanged, Ended::AccountGone, Ended::Replaced, Ended::ProjectTakenBack] {
             let mut denied = reload.clone();
             let row = denied.assistants[0].bindings.last_mut().unwrap();
