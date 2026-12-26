@@ -61,3 +61,29 @@ fn a_store_that_can_be_read_is_not_copied() {
     assert!(!base.join("accounts.json.bad").exists());
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn failed_selection_preserves_the_store_and_a_fresh_reader_can_retry() {
+    let base = folder("switch-recovery");
+    for product in [Product::Codex, Product::Claude] {
+        for name in ["one", "two"] {
+            add_in(&base, product, name, 0).unwrap();
+        }
+        use_profile_in(&base, product, "one", 0).unwrap();
+    }
+    let file = state_file(&base);
+    let saved = std::fs::read(&file).unwrap();
+    std::fs::write(&file, b"{").unwrap();
+    assert!(use_profile_in(&base, Product::Codex, "two", 0).is_err());
+    assert!(cycle_profile_in(&base, Product::Codex, 0).is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"{");
+    std::fs::write(&file, saved).unwrap();
+    assert!(use_profile_in(&base, Product::Codex, "missing", 0).is_err());
+    for name in ["one", "two", "one", "two"] {
+        use_profile_in(&base, Product::Codex, name, 0).unwrap();
+        for (product, expected) in [(Product::Codex, name), (Product::Claude, "one")] {
+            assert!(profile_matches(&base, product, None, Some(&profile_dir_in(&base, product, expected))));
+        }
+    }
+    std::fs::remove_dir_all(base).unwrap();
+}

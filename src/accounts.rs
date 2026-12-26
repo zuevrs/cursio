@@ -662,10 +662,19 @@ fn state_file(base: &Path) -> PathBuf {
 }
 
 fn load_store(base: &Path) -> Store {
-    let Ok(bytes) = std::fs::read(state_file(base)) else {
-        return Store::default();
+    read_store(base).unwrap_or_default()
+}
+
+/// A switch must not commit an empty snapshot over another assistant's selection.
+fn read_store(base: &Path) -> Result<Store, String> {
+    let path = state_file(base);
+    let bytes = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Store::default()),
+        Err(error) => return Err(crate::io_words::cannot("read", path.display(), &error)),
     };
-    let mut store: Store = serde_json::from_slice(&bytes).unwrap_or_default();
+    let mut store: Store = serde_json::from_slice(&bytes)
+        .map_err(|_| crate::io_words::cannot("read", path.display(), &std::io::ErrorKind::InvalidData.into()))?;
     for ps in store.products.values_mut() {
         ps.profiles.retain(|name, _| valid_profile_name(name).is_ok());
         if ps.active.as_deref().is_some_and(|name| valid_profile_name(name).is_err()) {
@@ -676,7 +685,7 @@ fn load_store(base: &Path) -> Store {
         // An order that names what is no name, or names one twice, is read for the names that are there once (a name that is a name but no account is passed over where the accounts are listed).
         order::tidy(&mut ps.order);
     }
-    store
+    Ok(store)
 }
 
 /// Writes the store, and waits for the disk (`atomic_file::write`): for what runs off the window's thread, where a wait of some
@@ -1043,7 +1052,7 @@ pub fn use_profile_in(base: &Path, product: Product, profile: &str, now: i64) ->
     let _ = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
     let profile = valid_profile_name(profile)?;
     let _lock = lock_store(base)?;
-    let mut store = load_store(base);
+    let mut store = read_store(base)?;
     use_profile_locked(base, &mut store, product, profile, now)
 }
 
@@ -1351,7 +1360,7 @@ pub fn use_for_project_in(base: &Path, product: Product, folder: &Path, profile:
     }
     let profile = profile.map(valid_profile_name).transpose()?;
     let _lock = lock_store(base)?;
-    let mut store = load_store(base);
+    let mut store = read_store(base)?;
     if let Some(profile) = profile
         && !profile_names_in(base, &store, product).iter().any(|name| name == profile)
     {
@@ -1498,7 +1507,7 @@ pub fn rotate_on_limit_with_error_in(
     }
     let _lock = lock_store(base)?;
     let slug = product_slug(product);
-    let mut store = load_store(base);
+    let mut store = read_store(base)?;
     let names = profile_names_in(base, &store, product);
     let target = if !current_profile.trim().is_empty() {
         match valid_profile_name(current_profile) {
@@ -1855,7 +1864,7 @@ pub fn switch_to_offered(product: Product, folder: Option<&Path>, offered: &str)
 pub fn cycle_profile_in(base: &Path, product: Product, now: i64) -> Result<ProfileInfo, String> {
     let _ = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
     let _lock = lock_store(base)?;
-    let mut store = load_store(base);
+    let mut store = read_store(base)?;
     let profiles: Vec<ProfileInfo> = profile_names_in(base, &store, product)
         .into_iter()
         .map(|name| build_profile_info(base, &store, product, &name, now))

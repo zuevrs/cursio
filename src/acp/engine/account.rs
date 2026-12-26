@@ -42,7 +42,11 @@ impl Engine {
     pub(super) fn expired_session_message(&self, failure: &Failure) -> bool {
         use crate::vendors::VendorId;
         matches!(self.vendor().map(|card| card.id), Some(VendorId::Codex | VendorId::Claude | VendorId::OpenCode))
-            && crate::accounts::login_failure::expired(&failure.said())
+            && (crate::accounts::login_failure::expired(&failure.said())
+                || failure.data.as_ref().is_some_and(|data| {
+                    [data.get("code"), data.get("error"), data.pointer("/error/code")]
+                        .into_iter().flatten().filter_map(Value::as_str).any(crate::accounts::login_failure::expired_code)
+                }))
     }
 }
 
@@ -529,5 +533,55 @@ mod profile_tests {
         engine.began_with(None);
         assert!(engine.same_process_profile(None));
         assert!(!engine.same_process_profile(Some(work)));
+    }
+}
+
+#[cfg(test)]
+mod login_boundary_tests {
+    use super::*;
+    use crate::acp::tests::{Talk, ask_of, chatty, last_id, last_prompt, prompts_sent};
+
+    fn send(talk: &mut Talk, text: &str) {
+        talk.says(chat::Input::Say { text: text.into(), files: Vec::new() });
+        talk.settle();
+    }
+
+    fn deny(talk: &mut Talk, id: u64) {
+        talk.hears(json!({"jsonrpc":"2.0", "id":id, "error":{
+            "code":-32603, "message":"503 retry later",
+            "data":{"error":{"code":"refresh_token_reused"}}
+        }}));
+    }
+
+    #[test]
+    fn structured_expiry_requires_explicit_authentication_and_review() {
+        let mut talk = Talk::new(Options { command: vec!["claude-agent-acp".into()], ..chatty() });
+        talk.ev(Ev::Start);
+        let init = last_id(&talk);
+        talk.hears(json!({"jsonrpc":"2.0","id":init,"result":{
+            "protocolVersion":1, "agentInfo":{"name":"Claude Code"},
+            "authMethods":[{"id":"fixture","name":"Fixture"}]
+        }}));
+        let new = last_id(&talk);
+        send(&mut talk, "draft");
+        deny(&mut talk, new);
+        let (ask, ..) = ask_of(&talk.heard());
+        assert!(prompts_sent(&talk).is_empty());
+        talk.says(chat::Input::Answer { ask, choice: Some(0) });
+        assert_eq!(talk.sent.last().unwrap()["method"], "authenticate");
+        let auth = last_id(&talk);
+        talk.hears(json!({"jsonrpc":"2.0","id":auth,"result":{}}));
+        let current = last_id(&talk);
+        assert_eq!(talk.sent.last().unwrap()["method"], "session/new");
+        talk.hears(json!({"jsonrpc":"2.0","id":new,"result":{"sessionId":"stale"}}));
+        talk.hears(json!({"jsonrpc":"2.0","id":current,"result":{"sessionId":"current"}}));
+        assert!(prompts_sent(&talk).is_empty());
+        send(&mut talk, "reviewed");
+        send(&mut talk, "follow-up");
+        let prompt = last_prompt(&talk);
+        deny(&mut talk, prompt);
+        assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::QueueDropped { texts, .. } if texts.iter().any(|text| text == "follow-up"))));
+        assert_eq!(prompts_sent(&talk), ["reviewed"]);
+        assert_eq!(talk.sent.iter().find(|row| row["id"] == prompt).unwrap()["params"]["sessionId"], "current");
     }
 }

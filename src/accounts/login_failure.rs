@@ -2,10 +2,7 @@
 pub(crate) fn expired(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     let mut words = lower.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_');
-    words.any(|word| matches!(word,
-        "refresh_token_expired" | "refresh_token_reused" | "refresh_token_invalidated"
-        | "invalid_grant" | "expired_token" | "token_expired" | "authentication_error"
-    )) || [
+    words.any(expired_code) || [
         "access token has expired",
         "access token expired",
         "oauth token expired",
@@ -17,6 +14,14 @@ pub(crate) fn expired(message: &str) -> bool {
     ].iter().any(|phrase| lower.contains(phrase))
 }
 
+/// Adapter error fields carry a single code. Never scan arbitrary nested payloads.
+pub(crate) fn expired_code(code: &str) -> bool {
+    matches!(code,
+        "refresh_token_expired" | "refresh_token_reused" | "refresh_token_invalidated"
+        | "invalid_grant" | "expired_token" | "token_expired" | "authentication_error"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -25,6 +30,15 @@ mod tests {
     fn refresh_failures_take_priority_over_retry_hints() {
         for reason in ["refresh_token_reused", "OAuth token has expired", "invalid_grant", "refresh_token_invalidated"] {
             assert!(expired(&format!("503: {reason}, retries exhausted")));
+        }
+    }
+
+    #[test]
+    fn only_a_complete_provider_code_can_override_a_retry() {
+        for code in ["refresh_token_reused", "invalid_grant", "token_expired"] {
+            assert!(expired_code(code));
+            assert!(!expired_code(&format!("other_{code}")));
+            assert!(!expired_code(&format!("see {code}")));
         }
     }
 
