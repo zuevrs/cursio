@@ -267,3 +267,34 @@ fn dropping_a_limit_keeps_the_way_and_the_place_of_its_entry_and_leaves_the_othe
     }
     assert_eq!(record.agents_ways, ["codex brew", "gemini npm"], "where no limit is kept nothing changes");
 }
+
+#[test]
+fn a_daily_pass_retries_a_different_copy_but_respects_the_same_copy() {
+    let dir = folder("daily-copy");
+    let old = claude(&dir.join("old"), "2.1.2");
+    let new = claude(&dir.join("new"), "2.1.2");
+    let mut record = kept("2.1.2", "2.1.9", Some(&old));
+    record.stick("claude", "2.1.9");
+    record.by_hand("claude", "2.1.9");
+    let same = learn_files(record, &[(VendorId::Claude, Stamp::of(&old))]);
+    assert!(same.is_stuck("claude", "2.1.9") && same.is_by_hand("claude", "2.1.9"));
+    let moved = learn_files(same, &[(VendorId::Claude, Stamp::of(&new))]);
+    assert!(!moved.is_stuck("claude", "2.1.9") && !moved.is_by_hand("claude", "2.1.9"));
+}
+
+#[test]
+fn a_replaced_launcher_discards_the_pending_read_and_can_be_read_again() {
+    let dir = folder("pending");
+    let program = claude(&dir, "2.1.2");
+    let record = kept("2.1.0", "2.1.9", None);
+    let dirs = [dir.clone()];
+    let pending = reread_by(&record, &dirs, &[], Duration::ZERO, |_, _| Ok("2.1.2".into()));
+    assert_eq!(pending.len(), 1);
+    std::fs::write(&program, "#!/bin/sh\necho 2.1.100\n").unwrap();
+    assert_eq!(apply(record.clone(), &pending), record);
+    let retry = reread_by(&record, &dirs, &[], Duration::ZERO, |_, path| {
+        assert_eq!(path, program);
+        Ok("2.1.100".into())
+    });
+    assert_eq!(apply(record, &retry).agents[0].installed, "2.1.100");
+}

@@ -56,6 +56,11 @@ fn path_of(word: &str) -> Option<&str> {
 }
 
 impl Record {
+    fn forget_attempts(&mut self, key: &str) {
+        self.unstick(key);
+        self.agents_by_hand.retain(|entry| entry.split_once(' ').map(|(has, _)| has) != Some(key));
+    }
+
     /// The word kept for the file that the version of the agent with this key was read from (`Stamp::word`), none where none is kept (a record of an older build).
     pub fn file_of(&self, key: &str) -> Option<&str> {
         self.agents_files.iter().find_map(|entry| entry.split_once(' ').filter(|(has, _)| *has == key).map(|(_, word)| word))
@@ -92,12 +97,19 @@ impl Record {
 /// The record after a pass: the file that each agent's version was read from, for the agents that the pass made a look of (`agents::learn_with`). An agent that has no look, or whose file could not be looked
 /// at, keeps none.
 pub fn learn_files(mut record: Record, files: &[(VendorId, Option<Stamp>)]) -> Record {
-    record.agents_files.clear();
+    let previous = std::mem::take(&mut record.agents_files);
     for (vendor, stamp) in files {
         let key = vendor.spec().key;
         if let Some(stamp) = stamp
             && record.agents.iter().any(|look| look.key == key)
         {
+            // The daily pass can see a new copy before the local reread does.
+            let old = previous.iter().filter_map(|entry| entry.split_once(' ')).find(|(has, _)| *has == key);
+            if let Some(was) = old.and_then(|(_, word)| path_of(word))
+                && !crate::os_fs::same_place(Path::new(was), &stamp.path)
+            {
+                record.forget_attempts(key);
+            }
             record.keep_file(key, stamp.word());
         }
     }
@@ -121,10 +133,10 @@ pub struct Reread {
 
 /// The agents of `record` that have a look, whose version was not read from the file that the rule names now as it is now, read again, in the order of the record, and those whose settings have left the
 /// channel that held their offer back (`channel_left`), which are not read. The programs are those of `dirs` (`agents::find`), and an agent in `skip` (its update runs) is left alone. A program that says
-/// no version is not taken for one: it is left out, and is read again the next time. One at a time, `agents::PAUSE` apart, each given the time of every read of a version (`agents::read_at`); what it
+/// no version is not taken for one: it is left out, and is read again the next time. One at a time, `agents::PAUSE` apart, each given the time of every read of a version (`agents::read_exactly`); what it
 /// starts is bounded by the number of agents that there are.
 pub fn reread(record: &Record, dirs: &[PathBuf], skip: &[&str]) -> Vec<Reread> {
-    reread_by(record, dirs, skip, agents::PAUSE, |vendor, program| agents::read_at(vendor, program, dirs))
+    reread_by(record, dirs, skip, agents::PAUSE, |vendor, program| agents::read_exactly(vendor, program))
 }
 
 /// `reread` with the pause and the read given, which a test makes its own.
@@ -194,6 +206,10 @@ fn has_left_its_channel(record: &Record, spec: &VendorSpec, home: &impl Fn(&Vend
 /// the limit that the channel put on its offer. The day's look is not touched.
 pub fn apply(mut record: Record, found: &[Reread]) -> Record {
     for read in found {
+        // An update can replace the launcher while the result waits for the window.
+        if Stamp::of(&read.program).is_none_or(|stamp| !stamp.is_kept_as(&read.file)) {
+            continue;
+        }
         let key = read.vendor.spec().key;
         let Some(at) = record.agents.iter().position(|look| look.key == key) else { continue };
         let moved = record.file_of(key).and_then(path_of).is_some_and(|was| !crate::os_fs::same_place(Path::new(was), &read.program));
@@ -205,8 +221,7 @@ pub fn apply(mut record: Record, found: &[Reread]) -> Record {
             record.drop_limit(key);
         }
         if moved {
-            record.unstick(key);
-            record.agents_by_hand.retain(|entry| entry.split_once(' ').map(|(has, _)| has) != Some(key));
+            record.forget_attempts(key);
             record.agents_ways.retain(|entry| entry.split(' ').next() != Some(key));
             if let Some(word) = way::came_of(&read.program).word() {
                 record.agents_ways.push(format!("{key} {word}"));

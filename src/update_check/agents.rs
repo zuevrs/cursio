@@ -321,10 +321,15 @@ pub fn due(record: &Record, now: u64) -> bool {
 }
 
 /// The record after a pass that came to `looks` (in the order they were made), at `now`: the agents that have a row to show are exactly
-/// the ones that were read this time; an agent whose feed said nothing keeps the newest of the look before, and an agent that was not
+/// the ones that were read this time; an agent whose feed said nothing keeps a still fresh answer from the look before, and an agent that was not
 /// read or not found is gone. The pass has its answer when nothing needed asking or when one feed told; when feeds were asked and none
 /// told (no network, a place that is not there) it is a failed look, and the next start looks again, twice in a day at the most.
 pub fn learn(mut record: Record, looks: &[(VendorId, Look)], now: u64) -> Record {
+    let told = looks.iter().any(|(_, look)| matches!(look, Look::Told { .. }));
+    // Keep the last answer through the first offline day. A partial reply starts a new
+    // daily interval, so it must not carry expired offers into that interval.
+    let lifetime = if told { DAY } else { 2 * DAY };
+    let fresh = record.agents_answered == 0 || now.checked_sub(record.agents_answered).is_some_and(|age| age < lifetime);
     let before = std::mem::take(&mut record.agents);
     let earlier = |key: &str| before.iter().find(|look| look.key == key).map(|look| look.newest.clone()).filter(|newest| !newest.is_empty());
     for (vendor, found) in looks {
@@ -333,14 +338,13 @@ pub fn learn(mut record: Record, looks: &[(VendorId, Look)], now: u64) -> Record
             Look::Unread => {}
             Look::Told { installed, newest } => record.agents.push(AgentLook { key: key.into(), installed: installed.clone(), newest: newest.clone() }),
             Look::Silent { installed } => {
-                if let Some(newest) = earlier(key) {
+                if fresh && let Some(newest) = earlier(key) {
                     record.agents.push(AgentLook { key: key.into(), installed: installed.clone(), newest });
                 }
             }
         }
     }
     let asked = looks.iter().filter(|(_, look)| !matches!(look, Look::Unread)).count();
-    let told = looks.iter().any(|(_, look)| matches!(look, Look::Told { .. }));
     if asked == 0 || told {
         record.agents_answered = now;
         record.agents_failed.clear();

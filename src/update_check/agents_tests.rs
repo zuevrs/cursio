@@ -587,3 +587,24 @@ fn the_agents_that_have_a_newer_version_are_the_ones_whose_two_versions_say_so_i
     let order: Vec<&str> = newer(&all_newer).iter().map(|row| row.vendor.spec().key).collect();
     assert_eq!(order, ["claude", "codex", "gemini", "pi", "opencode", "omp"]);
 }
+
+#[test]
+fn a_partial_reconnect_does_not_renew_an_expired_offer() {
+    let first = learn(Record::default(), &[(VendorId::Claude, told("2.1.2", "2.1.9"))], NOW);
+    let partial = [(VendorId::Claude, silent("2.1.2")), (VendorId::Codex, told("0.1.0", "0.2.0"))];
+    let after = learn(first, &partial, NOW + DAY);
+    assert_eq!(after.agents, [found("codex", "0.1.0", "0.2.0")]);
+    let recovered = learn(after, &[(VendorId::Claude, told("2.1.4", "2.2.0"))], NOW + DAY + 1);
+    assert_eq!(recovered.agents, [found("claude", "2.1.4", "2.2.0")]);
+}
+
+#[test]
+fn an_offline_retry_has_a_bounded_grace_period() {
+    let first = learn(Record::default(), &[(VendorId::Claude, told("2.1.2", "2.1.9"))], NOW);
+    let offline = [(VendorId::Claude, silent("2.1.2"))];
+    let retry = learn(first, &offline, NOW + DAY);
+    assert_eq!(retry.agents.len(), 1);
+    let expired = learn(retry, &offline, NOW + 2 * DAY);
+    assert!(expired.agents.is_empty());
+    assert!(due(&expired, NOW + 2 * DAY + 1));
+}
