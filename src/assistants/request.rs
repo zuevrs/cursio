@@ -1,28 +1,46 @@
-//! Only a standalone request to create another conversation is eligible for a local offer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Intent {
-    NewChat,
+//! A live send owns one opportunity to review an answer. Tokens are local to
+//! this window and cannot be reconstructed from chat text or restored history.
+use std::rc::Rc;
+
+#[derive(Clone, Debug)]
+pub struct Choice(Rc<str>);
+
+#[derive(Default)]
+pub struct Request {
+    ready: Option<Choice>,
 }
 
-pub fn intent(raw: &str) -> Option<Intent> {
-    if raw.len() > 160 || raw.chars().any(char::is_control) {
-        return None;
+impl Request {
+    pub fn finish(&mut self, digest: String) {
+        self.ready = Some(Choice(digest.into()));
     }
-    let lower = raw.trim_matches(' ').to_lowercase();
-    if lower == "/new-chat" {
-        return Some(Intent::NewChat);
+
+    pub fn choice(&self) -> Option<Choice> {
+        self.ready.clone()
     }
-    let words = lower.strip_suffix(['.', '!']).unwrap_or(&lower);
-    let words = words.strip_prefix("please ").or_else(|| words.strip_prefix("пожалуйста, ")).unwrap_or(words);
-    // Only a standalone creation request belongs to the local UI. A longer message goes to the agent.
-    let tokens: Vec<_> = words.split_whitespace().collect();
-    match tokens.as_slice() {
-        ["create" | "start", "a", "new", "chat" | "thread"]
-        | ["create" | "start", "another" | "new", "chat" | "thread"]
-        | ["еще" | "ещё", "чат", "сделай"]
-        | ["сделай" | "создай", "еще" | "ещё", "чат" | "тред"]
-        | ["сделай" | "создай" | "создать" | "начни", "новый" | "другой", "чат" | "тред"]
-        | ["создай" | "сделай", "еще" | "ещё", "один", "чат" | "тред"] => Some(Intent::NewChat),
-        _ => None,
+
+    pub fn matches(&self, press: &Choice, digest: &str) -> bool {
+        self.ready.as_ref().is_some_and(|current| Rc::ptr_eq(&current.0, &press.0) && &*current.0 == digest)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identical_answers_have_independent_choices() {
+        let mut first = Request::default();
+        first.finish("answer".into());
+        let old = first.choice().unwrap();
+        assert!(first.matches(&old, "answer"));
+        assert!(!first.matches(&old, "edited"));
+        let mut other = Request::default();
+        other.finish("answer".into());
+        assert!(!other.matches(&old, "answer"));
+        first = Request::default();
+        assert!(first.choice().is_none());
+        first.finish("answer".into());
+        assert!(!first.matches(&old, "answer"));
     }
 }

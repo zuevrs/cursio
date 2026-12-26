@@ -1,11 +1,15 @@
-//! An ordinary send to an assistant can yield one proposed decision. Only its complete, successful answer can
-//! make the proposal. A replay never starts a watch and Keep remains the only way to accept the suggestion.
+//! Keep a short answer in the live transcript until its owner chooses it.
+//! Neither completing a turn nor opening Decisions writes to memory.
 
+use crate::assistants::request::{Choice, Request};
+use crate::assistant_memory::{book::Book, words};
+use crate::assistants::id::{AssistantId, ProjectId};
+use crate::chat_restart::fork_at::fingerprint;
 use super::assistants::Of;
 use super::*;
-use crate::assistant_memory::{record::Source, scope::Anchor};
+use crate::assistant_memory::record::Source;
 use crate::assistants::agent::Part;
-use crate::chat::{ChatLog, How, Item};
+use crate::chat::{ChatLog, Item};
 
 pub(super) struct Turn {
     of: Of,
@@ -14,40 +18,36 @@ pub(super) struct Turn {
     at: usize,
     replays: u32,
     fingerprint: String,
+    pub(super) request: Request,
 }
 
-/// The protocol in the assistant's standing note is a whole line, never a search in Markdown or a tool result.
-fn suggestion(reply: &str) -> Option<&str> {
-    if reply.len() > 2048 {
-        return None;
-    }
-    let line = reply.trim_end_matches(['\r', '\n']);
-    let words = line.strip_prefix("I suggest saving a project rule: ").or_else(|| line.strip_prefix("Предлагаю запомнить правило проекта: "))?;
-    if !words.starts_with(char::is_alphabetic) || !words.chars().all(|c| c.is_alphanumeric() || " .,-'’–—".contains(c))
-        || words.contains("--") || words.split_whitespace().count() < 2
-        || crate::typeahead::looks_secret(words) || crate::elicit::says_secret(words) || crate::report::redact(words) != words
+fn suggestion(reply: &str) -> Option<String> {
+    let line = reply.trim();
+    if line.len() > 2048 || line.contains(['\n', '\r']) || !line.starts_with(char::is_alphabetic)
+        || line.split_whitespace().count() < 2 || line.contains(['`', '<', '>', '"', '“', '”', '«', '»'])
+        || crate::typeahead::looks_secret(line) || crate::elicit::says_secret(line) || crate::report::redact(line) != line
     {
         return None;
     }
-    // A shell command can also be made up of ordinary words alone.
-    let first = words.split_whitespace().next()?.to_ascii_lowercase();
-    if matches!(first.as_str(), "git" | "rm" | "sudo" | "sh" | "bash" | "zsh" | "cmd" | "powershell" | "curl" | "wget" | "cargo" | "npm" | "python" | "python3" | "cursio") {
-        return None;
-    }
-    Some(words)
+    words::clean(line).ok()
 }
 
+mod answer;
+use answer::completed;
+
 impl Turn {
-    fn answer<'a>(&self, log: &'a ChatLog) -> Option<(&'a str, u32)> {
+    fn answer(&self, log: &ChatLog) -> Option<(String, u32)> {
+        if log.over || log.working.is_some() || log.replays != self.replays || log.history > self.at
+            || log.session.as_ref() != Some(&self.session)
+        {
+            return None;
+        }
         let Item::User { text, queued: false, files } = log.items.get(self.at)? else { return None };
         if log.author_of(self.at) != log.who || !files.is_empty() || crate::chat_restart::fork_at::fingerprint(text) != self.fingerprint {
             return None;
         }
-        // An adapter can announce missing model metadata before the first word.
-        // The notice itself must never become the source of a decision.
-        let mut rows = log.items.iter().skip(self.at + 1).skip_while(|row| matches!(row, Item::Thought(_) | Item::Note { bad: false, .. }));
-        let Item::Said(reply) = rows.next()? else { return None };
-        if !matches!(rows.next()?, Item::Footer { how: How::Fine, .. }) {
+        let reply = completed(&log.items[self.at + 1..])?;
+        if text.contains(reply.trim()) {
             return None;
         }
         let words = suggestion(reply)?;
@@ -70,61 +70,97 @@ impl Workspace {
         if of.binding.is_none() || !of.host.is_empty() || one.talks.agent != of.agent || log.replays != replays {
             return;
         }
-        self.assistants.notes.turns.insert(pane, Turn { of, session: session.to_owned(), revision: one.revision, at, replays, fingerprint: fingerprint.to_owned() });
+        self.assistants.notes.turns.insert(pane, Turn { of, session: session.to_owned(), revision: one.revision, at, replays, fingerprint: fingerprint.to_owned(), request: Request::default() });
     }
 
     pub(super) fn assistant_reply(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         // A failed or interrupted turn consumes the watch too. No later event can reuse it.
-        let Some(turn) = self.assistants.notes.turns.remove(&pane) else { return };
-        let Some(log) = self.panes.get(&pane).and_then(|p| p.terminal.read(cx).chat()) else { return };
-        if log.over || log.replays != turn.replays || log.history > turn.at || log.session.as_ref() != Some(&turn.session) {
-            return;
-        }
-        let Some((words, message)) = turn.answer(log) else { return };
+        let Some(mut turn) = self.assistants.notes.turns.remove(&pane) else { return };
+        if turn.request.choice().is_some() { return; }
+        let Some((text, _)) = self.checked_answer(pane, &turn, cx) else { return };
+        turn.request.finish(fingerprint(&text));
+        self.assistants.notes.turns.insert(pane, turn);
+        cx.notify();
+    }
+
+    fn checked_answer(&self, pane: PaneId, turn: &Turn, cx: &Context<Self>) -> Option<(String, u32)> {
+        let log = self.panes.get(&pane)?.terminal.read(cx).chat()?;
+        let answer = turn.answer(log)?;
         let base = self.assistants.store.read();
         if self.machine.is_some() || self.tie_of_pane(pane, &base, cx).as_ref() != Some(&turn.of) {
-            return;
+            return None;
         }
-        let Some((one, binding)) = base.sole_holder_of(&turn.session) else { return };
+        let (one, binding) = base.sole_holder_of(&turn.session)?;
         // ACP shortens the home folder to ~ in the greeting. Check the actual local folder against the current grant.
-        let Some(folder) = log.folder() else { return };
+        let folder = log.folder()?;
         if binding.part != Part::Talks || one.revision != turn.revision || one.talks.agent != turn.of.agent
             || !one.check_use("", &folder).is_ok_and(|clear| clear.project == turn.of.project)
         {
+            return None;
+        }
+        Some(answer)
+    }
+
+    pub(super) fn answer_choices(&self, id: &AssistantId, project: &ProjectId, book: &Book,
+        out: &mut Vec<gpui_kit::AnyElement>, cx: &mut Context<Self>)
+    {
+        let mut shown = 0;
+        for (&pane, turn) in &self.assistants.notes.turns {
+            if &turn.of.assistant != id || &turn.of.project != project { continue; }
+            let Some(choice) = turn.request.choice() else { continue };
+            let Some((text, _)) = self.checked_answer(pane, turn, cx) else { continue };
+            let key = words::key(&text);
+            if !turn.request.matches(&choice, &fingerprint(&text))
+                || book.of(id, project).any(|one| words::key(&one.text) == key)
+            {
+                continue;
+            }
+            let cancel = choice.clone();
+            out.push(Self::notes_line(tr!("Assistant reply").to_string(), self.theme.text_dim));
+            out.push(Self::notes_line(text, self.theme.text));
+            out.push(div().flex().flex_wrap().gap(px(crate::design::XS))
+                .child(self.notes_button(format!("assistant-answer-save-{shown}"), tr!("Save decision"), widgets::Kind::Secondary, cx,
+                    move |this, _, cx| this.choose_answer(pane, &choice, true, cx)))
+                .child(self.notes_button(format!("assistant-answer-cancel-{shown}"), tr!("Cancel"), widgets::Kind::Secondary, cx,
+                    move |this, _, cx| this.choose_answer(pane, &cancel, false, cx)))
+                .into_any_element());
+            shown += 1;
+        }
+    }
+
+    pub(super) fn choose_answer(&mut self, pane: PaneId, press: &Choice, save: bool, cx: &mut Context<Self>) {
+        let Some(turn) = self.assistants.notes.turns.get(&pane) else { return };
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        if card.id != turn.of.assistant || card.project() != Some(&turn.of.project)
+            || card.view != super::assistant_notes::View::Decisions
+        {
             return;
         }
-        let Ok(at) = Anchor::check(&base, &turn.of.assistant, &turn.of.project) else { return };
-        let title = log.title.as_deref().filter(|title| !crate::typeahead::looks_secret(title) && !crate::elicit::says_secret(title)).unwrap_or_default();
-        let made = self.assistants.notes.memory.change(|book, now| {
-            let from = Source {
-                host: String::new(), agent: turn.of.agent, thread: turn.session, message: Some(message),
-                task: None, title: title.to_string(), at: now,
-            };
-            book.put_forward(&at, words, Some(from), now)
-        });
-        if made.is_ok() {
-            self.assistants.forget_decisions();
-            self.notes_reload();
-            cx.notify();
+        let Some((text, message)) = self.checked_answer(pane, turn, cx) else { return };
+        if !turn.request.matches(press, &fingerprint(&text)) { return; }
+        if save {
+            let session = turn.session.clone();
+            let agent = turn.of.agent.clone();
+            let revision = turn.revision;
+            let made = self.notes_change(|book, now, snapshot, who, project| {
+                let at = super::assistant_notes::anchor_of(snapshot, who, project)?;
+                if !snapshot.sole_holder_of(&session).is_some_and(|(one, binding)|
+                    &one.id == who && one.revision == revision && binding.part == Part::Talks && one.talks.agent == agent)
+                {
+                    return Err(crate::assistant_memory::Fault::Scope(tr!("That assistant is not there any more")));
+                }
+                let from = Source {
+                    host: String::new(), agent, thread: session, message: Some(message),
+                    task: None, title: String::new(), at: now,
+                };
+                book.save(&at, &text, Some(from), now)
+            }, cx);
+            if made.is_err() { return; }
         }
+        self.assistants.notes.turns.remove(&pane);
+        cx.notify();
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::suggestion;
-
-    #[test]
-    fn only_a_whole_explicit_proposal_in_plain_words_is_eligible() {
-        let start = "I suggest saving a project rule: ";
-        assert_eq!(suggestion(&format!("{start}Use short labels.\n")), Some("Use short labels."));
-        assert_eq!(suggestion("Предлагаю запомнить правило проекта: Сохранять даты в UTC."), Some("Сохранять даты в UTC."));
-        for words in ["", "git status", "rm -rf build", "let value = 2", "/run check", "Use `git status`", "Save the password", "Use tabs\nMore text", "Hi\u{202e} there"] {
-            assert!(suggestion(&format!("{start}{words}")).is_none());
-        }
-        let line = format!("{start}Use short labels.");
-        for text in ["Use short labels.".to_string(), format!("> {line}"), format!("```\n{line}\n```"), format!("Here is an example:\n{line}")] {
-            assert!(suggestion(&text).is_none());
-        }
-    }
-}
+mod tests;
