@@ -88,20 +88,26 @@ impl Workspace {
         }
     }
 
-    pub(in crate::workspace) fn review_badge(&self, tie: &Of, book: &Book) -> String {
-        if self.machine.is_some() { return String::new() }
+    pub(in crate::workspace) fn review_badge(&self, tie: &Of, book: &Book) -> (String, Option<String>) {
+        if self.machine.is_some() { return (String::new(), None) }
         let Ok(prefs) = Preferences::read(&path_for(tie)) else {
-            return tr!("Review unavailable").to_string();
+            return (tr!("Review unavailable").to_string(), None);
         };
         let project = tie.project.as_str();
         let now = self.notes_now().max(0) as u64;
         let last = prefs.scans.get(project).map(|&(time, rev, _)| (time, rev));
         if prefs.pending(project, now, book.revision()) {
-            return tr!("Review pending").to_string();
+            return (tr!("Review pending").to_string(), None);
         }
         if last.is_some_and(|(_, rev)| rev == book.revision()) {
-            return prefs.summary(project, self.notes_now().max(0) as u64);
+            let preview = if prefs.setting(project).0 && prefs.scans[project].2 > 0 {
+                let snapshot = self.assistants.store.inspect();
+                Anchor::check(&snapshot, &tie.assistant, &tie.project).ok().and_then(|at| {
+                    candidates(book, &at, &prefs, now).into_iter().find(|row| row.due).map(|row| row.note.text)
+                })
+            } else { None };
+            return (prefs.summary(project, now), preview);
         }
-        String::new()
+        (String::new(), None)
     }
 }

@@ -9,13 +9,19 @@ fn facts_of(row: &Candidate, now: u64) -> String {
     ];
     facts.push(format!("v{}", one.revision));
     if row.reviewed { facts.push(tr!("Reviewed").to_string()); }
-    if row.due && row.aged { facts.push(tr!("Age limit reached").to_string()); }
-    if row.duplicate { facts.push(tr!("Similar wording").to_string()); }
+    if row.due && row.aged {
+        let days = now.saturating_sub(one.changed.max(one.made)) / age::DAY;
+        facts.push(tr_f!("Unchanged for {days} full days", days = days));
+    }
+    if row.peer.is_some() { facts.push(tr!("Repeated wording").to_string()); }
     if row.on_overview { facts.push(tr!("On overview").to_string()); }
     if pinned(one) { facts.push(tr!("Pinned").to_string()); }
     if one.required { facts.push(tr!("Required").to_string()); }
     if let Reach::Agent { agent } = &one.reach {
         facts.push(tr_f!("Only for {agent}", agent = agent));
+    }
+    if matches!(&one.reach, Reach::Project) {
+        facts.push(tr!("All agents in this Project").to_string());
     }
     facts.push(match &one.source {
         None => tr!("Written here").to_string(),
@@ -62,11 +68,27 @@ impl Workspace {
         if card.failed {
             body.push(Self::notes_line(tr!("Memory changed or couldn’t be saved. Reload to review it again.").to_string(), theme.text));
             foot.push(button("reload", tr!("Reload"), true, Action::Reload));
+        } else if card.batch.confirming {
+            let count = card.batch.count();
+            body.push(Self::notes_line(tr_f!("Keep {count} checked versions until they change?", count = count), theme.text));
+            for (i, row) in card.rows.iter().enumerate().filter(|(i, _)| card.batch.contains(*i)) {
+                body.push(Self::notes_line(facts_of(row, card.now), theme.text_dim));
+                if let Some((_, text)) = &row.peer {
+                    body.push(Self::notes_line(tr_f!("Matches {text}", text = text), theme.text_dim));
+                }
+                body.push(probe::named(div().flex_none().child(SharedString::from(row.note.text.clone())),
+                    move || format!("assistant-review-preview-{i}")).into_any_element());
+            }
+            foot.push(button("back", tr!("Back"), false, Action::Back));
+            foot.push(button("mark", tr!("Mark reviewed"), true, Action::Mark));
         } else if let Some(i) = card.selected {
             let one = &card.rows[i].note;
             body.push(Self::notes_line(facts_of(&card.rows[i], card.now), theme.text_dim));
             body.push(div().flex().flex_col().flex_none().min_w_0().text_color(theme.text)
                 .children(one.text.lines().map(|line| div().child(SharedString::from(line.to_string())))).into_any_element());
+            if let Some((_, text)) = &card.rows[i].peer {
+                body.push(Self::notes_line(tr_f!("Matches {text}", text = text), theme.text_dim));
+            }
             if matches!(card.asking, Some(Action::Keep)) {
                 body.push(Self::notes_line(tr!("Keep marks this version as reviewed until it changes.").to_string(), theme.text_dim));
                 foot.push(button("cancel", tr!("Cancel"), false, Action::Back));
@@ -88,6 +110,43 @@ impl Workspace {
             }
         } else {
             let (daily, threshold) = card.prefs.setting(card.tie.project.as_str());
+            if !card.all && card.rows.iter().any(|row| !row.due) {
+                body.push(button("all", tr!("Review other decisions"), false, Action::Toggle));
+            } else if card.all {
+                body.push(button("due", tr!("Show flagged decisions"), false, Action::Toggle));
+            }
+            if card.rows.is_empty() || (!card.all && !card.rows.iter().any(|row| row.due)) {
+                body.push(Self::notes_line(tr!("No decisions need review in this Project.").to_string(), theme.text));
+            }
+            let mut group = None;
+            for (i, candidate) in card.rows.iter().enumerate().filter(|(_, row)| row.due || card.all) {
+                let one = &candidate.note;
+                let heading = if !candidate.due { tr!("Other decisions") }
+                    else if candidate.peer.is_some() { tr!("Repeated wording") }
+                    else { tr!("Age limit reached") };
+                if group != Some(heading) {
+                    let title = if candidate.due && candidate.peer.is_none() {
+                        tr_f!("Unchanged for at least {days} days", days = threshold)
+                    } else {
+                        heading.to_string()
+                    };
+                    body.push(Self::notes_line(title, theme.text));
+                    group = Some(heading);
+                }
+                let mut actions = div().flex().flex_wrap().gap(px(controls::MD));
+                if candidate.due {
+                    let checked = card.batch.contains(i);
+                    let label = if checked { tr!("Uncheck") } else { tr!("Check") };
+                    actions = actions.child(button(&format!("check-{i}"), label, checked, Action::Check(i)));
+                }
+                let mut row = div().flex().flex_col().flex_none().gap(px(design::XS)).p(px(design::SM)).bg(design::wash(&theme))
+                    .child(Self::notes_line(facts_of(candidate, card.now), theme.text_dim))
+                    .child(div().truncate().child(SharedString::from(one.text.clone())));
+                if let Some((_, text)) = &candidate.peer {
+                    row = row.child(Self::notes_line(tr_f!("Matches {text}", text = text), theme.text_dim));
+                }
+                body.push(row.child(actions.child(button(&format!("open-{i}"), tr!("Review"), false, Action::Open(i)))).into_any_element());
+            }
             let label = if daily { tr!("Automatic review on") } else { tr!("Automatic review off") };
             let mut schedule = div().flex().flex_wrap().gap(px(controls::MD))
                 .child(button("daily", label, daily, Action::Daily));
@@ -106,30 +165,23 @@ impl Workspace {
             }
             body.push(ages.flex_none().into_any_element());
             body.push(Self::notes_line(tr!("Similar decisions can still appear. Nothing is removed automatically.").to_string(), theme.text_dim));
-            if !card.all && card.rows.iter().any(|row| !row.due) {
-                body.push(button("all", tr!("Review other decisions"), false, Action::Toggle));
-            } else if card.all {
-                body.push(button("due", tr!("Show flagged decisions"), false, Action::Toggle));
+            let count = card.batch.count();
+            let total = card.rows.iter().filter(|row| row.due).count();
+            if total > 0 {
+                foot.push(Self::notes_line(tr_f!("Checked {count} of {total}", count = count, total = total), theme.text));
             }
-            if card.rows.is_empty() || (!card.all && !card.rows.iter().any(|row| row.due)) {
-                body.push(Self::notes_line(tr!("No decisions need review in this Project.").to_string(), theme.text));
+            if count > 0 {
+                foot.push(button("preview", tr!("Review selection"), true, Action::Preview));
+            } else {
+                foot.push(button("reload", tr!("Refresh"), false, Action::Reload));
             }
-            for (i, candidate) in card.rows.iter().enumerate().filter(|(_, row)| row.due || card.all) {
-                let one = &candidate.note;
-                let row = div().flex().flex_col().flex_none().gap(px(design::XS)).p(px(design::SM)).bg(design::wash(&theme))
-                    .child(Self::notes_line(facts_of(candidate, card.now), theme.text_dim))
-                    .child(div().truncate().child(SharedString::from(one.text.clone())))
-                    .child(button(&format!("open-{i}"), tr!("Review"), false, Action::Open(i)));
-                body.push(row.into_any_element());
-            }
-            foot.push(button("reload", tr!("Refresh"), false, Action::Reload));
         }
         foot.push(self.notes_button("assistant-review-close".into(), tr!("Close"), widgets::Kind::Quiet, cx, |this, window, cx| {
             this.close_review(window, cx);
         }));
         let wide = (width - 24.0).clamp(1.0, 480.0);
         let room = (height - 24.0).max(1.0);
-        let scroll = div().id("assistant-review-list").flex().flex_col().min_h_0().gap(px(controls::MD))
+        let scroll = div().id(if card.batch.confirming { "assistant-review-preview" } else { "assistant-review-list" }).flex().flex_col().min_h_0().gap(px(controls::MD))
             .overflow_y_scroll().max_h(px((room - 140.0).clamp(64.0, 440.0))).children(body);
         let frame = anatomy::sheet_frame(&theme).absolute().top(px(((height - 580.0) / 2.0).max(12.0)))
             .left(px((width - wide) / 2.0)).w(px(wide)).max_h(px(room)).min_h_0()
@@ -143,7 +195,7 @@ impl Workspace {
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 cx.stop_propagation();
                 if event.keystroke.key == "escape" && !event.is_held {
-                    if this.review.as_ref().is_some_and(|card| card.selected.is_some()) {
+                    if this.review.as_ref().is_some_and(|card| card.batch.confirming || card.selected.is_some()) {
                         this.review_act(Action::Back, window, cx);
                     } else {
                         this.close_review(window, cx);

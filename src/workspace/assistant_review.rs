@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 mod age;
+mod batch;
 mod daily;
 mod settings;
 mod sweep;
@@ -16,7 +17,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Preferences {
     #[serde(default)]
     projects: BTreeMap<String, (bool, u32)>,
@@ -64,7 +65,7 @@ fn receipt(one: &Decision) -> String {
 
 struct Candidate {
     note: Decision,
-    duplicate: bool,
+    peer: Option<(String, String)>,
     on_overview: bool,
     due: bool,
     reviewed: bool,
@@ -80,7 +81,7 @@ fn candidates(book: &Book, at: &Anchor, prefs: &Preferences, now: u64) -> Vec<Ca
 }
 
 fn classify(mut notes: Vec<&Decision>, at: &Anchor, prefs: &Preferences, now: u64, include_reviewed: bool) -> Vec<Candidate> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = std::collections::HashMap::new();
     let mut rows = Vec::new();
     // Prefer a protected copy, then the newest. Similar wording in another
     // agent's scope is not a duplicate.
@@ -99,17 +100,19 @@ fn classify(mut notes: Vec<&Decision>, at: &Anchor, prefs: &Preferences, now: u6
         // Book already rejects identical words. Also catch punctuation-only
         // variations without conflating different paths or numeric values.
         let key = words::key(&one.text);
-        let duplicate = !seen.insert((agent, age::wording(&key)));
+        let group = (agent, age::wording(&key));
+        let peer = seen.get(&group).map(|other: &&Decision| (receipt(other), other.text.clone()));
+        seen.entry(group).or_insert(one);
         let reviewed = retained(one);
         if reviewed && !include_reviewed {
             continue;
         }
         let changed = one.changed.max(one.made);
         let aged = age::due(now, changed, None, prefs.setting(at.project().as_str()).1, false);
-        let due = !reviewed && flaggable(one) && (aged || duplicate);
-        rows.push(Candidate { note: one.clone(), reviewed, aged, duplicate, on_overview: overview.contains(&one.id), due });
+        let due = !reviewed && flaggable(one) && (aged || peer.is_some());
+        rows.push(Candidate { note: one.clone(), reviewed, aged, peer, on_overview: overview.contains(&one.id), due });
     }
-    rows.sort_by_key(|row| (!row.due, row.note.required || pinned(&row.note), !row.duplicate, row.note.changed.max(row.note.made)));
+    rows.sort_by_key(|row| (!row.due, row.note.required || pinned(&row.note), row.peer.is_none(), row.note.changed.max(row.note.made)));
     rows
 }
 
@@ -133,6 +136,7 @@ pub(super) struct Review {
     path: PathBuf,
     prefs: Preferences,
     rows: Vec<Candidate>,
+    batch: batch::Batch,
     all: bool,
     selected: Option<usize>,
     asking: Option<Action>,
@@ -143,6 +147,9 @@ pub(super) struct Review {
 #[derive(Clone, Copy)]
 enum Action {
     Reload,
+    Check(usize),
+    Preview,
+    Mark,
     Toggle,
     Daily,
     Weekly,
@@ -186,26 +193,26 @@ impl Workspace {
         };
         let path = daily::path_for(&tie);
         let book = self.assistants.notes.memory.inspect();
-        let Ok(mut prefs) = Preferences::read(&path) else {
-            self.review_unavailable(window, cx);
-            return;
-        };
-        if !matches!(book.found(), crate::assistant_memory::file::Found::Read | crate::assistant_memory::file::Found::Nothing) {
-            self.review_unavailable(window, cx);
-            return;
-        }
+        let loaded = Preferences::read(&path);
+        let unreadable = loaded.is_err() || !matches!(book.found(),
+            crate::assistant_memory::file::Found::Read | crate::assistant_memory::file::Found::Nothing);
+        let mut prefs = loaded.unwrap_or_default();
         let now = self.notes_now().max(0) as u64;
-        let rows = classify(book.of(at.assistant(), at.project()).collect(), &at, &prefs, now, true);
+        let rows = if unreadable {
+            Vec::new()
+        } else {
+            classify(book.of(at.assistant(), at.project()).collect(), &at, &prefs, now, true)
+        };
         let mut next = prefs.clone();
         next.record(&at, &book, now, &rows);
-        let failed = next != prefs && prefs.replace(&path, &next).is_err();
+        let failed = unreadable || (next != prefs && prefs.replace(&path, &next).is_err());
         if !failed {
             prefs = next;
             self.assistants.pages.borrow_mut().clear();
         }
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.review = Some(Review { pane, tie, revision, focus, name, path, prefs, rows, all: false, selected: None, asking: None, now, failed });
+        self.review = Some(Review { pane, tie, revision, focus, name, path, prefs, rows, batch: Default::default(), all: false, selected: None, asking: None, now, failed });
         cx.notify();
     }
 
@@ -230,6 +237,10 @@ impl Workspace {
             self.load_review(card.pane, card.tie, window, cx);
             return;
         }
+        if card.failed {
+            self.review = Some(card);
+            return;
+        }
         let memory = self.assistants.notes.memory.clone();
         let result = match action {
             Action::Weekly => {
@@ -251,6 +262,24 @@ impl Workspace {
                 next.configure(project, next.setting(project).0, days);
                 card.prefs.replace(&card.path, &next)
             }
+            Action::Check(_) | Action::Preview => {
+                match action {
+                    Action::Check(i) => card.batch.toggle(&card.rows, i),
+                    Action::Preview => card.batch.confirming = card.batch.count() > 0,
+                    _ => unreachable!(),
+                }
+                self.review = Some(card);
+                cx.notify();
+                return;
+            }
+            Action::Mark => {
+                memory.change(|book, now| {
+                    let stale = crate::assistant_memory::Fault::Stale { revision: card.revision };
+                    let Some((fresh, _, _)) = self.review_anchor(card.pane, &card.tie, cx)
+                        .filter(|(_, _, revision)| *revision == card.revision) else { return Err(stale) };
+                    card.batch.submit(&card.rows, book, &fresh, &card.prefs, &card.path, now).map_err(|_| stale)
+                }).map_err(|_| ())
+            }
             Action::Toggle => {
                 card.all = !card.all;
                 self.review = Some(card);
@@ -258,7 +287,9 @@ impl Workspace {
                 return;
             }
             Action::Back => {
-                if card.asking.is_some() {
+                if card.batch.confirming {
+                    card.batch.confirming = false;
+                } else if card.asking.is_some() {
                     card.asking = None;
                 } else {
                     card.selected = None;
@@ -324,6 +355,7 @@ impl Workspace {
         };
         if result.is_err() {
             card.failed = true;
+            card.batch = Default::default();
             card.asking = None;
             card.rows.clear();
             card.selected = None;

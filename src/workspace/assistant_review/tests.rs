@@ -162,3 +162,74 @@ fn restored_window_reviews_only_consented_live_scopes_and_does_not_move_bad_data
     assert!(sweep::sweep_in(&invalid, &memory, now * 4, &folder).is_empty());
     assert_eq!(std::fs::read(broken).unwrap(), b"{");
 }
+
+#[test]
+fn checked_versions_commit_together_after_reload_and_stay_local() {
+    let mut snapshot = fixtures::empty();
+    let draft = fixtures::of_project("Mira", "/work/example");
+    let project = draft.allowed[0].project.clone();
+    let id = snapshot.create(draft, 1).unwrap();
+    let at = Anchor::check(&snapshot, &id, &project).unwrap();
+    let neighbour = snapshot.create(fixtures::of_project("Pip", "/work/example"), 1).unwrap();
+    let other = Anchor::check(&snapshot, &neighbour, &project).unwrap();
+    let memory = Memory::at(fixtures::place("batch-book"));
+    let path = fixtures::place("batch-prefs");
+    let now = age::DAY * 10;
+    let first = memory.change(|book, _| book.save(&at, "Build locally.", None, now)).unwrap();
+    let peer = memory.change(|book, _| book.save(&at, "Build locally", None, now + 1)).unwrap();
+    memory.change(|book, _| book.save(&at, "Run checks offline", None, 1)).unwrap();
+    memory.change(|book, _| book.save(&other, "Build locally.", None, 1)).unwrap();
+    memory.change(|book, _| book.save(&at, "Use temporary files", None, 1)).unwrap();
+    let before = memory.inspect();
+    let prefs = Preferences::read(&path).unwrap();
+    let shown = candidates(&before, &at, &prefs, now);
+    assert_eq!(shown.iter().filter(|row| row.due).count(), 3);
+    assert_eq!(shown[0].note.id, first);
+    let mut batch = batch::Batch::default();
+    for i in 0..shown.len() { batch.toggle(&shown, i); }
+    assert_eq!(batch.count(), 3);
+    assert!(batch.submit(&shown, &before, &at, &prefs, &path, now).is_err());
+    batch.confirming = true;
+    assert!(batch.submit(&shown, &before, &other, &prefs, &path, now).is_err());
+    memory.change(|book, _| book.edit(&at, &peer, before.get(&peer).unwrap().revision, "Use a sandbox", now)).unwrap();
+    assert!(batch.submit(&shown, &memory.inspect(), &at, &prefs, &path, now).is_err());
+    assert!(Preferences::read(&path).unwrap().kept.is_empty());
+    let latest = memory.inspect();
+    let retry = candidates(&latest, &at, &prefs, now);
+    let mut checked = batch::Batch::default();
+    checked.toggle(&retry, 0);
+    checked.toggle(&retry, 1);
+    checked.confirming = true;
+    let mut racing = prefs.clone();
+    racing.set_weekly(project.as_str(), true);
+    prefs.replace(&path, &racing).unwrap();
+    assert!(checked.submit(&retry, &latest, &at, &prefs, &path, now).is_err());
+    assert!(Preferences::read(&path).unwrap().kept.is_empty());
+    memory.change(|book, _| checked.submit(&retry, book, &at, &racing, &path, now)
+        .map_err(|_| crate::assistant_memory::Fault::Stale { revision: 0 })).unwrap();
+    let saved = Preferences::read(&path).unwrap();
+    assert_eq!(saved.kept.len(), 2);
+    assert!(saved.weekly.contains(project.as_str()));
+    assert!(candidates(&memory.inspect(), &at, &saved, now).iter().all(|row| !row.due));
+    assert_eq!(candidates(&memory.inspect(), &other, &saved, now).iter().filter(|row| row.due).count(), 1);
+    assert_eq!(latest.revision(), memory.inspect().revision());
+    assert_eq!(latest.all(), memory.inspect().all());
+}
+
+#[test]
+fn same_words_for_another_recipient_do_not_trigger_a_check() {
+    let mut snapshot = fixtures::empty();
+    let draft = fixtures::of_project("Mira", "/work/example");
+    let project = draft.allowed[0].project.clone();
+    let id = snapshot.create(draft, 1).unwrap();
+    let at = Anchor::check(&snapshot, &id, &project).unwrap();
+    let memory = Memory::at(fixtures::place("batch-reach"));
+    let key = memory.change(|book, _| book.save(&at, "Keep files local.", None, 1)).unwrap();
+    memory.change(|book, _| book.save(&at, "Keep files local", None, 1)).unwrap();
+    let before = memory.inspect();
+    let prefs = Preferences::read(&fixtures::place("reach-prefs")).unwrap();
+    assert_eq!(candidates(&before, &at, &prefs, 2).iter().filter(|row| row.due).count(), 1);
+    let agent = Reach::Agent { agent: "local-test".into() };
+    memory.change(|book, _| book.narrow(&at, &key, before.get(&key).unwrap().revision, agent, 2)).unwrap();
+    assert!(candidates(&memory.inspect(), &at, &prefs, 2).iter().all(|row| !row.due && row.peer.is_none()));
+}
