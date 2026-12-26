@@ -642,6 +642,10 @@ impl Workspace {
         crate::chat_states::cold::age_of(sessions::wall_now(), past.at)
     }
 
+    pub(in crate::workspace) fn thread_pinned(&self, key: &str) -> bool {
+        self.files.card.marks.pinned(key)
+    }
+
     pub(in crate::workspace) fn thread_marks(&self, agent: &str, session: &str, at: Option<SystemTime>) -> (String, bool) {
         let key = session_marks::key_of(agent, session);
         let archived = self.files.card.marks.standing(&key, at).in_the_fold();
@@ -944,7 +948,7 @@ impl Workspace {
     }
 
     /// Pins the session, or lets go of its pin: what the menu line and the hover button of a row both do.
-    pub(super) fn toggle_session_pin(&mut self, key: &str, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn toggle_session_pin(&mut self, key: &str, cx: &mut Context<Self>) {
         let pinned = self.files.card.marks.pinned(key);
         self.mark_session(key, Edit::Pin(!pinned), cx);
     }
