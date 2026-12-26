@@ -121,6 +121,13 @@ impl Workspace {
     /// The heading: its word at the left and, at the right, the plus that opens the sheet that makes an assistant, over the plus (`open_assistant_sheet_at`). Nothing is made until the sheet is saved.
     fn assistant_head(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let search = controls::small_button("side-assistants-search", assets::SEARCH, theme)
+            .on(Tone::Ground)
+            .tip_said(tr!("Search assistants"), None)
+            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.open_assistant_search(event.position(), window, cx);
+            }));
         let plus = controls::small_button("side-assistants-new", assets::PLUS, theme)
             .on(Tone::Ground)
             .tip_said(tr!("New assistant"), None)
@@ -128,7 +135,9 @@ impl Workspace {
                 cx.stop_propagation();
                 this.open_assistant_sheet_at(None, Some(event.position()), window, cx);
             }));
-        let held = div().flex_none().w(px(MORE)).h(px(HEAD)).flex().items_center().justify_end().child(plus);
+        let held = div().flex_none().w(px(MORE * 2.0)).h(px(HEAD)).flex().items_center().justify_end()
+            .child(probe::named(search, || "side-assistants-search".to_string()))
+            .child(probe::named(plus, || "side-assistants-new".to_string()));
         div()
             .w_full()
             .h(px(HEAD))
@@ -137,7 +146,7 @@ impl Workspace {
             .justify_between()
             .px(px(design::SM))
             .child(div().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text_dim).font_weight(crate::theme::medium()).child(tr!("Assistants")))
-            .child(probe::named(held, || "side-assistants-new".to_string()))
+            .child(held)
             .into_any_element()
     }
 
@@ -665,8 +674,12 @@ impl Workspace {
     }
 
     fn thread_items(&self, line: &Line, cx: &gpui_kit::App) -> Vec<Item> {
+        self.assistant_items(line, false, cx)
+    }
+
+    fn assistant_items(&self, line: &Line, searching: bool, cx: &gpui_kit::App) -> Vec<Item> {
         let state = &self.assistants.branches;
-        if !state.open.contains(line.id.as_str()) {
+        if !searching && !state.open.contains(line.id.as_str()) {
             return Vec::new();
         }
         let snapshot = self.assistants_seen().snapshot;
@@ -699,6 +712,9 @@ impl Workspace {
                 continue;
             }
             let past = self.assistant_session_row(&binding.who.agent, session);
+            if searching && (past.is_some_and(|row| row.archived) || !crate::assistants::reopen::eligible(&snapshot, &line.id, binding)) {
+                continue;
+            }
             if past.is_some_and(|row| row.cwd != std::path::Path::new(&folder.root)) {
                 continue;
             }
@@ -735,7 +751,7 @@ impl Workspace {
             }));
         }
         threads.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
-        let all = state.all.contains(line.id.as_str());
+        let all = searching || state.all.contains(line.id.as_str());
         let indices = recent_indices(
             threads.len(), all,
             threads.iter().position(|(_, item)| item.selected),
@@ -744,7 +760,7 @@ impl Workspace {
         let overflow = threads.len() > RECENT;
         let unread = !all && threads.iter().enumerate().any(|(i, (_, item))| item.unread && !indices.contains(&i));
         rows.extend(threads.into_iter().enumerate().filter(|(i, _)| all || indices.contains(i)).map(|(_, (_, item))| item));
-        if overflow {
+        if overflow && !searching {
             rows.push(Item {
                 live: None, key: "more".into(), title: if all { tr!("Show less") } else { tr!("Show all") }.to_string(),
                 detail: String::new(), selected: false, unread, action: Action::More,
@@ -853,4 +869,192 @@ mod tests {
 
 pub(super) fn group_for_picker(id: &AssistantId) -> Option<(u64, String)> {
     group_menu::snapshot().group(id.as_str()).map(|n| (n, group_menu::label(n)))
+}
+
+mod search;
+
+struct Destination {
+    assistant: AssistantId,
+    revision: u64,
+    thread: Option<crate::assistants::binding::Binding>,
+    home: bool,
+    title: String,
+    context: String,
+    index: String,
+}
+
+impl Workspace {
+    fn assistant_destinations(&self, cx: &gpui_kit::App) -> Vec<Destination> {
+        let snapshot = self.assistants_seen().snapshot;
+        let mut results = Vec::new();
+        for line in self.assistant_lines(cx) {
+            let Some(one) = snapshot.get(&line.id).filter(|one| one.is_active()) else { continue };
+            let mut threads = Vec::new();
+            for item in self.assistant_items(&line, true, cx) {
+                let Action::Thread(project, key) = item.action else { continue };
+                let Some(binding) = one.bindings.iter().find(|b| b.id.as_str() == key && b.project == project) else { continue };
+                let Some(folder) = one.allowed.iter().find(|f| f.project == project) else { continue };
+                let label = self.folder_label(std::path::Path::new(&folder.root));
+                let project_name = if one.allowed.len() == 1 { label } else { item.detail };
+                let context = format!("#{} · {} · {}", binding.generation, line.name, project_name);
+                threads.push(Destination {
+                    assistant: line.id.clone(), revision: one.revision, thread: Some(binding.clone()), home: false,
+                    index: search::index(&[&line.name, &line.role, &item.title, &context, &folder.root]),
+                    title: item.title, context,
+                });
+            }
+            // Home needs a host pane. Prefer the current conversation, then the most recent eligible one.
+            let binding = threads.iter().filter_map(|row| row.thread.as_ref()).find(|binding| {
+                self.tabs.get(self.active).and_then(|tab| self.panes.get(&tab.focused))
+                    .is_some_and(|pane| Self::session_at_work(pane.terminal.read(cx)) == binding.conversation.as_deref())
+            }).or_else(|| threads.first()?.thread.as_ref()).cloned();
+            let title = format!("{} · {}", line.name, if binding.is_some() { tr!("Home") } else { tr!("Settings") });
+            let context = [&line.place, &line.role, &line.agent].into_iter().map(String::as_str)
+                .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+            results.push(Destination {
+                assistant: line.id, revision: one.revision, thread: binding, home: true,
+                index: search::index(&[&title, &context]), title, context,
+            });
+            results.extend(threads);
+        }
+        results
+    }
+
+    fn visit_destination(&mut self, row: &Destination, window: &mut Window, cx: &mut Context<Self>) {
+        let snapshot = self.assistants.store.read();
+        let current = snapshot.get(&row.assistant).filter(|one| one.is_active()).map(|one| one.revision);
+        if self.machine.is_some() || !search::current(row.revision, current, row.thread.as_ref(), |binding| {
+            crate::assistants::reopen::eligible(&snapshot, &row.assistant, binding)
+        }) {
+            self.notice_error(tr!("Search assistants again"), cx);
+            return;
+        }
+        if let Some(binding) = &row.thread {
+            self.open_bound_thread(&row.assistant, &binding.project, binding.id.as_str(), window, cx);
+        }
+        if row.home {
+            if self.assistant_in_front(cx).as_ref() == Some(&row.assistant) {
+                let pane = self.tabs[self.active].focused;
+                self.space_show(pane, cx);
+                self.focus_pane(pane, window, cx);
+            } else if row.thread.is_none() {
+                // An assistant without a conversation has no Home pane yet.
+                // Keep creation and permission choices behind an explicit click.
+                let act = self.assistant_act(row.assistant.as_str(), cx);
+                if matches!(act, super::assistants::Act::Front(_)) {
+                    self.assistant_do(act, window, cx);
+                } else {
+                    self.open_assistant_sheet(Some(row.assistant.clone()), window, cx);
+                }
+            }
+        }
+    }
+
+    fn open_assistant_search(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let results = Rc::new(self.assistant_destinations(cx));
+        let (theme, this) = (self.theme, cx.entity().downgrade());
+        // The field is made here, so that the window can hold it while the menu is up: a script's `type` is given to it (`Workspace::type_text`).
+        let field = cx.new(|cx| Field::new(tr!("Search assistants"), theme, 12.5, window, cx));
+        let held = field.clone();
+        let popup = crate::controls::build_menu(window, cx, Some(424.0), move |menu, window, cx| {
+            let menu = menu.min_w(px(320.0));
+            let focus = field.read(cx).focus.clone();
+            // The field is given to what makes the rows each time, not kept by it: what the field's listener holds lives as long as the field, and a field that held itself would
+            // never be let go of when its menu is shut.
+            let build = Rc::new({
+                let results = results.clone();
+                move |menu: PopupMenu, query: &str, field: &Entity<Field>| assistant_results(menu.item(assistant_field(field, theme)), &results, query, &this, theme)
+            });
+            {
+                let build = build.clone();
+                cx.subscribe_in(&field, window, move |menu: &mut PopupMenu, field, _: &FieldEvent, window, cx| {
+                    let query = field.read(cx).text().to_string();
+                    menu.rebuild(window, cx, |menu, _, _| build(menu, &query, field));
+                    let presses = if query.trim().is_empty() { 1 } else { 2 };
+                    window.defer(cx, move |window, cx| assistant_down(presses, window, cx));
+                })
+                .detach();
+            }
+            // The window gives the keyboard to the first row of a menu when it has put it up, one turn after this: the field takes it after that, so that what is typed is what is
+            // searched for, and the first press of the arrow down begins at the first row.
+            window.defer(cx, move |window, cx| {
+                window.defer(cx, move |window, cx| {
+                    focus.focus(window, cx);
+                    assistant_down(1, window, cx);
+                });
+            });
+            build(menu, "", &field)
+        });
+
+        self.show_tab_menu("assistant-search", None, at, popup, window, cx);
+        if let Some(menu) = self.sidebar.menu.as_mut() {
+            menu.field = Some(held);
+        }
+    }
+}
+
+fn assistant_field(field: &Entity<Field>, theme: Theme) -> PopupMenuItem {
+    let field = field.clone();
+    crate::controls::menu_item(move |_, _| {
+        let row = div()
+            .w_full()
+            .h(px(28.0))
+            .mb(px(controls::XS))
+            .px(px(controls::SM))
+            .flex()
+            .items_center()
+            .gap(px(controls::SM - 2.0))
+            .border_b_1()
+            .border_color(design::row_rule(&theme, Tone::Floating))
+            .child(glyph(assets::SEARCH, controls::ICON, theme.text_faint))
+            .child(div().flex_1().min_w_0().child(field.clone()));
+        probe::named(row, || "assistant-search-filter".to_string())
+    })
+    .disabled(true)
+}
+
+/// What a query that nothing matches says: one quiet row that cannot be chosen.
+fn assistant_empty(theme: Theme) -> PopupMenuItem {
+    crate::controls::menu_item(move |_, _| {
+        probe::named(
+            div().w_full().h(px(controls::MENU_ROW)).flex().items_center().px(px(controls::XS)).text_size(px(12.5)).text_color(theme.text_faint).child(tr!("No matches")),
+            || "assistant-search-nothing".to_string(),
+        )
+    })
+    .disabled(true)
+}
+
+fn assistant_down(times: usize, window: &mut Window, cx: &mut gpui_kit::App) {
+    for _ in 0..times {
+        window.dispatch_action(Box::new(gpui_kit::base::actions::SelectDown), cx);
+    }
+}
+
+fn assistant_results(
+    mut menu: PopupMenu, results: &Rc<Vec<Destination>>, query: &str,
+    owner: &gpui_kit::WeakEntity<Workspace>, theme: Theme,
+) -> PopupMenu {
+    let folded = query.to_lowercase();
+    let words = folded.split_whitespace().collect::<Vec<_>>();
+    let mut count = 0;
+    for (index, row) in results.iter().enumerate().filter(|(_, row)| search::matches(&row.index, &words)) {
+        let name = format!("assistant-result-{count}");
+        count += 1;
+        let title = row.title.clone();
+        let context = row.context.clone();
+        let owner = owner.clone();
+        let rows = results.clone();
+        menu = menu.item(controls::menu_item(move |_, _| {
+            let item = div().w_full().min_w_0().flex().flex_col().py(px(controls::XS)).px(px(controls::SM))
+                .child(div().truncate().text_size(px(13.0)).text_color(theme.text).child(title.clone()))
+                .child(div().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(context.clone()));
+            probe::named(item, || name.clone())
+        }).on_click(move |_, window, cx| {
+            owner.update(cx, |this, cx| {
+                this.close_tab_menu(window, cx);
+                this.visit_destination(&rows[index], window, cx);
+            }).ok();
+        }));
+    }
+    if count == 0 { menu.item(assistant_empty(theme)) } else { menu }
 }

@@ -131,7 +131,9 @@ impl Workspace {
             return;
         }
         // The filter of the strip's project menu, when the keyboard is there.
-        if let Some(field) = self.scope_field()
+        if let Some(field) = self.scope_field().or_else(|| {
+            self.sidebar.menu.as_ref().filter(|menu| menu.layer == "assistant-search").and_then(|menu| menu.field.clone())
+        })
             && field.read(cx).focus.is_focused(window)
         {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
