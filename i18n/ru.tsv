@@ -13045,3 +13045,12 @@ omp returned an unreadable side answer. Try again.	Не удалось проч�
 Review changes for bugs and missing tests	Проверять изменения на ошибки и пропущенные тесты
 Plan a change in small steps	Разбивать изменения на небольшие шаги
 Write a guide for new contributors	Писать инструкции для новых участников
+
+Review your draft and send it when ready.	Проверьте черновик и отправьте его, когда будете готовы.
+Sign in again to continue.	Войдите снова, чтобы продолжить.
+Sign in again, then review your message before retrying.	Войдите снова и проверьте сообщение перед повторной отправкой.
+Sign-in failed. Try signing in again.	Войти не удалось. Попробуйте ещё раз.
+The account changed. Switch back to the original account and resume this Thread.	Аккаунт изменился. Вернитесь к исходному аккаунту и возобновите этот Тред.
+The original session did not open. Resume this Thread again.	Исходная сессия не открылась. Попробуйте снова возобновить этот Тред.
+This account cannot use the service. Check your account settings.	У этого аккаунта нет доступа к сервису. Проверьте настройки аккаунта.
+{n} day ago	{n} день назад	{n} дня назад	{n} дней назад
