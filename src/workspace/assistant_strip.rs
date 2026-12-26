@@ -76,7 +76,7 @@ impl Workspace {
         }
         let front = self.assistant_in_front(cx);
         let mut rows: Vec<gpui_kit::AnyElement> = vec![self.assistant_head(cx)];
-        let (ordered, hidden) = self.strip_order(lines, cx);
+        let (ordered, hidden) = self.assistant_strip_order(lines, cx);
         for (line, group) in ordered {
             rows.push(self.assistant_row(line, group, front.as_ref() == Some(&line.id), cx));
             self.branch_rows(line, &mut rows, cx);
@@ -99,7 +99,7 @@ impl Workspace {
         Some(probe::named(strip, || "side-assistants".to_string()).into_any_element())
     }
 
-    fn strip_order<'a>(&self, lines: &'a [Line], cx: &gpui_kit::App) -> (Vec<(&'a Line, Option<u64>)>, Option<Pulse>) {
+    fn assistant_strip_order<'a>(&self, lines: &'a [Line], cx: &gpui_kit::App) -> (Vec<(&'a Line, Option<u64>)>, Option<Pulse>) {
         let front = self.assistant_in_front(cx);
         let groups = group_menu::snapshot();
         let mut ordered: Vec<_> = lines.iter().collect();
@@ -500,7 +500,7 @@ impl Workspace {
         if self.assistants.branches.open.is_empty() {
             return base.min(self.branch_limit(viewport));
         }
-        let (ordered, _) = self.strip_order(lines, cx);
+        let (ordered, _) = self.assistant_strip_order(lines, cx);
         let extra: usize = ordered.iter().map(|(line, _)| self.thread_items(line, cx).len()).sum();
         (base + extra as f32 * LINE).min(self.branch_limit(viewport))
     }

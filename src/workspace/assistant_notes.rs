@@ -1309,7 +1309,8 @@ impl Workspace {
                     card.fault = Some(tr!("Save your draft first.").to_string());
                 } else if let Some(words) = card.recovery.take() {
                     card.draft.update(cx, |field, cx| field.preset(&words, window, cx));
-                    window.focus(&card.draft.read(cx).focus, cx);
+                    let focus = card.draft.read(cx).focus.clone();
+                    window.focus(&focus, cx);
                 }
                 cx.notify();
             }));
