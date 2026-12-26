@@ -144,7 +144,7 @@ impl Workspace {
                     } else {
                         preview.push(tr!("Include at least one field. Exclude secrets and long fields.").to_string());
                     }
-                    tr!("Included in the copy")
+                    tr!("Template contents")
                 } else {
                     preview.push(tr!("New draft without Project or access").to_string());
                     rows.push(("assistant-share-draft", tr!("Open new draft"), Step::Draft(item.clone())));

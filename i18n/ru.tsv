@@ -12859,7 +12859,6 @@ Check both absolute Piper paths and the .onnx model, or select System	Прове
 Check start	Проверить запуск
 Check the Piper executable, .onnx model and .onnx.json file, then try again	Проверьте исполняемый файл Piper, модель .onnx и файл .onnx.json, затем повторите попытку
 Check the assistant’s folder and Project access, then reopen Files.	Проверьте папку ассистента и доступ к проекту, затем снова откройте файлы.
-Choose a built-in role for this template	Выберите встроенную роль для шаблона
 Choose a time or a file change in this window.	В этом окне выберите время или изменение файлов.
 Choose a trusted executable and .onnx model with its .onnx.json file. Then select Piper	Выберите доверенную программу, модель .onnx и соседний файл .onnx.json. Затем выберите Piper
 Choose local Piper files below to enable the engine switch	Выберите файлы Piper ниже, чтобы включить переключатель движка
@@ -12867,9 +12866,7 @@ Codex subscription voice	Голос по подписке Codex
 Configured Automations can also request tasks.	Настроенные автоматизации тоже могут запрашивать задачи.
 Confirm revocation	Подтвердить отзыв
 Instructions for replies	Правила общения
-Copy a complete Cursio v1 role and try again	Скопируйте роль Cursio v1 целиком и повторите попытку
 Copy needs empty fields, local time and a single line of instructions.	Для копирования нужны пустые поля, местное время и одна строка инструкций.
-Copy this line	Скопировать строку
 Copy to draft	В черновик
 Sign-in did not open. Check the folder and try again.	Не удалось открыть вход для этой папки. Проверьте папку и повторите попытку.
 The agent did not respond. {then}	Не удалось связаться с агентом. {then}
@@ -12932,7 +12929,6 @@ Piper (local)	Piper (локально)
 Piper configuration incomplete	Настройка Piper не завершена
 Piper failed. Check the executable and model or select System	Ошибка Piper. Проверьте программу и модель или выберите системный движок
 Piper requires macOS. This computer uses system voices	Для Piper нужна macOS. Здесь используются системные голоса
-Preview current role	Посмотреть текущую роль
 Project access changed	Доступ к проекту изменился
 Project no longer listed. Select “The one in use” to clear this assignment.	Проекта больше нет в списке. Чтобы снять назначение, выберите «Используемый».
 Project selection changed. Choose the project again.	Выбранный проект или его аккаунт изменился. Выберите проект ещё раз.
@@ -12956,7 +12952,6 @@ Review this bot’s role and rules before saving.	Проверьте роль и
 Revoke approval for task {id}?	Отозвать разрешение для задачи {id}?
 Revoke this approval…	Отозвать это разрешение…
 Robot	Робот
-Role copied	Роль скопирована
 Rules for this Project	Правила этого проекта
 Running tasks will continue.	Запущенные задачи продолжат работу.
 Save your draft first.	Сначала сохраните черновик.
@@ -12966,7 +12961,6 @@ Search decisions	Поиск решений
 Select the original Project and talk to the assistant there first.	Выберите исходный Проект и сначала поговорите там с ассистентом.
 Service default	По умолчанию в сервисе
 Set up and open	Настроить и открыть
-Share only a role	Отправить только роль
 Share role template	Поделиться шаблоном роли
 Share template…	Поделиться шаблоном…
 Shield	Щит
@@ -12995,7 +12989,6 @@ Ungroup members	Расформировать группу
 Use Sign in again on the affected account. Finish in the agent’s tab, then return here.	Нажмите «Войти снова» у нужного аккаунта. Завершите вход во вкладке агента и вернитесь сюда.
 Use account	Выбрать аккаунт
 Use initials	Использовать инициалы
-Use role in new assistant	Создать черновик с этой ролью
 View changes	Показать изменения
 Voice unavailable. Choose Service default in Settings → Dictation and retry.	Голос недоступен. В Настройках → Диктовка выберите голос сервиса по умолчанию и повторите попытку.
 Wait for references to finish loading.	Дождитесь загрузки ссылок.
@@ -13081,7 +13074,7 @@ Include at least one field. Exclude secrets and long fields.	Включите х
 Include instructions	Включить инструкции
 Include name	Включить имя
 Include role	Включить роль
-Included in the copy	В копию войдут
+Template contents	В копию войдут
 Included in the draft	В черновик войдут
 Local assistant template	Локальный шаблон ассистента
 No Project, history, memory or access	Без Проекта, истории, памяти и прав доступа

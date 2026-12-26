@@ -73,7 +73,7 @@ impl Workspace {
         if let Some(info) = &details {
             let machine = crate::machines::this_mac();
             rows.push(Row(tr!("This computer").into(), "local".into(), None));
-            if !matches!(machine.as_str(), "" | "this Mac" | "this PC") && !machine.chars().any(char::is_control) {
+            if !machine.trim().is_empty() && !machine.chars().any(char::is_control) {
                 rows.push(Row(crate::report::redact(&machine), "host".into(), None));
             }
             rows.push(Row(format!("{} · {}", tr!("Agent"), crate::report::redact(&info.agent)), "agent".into(), None));
