@@ -216,6 +216,37 @@ impl ChatView {
         }
     }
 
+    /// Old local windows saved plain text before owner markers existed. Only
+    /// consult it on an explicit return to the same session. Never add these
+    /// aliases to the keys used to save, clear, schedule or replay messages.
+    pub(super) fn legacy_resume_text(&self, state: &Path, read: &[String], cx: &App) -> Option<scrollsave::ChatDraft> {
+        let term = self.terminal.read(cx);
+        let session = term.resumed_from().filter(|id| !id.is_empty())?;
+        if term.session() != Some(session) || term.draft_scope().is_some() || !self.local {
+            return None;
+        }
+        let book = self.draft_owner.bound.borrow();
+        let bound = book.as_ref()?;
+        if !bound.machine.is_empty() || bound.session != session || bound.earlier.is_empty() {
+            return None;
+        }
+        for resolved in read {
+            let Some((base, _)) = bound.keys.iter().find(|(base, name)| name == resolved && base != name) else { continue };
+            if !bound.earlier.contains(&scrollsave::checksum(base.as_bytes()))
+                || marker(state, base).try_exists().unwrap_or(true)
+                || sends_kept::path(state, base).try_exists().unwrap_or(true)
+                || later_kept::path(state, base).try_exists().unwrap_or(true) {
+                continue;
+            }
+            let Some(draft) = scrollsave::read_chat_draft_in(state, std::slice::from_ref(base)) else { continue };
+            if draft.files.is_empty() && draft.edits.is_empty() && draft.open_edit.is_none()
+                && draft.chips.is_empty() && draft.front.is_none() {
+                return Some(draft);
+            }
+        }
+        None
+    }
+
     pub(super) fn awaiting_remote_account(&self, cx: &App) -> bool {
         let term = self.terminal.read(cx);
         term.draft_scope().is_none() && !self.draft_machine(cx).is_empty()

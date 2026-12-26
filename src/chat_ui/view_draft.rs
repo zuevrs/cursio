@@ -39,10 +39,9 @@ fn keys_for_waiting(machine: &str, pane: u32, session: Option<&str>) -> Vec<Stri
 /// The keys that the draft of a Thread is read by, in the order that they are read: the one that carries the number of its pane first, then the session's. Two Threads that went back to the same session
 /// write the key of the session as well as their own, and the one that wrote it last had it: read first, it gave the words and the files of that Thread to both. What stands under the number of a pane is what that
 /// pane wrote; a pane that has nothing under its number (a pane that is new, where a session is taken up) finds what the session was left with, as it did.
-pub(super) fn own_first(keys: &[String]) -> Vec<String> {
-    let (own, others): (Vec<&String>, Vec<&String>) = keys.iter().partition(|key| key.starts_with("chat-pane:"));
-    own.into_iter().chain(others).cloned().collect()
-}
+#[path = "draft_selection.rs"]
+mod draft_selection;
+pub(super) use draft_selection::pane_first as own_first;
 
 /// A message as it is written, less the blank lines and the spaces around it, with the indent of its first line of words kept. `trim` took the spaces off that line and left them
 /// on the others, so a block that was pasted in from the middle of a file (a function, a block of YAML, a diff) went to the agent with its first line out of line with the rest.
@@ -746,15 +745,8 @@ impl ChatView {
     /// is no name for a conversation, and a pane that was given the number of another conversation's pane after a restart must not show the words that were left under it, whoever's they were.
     /// Without a session (the agent has not said which conversation it is) the Thread reads the key of its pane, which carries the assistant and the Project (`scoped_pane_draft_key`).
     fn draft_read_keys(&self, keys: &[String], cx: &App) -> Vec<String> {
-        if self.draft_scope(cx).is_some() && keys.iter().any(|key| key.starts_with("chat-session:")) {
-            return keys.iter().filter(|key| !key.starts_with("chat-pane:")).cloned().collect();
-        }
-        // An unnamed assistant pane has no durable session identity. Keep its saved
-        // words on disk, but never import them by a recycled pane number.
-        if self.draft_scope(cx).is_some() {
-            return Vec::new();
-        }
-        own_first(keys)
+        let term = self.terminal.read(cx);
+        draft_selection::read_keys(keys, self.draft_scope(cx).is_some(), term.session().is_some_and(|id| !id.is_empty()))
     }
 
     /// The words that the Threads of the window before left under the numbers their panes had go to the numbers the panes have now, ALL AT ONCE (`Workspace::restore`,
@@ -1317,7 +1309,9 @@ impl ChatView {
         // Only this pane's own keys are read. The words that a window before left under the number the pane had then were moved to the number it has now before any Thread
         // was up (`carry_drafts_of_a_restart`), so there is no old number to look under here, and none that another pane's words could be found under. The number of the pane is read
         // before the session (`own_first`): another Thread of the session may have written the session's key after this one did.
-        let Some(saved) = crate::scrollsave::read_chat_draft_in(&state_dir, &self.draft_read_keys(&keys, cx)) else {
+        let read = self.draft_read_keys(&keys, cx);
+        let Some(saved) = crate::scrollsave::read_chat_draft_in(&state_dir, &read)
+            .or_else(|| self.legacy_resume_text(&state_dir, &read, cx)) else {
             return;
         };
         // What the files weigh is asked of the disk for all of them at once, away from the thread that draws (`draft_weights`).
