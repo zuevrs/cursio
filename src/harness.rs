@@ -447,7 +447,7 @@ fn call_gear_seed(phase: &str, with_gear: bool) -> (crate::call_panel::Model, Op
         _ => None,
     } {
         let (mut model, _) = call_gear_seed("ready", false);
-        model.what = What::Direct { call: 1, stage, history: false, window: false };
+        model.what = What::Direct { call: 1, stage, mic: Default::default(), history: false, window: false };
         return (model, None)
     }
     let phase = match phase {
