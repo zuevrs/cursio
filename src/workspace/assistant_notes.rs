@@ -886,10 +886,8 @@ impl Workspace {
         }
     }
 
-    /// A press on the place that a decision came from: the Thread it names is gone to, by the agent and the conversation and nothing else. What was typed for a new decision is kept for this
-    /// assistant and the Project that is shown, and is in the line again when that Project is shown for it; the two lines of new background work are kept for the assistant and the binding they were
-    /// typed for.
-    pub(super) fn notes_open_source(&mut self, agent: String, session: String, message: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+    /// Keep both drafts when a link or a trial hands the keyboard back to the Thread.
+    pub(super) fn set_notes_aside(&mut self, cx: &mut Context<Self>) {
         self.notes_set_lines_aside(cx);
         if let Some(card) = self.assistants.notes.card.take()
             && let Some(project) = card.project().cloned()
@@ -897,6 +895,13 @@ impl Workspace {
             let words = card.draft.read(cx).text().to_string();
             self.assistants.notes.unsaved.set_aside(&card.id, &project, &words);
         }
+    }
+
+    /// A press on the place that a decision came from: the Thread it names is gone to, by the agent and the conversation and nothing else. What was typed for a new decision is kept for this
+    /// assistant and the Project that is shown, and is in the line again when that Project is shown for it; the two lines of new background work are kept for the assistant and the binding they were
+    /// typed for.
+    pub(super) fn notes_open_source(&mut self, agent: String, session: String, message: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_notes_aside(cx);
         self.focus_current(window, cx);
         self.open_thread_link(&agent, &session, message.map(|number| number as usize), window, cx);
         cx.notify();

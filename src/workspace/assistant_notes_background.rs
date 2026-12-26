@@ -665,6 +665,17 @@ impl Workspace {
         if let Some(card) = self.assistants.notes.card.as_mut() {
             card.fault = made.as_ref().err().map(wake_fault_words);
         }
+        // A successful trial may have left a question underneath this card. Reveal
+        // only its own live Thread. A refusal or a missing binding stays here.
+        if made.is_ok() && matches!(what, Do::Try)
+            && let Some(rule) = wake.original(&id)
+            && let Some(pane) = self.delegate_parent_of(&rule.source, cx)
+            && !self.delegation_of(pane, cx).offers.is_empty()
+        {
+            self.set_notes_aside(cx);
+            self.reveal(pane, window, cx);
+            self.focus_current(window, cx);
+        }
         // A trigger that is on wakes only while the window steps it (`delegate/wake.rs`): turning it on, or putting it back, starts that where it is not running.
         if made.is_ok() && matches!(what, Do::TurnOn | Do::Resume) {
             // Take the baseline now, even when another assistant already started the clock.

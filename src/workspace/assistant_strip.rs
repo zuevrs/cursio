@@ -899,7 +899,7 @@ impl Workspace {
                 let context = format!("#{} · {} · {}", binding.generation, line.name, project_name);
                 threads.push(Destination {
                     assistant: line.id.clone(), revision: one.revision, thread: Some(binding.clone()), home: false,
-                    index: search::index(&[&line.name, &line.role, &item.title, &context, &folder.root]),
+                    index: search::index(&[&line.name, &line.role, &item.title, &context]),
                     title: item.title, context,
                 });
             }

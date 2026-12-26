@@ -169,7 +169,12 @@ fn a_try_on_the_card_is_a_preview_on_the_thread_and_later_and_no_leave_nothing_b
     assert!(buttons(cx, &world).is_empty(), "a run that waits for a yes is not offered a second time, and there is nothing to turn on");
     assert_eq!(said(cx, &world), None, "an offer is not a refusal");
 
-    // The pending handover used to paint over Close and take its click.
+    // Try once now uncovers the question itself. Reopen to check that the pending
+    // handover still cannot paint over Close or take its click.
+    assert!(world.ws.read_with(cx, |ws, _| ws.assistants.notes.card.is_none()), "the trial uncovered the preview");
+    assert!(drawn(cx, &world).iter().any(|one| one == "chat-delegate-go"));
+    open(cx, &world, &watch);
+    assert!(buttons(cx, &world).is_empty(), "the pending trial cannot be started a second time");
     press_on_card(cx, &world, "assistant-notes-close");
     assert!(world.ws.read_with(cx, |ws, _| ws.assistants.notes.card.is_none()), "Close leaves the card even with the offer underneath");
     assert!(world.wires.begun().is_empty(), "closing the card did not approve the handover");

@@ -55,6 +55,8 @@ fn a_try_that_waits_for_a_yes_holds_the_work_and_a_press_that_comes_anyway_is_re
     let watch = watching(cx, &world);
     open(cx, &world, &watch);
     press_on_card(cx, &world, "assistant-notes-wake-0-try");
+    // Try once now returns to the preview. Exercise removal from the reopened card.
+    open(cx, &world, &watch);
     assert!(drawn_under(cx, &world, "assistant-notes-wake-remove-").is_empty(), "work that has a try waiting for the person's yes is not offered Remove");
 
     // A card that was drawn before the try and pressed after it: the files say no, in words, and keep the work as it was.
