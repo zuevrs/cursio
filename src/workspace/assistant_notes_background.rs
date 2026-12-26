@@ -704,12 +704,12 @@ impl Workspace {
             && let Some(rule) = self.assistants.notes.wake.original(id)
             && rule.assistant == card.id && rule.revision == item.status.revision
             && let Some(pane) = self.delegate_parent_of(&rule.source, cx)
-            && self.delegation_of(pane, cx).offers.iter().any(|offer| offer.op == op)
+            && let Some(offer) = self.delegation_of(pane, cx).offers.iter().find(|offer| offer.op == op)
             && let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone())
         {
             self.set_notes_aside(cx);
             self.reveal(pane, window, cx);
-            chat.update(cx, |chat, cx| chat.review_operation(op, cx));
+            chat.update(cx, |chat, cx| chat.review_operation(offer, cx));
             self.focus_current(window, cx);
         } else if let Some(card) = self.assistants.notes.card.as_mut() {
             card.fault = Some(tr!("Request unavailable. Check the latest run and reopen the original Thread.").to_string());

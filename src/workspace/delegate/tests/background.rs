@@ -195,6 +195,15 @@ fn a_try_on_the_card_is_a_preview_on_the_thread_and_later_and_no_leave_nothing_b
     assert_eq!(task_of(&world, &offer.op).phase, Phase::Proposed, "and nothing was decided");
     assert!(world.wires.begun().is_empty());
 
+    open(cx, &world, &watch);
+    press_on_card(cx, &world, "assistant-notes-wake-review-0");
+    let restored = card(cx, &world).expect("review restores the deferred request");
+    assert_eq!((&restored.key, &restored.op), (&offer.key, &offer.op));
+    assert_eq!(task_of(&world, &offer.op).phase, Phase::Proposed);
+    assert_eq!(tasks_kept(&world), 1);
+    assert!(world.wires.begun().is_empty());
+    click(cx, world.handle, "chat-delegate", "chat-delegate-later");
+
     // No: the task is taken back, nothing was begun, and the trigger may be tried again.
     press_chip(cx, world.handle, "chat-foot-chip-agents");
     click(cx, world.handle, "chat-delegate", "chat-delegate-show-0");
