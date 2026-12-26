@@ -13175,3 +13175,19 @@ Access stayed the same. Reopen and try again.	Не удалось изменит
 Block removed. Existing permissions still apply.	Блокировка снята. Действующие разрешения сохранены.
 Blocked for this assistant	Заблокировано для этого ассистента
 Blocked in assistant settings	Заблокировано в настройках ассистента
+Default account changed. Project assignments and running Threads keep their accounts.	Аккаунт по умолчанию изменён. Проекты с выбранным аккаунтом и запущенные треды сохранят свои аккаунты.
+Could not save the default account. Check folder access and try again.	Не удалось сохранить аккаунт по умолчанию. Проверьте доступ к папке и повторите попытку.
+Reconnect to the assistant’s original computer	Подключитесь к исходному компьютеру ассистента
+Review the original Project in assistant settings	Проверьте исходный проект в настройках ассистента
+Reconnect the Project folder and retry	Подключите папку проекта и повторите попытку
+Open Settings from the assistant’s sidebar menu	Откройте настройки в меню ассистента на боковой панели
+Check microphone access and the selected input and output in System Settings, then start a new call.	Проверьте доступ к микрофону и выбранные устройства ввода и вывода в системных настройках, затем начните новый звонок.
+Manage Projects…	Управление проектами…
+Personal files	Личные файлы
+Project files	Файлы проекта
+Switch folder…	Сменить папку…
+These changes apply to new Threads in every Project this assistant can use. They grant no access.	Изменения действуют в новых Тредах всех доступных ассистенту Проектов. Права доступа сохраняются.
+Personality applies across Projects. Only saved decisions guide work in this Project. Memory grants no access.	Личность общая для всех Проектов. В этом Проекте действуют только сохранённые решения. Память не даёт прав доступа.
+Could not verify the active build on {host}. Check Settings, Computers before reconnecting. Roll back if needed.	Не удалось проверить активную сборку на {host}. Перед повторным подключением проверьте компьютер в настройках. При необходимости откатите обновление.
+Cannot read assistant restrictions. Reopen to retry.	Не удалось прочитать ограничения ассистента. Откройте меню снова.
+Could not change access. Reopen and try again.	Не удалось изменить доступ. Откройте меню и повторите попытку.
