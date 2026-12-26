@@ -50,7 +50,7 @@
 //!
 //! The shipped platform binds the host's authority to a ticket from the person's window list.
 
-#[cfg(all(windows, feature = "gui", not(test)))]
+#[cfg(all(windows, feature = "windows-automation", not(test)))]
 mod automation;
 mod backend;
 mod display;
@@ -149,7 +149,7 @@ static ADAPTER: Mutex<Adapter<system::System>> = Mutex::new(Adapter::new(system:
 static ADAPTER: Mutex<Adapter<Unwired>> = Mutex::new(Adapter::new(Unwired, &HALTS));
 
 /// Only desktop builds with the native provider can start a station. Tests have no system adapter.
-pub(crate) const OFFERED: bool = cfg!(all(windows, feature = "gui", not(test)));
+pub(crate) const OFFERED: bool = cfg!(all(windows, feature = "windows-automation", not(test)));
 
 pub(crate) use platform::shipped;
 #[cfg(all(windows, not(test)))]

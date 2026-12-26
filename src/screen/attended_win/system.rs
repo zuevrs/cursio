@@ -1,7 +1,7 @@
 //! Physical desktop queries and dispatch through the window's UI Automation provider.
 
 use super::backend::{Backend, Hwnd, Monitor, Process, ProcessFacts, Rect, WindowFacts};
-#[cfg(feature = "gui")]
+#[cfg(feature = "windows-automation")]
 use super::backend::{Snapshot, TreeError};
 use crate::os_query::program_of;
 use crate::os_token::compared_program;
@@ -208,7 +208,7 @@ impl Backend for System {
         found.into_iter().map(Hwnd::try_from).collect::<Result<Vec<_>, _>>().unwrap_or_default()
     }
 
-    #[cfg(feature = "gui")]
+    #[cfg(feature = "windows-automation")]
     fn owned_tree(&mut self, hwnd: Hwnd, pid: u32, thread: u32, depth: usize, count: usize) -> Result<Snapshot, TreeError> {
         if self.window(hwnd).is_none_or(|facts| facts.thread != thread) {
             return Err(TreeError::Gone);
@@ -216,7 +216,7 @@ impl Backend for System {
         super::automation::read(hwnd, pid, depth, count)
     }
 
-    #[cfg(feature = "gui")]
+    #[cfg(feature = "windows-automation")]
     fn checked(&mut self, hwnd: Hwnd, target: &super::backend::Found, what: &super::backend::Do, current: impl FnOnce(&Self) -> bool) -> Result<(), super::backend::DoError> {
         super::automation::dispatch(hwnd, target, what, || current(self))
     }
