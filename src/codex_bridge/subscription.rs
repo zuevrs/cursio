@@ -577,6 +577,11 @@ fn call_deadline(start: Instant, diagnostic: bool, ui_probe: bool) -> Option<Ins
     diagnostic.then(|| start + SECOND * if ui_probe { 105 } else { 25 })
 }
 
+// Keep the acknowledgement and the local reply on separate audio paths.
+fn output_active(last: Option<Instant>, now: Instant) -> bool {
+    last.is_some_and(|at| now.saturating_duration_since(at) <= Duration::from_millis(240))
+}
+
 fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, items: Vec<Value>, stop: &AtomicBool, ui: Option<CallUi<'_>>, mut press: Option<WindowPress>) -> Result<()> {
     current(stop)?;
     let end = Instant::now() + SECOND * 25;
@@ -644,7 +649,8 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     let mut muted = false;
     let mut next: Option<sequence::Next> = None;
     let mut delegated = false;
-    let mut audible = false;
+    let mut reported_audio = false;
+
     while deadline.is_none_or(|limit| Instant::now() < limit) {
         current(stop)?;
         loop {
@@ -654,7 +660,8 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                         if probe.is_some() { println!("Window result accepted"); }
                         continue;
                     }
-                    if v["method"] == "thread/realtime/transcript/delta" && v["params"]["role"] == "user" {
+                    if v["method"] == "thread/realtime/transcript/delta" && v["params"]["role"] == "user"
+                        && v["params"]["threadId"] == thread && v["params"]["delta"].as_str().is_some_and(|s| !s.trim().is_empty()) {
                         next = None;
                         delegated = false;
                         dispatch.interrupt();
@@ -731,7 +738,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
         host.until = deadline.unwrap_or_else(|| Instant::now() + SECOND * 12).min(Instant::now() + SECOND * 12);
         // The local voice is not part of the WebRTC echo reference. Do not feed
         // a Thread reply back to the microphone as a new user instruction.
-        if muted != dispatch.reading && (!dispatch.reading || !audible) {
+        if muted != dispatch.reading && (!dispatch.reading || !output_active(last, Instant::now())) {
             muted = dispatch.reading;
             host.host(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":muted}}),"audioControlsApplied")?;
             dispatch.muted.store(muted, Ordering::Release);
@@ -744,13 +751,13 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
         }
         if state["state"]["speakerPeak"].as_u64().unwrap_or_default() > 80 {
             if !spoke { println!("Speaker signal"); }
-            if probe.is_some() && !audible { println!("Output active"); audible = true; }
             spoke = true;
             last = Some(Instant::now());
         }
-        if audible && last.is_some_and(|at| at.elapsed() > Duration::from_millis(240)) {
-            println!("Output quiet");
-            audible = false;
+
+        if probe.is_some() && reported_audio != output_active(last, Instant::now()) {
+            reported_audio = !reported_audio;
+            println!("{}", if reported_audio { "Output active" } else { "Output quiet" });
         }
         if ui.is_none() && last.is_some_and(|at| at.elapsed() > SECOND * 2) { break }
         std::thread::sleep(Duration::from_millis(80));
@@ -890,6 +897,16 @@ mod tests {
         assert!(window_result(&v, "a", &mut action, &AtomicBool::new(true)).is_none());
         assert!(window_result(&v, "a", &mut action, &stop).is_some());
         assert!(window_result(&v, "a", &mut action, &stop).is_none());
+    }
+
+    #[test]
+    fn short_gaps_in_remote_speech_do_not_release_local_playback() {
+        let start = Instant::now();
+        assert!(!output_active(None, start));
+        let next = start + Duration::from_millis(160);
+        assert!(output_active(Some(start), next));
+        assert!(output_active(Some(next), start + Duration::from_millis(320)));
+        assert!(!output_active(Some(next), start + Duration::from_millis(480)));
     }
 
     #[test]

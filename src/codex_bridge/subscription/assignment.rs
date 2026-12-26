@@ -14,7 +14,7 @@ pub(crate) fn trace_delivery(accepted: bool) {
 
 pub(crate) struct Request {
     expires: Instant,
-    cancelled: Arc<AtomicBool>,
+    pub(crate) cancelled: Arc<AtomicBool>,
     pub words: String,
     pub muted: Arc<AtomicBool>,
     pub answer: mpsc::SyncSender<Status>,
@@ -113,8 +113,13 @@ impl Dispatch {
         true
     }
 
-    pub(super) fn interrupt(&self) {
-        if let Some((_, _, cancelled)) = &self.pending { cancelled.store(true, Ordering::Release); }
+    pub(super) fn interrupt(&mut self) {
+        // Drop queued speech too. The UI may already have accepted the task.
+        if let Some((_, _, cancelled)) = self.pending.take() {
+            cancelled.store(true, Ordering::Release);
+            self.reading = false;
+            self.muted.store(false, Ordering::Release);
+        }
     }
 
     pub(super) fn result(&mut self) -> Option<&'static str> {
@@ -163,6 +168,31 @@ mod tests {
     }
 
     #[test]
+    fn interruption_discards_queued_and_active_readings_before_the_next_request() {
+        let (send, receive) = mpsc::sync_channel(1);
+        let mut d = Dispatch::default();
+        d.thread = Some(send);
+        for active in [false, true] {
+            assert!(d.route(if active { "Open details" } else { "List files" }, None, true));
+            let old = receive.try_recv().unwrap();
+            old.answer.send(Status::Local).unwrap();
+            if active {
+                assert!(d.result().is_none() && d.reading);
+                d.muted.store(true, Ordering::Release);
+            }
+            old.answer.send(Status::Check).unwrap();
+            d.interrupt();
+            assert!(!old.current(Instant::now()) && !old.muted.load(Ordering::Acquire));
+            assert!(!d.reading && !d.busy() && d.result().is_none());
+            assert!(old.answer.try_send(Status::Spoken).is_err());
+        }
+        assert!(d.route("Show summary", None, true));
+        let fresh = receive.try_recv().unwrap();
+        fresh.answer.send(Status::Replied).unwrap();
+        assert!(d.result().is_some() && d.result().is_none());
+    }
+
+    #[test]
     fn only_a_direct_request_with_a_window_goes_to_the_thread_once() {
         let (send, receive) = mpsc::sync_channel(1);
         let w = WindowPress { used: vec![], parse: |_| None, apply: Box::new(|_,_| panic!()), task: Some(send) };
@@ -206,6 +236,6 @@ mod tests {
         assert!(!waiting.current(Instant::now()));
         drop(waiting);
         drop(receive);
-        assert_eq!(d.result(), Some(Status::Refused.speech(false)));
+        assert!(d.result().is_none() && !d.busy());
     }
 }
