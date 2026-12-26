@@ -1443,8 +1443,13 @@ impl Render for WelcomeView {
         } else {
             legend.into_iter().chain(under_parts).collect()
         };
+        // The centered Continue button already has room above it. Give the extra gap back to
+        // the scroll view when a refusal has to fit between both fades in a short card.
+        let extra_gap = !short || on_review || self.failed.is_empty();
         let settle = (!on_folders && !settle.is_empty())
-            .then(|| div().id("welcome-settle").flex_none().flex().flex_col().px(px(controls::XL)).pb(px(self.gap(6.0, 12.0))).children(settle));
+            .then(|| div().id("welcome-settle").flex_none().flex().flex_col().px(px(controls::XL))
+                .when(extra_gap, |row| row.pb(px(self.gap(6.0, 12.0))))
+                .children(settle));
         let body = if on_folders {
             self.body().children(self.folders_parts(window, cx))
         } else if on_review {
