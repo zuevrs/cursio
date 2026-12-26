@@ -18,7 +18,6 @@ use crate::testkit::assistants::{health, of_project, place, seat, signed_in, sto
 use crate::testkit::steps::settle;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
-#[path = "../assistant_persona/task_tests.rs"]
 mod personality_tests;
 mod assistant_page;
 mod background;

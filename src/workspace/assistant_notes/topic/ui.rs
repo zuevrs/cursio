@@ -62,7 +62,8 @@ impl Workspace {
             field.update(cx, |line, cx| { line.preset(name, window, cx); line.select_all(window, cx); });
         }
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
-        window.focus(&field.read(cx).focus, cx);
+        let focus = field.read(cx).focus.clone();
+        window.focus(&focus, cx);
         card.topics.panel = Some(Panel::Name(old, field, typing));
         cx.notify();
     }
