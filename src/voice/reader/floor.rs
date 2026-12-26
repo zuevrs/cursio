@@ -35,10 +35,17 @@ impl Tracked {
         if let Some(id) = self.live.take() {
             self.inner.stop(id);
         }
+        #[cfg(target_os = "macos")]
+        self.inner.call_voice(&crate::config::VoiceConfig::default());
     }
 }
 
 impl Speaker for Tracked {
+    #[cfg(target_os = "macos")]
+    fn call_voice(&mut self, config: &crate::config::VoiceConfig) {
+        self.inner.call_voice(config);
+    }
+
     fn prepare(&mut self) {
         self.inner.prepare();
     }

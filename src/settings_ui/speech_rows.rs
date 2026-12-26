@@ -82,6 +82,7 @@ fn refused_words(why: &Wrong) -> String {
     match why {
         Wrong::Busy => tr!("A voice call has the voice now").to_string(),
         Wrong::Voice(NoVoice::Language(language)) => tr_f!("No installed voice speaks {language}", language = language),
+        Wrong::Voice(NoVoice::Failed(why)) if !why.is_empty() => why.clone(),
         Wrong::Voice(_) if mac_only::windows_here() => tr!("This PC has no voice to speak with").to_string(),
         Wrong::Voice(_) => tr!("This Mac has no voice to speak with").to_string(),
     }
@@ -157,7 +158,7 @@ impl SettingsView {
     pub(super) fn speech_try(&mut self, cx: &mut Context<Self>) {
         let chosen = sample::chosen_in(&self.config.voice);
         let voice_language = self.speech.voices.borrow().as_ref().and_then(|voices| voices.iter().find(|voice| voice.id == chosen.voice).map(|voice| voice.language.clone()));
-        match sample::play(&chosen, &self.speech_language(), voice_language.as_deref()) {
+        match sample::play_config(&self.config.voice, &self.speech_language(), voice_language.as_deref()) {
             Ok(said) => {
                 self.speech.sample = Some(said);
                 self.speech.refused = None;
@@ -200,8 +201,14 @@ impl SettingsView {
     /// One look at the sample: whether it goes on.
     pub(super) fn speech_ticked(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(sample) = &self.speech.sample else { return false };
-        if !sample.is_over() {
-            return true;
+        if !sample.matches_config(&self.config.voice) {
+            self.speech_stop(cx);
+            return false;
+        }
+        match sample.poll() {
+            Ok(false) => return true,
+            Err(why) => self.speech.refused = Some(why),
+            Ok(true) => {}
         }
         self.speech.sample = None;
         cx.notify();
