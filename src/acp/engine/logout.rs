@@ -2,6 +2,7 @@
 //! asks for the accounts of every provider that omp has a login for and tells them as one list, and sends the pick (`omp_rpc.rs`). This is what the window and the
 //! Thread say of them: the accounts are told to the window that lists them, and the end of a sign-out is a note that says how it went.
 
+use super::account::identity::provider_id;
 use super::login::shown_name;
 use super::*;
 
@@ -22,8 +23,14 @@ impl Engine {
     /// An account was picked in that window: omp is told to forget it. `name` is what the window calls its provider and `label` the account, for the note that says how
     /// it went.
     pub(super) fn sign_out_of_account(&mut self, provider: String, credential: u64, label: String, name: String, out: &mut Vec<Out>) {
-        let provider = provider.trim();
-        if !self.opts.omp_rpc || provider.is_empty() {
+        if !self.opts.omp_rpc {
+            return;
+        }
+        let Some(provider) = provider_id(&provider, ID_CHARS) else {
+            self.read_logout_accounts(out);
+            return;
+        };
+        if self.profile_blocked(out) {
             return;
         }
         out.push(Out::Agent(notice("omp/logout", json!({"providerId": provider, "credentialId": credential, "name": name, "label": label}))));
@@ -37,7 +44,7 @@ impl Engine {
             .map(|rows| {
                 rows.iter()
                     .filter_map(|row| {
-                        let provider = crate::wire::tidy(text(row, "providerId")?, ID_CHARS)?;
+                        let provider = provider_id(row.get("providerId")?.as_str()?, ID_CHARS)?.to_owned();
                         let id = row.get("credentialId").and_then(Value::as_u64)?;
                         let provider_name = text(row, "providerName").and_then(|name| crate::wire::tidy(name, LABEL_CHARS)).unwrap_or_default();
                         let label = text(row, "label").and_then(|label| crate::wire::tidy(label, LABEL_CHARS)).unwrap_or_default();
@@ -48,6 +55,7 @@ impl Engine {
             })
             .unwrap_or_default();
         let error = text(update, "error").and_then(|why| crate::wire::tidy(why, WORDS_CHARS));
+        let accounts = if update.get("error").is_some() { Vec::new() } else { accounts };
         self.window(out, chat::Event::LogoutAccounts { accounts, error });
     }
 
@@ -79,5 +87,31 @@ impl Engine {
                 self.window(out, chat::Event::Note { text: tr_f!("Signing out of {name} failed: {why}", name = name, why = why), bad: true });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_reads_and_noncanonical_keys_cannot_offer_a_sign_out() {
+        let mut engine = Engine::new(crate::acp::tests::chatty());
+        let mut out = Vec::new();
+        let mut update = json!({"accounts":[
+            {"providerId":" a","credentialId":1},
+            {"providerId":"a","credentialId":2}
+        ]});
+        engine.logout_accounts_told(&update, &mut out);
+        update["error"] = json!("expired");
+        engine.logout_accounts_told(&update, &mut out);
+        let mut lists = out.iter().filter_map(|event| match event {
+            Out::Chat(chat::Event::LogoutAccounts { accounts, .. }) => Some(accounts),
+            _ => None,
+        });
+        let rows = lists.next().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, 2);
+        assert!(lists.next().unwrap().is_empty());
     }
 }

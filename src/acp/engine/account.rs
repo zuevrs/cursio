@@ -10,6 +10,7 @@
 use super::*;
 
 pub(super) mod identity;
+mod authentication;
 
 /// Starting the new process reads the store a second time. Compare full directories,
 /// not display names. Keep the queue recoverable while there is no session.
@@ -551,6 +552,75 @@ mod login_boundary_tests {
             "code":-32603, "message":"503 retry later",
             "data":{"error":{"code":"refresh_token_reused"}}
         }}));
+    }
+
+    #[test]
+    fn refused_attempt_can_be_retried_without_accepting_a_late_success() {
+        let mut talk = Talk::new(chatty());
+        talk.ev(Ev::Start);
+        let init = last_id(&talk);
+        talk.hears(json!({"jsonrpc":"2.0","id":init,"result":{
+            "protocolVersion":1, "agentInfo":{"name":"fixture"},
+            "authMethods":[{"id":"key","name":"Key"}]
+        }}));
+        let session = last_id(&talk);
+        send(&mut talk, "pending");
+        talk.hears(json!({"jsonrpc":"2.0","id":session,"error":{"code":-32000,"message":"Authentication required"}}));
+        let events = talk.heard();
+        assert!(events.iter().any(|e| matches!(e, chat::Event::QueueDropped { texts, .. } if texts.iter().any(|t| t == "pending"))));
+        let (ask, ..) = ask_of(&events);
+        talk.hears(json!({"jsonrpc":"2.0","id":0,"result":{}}));
+        talk.hears(json!({"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"late"}}));
+        assert_eq!(last_id(&talk), session);
+        talk.says(chat::Input::Answer { ask, choice: Some(0) });
+        let first = last_id(&talk);
+        talk.hears(json!({"jsonrpc":"2.0","id":first,"error":{"code":-32603,"message":"cancelled"}}));
+        let (retry, ..) = ask_of(&talk.heard());
+        assert_ne!(retry, ask);
+        talk.says(chat::Input::Answer { ask: retry, choice: Some(0) });
+        let second = last_id(&talk);
+        assert_ne!(first, second);
+        talk.hears(json!({"jsonrpc":"2.0","id":first,"result":{}}));
+        assert_eq!(last_id(&talk), second);
+        talk.hears(json!({"jsonrpc":"2.0","id":second,"result":{}}));
+        let ready = last_id(&talk);
+        talk.hears(json!({"jsonrpc":"2.0","id":ready,"result":{"sessionId":"review"}}));
+        assert!(prompts_sent(&talk).is_empty());
+        send(&mut talk, "confirmed");
+        assert_eq!(prompts_sent(&talk), ["confirmed"]);
+    }
+
+    #[test]
+    fn success_after_a_profile_switch_cannot_start_the_other_session() {
+        use crate::sessions::Product;
+        let scratch = crate::testkit::scratch::Scratch::new("auth-selection");
+        let base = scratch.create().join("profiles");
+        for name in ["alpha", "work"] {
+            crate::accounts::add_in(&base, Product::Claude, name, 0).unwrap();
+        }
+        let target = crate::accounts::profile_dir_in(&base, Product::Claude, "work");
+        crate::accounts::use_profile_in(&base, Product::Claude, "work", 0).unwrap();
+        let mut talk = Talk::new(chatty());
+        talk.engine.watch_account(base.clone(), Product::Claude, Some(target));
+        talk.ev(Ev::Start);
+        let init = last_id(&talk);
+        talk.hears(json!({"jsonrpc":"2.0","id":init,"result":{
+            "protocolVersion":1, "agentInfo":{"name":"fixture"},
+            "authMethods":[{"id":"key","name":"Key"}]
+        }}));
+        let session = last_id(&talk);
+        send(&mut talk, "pending");
+        talk.hears(json!({"jsonrpc":"2.0","id":session,"error":{"code":-32000,"message":"Authentication required"}}));
+        let (ask, ..) = ask_of(&talk.heard());
+        talk.says(chat::Input::Answer { ask, choice: Some(0) });
+        let auth = last_id(&talk);
+        assert_eq!(talk.sent.last().unwrap()["method"], "authenticate");
+        crate::accounts::use_profile_in(&base, Product::Claude, "alpha", 0).unwrap();
+        let before = talk.sent.len();
+        talk.hears(json!({"jsonrpc":"2.0","id":auth,"result":{}}));
+        assert_eq!(talk.sent.len(), before);
+        assert!(!talk.engine.signed_in);
+        assert!(prompts_sent(&talk).is_empty());
     }
 
     #[test]

@@ -56,6 +56,9 @@ impl Engine {
             self.read_login_providers(out);
             return;
         };
+        if self.profile_blocked(out) {
+            return;
+        }
         let name = shown_name(&name, provider);
         self.window(out, chat::Event::Note { text: tr_f!("Signing in to {who}\u{2026}", who = name), bad: false });
         out.push(Out::Agent(notice("omp/login", json!({"providerId": provider, "name": name}))));
@@ -97,6 +100,9 @@ impl Engine {
     /// The page that omp opens the sign-in with, and the words it gives with it (`omp_login_link`): the window opens the page, and the Thread says
     /// where it is and what omp says to do there. A page that is no plain web address is said and not opened.
     pub(super) fn login_link_told(&mut self, update: &Value, out: &mut Vec<Out>) {
+        if !self.opts.omp_rpc || self.profile_blocked(out) {
+            return;
+        }
         let name = shown_name(text(update, "name").unwrap_or_default(), text(update, "providerId").unwrap_or_default());
         let address = update.get("url").and_then(Value::as_str).unwrap_or_default();
         let words = text(update, "instructions").and_then(|words| crate::wire::tidy(words, WORDS_CHARS));
@@ -116,6 +122,9 @@ impl Engine {
 
     /// The sign-in ended (`omp_login_done`): a note says how it went, with omp's own reason where it did not.
     pub(super) fn login_done(&mut self, update: &Value, out: &mut Vec<Out>) {
+        if !self.opts.omp_rpc || self.profile_blocked(out) {
+            return;
+        }
         let name = shown_name(text(update, "name").unwrap_or_default(), text(update, "providerId").unwrap_or_default());
         // The bridge refreshes models on success. Re-read availability and
         // authentication even on failure, since a previous login may have expired.
