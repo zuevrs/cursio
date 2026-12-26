@@ -99,12 +99,13 @@ impl Workspace {
                 (Event::Waiting, tr!("Permission needed"))
             }
             Milestone::Completed => (Event::Finished, tr!("Task completed")),
+            Milestone::Blocked => (Event::Failed, tr!("Blocked")),
             Milestone::Failed => (Event::Failed, tr!("Task failed")),
         };
         let key = event.key(task.id.as_str(), task.round);
         if self.notices_list.list.newest_first().any(|row| row.key.as_ref() == Some(&key)) { return }
         // A terminal result supersedes any unanswered request for this round.
-        if matches!(event, Milestone::Completed | Milestone::Failed) {
+        if matches!(event, Milestone::Completed | Milestone::Blocked | Milestone::Failed) {
             let stale: Vec<_> = self.notices_list.task_routes.iter()
                 .filter(|(_, (op, round))| op == &task.id && *round == task.round)
                 .map(|(id, _)| *id).collect();
@@ -115,7 +116,7 @@ impl Workspace {
             }
         }
         let words = format!("{label}: {}", task.title);
-        let row = if matches!(event, Milestone::Permission(_) | Milestone::Failed) {
+        let row = if matches!(event, Milestone::Permission(_) | Milestone::Blocked | Milestone::Failed) {
             Notice::problem(words.clone())
         } else {
             Notice::fact(words.clone())
@@ -125,7 +126,12 @@ impl Workspace {
         self.notices_list.task_routes.insert(id, (task.id.clone(), task.round));
         let State { task_routes, list, .. } = &mut self.notices_list;
         task_routes.retain(|id, _| list.get(*id).is_some());
-        if notify::window_active(window) || self.watched(pane, window) || self.pane_muted(pane)
+        let watched = self.watched(pane, window);
+        if let Some(source) = self.panes.get_mut(&pane)
+            && event.mark_unread(watched, &mut source.attention) {
+            self.report_attention(cx);
+        }
+        if notify::window_active(window) || watched || self.pane_muted(pane)
             || !assistant_notifications::allows(task.owner.as_str(), event.switch()) {
             return;
         }
@@ -275,7 +281,7 @@ impl Workspace {
             if self.notices_list.list.get(id).is_none() { return }
             let tasks = self.notice_tasks();
             let task = tasks.get(op);
-            if !assistant_notifications::same_delivery(op, *round, task.map(|one| (&one.id, one.round))) { return }
+            let task = task.filter(|one| assistant_notifications::same_delivery(op, *round, Some((&one.id, one.round))));
             task.and_then(|task| self.task_destination(task, cx)).map(|(pane, _)| pane)
         } else {
             self.notices_list.list.get(id).and_then(|notice| notice.pane).filter(|pane| self.panes.contains_key(pane))

@@ -1325,7 +1325,7 @@ impl Workspace {
                     Dispatched::Started { native, .. } | Dispatched::Already { native } => native,
                 };
                 self.delegate_note_started(&id, &native, window, cx);
-                if fresh && let Some(task) = self.notice_tasks().get(&id) {
+                if fresh && let Some(task) = self.notice_tasks().get(&id).filter(|task| task.round == 0) {
                     self.task_notice(task, crate::assistant_notifications::Milestone::Assigned, window, cx);
                 }
             }
@@ -1750,17 +1750,11 @@ impl Workspace {
             let notices = work.await;
             this.update_in(cx, |this, window, cx| {
                 use crate::assistant_notifications::Milestone;
-                use crate::assistant_tasks::phase::Outcome;
                 if !notices.is_empty() {
                     let tasks = this.notice_tasks();
                     for (id, round, seq) in notices {
                         let Some(task) = tasks.get(&id).filter(|task| task.round == round) else { continue };
-                        let event = match (seq, task.outcome) {
-                            (Some(n), None) => Milestone::Permission(n),
-                            (None, Some(Outcome::Done)) => Milestone::Completed,
-                            (None, Some(Outcome::Failed | Outcome::Blocked)) => Milestone::Failed,
-                            _ => continue,
-                        };
+                        let Some(event) = Milestone::reported(seq, task.outcome) else { continue };
                         this.task_notice(task, event, window, cx);
                     }
                 }
