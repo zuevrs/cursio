@@ -183,6 +183,7 @@ mod lifecycle {
         let [line] = sent.as_slice() else { panic!("expected one side command") };
         let request: Value = serde_json::from_str(line).unwrap();
         assert_eq!(request["type"], "btw");
+        assert_eq!(request["inject"], false);
         let id = &request["id"];
         let mut accept = |frame: Value| {
             let (commands, updates) = bridge.from_rpc(&frame.to_string());

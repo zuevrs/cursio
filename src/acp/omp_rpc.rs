@@ -5260,8 +5260,17 @@ impl OmpRpcBridge {
                         let question = params.get("question").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
                         let record_id = params.get("recordId").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
                         if let Some(question) = question {
-                            let id = self.send_cmd(RpcCommand::Btw { question: question.to_string(), record_id: record_id.clone() }, &mut to_rpc);
-                            if self.pending_btw.len() < MAX_PENDING_RPC {
+                            if self.pending_btw.len() >= MAX_PENDING_RPC {
+                                to_engine.push(session_update_notice(&self.session_id, json!({
+                                    "sessionUpdate": "omp_btw_refused", "recordId": record_id, "error": "busy"
+                                })));
+                            } else {
+                                // omp 19 otherwise inherits the session's steering preference.
+                                let id = self.alloc_rpc_id("btw");
+                                let command = RpcCommand::Btw { question: question.to_string(), record_id: record_id.clone() };
+                                let mut frame = json!(command.into_frame(id.clone()));
+                                frame["inject"] = json!(false);
+                                to_rpc.push(frame.to_string());
                                 self.pending_btw.insert(id, record_id);
                             }
                         }
@@ -6762,8 +6771,10 @@ impl OmpRpcBridge {
             "btw" => {
                 let asked = resp.id.as_ref().and_then(|id| self.pending_btw.remove(id)).flatten();
                 if resp.success {
-                    if let Some(record) = resp.data.as_ref().and_then(|data| data.get("record")) {
+                    if let Some(record) = resp.data.as_ref().and_then(|data| data.get("record")).filter(|record| record["id"].is_string()) {
                         to_engine.push(session_update_notice(&self.session_id, json!({"sessionUpdate": "btw_record", "record": record})));
+                    } else {
+                        to_engine.push(session_update_notice(&self.session_id, json!({"sessionUpdate":"omp_btw_refused", "recordId":asked})));
                     }
                 } else {
                     let why = resp.error.as_deref().unwrap_or("omp did not take the question");
