@@ -62,6 +62,7 @@ impl WindowSight {
 impl Workspace {
     /// What tells the window that it can or cannot be seen, and that it has or has not the keyboard. Both are kept for as long as the window is.
     pub(super) fn watch_window_sight(window: &mut Window, cx: &mut Context<Self>) -> Vec<Subscription> {
+        Self::start_reviews(cx);
         vec![
             cx.observe_window_visibility(window, |this, _, window, cx| this.window_sight_moved(window, cx)),
             cx.observe_window_activation(window, |this, window, cx| this.window_sight_moved(window, cx)),

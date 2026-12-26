@@ -46,6 +46,11 @@ impl Memory {
         Book::from_loaded(file::load(&self.file))
     }
 
+    /// Read without moving a damaged file during a local review.
+    pub(crate) fn inspect(&self) -> Book {
+        Book::from_loaded(file::inspect(&self.file))
+    }
+
     /// Makes `change` to the newest copy of the decisions and writes the result whole, or writes nothing when `change` says no, changes nothing, or the file may not be written over. `change` is given
     /// the copy and the moment now (seconds since 1970).
     pub fn change<T>(&self, change: impl FnOnce(&mut Book, u64) -> Result<T, Fault>) -> Result<T, Fault> {

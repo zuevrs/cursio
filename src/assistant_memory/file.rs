@@ -111,6 +111,14 @@ pub fn load(file: &Path) -> Loaded {
 
 /// `load` with the most bytes that are read said: a test gives a small one.
 pub fn load_with(file: &Path, most: u64) -> Loaded {
+    read_with(file, most, set_aside)
+}
+
+pub(super) fn inspect(file: &Path) -> Loaded {
+    read_with(file, READ_AT_MOST, |_| nothing(Found::Held(String::new())))
+}
+
+fn read_with(file: &Path, most: u64, invalid: fn(&Path) -> Loaded) -> Loaded {
     let opened = match std::fs::File::open(file) {
         Ok(opened) => opened,
         Err(error) if error.kind() == ErrorKind::NotFound => return nothing(Found::Nothing),
@@ -124,12 +132,12 @@ pub fn load_with(file: &Path, most: u64) -> Loaded {
         return nothing(Found::Nothing);
     }
     if bytes.len() as u64 > most {
-        return set_aside(file);
+        return invalid(file);
     }
     match read_bytes(&bytes) {
         Read::Doc(doc) => Loaded { doc, found: Found::Read },
         Read::Newer(version) => nothing(Found::Newer(version)),
-        Read::Bad => set_aside(file),
+        Read::Bad => invalid(file),
     }
 }
 
