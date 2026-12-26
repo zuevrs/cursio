@@ -159,11 +159,11 @@ fn a_press_on_the_sheet_puts_away_the_list_of_a_new_assistant_which_is_a_choice_
 #[gpui_kit::test]
 fn an_assistant_made_with_no_project_works_in_a_folder_of_its_own_is_tied_at_its_first_reply_and_is_changed_without_losing_either(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
-    claude_lists_two_models();
     for layout in [TabsLayout::Horizontal, TabsLayout::Vertical] {
         let tag = format!("home-{layout:?}");
         // A person who has opened no folder yet: the window lists no Project, so there is none to choose.
         let ((_guard, handle, ws, store), _) = sheet_of_a_new_assistant(cx, layout, &tag, 0);
+        claude_lists_two_models();
         let made = counts(cx, &ws);
         assert_eq!(sheet_fields(cx, &ws).map(|fields| fields.folders), Some(Vec::new()), "none is chosen ({layout:?})");
         type_in_sheet(cx, handle, &ws, "Ada");
@@ -287,8 +287,8 @@ fn another_folder_comes_from_the_system_dialog_as_a_step_of_its_own_and_a_dialog
 #[gpui_kit::test]
 fn another_agent_for_the_work_is_a_setting_that_a_person_switches_on_and_what_an_assistant_has_is_shown_and_kept(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
-    claude_lists_two_models();
     let ((_guard, handle, ws, store), _) = sheet_of_a_new_assistant(cx, TabsLayout::Horizontal, "executor", 1);
+    claude_lists_two_models();
     type_in_sheet(cx, handle, &ws, "Ada");
     click(cx, handle, "assistant-sheet", "assistant-sheet-more");
 

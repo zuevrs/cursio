@@ -330,6 +330,7 @@ fn fill_in(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspa
     press_key(cx, handle, "enter");
 }
 
+/// Seed after taking the window guard, since another window restores its own model list when it closes.
 /// Claude lists two models, as a Thread of it said: the sheet asks no agent for a list.
 fn claude_lists_two_models() {
     crate::small_jobs::seen("claude", vec![("opus".to_string(), "Opus 4.5".to_string()), ("sonnet".to_string(), "Sonnet 4.5".to_string())]);
@@ -348,9 +349,9 @@ fn text_of(folders: &[&PathBuf]) -> Vec<String> {
 #[gpui_kit::test]
 fn a_new_assistant_from_the_plus_is_one_thread_tied_at_its_first_reply_with_both_models_kept(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
-    claude_lists_two_models();
     for layout in [TabsLayout::Horizontal, TabsLayout::Vertical] {
         let (_guard, handle, ws, store) = here(cx, layout, NewTabOpens::Thread, &format!("reply-{layout:?}"));
+        claude_lists_two_models();
         click(cx, handle, "", "new-tab");
         cx.run_until_parked();
         let made = counts(cx, &ws);
@@ -431,12 +432,12 @@ enum Mend {
 #[gpui_kit::test]
 fn a_project_that_goes_while_the_sheet_is_open_refuses_each_save_and_loses_no_word_until_it_is_mended(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
-    claude_lists_two_models();
     for layout in [TabsLayout::Horizontal, TabsLayout::Vertical] {
         for mend in [Mend::ChooseAnother, Mend::FolderBack, Mend::LeaveAndReopen] {
             let tag = format!("gone-{layout:?}-{mend:?}");
             let said = format!("({layout:?}, {mend:?})");
             let (_guard, handle, ws, store) = here(cx, layout, NewTabOpens::Thread, &tag);
+            claude_lists_two_models();
             let projects = projects_listed(cx, &ws, &tag, 2);
             let (gone, other) = (projects[0].clone(), projects[1].clone());
             click(cx, handle, "", "new-tab");

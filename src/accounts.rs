@@ -1509,15 +1509,20 @@ pub fn rotate_on_limit_with_error_in(
     if env_var(product).is_none() {
         return Ok(None);
     }
+    // An invalid name cannot request a switch, even when the store is unavailable.
+    let requested = match current_profile.trim() {
+        "" => None,
+        _ => match valid_profile_name(current_profile) {
+            Ok(name) => Some(name),
+            Err(_) => return Ok(None),
+        },
+    };
     let _lock = lock_store(base)?;
     let slug = product_slug(product);
     let mut store = try_read_store(base).map_err(|error| crate::io_words::why(&error))?;
     let names = profile_names_in(base, &store, product);
-    let target = if !current_profile.trim().is_empty() {
-        match valid_profile_name(current_profile) {
-            Ok(name) => name.to_string(),
-            Err(_) => return Ok(None),
-        }
+    let target = if let Some(name) = requested {
+        name.to_string()
     } else if let Some(active) = store.products.get(slug).and_then(|ps| ps.active.clone()) {
         active
     } else {

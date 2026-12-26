@@ -102,9 +102,11 @@ fn retry_pipe_disconnect_resume_and_refusal() {
         } else {
             assert_eq!(talk.engine.queued_words(), ["pending"]);
             assert!(prompts_sent(&talk).is_empty());
+            // The first acknowledgement immediately releases the next queued message.
             say(&mut talk, "ambiguous");
-            exchange(&mut talk);
             assert_eq!(prompts_sent(&talk), ["pending"]);
+            exchange(&mut talk);
+            assert_eq!(prompts_sent(&talk), ["pending", "ambiguous"]);
             exchange(&mut talk);
             assert!(!talk.engine.waits_to_retry());
             say(&mut talk, "refused");
