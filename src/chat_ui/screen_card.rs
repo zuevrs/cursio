@@ -6,6 +6,7 @@
 //! one window, and everything open on it is shown. After that first press the same card shows the picture of the screen that the station made for the person alone, and the press that follows
 //! is the yes to that picture. What the card does not say is whether the agent really sees: that is the controller's, and the card is only the person's side of it.
 
+use super::screen_choose::target;
 use super::foot_card::{FootCard, Sign, Way};
 use super::*;
 use crate::glimpse::Glimpse;
@@ -18,11 +19,11 @@ use std::sync::Arc;
 pub(super) fn scope_words(scope: &share::Scope) -> String {
     match scope {
         share::Scope::Window { app, title, .. } => {
-            let label = Glimpse::new(app, title, None).label();
+            let label = target::label(&Glimpse::new(app, title, None).label());
             if label.is_empty() { tr!("a window").to_string() } else { label }
         }
         share::Scope::Display { name, .. } if name.trim().is_empty() => tr!("the whole screen").to_string(),
-        share::Scope::Display { name, .. } => name.clone(),
+        share::Scope::Display { name, .. } => target::label(name),
     }
 }
 
@@ -168,10 +169,11 @@ impl ChatView {
                 let said = preview.notes.iter().map(|note| note_words(*note, &agent)).collect::<Vec<_>>().join(" ");
                 let warning = warns(&preview);
                 let sign = if warning { Sign::Warn } else { Sign::Info };
-                let mut card = FootCard::new(theme, "chat-screen-card", sign, question_words(&preview)).said(said).said_warns(warning).ways([cancel, go]);
+                let mode = if preview.reach == share::Reach::Work { tr!("Control allowed") } else { tr!("View only") };
+                let mut card = FootCard::new(theme, "chat-screen-card", sign, question_words(&preview)).note(mode.to_string()).said(said).said_warns(warning).ways([cancel, go]);
                 if let share::Scope::Display { name, .. } = &preview.scope {
                     if !name.trim().is_empty() {
-                        card = card.note(name.clone());
+                        card = card.note(format!("{mode} · {}", target::label(name)));
                     }
                 }
                 // The picture of the screen, once the station has made it for the person: the press that follows it is the yes to it.
@@ -191,7 +193,13 @@ impl ChatView {
                 let dismiss = Way::new("chat-screen-dismiss", tr!("Dismiss"), cx.listener(|this, _: &ClickEvent, window, cx| this.dismiss_share(window, cx))).main();
                 let warning = screen_ask::over_warns(&ended.why);
                 let sign = if warning { Sign::Warn } else { Sign::Info };
-                FootCard::new(theme, "chat-screen-card", sign, title).said(says).said_warns(warning).ways([dismiss])
+                let mut ways = vec![dismiss];
+                if cfg!(target_os = "macos") && matches!(ended.why, share::EndWhy::Refused(_) | share::EndWhy::Lost(_)) {
+                    ways.push(Way::new("chat-screen-recover", tr!("Open macOS permissions"), cx.listener(|_, _: &ClickEvent, _, cx| {
+                        cx.emit(ChatEvent::OpenPermissions);
+                    })));
+                }
+                FootCard::new(theme, "chat-screen-card", sign, title).said(says).said_warns(warning).ways(ways)
             }
         };
         Some(card.width(self.foot_width()))

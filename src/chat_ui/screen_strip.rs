@@ -200,10 +200,15 @@ fn press(intent: share::Intent, cx: &mut App) {
 impl Render for Strip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let Some(live) = share::with(|ui| ui.live().cloned()) else {
+        let Some((live, access)) = share::with(|ui| Some((ui.live()?.clone(), ui.owner().and_then(|owner| ui.work_and_front(owner))))) else {
             // The share is over and the window is about to go.
             return div().into_any_element();
         };
+        // Reuse the access menu's lease identity, never dispatch its app-switch command.
+        let mode = if live.reach == share::Reach::Work { tr!("Control allowed") } else { tr!("View only") };
+        let subject = format!("{} · {}", live.agent, scope_words(&live.scope));
+        let status = head_words(&live);
+        let detail = format!("{subject} · {mode} · {status}");
         let (paused, listening) = (live.paused.is_some(), live.listening);
         let dot = if paused { theme.waiting } else { theme.danger };
         // The left part moves the strip: a press there asks the system for the move, which follows the pointer until it is let go.
@@ -224,7 +229,11 @@ impl Render for Strip {
                     }
                 })
                 .child(div().size(px(8.0)).flex_none().rounded_full().bg(dot))
-                .child(div().flex_1().min_w_0().truncate().text_size(px(13.0)).text_color(theme.text).child(SharedString::from(head_words(&live)))),
+                .tooltip(move |window, cx| widgets::tip_of(detail.clone(), None, theme)(window, cx))
+                .child(div().flex_1().min_w_0().flex().flex_col().text_size(px(12.0)).line_height(px(15.0))
+                    .child(div().truncate().text_color(theme.text).child(SharedString::from(subject)))
+                    .child(div().truncate().text_color(if paused { theme.warn } else { theme.text_dim })
+                        .child(SharedString::from(if paused || live.turned.is_some() { format!("{status} · {mode}") } else { mode.to_string() })))),
             || "screen-strip-drag".to_string(),
         );
         let mic_words = if listening { tr!("Turn the microphone off") } else { tr!("Speak to the agent") }.to_string();
@@ -256,6 +265,22 @@ impl Render for Strip {
             .bg(theme.card)
             .edged(crate::design::edge_on(&theme, theme.card))
             .child(drag)
+            .when_some(access.filter(|_| live.asking.is_none()), |bar, lease| {
+                bar.child(named(
+                    widgets::button("screen-strip-do", tr!("Do"), widgets::Kind::Quiet, theme)
+                        .tooltip(move |window, cx| widgets::tip_of(tr!("Allow control of this window?").to_string(), None, theme)(window, cx))
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                            share::with(|ui| {
+                                let current = ui.owner().and_then(|owner| ui.work_and_front(owner));
+                                if current.as_ref() == Some(&lease) {
+                                    ui.needs(share::Needs { authority: true, approval: false });
+                                }
+                            });
+                            super::screen_share::changed(cx);
+                        })),
+                    || "screen-strip-do".to_string(),
+                ))
+            })
             .child(mic)
             .child(pause)
             .child(stop);

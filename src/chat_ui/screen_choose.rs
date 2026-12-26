@@ -6,6 +6,8 @@
 //! Cursio's. Every row names the agent that would be shown it. Where macOS has not let Cursio record the screen, or the system gives no list of windows, the list says so in lines of its own
 //! over the rows (`screen_offer`) and still offers what it has: a choice only asks, and the share is refused where it begins if macOS still says no.
 
+pub(super) mod target;
+
 use super::screen_offer::{self, Here, Line};
 use super::screen_share::Stand;
 use super::*;
@@ -18,21 +20,21 @@ const LIST_LEAST: f32 = 220.0;
 
 /// What the row of the window behind Cursio says: `Show Notes to Codex`.
 fn show_words(seen: &Seen, agent: &str) -> String {
-    let app = Glimpse::new(&seen.app, "", None).label();
+    let app = target::label(&Glimpse::new(&seen.app, &seen.title, None).label());
     if app.is_empty() { tr_f!("Show a window to {agent}", agent = agent) } else { tr_f!("Show {app} to {agent}", app = app, agent = agent) }
 }
 
-/// What the row of a whole screen says: the screen is named where there are several.
-fn display_words(scope: &share::Scope, several: bool, agent: &str) -> String {
+/// What the row of a whole screen says: the screen is named when the system supplies a name.
+fn display_words(scope: &share::Scope, agent: &str) -> String {
     match scope {
-        share::Scope::Display { name, .. } if several && !name.trim().is_empty() => tr_f!("Show the whole screen ({name}) to {agent}", name = name, agent = agent),
+        share::Scope::Display { name, .. } if !name.trim().is_empty() => tr_f!("Show the whole screen ({name}) to {agent}", name = target::label(name), agent = agent),
         _ => tr_f!("Show the whole screen to {agent}", agent = agent),
     }
 }
 
 /// What the row of a window in the list of the others says: its app and its title, as the chip is called.
 fn choice_words(seen: &Seen) -> String {
-    let label = Glimpse::new(&seen.app, &seen.title, None).label();
+    let label = target::label(&Glimpse::new(&seen.app, &seen.title, None).label());
     if label.is_empty() { tr!("A window").to_string() } else { label }
 }
 
@@ -45,10 +47,14 @@ fn scope_of(seen: &Seen) -> share::Scope {
 /// when it began, as the list noted them when it was made, so that the choice is of that window and of none that has the number, or the same pid, by the time it is pressed) and what it says when
 /// it is pointed at.
 fn row(view: &WeakEntity<ChatView>, words: String, name: String, pick: Option<(share::Scope, Option<Program>, Option<u64>)>, tip: Option<(String, Theme)>) -> PopupMenuItem {
+    let pickable = pick.is_some();
     let (shown, view) = (SharedString::from(words), view.clone());
     crate::controls::menu_item(move |_, _| {
         let name = name.clone();
         let mut words = div().id(SharedString::from(name.clone())).w_full().text_size(px(MENU_WORDS)).child(shown.clone());
+        if pickable {
+            words = words.min_w_0().max_w(px(330.0)).truncate();
+        }
         if let Some((tip, theme)) = tip.clone() {
             words = words.tooltip(widgets::tip_of(tip, None, theme));
         }
@@ -127,13 +133,13 @@ fn filled(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str, call: Optio
     }
     if let Some((first, rest)) = windows.split_first() {
         let words = show_words(&first.window, agent);
-        menu = menu.item(row(view, words, "chat-screen-window".to_string(), Some((scope_of(&first.window), Some(first.program), call)), None));
+        menu = menu.item(row(view, words, "chat-screen-window".to_string(), Some((scope_of(&first.window), Some(first.program), call)), Some((choice_words(&first.window), theme))));
         if !rest.is_empty() {
             let (rest, view) = (rest.to_vec(), view.clone());
             menu = menu.submenu(tr!("Choose another window"), window, cx, move |sub, _, _| {
                 rest.iter().fold(sub, |sub, offered| {
                     let (seen, name) = (&offered.window, format!("chat-screen-window-{}", offered.window.id));
-                    sub.item(row(&view, choice_words(seen), name, Some((scope_of(seen), Some(offered.program), call)), None))
+                    sub.item(row(&view, choice_words(seen), name, Some((scope_of(seen), Some(offered.program), call)), Some((choice_words(seen), theme))))
                 })
             });
         }
@@ -141,14 +147,14 @@ fn filled(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str, call: Optio
     if !windows.is_empty() && !displays.is_empty() {
         menu = menu.separator();
     }
-    let several = displays.len() > 1;
+
     for display in displays {
         let name = match &display {
             share::Scope::Display { id, .. } => format!("chat-screen-display-{id}"),
             share::Scope::Window { .. } => continue,
         };
         let warning = (tr!("Shows everything on that screen, not one window").to_string(), theme);
-        menu = menu.item(row(view, display_words(&display, several, agent), name, Some((display, None, call)), Some(warning)));
+        menu = menu.item(row(view, display_words(&display, agent), name, Some((display, None, call)), Some(warning)));
     }
     menu
 }
