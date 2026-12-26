@@ -114,7 +114,7 @@ fn the_row_found_by_its_title_does_what_the_button_does_and_leaves_the_list_whil
     look(cx, &scene, reset - 1);
     assert_eq!(continued(), 0, "never before the limit has reset");
     look(cx, &scene, reset);
-    assert_eq!(continued(), 1, "at the reset the Thread is told `continue`, once");
+    assert_eq!(continued(), 1, "at the reset the unanswered turn is retried once");
     look(cx, &scene, reset + 86_400);
     assert_eq!(continued(), 1, "and not again a day later");
 }

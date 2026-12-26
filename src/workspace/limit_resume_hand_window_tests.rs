@@ -1,4 +1,4 @@
-//! `Resume at 18:40` as the window goes on with it (`limit_go_on/hand.rs`, b2064): the limit line offers it for a Thread that would go on alone, a press makes THAT Thread say `continue`
+//! `Resume at 18:40` as the window goes on with it (`limit_go_on/hand.rs`, b2064): the limit line offers it for a Thread that would go on alone, a press makes THAT Thread retry the unanswered message
 //! when its limit resets and not before (with the page's switch left off), the line says `Resuming at ...` while it waits and shows the button again when something holds it, `Cancel`
 //! takes it back, and nothing is offered where the switch is on already or the agent may do everything without asking. A real window of GPUI's test platform; the Thread is a stand-in
 //! pane whose program told what an agent tells (nothing real is started and nothing is posted to the system), and the time is handed to the window's look as its tick hands it.
@@ -45,9 +45,9 @@ pub(super) fn reset_of_the_wait(cx: &mut TestAppContext, scene: &Scene) -> i64 {
     waits[0].resets_at
 }
 
-/// How many times the Thread was told `continue` since the test began.
+/// How many messages were sent since the test began.
 pub(super) fn continued() -> usize {
-    crate::chat_ui::ChatView::said_so().into_iter().filter(|said| matches!(said, Input::Say { text, .. } if text == "continue")).count()
+    crate::chat_ui::ChatView::said_so().into_iter().filter(|said| matches!(said, Input::Say { .. })).count()
 }
 
 /// The quiet notes of the Thread that say it went on by itself.
@@ -102,7 +102,8 @@ fn a_press_on_resume_at_goes_on_at_the_reset_and_not_before_says_so_and_asks_onc
     look(cx, &scene, reset - 1);
     assert_eq!(continued(), 0, "never before the limit has reset");
     look(cx, &scene, reset);
-    assert_eq!(continued(), 1, "the Thread was told `continue`, as a Send of the person's says it");
+    assert_eq!(continued(), 1);
+    assert!(crate::chat_ui::ChatView::said_so().iter().any(|said| matches!(said, Input::Say { text, files } if text == "go on" && files.is_empty())));
     assert_eq!(went_on_notes(cx, &scene), [super::limit_go_on::went_on_words(reset)], "and says in its own rows that it did");
     assert!(!armed(cx, &scene), "the ask is used up");
     look(cx, &scene, reset + 1);
