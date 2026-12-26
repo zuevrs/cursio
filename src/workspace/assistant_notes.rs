@@ -14,6 +14,7 @@
 //! Local windows share the decisions with hand-offs. A remote window never consults this computer’s store.
 
 mod filter;
+mod topic;
 #[cfg(test)]
 mod personality_tests;
 use filter::Filter;
@@ -112,6 +113,7 @@ pub(super) struct Edit {
 
 /// The card while it is open.
 pub(super) struct Card {
+    topics: topic::Topics,
     search: Entity<Field>,
     filter: Filter,
     removing: Option<(DecisionId, u64)>,
@@ -495,6 +497,7 @@ impl Workspace {
         // A card that is open and is made over again keeps what was typed in its lines, for the assistant and the binding it was typed for.
         self.notes_set_lines_aside(cx);
         self.assistants.notes.card = Some(Card {
+            topics: topic::Topics::open(&id),
             id,
             search,
             filter: Filter::All,
@@ -551,6 +554,7 @@ impl Workspace {
     /// A line of the card changed: what was refused or asked is not any more.
     fn assistant_notes_typed(&mut self, cx: &mut Context<Self>) {
         if let Some(card) = self.assistants.notes.card.as_mut() {
+            card.topics.close_move();
             card.fault = None;
             card.clearing = None;
             card.removing = None;
@@ -574,6 +578,7 @@ impl Workspace {
         card.inspected_rule = card.expanded_wake.as_ref().and_then(|id| wake.original(id));
         card.history = wake.rows(&card.id);
         card.base = base;
+        card.topics.refresh(&owner);
         card.book = book;
         card.removing = None;
         card.clearing = None;
@@ -819,6 +824,7 @@ impl Workspace {
     pub(super) fn notes_pick_view(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
         let on_a_choice = self.notes_keyboard_on_a_choice(window, cx);
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        card.topics.close();
         card.view = view;
         card.removing = None;
         card.choosing = None;
@@ -865,6 +871,7 @@ impl Workspace {
             cx.notify();
             return;
         }
+        card.topics.close();
         card.at = at;
         card.filter = Filter::All;
         card.search.update(cx, |field, cx| field.clear(window, cx));
@@ -956,6 +963,12 @@ impl Workspace {
             "escape" => {
                 cx.stop_propagation();
                 if view == View::Decisions && let Some(card) = self.assistants.notes.card.as_mut() {
+                    if card.topics.panel.is_some() {
+                        card.topics.close();
+                        window.focus(&card.focus, cx);
+                        cx.notify();
+                        return;
+                    }
                     if card.removing.take().is_some() {
                         window.focus(&card.focus, cx);
                         cx.notify();
@@ -984,6 +997,13 @@ impl Workspace {
                 }
             }
             "enter" => {
+                if view == View::Decisions && self.assistants.notes.card.as_ref().is_some_and(|card| card.topics.typing(window, cx)) {
+                    cx.stop_propagation();
+                    if !event.is_held {
+                        self.save_topic_name(window, cx);
+                    }
+                    return;
+                }
                 // Return belongs to the card only where words are typed, and it does what the line that has the keyboard is for. A button or a choice that has the keyboard is pressed by Return
                 // itself (GPUI does it as the key comes up), and what is typed in a line is then neither kept nor lost by it.
                 if view == View::Decisions && self.assistants.notes.card.as_ref().is_some_and(|card| card.search.read(cx).focus.is_focused(window)) {
@@ -1195,6 +1215,16 @@ impl Workspace {
                 this.notes_choose_agent(None, window, cx);
             }));
         } else {
+            if in_reach && card.topics.ready() && !card.topics.index.names.is_empty() && card.recovery.is_none() {
+                let key = id.clone();
+                acts.push(self.notes_button(format!("assistant-notes-topic-move-{at}"), tr!("Move to topic"), widgets::Kind::Quiet, cx,
+                    move |this, _, cx| {
+                        if let Some(card) = this.assistants.notes.card.as_mut() {
+                            card.topics.panel = Some(topic::Panel::Move(key.clone(), seen));
+                            cx.notify();
+                        }
+                    }));
+            }
             if in_reach && one.state == State::Proposed {
                 let keep = id.clone();
                 acts.push(self.notes_button(format!("assistant-notes-keep-{at}"), tr!("Keep"), widgets::Kind::Primary, cx, move |this, _, cx| this.notes_accept(keep.clone(), seen, cx)));
@@ -1250,6 +1280,14 @@ impl Workspace {
                     this.notes_remove(gone.clone(), seen, cx);
                 }
             }));
+        }
+        if card.topics.panel.is_some() {
+            acts.clear();
+        }
+        if let Some(topic::Panel::Move(key, revision)) = &card.topics.panel
+            && key == &id && *revision == seen && in_reach && card.edit.is_none()
+        {
+            acts = self.topic_targets(card, one, cx);
         }
         // The buttons keep to the right edge where they stand beside what is said of the decision and where they wrap under it (the auto margin takes the room that it leaves).
         let buttons = div().min_w_0().max_w_full().flex().flex_wrap().items_center().justify_end().ml_auto().gap(px(design::XS)).children(acts);
@@ -1345,6 +1383,7 @@ impl Workspace {
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             if let Some(card) = this.assistants.notes.card.as_mut() {
+                                card.topics.close_move();
                                 card.filter = choice;
                                 card.removing = None;
                                 card.choosing = None;
@@ -1378,14 +1417,35 @@ impl Workspace {
         } else if shown.is_empty() && query.is_empty() && card.filter == Filter::All {
             out.push(Self::notes_line(nothing_kept_words(card.in_its_own_folder()).to_string(), theme.text_dim));
         }
+        let manage = card.project().is_some() && card.clearing.is_none() && card.edit.is_none() && card.recovery.is_none()
+            && card.removing.is_none() && card.choosing.is_none();
+        if manage && card.topics.panel.is_none() {
+            out.push(self.topic_tools(card, window, cx));
+        }
         // Keep the original probe indices and revision checks even when the list is filtered.
-        let rows: Vec<gpui_kit::AnyElement> = shown.iter().enumerate().filter(|(_, one)| {
+        let mut matches: Vec<_> = shown.iter().enumerate().filter(|(_, one)| {
             let title = one.source.as_ref().filter(|source| !query.is_empty() && !source.title.chars().any(char::is_control)
                 && matches!(way(&card.base, one, ""), Way::Open { .. }) && crate::report::redact(&source.title) == source.title)
                 .map_or("", |source| source.title.as_str());
             card.edit.as_ref().is_some_and(|edit| edit.id == one.id)
-                || card.filter.matches(one.state == State::Proposed, one.required, &query, &one.text, title)
-        }).map(|(at, one)| self.notes_decision(card, at, one, window, cx)).collect();
+                || card.filter.matches_topic(one.state == State::Proposed, one.required, &query, &one.text, title,
+                    card.project().and_then(|_| card.topics.index.group(&one.id)))
+        }).collect();
+        let mut rows = Vec::new();
+        if card.project().is_some() && !card.topics.index.names.is_empty() {
+            let sections: Vec<_> = card.topics.index.sections(&mut matches, |(_, one)| &one.id).collect();
+            for (at, (name, range)) in sections.into_iter().enumerate() {
+                let count = range.len();
+                if count > 0 || (name.is_some() && manage && query.is_empty() && card.filter == Filter::All) {
+                    rows.push(self.topic_heading(name, at, count, manage && card.topics.ready(), cx));
+                }
+                for &(row, one) in &matches[range] {
+                    rows.push(self.notes_decision(card, row, one, window, cx));
+                }
+            }
+        } else {
+            rows.extend(matches.into_iter().map(|(at, one)| self.notes_decision(card, at, one, window, cx)));
+        }
         if rows.is_empty() && (!query.is_empty() || card.filter != Filter::All) {
             out.push(Self::notes_line(tr!("No matching decisions").to_string(), theme.text_dim));
         }
@@ -1552,7 +1612,11 @@ impl Workspace {
             .children(body);
         let scroll = probe::named(scroll, || "assistant-notes-body".to_string());
         let pinned = if card.view == View::Decisions && card.edit.is_none() && card.clearing.is_none() {
-            self.notes_new_decision(card, window, cx)
+            if card.topics.panel.is_some() {
+                Some(self.topic_tools(card, window, cx))
+            } else {
+                self.notes_new_decision(card, window, cx)
+            }
         } else {
             None
         };
@@ -1560,7 +1624,7 @@ impl Workspace {
         let close = self.notes_button("assistant-notes-close".to_string(), tr!("Close"), widgets::Kind::Quiet, cx, |this, window, cx| this.leave_assistant_notes(window, cx));
         let mut foot: Vec<gpui_kit::AnyElement> = Vec::new();
         let kept = card.shown().len();
-        if card.view == View::Decisions && card.removing.is_none() && card.recovery.is_none() && card.project().is_some() && kept > 0 && card.edit.is_none() && card.filter == Filter::All && card.search.read(cx).text().is_empty() {
+        if card.view == View::Decisions && card.topics.panel.is_none() && card.removing.is_none() && card.recovery.is_none() && card.project().is_some() && kept > 0 && card.edit.is_none() && card.filter == Filter::All && card.search.read(cx).text().is_empty() {
             let words = if card.clearing.is_some() {
                 tr_n!(kept, "Remove {n} decision", "Remove {n} decisions")
             } else {

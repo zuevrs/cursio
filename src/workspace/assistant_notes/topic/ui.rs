@@ -1,0 +1,216 @@
+use super::{Change, Error, Index};
+use super::super::*;
+
+pub(in super::super) enum Panel {
+    Name(Option<String>, Entity<Field>, Subscription),
+    Move(DecisionId, u64),
+    Remove(String),
+}
+
+pub(in super::super) struct Topics {
+    pub(in super::super) index: Index,
+    pub(in super::super) panel: Option<Panel>,
+    failed: bool,
+    problem: Option<String>,
+    undo: Option<Index>,
+}
+
+impl Topics {
+    pub(in super::super) fn open(id: &AssistantId) -> Self {
+        let index = Index::load(id);
+        Self { failed: index.is_err(), index: index.unwrap_or_default(), panel: None, undo: None, problem: None }
+    }
+
+    pub(in super::super) fn refresh(&mut self, id: &AssistantId) {
+        self.close_move();
+        if self.panel.is_none() {
+            *self = Self::open(id);
+        }
+    }
+
+    pub(in super::super) fn close_move(&mut self) {
+        if matches!(self.panel, Some(Panel::Move(..))) {
+            self.close();
+        }
+    }
+
+    pub(in super::super) fn close(&mut self) {
+        self.panel = None;
+        self.problem = None;
+    }
+
+    pub(in super::super) fn ready(&self) -> bool {
+        !self.failed && self.panel.is_none()
+    }
+
+    pub(in super::super) fn typing(&self, window: &Window, cx: &Context<Workspace>) -> bool {
+        matches!(&self.panel, Some(Panel::Name(_, field, _)) if field.read(cx).focus.is_focused(window))
+    }
+}
+
+impl Workspace {
+    fn topic_editor(&mut self, old: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let theme = self.theme;
+        let field = cx.new(|cx| Field::new(tr!("Topic name"), theme, 13.0, window, cx));
+        let typing = cx.subscribe(&field, |this, _, _: &FieldEvent, cx| {
+            if let Some(card) = this.assistants.notes.card.as_mut() {
+                card.topics.problem = None;
+            }
+            cx.notify();
+        });
+        if let Some(name) = &old {
+            field.update(cx, |line, cx| { line.preset(name, window, cx); line.select_all(window, cx); });
+        }
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        window.focus(&field.read(cx).focus, cx);
+        card.topics.panel = Some(Panel::Name(old, field, typing));
+        cx.notify();
+    }
+
+    pub(in super::super) fn save_topic_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        let Some(Panel::Name(old, field, _)) = &card.topics.panel else { return };
+        let name = field.read(cx).text().trim().to_owned();
+        self.commit_topic(Change::Name(old.clone(), name), window, cx);
+    }
+
+    fn commit_topic(&mut self, change: Change, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        if card.view != View::Decisions || card.project().is_none() || card.clearing.is_some() || card.edit.is_some() {
+            return;
+        }
+        match (&change, &card.topics.panel) {
+            (Change::Move(id, _), Some(Panel::Move(key, _))) if id == key => {}
+            (Change::Name(old, _), Some(Panel::Name(seen, ..))) if old == seen => {}
+            (Change::Restore(previous), None) if card.topics.undo.as_ref() == Some(previous) => {}
+            (Change::Remove(name), Some(Panel::Remove(seen))) if name == seen => {}
+            _ => return,
+        }
+        let removed = matches!(&change, Change::Remove(_)).then(|| card.topics.index.clone());
+        let path = Index::path(&card.id);
+        let result = card.topics.index.save(&path, change, || {
+            // Validate against today's access and decisions under the Memory folder turn.
+            let snapshot = self.assistants.store.read();
+            if snapshot.revision() != card.base.revision() || anchor_of(&snapshot, &card.id, card.project()).is_err() {
+                return false;
+            }
+            if let Some(Panel::Move(key, seen)) = &card.topics.panel {
+                let latest = self.assistants.notes.memory.inspect();
+                return latest.found().forbids_writing().is_none() && latest.get(key).is_some_and(|one| {
+                    one.owner == card.id && Some(&one.project) == card.project() && one.revision == *seen
+                });
+            }
+            true
+        });
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        match result {
+            Ok(()) => {
+                card.topics = Topics::open(&card.id);
+                card.topics.undo = removed;
+                window.focus(&card.focus, cx);
+            }
+            Err(Error::Changed) => {
+                card.topics.close();
+                self.notes_reload();
+                if let Some(card) = self.assistants.notes.card.as_mut() {
+                    card.topics.problem = Some(tr!("Memory changed. Check the topics and Project access, then try again.").into());
+                    window.focus(&card.focus, cx);
+                }
+            }
+            Err(error) => {
+                card.topics.problem = Some(match error {
+                    Error::Duplicate => tr!("Choose a different topic name."),
+                    Error::Invalid => tr!("Use 1 to 48 characters on one line."),
+                    _ => tr!("Couldn’t save topics. Check storage and try again."),
+                }.to_string());
+            }
+        }
+        cx.notify();
+    }
+
+    fn topic_cancel(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        self.notes_button("assistant-notes-topic-cancel".into(), tr!("Cancel"), widgets::Kind::Quiet, cx, |this, window, cx| {
+            if let Some(card) = this.assistants.notes.card.as_mut() {
+                card.topics.close();
+                window.focus(&card.focus, cx);
+            }
+            cx.notify();
+        })
+    }
+
+    pub(in super::super) fn topic_tools(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        use widgets::Kind;
+        let mut line = div().w_full().flex().flex_wrap().items_center().gap(px(design::XS));
+        if card.topics.failed {
+            line = line.child(Self::notes_line(tr!("Can’t read topics. Decisions are shown without groups.").into(), self.theme.warn))
+                .child(self.notes_button("assistant-notes-topic-retry".into(), tr!("Retry"), Kind::Secondary, cx, |this, _, cx| {
+                    if let Some(card) = this.assistants.notes.card.as_mut() {
+                        card.topics = Topics::open(&card.id);
+                    }
+                    cx.notify();
+                }));
+        } else {
+            match &card.topics.panel {
+                None => {
+                    if let Some(previous) = &card.topics.undo {
+                        let restore = previous.clone();
+                        line = line.child(self.notes_button("assistant-notes-topic-undo".into(), tr!("Undo"), Kind::Secondary, cx,
+                            move |this, window, cx| this.commit_topic(Change::Restore(restore.clone()), window, cx)));
+                    }
+                    line = line.child(self.notes_button("assistant-notes-topic-new".into(), tr!("New topic"), Kind::Secondary, cx,
+                        |this, window, cx| this.topic_editor(None, window, cx)));
+                }
+                Some(Panel::Name(_, field, _typing)) => {
+                    line = line.child(div().flex_1().min_w_0().child(self.notes_well(field, "assistant-notes-topic-name", window, cx)))
+                        .child(self.notes_button("assistant-notes-topic-save".into(), tr!("Save"), Kind::Primary, cx,
+                            |this, window, cx| this.save_topic_name(window, cx)))
+                        .child(self.topic_cancel(cx));
+                }
+                Some(Panel::Remove(name)) => {
+                    let old = name.clone();
+                    line = line.child(Self::notes_line(tr_f!("Remove “{topic}” across Projects? Its decisions will move to Ungrouped.", topic = name), self.theme.warn))
+                        .child(self.notes_button("assistant-notes-topic-confirm".into(), tr!("Remove topic"), Kind::Primary, cx,
+                            move |this, window, cx| this.commit_topic(Change::Remove(old.clone()), window, cx)))
+                        .child(self.topic_cancel(cx));
+                }
+                Some(Panel::Move(..)) => line = line.child(self.topic_cancel(cx)),
+            }
+        }
+        div().flex().flex_col().child(line).children(card.topics.problem.as_ref().map(|message| Self::notes_line(message.clone(), self.theme.warn))).into_any_element()
+    }
+
+    pub(in super::super) fn topic_heading(&self, name: Option<&str>, at: usize, count: usize, manage: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let label = format!("{} · {count}", name.unwrap_or(tr!("Ungrouped")));
+        let mut line = div().flex().items_center().gap(px(design::XS))
+            .child(div().min_w_0().flex_1().child(self.notes_words(&label, format!("assistant-notes-topic-heading-{at}"))));
+        if manage && let Some(name) = name {
+            let old = name.to_string();
+            let remove = old.clone();
+            line = line.child(self.notes_button(format!("assistant-notes-topic-rename-{at}"), tr!("Rename"), widgets::Kind::Quiet, cx,
+                move |this, window, cx| this.topic_editor(Some(old.clone()), window, cx)))
+                .child(self.notes_button(format!("assistant-notes-topic-remove-{at}"), tr!("Remove topic"), widgets::Kind::Quiet, cx,
+                    move |this, _, cx| {
+                        if let Some(card) = this.assistants.notes.card.as_mut() {
+                            card.topics.panel = Some(Panel::Remove(remove.clone()));
+                            cx.notify();
+                        }
+                    }));
+        }
+        line.into_any_element()
+    }
+
+    pub(in super::super) fn topic_targets(&self, card: &Card, one: &Decision, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        let mut acts = Vec::new();
+        for (at, target) in std::iter::once(None).chain(card.topics.index.names.iter().map(Some)).enumerate() {
+            if target.map(String::as_str) == card.topics.index.group(&one.id) {
+                continue;
+            }
+            let change = Change::Move(one.id.clone(), target.cloned());
+            let label = target.map_or(tr!("Ungrouped"), String::as_str).to_owned();
+            acts.push(self.notes_button(format!("assistant-notes-topic-target-{at}"), label, widgets::Kind::Secondary, cx,
+                move |this, window, cx| this.commit_topic(change.clone(), window, cx)));
+        }
+        acts.push(self.topic_cancel(cx));
+        acts
+    }
+}

@@ -9,6 +9,11 @@ pub(super) enum Filter {
 }
 
 impl Filter {
+    pub(super) fn matches_topic(self, proposed: bool, required: bool, query: &str, text: &str, title: &str, topic: Option<&str>) -> bool {
+        let term = if !query.is_empty() && topic.is_some_and(|name| name.to_lowercase().contains(query)) { "" } else { query };
+        self.matches(proposed, required, term, text, title)
+    }
+
     pub(super) fn matches(self, proposed: bool, required: bool, query: &str, text: &str, title: &str) -> bool {
         let included = match self {
             Self::All => true,
@@ -24,6 +29,13 @@ impl Filter {
 #[cfg(test)]
 mod tests {
     use super::Filter::*;
+
+    #[test]
+    fn finding_a_topic_still_respects_the_selected_scope() {
+        assert!(Required.matches_topic(false, true, "über", "", "", Some("Überblick")));
+        assert!(!Required.matches_topic(true, true, "über", "", "", Some("Überblick")));
+        assert!(!Required.matches_topic(false, true, "über", "", "", None));
+    }
 
     #[test]
     fn proposals_are_never_saved_rules() {
