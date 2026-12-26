@@ -24,6 +24,7 @@ use crate::agent_page::{after_a_colon, Data, Hears, Known, Source};
 use crate::agent_sheet::FileState;
 use crate::vendors::VendorId;
 use crate::welcome::stand::Stand;
+use crate::agent_page::setup::{self, Retry};
 use crate::design::{Form, Lit, Shaped};
 
 // The four tabs: the row of them, what Connections, Thread and Workers & access draw, the door of a card to Customize, how a tab is gone to, and the table of what a search finds on each.
@@ -237,13 +238,17 @@ impl SettingsView {
         lines.iter().position(|row| Some(row.agent.id()) == picked)
     }
 
+    fn default_program(&self, agent: welcome::Agent) -> bool {
+        setup::uses_default(self.config.program_of(agent.spec().key), |line| crate::catalogue::program_words(line).is_ok())
+    }
+
     /// What the window knows of how this agent stands that no file says: what its row knows. The head asks for a step of Cursio's hooks only where the list does (`agents_page::listed_setup`):
     /// where the agent is used in a Terminal tab. An agent that opens as a Thread is as ready as it is, and the line `Hooks and skill` of its page has the step for whoever wants it.
     fn agent_page_known(&self, row: &Listed<'_>) -> Known {
         Known {
             state: row.state.clone(),
             step_left: matches!(agents_page::listed_setup(row.entry, &row.line), agents_page::Setup::Off | agents_page::Setup::Part(_)),
-            known_bad: self.update_for_bad(row.entry),
+            known_bad: self.default_program(row.agent) && self.update_for_bad(row.entry),
         }
     }
 
@@ -251,7 +256,12 @@ impl SettingsView {
     fn agent_page_found(&self, row: &Listed<'_>, stand: Stand) -> Option<crate::agents_health::Found> {
         let read = self.catalogue.health.get(&row.agent.id())?;
         let said = self.catalogue.checked.get(&row.entry.id).and_then(|checked| checked.reply.as_ref());
-        let found = health::found_for(read, &row.state, said, self.agent_newer(row.entry, stand));
+        let mut found = health::found_for(read, &row.state, said, self.agent_newer(row.entry, stand));
+        if !self.default_program(row.agent) {
+            found.place = None;
+            found.version = None;
+            found.update = None;
+        }
         // A program that could not be run when it was asked its version says why in the line under the head (`Installed` is then not `Ok`, `agents_health::installed`).
         Some(crate::agents_health::Found { broken: self.catalogue_run_failed(&row.entry.id), ..found })
     }
@@ -447,7 +457,7 @@ impl SettingsView {
     fn agent_page_head(&self, row: &Listed<'_>, stand: Stand, working: Option<&'static str>, step: Option<Step>, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let agent = row.agent;
-        let program = self.agent_page_data(agent).and_then(|data| data.program.as_ref());
+        let program = self.agent_page_data(agent).filter(|_| self.default_program(agent)).and_then(|data| data.program.as_ref());
         let found = program.and_then(|program| match (&program.version, &program.place) {
             (Some(version), Some(place)) => Some(format!("{version} \u{b7} {place}")),
             (Some(only), None) | (None, Some(only)) => Some(only.clone()),
@@ -604,10 +614,26 @@ impl SettingsView {
         let stand = self.run_stand(row.entry, self.agent_page_known(row).stand());
         let data = self.agent_page_data(row.agent);
         let working = self.row_working(row.entry, &row.line);
-        let step = self.row_step(row.entry, &row.line, stand, working.is_some());
+        let stock = self.default_program(row.agent);
+        let setup = setup::setup(stand, row.entry.kind == crate::catalogue::Kind::Acp, !stock,
+            stock && self.catalogue_incompatible(&row.entry.id), working.is_some());
+        let step = self.row_step(row.entry, &row.line, stand, working.is_some())
+            .or_else(|| (setup.retry == Some(Retry::Check)).then_some(Step::Check));
         // The head is the first thing of the page and goes up with it, as the head of every page does. It has no label: a search does not list it.
         items.push(Item::Block { label: "", #[cfg(test)] words: "", body: self.agent_page_head(row, stand, working, step, cx) });
         items.push(self.agent_tab_scope(row.agent));
+        if let Some(retry) = setup.retry.filter(|_| !matches!(step, Some(Step::Check))) {
+            let id = row.entry.id.clone();
+            let button = widgets::button("agent-page-recheck", tr!("Check again"), Kind::Secondary, self.theme)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    match retry {
+                        Retry::Discover => this.catalogue_retry_discovery(&id, cx),
+                        Retry::Check => this.catalogue_check(&id, cx),
+                    }
+                }));
+            let body = named(div().px(px(controls::MD)).child(button), || "agent-page-recheck".to_string());
+            items.push(Item::Block { label: "", #[cfg(test)] words: "", body: body.into_any_element() });
+        }
         // What is behind the fold of the page: the groups of what is rarely changed, the same on every agent (`more`).
         let more: Vec<Item> = match stand {
             // Nothing of an agent that is not here is shown but how to get it, where its page is on the web and the program that runs it. That is three lines and no more, so there is no fold.
@@ -626,7 +652,13 @@ impl SettingsView {
                         agent_card::Part::State => {
                             items.extend(self.agent_page_failed_says(row, stand));
                             items.extend(self.agent_page_untried_says(row, stand));
-                            items.extend(self.agent_page_update_says(row, stand, cx));
+                            if stock {
+                                items.extend(self.agent_page_update_says(row, stand, cx));
+                            }
+                            if setup.program {
+                                let field = self.agent_page_program_line(row, window, cx);
+                                items.push(Item::Block { label: "", #[cfg(test)] words: "", body: field });
+                            }
                         }
                         agent_card::Part::Accounts => items.push(self.frame_accounts(row, stand, window, cx).unwrap_or_else(|| self.agent_page_no_lines(FRAME_ACCOUNTS))),
                         agent_card::Part::Plan => match self.frame_plan(row, stand, cx) {

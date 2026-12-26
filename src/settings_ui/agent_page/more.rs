@@ -193,7 +193,14 @@ impl SettingsView {
         let mut lines: Vec<AnyElement> = Vec::new();
         match read {
             // An agent that is here: the line that starts it is what few people touch, so it stands behind a fold of its own, open where a line is saved.
-            Some(_) => lines.extend(self.more_program_fold(row, window, cx)),
+            Some(_) => {
+                let stock = self.default_program(row.agent);
+                let stand = self.run_stand(row.entry, self.agent_page_known(row).stand());
+                if !setup::setup(stand, row.entry.kind == crate::catalogue::Kind::Acp, !stock,
+                    stock && self.catalogue_incompatible(&row.entry.id), false).program {
+                    lines.extend(self.more_program_fold(row, window, cx));
+                }
+            }
             // An agent that is not here: the field is how a person tells a program that is off the PATH, so it stays in sight.
             None => lines.push(self.agent_page_program_line(row, window, cx)),
         }

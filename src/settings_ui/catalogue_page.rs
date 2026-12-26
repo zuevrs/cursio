@@ -201,7 +201,15 @@ impl CataloguePage {
 
     /// The catalogue as the config says it now, how each stands without asking, and what Check learned before.
     fn refresh(&mut self, config: &Config) {
-        self.merged = catalogue::merged(config);
+        let merged = catalogue::merged(config);
+        for entry in &merged.entries {
+            if self.entry(&entry.id).is_some_and(|old| old.command != entry.command) {
+                self.ran.remove(&entry.id);
+                self.statuses.remove(&entry.id);
+                self.bad.remove(&entry.id);
+            }
+        }
+        self.merged = merged;
         let dirs = agents::search_dirs_within();
         self.seen = self.merged.entries.iter().map(|entry| (entry.id.clone(), catalogue::probe(entry, &dirs, &self.by_shell))).collect();
         // A program that is not here has no answer kept for it: the file that is put there next is asked afresh, and not taken for the one that ran.
@@ -243,6 +251,15 @@ impl CataloguePage {
 }
 
 impl SettingsView {
+    pub(super) fn catalogue_incompatible(&self, id: &str) -> bool {
+        self.catalogue.bad.contains_key(id)
+    }
+
+    pub(super) fn catalogue_retry_discovery(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.catalogue.ran.remove(id);
+        self.catalogue_look_again(cx);
+    }
+
     /// The page is opened: the catalogue is read again, the person's shell is asked once for programs that only it knows, and
     /// each agent that a sign-in was started for is asked again, silently.
     pub(super) fn catalogue_open(&mut self, cx: &mut Context<Self>) {
@@ -447,6 +464,9 @@ impl SettingsView {
             .filter(|entry| !entry.own && self.catalogue.seen.get(&entry.id).is_some_and(|seen| *seen != State::NotFound))
             .filter_map(|entry| {
                 let spec = crate::vendors::by_name(&entry.name)?.spec();
+                if self.config.program_of(spec.key).is_some_and(|line| catalogue::program_words(line).is_ok()) {
+                    return None;
+                }
                 let check = spec.first_screen.signed_in;
                 let program = agents::find(spec.tui_binary, &dirs)?;
                 (check.command.is_some() && check.reads != crate::vendors::first_hour::Reads::ExitCode).then(|| (entry.id.clone(), welcome::Agent::from(spec.id), program))
@@ -477,6 +497,10 @@ impl SettingsView {
     fn catalogue_status_told(&mut self, said: Vec<(String, Option<bool>)>, cx: &mut Context<Self>) {
         let mut changed = false;
         for (id, says) in said {
+            let Some(entry) = self.catalogue.entry(&id) else { continue };
+            if crate::vendors::by_name(&entry.name).is_some_and(|card| self.config.program_of(card.spec().key).is_some_and(|line| catalogue::program_words(line).is_ok())) {
+                continue;
+            }
             changed |= self.catalogue.statuses.insert(id, says) != Some(says);
         }
         if changed {
@@ -564,6 +588,9 @@ impl SettingsView {
                 let dirs = agents::search_dirs_within();
                 let ran = rows::answers_for_the_file_that_is_there(ran, &|id| {
                     let card = crate::vendors::by_name(&this.catalogue.entry(id)?.name)?;
+                    if this.config.program_of(card.spec().key).is_some_and(|line| catalogue::program_words(line).is_ok()) {
+                        return None;
+                    }
                     agents::find(card.spec().tui_binary, &dirs)
                 });
                 this.catalogue_runs_told(ran, cx);
@@ -627,14 +654,20 @@ impl SettingsView {
                         let dirs = agents::search_dirs();
                         // A sign of it on this Mac (a file, a variable), or the agent's own command having said so: Check then takes an agent that lists its ways to sign in for one that is signed in.
                         let signed_here = said_so || catalogue::signed_in_evidence(&entry, home.as_deref());
-                        catalogue::check(&entry, &dirs, &by_shell, signed_here, &catalogue::talk)
+                        catalogue::check(&entry, &dirs, &by_shell, signed_here, &|launch| {
+                            crate::agent_page::setup::check_local(
+                                launch.launcher.is_some(),
+                                || catalogue::Reply::Unstarted(tr!("Select a local agent program to check it.").to_string()),
+                                || catalogue::talk(launch),
+                            )
+                        })
                     }
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.catalogue.checking.remove(&own);
-                catalogue::remember(&entry, &checked);
-                if this.catalogue.entry(&own).and_then(catalogue::remembered_for).is_some() {
+                if this.catalogue.entry(&own).is_some_and(|current| current.command == entry.command) {
+                    catalogue::remember(&entry, &checked);
                     this.catalogue.checked.insert(own.clone(), checked);
                 }
                 this.catalogue.tasks.remove(&own);
@@ -880,7 +913,8 @@ impl SettingsView {
             .iter()
             .filter(|entry| self.catalogue.seen.get(&entry.id).is_some_and(|state| *state != State::NotFound))
             .filter_map(|entry| crate::vendors::by_name(&entry.name).map(|vendor| (entry.id.clone(), vendor.spec())))
-            .filter(|(_, card)| catalogue::has_known_bad(card))
+            .filter(|(_, card)| catalogue::has_known_bad(card) && crate::agent_page::setup::uses_default(
+                self.config.program_of(card.key), |line| catalogue::program_words(line).is_ok()))
             .collect();
         if cards.is_empty() {
             self.catalogue.bad.clear();
@@ -892,7 +926,11 @@ impl SettingsView {
                 .spawn(async move { cards.into_iter().filter_map(|(id, card)| catalogue::known_bad_in(card).map(|words| (id, words))).collect() })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.catalogue.bad = told;
+                this.catalogue.bad = told.into_iter().filter(|(id, _)| {
+                    let Some(entry) = this.catalogue.entry(id) else { return false };
+                    crate::vendors::by_name(&entry.name).is_some_and(|card| crate::agent_page::setup::uses_default(
+                        this.config.program_of(card.spec().key), |line| catalogue::program_words(line).is_ok()))
+                }).collect();
                 cx.notify();
             });
         }));
