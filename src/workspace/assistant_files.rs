@@ -114,7 +114,7 @@ impl Workspace {
     fn files_recover(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let rows = vec![
             Row(tr!("Check the assistant’s folder and Project access, then reopen Files.").into(), "unavailable".into(), None),
-            Row(tr!("Manage Projects…").into(), "project".into(), Some(Page::Project)),
+            Row(tr!("Manage projects…").into(), "project".into(), Some(Page::Project)),
             Row(tr!("Retry").into(), "retry".into(), Some(Page::Retry)),
         ];
         self.files_menu_rows(pane, None, rows, window, cx);
