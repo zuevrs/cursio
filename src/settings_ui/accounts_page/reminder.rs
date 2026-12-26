@@ -46,7 +46,7 @@ mod tests {
 
     #[test]
     fn reopening_never_starts_login_and_keeps_profiles_apart() {
-        let root = crate::scrollsave::use_test_draft_dir("login-return");
+        let root = crate::testkit::scrollsave::use_test_draft_dir("login-return");
         let base = root.path();
         let folder = base.join("alpha").join("work");
         let other = base.join("beta").join("work");

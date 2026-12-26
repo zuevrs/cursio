@@ -82,7 +82,7 @@ fn the_band_of_a_program_that_found_no_node_has_the_button_that_types_the_line_w
 #[gpui_kit::test]
 fn the_reopened_thread_offers_a_manual_reconnect_only_for_its_own_login(cx: &mut TestAppContext) {
     use crate::vendors::session_actions::{Route, Said};
-    let _state = crate::scrollsave::use_test_draft_dir("login-card");
+    let _state = crate::testkit::scrollsave::use_test_draft_dir("login-card");
     let (_guard, handle, terminal, view) = chat_window(cx, true, signed_out("Claude"));
     let declared = |profile: &str| {
         let mut said = Said::starting(2, "claude", Route::Acp);

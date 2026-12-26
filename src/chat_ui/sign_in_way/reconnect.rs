@@ -75,7 +75,7 @@ mod tests {
 
     #[test]
     fn a_second_frame_of_the_same_card_cannot_repeat_an_attempt() {
-        let scratch = crate::scrollsave::use_test_draft_dir("login-hold");
+        let scratch = crate::testkit::scrollsave::use_test_draft_dir("login-hold");
         let at = scratch.path().join("waiting");
         let mut state = Recovery::default();
         state.observe(at.clone(), Some(5), 3, 1, false);
@@ -97,7 +97,7 @@ mod tests {
 
     #[test]
     fn failed_reauth_reopen_and_stale_ready_are_not_a_success() {
-        let scratch = crate::scrollsave::use_test_draft_dir("login-reopen");
+        let scratch = crate::testkit::scrollsave::use_test_draft_dir("login-reopen");
         let one = scratch.path().join("first");
         let other = scratch.path().join("second");
         let mut state = Recovery::default();
