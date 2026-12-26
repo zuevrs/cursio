@@ -6,7 +6,6 @@
 use super::*;
 use std::collections::HashSet;
 
-#[path = "../../last_turn/receipts.rs"]
 mod receipts;
 
 // Numbers that no other test gives a pane.

@@ -244,7 +244,7 @@ impl Workspace {
                 machine: self.machine.clone(),
                 pane: id,
                 kind,
-                title: "Cursio".into(),
+                title: tr!("Cursio").to_string(),
                 body: crate::notify::assistant_body(kind),
                 anchor,
             };

@@ -141,7 +141,7 @@ impl Workspace {
         let Some(anchor) = self.banner_anchor(pane, cx) else { return };
         if anchor.recipient.is_none() || anchor.thread.as_deref() != Some(task.caller.thread.as_str()) { return }
         let mut note = self.note(pane, kind, None, None, cx);
-        note.title = "Cursio".into();
+        note.title = tr!("Cursio").to_string();
         note.body = label.to_string();
         if banner { cx.emit(WorkspaceEvent::Notify(note.clone())); }
         if tone { cx.emit(WorkspaceEvent::Tone(note)); }

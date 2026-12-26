@@ -227,7 +227,7 @@ impl Shell {
         let waiting = &addressed;
         let mut note = ask_note(waiting, place);
         if note.anchor.as_ref().is_some_and(|anchor| anchor.recipient.is_some()) || sender.is_some() {
-            note.title = "Cursio".into();
+            note.title = tr!("Cursio").to_string();
             note.body = crate::notify::assistant_body(note.kind);
             return (note, None);
         }
