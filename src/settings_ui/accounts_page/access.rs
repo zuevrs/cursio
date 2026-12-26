@@ -52,3 +52,21 @@ mod tests {
         assert!(prediction_current([].into_iter(), [].into_iter()));
     }
 }
+
+/// Resolve a delayed press against the open card and the live profile folders.
+pub(super) fn target<'a, T: Eq>(card: Option<T>, vendor: T, folder: &Path, mut live: impl Iterator<Item = &'a Path>) -> bool {
+    card == Some(vendor) && live.any(|candidate| candidate == folder)
+}
+
+#[test]
+fn retry_requires_the_same_assistant_and_folder_every_time() {
+    let team = Path::new("/claude/team");
+    let other = Path::new("/codex/team");
+    for _ in 0..2 {
+        assert!(!target(None, 1, team, [team].into_iter()));
+        assert!(!target(Some(2), 1, team, [team].into_iter()));
+        assert!(!target(Some(1), 1, team, [other].into_iter()));
+        assert!(!target(Some(1), 1, team, [].into_iter()));
+        assert!(target(Some(1), 1, team, [other, team].into_iter()));
+    }
+}

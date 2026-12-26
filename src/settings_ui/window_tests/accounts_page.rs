@@ -157,6 +157,23 @@ fn sign_in_again_asks_for_the_agents_own_sign_in_in_a_new_tab_with_the_folder_of
 }
 
 #[gpui_kit::test]
+fn sign_in_return_and_retry_stay_with_the_requested_profile(cx: &mut TestAppContext) {
+    let base = kit::folder("accounts-retry");
+    four_accounts(&base, crate::limits::now());
+    let (_guard, handle, view) = the_page(cx, &base);
+    let (tabs, _listening) = listen_for_tabs(cx, &view);
+    for attempt in 1..=2 {
+        press_into(cx, handle, &view, "accounts-sign-in-claude-team");
+        assert_eq!(tabs.borrow().len(), attempt);
+        assert!(drawn(cx, handle).has("accounts-return-claude-team"));
+        assert!(!drawn(cx, handle).has("accounts-return-claude-work"));
+        press_into(cx, handle, &view, "accounts-refresh-claude-team");
+        assert!(!drawn(cx, handle).has("accounts-return-claude-team"));
+        assert_eq!(tabs.borrow().len(), attempt);
+    }
+}
+
+#[gpui_kit::test]
 fn an_agent_that_tells_no_windows_is_listed_with_its_status_alone_and_says_so(cx: &mut TestAppContext) {
     let base = kit::folder("accounts-page-no-windows");
     let now = crate::limits::now();
