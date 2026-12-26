@@ -190,7 +190,7 @@ impl Drop for WindowCall {
 
 pub(super) struct Direct {
     recovery: recovery::Recovery,
-    preset: String,
+    preset: crate::codex_bridge::subscription::Choice,
     tasks: Tasks,
     recipient: Option<String>,
     local_intro: Option<Intro>,
@@ -216,7 +216,7 @@ impl Direct {
     }
 
     pub(super) fn new(owner: Binding) -> Self {
-        Self { preset: String::new(), recovery: recovery::Recovery::default(), tasks: Tasks::default(), recipient: None, local_intro: None, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
+        Self { preset: Default::default(), recovery: recovery::Recovery::default(), tasks: Tasks::default(), recipient: None, local_intro: None, offer: None, control: None, owner, stage: Stage::Offer, channel: None, context: None, checking: None, checked: None }
     }
 
     pub(super) fn restore_local(self, seat: &mut Seat) {
@@ -333,7 +333,7 @@ impl Shell {
         direct.checked = None;
         direct.control = Some(WindowCall { thread: thread.clone(), call: seat.number, mark: None, until: now + Duration::from_secs(4) });
         direct.stage = Stage::Connecting;
-        direct.preset = self.config.voice.subscription_voice.clone();
+        direct.preset = self.config.voice.subscription_voice.clone().into();
         direct.local_intro = seat.intro.take();
         seat.focus = Some(true);
         if share::command(&thread, command).is_err() { direct.fail(); }
@@ -352,7 +352,7 @@ impl Shell {
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return };
         if direct.stage != Stage::Offer { return }
         direct.stage = Stage::Connecting;
-        direct.preset = self.config.voice.subscription_voice.clone();
+        direct.preset = self.config.voice.subscription_voice.clone().into();
         direct.local_intro = seat.intro.take();
         seat.focus = Some(true);
         direct.recipient = recipient;

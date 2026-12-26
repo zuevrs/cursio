@@ -440,6 +440,16 @@ fn host_keys_of(words: &str) -> String {
 fn call_gear_seed(phase: &str, with_gear: bool) -> (crate::call_panel::Model, Option<crate::call_panel::Gear>) {
     use crate::call_panel::{Gear, Model, What};
     use crate::voice::turns::{Agent, Binding, Call, CutIn, Mode, Pause, Phase, Snapshot};
+    #[cfg(target_os = "macos")]
+    if let Some(stage) = match phase {
+        "device-lost" => Some(crate::codex_bridge::subscription::Stage::DeviceUnavailable),
+        "direct-live" => Some(crate::codex_bridge::subscription::Stage::Listening),
+        _ => None,
+    } {
+        let (mut model, _) = call_gear_seed("ready", false);
+        model.what = What::Direct { call: 1, stage, history: false, window: false };
+        return (model, None)
+    }
     let phase = match phase {
         "speaking" => Phase::Speaking,
         "paused" => Phase::Paused(Pause::Person),
