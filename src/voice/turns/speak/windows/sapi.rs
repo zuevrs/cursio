@@ -218,25 +218,36 @@ impl Speech {
     unsafe fn pick(&mut self, wanted: Option<&str>) -> Result<(), Fault> {
         // SAFETY: plain calls on the interfaces that this value holds, from the thread that made them.
         unsafe {
-            match wanted {
-                Some(id) if self.set.as_deref() != Some(id) => {
-                    // A voice that is listed and cannot be had is a voice that is not there.
-                    let token = token_of(id).map_err(|_| Fault::Unavailable)?;
-                    self.voice.SetVoice(&token).map_err(|error| failed(&error))?;
-                    self.set = Some(id.to_string());
-                }
-                None if self.set.is_some() => {
-                    if let Some(own) = &self.own {
-                        self.voice.SetVoice(own).map_err(|error| failed(&error))?;
-                    }
-                    self.set = None;
-                }
-                _ => {}
-            }
-            Ok(())
+            pick_voice(&mut self.set, wanted, self.own.as_ref(),
+                |id| token_of(id).map_err(|_| Fault::Unavailable),
+                |token| self.voice.SetVoice(token).map_err(|error| failed(&error)),
+            )
         }
     }
 }
+
+/// A fresh voice can speak its default even if GetVoice failed. After a switch only the saved token can restore it.
+fn pick_voice<T>(
+    set: &mut Option<String>,
+    wanted: Option<&str>,
+    own: Option<&T>,
+    lookup: impl FnOnce(&str) -> Result<T, Fault>,
+    apply: impl FnOnce(&T) -> Result<(), Fault>,
+) -> Result<(), Fault> {
+    if set.as_deref() == wanted {
+        return Ok(());
+    }
+    match wanted {
+        Some(id) => apply(&lookup(id)?)?,
+        None => apply(own.ok_or(Fault::Unavailable)?)?,
+    }
+    *set = wanted.map(str::to_owned);
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "tests/pick.rs"]
+mod pick_tests;
 
 impl Output for Speech {
     fn pace(&mut self, pace: Pace) {
