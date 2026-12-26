@@ -3,12 +3,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Default, PartialEq, Eq)]
-pub(super) struct Groups(BTreeMap<String, u64>, BTreeMap<u64, String>);
+pub(super) struct Groups(BTreeMap<String, u64>, BTreeMap<u64, String>, BTreeMap<u64, u64>);
 
 #[derive(Clone, Copy)]
 pub(super) enum Target {
     New,
     Existing(u64),
+    Child(u64),
+    Up,
     Remove,
 }
 
@@ -21,29 +23,160 @@ impl Groups {
         if picked.is_empty() || !picked.is_subset(active) {
             return false;
         }
+        let visible = self.visible(active);
         let destination = match target {
-            Target::New => {
-                let Some(next) = self.0.values().max().copied().unwrap_or(0).checked_add(1) else {
+            Target::New | Target::Child(_) => {
+                let Some(next) = self
+                    .0
+                    .values()
+                    .chain(self.2.values())
+                    .max()
+                    .copied()
+                    .unwrap_or(0)
+                    .checked_add(1)
+                else {
                     return false;
                 };
+                if let Target::Child(parent) = target {
+                    if !visible.contains(&parent) {
+                        return false;
+                    }
+                    self.2.insert(next, parent);
+                }
                 Some(next)
             }
-            Target::Existing(group) => {
-                if !active.iter().any(|id| self.group(id) == Some(group)) {
-                    return false;
-                }
-                Some(group)
-            }
-            Target::Remove => None,
+            Target::Existing(group) if visible.contains(&group) => Some(group),
+            Target::Existing(_) => return false,
+            Target::Remove | Target::Up => None,
         };
         for id in picked {
-            if let Some(number) = destination {
+            let to = if matches!(target, Target::Up) {
+                self.group(id).map(|n| self.parent(n).unwrap_or(n))
+            } else {
+                destination
+            };
+            if let Some(number) = to {
                 self.0.insert(id.clone(), number);
             } else {
                 self.0.remove(id);
             }
         }
-        self.1.retain(|number, _| self.0.values().any(|id| id == number));
+        self.prune();
+        true
+    }
+
+    pub(super) fn parent(&self, n: u64) -> Option<u64> {
+        self.2.get(&n).copied()
+    }
+
+    fn extend_path(&self, mut n: u64, seen: &mut BTreeSet<u64>) {
+        while seen.insert(n) {
+            let Some(parent) = self.parent(n) else { break };
+            n = parent;
+        }
+    }
+
+    pub(super) fn visible(&self, active: &BTreeSet<String>) -> BTreeSet<u64> {
+        let mut seen = BTreeSet::new();
+        for id in active {
+            if let Some(n) = self.group(id) {
+                self.extend_path(n, &mut seen);
+            }
+        }
+        seen
+    }
+
+    fn occupied(&self) -> BTreeSet<u64> {
+        let mut seen = BTreeSet::new();
+        for &n in self.0.values() {
+            self.extend_path(n, &mut seen);
+        }
+        seen
+    }
+
+    fn prune(&mut self) {
+        let live = self.occupied();
+        self.1.retain(|n, _| live.contains(n));
+        self.2.retain(|n, _| live.contains(n));
+    }
+
+    pub(super) fn title(&self, n: u64, default: &str) -> String {
+        self.name(n)
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("{default} {n}"))
+    }
+
+    pub(super) fn path(&self, mut n: u64, default: &str) -> String {
+        let mut parts = vec![self.title(n, default)];
+        while let Some(parent) = self.parent(n) {
+            n = parent;
+            parts.push(self.title(n, default));
+        }
+        parts.reverse();
+        parts.join(" › ")
+    }
+
+    fn unique(&self, n: u64, parent: Option<u64>, name: &str, default: &str) -> bool {
+        let key = name.to_lowercase();
+        !self
+            .occupied()
+            .into_iter()
+            .any(|other| other != n && self.parent(other) == parent && self.title(other, default).to_lowercase() == key)
+    }
+
+    pub(super) fn move_branch(&mut self, n: u64, to: Option<u64>, active: &BTreeSet<String>, default: &str) -> bool {
+        let visible = self.visible(active);
+        if !visible.contains(&n) || to == self.parent(n) || to.is_some_and(|p| !visible.contains(&p)) {
+            return false;
+        }
+        let mut cursor = to;
+        while let Some(p) = cursor {
+            if p == n {
+                return false;
+            }
+            cursor = self.parent(p);
+        }
+        if !self.unique(n, to, &self.title(n, default), default) {
+            return false;
+        }
+        if let Some(parent) = to {
+            self.2.insert(n, parent);
+        } else {
+            self.2.remove(&n);
+        }
+        self.prune();
+        true
+    }
+
+    pub(super) fn dissolve(&mut self, n: u64, active: &BTreeSet<String>, default: &str) -> bool {
+        if !self.visible(active).contains(&n) {
+            return false;
+        }
+        let parent = self.parent(n);
+        let mut next = self.clone();
+        next.2.remove(&n);
+        next.1.remove(&n);
+        next.0.retain(|_, group| {
+            if *group != n {
+                return true;
+            }
+            if let Some(p) = parent {
+                *group = p;
+            }
+            parent.is_some()
+        });
+        for (&child, &p) in &self.2 {
+            if p == n {
+                next.2.remove(&child);
+                if let Some(dest) = parent {
+                    next.2.insert(child, dest);
+                }
+                if !next.unique(child, parent, &next.title(child, default), default) {
+                    return false;
+                }
+            }
+        }
+        *self = next;
         true
     }
 
@@ -52,7 +185,14 @@ impl Groups {
     }
 
     pub(super) fn rename(&mut self, number: u64, name: &str) -> bool {
-        if !self.0.values().any(|id| *id == number) || !valid_name(name) {
+        self.rename_with_default(number, name, "Group")
+    }
+
+    pub(super) fn rename_with_default(&mut self, number: u64, name: &str, default: &str) -> bool {
+        if !self.occupied().contains(&number)
+            || !valid_name(name)
+            || !self.unique(number, self.parent(number), name, default)
+        {
             return false;
         }
         self.1.insert(number, name.to_owned());
@@ -63,9 +203,17 @@ impl Groups {
         let mut groups = Self::default();
         for row in text.lines() {
             let (id, value) = row.split_once('\t')?;
+            if let Some(key) = id.strip_prefix('>') {
+                let child = key.parse::<u64>().ok()?;
+                let parent = value.parse::<u64>().ok()?;
+                if child == 0 || parent == 0 || groups.2.insert(child, parent).is_some() {
+                    return None;
+                }
+                continue;
+            }
             if let Some(key) = id.strip_prefix('#') {
                 let number = key.parse::<u64>().ok()?;
-                if groups.1.contains_key(&number) || !groups.rename(number, value) {
+                if !valid_name(value) || groups.1.insert(number, value.to_owned()).is_some() {
                     return None;
                 }
                 continue;
@@ -75,6 +223,23 @@ impl Groups {
                 return None;
             }
         }
+        let live = groups.occupied();
+        if groups.1.keys().chain(groups.2.keys()).any(|n| !live.contains(n)) {
+            return None;
+        }
+        let mut done = BTreeSet::new();
+        for &start in groups.2.keys() {
+            let mut path = BTreeSet::new();
+            let mut n = start;
+            while !done.contains(&n) {
+                if !path.insert(n) {
+                    return None;
+                }
+                let Some(parent) = groups.parent(n) else { break };
+                n = parent;
+            }
+            done.extend(path);
+        }
         Some(groups)
     }
 
@@ -83,6 +248,9 @@ impl Groups {
         let mut rows = String::new();
         for (id, number) in &self.0 {
             let _ = writeln!(rows, "{id}\t{number}");
+        }
+        for (child, parent) in &self.2 {
+            let _ = writeln!(rows, ">{child}\t{parent}");
         }
         for (number, name) in &self.1 {
             let _ = writeln!(rows, "#{number}\t{name}");
@@ -154,5 +322,68 @@ mod tests {
         for text in ["a\t1\nb", "a\t1\na\t2", "a\t0", "bad\t2"] {
             assert!(Groups::read(text, |id| id == "a").is_none());
         }
+    }
+    #[test]
+    fn migrate_move_nested_branch_and_promote_members() {
+        let active = ids(&["a", "b", "c"]);
+        let mut g = Groups::read("a\t1\nb\t1\nc\t2\n#1\tAlpha\n#2\tBeta\n", |_| true).unwrap();
+        assert!(g.apply(&ids(&["a", "b"]), &active, Target::Child(1)));
+        assert!(g.rename(3, "Gamma"));
+        assert!(g.apply(&ids(&["a"]), &active, Target::Child(3)));
+        assert!(g.rename(4, "Delta"));
+        assert!(g.rename(1, "Root"));
+        let before = g.clone();
+        assert!(!g.move_branch(1, Some(4), &active, "Group"));
+        assert!(!g.move_branch(3, Some(3), &active, "Group"));
+        assert!(!g.rename(2, "root"));
+        assert!(g == before);
+        assert!(g.move_branch(3, Some(2), &active, "Group"));
+        assert!(g.name(1).is_none());
+        let mut restored = Groups::read(&g.encode(), |_| true).unwrap();
+        assert!(restored == g);
+        assert_ne!(restored.path(4, "Group"), restored.path(3, "Group"));
+        assert_eq!(restored.parent(4), Some(3));
+        assert_eq!(restored.parent(3), Some(2));
+        assert!(restored.dissolve(3, &active, "Group"));
+        assert_eq!(restored.group("b"), Some(2));
+        assert_eq!(restored.parent(4), Some(2));
+        assert!(restored.apply(&active, &active, Target::Up));
+        assert_eq!(restored.group("a"), Some(2));
+        assert_eq!(restored.group("b"), Some(2));
+        assert_eq!(restored.group("c"), Some(2));
+    }
+
+    #[test]
+    fn hidden_members_survive_and_collisions_are_atomic() {
+        let mut g = Groups::read("a\t1\nb\t2\nc\t3\nd\t4\n>2\t1\n>4\t2\n#2\tBlue\n#3\tblue\n", |_| true).unwrap();
+        let active = ids(&["a", "b", "c"]);
+        let before = g.clone();
+        assert!(!g.move_branch(2, None, &active, "Group"));
+        assert!(!g.dissolve(1, &active, "Group"));
+        assert!(!g.apply(&ids(&["b", "d"]), &active, Target::Child(1)));
+        assert!(g == before);
+        assert!(g.move_branch(2, Some(3), &active, "Group"));
+        assert_eq!(g.group("d"), Some(4));
+        assert_eq!(g.parent(4), Some(2));
+        assert!(!g.visible(&active).contains(&4));
+        assert!(g.dissolve(2, &active, "Group"));
+        assert_eq!(g.parent(4), Some(3));
+    }
+
+    #[test]
+    fn reject_invalid_edges_and_overflow() {
+        for rows in [
+            "a\t1\n>1\t2\n>2\t1",
+            "a\t1\n>1\t1",
+            "a\t1\n>2\t1",
+            "a\t1\n>1\t0",
+            "a\t1\n>1\t2\n>1\t3",
+        ] {
+            assert!(Groups::read(rows, |_| true).is_none());
+        }
+        let mut g = Groups::read(&format!("a\t1\n>1\t{}", u64::MAX), |_| true).unwrap();
+        let active = ids(&["a"]);
+        assert!(!g.apply(&active, &active, Target::Child(1)));
+        assert_eq!(g.group("a"), Some(1));
     }
 }

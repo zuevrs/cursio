@@ -1,10 +1,11 @@
 use super::groups::{Groups, Target};
 use super::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::io;
 
 // All local windows share the same presentation. Never read a file per hover.
 thread_local! {
+    static UNDO: std::cell::RefCell<Option<(Groups, Groups, BTreeSet<String>)>> = const { std::cell::RefCell::new(None) };
     static LOCAL: std::cell::RefCell<Option<Groups>> = std::cell::RefCell::new(load().ok());
 }
 
@@ -27,7 +28,10 @@ pub(super) fn snapshot() -> Groups {
     LOCAL.with(|local| local.borrow().clone().unwrap_or_default())
 }
 
-fn save(before: &Groups, after: Groups) -> io::Result<()> {
+fn save(before: &Groups, after: Groups, active: &BTreeSet<String>) -> io::Result<()> {
+    if snapshot() != *before || before == &after {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
     if !cfg!(test) {
         let file = path();
         crate::atomic_file::make_private_folders(file.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
@@ -38,73 +42,194 @@ fn save(before: &Groups, after: Groups) -> io::Result<()> {
             Ok(())
         })?;
     }
+    UNDO.with(|slot| slot.replace(Some((before.clone(), after.clone(), active.clone()))));
     LOCAL.with(|local| local.replace(Some(after)));
     Ok(())
 }
 
 pub(super) fn label(number: u64) -> String {
-    snapshot().name(number).map(str::to_owned).unwrap_or_else(|| format!("{} {number}", tr!("Group")))
+    LOCAL.with(|local| {
+        local
+            .borrow()
+            .as_ref()
+            .map(|g| g.path(number, tr!("Group")))
+            .unwrap_or_else(|| format!("{} {number}", tr!("Group")))
+    })
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 enum Action {
-    Toggle(String),
     Move(Target),
     Rename(u64),
+    Browse(Option<u64>),
+    Branch(u64, Option<u64>),
+    Dissolve(u64),
+    Undo,
+    Cancel,
 }
 
 #[derive(Clone)]
 pub(super) struct Selection {
     before: Groups,
     picked: BTreeSet<String>,
+    active: BTreeSet<String>,
+    branch: Option<u64>,
     at: gpui_kit::Point<gpui_kit::Pixels>,
+}
+
+fn undo(before: &Groups, active: &BTreeSet<String>) -> Option<Groups> {
+    UNDO.with(|slot| {
+        let saved = slot.borrow();
+        let (old, current, ids) = saved.as_ref()?;
+        (current == before && ids == active).then(|| old.clone())
+    })
 }
 
 impl Workspace {
     pub(super) fn assistant_groups(&mut self, selection: Selection, window: &mut Window, cx: &mut Context<Self>) {
-        let Selection { before, picked, at } = &selection;
+        let Selection {
+            before,
+            picked,
+            at,
+            active,
+            branch,
+        } = &selection;
         let lines = self.assistant_lines(cx);
-        let mut destinations = BTreeMap::new();
+        let destinations = before.visible(active);
         let mut choices = Vec::new();
-        if !picked.is_empty() {
-            choices.push((tr!("New group").to_string(), "new".to_string(), false, Action::Move(Target::New)));
-            for line in &lines {
-                if let Some(number) = before.group(line.id.as_str()) {
-                    destinations.entry(number).or_insert(&line.name);
+        let mut add = |title: String, key: String, action| choices.push((title, key, false, Ok(action)));
+        let common = picked
+            .first()
+            .and_then(|id| before.group(id))
+            .filter(|n| picked.iter().all(|id| before.group(id) == Some(*n)));
+        if let Some(n) = *branch {
+            add(
+                format!("{} · {}", tr!("Back"), label(n)),
+                "back".into(),
+                Action::Browse(None),
+            );
+            add(
+                tr!("Rename group\u{2026}").to_string(),
+                "rename".into(),
+                Action::Rename(n),
+            );
+            if let Some(parent) = before.parent(n) {
+                add(
+                    tr!("Move up one level").to_string(),
+                    "branch-up".into(),
+                    Action::Branch(n, before.parent(parent)),
+                );
+                if before.parent(parent).is_some() {
+                    add(
+                        tr!("Move group to top level").to_string(),
+                        "branch-root".into(),
+                        Action::Branch(n, None),
+                    );
                 }
             }
-            for (number, name) in destinations {
-                if !picked.iter().all(|id| before.group(id) == Some(number)) {
-                    choices.push((format!("{} · {name}", label(number)), format!("to-{number}"), false, Action::Move(Target::Existing(number))));
+            add(
+                tr!("Ungroup members").to_string(),
+                "dissolve".into(),
+                Action::Dissolve(n),
+            );
+            for dest in destinations {
+                if dest != n && before.parent(n) != Some(dest) {
+                    let mut cursor = Some(dest);
+                    while let Some(p) = cursor {
+                        if p == n {
+                            break;
+                        }
+                        cursor = before.parent(p);
+                    }
+                    if cursor.is_none() {
+                        add(
+                            format!("{} · {}", tr!("Move group"), label(dest)),
+                            format!("branch-to-{dest}"),
+                            Action::Branch(n, Some(dest)),
+                        );
+                    }
                 }
             }
-            if let Some(number) = picked.first().and_then(|id| before.group(id)) {
-                if picked.iter().all(|id| before.group(id) == Some(number)) {
-                    choices.push((tr!("Rename group\u{2026}").to_string(), "rename".to_string(), false, Action::Rename(number)));
-                }
+        } else if !picked.is_empty() {
+            if undo(before, active).is_some() {
+                add(tr!("Undo").to_string(), "undo".into(), Action::Undo);
+            }
+            add(tr!("New group").to_string(), "new".into(), Action::Move(Target::New));
+            if let Some(n) = common {
+                add(
+                    format!("{} · {}", tr!("New subgroup"), label(n)),
+                    "child".into(),
+                    Action::Move(Target::Child(n)),
+                );
+                add(
+                    tr!("Rename group\u{2026}").to_string(),
+                    "rename".into(),
+                    Action::Rename(n),
+                );
+            }
+            if picked
+                .iter()
+                .any(|id| before.group(id).and_then(|n| before.parent(n)).is_some())
+            {
+                add(
+                    tr!("Move up one level").to_string(),
+                    "up".into(),
+                    Action::Move(Target::Up),
+                );
             }
             if picked.iter().any(|id| before.group(id).is_some()) {
-                choices.push((tr!("Remove from group").to_string(), "out".to_string(), false, Action::Move(Target::Remove)));
+                add(
+                    tr!("Remove from group").to_string(),
+                    "out".into(),
+                    Action::Move(Target::Remove),
+                );
+            }
+
+            let mut cursor = common;
+            while let Some(n) = cursor {
+                add(
+                    format!("{} · {}", tr!("Move group"), label(n)),
+                    format!("manage-{n}"),
+                    Action::Browse(Some(n)),
+                );
+                cursor = before.parent(n);
+            }
+            for n in destinations {
+                if common != Some(n) {
+                    add(
+                        format!("{} · {}", tr!("Move to group\u{2026}"), label(n)),
+                        format!("to-{n}"),
+                        Action::Move(Target::Existing(n)),
+                    );
+                }
             }
         }
+        add(tr!("Cancel").to_string(), "cancel".into(), Action::Cancel);
         let actions = choices.len();
-        for line in lines {
-            let id = line.id.as_str();
-            let title = if line.twin {
-                format!("{} · {}", line.name, super::super::assistants::whose_words(line.reach, &line.place))
-            } else {
-                line.name
-            };
-            let slug = probe::slug(&title, || "assistant".to_string());
-            let words = match before.group(id) {
-                Some(group) => format!("{title} · {}", label(group)),
-                None => title,
-            };
-            choices.push((words, format!("pick-{slug}"), picked.contains(id), Action::Toggle(id.to_string())));
+        if branch.is_none() {
+            for line in lines {
+                let id = line.id.as_str();
+                let title = if line.twin {
+                    format!(
+                        "{} · {}",
+                        line.name,
+                        super::super::assistants::whose_words(line.reach, &line.place)
+                    )
+                } else {
+                    line.name
+                };
+                let slug = probe::slug(&title, || "assistant".to_string());
+                let words = match before.group(id) {
+                    Some(group) => format!("{title} · {}", label(group)),
+                    None => title,
+                };
+                choices.push((words, format!("pick-{slug}"), picked.contains(id), Err(id.to_string())));
+            }
         }
         let position = *at;
         let theme = self.theme;
         let owner = cx.entity().downgrade();
+        let selection = std::rc::Rc::new(selection);
         let popup = controls::build_menu(window, cx, Some(360.0), move |mut menu, _, _| {
             menu = menu.min_w(px(220.0));
             for (index, (words, key, checked, action)) in choices.into_iter().enumerate() {
@@ -112,48 +237,146 @@ impl Workspace {
                     menu = menu.separator();
                 }
                 let this = owner.clone();
-                let state = selection.clone();
-                menu = menu.item(controls::menu_item(move |_, _| {
-                    let look = controls::MenuLook { icon: Some(if checked { assets::CHECK } else { assets::BLANK }), ..Default::default() };
-                    probe::named(controls::menu_line(words.clone(), look, true, theme), || format!("assistant-group-{key}"))
-                }).on_click(move |_, window, cx| {
-                    this.update(cx, |this, cx| {
-                        this.close_tab_menu(window, cx);
-                        let mut next = state.clone();
-                        match &action {
-                            Action::Toggle(id) => {
-                                if !next.picked.remove(id) {
-                                    next.picked.insert(id.clone());
+                let state = std::rc::Rc::clone(&selection);
+                menu = menu.item(
+                    controls::menu_item(move |_, _| {
+                        let look = controls::MenuLook {
+                            icon: Some(if checked { assets::CHECK } else { assets::BLANK }),
+                            ..Default::default()
+                        };
+                        probe::named(controls::menu_line(words.clone(), look, true, theme), || {
+                            format!("assistant-group-{key}")
+                        })
+                    })
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| {
+                            this.close_tab_menu(window, cx);
+                            if matches!(action, Ok(Action::Cancel)) {
+                                return;
+                            }
+                            let active = this
+                                .assistant_lines(cx)
+                                .iter()
+                                .map(|line| line.id.as_str().to_owned())
+                                .collect();
+                            if active != state.active || snapshot() != state.before {
+                                this.refresh_groups(&state, window, cx);
+                                return;
+                            }
+                            let mut next = (*state).clone();
+                            let mut groups = next.before.clone();
+                            let changed = match &action {
+                                Err(id) => {
+                                    if !next.picked.remove(id) {
+                                        next.picked.insert(id.clone());
+                                    }
+                                    this.assistant_groups(next, window, cx);
+                                    return;
                                 }
+                                Ok(Action::Browse(branch)) => {
+                                    next.branch = *branch;
+                                    this.assistant_groups(next, window, cx);
+                                    return;
+                                }
+                                Ok(Action::Rename(_) | Action::Move(Target::New | Target::Child(_))) => {
+                                    let group = if let Ok(Action::Rename(n)) = &action {
+                                        Some(*n)
+                                    } else {
+                                        None
+                                    };
+                                    let parent = if let Ok(Action::Move(Target::Child(n))) = &action {
+                                        Some(*n)
+                                    } else {
+                                        None
+                                    };
+                                    let preset = group.map(|n| groups.title(n, tr!("Group"))).unwrap_or_default();
+                                    if let Ok(state) = serde_json::to_string(&(
+                                        next.before.encode(),
+                                        next.picked,
+                                        group,
+                                        parent,
+                                        active,
+                                    )) {
+                                        this.ask_group_name(state, preset, window, cx);
+                                    }
+                                    return;
+                                }
+                                Ok(Action::Move(target)) => groups.apply(&next.picked, &active, *target),
+                                Ok(Action::Branch(n, to)) => groups.move_branch(*n, *to, &active, tr!("Group")),
+                                Ok(Action::Dissolve(n)) => groups.dissolve(*n, &active, tr!("Group")),
+                                Ok(Action::Undo) => {
+                                    let Some(old) = undo(&next.before, &active) else { return };
+                                    groups = old;
+                                    true
+                                }
+                                Ok(Action::Cancel) => return,
+                            };
+                            if !changed {
+                                this.say_here_error(tr!("Group name already exists").to_string(), cx);
                                 this.assistant_groups(next, window, cx);
+                            } else if save(&next.before, groups, &active).is_err() {
+                                this.refresh_groups(&next, window, cx);
+                            } else if matches!(action, Ok(Action::Undo)) {
+                                UNDO.with(|slot| slot.replace(None));
                             }
-                            Action::Rename(_) | Action::Move(Target::New) => {
-                                let group = if let Action::Rename(n) = &action { Some(*n) } else { None };
-                                let preset = group.map(label).unwrap_or_default();
-                                if let Ok(state) = serde_json::to_string(&(next.before.encode(), next.picked, group)) {
-                                    this.ask_group_name(state, preset, window, cx);
-                                }
-                            }
-                            Action::Move(target) => {
-                                let active = this.assistant_lines(cx).iter().map(|line| line.id.as_str().to_string()).collect();
-                                let mut groups = next.before.clone();
-                                if snapshot() != next.before || !groups.apply(&next.picked, &active, *target) || save(&next.before, groups).is_err() {
-                                    LOCAL.with(|local| local.replace(load().ok()));
-                                    this.say_here_error(tr!("Assistant groups did not save").to_string(), cx);
-                                }
-                                cx.notify();
-                            }
-                        }
-                    }).ok();
-                }));
+                            cx.notify();
+                        })
+                        .ok();
+                    }),
+                );
             }
             menu
         });
         self.show_tab_menu("assistant-groups", None, position, popup, window, cx);
     }
 
-    pub(super) fn group_from_row(&mut self, id: &AssistantId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let selection = Selection { before: snapshot(), picked: BTreeSet::from([id.as_str().to_owned()]), at };
+    fn refresh_groups(&mut self, state: &Selection, window: &mut Window, cx: &mut Context<Self>) {
+        LOCAL.with(|local| local.replace(load().ok()));
+        self.say_here_error(tr!("Assistant groups did not save").to_string(), cx);
+        let active: BTreeSet<_> = self
+            .assistant_lines(cx)
+            .iter()
+            .map(|line| line.id.as_str().to_owned())
+            .collect();
+        let picked = state.picked.intersection(&active).cloned().collect();
+        if !active.is_empty() {
+            self.assistant_groups(
+                Selection {
+                    before: snapshot(),
+                    picked,
+                    active,
+                    branch: None,
+                    at: state.at,
+                },
+                window,
+                cx,
+            );
+        }
+        cx.notify();
+    }
+
+    pub(super) fn group_from_row(
+        &mut self,
+        id: &AssistantId,
+        at: gpui_kit::Point<gpui_kit::Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let active: BTreeSet<_> = self
+            .assistant_lines(cx)
+            .iter()
+            .map(|line| line.id.as_str().to_owned())
+            .collect();
+        if !active.contains(id.as_str()) {
+            return;
+        }
+        let selection = Selection {
+            before: snapshot(),
+            active,
+            branch: None,
+            picked: BTreeSet::from([id.as_str().to_owned()]),
+            at,
+        };
         self.assistant_groups(selection, window, cx);
     }
 }
@@ -162,13 +385,25 @@ const NAME_GROUP: &str = "assistant-group-name";
 
 impl Workspace {
     fn ask_group_name(&mut self, state: String, preset: String, window: &mut Window, cx: &mut Context<Self>) {
-        let ask = crate::palette::Ask { what: NAME_GROUP, state, hint: tr!("Name the group").to_string(), preset };
+        let ask = crate::palette::Ask {
+            what: NAME_GROUP,
+            state,
+            hint: tr!("Name the group").to_string(),
+            preset,
+        };
         let theme = self.theme;
         let palette = cx.new(|cx| crate::palette::Palette::asking_name(ask, theme, window, cx));
         self.show_palette(palette, window, cx);
     }
 
-    pub(in crate::workspace) fn assistant_group_answered(&mut self, what: &str, state: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(in crate::workspace) fn assistant_group_answered(
+        &mut self,
+        what: &str,
+        state: &str,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if what != NAME_GROUP {
             return false;
         }
@@ -177,21 +412,35 @@ impl Workspace {
             self.ask_group_name(state.to_owned(), name.to_owned(), window, cx);
             return true;
         }
-        let active = self.assistant_lines(cx).iter().map(|line| line.id.as_str().to_owned()).collect();
-        let change = || {
-            let (old, picked, group) = serde_json::from_str::<(String, BTreeSet<String>, Option<u64>)>(state).ok()?;
+        let active = self
+            .assistant_lines(cx)
+            .iter()
+            .map(|line| line.id.as_str().to_owned())
+            .collect();
+        let mut change = || {
+            type Draft = (String, BTreeSet<String>, Option<u64>, Option<u64>, BTreeSet<String>);
+            let (old, picked, group, parent, original) = serde_json::from_str::<Draft>(state).ok()?;
             let before = snapshot();
-            if before.encode() != old || picked.is_empty() || !picked.is_subset(&active) {
+            if original != active || before.encode() != old || picked.is_empty() || !picked.is_subset(&active) {
                 return None;
             }
             let mut next = before.clone();
             let number = match group {
-                Some(n) if picked.iter().all(|id| before.group(id) == Some(n)) => n,
-                None if next.apply(&picked, &active, Target::New) => next.group(picked.first()?)?,
+                Some(n) if before.visible(&active).contains(&n) => n,
+                None if next.apply(&picked, &active, parent.map_or(Target::New, Target::Child)) => {
+                    next.group(picked.first()?)?
+                }
                 _ => return None,
             };
-            next.rename(number, name).then_some(())?;
-            save(&before, next).ok()
+            if !next.rename(number, name) {
+                self.say_here_error(tr!("Group name already exists").to_string(), cx);
+                self.ask_group_name(state.to_owned(), name.to_owned(), window, cx);
+                return Some(());
+            }
+            if next == before {
+                return Some(());
+            }
+            save(&before, next, &active).ok()
         };
         if change().is_none() {
             LOCAL.with(|local| local.replace(load().ok()));
