@@ -10,6 +10,8 @@
 
 use crate::chat::{self, How, Item};
 
+mod verdict;
+
 /// The last turn of a Thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct LastTurn {
@@ -34,13 +36,15 @@ pub(super) fn last_turn(items: &[Item], history: usize) -> LastTurn {
     let history = history.min(items.len());
     // A turn that goes on begins after the last footer and after what was told again. A message that the agent took from there on began it, and the footer before it ended the turn before.
     let after = chat::run_start(items, history);
-    if let Some(taken) = items[after..].iter().position(is_taken) {
+    if let Some(taken) = items[after..].iter().rposition(is_taken) {
         return LastTurn { from: after + taken, how: None };
     }
     match after.checked_sub(1).map(|at| (at, &items[at])) {
         // No message was taken after the last footer: it ends the last turn, which began after the footer before it.
         Some((at, Item::Footer { how, .. })) => {
             let from = items[..at].iter().rposition(is_footer).map_or(0, |before| before + 1).max(history.min(at));
+            // Session replay can omit a footer between two accepted messages.
+            let from = items[from..at].iter().rposition(is_taken).map_or(from, |index| from + index);
             LastTurn { from, how: Some(*how) }
         }
         // No turn was lived here: what a session told again is the Thread, and its last turn begins at the last message of the person's in it.
@@ -49,6 +53,25 @@ pub(super) fn last_turn(items: &[Item], history: usize) -> LastTurn {
 }
 
 impl LastTurn {
+    /// A clean exit can still be a refusal or a turn without a final answer.
+    pub(super) fn outcome(&self, items: &[Item]) -> (Option<How>, Option<String>) {
+        if self.how != Some(How::Fine) {
+            return (self.how, self.said(items));
+        }
+        let mut evidence = verdict::Evidence::default();
+        for (index, item) in items.iter().enumerate().skip(self.from) {
+            match item {
+                Item::Ask(ask) => evidence.request(ask.answer.as_ref().is_some_and(|answer| answer.ok)),
+                Item::Said(text) => evidence.message(index, text),
+                _ => {}
+            }
+        }
+        match evidence.final_answer() {
+            Some(index) => (self.how, self.said(&items[..=index])),
+            None => (Some(How::Stopped), None),
+        }
+    }
+
     /// What the turn said last, in words that are not blank: nothing that a turn before it said.
     pub(super) fn said(&self, items: &[Item]) -> Option<String> {
         items.get(self.from..)?.iter().rev().find_map(|item| match item {

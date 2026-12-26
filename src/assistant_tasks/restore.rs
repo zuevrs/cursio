@@ -45,9 +45,30 @@ pub struct Restored {
     pub undelivered: Vec<OperationId>,
 }
 
+/// Only the keyed window row can be reconstructed without an acknowledgement.
+/// A current writer, a receipt and an explicit dismissal all take precedence.
+fn interrupted_row(delivery: &Delivery, run: &str) -> bool {
+    match delivery {
+        Delivery::Sending { run: writer, .. } => writer != run,
+        Delivery::Unproven { .. } => true,
+        Delivery::Owed | Delivery::Dropped { .. } | Delivery::Delivered { .. } => false,
+    }
+}
+
 impl Dispatcher<'_> {
     /// Looks at every task once, as described above.
     pub fn restore(&self) -> Result<Restored, Fault> {
+        self.restore_for(false)
+    }
+
+    /// Local report rows disappear with the window. Their durable source is the
+    /// task book and the window deduplicates them by operation and round.
+    #[cfg(any(test, feature = "gui"))]
+    pub(crate) fn restore_window(&self) -> Result<Restored, Fault> {
+        self.restore_for(true)
+    }
+
+    fn restore_for(&self, window: bool) -> Result<Restored, Fault> {
         let book = self.tasks.read();
         if let Some(fault) = book.found().forbids_writing() {
             return Err(fault);
@@ -83,7 +104,7 @@ impl Dispatcher<'_> {
             }
         }
         done.expired = self.expire_questions()?;
-        self.look_at_deliveries(&mut done)?;
+        self.look_at_deliveries(&mut done, window)?;
         for op in self.tasks.read().all() {
             if let Some(Child { native, .. }) = &op.child
                 && !op.linked
@@ -97,10 +118,33 @@ impl Dispatcher<'_> {
 
     /// A result that a run that is over was telling has no answer, so it is not sure. Every result that is not sure is looked for in the conversation that was to have it: where that has the
     /// notice, the result is delivered; where it has not, or cannot be asked, a person says what became of it. Nothing is told again here.
-    fn look_at_deliveries(&self, done: &mut Restored) -> Result<(), Fault> {
+    fn look_at_deliveries(&self, done: &mut Restored, window: bool) -> Result<(), Fault> {
+        if window {
+            for op in self.tasks.read().all() {
+                if op.phase != Phase::Ended || op.report.is_none() || !interrupted_row(&op.delivery, self.run) {
+                    continue;
+                }
+                self.tasks.change(|book, now| {
+                    let Some(current) = book.get(&op.id) else { return Ok(()) };
+                    if current.phase == Phase::Ended && current.round == op.round && current.delivery == op.delivery
+                        && current.caller == op.caller && current.owner == op.owner && current.project == op.project && current.report == op.report
+                    {
+                        book.delivery_refused(&op.id, "The window closed before confirming the result", now)?;
+                    }
+                    Ok(())
+                })?;
+            }
+            return Ok(());
+        }
         for op in self.tasks.read().all() {
             if op.phase == Phase::Ended && matches!(&op.delivery, Delivery::Sending { run, .. } if *run != self.run) {
-                match self.tasks.change(|book, now| book.delivery_cut_short(&op.id, self.run, now)) {
+                match self.tasks.change(|book, now| {
+                    let Some(current) = book.get(&op.id) else { return Ok(false) };
+                    if current.round != op.round || current.delivery != op.delivery {
+                        return Ok(false);
+                    }
+                    book.delivery_cut_short(&op.id, self.run, now)
+                }) {
                     Ok(_) | Err(Fault::Phase { .. }) => {}
                     Err(fault) => return Err(fault),
                 }
@@ -231,3 +275,69 @@ impl Dispatcher<'_> {
 #[cfg(test)]
 #[path = "restart_tests.rs"]
 mod restart_tests;
+
+#[cfg(test)]
+#[test]
+fn only_an_interrupted_row_needs_recovery() {
+    let claim = Delivery::Sending { at: 1, run: "initial".into() };
+    assert!(!interrupted_row(&claim, "initial"));
+    assert!(interrupted_row(&claim, "next"));
+    assert!(interrupted_row(&Delivery::Unproven { at: 2, why: String::new() }, "next"));
+    for state in [Delivery::Owed, Delivery::Dropped { at: 2 }, Delivery::Delivered { at: 2, receipt: "r".into() }] {
+        assert!(!interrupted_row(&state, "next"));
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+    use super::super::deliver::Ending;
+    use super::super::fakes::Rig;
+    use super::super::record::Kind;
+
+    #[test]
+    fn restart_between_claim_and_receipt_reuses_the_saved_report_without_starting_work() {
+        let rig = Rig::new("window-cut");
+        let (id, _) = rig.running("press");
+        rig.world.tasks.change(|book, now| {
+            book.finish(&id, Ending::Done, "summary", now, None)?;
+            book.claim_delivery(&id, "first", now)?;
+            Ok(())
+        }).unwrap();
+        let before = rig.op(&id);
+        let starts = rig.agents.seen().len();
+        rig.dispatcher("first").restore_window().unwrap();
+        assert_eq!(rig.op(&id).delivery, before.delivery);
+
+        rig.parent.close(&before.caller.thread, true);
+        let next = rig.dispatcher("second");
+        next.restore_window().unwrap();
+        assert_eq!(rig.op(&id).delivery, Delivery::Owed);
+        next.deliver_owed().unwrap();
+        assert!(rig.parent.heard().is_empty());
+        rig.parent.close(&before.caller.thread, false);
+        for run in ["third", "fourth"] {
+            let reopened = rig.dispatcher(run);
+            reopened.restore_window().unwrap();
+            reopened.deliver_owed().unwrap();
+        }
+        let rows = rig.parent.heard();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].to, before.caller.thread);
+        assert_eq!(rows[0].key, id.report_key(before.round));
+        assert_eq!(rig.op(&id).project, before.project);
+        assert_eq!(rig.op(&id).report, before.report);
+        assert!(matches!(rig.op(&id).delivery, Delivery::Delivered { .. }));
+        assert_eq!(rig.agents.seen().len(), starts);
+        assert!(rig.agents.messages().is_empty() && rig.agents.answers().is_empty());
+    }
+
+    #[test]
+    fn a_clean_exit_while_waiting_for_permission_is_a_blocker() {
+        let rig = Rig::new("window-question");
+        let (id, native) = rig.running("press");
+        rig.asking(&native, "7", super::super::record::AskKind::Access);
+        rig.world.tasks.change(|book, now| book.finish(&id, Ending::Done, "progress", now, None)).unwrap();
+        assert_eq!(rig.op(&id).report.unwrap().kind, Kind::Blocker);
+    }
+}

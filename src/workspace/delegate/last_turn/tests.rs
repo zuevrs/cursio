@@ -120,3 +120,39 @@ fn blank_words_are_no_words_and_rows_that_are_not_there_are_no_trouble() {
     assert_eq!(look(&[], 0), (None, None));
     assert_eq!(look(&[user("go")], 9), (None, None), "a count of replayed rows that is past the rows");
 }
+
+#[test]
+fn replay_and_progress_before_a_request_are_not_final_answers() {
+    let mut rows = vec![user("previous"), said("older"), user("current"), said("progress")];
+    assert_eq!(last_turn(&rows, rows.len()).outcome(&rows).0, None);
+    let request = |ok: Option<bool>| Item::Ask(Box::new(chat::Ask {
+        id: 1,
+        what: chat::AskKind::Permission,
+        title: String::new(),
+        details: Vec::new(),
+        offers: Vec::new(),
+        shape: Default::default(),
+        answer: ok.map(|ok| chat::Answer { label: None, ok }),
+    }));
+    for answer in [None, Some(false), Some(true)] {
+        rows.truncate(4);
+        rows.extend([request(answer), footer(How::Fine)]);
+        assert_eq!(last_turn(&rows, 2).outcome(&rows), (Some(How::Stopped), None));
+        rows.insert(5, said("final"));
+        let expected = if answer == Some(true) { (Some(How::Fine), words("final")) } else { (Some(How::Stopped), None) };
+        assert_eq!(last_turn(&rows, 2).outcome(&rows), expected);
+    }
+}
+
+#[test]
+fn a_new_silent_turn_cannot_claim_a_previous_result() {
+    let rows = [user("first"), said("answer"), footer(How::Fine), user("second"), said(" "), footer(How::Fine)];
+    assert_eq!(last_turn(&rows, 0).outcome(&rows), (Some(How::Stopped), None));
+}
+
+#[test]
+fn a_missing_boundary_does_not_transfer_an_answer_to_the_next_request() {
+    let rows = [user("first"), said("answer"), user("second"), footer(How::Fine)];
+    assert_eq!(last_turn(&rows[..3], 0).outcome(&rows[..3]), (None, None));
+    assert_eq!(last_turn(&rows, 0).outcome(&rows), (Some(How::Stopped), None));
+}

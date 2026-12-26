@@ -52,20 +52,19 @@ pub enum DeliveryClaim {
 }
 
 /// The words that tell the parent, from the Thread's own last words: kept as they are, cut where they are too long, and plain words where the Thread said none.
-fn bounded(how: Ending, words: &str) -> (String, bool) {
+fn bounded(how: Ending, words: &str) -> (Ending, String, bool) {
     let said = plain(words);
     if said.is_empty() {
         let none = match how {
-            Ending::Done => "The task is done; its Thread has what it did.",
-            Ending::Blocked => "The task could not go on; its Thread says why.",
+            Ending::Done | Ending::Blocked => "The task could not go on; its Thread says why.",
             Ending::Failed => "The task ended with an error; its Thread has what it did.",
         };
-        return (none.to_string(), false);
+        return (if how == Ending::Done { Ending::Blocked } else { how }, none.to_string(), false);
     }
     if said.len() <= MOST_REPORT {
-        return (said, false);
+        return (how, said, false);
     }
-    (format!("{}{CUT}", crate::graphemes::head_bytes(&said, MOST_REPORT - CUT.len()).trim_end()), true)
+    (how, format!("{}{CUT}", crate::graphemes::head_bytes(&said, MOST_REPORT - CUT.len()).trim_end()), true)
 }
 
 impl Book {
@@ -83,7 +82,11 @@ impl Book {
             phase => return Err(Fault::Phase { id: id.clone(), phase, doing: "ended" }),
         }
         let link = Link { host: one.host.clone(), agent: one.executor.agent.clone(), thread: child.native.clone() };
-        let (text, cut) = bounded(how, words);
+        let (how, text, cut) = bounded(how, words);
+        let how = match how {
+            Ending::Done if one.phase == Phase::NeedsAnswer => Ending::Blocked,
+            other => other,
+        };
         let (kind, outcome) = match how {
             Ending::Done => (Kind::Result, Outcome::Done),
             Ending::Blocked => (Kind::Blocker, Outcome::Blocked),
