@@ -2,7 +2,7 @@ use super::*;
 
 // Validate both names before touching the window. Only the original user
 // transcript is eligible. A model's paraphrase never selects a button.
-fn pair(line: &str, parse: fn(&str) -> Option<String>) -> Option<(String, String, bool)> {
+pub(super) fn pair(line: &str, parse: fn(&str) -> Option<String>) -> Option<(String, String, bool)> {
     let line = line.trim().trim_end_matches(['.', '!']).to_lowercase();
     let ru = line.starts_with("нажми ");
     let separators = if ru { [" и затем ", " и потом ", " затем ", " потом "] }

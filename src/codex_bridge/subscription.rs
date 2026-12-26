@@ -13,6 +13,7 @@ pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChan
 
 pub(crate) mod assignment;
 mod sequence;
+mod dialogue;
 
 // Set only by the explicit window call. No selectors or pixels are passed to Codex.
 pub(crate) struct WindowPress {
@@ -301,6 +302,12 @@ fn event(v: &Value, thread: &str) -> Result<()> {
     }
     match v["method"].as_str() {
         Some("account/updated") => Err("Account changed"),
+        Some("thread/realtime/itemAdded") if matches!(v["params"]["item"]["type"].as_str(),
+            Some("function_call" | "tool_call" | "computer_call" | "mcp_call")) => Err("Unexpected voice tool"),
+        Some("item/started") if matches!(v["params"]["item"]["type"].as_str(),
+            Some("commandExecution" | "fileChange" | "mcpToolCall" | "dynamicToolCall" | "webSearch" | "collabAgentToolCall"))
+            => Err("Unexpected voice tool"),
+        Some("thread/realtime/started" | "thread/realtime/sdp") => Err("Unexpected voice restart"),
         Some("thread/realtime/error") => {
             let why = v["params"]["message"].as_str().unwrap_or_default();
             if why.contains("unavailable with explicit isolation") { Err("Explicit isolation unavailable") }
@@ -344,15 +351,16 @@ fn history(server: &mut Pipe, source: Option<&str>) -> Result<Vec<Value>> {
     conversation(&server.rpc(11,"thread/turns/list",json!({"threadId":id,"sortDirection":"desc","limit":6,"itemsView":"full"}))?)
 }
 
-const WINDOW_CALL: &str = "You are the voice assistant in Cursio. Answer conversation briefly in the speaker’s language. Stop immediately on interruption. If asked to work without window control, ask the speaker to grant control. Never run tools yourself. Acknowledge work briefly. The Thread reads its own result aloud. Never repeat an assignment or guess its result. Only Cursio can act on a window after separate consent. Never invent results. Speak the local result when supplied.";
+const WINDOW_CALL: &str = "You are the voice assistant in Cursio. Answer conversation briefly in the speaker’s language. Stop immediately on interruption. Delegate explicit work and follow-up actions in the same Thread using the exact user utterance. No wake word is required. Never delegate conversation, quoted instructions, cancellations or questions about capabilities. Window actions require a separate grant. Never use other tools. Acknowledge work briefly. The Thread reads its own result aloud. Never repeat an assignment or guess its result. Only Cursio can act on a window after separate consent. Never invent results. Speak the local result when supplied.";
 
 // A V3 handoff starts a backend turn even with client-managed replies.
 // Cancel it in this disposable voice thread. Never interpret a task as speech.
 #[derive(Default)]
 struct Interrupt {
-    sent: Vec<String>,
+    sent: std::collections::HashSet<String>,
+    until: Option<Instant>,
     waiting: bool,
-    pending: Option<String>,
+    pending: Option<(String, bool)>,
 }
 
 impl Interrupt {
@@ -361,22 +369,29 @@ impl Interrupt {
             return None;
         }
         let turn = v["params"]["turn"]["id"].as_str().filter(|s| !s.is_empty())?;
-        if self.sent.iter().any(|old| old == turn) { return None }
-        self.sent.push(turn.to_owned());
+        if !self.sent.insert(turn.to_owned()) { return None }
+        self.until = Some(Instant::now() + SECOND * 12);
         self.waiting = true;
-        Some(json!({"id":12,"method":"turn/interrupt","params":{"threadId":id,"turnId":turn}}))
+        Some(json!({"id":self.request_id(),"method":"turn/interrupt","params":{"threadId":id,"turnId":turn}}))
     }
 
+    // Odd ids belong to interrupts, even ids to speech. Late replies
+    // cannot acknowledge the next operation after a barge-in.
+    fn request_id(&self) -> u64 { 101 + 2 * self.sent.len() as u64 }
+
     fn acknowledged(&mut self, v: &Value) -> Result<bool> {
-        if !self.waiting || v["id"] != 12 || v.get("method").is_some() { return Ok(false) }
+        let Some(id) = v["id"].as_u64() else { return Ok(false) };
+        if v.get("method").is_some() || id < 103 || id % 2 == 0 || id > self.request_id() { return Ok(false) }
+        if !self.waiting || id != self.request_id() { return Ok(true) }
         if !v["error"].is_null() || !v["result"].is_object() { return Err("Turn cancellation failed") }
         self.waiting = false;
+        self.until = None;
         Ok(true)
     }
 }
 
-fn speech_ack(v: &Value, waiting: &mut bool) -> Result<bool> {
-    if !*waiting || v["id"] != 10 || v.get("method").is_some() { return Ok(false) }
+fn speech_ack_for(v: &Value, waiting: &mut bool, id: u64) -> Result<bool> {
+    if !*waiting || v["id"] != id || v.get("method").is_some() { return Ok(false) }
     *waiting = false;
     if !v["error"].is_null() || !v["result"].is_object() { return Err("Window result rejected") }
     Ok(true)
@@ -593,7 +608,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     server.until = end;
     host.until = end;
     let tasks = ui.and_then(|(_, _, tasks)| tasks);
-    let instruction = if press.is_some() || tasks.is_some() { WINDOW_CALL } else { CONVERSATION };
+    let instruction = if press.as_ref().is_some_and(|w| w.task.is_some()) || tasks.is_some() { WINDOW_CALL } else { CONVERSATION };
     println!("Starting Codex Voice V3");
     server.send(json!({"id":8,"method":"thread/realtime/start","params":{
         "threadId":thread,"version":"v3","outputModality":"audio","realtimeSessionId":session,
@@ -602,6 +617,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     }}))?;
     let (mut accepted, mut started, mut answer) = (false,false,None);
     while !accepted || !started || answer.is_none() {
+        current(stop)?;
         let v = server.read()?;
         if v["id"] == 8 {
             if !v["error"].is_null() {
@@ -611,18 +627,17 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
             accepted = v.get("result").is_some();
             continue
         }
-        event(&v, thread)?;
         let p = &v["params"];
         match v["method"].as_str() {
-            Some("thread/realtime/started") => {
+            Some("thread/realtime/started") if !started && v["id"].is_null() => {
                 if p["threadId"] != thread || p["version"] != "v3" || p["realtimeSessionId"] != session { return Err("Voice identity mismatch") }
                 started = true;
             }
-            Some("thread/realtime/sdp") => {
+            Some("thread/realtime/sdp") if v["id"].is_null() => {
                 if p["threadId"] != thread || answer.is_some() { return Err("Unexpected voice answer") }
                 answer = Some(p["sdp"].as_str().filter(|s| !s.is_empty() && s.len() <= 65536).ok_or("Voice answer")?.to_owned());
             }
-            _ => {}
+            _ => event(&v, thread)?,
         }
     }
     current(stop)?;
@@ -643,28 +658,35 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     let mut handover = Handover::default();
     let mut interrupt = Interrupt::default();
     let mut waiting = false;
-    let mut order = SpokenOrder::default();
+    let mut speech_id = 98u64;
     let mut dispatch = assignment::Dispatch::default();
     dispatch.thread = tasks.cloned();
     let mut muted = false;
     let mut next: Option<sequence::Next> = None;
-    let mut delegated = false;
+    let mut dialogue = dialogue::Dialogue::default();
     let mut reported_audio = false;
 
     while deadline.is_none_or(|limit| Instant::now() < limit) {
         current(stop)?;
-        loop {
+        if interrupt.until.is_some_and(|at| Instant::now() >= at) { return Err("Turn cancellation timed out") }
+        let mut drained = false;
+        for _ in 0..64 {
+            current(stop)?;
             match server.output.try_recv() {
                 Ok(v) => {
-                    if speech_ack(&v, &mut waiting)? {
-                        if probe.is_some() { println!("Window result accepted"); }
+                    if v["id"].as_u64().is_some_and(|id| id >= 100 && id % 2 == 0 && id <= speech_id) && v.get("method").is_none() {
+                        if speech_ack_for(&v, &mut waiting, speech_id)? && probe.is_some() {
+                            println!("Window result accepted");
+                        }
                         continue;
                     }
                     if v["method"] == "thread/realtime/transcript/delta" && v["params"]["role"] == "user"
                         && v["params"]["threadId"] == thread && v["params"]["delta"].as_str().is_some_and(|s| !s.trim().is_empty()) {
-                        next = None;
-                        delegated = false;
-                        dispatch.interrupt();
+                        interrupt.pending = None;
+                        if waiting { speech_id += 2; waiting = false; }
+                    }
+                    if let Some(id) = v["params"]["realtimeSessionId"].as_str() && id != session {
+                        return Err("Voice session changed")
                     }
                     if let Some(request) = interrupt.cancel(&v, thread) {
                         server.send(request)?;
@@ -673,20 +695,12 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                     }
                     let ready = if interrupt.acknowledged(&v)? {
                         if probe.is_some() { println!("Turn cancelled"); }
-                        interrupt.pending.take()
+                        if interrupt.waiting { None } else { interrupt.pending.take() }
                     } else {
                         event(&v,thread)?;
-                        if (press.is_some() || tasks.is_some()) && !order.words.is_empty() && v["params"]["threadId"] == thread && v["method"] == "thread/realtime/itemAdded"
-                            && v["params"]["item"]["type"] == "handoff_request" {
-                            delegated = true;
-                            if probe.is_some() { println!("Handoff confirmed"); }
-                        }
-                        if interrupt.pending.is_some() && v["method"] == "thread/realtime/transcript/delta" && v["params"]["role"] == "user" {
-                            return Err("Spoken order changed");
-                        }
                         signals.observe(&v);
                         if !handover.observe(&v) || (press.is_none() && tasks.is_none()) { None } else {
-                            let line = order.complete(&v, thread, session);
+                            let line = dialogue.observe(&v, thread, session, &mut dispatch, &mut next, &press);
                             if line.is_some() && probe.is_some() { println!("Window turn complete"); }
                             if interrupt.waiting {
                                 if line.is_some() { interrupt.pending = line; }
@@ -694,15 +708,15 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                             } else { line }
                         }
                     };
-                    if let Some(text) = ready {
-                        let handoff = std::mem::take(&mut delegated);
-                        if dispatch.busy() || waiting || next.is_some() || deadline.is_some_and(|at| Instant::now() >= at) { continue }
+                    if let Some((text, handoff)) = ready {
+                        if dispatch.busy() || next.is_some() || deadline.is_some_and(|at| Instant::now() >= at) { continue }
                         let outcome = route_order(&text, thread, &mut press, stop, &mut next, &mut dispatch, handoff);
                         if probe.is_some() && dispatch.busy() { println!("Thread request sent"); }
                         if let Some(result) = outcome {
                             waiting = true;
                             current(stop)?;
-                            server.send(json!({"id":10,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
+                            speech_id += 2;
+                            server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
                             println!("Window result sent");
                         }
                     }
@@ -710,29 +724,38 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                         words.observe(&v, |role, n| println!("Voice marker {role} {n}"));
                     }
                 },
-                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Empty) => { drained = true; break },
                 Err(mpsc::TryRecvError::Disconnected) => return Err("Voice server disconnected"),
             }
         }
-        if next.as_ref().is_some_and(sequence::Next::ready) && !waiting && !interrupt.waiting
+        current(stop)?;
+        // Under sustained traffic yield to audio inspection and Stop, but never
+        // advance a grant or a second click ahead of a queued interruption.
+        if drained && next.as_ref().is_some_and(sequence::Next::ready) && !waiting && !interrupt.waiting
             && deadline.is_none_or(|limit| Instant::now() < limit)
             && let Some(result) = next.take().and_then(|step| step.finish(&mut press, stop)) {
             current(stop)?;
             waiting = true;
-            server.send(json!({"id":10,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
+            speech_id += 2;
+            server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
             println!("Window result sent");
         }
         // Drain events received before the grant, then accept only a new turn.
-        if !window && let Some((_, grants, _)) = ui && let Ok(grant) = grants.try_recv() {
+        if drained && !window && let Some((_, grants, _)) = ui && let Ok(grant) = grants.try_recv() {
             window = true;
             press = Some(grant);
             handover.grant();
-            order = SpokenOrder::default();
+            if waiting { speech_id += 2; waiting = false; }
+            dialogue.retire();
+            interrupt.pending = None;
+            dispatch.interrupt();
+            next = None;
         }
-        if !waiting && !interrupt.waiting && let Some(result) = dispatch.result() {
+        if drained && !waiting && !interrupt.waiting && let Some(result) = dispatch.result() {
             current(stop)?;
             waiting = true;
-            server.send(json!({"id":10,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
+            speech_id += 2;
+            server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
             if probe.is_some() { println!("Thread status sent"); }
         }
         host.until = deadline.unwrap_or_else(|| Instant::now() + SECOND * 12).min(Instant::now() + SECOND * 12);
@@ -925,9 +948,9 @@ mod tests {
     fn only_a_pending_speech_reply_is_an_acknowledgement() {
         let mut waiting = true;
         let reply = json!({"id":10,"result":{}});
-        assert_eq!(speech_ack(&json!({"id":10,"method":"tool"}), &mut waiting), Ok(false));
-        assert_eq!(speech_ack(&reply, &mut waiting), Ok(true));
-        assert_eq!(speech_ack(&reply, &mut waiting), Ok(false));
+        assert_eq!(speech_ack_for(&json!({"id":10,"method":"tool"}), &mut waiting, 10), Ok(false));
+        assert_eq!(speech_ack_for(&reply, &mut waiting, 10), Ok(true));
+        assert_eq!(speech_ack_for(&reply, &mut waiting, 10), Ok(false));
         assert!(event(&reply, "a").is_err());
     }
 
@@ -938,9 +961,9 @@ mod tests {
         assert!(i.cancel(&v, "other").is_none());
         assert_eq!(i.cancel(&v, "t").unwrap()["params"]["turnId"], "b");
         assert!(i.waiting);
-        assert!(i.acknowledged(&json!({"id":12,"error":{}})).is_err());
+        assert!(i.acknowledged(&json!({"id":103,"error":{}})).is_err());
         assert!(i.waiting);
-        assert_eq!(i.acknowledged(&json!({"id":12,"result":{}})), Ok(true));
+        assert_eq!(i.acknowledged(&json!({"id":103,"result":{}})), Ok(true));
         assert!(!i.waiting);
         assert!(i.cancel(&v,"t").is_none());
         assert!(event(&v,"t").is_err());
@@ -977,8 +1000,13 @@ mod tests {
         let mut i = Interrupt::default();
         for turn in ["one","two"] {
             let v = json!({"method":"turn/started","params":{"threadId":"a","turn":{"id":turn}}});
-            assert!(i.cancel(&v,"a").is_some());
-            assert!(i.acknowledged(&json!({"id":12,"result":{}})).unwrap());
+            let request = i.cancel(&v,"a").unwrap();
+            if turn == "two" {
+                assert!(i.acknowledged(&json!({"id":103,"result":{}})).unwrap());
+                assert!(i.waiting);
+            }
+            assert!(i.acknowledged(&json!({"id":request["id"],"result":{}})).unwrap());
+            assert!(!i.waiting);
             assert!(i.cancel(&v,"a").is_none());
         }
     }

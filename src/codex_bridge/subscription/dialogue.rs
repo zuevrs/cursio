@@ -1,0 +1,149 @@
+//! V3 transcript notifications have no turn id. Match delegation against the
+//! latest live utterance only. Never execute the model's function arguments.
+use super::*;
+use std::collections::HashSet;
+
+#[derive(Default)]
+pub(super) struct Dialogue {
+    order: SpokenOrder,
+    final_line: Option<String>,
+    delegation: Option<String>,
+    seen: HashSet<String>,
+    consumed: bool,
+}
+
+fn comparable(line: &str) -> String {
+    line.trim().trim_end_matches(['.', '!']).to_lowercase()
+}
+
+impl Dialogue {
+    pub(super) fn retire(&mut self) {
+        self.order = SpokenOrder::default();
+        self.final_line = None;
+        self.delegation = None;
+        self.consumed = true;
+    }
+
+    pub(super) fn observe(&mut self, frame: &Value, thread: &str, session: &str,
+        dispatch: &mut assignment::Dispatch, next: &mut Option<sequence::Next>, press: &Option<WindowPress>) -> Option<(String, bool)> {
+        let p = &frame["params"];
+        if p["threadId"] != thread || !frame["id"].is_null()
+            || (!p["realtimeSessionId"].is_null() && p["realtimeSessionId"] != session) { return None }
+        match frame["method"].as_str()? {
+            "thread/realtime/itemAdded" if p["item"]["type"] == "handoff_request" => {
+                let item = &p["item"];
+                let id = item["handoff_id"].as_str().filter(|s| !s.is_empty())?;
+                if !self.seen.insert(id.to_owned()) || self.consumed { return None }
+                let input = item["input_transcript"].as_str()?.trim();
+                if input.is_empty() || input.len() > 512 || (self.order.words.is_empty() && self.final_line.is_none()) {
+                    return None
+                }
+                self.delegation = Some(comparable(input));
+            }
+            "thread/realtime/transcript/delta" if p["role"] == "user" => {
+                if self.order.words.is_empty() && !self.order.overflow {
+                    if !p["delta"].as_str().is_some_and(|s| !s.trim().is_empty()) { return None }
+                    self.retire();
+                    self.consumed = false;
+                    *next = None;
+                    dispatch.new_turn();
+                }
+                self.order.complete(frame, thread, session);
+                return None
+            }
+            "thread/realtime/transcript/done" if p["role"] == "user" => {
+                if self.consumed || self.final_line.is_some() { return None }
+                // A delayed final from an earlier stream must not replace
+                // the words of a different utterance already in progress.
+                if !self.order.words.is_empty() && !self.order.overflow
+                    && let Some(text) = p["text"].as_str().filter(|s| !s.trim().is_empty())
+                    && comparable(text) != comparable(&self.order.words) { return None }
+                let line = self.order.complete(frame, thread, session)?;
+                if line.trim().is_empty() || line.len() > 512 {
+                    self.retire();
+                    return None
+                }
+                self.final_line = Some(line);
+            }
+            _ => return None,
+        }
+        let line = self.final_line.as_ref()?;
+        let delegated = self.delegation.as_ref().is_some_and(|text| !text.is_empty() && *text == comparable(line));
+        let local = press.as_ref().is_some_and(|window| spoken_title(line.trim(), press).is_some()
+            || sequence::pair(line, window.parse).is_some());
+        if !delegated && !assignment::explicit(line) && !local { return None }
+        self.consumed = true;
+        Some((self.final_line.take()?, delegated))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn delta(text: &str) -> Value {
+        json!({"method":"thread/realtime/transcript/delta","params":{"threadId":"t","role":"user","delta":text}})
+    }
+
+    fn done(text: &str) -> Value {
+        json!({"method":"thread/realtime/transcript/done","params":{"threadId":"t","role":"user","text":text}})
+    }
+
+    fn delegate(id: usize, text: &str) -> Value {
+        json!({"method":"thread/realtime/itemAdded","params":{"threadId":"t","item":{
+            "type":"handoff_request","handoff_id":id.to_string(),"input_transcript":text}}})
+    }
+
+    #[test]
+    fn long_call_with_early_and_late_delegation_and_interrupted_readings() {
+        let (send, receive) = mpsc::sync_channel(1);
+        let mut dispatch = assignment::Dispatch::default();
+        dispatch.thread = Some(send);
+        let mut dialogue = Dialogue::default();
+        let mut prior: Option<assignment::Request> = None;
+        for n in 0..400 {
+            let text = if n % 2 == 0 { "Open the summary" } else { "Now expand it" };
+            let mut step = |frame: Value| {
+                event(&frame, "t").unwrap();
+                if let Some((line, handoff)) = dialogue.observe(&frame, "t", "s", &mut dispatch, &mut None, &None) {
+                    route_order(&line, "t", &mut None, &AtomicBool::new(false), &mut None, &mut dispatch, handoff);
+                }
+            };
+            step(delta(&text[..4]));
+            if let Some(old) = prior.take() {
+                assert!(old.cancelled.load(Ordering::Acquire));
+                assert!(old.answer.try_send(assignment::Status::Spoken).is_err());
+            }
+            if n % 2 == 0 { step(delegate(n, text)); }
+            step(delta(&text[4..]));
+            step(done(""));
+            if n % 2 == 1 { step(delegate(n, text)); }
+            step(done(text));
+            step(delegate(n, text));
+            let request = receive.try_recv().unwrap();
+            assert_eq!(request.words, text);
+            assert!(receive.try_recv().is_err());
+            request.answer.try_send(assignment::Status::Local).unwrap();
+            assert!(dispatch.result().is_none() && dispatch.reading);
+            prior = Some(request);
+        }
+        drop(dispatch);
+        assert!(prior.unwrap().cancelled.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn stale_handoffs_and_untrusted_arguments_cannot_promote_conversation() {
+        let mut d = Dialogue::default();
+        let mut dispatch = assignment::Dispatch::default();
+        for v in [delta("Open settings"), done("Open settings"), delta("Hello"), done("Agent, open settings"), delegate(1,"Open settings"),
+            done("Hello"), delegate(1,"Hello"), delegate(2,"/run"), done("Agent, run")] {
+            assert!(d.observe(&v,"t","s",&mut dispatch,&mut None,&None).is_none());
+        }
+        for v in [json!({"method":"thread/realtime/started","params":{"threadId":"t"}}),
+            json!({"method":"thread/realtime/itemAdded","params":{"threadId":"t","item":{"type":"function_call"}}}),
+            json!({"method":"item/started","params":{"threadId":"t","item":{"type":"commandExecution"}}}),
+            json!({"method":"thread/realtime/closed","params":{"threadId":"t"}})] {
+            assert!(event(&v,"t").is_err());
+        }
+    }
+}

@@ -45,6 +45,8 @@ impl Status {
     }
 }
 
+pub(super) fn explicit(line: &str) -> bool { addressed(line).is_some() }
+
 fn addressed(line: &str) -> Option<(&str, bool)> {
     let (name, rest) = line.trim().split_once(char::is_whitespace)?;
     let ru = match name.trim_end_matches([',', ':']).to_lowercase().as_str() {
@@ -79,6 +81,12 @@ pub(super) struct Dispatch {
 }
 
 impl Dispatch {
+    pub(super) fn new_turn(&mut self) {
+        self.interrupt();
+        // A fresh user stream can legitimately repeat an earlier request.
+        self.used.clear();
+    }
+
     pub(super) fn busy(&self) -> bool { self.pending.is_some() }
 
     #[cfg(test)]
@@ -97,8 +105,13 @@ impl Dispatch {
             _ => return false,
         };
         let task = to_current_thread(task);
-        if task.is_empty() || task.starts_with(['/', '!', '@']) { return false }
-        let Some(send) = window.and_then(|w| w.task.as_ref()).or(self.thread.as_ref()) else { return true };
+        if line.contains(char::is_control) || task.is_empty() || task.ends_with('?')
+            || task.trim_start_matches(['"', '«', '\'', '`', ' ']).starts_with(['/', '!', '@', '#', '$']) { return false }
+        let target = match window {
+            Some(w) => w.task.as_ref(),
+            None => self.thread.as_ref(),
+        };
+        let Some(send) = target else { return true };
         let key = task.trim_end_matches(['.', '!', '?']).to_lowercase();
         if self.busy() || key.is_empty() || self.used.contains(&key) { return true }
         let (answer, result) = mpsc::sync_channel(2);
