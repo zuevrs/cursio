@@ -1723,11 +1723,12 @@ impl Workspace {
                     }
                     DelegateEvent::Ended { how, words } => {
                         let words: String = crate::graphemes::head(&words, MOST_WORDS).to_string();
+                        let (how, words, snapshot) = evidence::handoff(&stores, &link, how, words, captured.as_ref());
                         if let Ok(result) = dispatcher.finished(&link, &End { how, words: &words }) {
                             if result.fresh {
                                 notices.push((result.id, None));
                             }
-                            Self::delegate_collect(&stores, &link, captured);
+                            Self::delegate_collect(&stores, &link, captured, snapshot);
                         }
                     }
                 }
