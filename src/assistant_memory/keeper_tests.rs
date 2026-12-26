@@ -232,3 +232,24 @@ fn the_place_a_decision_came_from_is_told_and_its_link_is_never_offered_from_a_h
     assert_eq!((from.agent.as_str(), from.session.as_str(), from.link), ("claude", "conv-a", Link::Stale));
     assert!(told.iter().find(|record| record.text == "Typed here").is_some_and(|record| record.origin.is_none()), "written for it: no place");
 }
+
+#[test]
+fn leaving_out_a_note_once_cannot_hide_a_later_rule_or_restore_a_narrowed_decision() {
+    let w = world("left-once");
+    let id = w.memory.change(|book, now| book.save(&w.anchor(), "Keep the ZIP", Some(source("conv-a")), now)).unwrap();
+    let ask = ask_for(&w.app);
+    let left = BTreeSet::from([id.as_str().to_string()]);
+    let read = |except: &BTreeSet<String>| recall::pick_from(&w.keeper, &ask, except);
+    assert!(!read(&left).rows()[0].carried);
+    assert!(read(&BTreeSet::new()).rows()[0].carried);
+    w.memory.change(|book, now| book.edit(&w.anchor(), &id, 1, "Keep the manifest", now)).unwrap();
+    w.memory.change(|book, now| book.require(&w.anchor(), &id, 2, true, now)).unwrap();
+    let current = read(&left);
+    let row = &current.rows()[0];
+    assert!(row.carried && row.record.origin.is_none());
+    assert_eq!((row.record.revision, row.record.kind), (3, Kind::Constraint));
+    w.memory.change(|book, now| book.narrow(&w.anchor(), &id, 3, Narrowed::Agent { agent: "claude".into() }, now)).unwrap();
+    assert!(read(&BTreeSet::new()).rows().is_empty());
+    w.memory.change(|book, now| book.remove(&id, 4)).unwrap();
+    assert!(read(&left).rows().is_empty());
+}

@@ -191,3 +191,24 @@ fn the_stamp_of_the_file_is_none_until_it_is_written_and_moves_with_each_change(
     memory.change(|book, _| book.remove(&id, 1).map(|_| ())).unwrap();
     assert_ne!(memory.stamp(), Some(second), "and so is one that a decision was taken out of");
 }
+
+#[test]
+fn a_correction_replaces_the_source_and_undo_restores_it_only_with_the_original_words() {
+    let path = place("source-correction");
+    let world = people();
+    let at = world.anchor(&world.mira, &world.app);
+    let memory = memory_at(&path);
+    let from = source("conv-a");
+    let id = memory.change(|book, now| book.save(&at, "Use tabs", Some(from.clone()), now)).unwrap();
+    memory.change(|book, now| book.edit(&at, &id, 1, "Use spaces", now)).unwrap();
+    assert!(memory_at(&path).read().get(&id).unwrap().source.is_none());
+    let other = memory.change(|book, now| book.save(&at, "use  TABS", None, now)).unwrap();
+    assert!(matches!(memory.change(|book, now| book.undo(&at, &id, 2, now)), Err(Fault::Text(_))));
+    assert_eq!(memory.read().get(&id).unwrap().revision, 2);
+    memory.change(|book, _| book.remove(&other, 1)).unwrap();
+    memory.change(|book, now| book.undo(&at, &id, 2, now)).unwrap();
+    let again = memory_at(&path).read();
+    let one = again.get(&id).unwrap();
+    assert_eq!((&one.source, one.text.as_str()), (&Some(from), "Use tabs"));
+    assert!(again.get(&other).is_none());
+}

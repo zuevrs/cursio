@@ -217,19 +217,25 @@ impl Book {
         Ok(())
     }
 
+    fn check_distinct(&self, at: &Anchor, id: &DecisionId, text: &str) -> Result<(), Fault> {
+        let key = words::key(text);
+        if self.decisions.iter().any(|other| &other.id != id && &other.owner == at.assistant() && &other.project == at.project() && words::key(&other.text) == key) {
+            return Err(Fault::Text("another decision says that already".to_string()));
+        }
+        Ok(())
+    }
+
     /// Puts other words in the place of a decision's, as it was seen at revision `seen`. The words that were are kept to take the change back (`undo`), the newest `MOST_EARLIER` of them. The words of
     /// another decision of the same assistant in the same Project are refused: they would be one decision written twice.
     pub fn edit(&mut self, at: &Anchor, id: &DecisionId, seen: u64, words: &str, now: u64) -> Result<(), Fault> {
         let text = words::clean(words)?;
-        let key = words::key(&text);
-        if self.decisions.iter().any(|other| &other.id != id && &other.owner == at.assistant() && &other.project == at.project() && words::key(&other.text) == key) {
-            return Err(Fault::Text("another decision says that already".to_string()));
-        }
+        self.check_distinct(at, id, &text)?;
         let one = self.open_for(at, id, seen)?;
         if one.text == text {
             return Ok(());
         }
         keep_earlier(one, now);
+        one.source = None;
         one.text = text;
         one.revision += 1;
         one.changed = now;
@@ -258,10 +264,16 @@ impl Book {
     /// Takes the newest change of the words or of the reach back, as it was seen at revision `seen`.
     pub fn undo(&mut self, at: &Anchor, id: &DecisionId, seen: u64, now: u64) -> Result<(), Fault> {
         let one = self.open_for(at, id, seen)?;
-        if one.before.is_empty() {
-            return Err(Fault::Text("there is no change to take back".to_string()));
+        let previous = one.before.first().ok_or_else(|| Fault::Text("there is no change to take back".to_string()))?;
+        if previous.text != one.text {
+            let text = previous.text.clone();
+            self.check_distinct(at, id, &text)?;
         }
-        let Earlier { text, reach, .. } = one.before.remove(0);
+        let one = self.open_for(at, id, seen)?;
+        let Earlier { text, reach, source, .. } = one.before.remove(0);
+        if one.text != text {
+            one.source = source;
+        }
         one.text = text;
         one.reach = reach;
         one.revision += 1;
@@ -341,6 +353,6 @@ impl Book {
 
 /// Keeps how the decision was, to take a change back: the newest first, no more than `MOST_EARLIER`.
 fn keep_earlier(one: &mut Decision, now: u64) {
-    one.before.insert(0, Earlier { text: one.text.clone(), reach: one.reach.clone(), at: now });
+    one.before.insert(0, Earlier { source: one.source.clone(), text: one.text.clone(), reach: one.reach.clone(), at: now });
     one.before.truncate(MOST_EARLIER);
 }
