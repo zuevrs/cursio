@@ -571,6 +571,20 @@ fn the_same_pull_request_heard_twice_wakes_one_thread_and_news_of_three_is_one_r
     assert_eq!(batch.woke, vec![(id.clone(), Woke::Started { n: 3 })]);
     assert!(rig.receipt(&id, 3).why.contains("#11, #12"), "{}", rig.receipt(&id, 3).why);
     assert_eq!(rig.agents.asked(), before + 2, "three pull requests, one run");
+    rig.end(&rig.task_of(&id, 3), How::Done("fine"));
+    let replay = heard(PrEvent::Opened, vec![12, 10, 11]);
+    let repeated = rig.run(|process| {
+        process.driver.settle(T0 + 350);
+        process.driver.github(&[replay], T0 + 360)
+    });
+    assert_eq!(repeated.woke, vec![(id.clone(), Woke::Duplicate)]);
+    assert_eq!(rig.agents.asked(), before + 2);
+
+    let overlap = heard(PrEvent::Opened, vec![10, 13, 13]);
+    let mixed = rig.run(|process| process.driver.github(&[overlap], T0 + 420));
+    assert_eq!(mixed.woke, vec![(id.clone(), Woke::Started { n: 4 })]);
+    assert!(matches!(rig.receipt(&id, 4).cause, Cause::Github { number: 13, .. }));
+    assert_eq!(rig.agents.asked(), before + 3);
 }
 
 #[test]

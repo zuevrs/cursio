@@ -15,7 +15,7 @@ use crate::zone::Zone;
 
 /// How late, in seconds, a moment may be handled and still be the moment itself: a scheduler that was busy, a restart. A moment later than this was missed, and is not run (`Skip::Missed`).
 pub const ON_TIME: i64 = 5 * 60;
-/// How far back from now moments are looked for: what is older was missed whatever its number.
+/// Start with a short window for dense calendars. Sparse calendars may need a longer search.
 const LOOK_BACK: i64 = 2 * crate::zone::DAY;
 /// The most moments that are walked through in one look.
 const MOST_STEPS: usize = 5_000;
@@ -125,8 +125,19 @@ pub fn moment(spec: &Spec, zone: &Zone, handled: i64, now: i64) -> Option<Moment
             Some(Moment { due, late: now - due, passed })
         }
         Spec::At(_) => {
-            let start = from.max(now - LOOK_BACK);
-            let mut latest = schedule::next_after(spec, start, zone).filter(|at| *at <= now)?;
+            let first = schedule::next_after(spec, from, zone).filter(|at| *at <= now)?;
+            let mut start = now - LOOK_BACK;
+            // Expand only until the window includes a due instant, even for a monthly or yearly rule.
+            let mut latest = loop {
+                if start < first {
+                    break first;
+                }
+                if let Some(at) = schedule::next_after(spec, start, zone).filter(|at| *at <= now) {
+                    break at;
+                }
+                start = start.saturating_sub(now - start);
+            };
+            let truncated = latest > first;
             let mut passed = 0u32;
             for _ in 0..MOST_STEPS {
                 match schedule::next_after(spec, latest, zone) {
@@ -137,7 +148,7 @@ pub fn moment(spec: &Spec, zone: &Zone, handled: i64, now: i64) -> Option<Moment
                     _ => break,
                 }
             }
-            if start > from {
+            if truncated {
                 passed = passed.saturating_add(1);
             }
             Some(Moment { due: latest, late: now - latest, passed })

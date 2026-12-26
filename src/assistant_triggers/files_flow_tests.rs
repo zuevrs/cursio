@@ -285,3 +285,23 @@ fn a_trigger_that_is_off_or_paused_looks_at_nothing() {
         assert_eq!(rig.sight.looks(), 1, "on again");
     });
 }
+
+#[test]
+fn resuming_during_a_scan_backoff_takes_a_new_baseline_immediately() {
+    let rig = Rig::new("files-resume-backoff");
+    let id = armed(&rig, FILES);
+    let before = rig.agents.asked();
+    rig.run(|process| {
+        rig.sight.fail(Trouble::Missing("folder unavailable".into()));
+        assert_eq!(process.driver.step(T0 + 10).looks, 1);
+        process.driver.pause(&id, T0 + 11).unwrap();
+        rig.sight.files("during-pause");
+        process.driver.resume(&id, T0 + 15).unwrap();
+        assert_eq!(process.driver.step(T0 + 20).looks, 1);
+        assert_eq!(baseline(&rig, &id).as_deref(), Some("during-pause"));
+        rig.sight.files("after-resume");
+        assert!(process.driver.step(T0 + 30).woke.is_empty());
+        assert!(matches!(process.driver.step(T0 + 40).woke.as_slice(), [(trigger, Woke::Started { .. })] if trigger == &id));
+    });
+    assert_eq!(rig.agents.asked(), before + 1);
+}

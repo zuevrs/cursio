@@ -78,7 +78,7 @@ impl Held {
 
 /// Whether a receipt counts in the last day: it may have asked a model, and it is not older than a day. One from the future (a clock that was put back) is as new as now.
 fn recent(receipt: &&Receipt, now: i64) -> bool {
-    receipt.invoked() && (now - receipt.at).max(0) < DAY
+    receipt.invoked() && now.saturating_sub(receipt.at) < DAY
 }
 
 /// How many runs a trigger has made in the last day, for a screen as for a check.
@@ -86,9 +86,19 @@ pub fn runs_today(book: &Book, trigger: &Trigger, now: i64) -> u32 {
     book.receipts_of(&trigger.id).filter(|receipt| recent(receipt, now)).count() as u32
 }
 
-/// How many of these wakes are being started now: they have taken their place and the task layer has not heard of them yet.
-fn launching<'a>(receipts: impl Iterator<Item = &'a Receipt>) -> u32 {
-    receipts.filter(|receipt| receipt.stage == Stage::Claimed).count() as u32
+/// A task snapshot can predate another worker landing its claim. Running receipts
+/// put a floor under that snapshot. Claims still in flight reserve additional places.
+fn occupied(stages: impl Iterator<Item = Stage>, active: u32) -> u32 {
+    let mut running = 0;
+    let mut claimed = 0;
+    for stage in stages {
+        match stage {
+            Stage::Claimed => claimed += 1,
+            Stage::Running | Stage::NeedsYou => running += 1,
+            _ => {}
+        }
+    }
+    active.max(running).saturating_add(claimed)
 }
 
 /// How much of one limit is used: the runs of the last day and the most there may be, the runs that are going and the most at once. This counts RUNS; what the agents said a run cost is another number
@@ -124,13 +134,13 @@ pub fn usage(book: &Book, trigger: &Trigger, active: &Active, caps: &Caps, now: 
         assistant: Used {
             today: of_assistant().filter(|receipt| recent(receipt, now)).count() as u32,
             per_day: caps.assistant_per_day,
-            going: active.assistant + launching(of_assistant()),
+            going: occupied(of_assistant().map(|line| line.stage), active.assistant),
             at_once: caps.assistant_at_once,
         },
         person: Used {
             today: book.receipts().iter().filter(|receipt| recent(receipt, now)).count() as u32,
             per_day: caps.person_per_day,
-            going: active.all + launching(book.receipts().iter()),
+            going: occupied(book.receipts().iter().map(|line| line.stage), active.all),
             at_once: caps.person_at_once,
         },
     }
@@ -152,17 +162,25 @@ pub fn check(book: &Book, trigger: &Trigger, active: &Active, caps: &Caps, now: 
         return Err(Held::TriggerDay { most: per_day });
     }
     let of_assistant = || book.receipts().iter().filter(|receipt| receipt.assistant == trigger.assistant);
-    if active.assistant + launching(of_assistant()) >= caps.assistant_at_once {
+    if occupied(of_assistant().map(|line| line.stage), active.assistant) >= caps.assistant_at_once {
         return Err(Held::AssistantAtOnce { most: caps.assistant_at_once });
     }
     if of_assistant().filter(|receipt| recent(receipt, now)).count() as u32 >= caps.assistant_per_day {
         return Err(Held::AssistantDay { most: caps.assistant_per_day });
     }
-    if active.all + launching(book.receipts().iter()) >= caps.person_at_once {
+    if occupied(book.receipts().iter().map(|line| line.stage), active.all) >= caps.person_at_once {
         return Err(Held::PersonAtOnce { most: caps.person_at_once });
     }
     if book.receipts().iter().filter(|receipt| recent(receipt, now)).count() as u32 >= caps.person_per_day {
         return Err(Held::PersonDay { most: caps.person_per_day });
     }
     Ok(())
+}
+
+#[test]
+fn active_tasks_and_receipts_overlap_but_a_new_claim_takes_another_place() {
+    let stages = [Stage::Running, Stage::NeedsYou, Stage::Waiting, Stage::Finished, Stage::Claimed];
+    assert_eq!(occupied(stages.into_iter(), 0), 3);
+    assert_eq!(occupied(stages.into_iter(), 2), 3);
+    assert_eq!(occupied(stages.into_iter(), 4), 5);
 }

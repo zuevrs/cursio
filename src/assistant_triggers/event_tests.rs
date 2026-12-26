@@ -148,3 +148,14 @@ fn the_key_of_an_event_is_the_event_itself() {
     assert_eq!(files_key(one), "files:0123456789abcdef01234567");
     assert_eq!(files_key("short"), "files:short");
 }
+
+#[test]
+fn a_restart_midweek_finds_the_missed_monday_without_replaying_it() {
+    let weekly = spec_of("weekly mon 09:00");
+    let monday = schedule::next_after(&weekly, T0, &zone()).unwrap();
+    let thursday = monday + 3 * crate::zone::DAY;
+    let missed = moment(&weekly, &zone(), monday - 3600, thursday).unwrap();
+    assert_eq!((missed.due, missed.passed, missed.on_time()), (monday, 0, false));
+    assert_eq!(moment(&weekly, &zone(), missed.due, thursday), None);
+    assert_eq!(moment(&weekly, &zone(), missed.due, monday + 7 * crate::zone::DAY).unwrap().passed, 0);
+}

@@ -342,3 +342,22 @@ fn an_unknown_trigger_is_a_fault_and_not_a_wake() {
     want.trigger = super::record::TriggerId::fresh(|_| false).unwrap();
     assert!(matches!(book.decide(&want, &Caps::default(), T0), Err(Fault::Unknown(_))));
 }
+
+#[test]
+fn a_landed_claim_still_holds_the_last_place_with_an_older_task_snapshot() {
+    let mut book = bare();
+    let assistant = someone();
+    let first = bare_trigger(&mut book, &assistant, "every 1h", plenty());
+    let second = bare_trigger(&mut book, &assistant, "every 2h", plenty());
+    let launch = time_want(&book, &first, T0 + 3600);
+    let next = time_want(&book, &second, T0 + 7200);
+    let caps = Caps { assistant_at_once: 1, ..Caps::default() };
+    assert!(matches!(book.decide(&launch, &caps, T0 + 3600).unwrap(), Decision::Go(_)));
+    let slot = book.receipt_slot(&first, 1).unwrap();
+    book.receipt_mut(slot).stage = Stage::Running;
+    assert_eq!(book.decide(&next, &caps, T0 + 7200).unwrap(), Decision::Held(Held::AssistantAtOnce { most: 1 }));
+    finish(&mut book, &first, 1);
+    assert_eq!(book.decide(&next, &caps, T0 + 7201).unwrap(), Decision::Duplicate);
+    let later = time_want(&book, &second, T0 + 14400);
+    assert!(matches!(book.decide(&later, &caps, T0 + 14400).unwrap(), Decision::Go(_)));
+}

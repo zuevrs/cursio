@@ -90,6 +90,7 @@ pub struct Stepped {
 
 #[derive(Default)]
 struct Mind {
+    revision: u64,
     next_look: i64,
     /// The moment of the last step that came to look at this trigger: a moment before it is a clock that went back.
     stepped: i64,
@@ -272,6 +273,9 @@ impl<'a> Driver<'a> {
             let mind = memory.mind(&one.id);
             // A clock that went back is no wait: what was waited for is not waited for any more. A wait that was set on purpose (after a hold, after a look that could not be made) is longer than a
             // look and is kept while the clock runs on.
+            if mind.revision != one.revision {
+                *mind = Mind { revision: one.revision, ..Mind::default() };
+            }
             if now < mind.stepped {
                 mind.next_look = now;
                 mind.pending = None;
@@ -310,7 +314,13 @@ impl<'a> Driver<'a> {
             (absorb, ready)
         };
         if baseline.is_none() || (news && absorb) {
-            self.write(out, |book| book.set_baseline(&one.id, &fingerprint));
+            self.write(out, |book| {
+                // A slow scan can finish after a pause, a new glob or another claim.
+                if book.get(&one.id).is_some_and(|current| current.is_enabled() && current.revision == one.revision && current.cursor.baseline == baseline) {
+                    book.set_baseline(&one.id, &fingerprint)?;
+                }
+                Ok(())
+            });
             return;
         }
         if !ready {
@@ -375,8 +385,6 @@ impl<'a> Driver<'a> {
                     Ok(numbers) if numbers.is_empty() => {}
                     Ok(numbers) => {
                         let first = numbers[0];
-                        let rest = numbers.len().saturating_sub(GITHUB_AT_ONCE);
-                        let note = if rest > 0 { format!("{rest} more came with it, covered by this run: {}", list_of(&numbers[GITHUB_AT_ONCE..])) } else { String::new() };
                         let want = Want {
                             trigger: one.id.clone(),
                             cause: Cause::Github { event: event.word().to_string(), number: first },
@@ -387,9 +395,9 @@ impl<'a> Driver<'a> {
                             active: Active::default(),
                             passed: 0,
                             seen: one.revision,
-                            note,
+                            note: String::new(),
                         };
-                        let woke = self.wake(one, want, Some(&github_line(event, numbers)), now);
+                        let woke = self.wake_batch(one, want, None, Some((event, numbers)), now);
                         out.woke.push((one.id.clone(), woke));
                     }
                 }
@@ -399,7 +407,11 @@ impl<'a> Driver<'a> {
     }
 
     /// An event is a wake: what the trigger would run as is asked and compared with what it was switched on for, the place is claimed in the file, and only then is the run handed out.
-    fn wake(&self, one: &Trigger, mut want: Want, line: Option<&str>, now: i64) -> Woke {
+    fn wake(&self, one: &Trigger, want: Want, line: Option<&str>, now: i64) -> Woke {
+        self.wake_batch(one, want, line, None, now)
+    }
+
+    fn wake_batch(&self, one: &Trigger, mut want: Want, line: Option<&str>, batch: Option<(PrEvent, &[u64])>, now: i64) -> Woke {
         let stand = match self.door.stand(one) {
             Ok(stand) => stand,
             Err(barred) => return self.refuse(&want, barred, now),
@@ -412,12 +424,17 @@ impl<'a> Driver<'a> {
             return self.refuse(&want, Barred::not_switched_on_for(what), now);
         }
         want.active = self.active(one);
-        let decision = match self.triggers.change(|book| book.decide(&want, &self.caps, now)) {
-            Ok(decision) => decision,
+        let (decision, news) = match self.triggers.change(|book| {
+            let Some((event, numbers)) = batch else {
+                return book.decide(&want, &self.caps, now).map(|decision| (decision, None));
+            };
+            book.decide_news(&mut want, &self.caps, event, numbers, now)
+        }) {
+            Ok(result) => result,
             Err(fault) => return Woke::Trouble(one_line(&fault.to_string())),
         };
         match decision {
-            Decision::Go(granted) => self.start(one, &granted, line, held_to, now),
+            Decision::Go(granted) => self.start(one, &granted, news.as_deref().or(line), held_to, now),
             Decision::Duplicate => Woke::Duplicate,
             Decision::Held(held) => Woke::Held(held),
             Decision::Quiet(why) => Woke::Quiet(why),
@@ -624,4 +641,44 @@ impl<'a> Driver<'a> {
 
 fn list_of(numbers: &[u64]) -> String {
     numbers.iter().map(|number| format!("#{number}")).collect::<Vec<_>>().join(", ")
+}
+
+impl Book {
+    fn decide_news(&mut self, want: &mut Want, caps: &Caps, event: PrEvent, numbers: &[u64], now: i64) -> Result<(Decision, Option<String>), Fault> {
+        // Filter and reserve the whole delivery under the same lock, including a quota skip.
+        let mut covered = HashMap::new();
+        for receipt in self.receipts_of(&want.trigger) {
+            if now.saturating_sub(receipt.at) >= want.memory {
+                continue;
+            }
+            if let Cause::Github { event: kind, number } = &receipt.cause && kind == event.word() {
+                covered.insert(*number, *number);
+                if let Some(rest) = receipt.other.get("covered_prs").and_then(|value| value.as_array()) {
+                    covered.extend(rest.iter().filter_map(|value| value.as_u64()).map(|other| (other, *number)));
+                }
+            }
+        }
+        let mut unique = HashSet::new();
+        let fresh: Vec<u64> = numbers.iter().copied().filter(|number| !covered.contains_key(number) && unique.insert(*number)).collect();
+        let Some(&first) = fresh.first() else {
+            // Count a repeated secondary PR on the receipt that covered it.
+            want.key = event::github_key(event, covered[&numbers[0]]);
+            return self.decide(want, caps, now).map(|decision| (decision, None));
+        };
+        want.key = event::github_key(event, first);
+        want.cause = Cause::Github { event: event.word().to_string(), number: first };
+        let rest = &fresh[GITHUB_AT_ONCE..];
+        if !rest.is_empty() {
+            want.note = format!("{} more came with it, covered by this run: {}", rest.len(), list_of(rest));
+        }
+        let decision = self.decide(want, caps, now)?;
+        if matches!(decision, Decision::Go(_) | Decision::Held(_)) {
+            if !rest.is_empty() {
+                let slot = self.receipts().len() - 1;
+                self.receipt_mut(slot).other.insert("covered_prs".into(), serde_json::json!(rest));
+            }
+            return Ok((decision, Some(github_line(event, &fresh))));
+        }
+        Ok((decision, None))
+    }
 }
