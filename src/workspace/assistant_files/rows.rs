@@ -25,7 +25,7 @@ fn pages(out: &mut Vec<Row>, offset: usize, total: usize, page: impl Fn(usize) -
 pub(super) fn locations(labels: impl Iterator<Item = Option<String>>) -> Vec<Row> {
     let mut out = vec![
         button(tr!("Back"), "back", Page::Browse(Folder::default())),
-        button(tr!("Manage Projects…"), "project", Page::Project),
+        button(tr!("Manage projects…"), "project", Page::Project),
     ];
     for (index, label) in labels.enumerate() {
         if let Some(label) = label {
@@ -40,7 +40,7 @@ pub(super) fn missing_location(index: usize) -> Vec<Row> {
         note(tr!("This file or folder is no longer available."), "missing"),
         button(tr!("Retry"), "retry", Page::Select(index)),
         button(tr!("Switch folder…"), "locations", Page::Locations),
-        button(tr!("Manage Projects…"), "project", Page::Project),
+        button(tr!("Manage projects…"), "project", Page::Project),
     ]
 }
 
