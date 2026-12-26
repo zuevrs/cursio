@@ -13173,3 +13173,8 @@ When idle	После хода
 Call settings · language, voice, speed and preview	Настройки звонка · язык, голос, скорость и прослушивание
 Choose the assistant again. Your draft is still here.	Снова выберите ассистента. Черновик сохранён.
 The Project changed. Choose the assistant again.	Проект изменился. Снова выберите ассистента.
+This request belongs to another pane	Запрос относится к другой панели
+This request is already being read	Этот запрос уже читают
+Invalid task request file	Неверный файл запроса задачи
+This request has expired	Срок действия запроса истёк
+This request belongs to another assistant or Thread	Запрос относится к другому ассистенту или треду
