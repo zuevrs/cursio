@@ -419,7 +419,7 @@ impl Turns {
         }
         for event in self.mic.poll() {
             inputs.push(match event {
-                MicEvent::Heard(capture, heard) => self.overheard(capture, heard, now),
+                MicEvent::Heard(capture, heard) => Input::Heard { capture, heard },
                 MicEvent::Access(answer) => Input::Access(answer),
                 MicEvent::Interruption(id) => Input::Interruption(id),
                 MicEvent::Lost(capture, why) => Input::MicLost { capture, why },
@@ -447,7 +447,12 @@ impl Turns {
     /// were taken. Words of any other opening, and words that are not words, are the conversation's to tell apart as they always were. The levels of that talk's microphone are read for the moment a
     /// person's sound began in it, which the ears are told before any word comes: the recognizer is slow, and a last word that has no word before it says nothing of when it began.
     fn overheard(&mut self, capture: CaptureId, heard: Heard, now: Instant) -> Input {
-        let talk = self.machine.as_ref().is_some_and(|machine| machine.is_talk(capture));
+        let talk = self.machine.as_ref().is_some_and(|machine| {
+            machine.accepts_audio(capture) && match &heard {
+                Heard::Words(text) | Heard::Said(text) => !machine.playback_copy(capture, text, now),
+                _ => true,
+            }
+        });
         if let (true, Some(ears)) = (talk, self.ears.as_mut()) {
             match &heard {
                 Heard::Level(level) => {
@@ -525,6 +530,12 @@ impl Turns {
         // The voice could not be begun: the microphone is not opened to listen for a person over a voice that is not said.
         let mut voiceless = false;
         while let Some(input) = queue.pop_front() {
+            // Dispatch in capture order. An earlier event in this very poll
+            // can seal the recognizer, change the route or cancel the talk.
+            let input = match input {
+                Input::Heard { capture, heard } => self.overheard(capture, heard, now),
+                other => other,
+            };
             let Some(machine) = self.machine.as_mut() else { break };
             let effects = machine.step(input, now);
             // The end of what the person said is read while the talk is open: the effects below may be its end, and it is gone by then. A talk that ended without sending leaves nothing to count from.

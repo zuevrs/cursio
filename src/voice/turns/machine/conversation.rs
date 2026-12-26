@@ -198,7 +198,6 @@ impl Machine {
 
     pub(super) fn quick_conversation(&self, words: &str) -> bool {
         self.is_conversation() && (intent(words).is_some() || spoken_hang_up(words)
-            || (self.cut_talk.is_some() && echo::stop_only(words))
             || (self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some()) && goes_on::complete_lookup(words))
             || (self.has_voice_backend() && words.split_whitespace().count() >= 3 && companion::question(words)))
     }

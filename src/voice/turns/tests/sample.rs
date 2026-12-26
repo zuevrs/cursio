@@ -179,23 +179,20 @@ fn a_key_that_is_held_is_the_persons_and_no_sentence_is_said_over_it() {
 }
 
 #[test]
-fn a_call_that_stands_still_says_the_sentence_and_stands_still_after_it() {
+fn previews_wait_for_explicit_resume() {
     let mut rig = Rig::new(Agent::Claude, Config::default());
     rig.turns.pause(rig.at(0));
-    assert_eq!(rig.snap(0).phase, Phase::Paused(Pause::Person));
-    assert!(rig.turns.sample(SENTENCE, rig.at(100)));
-    assert_eq!(said(&rig), [SENTENCE]);
-    assert_eq!(rig.snap(100).phase, Phase::Paused(Pause::Person), "a sentence of the voice is no going on");
-    rig.voice_done(1500, Spoke::Finished);
-    assert_eq!(rig.snap(1500).phase, Phase::Paused(Pause::Person));
-    assert_eq!(rig.snap(1500).saying, None);
-    assert!(rig.mic.borrow().opened.is_empty());
-    // Going on while it is said cuts it: the microphone is not opened over a voice.
-    assert!(rig.turns.sample(SENTENCE, rig.at(2000)));
-    let second = rig.voice.borrow().last();
+    for at in [100, 2000] {
+        assert!(!rig.turns.sample(SENTENCE, rig.at(at)));
+        assert!(said(&rig).is_empty());
+        assert_eq!(rig.snap(at).phase, Phase::Paused(Pause::Person));
+        assert!(rig.mic.borrow().opened.is_empty());
+    }
     rig.turns.resume(rig.at(2100));
-    assert_eq!(rig.voice.borrow().stopped, vec![second]);
     assert_eq!(rig.snap(2100).phase, Phase::Idle);
+    assert!(rig.turns.sample(SENTENCE, rig.at(2200)));
+    rig.voice_done(3500, Spoke::Finished);
+    assert_eq!(rig.snap(3500).phase, Phase::Idle);
 }
 
 #[test]
@@ -281,6 +278,11 @@ fn a_sentence_that_its_voice_never_ends_is_let_go_of_in_a_call_that_is_ready_and
         let mut rig = Rig::new(Agent::Claude, Config::default());
         if paused {
             rig.turns.pause(rig.at(0));
+            assert!(!rig.turns.sample(SENTENCE, rig.at(100)));
+            rig.turns.tick(rig.at(60_000));
+            assert!(said(&rig).is_empty());
+            assert_eq!(rig.snap(60_000).phase, Phase::Paused(Pause::Person));
+            continue;
         }
         rig.turns.sample(SENTENCE, rig.at(100));
         let id = rig.voice.borrow().last();

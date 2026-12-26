@@ -594,7 +594,7 @@ impl Machine {
             Input::Edited { text, caret, composing } => self.edited(&text, caret, composing),
             Input::Send => self.send(now, &mut fx),
             Input::Overheard { capture, interrupt } => {
-                if self.is_talk(capture) {
+                if self.accepts_audio(capture) {
                     self.cancel_answer();
                     if interrupt && self.conversation.enabled {
                         self.conversation.interrupted = self.sent.as_ref().map(|sent| sent.id);
@@ -713,7 +713,7 @@ impl Machine {
     /// The words of the talk were for something else, which did what they asked: nothing goes, and nothing is said of it. Hands-free listens again, as after any talk, and a message that
     /// is put together is where it was.
     fn overheard(&mut self, id: CaptureId, now: Instant, fx: &mut Vec<Effect>) {
-        if !self.is_talk(id) {
+        if !self.accepts_audio(id) {
             self.ignored += 1;
             return;
         }
@@ -837,11 +837,6 @@ impl Machine {
         if !self.focus {
             return;
         }
-        // The sentence of the voice that was said over the pause is cut: the conversation goes on, and the microphone is not opened over a voice.
-        let cut = self.sampling();
-        if cut {
-            self.silence_quietly(now, fx);
-        }
         // The message that was put together is the person's still, and it is where they left it.
         if self.edit.is_some() {
             self.phase = Phase::Editing;
@@ -863,8 +858,7 @@ impl Machine {
             None => {
                 self.phase = Phase::Idle;
                 if self.mode == Mode::HandsFree {
-                    // A voice that was cut this instant is still in the room: the microphone waits as long as it does after the stop.
-                    self.reopen_at = Some(if cut { now + self.cfg.timing.after_cut } else { now });
+                    self.reopen_at = Some(now);
                 }
             }
         }
@@ -1046,11 +1040,6 @@ impl Machine {
                 self.cut_talk_ended(cap.id, &text, now);
                 let local = self.is_conversation() && !cap.lent_moved && !cap.crossed_handoff && !cap.heard_without_tool;
                 let leaked = local && cut && self.spoken.as_ref().is_some_and(|s| echo::fragment(&text, &s.text));
-                if local && cut && !leaked && echo::stop_only(&text) {
-                    self.cancel_answer();
-                    self.conversation.interrupted = self.sent.as_ref().map(|sent| sent.id);
-                    return self.rest(now, Duration::ZERO);
-                }
                 // Speaker leakage can finish after the echo timer expires. The adopted
                 // capture still belongs to that speech, even across recognizer rollover.
                 if leaked {
@@ -1114,11 +1103,21 @@ impl Machine {
         }
     }
 
+    // A held key may retain a sealed capture. Check before screen actions too.
+    pub(super) fn accepts_audio(&self, id: CaptureId) -> bool {
+        self.cap.as_ref().is_some_and(|cap| cap.id == id && !cap.over)
+    }
+
+    pub(super) fn playback_copy(&self, id: CaptureId, text: &str, now: Instant) -> bool {
+        self.is_the_replys_own(text, now) || self.is_a_sentence_heard_back(text, now)
+            || (self.cut_talk == Some(id) && self.spoken.as_ref().is_some_and(|s| echo::fragment(text, &s.text)))
+    }
+
     fn heard(&mut self, id: CaptureId, heard: Heard, now: Instant, fx: &mut Vec<Effect>) {
         if self.is_watch(id) {
             return self.watched(heard, now, fx);
         }
-        if self.cap.as_ref().is_none_or(|cap| cap.id != id) {
+        if !self.is_talk(id) || (matches!(&heard, Heard::Words(_) | Heard::Said(_)) && !self.accepts_audio(id)) {
             self.ignored += 1;
             return;
         }
@@ -1171,11 +1170,7 @@ impl Machine {
     fn said(&mut self, text: String, now: Instant, fx: &mut Vec<Effect>) {
         let held = self.held_through(now);
         let Some(cap) = self.cap.as_mut() else { return };
-        // The recognizer says its last words once. A second final of the same talk is a repeat and is dropped.
-        if cap.over {
-            self.ignored += 1;
-            return;
-        }
+        // Seal before any effect can reopen the microphone.
         cap.over = true;
         let own = squeezed(&text);
         let text = joined(&cap.before, &own);
@@ -1753,8 +1748,7 @@ impl Machine {
     }
 
     /// Says `text` aloud, which is the voice's alone from here: the microphone is not opened over it and stays shut for a moment after, what it then hears of it is no one's words
-    /// (`is_the_replys_own`, and `is_a_sentence_heard_back` for a sentence), and a reply that comes while it is said waits. `kind` is what it is. A sentence said over a pause
-    /// (`Saying::Sample`) leaves the pause as it was.
+    /// (`is_the_replys_own`, and `is_a_sentence_heard_back` for a sentence), and a reply that comes while it is said waits. `kind` is what it is.
     fn say(&mut self, text: String, kind: Saying, now: Instant, fx: &mut Vec<Effect>) {
         self.say_shown(text, None, kind, false, now, fx);
     }
@@ -1776,9 +1770,7 @@ impl Machine {
         }
         fx.push(Effect::Speak { id, text: text.clone() });
         self.talk = Some(Talk { id, text, until, kind });
-        if !(kind == Saying::Sample && matches!(self.phase, Phase::Paused(_))) {
-            self.phase = Phase::Speaking;
-        }
+        self.phase = Phase::Speaking;
     }
 
     /// A helper of the Thread's agent has something to tell. It waits for a quiet moment (`speak_news`); where the conversation cannot say it, it is let go of, and the same event told
@@ -1845,10 +1837,6 @@ impl Machine {
             }
             self.tell(Notice::NoVoice(why), now);
         }
-        // A conversation that stands still goes on standing still when the sentence that was said over its pause is over.
-        if kind == Saying::Sample && matches!(self.phase, Phase::Paused(_)) {
-            return;
-        }
         let wait = if self.is_conversation() && kind == Saying::Announce {
             self.cfg.timing.after_cut.min(self.cfg.timing.after_speech)
         } else {
@@ -1860,11 +1848,11 @@ impl Machine {
     // The voice, heard on its own.
 
     /// Whether the voice may be heard now without taking anything from the person: what they are saying, the phrase that waits to go and the message that they put together are theirs, and
-    /// are never given up for a sentence of the voice. A conversation that stands still because the Thread may have taken the words (`Pause::Uncertain`) keeps its own quiet too.
+    /// are never given up for a sentence of the voice. A paused call stays silent until resume.
     pub fn can_sample(&self) -> bool {
         match self.phase {
             Phase::Idle | Phase::Waiting | Phase::Sending | Phase::Speaking => true,
-            Phase::Paused(why) => why != Pause::Uncertain,
+            Phase::Paused(_) => false,
             // A microphone that is open and has heard nothing is only waiting (hands-free): it is let go of for the sentence, and opened again after it. Where the key is held, or words were
             // heard, it is the person's.
             Phase::Listening => self.cap.as_ref().is_some_and(|cap| !cap.held && cap.words.trim().is_empty()),
@@ -2336,7 +2324,7 @@ impl Machine {
             return;
         }
         // A sentence of the voice that is still said keeps the stage of speaking until it is over: the microphone stays shut (`sample`).
-        if self.sampling() && !matches!(self.phase, Phase::Paused(_)) {
+        if self.sampling() {
             self.phase = Phase::Speaking;
             return;
         }

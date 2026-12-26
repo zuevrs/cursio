@@ -48,6 +48,9 @@ impl Overhear for ScreenEars {
 /// The last `words` of the opening `opening` of the microphone, put to the ears of `thread`: words that go on as they always did leave nothing behind, and every other hearing waits to be told to
 /// the Thread. Whether the words were taken, which is the one answer that the conversation reads.
 fn carry(ears: &mut Ears, thread: u64, overheard: &Overheard, opening: &str, words: &str) -> bool {
+    if words.trim().is_empty() {
+        return false;
+    }
     let hearing = ears.said(opening, words);
     let taken = !hearing.goes_on();
     if hearing != Hearing::Go {
@@ -124,6 +127,21 @@ mod tests {
 
     fn waiting(overheard: &Overheard) -> Vec<Hearing> {
         overheard.locked().iter().map(|(_, hearing)| hearing.clone()).collect()
+    }
+
+    #[test]
+    fn an_empty_final_cannot_promote_a_partial_or_cross_threads() {
+        let rig = Rig::new();
+        let grant = rig.grant_for(THREAD, Authority::Do, 600_000);
+        let (mut ears, thread, queue) = heard_by(&rig, THREAD, 1);
+        ears.opened("first", std::time::Duration::ZERO);
+        ears.partial("first", "stop");
+        assert!(!carry(&mut ears, thread, &queue, "first", "  "));
+        assert_eq!(rig.controller.lease_of(THREAD), Some(grant.lease.clone()));
+        assert!(waiting(&queue).is_empty());
+        assert!(carry(&mut ears, thread, &queue, "second", "stop"));
+        assert!(told_to(queue.locked().clone(), 2).is_empty());
+        assert_eq!(told_to(queue.locked().clone(), thread).len(), 1);
     }
 
     #[test]

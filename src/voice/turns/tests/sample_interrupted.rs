@@ -160,22 +160,11 @@ fn a_sentence_that_cannot_be_said_does_not_lend_its_voice_to_the_reply_that_is_r
 }
 
 #[test]
-fn going_on_over_a_sentence_in_a_hands_free_call_lets_the_room_go_quiet_before_it_listens() {
+fn refusing_a_preview_on_pause_leaves_resume_ready() {
     let mut rig = Rig::new(Agent::Claude, hands_free_config());
     nothing_goes(rig.turns.listen(rig.at(0)), "armed");
     nothing_goes(rig.turns.pause(rig.at(100)), "pause");
-    assert!(rig.turns.sample(SENTENCE, rig.at(200)));
-    let opened = rig.mic.borrow().opened.len();
-    nothing_goes(rig.turns.resume(rig.at(500)), "going on");
-    nothing_goes(rig.turns.tick(rig.at(500)), "the same instant");
-    assert_eq!(rig.mic.borrow().opened.len(), opened, "the voice was cut this instant: the microphone is not opened in it");
-    nothing_goes(rig.turns.tick(rig.at(900)), "a moment later");
-    assert_eq!(rig.mic.borrow().opened.len(), opened + 1, "it listens once the room is quiet, as it does after the stop");
-    assert_eq!(rig.snap(900).phase, Phase::Listening);
-    // Going on over a pause that no sentence was said over is as it was: it listens at once.
-    let mut rig = Rig::new(Agent::Claude, hands_free_config());
-    nothing_goes(rig.turns.listen(rig.at(0)), "armed");
-    nothing_goes(rig.turns.pause(rig.at(100)), "pause");
+    assert!(!rig.turns.sample(SENTENCE, rig.at(200)));
     let opened = rig.mic.borrow().opened.len();
     nothing_goes(rig.turns.resume(rig.at(500)), "going on");
     nothing_goes(rig.turns.tick(rig.at(500)), "the same instant");
@@ -240,35 +229,22 @@ fn a_stop_over_a_sentence_while_the_agent_is_at_work_goes_back_to_waiting_and_th
 }
 
 #[test]
-fn a_paused_call_keeps_the_reply_for_its_return_whether_the_sentence_is_heard_to_its_end_or_gone_on_over() {
-    for gone_on_over in [false, true] {
-        let mut rig = Rig::new(Agent::Claude, Config::default());
-        let events = at_work(&mut rig);
-        nothing_goes(rig.turns.pause(rig.at(1150)), "pause");
-        assert!(rig.turns.sample(SENTENCE, rig.at(1200)));
-        let sentence = rig.voice.borrow().last();
-        assert_eq!(rig.snap(1200).phase, Phase::Paused(Pause::Person));
-        for event in &events[2..] {
-            nothing_goes(rig.turns.thread_event(7, event, rig.at(1300)), "the reply");
-        }
-        assert!(rig.snap(1300).reply_held);
-        if gone_on_over {
-            nothing_goes(rig.turns.resume(rig.at(1400)), "going on");
-            assert!(rig.voice.borrow().stopped.contains(&sentence), "going on cuts the sentence");
-            assert_eq!(said(&rig), [SENTENCE, REPLY], "and the reply is read at once, and once");
-            assert_eq!(rig.snap(1400).phase, Phase::Speaking);
-        } else {
-            rig.voice_done(2500, Spoke::Finished);
-            assert_eq!(rig.snap(2500).phase, Phase::Paused(Pause::Person), "a sentence is no going on");
-            assert_eq!(said(&rig), [SENTENCE], "the reply waits for the return");
-            nothing_goes(rig.turns.resume(rig.at(2600)), "going on");
-            assert_eq!(said(&rig), [SENTENCE, REPLY]);
-        }
-        rig.voice.borrow_mut().ended.push((sentence, Spoke::Finished));
-        nothing_goes(rig.turns.tick(rig.at(2700)), "the end of the sentence, late");
-        assert_eq!(said(&rig).len(), 2, "gone on over {gone_on_over}: nothing is said again");
-        assert_eq!(rig.mic.borrow().opened.len(), 1, "the microphone was opened for the message and for nothing else");
+fn a_paused_call_keeps_the_reply_until_resume() {
+    let mut rig = Rig::new(Agent::Claude, Config::default());
+    let events = at_work(&mut rig);
+    nothing_goes(rig.turns.pause(rig.at(1150)), "pause");
+    assert!(!rig.turns.sample(SENTENCE, rig.at(1200)));
+    for event in &events[2..] {
+        nothing_goes(rig.turns.thread_event(7, event, rig.at(1300)), "reply");
     }
+    assert!(rig.snap(1300).reply_held);
+    assert!(said(&rig).is_empty());
+    nothing_goes(rig.turns.resume(rig.at(2600)), "resume");
+    assert_eq!(said(&rig), [REPLY]);
+    assert_eq!(rig.snap(2600).phase, Phase::Speaking);
+    nothing_goes(rig.turns.tick(rig.at(2700)), "late tick");
+    assert_eq!(said(&rig).len(), 1);
+    assert_eq!(rig.mic.borrow().opened.len(), 1);
 }
 
 #[test]
@@ -277,16 +253,14 @@ fn a_message_that_is_put_together_is_where_it_was_after_a_sentence_over_a_pause(
     nothing_goes(rig.turns.edit(rig.at(0)), "the person takes the message in hand");
     nothing_goes(rig.turns.edited("fix the par", 11, false, rig.at(10)), "typing");
     nothing_goes(rig.turns.pause(rig.at(100)), "pause");
-    assert!(rig.turns.sample(SENTENCE, rig.at(200)));
+    assert!(!rig.turns.sample(SENTENCE, rig.at(200)));
     assert_eq!(rig.snap(200).message.as_deref(), Some("fix the par"), "the sentence is no part of it");
     nothing_goes(rig.turns.edited("fix the parser", 14, false, rig.at(300)), "typing while it stands still");
     assert_eq!(rig.snap(300).message.as_deref(), Some("fix the par"), "a message that stands still takes no edits");
     nothing_goes(rig.turns.resume(rig.at(400)), "going on");
     assert_eq!(rig.snap(400).phase, Phase::Editing, "it is the person's again");
     assert_eq!(rig.snap(400).message.as_deref(), Some("fix the par"));
-    let sentence = rig.voice.borrow().last();
-    rig.voice.borrow_mut().ended.push((sentence, Spoke::Finished));
-    nothing_goes(rig.turns.tick(rig.at(500)), "the end of the sentence, late");
+    assert!(said(&rig).is_empty());
     assert_eq!(rig.snap(500).phase, Phase::Editing);
     let sent = rig.turns.send(rig.at(600)).expect("it goes when the person sends it");
     assert_eq!(sent.text, "fix the par", "and it is what was typed and nothing else");

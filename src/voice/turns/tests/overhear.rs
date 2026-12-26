@@ -195,3 +195,24 @@ fn a_talk_that_began_by_speaking_over_the_voice_is_told_with_the_sound_that_it_t
     assert_eq!(told.opened.last(), Some(&(talk, preroll)), "the ears are told what the microphone is told");
     assert!(told.opened.iter().filter(|(id, _)| *id == talk).count() == 1, "once");
 }
+
+#[test]
+fn a_sealed_segment_cannot_trigger_a_second_screen_action() {
+    let (mut rig, told) = rig_that_takes(hands_free_config(), &["stop"]);
+    rig.turns.listen(rig.at(0));
+    let first = rig.mic.borrow().last();
+    for heard in [
+        Heard::Words("draft".into()),
+        Heard::Said("Run the suite".into()),
+        Heard::Words("stop".into()),
+        Heard::Said("stop".into()),
+    ] {
+        rig.mic.borrow_mut().events.push(MicEvent::Heard(first, heard));
+    }
+    assert!(rig.turns.tick(rig.at(900)).is_none());
+    assert_eq!(told.borrow().partial, [(first, "draft".into())]);
+    assert_eq!(told.borrow().said, [(first, "Run the suite".into())]);
+    let sent = rig.turns.tick(rig.at(2900)).expect("only the original final goes");
+    assert_eq!(sent.text, "Run the suite");
+    assert!(rig.turns.tick(rig.at(3001)).is_none());
+}

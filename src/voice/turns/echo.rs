@@ -75,41 +75,21 @@ fn copied(heard: &[String], spoken: &[String], run: usize) -> usize {
     covered.iter().filter(|covered| **covered).count()
 }
 
-/// Only a complete interruption may be consumed locally. A longer instruction belongs
-/// to the normal final-transcript path, even if its first word stopped playback.
-pub(super) fn stop_only(text: &str) -> bool {
-    let words = words(text);
-    words.len() == 1 && stop_word(&words[0])
-}
-
 /// An exact contiguous run in a watch transcript may be only part of playback.
 pub(super) fn fragment(text: &str, reply: &str) -> bool {
     let heard = words(text);
     !heard.is_empty() && words(reply).windows(heard.len()).any(|run| run == heard)
 }
 
-fn stop_word(word: &str) -> bool {
-    matches!(word, "stop" | "wait" | "pause" | "стоп" | "подожди" | "погоди" | "хватит")
-}
-
-/// Even a short fragment of the current sentence can be speaker leakage. During playback
-/// require a distinct stop word or at least two words with one absent from the reply.
+/// Longer transcripts need two novel words to tolerate a recognition substitution.
 pub(super) fn independent(heard: &str, spoken: &str) -> bool {
     if is_echo(heard, spoken) {
         return false;
     }
     let heard = words(heard);
     let spoken = words(spoken);
-    if heard.len() == 1 {
-        return stop_word(&heard[0]) && !spoken.contains(&heard[0]);
-    }
-    if heard.is_empty() {
-        return false;
-    }
-    // A single substitution in a leaked phrase is common. An explicit stop
-    // followed by a copy is still a cut, but copied words are never a command.
     let novel = heard.iter().filter(|word| !spoken.contains(word)).count();
-    novel > 0 && (heard.len() == 2 || novel >= 2 || heard.iter().any(|w| stop_word(w) && !spoken.contains(w)))
+    novel > 0 && (heard.len() <= 2 || novel >= 2)
 }
 
 fn words(text: &str) -> Vec<String> {
@@ -213,9 +193,8 @@ mod interruptions {
         assert!(independent("Wait!", reply));
         assert!(fragment("Build finished!", reply));
         assert!(!fragment("build failed", reply));
-        assert!(stop_only("Стоп!"));
-        assert!(!stop_only("Stop the build"));
+        assert!(!independent("   ", reply));
         assert!(independent("How long?", reply));
-        assert!(!independent("yes", reply));
+        assert!(independent("yes", reply));
     }
 }

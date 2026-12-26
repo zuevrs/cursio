@@ -42,7 +42,7 @@ fn two_cuts_use_fresh_captures_and_a_late_finish_cannot_resume_a_paused_call() {
         assert_ne!(id, watch);
         assert!(m.step(Input::Spoke { speech, how: Spoke::Cut }, now).is_empty());
         assert_eq!(m.open_capture(), Some(id));
-        m.step(Input::Heard { capture: id, heard: Heard::Said("Wait!".into()) }, now);
+        m.step(Input::Heard { capture: id, heard: Heard::Said(String::new()) }, now);
         now += Duration::from_millis(850);
         m.step(Input::Tick, now);
         m.step(Input::Tick, now);
@@ -114,4 +114,35 @@ fn a_new_binding_invalidates_speech_and_capture_callbacks() {
     let fx = m.step(Input::Tick, now + Duration::from_secs(3));
     assert!(m.open_capture().is_none() && m.watching().is_none());
     assert!(!fx.iter().any(|e| matches!(e, Effect::Speak { .. } | Effect::Open { .. })));
+}
+
+#[test]
+fn a_persons_pause_blocks_audio_until_resume_even_after_an_interruption() {
+    let now = Instant::now();
+    let mut m = listening(now);
+    let speech = reply(&mut m, now);
+    let watch = m.watching().unwrap();
+    m.step(Input::Interruption(watch), now);
+    let capture = m.open_capture().unwrap();
+    m.step(Input::Heard { capture, heard: Heard::Words("unfinished".into()) }, now);
+    m.step(Input::Pause, now);
+    for input in [
+        Input::Sample { text: "preview".into() },
+        Input::Heard { capture, heard: Heard::Said("late".into()) },
+        Input::Spoke { speech, how: Spoke::Finished },
+        Input::Interruption(watch),
+        Input::Tick,
+    ] {
+        let fx = m.step(input, now + Duration::from_secs(30));
+        assert!(fx.is_empty(), "{fx:?}");
+        assert_eq!(m.phase(), Phase::Paused(Pause::Person));
+        assert!(m.open_capture().is_none());
+    }
+    let at = now + Duration::from_secs(31);
+    m.step(Input::Resume, at);
+    m.step(Input::Tick, at);
+    let next = m.open_capture().unwrap();
+    assert_ne!(next, capture);
+    assert!(!m.accepts_audio(capture));
+    assert!(m.accepts_audio(next));
 }
