@@ -1,5 +1,5 @@
 use super::*;
-use super::super::assistants_tests::{pane_says, project_folder, scene, tie, with};
+use super::super::assistants_tests::{claude_thread, project_folder, scene, tie, with};
 use crate::testkit::assistants::of_project;
 use gpui_kit::TestAppContext;
 
@@ -24,11 +24,11 @@ fn a_repeated_session_cannot_lend_another_assistants_memory_or_end_its_conversat
     let one = snapshot.get(&bo).expect("Bo");
     let who = Identity { host: String::new(), agent: one.seat_for(Part::Talks).agent.clone(), account: String::new() };
     tie(&store, &ada, &root, &who.agent, "sess-1");
-    pane_says(cx, &ws, 9002, "sess-1", AgentState::Working);
+    claude_thread(cx, &ws, 9002, &root, "sess-1", AgentState::Working);
     with(cx, handle, &ws, |ws, _, _| {
         ws.wait_for_test_assistant(9001, bo.clone(), &root);
     });
-    pane_says(cx, &ws, 9001, "sess-1", AgentState::Working);
+    claude_thread(cx, &ws, 9001, &root, "sess-1", AgentState::Working);
     with(cx, handle, &ws, |ws, _, cx| {
         ws.assistant_thread_told(9001, cx);
         assert!(ws.tie_of_pane(9001, &store.read(), cx).is_none());
@@ -36,7 +36,7 @@ fn a_repeated_session_cannot_lend_another_assistants_memory_or_end_its_conversat
         ws.assistant_thread_left(9001, cx);
         assert_eq!(ws.assistant_of_pane(9002, &store.read(), cx), Some(ada.clone()));
     });
-    pane_says(cx, &ws, 9001, "sess-2", AgentState::Working);
+    claude_thread(cx, &ws, 9001, &root, "sess-2", AgentState::Working);
     with(cx, handle, &ws, |ws, _, cx| {
         ws.assistant_thread_told(9001, cx);
         assert_eq!(ws.assistant_of_pane(9001, &store.read(), cx), Some(bo));

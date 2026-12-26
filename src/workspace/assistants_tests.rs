@@ -121,6 +121,18 @@ pub(super) fn pane_says(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: P
     set(cx, ws, pane, PaneStatus { session: Some(session.to_string()), ..agent(state, None) });
 }
 
+/// A local Claude Thread reports its working folder and conversation together.
+pub(super) fn claude_thread(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: PaneId, root: &std::path::Path, session: &str, state: AgentState) {
+    let terminal = cx.update(|cx| ws.read(cx).panes[&pane].terminal.clone());
+    cx.update(|cx| terminal.update(cx, |terminal, cx| {
+        terminal.cwd = Some(root.to_owned());
+        terminal.hears(&[crate::chat::Event::Reset, crate::chat::Event::Hello {
+            who: "Claude Code".into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: Some(session.into()),
+        }], cx);
+    }));
+    pane_says(cx, ws, pane, session, state);
+}
+
 /// What a press on an assistant comes to, as a word.
 fn decided(cx: &mut TestAppContext, ws: &Entity<Workspace>, id: &str) -> &'static str {
     let act = ws.read_with(cx, |ws, cx| ws.assistant_act(id, cx));
@@ -250,7 +262,7 @@ fn the_rows_say_how_each_thread_stands(cx: &mut TestAppContext) {
     let mira = store.create(Draft { talks: seat("claude"), ..of_project("Mira", &root_text) }).expect("made");
     store.create(Draft { talks: seat("codex"), ..of_project("Kit", &root_text) }).expect("made");
     tie(&store, &mira, &root, "claude", "conv-1");
-    pane_says(cx, &ws, HELD, "conv-1", AgentState::Working);
+    claude_thread(cx, &ws, HELD, &root, "conv-1", AgentState::Working);
     changed(cx, &ws);
     let panes = counts(cx, &ws);
 
@@ -272,7 +284,7 @@ fn the_rows_say_how_each_thread_stands(cx: &mut TestAppContext) {
         ws.read_with(cx, |ws, cx| ws.assistant_lines(cx).into_iter().map(|line| (line.name, line.pulse)).collect())
     };
     assert_eq!(stands(cx, &ws), [("Kit".to_string(), Pulse::Quiet), ("Mira".to_string(), Pulse::Working)], "Mira's agent is at work, Kit has no Thread");
-    pane_says(cx, &ws, HELD, "conv-1", AgentState::Waiting);
+    claude_thread(cx, &ws, HELD, &root, "conv-1", AgentState::Waiting);
     assert_eq!(stands(cx, &ws), [("Kit".to_string(), Pulse::Quiet), ("Mira".to_string(), Pulse::Waiting)], "and a question for the person is said as one");
     let again = boxes(cx, handle, &ws);
     assert_eq!(rows_of(&again), names, "the rows are the same rows, in the same order");
@@ -507,7 +519,7 @@ fn the_press_goes_to_the_thread_that_holds_the_conversation_and_the_same_press_g
     let root_text = root.to_string_lossy().to_string();
     let id = store.create(Draft { talks: seat("claude"), ..of_project("Mira", &root_text) }).expect("made");
     tie(&store, &id, &root, "claude", "conv-1");
-    pane_says(cx, &ws, HELD, "conv-1", AgentState::Done);
+    claude_thread(cx, &ws, HELD, &root, "conv-1", AgentState::Done);
     changed(cx, &ws);
     with(cx, handle, &ws, |ws, window, cx| ws.select_tab_at(0, window, cx));
     settle(cx);

@@ -1,7 +1,7 @@
 //! A conversation that two helpers both hold a tie to is the Thread of neither (`Snapshot::sole_holder_of`): the window does not choose one of them for the person, so the Thread is told nothing in either
 //! helper's name. Both helpers are kept in a file of the test's own, the second one talks with another agent (a second tie of one agent to one conversation is refused when it is made), and no agent runs.
 
-use super::super::assistants_tests::pane_says;
+use super::super::assistants_tests::claude_thread;
 use super::*;
 use crate::assistants::record::Draft;
 use crate::testkit::assistants::seat;
@@ -17,7 +17,7 @@ fn a_conversation_that_two_helpers_both_hold_is_the_thread_of_neither_and_is_tol
     let at = Anchor::check(&store.read(), &mira, &ProjectId::of("", &root)).expect("Mira is allowed in the Project");
     memory.change(|book, moment| book.save(&at, "Keep the answers under ten lines", None, moment)).expect("kept");
     tie(&store, &mira, &root, "claude", "conv-twice");
-    pane_says(cx, &ws, TAB, "conv-twice", AgentState::Working);
+    claude_thread(cx, &ws, TAB, &root, "conv-twice", AgentState::Working);
     changed(cx, &ws);
 
     let whose = |cx: &mut TestAppContext| ws.read_with(cx, |ws, cx| ws.assistant_of_pane(TAB, &ws.assistants_seen().snapshot, cx));

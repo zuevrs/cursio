@@ -327,7 +327,7 @@ fn the_rules_of_a_folder_are_told_to_the_helpers_thread_in_that_folder_and_in_no
     names_the_conversation(cx, &ws, &mira, "conv-folders-home");
     // The other Thread is her conversation in the Project, as the window ties it.
     tie(&store, &mira.id, &project, "claude", "conv-folders-project");
-    super::assistants_tests::pane_says(cx, &ws, OTHER, "conv-folders-project", crate::wire::AgentState::Done);
+    super::assistants_tests::claude_thread(cx, &ws, OTHER, &project, "conv-folders-project", crate::wire::AgentState::Done);
     changed(cx, &ws);
 
     let in_home = ws.read_with(cx, |ws, cx| ws.standing_of(mira.pane, cx)).expect("her Thread in her folder of its own").note;

@@ -46,6 +46,24 @@ struct Pending {
     who: Identity,
 }
 
+// A resume target can precede Hello. Its id cannot borrow the provider of an empty log.
+fn reported_session(expected: &str, reported: Option<&str>) -> bool {
+    !expected.is_empty() && expected.trim() == expected && reported == Some(expected)
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::reported_session;
+
+    #[test]
+    fn a_resume_target_needs_its_own_report() {
+        assert!(!reported_session("next", None));
+        assert!(!reported_session("next", Some("previous")));
+        assert!(!reported_session(" ", Some(" ")));
+        assert!(reported_session("next", Some("next")));
+    }
+}
+
 impl Pending {
     /// The empty pane belongs to the launch. Once it reports a conversation its provider has to agree too.
     fn accepts(&self, terminal: &crate::terminal::Terminal) -> bool {
@@ -59,7 +77,8 @@ impl Pending {
     /// Project. A Thread that was begun before the assistant was changed to another agent, or before a Project was taken back from it, is a Thread like any other: it is not said to be the
     /// assistant's, and a press on the assistant does not go to it.
     fn still_holds(&self, one: &Assistant) -> bool {
-        one.is_active() && one.seat_for(Part::Talks).agent == self.who.agent && one.allowed.iter().any(|allowed| allowed.project == self.cleared.project)
+        self.who.host.is_empty() && self.who.account.is_empty() && one.host == self.who.host
+            && one.is_active() && one.seat_for(Part::Talks).agent == self.who.agent && one.allowed.iter().any(|allowed| allowed.project == self.cleared.project)
     }
 }
 
@@ -296,7 +315,7 @@ fn pulse_of(pane: &Pane, terminal: &Terminal) -> Pulse {
 impl Workspace {
     /// Tab labels use only the snapshot already loaded for the assistants list.
     pub(super) fn assistant_tab_name(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<String> {
-        if self.machine.is_some() {
+        if self.machine.is_some() || self.assistant_waits_for_tie(pane) {
             return None;
         }
         let seen = self.assistants.seen.try_borrow().ok()?;
@@ -458,10 +477,15 @@ impl Workspace {
     /// a Terminal to report its provider and the same session together.
     pub(super) fn assistant_provider(terminal: &crate::terminal::Terminal) -> Option<&'static str> {
         let who = match terminal.chat() {
-            Some(log) => log.who.as_str(),
+            Some(log) => {
+                if terminal.session().is_some_and(|id| !reported_session(id, log.session.as_deref())) {
+                    return None;
+                }
+                log.who.as_str()
+            }
             None => {
                 let status = terminal.status.as_ref()?;
-                if status.session.as_deref()? != terminal.session()? {
+                if !reported_session(terminal.session()?, status.session.as_deref()) {
                     return None;
                 }
                 status.agent.as_deref()?
@@ -526,42 +550,36 @@ impl Workspace {
     /// Whose work the Thread `pane` is, where it is an assistant's: from the tie that names the conversation that the pane's agent said, or from what the Thread that was begun for an assistant and has
     /// not said its conversation yet waits for. The one place that says which assistant a Thread is, and for which Project, agent and account.
     pub(super) fn tie_of_pane(&self, pane: PaneId, snapshot: &Snapshot, cx: &gpui_kit::App) -> Option<Of> {
-        let session = self.panes.get(&pane)?.terminal.read(cx).session().map(str::to_string);
-        // A conversation that two assistants both say is theirs is the Thread of neither: it is not chosen for the person (`Snapshot::sole_holder_of`).
-        let waiting = self.assistants.pending.iter().find(|waiting| waiting.pane == pane);
-        let tied = session.and_then(|session| {
-            let (one, binding) = snapshot.sole_holder_of(&session)?;
-            let terminal = self.panes.get(&pane)?.terminal.read(cx);
-            if !Self::assistant_agent_matches(terminal, &binding.who.agent) || !binding.who.host.is_empty()
-                || !binding.who.account.is_empty() || one.talks.agent != binding.who.agent || binding.part != Part::Talks
+        if self.machine.is_some() { return None }
+        let terminal = self.panes.get(&pane)?.terminal.read(cx);
+        if let Some(session) = terminal.session() {
+            // A reported session must first be committed, even when the previous owner is ambiguous.
+            if self.assistant_waits_for_tie(pane) { return None }
+            let (one, binding) = snapshot.sole_holder_of(session)?;
+            if !Self::assistant_agent_matches(terminal, &binding.who.agent)
+                || !crate::assistants::reopen::eligible(snapshot, &one.id, binding)
                 || !terminal.chat()?.folder().is_some_and(|folder| one.check_use("", &folder).is_ok_and(|clear| clear.project == binding.project)) {
                 return None;
             }
-            Some(Of {
+            return Some(Of {
                 assistant: one.id.clone(),
                 project: binding.project.clone(),
                 host: binding.who.host.clone(),
                 agent: binding.who.agent.clone(),
                 account: binding.who.account.clone(),
                 binding: Some(binding.id.clone()),
-            })
-        });
-        if waiting.is_some() && tied.is_some() {
-            // The agent named a conversation before we could attach it. No borrowed identity, draft or memory.
-            return None;
+            });
         }
-        tied.or_else(|| {
-            let waiting = waiting?;
-            if !waiting.accepts(self.panes.get(&pane)?.terminal.read(cx)) { return None }
-            let one = snapshot.get(&waiting.id).filter(|one| waiting.still_holds(one))?;
-            Some(Of {
-                assistant: one.id.clone(),
-                project: waiting.cleared.project.clone(),
-                host: waiting.who.host.clone(),
-                agent: waiting.who.agent.clone(),
-                account: waiting.who.account.clone(),
-                binding: None,
-            })
+        let waiting = self.assistants.pending.iter().find(|waiting| waiting.pane == pane)?;
+        if !waiting.accepts(terminal) { return None }
+        let one = snapshot.get(&waiting.id).filter(|one| waiting.still_holds(one))?;
+        Some(Of {
+            assistant: one.id.clone(),
+            project: waiting.cleared.project.clone(),
+            host: waiting.who.host.clone(),
+            agent: waiting.who.agent.clone(),
+            account: waiting.who.account.clone(),
+            binding: None,
         })
     }
 
@@ -760,11 +778,13 @@ impl Workspace {
             }
             Opening::Stopped(other) => Act::Refuse(refused_words(&other, &one.name, &lines::agent_name(&key))),
             Opening::Resume { cleared, conversation, binding, .. } => {
-                let matching = snapshot.sole_holder_of(&conversation).is_some_and(|(_, tied)| tied.id == binding);
+                let matching = snapshot.sole_holder_of(&conversation).is_some_and(|(owner, tied)| {
+                    owner.id == id && tied.id == binding && crate::assistants::reopen::eligible(&snapshot, &id, tied)
+                });
                 match self.assistant_holder(&conversation, &key, cx) {
-                    Ok(Some(pane)) if matching && self.tie_of_pane(pane, &snapshot, cx).is_some_and(|held| held.binding.as_ref() == Some(&binding))
-                        && self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat()?.folder())
-                            .is_some_and(|folder| one.check_use("", &folder).is_ok_and(|place| place.project == cleared.project)) => return Act::Front(pane),
+                    Ok(Some(pane)) if self.tie_of_pane(pane, &snapshot, cx).is_some_and(|held| {
+                        held.assistant == id && held.binding.as_ref() == Some(&binding) && held.project == cleared.project
+                    }) => return Act::Front(pane),
                     Ok(None) if matching => {}
                     _ => return Act::Refuse(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name)),
                 }
@@ -949,7 +969,15 @@ impl Workspace {
         let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.read(cx)) else { return };
         let Some(session) = terminal.session().map(str::to_string) else { return };
         let waiting = &self.assistants.pending[at];
-        if !waiting.accepts(terminal) || waiting.retry.as_deref() == Some(session.as_str()) {
+        if self.machine.is_some() || !waiting.accepts(terminal) || waiting.retry.as_deref() == Some(session.as_str()) {
+            return;
+        }
+        let Some(folder) = terminal.chat().and_then(|log| log.folder()) else { return };
+        let snapshot = self.assistants.store.read();
+        if !snapshot.get(&waiting.id).is_some_and(|one| waiting.still_holds(one)
+            && one.check_use("", &folder).is_ok_and(|clear| clear.project == waiting.cleared.project))
+        {
+            self.assistants.pending[at].retry = Some(session);
             return;
         }
         let saved = match &waiting.parent {

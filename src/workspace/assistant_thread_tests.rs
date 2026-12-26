@@ -2,7 +2,7 @@
 //! tab was made for nothing yet takes that tab's place and leaves no empty one beside it; a tab with words written in it is never taken, and neither is another assistant's Thread. A real window of GPUI's test platform with stand-in
 //! panes: no agent is started (`NoProgramsOnPath`), and what is read is what the window decides and keeps.
 
-use super::assistants_tests::{changed, counts, found_agents, pane_says, project_folder, scene, tie, with};
+use super::assistants_tests::{changed, counts, found_agents, claude_thread, pane_says, project_folder, scene, tie, with};
 use super::profile_tab::NoProgramsOnPath;
 use super::*;
 use crate::assistants::record::Draft;
@@ -47,7 +47,7 @@ fn a_thread_tied_to_an_assistant_names_it_and_its_project_and_no_other_thread_do
     let root_text = root.to_string_lossy().to_string();
     let id = store.create(Draft { talks: seat("claude"), ..of_project("Mira", &root_text) }).expect("made");
     tie(&store, &id, &root, "claude", "conv-addressee");
-    pane_says(cx, &ws, HELD, "conv-addressee", AgentState::Done);
+    claude_thread(cx, &ws, HELD, &root, "conv-addressee", AgentState::Done);
     cx.update(|cx| {
         let terminal = ws.read(cx).panes[&HELD].terminal.clone();
         terminal.update(cx, |terminal, _| terminal.cwd = Some(root.clone()));
@@ -75,8 +75,8 @@ fn two_assistants_of_one_agent_with_two_roles_are_each_told_their_own_name_and_r
     let wren = store.create(Draft { talks: seat("claude"), role: "writes the changelog".into(), ..of_project("Wren", &root_text) }).expect("made");
     tie(&store, &mira, &root, "claude", "conv-standing-mira");
     tie(&store, &wren, &root, "claude", "conv-standing-wren");
-    pane_says(cx, &ws, HELD, "conv-standing-mira", AgentState::Done);
-    pane_says(cx, &ws, TALKED, "conv-standing-wren", AgentState::Done);
+    claude_thread(cx, &ws, HELD, &root, "conv-standing-mira", AgentState::Done);
+    claude_thread(cx, &ws, TALKED, &root, "conv-standing-wren", AgentState::Done);
     for pane in [HELD, TALKED] {
         let terminal = cx.update(|cx| ws.read(cx).panes[&pane].terminal.clone());
         cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = Some(root.clone())));
@@ -288,7 +288,7 @@ fn the_thread_of_a_helper_in_its_own_folder_says_the_name_it_has_now_and_what_th
     assert_eq!(crate::assistants::sheet::settle_home(&store, &id), Ok(true), "its folder of its own is made");
     let home = store.read().get(&id).expect("kept").allowed[0].root.clone();
     tie(&store, &id, std::path::Path::new(&home), "claude", "conv-addressee-own");
-    pane_says(cx, &ws, HELD, "conv-addressee-own", AgentState::Done);
+    claude_thread(cx, &ws, HELD, std::path::Path::new(&home), "conv-addressee-own", AgentState::Done);
     cx.update(|cx| {
         let terminal = ws.read(cx).panes[&HELD].terminal.clone();
         terminal.update(cx, |terminal, _| terminal.cwd = Some(std::path::PathBuf::from(&home)));
