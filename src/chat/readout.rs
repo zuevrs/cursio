@@ -209,8 +209,7 @@ impl Readout {
                 }
                 // The point was said by an agent: the one that comes up in its place has said none, and what it said the context is made of is not what this one's is.
                 if self.who.as_ref().is_some_and(|known| known != who) {
-                    self.point = None;
-                    self.parts = None;
+                    self.forget();
                 }
                 self.who = Some(who.clone());
                 false
@@ -249,6 +248,8 @@ impl Readout {
             // The agent says that it compacts, or that it did: what was said of a context that is summed up is of one that is not there any more.
             Event::Note { text, .. } if compaction_words::done_of(text).is_some() => {
                 self.cut = true;
+                self.held = None;
+                self.doubt = Doubt::default();
                 self.parts.take().is_some()
             }
             Event::Working { doing: Some(doing), .. } if doing.starts_with("Compacting context") => {
@@ -276,6 +277,9 @@ impl Readout {
                 }
                 let now = window_settings(items);
                 if self.settings.as_ref().is_some_and(|known| *known != now) {
+                    self.held = None;
+                    self.doubt = Doubt::default();
+                    self.parts = None;
                     self.moved = true;
                 }
                 // A point that was said under another model or another window is not this one's.

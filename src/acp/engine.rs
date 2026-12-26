@@ -1992,9 +1992,14 @@ impl Engine {
         let Some(event) = self.keep_holds_back(event) else {
             return;
         };
+        let previous = matches!(&event, chat::Event::Settings { .. } | chat::Event::Hello { .. }).then(|| self.chat.readout.basis());
         self.chat.readout.watch(&event);
+        if matches!(&event, chat::Event::Reset) || previous.is_some_and(|basis| basis != self.chat.readout.basis()) {
+            self.own_window = None;
+            self.context_reply = None;
+        }
         // A clear, another session or a new start takes the reading away, and what a window that comes later is told of the context goes with it (`chat::readout`).
-        if matches!(&event, chat::Event::Hello { .. } | chat::Event::User { .. } | chat::Event::Reset) {
+        if matches!(&event, chat::Event::Hello { .. } | chat::Event::User { .. } | chat::Event::Settings { .. } | chat::Event::Reset | chat::Event::Note { .. }) {
             self.chat.usage = self.chat.readout.told();
         }
         let emit_rewindable = self.opts.omp_rpc

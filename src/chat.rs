@@ -2820,7 +2820,7 @@ impl ChatLog {
         // The ring of the context says the last good reading and not the last report, and learns from what a Thread is told that a context was cut or a model changed (`readout`).
         self.readout.watch(&event);
         // A clear or another session takes the reading away; a report is told to `usage` by its own arm below.
-        if matches!(event, Event::Hello { .. } | Event::User { .. }) {
+        if matches!(event, Event::Hello { .. } | Event::User { .. } | Event::Settings { .. } | Event::Note { .. }) {
             self.usage = self.readout.shown().cloned();
         }
         self.told += 1;

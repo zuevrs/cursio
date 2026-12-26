@@ -283,7 +283,7 @@ fn a_model_that_is_changed_brings_its_window_at_once_and_another_setting_does_no
     ];
     assert_eq!(
         after_each(&mut readout, &steps),
-        [None, Some((10_000, 200_000)), Some((10_000, 200_000)), Some((11_000, 200_000)), Some((11_000, 200_000)), Some((12_000, MILLION)), Some((13_000, MILLION))],
+        [None, Some((10_000, 200_000)), Some((10_000, 200_000)), Some((11_000, 200_000)), None, Some((12_000, MILLION)), Some((13_000, MILLION))],
         "a mode is no model: the window that it says is a flip; a model that changed says its own"
     );
 }
