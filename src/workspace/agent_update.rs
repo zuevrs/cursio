@@ -50,6 +50,11 @@ struct Attempt {
 }
 
 impl Attempt {
+    fn accepts(&self, record: &crate::update_check::Record, key: &str, now: &str) -> bool {
+        let current = record.agents.iter().find(|look| look.key == key).map(|look| look.installed.as_str());
+        run::accepts(self.installed.as_deref(), current, self.file.as_deref() == record.file_of(key), now)
+    }
+
     fn of(record: &crate::update_check::Record, key: &str) -> Self {
         Self {
             offered: crate::update_check::agents::offered(record, key),
@@ -64,6 +69,7 @@ impl Attempt {
 /// stage changes), and the poll of the agent's version, which goes through every stage.
 pub(super) struct Follow {
     attempt: Attempt,
+    launcher: Vec<String>,
     pub(super) key: &'static str,
     pub(super) pane: PaneId,
     /// The line that was typed into the tab: the quiet watch looks for it on the screen (`follow::prompt_is_back`).
@@ -91,6 +97,7 @@ pub(super) struct Follow {
 /// The run is a task that is dropped with the entry; what is said of a run that is over lasts until the row is seen (`Failed`, `NeedsTerminal`) or for a few moments (`Done`).
 pub(super) struct Run {
     attempt: Attempt,
+    launcher: Vec<String>,
     pub(super) key: &'static str,
     pub(super) state: run::State,
     /// Whether the list of the mark was open when the run came to its end or after it: the row has been seen, and the list's next closing lets it go.
@@ -119,7 +126,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         // A fresh tab can supersede a pending line or version read. Keep following a live installer.
-        if self.agent_update_run_busy(key) || self.update.follows.iter().any(|follow| follow.key == key && follow.stage == Stage::Running) {
+        if !run::local_action(self.machine.is_some(), self.agent_update_run_busy(key))
+            || self.update.follows.iter().any(|follow| follow.key == key && follow.stage == Stage::Running)
+        {
             return;
         }
         let line: String = line.into();
@@ -137,8 +146,9 @@ impl Workspace {
         let watch = self.agent_update_watch(pane, cx);
         let poll = before.clone().and_then(|before| self.agent_update_poll(pane, key, before, cx));
         let attempt = Attempt::of(&self.update.record, key);
+        let launcher = crate::vendors::by_key(key).map(|vendor| self.agent_thread_line(vendor)).unwrap_or_default();
         self.update.follows.push(Follow {
-            attempt, key, pane, line, before, stage: Stage::Typed, seen: false,
+            attempt, launcher, key, pane, line, before, stage: Stage::Typed, seen: false,
             wait: Some(wait), read: None, watch: Some(watch), poll, looked: false,
         });
         self.agent_update_told(cx);
@@ -215,7 +225,9 @@ impl Workspace {
     /// and so is a tab that was followed.
     pub(super) fn agent_update_in_place(&mut self, key: &'static str, line: &'static str, before: Option<String>, cx: &mut Context<Self>) -> bool {
         let Some(vendor) = crate::vendors::by_key(key) else { return false };
-        if self.agent_update_busy(key) {
+        if !run::local_action(self.machine.is_some(), self.agent_update_busy(key))
+            || self.update.runs.iter().any(|run| run.key == key && matches!(run.state, run::State::Done { .. }))
+        {
             return false;
         }
         self.update.follows.retain(|follow| follow.key != key);
@@ -223,13 +235,20 @@ impl Workspace {
         let mut state = run::State::Idle;
         state.begin();
         let (way, dirs, asked) = (self.update.way.clone().with_line(self.agent_thread_line(vendor)), self.update.places(), before);
+        let attempt = Attempt::of(&self.update.record, key);
+        let target = attempt.offered.clone();
+        let launcher = way.line().to_vec();
         let task = cx.spawn(async move |this, cx| {
             // The program that the window launches is found, the line is run and the version is read where the program stands, all off the window's thread (`run::in_place`).
-            let came = cx.background_executor().spawn(async move { run::in_place(&way, vendor, line, &dirs, asked.as_deref()) }).await;
+            let came = cx.background_executor().spawn(async move {
+                match target {
+                    Some(goal) => run::for_offer(&way, vendor, line, &dirs, asked.as_deref(), Some(&goal)),
+                    None => run::in_place(&way, vendor, line, &dirs, asked.as_deref()),
+                }
+            }).await;
             let _ = this.update(cx, |this, cx| this.agent_update_ran(key, came, cx));
         });
-        let attempt = Attempt::of(&self.update.record, key);
-        self.update.runs.push(Run { attempt, key, state, seen: false, task: Some(task), settle: None, asked_in: Vec::new() });
+        self.update.runs.push(Run { attempt, launcher, key, state, seen: false, task: Some(task), settle: None, asked_in: Vec::new() });
         self.agent_update_told(cx);
         cx.notify();
         true
@@ -239,6 +258,23 @@ impl Workspace {
     /// now on (the row, and the file of the check, so that a start does not show an update that was made); what the end came to is one of the notices too.
     fn agent_update_ran(&mut self, key: &'static str, came: run::State, cx: &mut Context<Self>) {
         let Some(at) = self.update.runs.iter().position(|run| run.key == key) else { return };
+        let run = &self.update.runs[at];
+        if !run.state.is_running() {
+            return;
+        }
+        if !self.agent_launcher_matches(key, &run.launcher)
+            || matches!(&came, run::State::Done { now } if !run.attempt.accepts(&self.update.record, key, now))
+        {
+            let stale = self.update.runs.remove(at);
+            for pane in stale.asked_in {
+                self.agent_update_says(pane, key, run::unread(crate::update_check::agents::OTHER_COPY).sentence(), cx);
+            }
+            self.agent_update_batch_went_on(key, cx);
+            self.agent_update_told(cx);
+            self.update_reread(cx);
+            cx.notify();
+            return;
+        }
         if !self.update.runs[at].state.ended(came.clone()) {
             return;
         }
@@ -574,6 +610,17 @@ impl Workspace {
         self.agent_update_told(cx);
     }
 
+    fn agent_launcher_matches(&self, key: &str, launcher: &[String]) -> bool {
+        crate::vendors::by_key(key).is_some_and(|vendor| self.agent_thread_line(vendor) == launcher)
+    }
+
+    fn agent_update_drop_read(&mut self, at: usize, cx: &mut Context<Self>) {
+        self.update.follows.remove(at);
+        self.agent_update_told(cx);
+        self.update_reread(cx);
+        cx.notify();
+    }
+
     /// The words that start a Thread of this agent where this window's setup has a line of its own for it, empty where the card's starts it (`thread_program::line_of`): an update that took is told for the
     /// program that THAT line runs, so that a line that names another program or another adapter is not told as updated by the copy that Cursio found.
     fn agent_thread_line(&self, vendor: crate::vendors::VendorId) -> Vec<String> {
@@ -587,7 +634,7 @@ impl Workspace {
         let before = self.update.follows.iter().find(|follow| follow.pane == pane).and_then(|follow| follow.before.clone());
         let line = self.agent_thread_line(vendor);
         Some(cx.spawn(async move |this, cx| {
-            let read = cx.background_executor().spawn(async move { crate::update_check::agents::read_after_update(vendor, &dirs, before.as_deref(), &line) }).await;
+            let read = cx.background_executor().spawn(async move { run::terminal_version(vendor, &dirs, before.as_deref(), &line) }).await;
             let _ = this.update(cx, |this, cx| this.agent_update_read_done(pane, read, cx));
         }))
     }
@@ -599,7 +646,14 @@ impl Workspace {
         if self.update.follows[at].stage != Stage::Reading {
             return;
         }
-        let ending = follow::ending(self.update.follows[at].before.as_deref(), read);
+        let follow = &self.update.follows[at];
+        if !self.agent_launcher_matches(follow.key, &follow.launcher)
+            || read.as_ref().is_ok_and(|now| !follow.attempt.accepts(&self.update.record, follow.key, now))
+        {
+            self.agent_update_drop_read(at, cx);
+            return;
+        }
+        let ending = follow::ending(follow.before.as_deref(), read);
         match &ending {
             Ending::Took { now } => self.agent_update_took(self.update.follows[at].key, now, cx),
             // A line that ended in a tab and left the agent where it was is no more to be offered for this version than one that ended here (`agent_update_stuck`): the pair is kept, and the row is the
@@ -632,7 +686,7 @@ impl Workspace {
             for _ in 0..follow::POLLS {
                 cx.background_executor().timer(follow::POLL_EVERY).await;
                 let (places, was, line) = (dirs.clone(), before.clone(), line.clone());
-                let read = cx.background_executor().spawn(async move { crate::update_check::agents::read_after_update(vendor, &places, Some(&was), &line) }).await;
+                let read = cx.background_executor().spawn(async move { run::terminal_version(vendor, &places, Some(&was), &line) }).await;
                 let Ok(more) = this.update(cx, |this, cx| this.agent_update_polled(pane, read, cx)) else { break };
                 if !more {
                     break;
@@ -648,7 +702,12 @@ impl Workspace {
     fn agent_update_polled(&mut self, pane: PaneId, read: Result<String, String>, cx: &mut Context<Self>) -> bool {
         let Some(at) = self.update.follows.iter().position(|follow| follow.pane == pane) else { return false };
         let Some(now) = follow::poll_took(self.update.follows[at].before.as_deref(), read) else { return true };
-        self.agent_update_took(self.update.follows[at].key, &now, cx);
+        let follow = &self.update.follows[at];
+        if !self.agent_launcher_matches(follow.key, &follow.launcher) || !follow.attempt.accepts(&self.update.record, follow.key, &now) {
+            self.agent_update_drop_read(at, cx);
+            return false;
+        }
+        self.agent_update_took(follow.key, &now, cx);
         self.agent_update_to(at, Stage::Over(Ending::Took { now }), cx);
         cx.notify();
         false

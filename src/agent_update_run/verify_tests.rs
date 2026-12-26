@@ -332,6 +332,14 @@ esac
     script("echo 19.4.9 > version");
     assert_eq!(press(), State::Done { now: "19.4.9".into() });
     assert!(matches!(press(), State::Stayed { still, .. } if still == "19.4.9"));
+    // A repeated Settings offer and a Terminal reading both use the pin.
+    // The stand-in will fail if the installer is started a second time.
+    script("exit 3");
+    assert_eq!(super::in_place::for_offer(&way, VendorId::Omp, "omp update", &dirs, Some("18.6.1"), Some("19.4.9")),
+        State::Done { now: "19.4.9".into() });
+    assert_eq!(super::in_place::terminal_version(VendorId::Omp, &dirs, None, way.line()), Ok("19.4.9".into()));
+    std::fs::remove_file(own).unwrap();
+    assert!(super::in_place::terminal_version(VendorId::Omp, &dirs, None, way.line()).is_err());
     assert_eq!(crate::agents::find("omp", &dirs), Some(shadow));
 }
 
@@ -427,4 +435,32 @@ echo 19.4.9
     assert_eq!(retry(), Some("19.4.9".to_string()));
     assert_eq!(preferred("omp", &dirs), Some(candidate));
     CHOICE_DIR.with(|dir| dir.replace(None));
+}
+
+#[test]
+fn two_windows_requesting_the_same_omp_offer_install_once() {
+    let computer = Computer::new("omp-concurrent");
+    let dirs = [computer.root().join("remote prefix")];
+    std::fs::create_dir(&dirs[0]).unwrap();
+    std::fs::write(dirs[0].join("version"), "18.6.1\n").unwrap();
+    let own = dirs[0].join("omp");
+    crate::testkit::stage::executable(&own, r#"#!/bin/sh
+cd "${0%/*}" || exit 1
+case "$1" in
+--version) read version < version && echo "$version" ;;
+update) mkdir once || exit 2
+        echo 19.4.9 > version ;;
+*) exit 3 ;;
+esac
+"#.to_string());
+    let way = fake_update::way(&[&dirs[0]], AMPLE).with_line(vec![own.display().to_string()]);
+    let press = || {
+        super::in_place::for_offer(&way, VendorId::Omp, "omp update", &dirs, Some("18.6.1"), Some("19.4.9"))
+    };
+    std::thread::scope(|scope| {
+        let other = scope.spawn(press);
+        assert_eq!(press(), State::Done { now: "19.4.9".into() });
+        assert_eq!(other.join().unwrap(), State::Done { now: "19.4.9".into() });
+    });
+    assert!(dirs[0].join("once").is_dir());
 }

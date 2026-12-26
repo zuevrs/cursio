@@ -20,7 +20,17 @@ use std::path::{Path, PathBuf};
 /// the time of the file, which an update can leave as they were. An update that took is last asked what the next Thread runs (`tied_to_thread`): the copy that the places have then, or the program
 /// that the person named, which may be another file than the one that was changed. Where the person's setup starts the agent by a line of its own, the Thread is asked of that line (`Way::line`): a line that
 /// the card does not know has no program that is known, and the update stands as it was told.
-pub fn in_place(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], _before: Option<&str>) -> State {
+pub fn in_place(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], before: Option<&str>) -> State {
+    for_offer(way, vendor, line, dirs, before, None)
+}
+
+pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], before: Option<&str>, target: Option<&str>) -> State {
+    // Two windows can hold the same old row. Serialize only this card,
+    // then measure again inside the lock before deciding to install.
+    use std::sync::{Arc, LazyLock, Mutex};
+    static INSTALLERS: LazyLock<Mutex<std::collections::HashMap<VendorId, Arc<Mutex<()>>>>> = LazyLock::new(Default::default);
+    let installer = INSTALLERS.lock().unwrap_or_else(|error| error.into_inner()).entry(vendor).or_default().clone();
+    let _guard = installer.lock().unwrap_or_else(|error| error.into_inner());
     let spec = vendor.spec();
     // A configured direct launcher is authoritative even when PATH has a
     // saved preference. Never fall back to another installation if it vanishes.
@@ -72,6 +82,11 @@ pub fn in_place(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], _befo
         Ok(version) => version,
         Err(why) => return unread(&why),
     };
+    // Only skip a known offer for the launcher we actually measured.
+    // A package managed CLI and its named adapter can differ.
+    if named_before.is_none() && program.is_some() && super::verification::covered(before, target, &baseline) {
+        return tied_to_thread(State::Done { now: baseline }, way, vendor, program.as_deref(), dirs);
+    }
     let before = Some(baseline.as_str());
     let mut came = update_of(way, &line, program.as_deref(), spec.install, before, read);
     let stayed = match &came {
@@ -121,6 +136,13 @@ pub fn in_place(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], _befo
 /// row says so. Nothing is moved and nothing is written: the person's word is only read.
 pub(super) fn tied_to_thread(came: State, way: &Way, vendor: VendorId, program: Option<&Path>, dirs: &[PathBuf]) -> State {
     let State::Done { now } = &came else { return came };
+    if vendor == VendorId::Omp {
+        return match effective_omp(way, vendor, dirs) {
+            Ok(actual) if actual == *now => came,
+            Ok(_) => unread(agents::OTHER_COPY),
+            Err(why) => unread(&why),
+        };
+    }
     // The copy that said `now`: the one that the line was run for, or where the line took it away the one that the places have (`agents::read_at` looked for it so).
     let updated = program.filter(|path| path.exists()).map(Path::to_path_buf).or_else(|| crate::agents::find(vendor.spec().tui_binary, dirs));
     let Some(updated) = updated else { return unread(agents::OTHER_COPY) };
@@ -141,4 +163,36 @@ fn newer_copy(vendor: VendorId, first: &Path, still: &str, dirs: &[PathBuf]) -> 
         let now = agents::read_exactly(vendor, &copy).ok()?;
         crate::update_version::is_newer(still, &now).then(|| Elsewhere { first: first.to_path_buf(), at: copy, now })
     })
+}
+
+/// Re-resolve after the installer, including a saved choice or an explicit
+/// launcher. A link can change targets even if its pathname stays the same.
+fn effective_omp(way: &Way, vendor: VendorId, dirs: &[PathBuf]) -> Result<String, String> {
+    let dirs = crate::agents::with_shell_dirs(dirs);
+    let resolve = || {
+        thread_program::next_thread(vendor, &dirs, way.line(), &|name| way.says(name), crate::codex_bridge::is_cursio_itself())
+    };
+    let path = match resolve() {
+        Next::Named(path) | Next::Found(path) if path.is_absolute() => path,
+        _ => return Err(agents::OTHER_COPY.into()),
+    };
+    crate::catalogue::forget_version_of(&path);
+    let now = agents::read_exactly(vendor, &path)?;
+    match resolve() {
+        Next::Named(next) | Next::Found(next) if next == path => Ok(now),
+        _ => Err(agents::OTHER_COPY.into()),
+    }
+}
+
+pub(crate) fn terminal_version(vendor: VendorId, dirs: &[PathBuf], before: Option<&str>, line: &[String]) -> Result<String, String> {
+    if vendor != VendorId::Omp {
+        return agents::read_after_update(vendor, dirs, before, line);
+    }
+    // A pinned Thread must never be measured against the PATH shadow.
+    let observed = line.is_empty().then(|| agents::read_after_update(vendor, dirs, before, line)).transpose()?;
+    let now = effective_omp(&Way::system().with_line(line.to_vec()), vendor, dirs)?;
+    if observed.is_some_and(|version| version != now) || before.is_some_and(|old| crate::update_version::is_newer(&now, old)) {
+        return Err(agents::OTHER_COPY.into());
+    }
+    Ok(now)
 }

@@ -800,7 +800,13 @@ impl Batch {
 
 // The press of `Update` as a function with no window in it (`in_place`), which the window runs off its own thread and a test runs with stand-ins.
 #[cfg(any(feature = "gui", unix))]
+mod verification;
+#[cfg(any(feature = "gui", unix))]
 mod in_place;
+#[cfg(feature = "gui")]
+pub(crate) use in_place::{for_offer, terminal_version};
+#[cfg(feature = "gui")]
+pub(crate) use verification::{accepts, local_action};
 #[cfg(any(feature = "gui", unix))]
 pub use in_place::in_place;
 
