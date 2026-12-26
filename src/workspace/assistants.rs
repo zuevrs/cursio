@@ -573,7 +573,7 @@ impl Workspace {
         // What it is for is the few words that its person gave it, if they gave any: a role of nothing but space is none.
         let role = Some(one.role.trim().to_string()).filter(|role| !role.is_empty());
         let project = self.assistant_project_words(pane, cx);
-        Some(crate::chat_ui::Addressee { name, role, project, avatar: crate::assistant_space::avatar_of(&id) })
+        Some(crate::chat_ui::Addressee { name, role, project, avatar: super::assistant_identity::avatar(id.as_str()).unwrap_or_default() })
     }
 
     /// Legacy transfers know only a session id. They cannot establish

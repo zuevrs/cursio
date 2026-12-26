@@ -52,6 +52,7 @@ pub enum Act {
     Project,
     Automations,
     Notifications,
+    Avatar,
     /// A line was pressed: the window reads the records again and goes where the line leads.
     Open(Go),
     /// The `...` of the head: the menu of the assistant, at the press.
@@ -369,7 +370,7 @@ impl ChatView {
     /// The head of the page: the picture, the name, what it is for with the Project it works in, and the `...` of its menu.
     fn space_head(&self, space: &Space, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let picture = widgets::tile_painted(PICTURE, widgets::Painted { on: theme.text, ..widgets::Painted::muted(theme) }, widgets::Face::Glyph(space.avatar), None);
+        let picture = widgets::tile_painted(PICTURE, widgets::Painted { on: theme.text, ..widgets::Painted::muted(theme) }, crate::workspace::assistant_identity::face(space.avatar, &space.name), None);
         let role = (!space.role.is_empty()).then(|| div().min_w_0().truncate().child(SharedString::from(space.role.clone())));
         let apart = (!space.role.is_empty() && !space.project.is_empty()).then(|| div().flex_none().child("\u{b7}"));
         let project = (!space.project.is_empty()).then(|| {
@@ -415,7 +416,12 @@ impl ChatView {
             .flex()
             .items_center()
             .gap(px(S2))
-            .child(named(picture, || "assistant-space-picture".to_string()))
+            .child(named(div().id("assistant-avatar-button").flex_none().cursor_pointer()
+                .tooltip(widgets::tip_with(tr!("Change avatar").to_string(), String::new(), theme))
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(ChatEvent::AssistantSpace(Act::Avatar));
+                })).child(picture), || "assistant-space-picture".to_string()))
             .child(
                 div()
                     .flex_1()

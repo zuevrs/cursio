@@ -165,7 +165,7 @@ impl Workspace {
             .collect();
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
         let zone = crate::zone::Zone::local();
-        page::build(&Facts {
+        let mut space = page::build(&Facts {
             assistant: one,
             project: &tie.project,
             project_label: self.assistant_project_words(pane, cx).unwrap_or_default(),
@@ -175,7 +175,9 @@ impl Workspace {
             chats: self.space_chats(pane, tie, one, now, cx),
             now,
             zone: &zone,
-        })
+        });
+        space.avatar = super::assistant_identity::avatar(one.id.as_str()).unwrap_or_default();
+        space
     }
 
     /// The conversations that `one` is tied to in the Project of `tie`, the one this Thread is in among them. A conversation that its binding has not named yet has not begun, and is none.
@@ -269,6 +271,7 @@ impl Workspace {
             SpaceAct::Project => self.open_assistant_preferences(tie.assistant, false, window, cx),
             SpaceAct::Automations => self.open_assistant_notes_in(tie.assistant.clone(), super::assistant_notes::View::Background, Some(&tie.project), window, cx),
             SpaceAct::Notifications => cx.emit(WorkspaceEvent::AssistantNotifications),
+            SpaceAct::Avatar => self.assistant_identity_menu(pane, window, cx),
             SpaceAct::Menu(at) => {
                 let revision = self.assistants_seen().snapshot.get(&tie.assistant).map_or(0, |one| one.revision);
                 self.open_assistant_menu(tie.assistant.clone(), revision, at, window, cx);

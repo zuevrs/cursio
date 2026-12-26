@@ -208,7 +208,7 @@ impl Workspace {
         let picture = widgets::tile_painted(
             TILE,
             widgets::Painted { on: theme.text, ..widgets::Painted::muted(theme) },
-            widgets::Face::Glyph(crate::assistant_space::avatar_of(&line.id)),
+            super::assistant_identity::face(super::assistant_identity::avatar(line.id.as_str()).unwrap_or_default(), &line.name),
             None,
         );
         // Where two share one name, what tells them apart is the last thing a narrow row gives up: the name is cut at its end and whose it is stays whole.
@@ -370,6 +370,7 @@ impl Workspace {
             let (notes, notes_id) = (this.clone(), id.clone());
             let (edit, like, put) = (this.clone(), this.clone(), this.clone());
             let (edit_id, like_id, put_id) = (id.clone(), id.clone(), id.clone());
+            let (identity, identity_id) = (this.clone(), id.clone());
             let menu = menu.min_w(px(180.0));
             let menu = if let Some(pane) = current {
                 let source_for_share = id.clone();
@@ -403,6 +404,15 @@ impl Workspace {
                 menu
             };
             menu
+                .item(controls::menu_item(move |_, _| {
+                    let look = controls::MenuLook { icon: Some(assets::BOT), ..Default::default() };
+                    probe::named(controls::menu_line(tr!("Change avatar"), look, true, theme), || "assistant-menu-avatar".to_string())
+                }).on_click(move |_, window, cx| {
+                    identity.update(cx, |this, cx| {
+                        this.close_tab_menu(window, cx);
+                        this.pick_avatar(identity_id.clone(), revision, window, cx);
+                    }).ok();
+                }))
                 .item(
                     crate::controls::menu_item(move |_, _| {
                         let look = controls::MenuLook { icon: Some(assets::PENCIL), ..Default::default() };

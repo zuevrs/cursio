@@ -82,7 +82,7 @@ impl ChatView {
                 .child(glyph(assets::FOLDER, crate::controls::ICON_SMALL, dim(theme)))
                 .child(div().min_w_0().truncate().child(SharedString::from(words)))
         };
-        let picture = widgets::tile_painted(22.0, widgets::Painted { on: theme.text, ..widgets::Painted::muted(theme) }, widgets::Face::Glyph(one.avatar), None);
+        let picture = widgets::tile_painted(22.0, widgets::Painted { on: theme.text, ..widgets::Painted::muted(theme) }, crate::workspace::assistant_identity::face(one.avatar, &one.name), None);
         // The picture and the name are one press: they open the page of the assistant, over the conversation, where the assistant has one.
         let name = div()
             .id("chat-addressee-page")
