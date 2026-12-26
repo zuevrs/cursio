@@ -13140,3 +13140,28 @@ The installation on {host} changed. Check the computer and try again.	Устан
 Try plays the device voice. Direct audio uses the model’s voice	Кнопка «Проба» воспроизводит голос устройства. При прямой передаче звука говорит модель
 Direct audio uses the model’s voice	При прямой передаче звука говорит модель
 Voice unavailable. Select System or try again	Голос недоступен. Выберите системный голос или повторите попытку
+All files	Все файлы
+Empty file	Пустой файл
+No matching files	Нет подходящих файлов
+No saved file changes	Нет сохранённых изменений файлов
+Only the first 4,096 entries were scanned.	Проверены только первые 4 096 элементов.
+Reading files…	Чтение файлов…
+Text preview is unavailable for this file.	Текстовый просмотр этого файла недоступен.
+This file is too large to preview.	Файл слишком большой для просмотра.
+This file or folder is no longer available.	Файл или папка больше недоступны.
+Assistant reply	Ответ ассистента
+Allow another Project…	Разрешить другой Проект…
+Sharing a role gives no Project access.	Передача роли не даёт доступа к Проекту.
+Permissions changed. Refresh to retry.	Разрешения изменились. Обновите список.
+Access is unchanged. Check the rule or task.	Доступ не изменился. Проверьте правило или задачу.
+Allow Project	Разрешить Проект
+This Project is already allowed.	Этот Проект уже разрешён.
+Review Automation requests…	Проверить запросы автоматизаций…
+Each request needs approval or a matching rule.	Для каждого запроса нужно одобрение или подходящее правило.
+Current settings · {agent} · {host} · {account} · {folder}	Текущие настройки · {agent} · {host} · {account} · {folder}
+Awaiting approval	Ожидает подтверждения
+Request unavailable. Check the latest run and reopen the original Thread.	Запрос недоступен. Проверьте последний запуск и снова откройте исходный тред.
+The rule or its permissions changed. Review it again.	Правило или права доступа изменились. Проверьте их ещё раз.
+Resume with changes	Возобновить с изменениями
+Every minute	Каждую минуту
+If turned on now · Next: {time}	Если включить сейчас · Следующий запуск: {time}
