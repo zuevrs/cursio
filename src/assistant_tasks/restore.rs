@@ -18,6 +18,7 @@ use super::ports::{Found, Shown};
 #[cfg(any(test, not(feature = "gui")))]
 use super::recover::Choice;
 use super::record::{AskState, Child, Delivery, FollowState, Operation};
+#[cfg(any(test, not(feature = "gui")))]
 use super::refusal::Refused;
 
 /// What a pass over the tasks did.
@@ -184,9 +185,9 @@ impl Dispatcher<'_> {
         match self.finder.find(&self.lookup(op, None, Some(&child.native))) {
             #[cfg(any(test, not(feature = "gui")))]
             Found::Gone => self.change_once(op, &mut done.gone, |book, id, now| book.lost(id, now))?,
-            Found::Resting { .. } if cut => self.change_once(op, &mut done.stopped, |book, id, now| book.stopped(id, now))?,
-            Found::Live { .. } if cut => {
-                self.change_once(op, &mut done.unsure, |book, id, now| book.stop_unproven(id, "a restart cut the stop short and the Thread is still working", now))?;
+            Found::Resting { native, .. } if cut && native == child.native => self.change_once(op, &mut done.stopped, |book, id, now| book.stopped(id, now))?,
+            _ if cut => {
+                self.change_once(op, &mut done.unsure, |book, id, now| book.stop_unproven(id, "a restart cut the stop short and the stop could not be confirmed", now))?;
             }
             _ => {}
         }
@@ -197,10 +198,10 @@ impl Dispatcher<'_> {
     fn settle_stop(&self, op: &Operation, done: &mut Restored) -> Result<(), Fault> {
         let Some(child) = &op.child else { return Ok(()) };
         match self.finder.find(&self.lookup(op, None, Some(&child.native))) {
-            Found::Resting { .. } => self.change_once(op, &mut done.stopped, |book, id, now| book.stopped(id, now)),
+            Found::Resting { native, .. } if native == child.native => self.change_once(op, &mut done.stopped, |book, id, now| book.stopped(id, now)),
             #[cfg(any(test, not(feature = "gui")))]
             Found::Gone => self.change_once(op, &mut done.gone, |book, id, now| book.lost(id, now)),
-            Found::Live { .. } | Found::Unknown => {
+            _ => {
                 done.unsure.push(op.id.clone());
                 Ok(())
             }
@@ -212,7 +213,10 @@ impl Dispatcher<'_> {
         match self.tasks.change(|book, now| {
             let Some(current) = book.get(&op.id) else { return Ok(false) };
             // The lookup ran outside the file lock. A retry can have the same phase and timestamp.
-            if current.phase != op.phase
+            if current.start != op.start
+                || current.follows != op.follows
+                || current.stops != op.stops
+                || current.phase != op.phase
                 || current.reason != op.reason
                 || current.stopping != op.stopping
                 || current.child != op.child
@@ -234,23 +238,27 @@ impl Dispatcher<'_> {
     /// What a look for the Thread of a try that had no answer found: a Thread that is there is the task's; anything else leaves the task not sure.
     fn settle(&self, op: &Operation, found: Found, done: &mut Restored) -> Result<(), Fault> {
         match found {
-            Found::Live { native } | Found::Resting { native, .. } => match self.record(op, &native) {
-                Ok(_) => done.adopted.push(op.id.clone()),
-                Err(Refused::Fault(Fault::Phase { .. })) => {}
-                Err(Refused::Fault(fault)) => return Err(fault),
-                Err(_) => done.unsure.push(op.id.clone()),
-            },
+            Found::Live { native } | Found::Resting { native, .. } => {
+                // A person can rule out this attempt and start another while the lookup is in flight.
+                let result = self.change_once(op, &mut done.adopted, |book, id, now| {
+                    book.started(id, Child { native: native.clone(), started: now }, now)
+                });
+                match result {
+                    Err(Fault::OwnThread | Fault::ChildTaken | Fault::Text(_)) if op.phase == Phase::Uncertain => done.unsure.push(op.id.clone()),
+                    Err(fault @ (Fault::OwnThread | Fault::ChildTaken | Fault::Text(_))) => {
+                        self.change_once(op, &mut done.unsure, |book, id, now| book.start_unproven(id, &fault.to_string(), now))?;
+                    }
+                    other => other?,
+                }
+            }
             // A Thread that is not found, or cannot be asked after (a door that never says `Gone` is one that cannot tell it), leaves the task not sure.
             _ => {
                 if op.phase == Phase::Waiting {
                     let word = "a restart cut the start short and no Thread of it could be found";
-                    if let Err(fault) = self.tasks.change(|book, now| book.start_unproven(&op.id, word, now))
-                        && !matches!(fault, Fault::Phase { .. } | Fault::NotClaimed(_))
-                    {
-                        return Err(fault);
-                    }
+                    self.change_once(op, &mut done.unsure, |book, id, now| book.start_unproven(id, word, now))?;
+                } else {
+                    done.unsure.push(op.id.clone());
                 }
-                done.unsure.push(op.id.clone());
             }
         }
         Ok(())

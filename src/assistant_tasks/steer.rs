@@ -41,7 +41,7 @@ impl Actor<'_> {
     pub(super) fn may_steer(self, task: &Operation) -> bool {
         match self {
             Actor::Person => true,
-            Actor::Parent(caller) => caller.host == task.caller.host && caller.agent == task.caller.agent && caller.thread == task.caller.thread,
+            Actor::Parent(caller) => caller == &task.caller,
         }
     }
 }
@@ -97,36 +97,55 @@ impl Dispatcher<'_> {
         }
         self.gate(&op, here)?;
         crate::assistant_availability::check(op.owner.as_str()).map_err(Refused::NotStarted)?;
-        if op.phase != Phase::Running {
-            match self.finder.find(&self.lookup(&op, None, Some(&child.native))) {
-                Found::Live { .. } | Found::Resting { .. } => {}
-                Found::Gone => return Err(Refused::NoThread),
-                Found::Unknown => return Err(Refused::Unasked),
-            }
+        match self.finder.find(&self.lookup(&op, None, Some(&child.native))) {
+            Found::Live { native } | Found::Resting { native, .. } if native == child.native => {}
+            Found::Gone => return Err(Refused::NoThread),
+            _ => return Err(Refused::Unasked),
         }
         if let Some(place) = &op.place
             && !super::dispatch::in_scope(&op, Path::new(&place.cwd), false)
         {
             return Err(Refused::Isolation(format!("the Worktree {} that was made for this task is not there any more", place.name)));
         }
-        let sending = match self.tasks.change(|book, now| book.claim_follow(ask.id, self.run, ask.press, ask.text, now))? {
+        let sending = match self.tasks.change(|book, now| {
+            let current = book.get(ask.id).ok_or_else(|| Fault::Unknown(ask.id.clone()))?;
+            if current.child != op.child || current.round != op.round || current.phase != op.phase || current.stops != op.stops {
+                return Err(Fault::Phase { id: op.id.clone(), phase: current.phase, doing: "followed up" });
+            }
+            book.claim_follow(ask.id, self.run, ask.press, ask.text, now)
+        })? {
             Claim::Sent { seq } => return Ok(Followed::Already { seq }),
             Claim::Send(sending) => sending,
         };
         let request = FollowUpRequest { id: &op.id, key: &sending.key, host: &op.host, account: &op.account, agent: &op.executor.agent, native: &child.native, message: ask.text };
-        match self.starter.follow_up(&request) {
-            Ok(()) => {
-                self.tasks.change(|book, now| book.follow_sent(ask.id, ask.press, now))?;
-                Ok(Followed::Sent { seq: sending.seq })
+        let reply = self.starter.follow_up(&request);
+        self.tasks.change(|book, now| {
+            let current = book.get(ask.id).ok_or_else(|| Fault::Unknown(ask.id.clone()))?;
+            let Some(slot) = current.follows.iter().position(|have| have.key == sending.key && have.press == ask.press) else {
+                return Err(Fault::FollowUnproven);
+            };
+            // The clock has second precision. A stop or a delivered result can win in the same second.
+            if reply.is_ok() && (current.phase != op.phase || current.round != op.round || current.stops != op.stops)
+                && matches!(current.follows[slot].state, FollowState::Claimed | FollowState::Unproven { .. })
+            {
+                let at = book.slot(ask.id)?;
+                let one = book.op_mut(at);
+                let follow = &mut one.follows[slot];
+                follow.state = FollowState::Sent { at: now };
+                follow.text = None;
+                one.changed = now;
+                return Ok(());
             }
-            Err(Failed::Nothing(why)) => {
-                let _ = self.tasks.change(|book, now| book.follow_refused(ask.id, ask.press, &why, now));
-                Err(Refused::NotSent(super::one_line(&why)))
+            match &reply {
+                Ok(()) => book.follow_sent(ask.id, ask.press, now),
+                Err(Failed::Nothing(why)) => book.follow_refused(ask.id, ask.press, why, now),
+                Err(Failed::Unknown(why)) => book.follow_unproven(ask.id, ask.press, why, now),
             }
-            Err(Failed::Unknown(why)) => {
-                let _ = self.tasks.change(|book, now| book.follow_unproven(ask.id, ask.press, &why, now));
-                Err(Refused::SendUnproven(super::one_line(&why)))
-            }
+        })?;
+        match reply {
+            Ok(()) => Ok(Followed::Sent { seq: sending.seq }),
+            Err(Failed::Nothing(why)) => Err(Refused::NotSent(super::one_line(&why))),
+            Err(Failed::Unknown(why)) => Err(Refused::SendUnproven(super::one_line(&why))),
         }
     }
 
@@ -149,22 +168,25 @@ impl Dispatcher<'_> {
             return Err(Refused::Elsewhere { approved: op.host.clone(), here: computer.to_string() });
         }
         let Some(child) = &op.child else { return Err(Fault::Phase { id: op.id.clone(), phase: op.phase, doing: "stopped" }.into()) };
-        let sending = match self.tasks.change(|book, now| book.claim_stop(id, self.run, now))? {
+        let sending = match self.tasks.change(|book, now| {
+            let current = book.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?;
+            if current.child != op.child || current.round != op.round || current.follows != op.follows {
+                return Err(Fault::StopBusy);
+            }
+            book.claim_stop(id, self.run, now)
+        })? {
             StopClaim::Already => return Ok(Stopped::Already),
             StopClaim::Send(sending) => sending,
         };
         let request = StopRequest { id: &op.id, key: &sending.key, host: &op.host, account: &op.account, agent: &op.executor.agent, native: &child.native };
-        match self.starter.stop(&request) {
-            Ok(()) => {
-                self.tasks.change(|book, now| book.stopped(id, now))?;
-                Ok(Stopped::Now)
-            }
+        let reply = self.starter.stop(&request);
+        self.tasks.change(|book, now| book.apply_stop_reply(id, &sending.key, &reply, now))?;
+        match reply {
+            Ok(()) => Ok(Stopped::Now),
             Err(Failed::Nothing(why)) => {
-                let _ = self.tasks.change(|book, now| book.stop_refused(id, &why, now));
                 Err(Refused::NotStopped(super::one_line(&why)))
             }
             Err(Failed::Unknown(why)) => {
-                let _ = self.tasks.change(|book, now| book.stop_unproven(id, &why, now));
                 Err(Refused::StopUnproven(super::one_line(&why)))
             }
         }

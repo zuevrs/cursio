@@ -28,6 +28,23 @@ pub enum Choice {
 }
 
 impl Book {
+    /// A retry can take over while the executor is answering the previous stop.
+    pub(super) fn apply_stop_reply(&mut self, id: &OperationId, key: &str, reply: &Result<(), super::ports::Failed>, now: u64) -> Result<(), Fault> {
+        use super::ports::Failed;
+        let at = self.slot(id)?;
+        if self.operations[at].stopping.as_ref().is_none_or(|claim| claim.key != key) {
+            return Err(Fault::StopBusy);
+        }
+        match reply {
+            Ok(()) => self.stopped(id, now),
+            // Refusing a retry says nothing about an earlier unconfirmed cancellation.
+            Err(Failed::Nothing(_)) if self.operations[at].phase == super::phase::Phase::Uncertain => Ok(()),
+            Err(Failed::Nothing(why)) => self.stop_refused(id, why, now),
+            Err(Failed::Unknown(why)) => self.stop_unproven(id, why, now),
+        }
+    }
+
+
     /// Settles a task whose start or stop could not be proven, as a person said. The same choice again changes nothing; a choice that is not one that can be made of a task in this place is refused.
     #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn reconcile(&mut self, id: &OperationId, choice: Choice, now: u64) -> Result<(), Fault> {
@@ -84,6 +101,11 @@ impl Book {
         let one = &self.operations[at];
         if one.phase == Phase::Interrupted && one.reason == Some(Reason::Gone) {
             return Ok(());
+        }
+        if !matches!(one.phase, Phase::Running | Phase::NeedsAnswer)
+            && !(one.phase == Phase::Uncertain && one.reason == Some(Reason::StopUnproven))
+        {
+            return Err(Fault::Phase { id: id.clone(), phase: one.phase, doing: "marked as gone" });
         }
         let one = self.go(at, Phase::Interrupted, "marked as gone", now)?;
         one.reason = Some(Reason::Gone);

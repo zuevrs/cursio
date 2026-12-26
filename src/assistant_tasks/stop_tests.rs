@@ -218,3 +218,51 @@ fn what_a_stopped_task_changed_in_its_worktree_stays_for_review() {
     assert_eq!(trees_of(&rig.world.root), 2);
     assert!(rig.op(&id).packet.text.is_none() && rig.op(&id).report.is_none());
 }
+
+#[test]
+fn the_same_thread_under_another_binding_cannot_steer_the_task() {
+    let rig = Rig::new("other-binding");
+    let (id, _) = rig.running("first");
+    let mut caller = rig.op(&id).caller;
+    caller.binding = Some(crate::assistants::id::BindingId::fresh(|_| false).unwrap());
+    let by = Actor::Parent(&caller);
+    let next = rig.dispatcher("next");
+    assert_eq!(next.stop(&id, by), Err(Refused::ForeignThread));
+    let ask = FollowUp { id: &id, by, press: "next", text: "continue" };
+    assert_eq!(next.follow_up(&ask, &rig.here()), Err(Refused::ForeignThread));
+    assert!(rig.agents.stops().is_empty() && rig.agents.messages().is_empty());
+}
+
+#[test]
+fn a_delayed_stop_reply_cannot_clear_a_retry_or_stop_a_resumed_thread() {
+    let rig = Rig::new("stop-late-reply");
+    let (id, _) = rig.running("first");
+    let tasks = &rig.world.tasks;
+    tasks.change(|book, now| book.claim_stop(&id, "first", now)).unwrap();
+    let old = rig.op(&id).stopping.unwrap();
+    tasks.change(|book, now| book.claim_stop(&id, "second", now)).unwrap();
+    let before = rig.op(&id);
+    for reply in [Ok(()), Err(super::ports::Failed::Nothing("closed".into())), Err(super::ports::Failed::Unknown("offline".into()))] {
+        assert_eq!(tasks.change(|book, now| book.apply_stop_reply(&id, &old.key, &reply, now)), Err(Fault::StopBusy));
+    }
+    assert_eq!(rig.op(&id), before);
+}
+
+#[test]
+fn losing_a_running_executor_before_a_follow_up_never_starts_another() {
+    let rig = Rig::new("follow-lost-live");
+    let (id, native) = rig.running("first");
+    let ask = FollowUp { id: &id, by: Actor::Person, press: "more", text: "continue" };
+    rig.agents.set(&native, Standing::Gone);
+    let next = rig.dispatcher("second");
+    assert_eq!(next.follow_up(&ask, &rig.here()), Err(Refused::NoThread));
+    assert_eq!(next.restore().unwrap().gone, vec![id.clone()]);
+    assert!(next.restore().unwrap().gone.is_empty());
+    assert!(rig.op(&id).report.is_none());
+    rig.agents.set(&native, Standing::Live);
+    assert!(matches!(next.follow_up(&ask, &rig.here()), Ok(Followed::Sent { .. })));
+    assert!(matches!(next.follow_up(&ask, &rig.here()), Ok(Followed::Already { .. })));
+    assert_eq!(rig.agents.messages().len(), 1);
+    assert_eq!(rig.agents.seen().len(), 1);
+    assert_eq!(rig.authority.spent().len(), 1);
+}

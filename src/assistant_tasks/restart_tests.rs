@@ -8,7 +8,7 @@ use super::super::phase::Phase;
 use super::super::record::AskKind;
 use super::super::recover::Choice;
 use super::super::report::End;
-use super::super::steer::Actor;
+use super::super::steer::{Actor, FollowUp, Followed};
 
 #[test]
 fn an_unconfirmed_stop_resumes_only_questions_that_are_still_live() {
@@ -78,6 +78,26 @@ fn sibling_retries_keep_their_own_worktrees_and_results() {
     assert_eq!(third.deliver_owed().unwrap().delivered, vec![left.clone()]);
     third.restore().unwrap();
     third.deliver_owed().unwrap();
+    let before = rig.op(&right);
+    let sibling = rig.op(&left);
+    let spent = rig.authority.spent();
+    let ask = FollowUp { id: &right, by: Actor::Person, press: "review", text: "check the existing change" };
+    assert!(matches!(third.follow_up(&ask, &rig.here()), Ok(Followed::Sent { .. })));
+    let fourth = rig.dispatcher("fourth");
+    fourth.restore().unwrap();
+    assert!(matches!(fourth.follow_up(&ask, &rig.here()), Ok(Followed::Already { .. })));
+    let resumed = rig.op(&right);
+    assert_eq!(resumed.child, before.child);
+    assert_eq!(resumed.place, before.place);
+    assert_eq!(resumed.grant, before.grant);
+    assert_eq!(resumed.round, 1);
+    assert!(resumed.report.is_none() && resumed.outcome.is_none());
+    assert_eq!(rig.op(&left), sibling);
+    assert_eq!(rig.agents.messages().len(), 1);
+    assert_eq!(rig.agents.seen().len(), 3);
+    assert_eq!(rig.authority.spent(), spent);
+    assert_eq!(trees_of(&rig.world.root), 3);
+
     let heard = rig.parent.heard();
     assert_eq!(heard.len(), 2);
     for (notice, id) in heard.iter().zip([right, left]) {
@@ -128,4 +148,48 @@ fn an_answer_in_flight_during_a_stop_needs_proof_before_retry() {
     next.settle_answer(&id, "7", 1, false).unwrap();
     assert_eq!(next.answer(&answer, &rig.here()).unwrap(), Answered::Sent);
     assert_eq!(rig.agents.answers().len(), 1);
+}
+
+#[test]
+fn an_unreachable_executor_after_a_cancel_stays_unconfirmed_until_seen() {
+    use super::super::fakes::Standing;
+    let rig = Rig::new("restart-unreachable");
+    let (id, native) = rig.running("first");
+    rig.world.tasks.change(|book, now| book.claim_stop(&id, "first", now)).unwrap();
+    rig.agents.blind(true);
+    for run in ["second", "third"] {
+        assert_eq!(rig.dispatcher(run).restore().unwrap().unsure, vec![id.clone()]);
+        assert_eq!(rig.op(&id).phase, Phase::Uncertain);
+        assert!(rig.op(&id).report.is_none());
+    }
+    rig.agents.blind(false);
+    rig.agents.set(&native, Standing::Resting(Some("partial".into())));
+    assert_eq!(rig.dispatcher("fourth").restore().unwrap().stopped, vec![id.clone()]);
+    assert_eq!(rig.op(&id).phase, Phase::Interrupted);
+    assert!(rig.op(&id).report.is_none());
+    assert!(rig.agents.stops().is_empty() && rig.agents.messages().is_empty());
+}
+
+#[test]
+fn a_previous_start_cannot_adopt_a_thread_for_a_retry() {
+    use super::super::limits::Limits;
+    use super::super::ports::Found;
+    let rig = Rig::new("restart-old-key");
+    let id = rig.waiting("first");
+    let claim = |run| {
+        rig.world.tasks.change(|book, now| book.claim(&id, run, &Limits::default(), now)).unwrap();
+    };
+    claim("first");
+    let snapshot = rig.op(&id);
+    let next = rig.dispatcher("second");
+    next.restore().unwrap();
+    next.reconcile(&id, Choice::NotStarted).unwrap();
+    claim("second");
+    let current = rig.op(&id);
+    let mut done = super::Restored::default();
+    next.settle(&snapshot, Found::Live { native: "old".into() }, &mut done).unwrap();
+    next.settle(&snapshot, Found::Unknown, &mut done).unwrap();
+    assert_eq!(done, super::Restored::default());
+    assert_eq!(rig.op(&id), current);
+    assert!(rig.agents.seen().is_empty());
 }
