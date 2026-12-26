@@ -99,6 +99,7 @@ struct Thread {
     origin: Origin,
     progress: progress::Steps,
     frames: Frames,
+    frame_lease: Option<String>,
     journal: Journal,
     /// Which binding this is: a Thread that is bound again is another, though it has the same word, and what was asked of the one is not for the other.
     recipient: u64,
@@ -107,9 +108,23 @@ struct Thread {
 }
 
 impl Thread {
+    // The host can lend the same build and window again. An old selector or
+    // picture mask must never cross that handoff, even if the core reuses ids.
+    fn frames_for(&self, request: &Request) -> Result<&Frames, Refused> {
+        if self.frame_lease.is_some() && self.frame_lease != request.lease {
+            return Err(Refused::new("stale", "the lease changed: preview again"));
+        }
+        Ok(&self.frames)
+    }
+
+    fn picture_mask(&self, request: &Request, frame: &str) -> Result<Hide, Refused> {
+        self.frames_for(request)?.picture(frame, request.window.as_deref(), request.generation.as_deref(), images::MOST_PER_FRAME)
+    }
+
     fn invalidate(&mut self, bindings: &AtomicU64) {
         self.ticket = bindings.fetch_add(1, Ordering::Relaxed) + 1;
         self.frames.forget();
+        self.frame_lease = None;
     }
 }
 
@@ -153,7 +168,7 @@ impl Attended {
         let id = vendors::by_key(agent).ok_or_else(|| format!("`{}` is not an agent that Cursio has a card for", request::clean(agent, 40)))?;
         let caps = capabilities::discover(id, initialize)?;
         let ticket = self.bindings.fetch_add(1, Ordering::Relaxed) + 1;
-        self.threads().insert(thread.to_string(), Thread { caps: caps.clone(), origin, progress: progress::Steps::default(), frames: Frames::default(), journal: Journal::default(), recipient: ticket, ticket });
+        self.threads().insert(thread.to_string(), Thread { caps: caps.clone(), origin, progress: progress::Steps::default(), frames: Frames::default(), frame_lease: None, journal: Journal::default(), recipient: ticket, ticket });
         for gap in caps.gaps() {
             self.tally().lacked(gap);
         }
@@ -232,13 +247,27 @@ impl Attended {
         }
     }
 
+    // A monitor interruption can surface first on a preview, a picture or
+    // a press. Retire only the binding that made the call, never retry it.
+    fn ask_frame(&self, request: &Request, ticket: u64, payload: Map<String, Value>) -> Value {
+        let raw = self.ask_core(payload);
+        let code = raw.pointer("/evidence/code").and_then(Value::as_str);
+        if raw["ok"] == false && matches!(code, Some("stale" | "paused" | "window_gone" | "wrong_window" | "revoked" | "expired")) {
+            let mut threads = self.threads();
+            if let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) {
+                held.invalidate(&self.bindings);
+            }
+        }
+        raw
+    }
+
     fn forward(&self, request: &Request, target: Option<&Node>) -> Value {
         reply::from_core(&self.ask_core(to_core(request, target)))
     }
 
     /// Looks: the core's tree of the window, kept to that window and that generation and with its protected values left out, and remembered by its frame.
     fn look(&self, request: &Request, ticket: u64) -> Value {
-        let said = self.ask_core(to_core(request, None));
+        let said = self.ask_frame(request, ticket, to_core(request, None));
         let mut out = reply::from_core(&said);
         if out.get("ok").and_then(Value::as_bool) != Some(true) {
             return out;
@@ -254,6 +283,12 @@ impl Attended {
                     let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) else {
                         return reply::refusal(&unbound());
                     };
+                    if held.frame_lease.is_some() && held.frame_lease != request.lease {
+                        held.invalidate(&self.bindings);
+                    }
+                    if held.frame_lease.is_none() {
+                        held.frame_lease.clone_from(&request.lease);
+                    }
                     held.frames.remember(frame);
                 }
                 self.tally().frames += 1;
@@ -285,7 +320,7 @@ impl Attended {
             let Some(held) = threads.get(&request.thread).filter(|held| held.ticket == ticket) else {
                 return reply::refusal(&unbound());
             };
-            match held.frames.picture(frame, request.window.as_deref(), request.generation.as_deref(), images::MOST_PER_FRAME) {
+            match held.picture_mask(request, frame) {
                 Ok(hide) => (hide, held.recipient),
                 Err(refused) => return reply::refusal(&refused),
             }
@@ -296,7 +331,7 @@ impl Attended {
         if !hide.ids.is_empty() {
             asked.insert("mask".into(), hide.ids.iter().map(|id| Value::from(id.as_str())).collect::<Vec<_>>().into());
         }
-        let said = self.ask_core(asked);
+        let said = self.ask_frame(request, ticket, asked);
         // Where the core counted a picture as offered it gave the id of it, and every way out of here that does not hand that picture over says so to the core, and why (`Core::receipt`): the
         // picture was never given, and its screen may be pictured again. A picture that is handed over is not said to be taken here: a picture that nobody answers for stays counted.
         let offered = said.pointer("/evidence/receipt").and_then(Value::as_str).map(str::to_string);
@@ -352,7 +387,7 @@ impl Attended {
         let Some(held) = threads.get_mut(&request.thread).filter(|held| held.recipient == recipient) else {
             return Err(Cause::Recipient);
         };
-        let same = held.ticket == ticket && held.frames.picture(frame, request.window.as_deref(), request.generation.as_deref(), images::MOST_PER_FRAME).is_ok_and(|now| now == *hide);
+        let same = held.ticket == ticket && held.picture_mask(request, frame).is_ok_and(|now| now == *hide);
         if !same {
             return Err(Cause::Stale);
         }
@@ -399,15 +434,8 @@ impl Attended {
         if !self.threads().get(&request.thread).is_some_and(|held| held.ticket == ticket) {
             return reply::refusal(&unbound());
         }
-        let raw = self.ask_core(to_core(request, Some(&node)));
+        let raw = self.ask_frame(request, ticket, to_core(request, Some(&node)));
         let mut said = reply::from_core(&raw);
-        // A stale refusal retires the rejected frame without replaying the action.
-        if said["ok"] == false && said.pointer("/evidence/code").and_then(Value::as_str) == Some("stale") {
-            let mut threads = self.threads();
-            if let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) {
-                held.invalidate(&self.bindings);
-            }
-        }
         if let Some(action) = action
             && said.get("ok").and_then(Value::as_bool) == Some(true)
         {
@@ -461,7 +489,7 @@ impl Attended {
     fn resolve(&self, request: &Request, frame: &str, selector: &Selector, ticket: u64) -> Result<(Node, Option<usize>), Refused> {
         let threads = self.threads();
         let held = threads.get(&request.thread).filter(|held| held.ticket == ticket).ok_or_else(unbound)?;
-        let seen = held.frames.of(frame, request.window.as_deref(), request.generation.as_deref())?;
+        let seen = held.frames_for(request)?.of(frame, request.window.as_deref(), request.generation.as_deref())?;
         if request.op == Op::Act && seen.scope == Scope::Display {
             return Err(Refused::new("view_only", "that frame is of the display, which is for looking at: look at the window and act on that"));
         }

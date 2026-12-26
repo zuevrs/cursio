@@ -527,3 +527,109 @@ fn no_follow_up_look_on_missing_or_unconfirmed_observations() {
     assert_eq!(rig.desk.asked("preview").len(), 1);
     assert_eq!(rig.desk.presses(), 1);
 }
+
+#[test]
+fn a_new_lease_of_the_same_window_needs_its_own_tree_and_mask() {
+    let mut rig = Rig::new();
+    let (old, _) = rig.look();
+    let original = rig.host.lease.clone();
+    rig.host.lease = "renewed".into();
+    assert_eq!(rig.call(press(&old, save()))["evidence"]["code"], "stale");
+    assert!(rig.call_error(json!({"op":"preview","frame":old,"image":{}})).1);
+    assert!(rig.desk.asked("act").is_empty());
+    assert_eq!(rig.desk.asked("preview").len(), 1);
+    let (fresh, _) = rig.look();
+    rig.host.lease = original;
+    assert!(rig.call_error(press(&old, save())).1);
+    rig.host.lease = "renewed".into();
+    assert!(rig.call_error(press(&old, save())).1);
+    assert_eq!(rig.call(press(&fresh, save()))["ok"], true);
+    assert_eq!(rig.desk.asked("act").len(), 1);
+}
+
+#[test]
+fn invalid_control_data_neither_exposes_a_field_nor_confirms_a_press() {
+    for (key, bad) in [("secure", json!("true")), ("protected", Value::Null), ("enabled", json!(0)), ("children", json!({}))] {
+        let rig = Rig::new();
+        let mut malformed = fixture_root();
+        malformed["children"][0][key] = bad;
+        malformed["children"][0]["value"] = json!("private-fixture");
+        *held(&rig.desk.root) = malformed.clone();
+        let rejected = rig.call(json!({"op":"preview"}));
+        assert_eq!(rejected["evidence"]["code"], "bad_tree");
+        assert!(!rejected.to_string().contains("private-fixture"));
+        assert_eq!(rig.attended.frames_of(super::kit::THREAD), 0);
+        *held(&rig.desk.root) = fixture_root();
+        let (frame, _) = rig.look();
+        malformed["children"][0]["enabled"] = json!(false);
+        if key == "enabled" {
+            malformed["children"][0][key] = json!("false");
+        }
+        let mut tree = shown(&rig.desk);
+        tree["root"] = malformed;
+        looking_after(&rig, json!({"status":"changed"}), Some(tree));
+        let (receipt, failed) = rig.call_error(press(&frame, save()));
+        assert!(failed);
+        assert_eq!(receipt["ok"], true);
+        assert_eq!(receipt["evidence"]["next"], "stop_unverified");
+        assert!(receipt["evidence"]["result"].get("effect").is_none());
+        assert!(!receipt.to_string().contains("private-fixture"));
+        assert_eq!(rig.desk.presses(), 1);
+    }
+}
+
+#[test]
+fn focus_interruption_during_review_requires_a_new_preview() {
+    for interrupted in ["act", "preview"] {
+        let rig = Rig::new();
+        let (frame, _) = rig.look();
+        let core = rig.desk.core();
+        rig.attended.connect(move |request: &Value| {
+            if request["op"] == interrupted {
+                return json!({"ok":false,"evidence":{"code":"paused"}});
+            }
+            core.ask(request)
+        });
+        let refused = if interrupted == "act" { rig.call(press(&frame, save())) } else { rig.call(json!({"op":"preview"})) };
+        assert_eq!(refused["ok"], false);
+        assert!(refused["evidence"].get("step").is_none());
+        rig.attended.connect(rig.desk.core());
+        assert!(rig.call_error(press(&frame, save())).1);
+        assert!(rig.desk.asked("act").is_empty());
+        let (new, _) = rig.look();
+        assert_eq!(rig.call(press(&new, save()))["evidence"]["step"], 1);
+        assert_eq!(rig.desk.presses(), 1);
+    }
+}
+
+#[test]
+fn renewal_during_dispatch_never_attributes_the_old_effect_to_the_new_share() {
+    use super::super::mcp;
+    use std::sync::Arc;
+
+    let rig = Arc::new(Rig::new());
+    let (frame, _) = rig.look();
+    let switching = Arc::downgrade(&rig);
+    let inner = rig.desk.core();
+    let mut renewed = rig.host.clone();
+    renewed.lease = "another-share".into();
+    rig.attended.connect(move |request: &Value| {
+        let mut reply = inner.ask(request);
+        if request["op"] == "act" {
+            let rig = switching.upgrade().unwrap();
+            let preview = mcp::call_with(&rig.attended, &renewed, &json!({"op":"preview"}));
+            assert_eq!(preview["isError"], false);
+            reply["evidence"]["result"] = json!({"status":"changed"});
+            reply["tree"] = shown(&rig.desk);
+            reply["tree"]["root"]["children"][0]["name"] = json!("other-share-control");
+        }
+        reply
+    });
+    let (receipt, error) = rig.call_error(press(&frame, save()));
+    assert!(error);
+    assert_eq!(receipt["ok"], true);
+    assert_eq!(receipt["evidence"]["result"]["status"], "unverified");
+    assert!(!receipt.to_string().contains("other-share-control"));
+    assert_eq!(rig.desk.presses(), 1);
+    assert_eq!(rig.attended.frames_of(super::kit::THREAD), 1);
+}

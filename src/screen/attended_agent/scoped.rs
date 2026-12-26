@@ -234,6 +234,7 @@ struct Walk {
     nodes: Vec<Node>,
     seen: HashSet<String>,
     truncated: bool,
+    malformed: bool,
 }
 
 /// One element and what is below it, or None where it is not one that can be handed over (no id, an id that was used, too many elements already).
@@ -242,6 +243,14 @@ fn walk(raw: &Value, depth: usize, state: &mut Walk) -> Option<Value> {
     state.truncated |= map.get("omitted").is_some_and(|count| count.as_u64() != Some(0));
     if state.nodes.len() >= MOST_TREE_ELEMENTS {
         state.truncated = true;
+        return None;
+    }
+    // Missing flags are optional. A malformed flag cannot establish that
+    // a control is enabled, that its text is public or that a press disabled it.
+    if ["enabled", "secure", "protected", "focused"].iter().any(|key| map.get(*key).is_some_and(|flag| !flag.is_boolean()))
+        || map.get("children").is_some_and(|children| !children.is_array())
+    {
+        state.malformed = true;
         return None;
     }
     let id = opaque("id", map.get("id")?).ok()?;
@@ -333,8 +342,11 @@ pub(super) fn scope(raw: &Value, window: Option<&str>, generation: &str, scope: 
         return Err(Refused::new("other_window", "the tree is of another window than the one you were given"));
     }
     let mut state = Walk::default();
-    state.truncated = map.get("truncated") == Some(&Value::Bool(true));
+    state.truncated = map.get("truncated").is_some_and(|flag| flag.as_bool() != Some(false));
     let root = map.get("root").and_then(|root| walk(root, 1, &mut state)).ok_or_else(|| bad("has no root"))?;
+    if state.malformed {
+        return Err(bad("has invalid control data"));
+    }
     let mut tree = Map::new();
     tree.insert("window".into(), window.unwrap_or_default().into());
     tree.insert("generation".into(), generation.into());
