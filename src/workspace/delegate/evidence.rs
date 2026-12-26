@@ -341,6 +341,13 @@ fn permitted_for(people: &People, task: &crate::assistant_tasks::record::Operati
 }
 
 impl Workspace {
+    pub(in crate::workspace) fn home_report(&self, task: &crate::assistant_tasks::record::Operation) -> Option<String> {
+        identity(task)?;
+        permitted_for(&self.delegate.stores.people, task, true).then_some(())?;
+        let report = task.report.as_ref()?;
+        Some(row_words(report.kind, &report.text, report.cut).1)
+    }
+
     /// Capture the last turn even if the caller has already been closed.
     pub(super) fn delegate_capture(&self, link: &Link, cx: &gpui_kit::App) -> Option<Capture> {
         let stores = &self.delegate.stores;

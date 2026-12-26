@@ -352,10 +352,22 @@ impl ChatView {
             .children(right.map(|(said, ink)| div().flex_none().text_size(px(THREAD_META)).text_color(ink).child(SharedString::from(said))))
             .children(leads.then(|| glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, dim(theme))));
         let row = match go {
-            Some(go) => row.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                cx.emit(ChatEvent::AssistantSpace(Act::Open(go.clone())));
-            })),
+            Some(go) => {
+                let target = go.clone();
+                row
+                    .tab_index(0)
+                    .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
+                    .on_key_down(cx.listener(move |_, event: &KeyDownEvent, _, cx| {
+                        if connections::activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
+                            cx.stop_propagation();
+                            cx.emit(ChatEvent::AssistantSpace(Act::Open(target.clone())));
+                        }
+                    }))
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        cx.emit(ChatEvent::AssistantSpace(Act::Open(go.clone())));
+                    }))
+            }
             None => row,
         };
         named(row, move || name).into_any_element()
@@ -433,6 +445,14 @@ impl ChatView {
             .map(str::to_owned).unwrap_or_else(|| tr_f!("Talk to {name}", name = space.name));
         let thread = div()
             .id("assistant-space-open-thread")
+            .tab_index(0)
+            .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
+            .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+                if connections::activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
+                    cx.stop_propagation();
+                    view.open_space_thread(window, cx);
+                }
+            }))
             .flex_1().min_w_0().flex().items_center().gap(px(S2))
             .px(px(S2)).min_h(px(LINE_LEAST)).shaped(Form::Control)
             .bg(mix(theme.chip, theme.text, 0.07))
@@ -440,7 +460,10 @@ impl ChatView {
             .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Raised)))
             .child(glyph(assets::CHAT, crate::controls::ICON_SMALL, theme.text))
             .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text).child(SharedString::from(label)))
-            .child(div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child(tr!("Current")))
+            .child(div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child({
+                let terminal = self.terminal.read(cx);
+                overview::thread_status(terminal.chat(), terminal.lost || terminal.exited.is_some()).label()
+            }))
             .child(glyph(assets::ARROW_RIGHT, crate::controls::ICON_SMALL, dim(theme)))
             .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
@@ -505,6 +528,15 @@ impl ChatView {
             let count = (tab == PageTab::Tasks && space.task_count() > 0).then(|| space.task_count());
             let button = div()
                 .id(SharedString::from(format!("assistant-space-tab-{}", tab.key())))
+                .tab_index(0)
+                .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
+                .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
+                    if connections::activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
+                        cx.stop_propagation();
+                        window.focus(&view.focus, cx);
+                        view.set_space_tab(tab, cx);
+                    }
+                }))
                 .h(px(36.0))
                 .min_w_0()
                 .px(px(S2))
@@ -545,6 +577,14 @@ impl ChatView {
         let theme = self.theme;
         let control = div()
             .id(probe)
+            .tab_index(0)
+            .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
+            .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| {
+                if connections::activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
+                    cx.stop_propagation();
+                    cx.emit(ChatEvent::AssistantSpace(Act::Open(Go::Decisions)));
+                }
+            }))
             .flex_none()
             .px(px(S2))
             .h(px(24.0))
@@ -625,7 +665,8 @@ impl ChatView {
         let recent = space.today.items.is_empty() && !space.tasks.iter().any(|task| task.stand == Stand::Working);
 
         let items = overview::priorities(&space.today.items, &space.tasks, crate::assistant_space::MOST_TODAY);
-        let pending = overview::needs_attention(&items);
+        let decision = overview::missing_decisions(&space.notes, &items);
+        let pending = decision.is_some() || overview::needs_attention(&items);
         let result = overview::latest_result(&space.tasks);
         let mut result_row = result.map(|task| {
             let mark = stand_mark(task.stand, &task.key, theme);
@@ -635,6 +676,9 @@ impl ChatView {
                 .child(part_title(theme, tr!("Latest completed task")))
                 .child(row).into_any_element()
         });
+        if let Some(note) = decision {
+            sections.push(self.note_line("assistant-space-decision".into(), note, cx));
+        }
         if !pending {
             sections.extend(result_row.take());
             sections.extend(threads.take());
@@ -699,7 +743,7 @@ impl ChatView {
                         }))), || "assistant-space-role".to_string()))).into_any_element());
         }
         let memory_rows: Vec<AnyElement> = space.pinned().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-pinned-{at}"), note, cx)).collect();
-        if space.notes.is_empty() && space.tasks.is_empty() {
+        if space.notes.is_empty() {
             sections.push(self.memory_head(tr!("Add"), "assistant-space-memory-add", cx));
         }
         if !memory_rows.is_empty() {
@@ -815,7 +859,7 @@ impl ChatView {
                     cx.stop_propagation();
                     view.focus_history(window, cx);
                 }
-                if view.focus.is_focused(window) && key.key == "enter" && key.modifiers == Default::default() {
+                if view.focus.is_focused(window) && !event.is_held && key.key == "enter" && key.modifiers == Default::default() {
                     cx.stop_propagation();
                     view.open_space_thread(window, cx);
                 }

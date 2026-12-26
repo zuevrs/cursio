@@ -14,7 +14,6 @@ use super::assistants::{look_of, next_words};
 use super::list_limits::{LINE, TOP, WORDS};
 use super::sidebar::FOOT_SIDE;
 use super::*;
-use crate::assistants::agent::Next;
 use crate::assistants::id::AssistantId;
 use crate::assistants::lines::{Line, Pulse};
 use crate::design::{self, Form, Tone};
@@ -224,7 +223,7 @@ impl Workspace {
             }
             said.join(". ")
         };
-        let (id, repair) = (line.id.clone(), line.repair.as_ref().map(|blocked| blocked.next));
+        let id = line.id.clone();
         let key_id = line.id.clone();
         let (menu_id, revision) = (line.id.clone(), line.revision);
         // Keep settings reachable without hovering or secondary clicking.
@@ -319,27 +318,7 @@ impl Workspace {
             }))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
-                match repair {
-                    Some(next) => this.assistant_press_repair(&id, next, window, cx),
-                    None => {
-                        if this.assistants.branches.open.contains(id.as_str()) || this.assistants_seen().snapshot.get(&id).is_some_and(|one| one.allowed.len() > 1) {
-                            return this.rail_home(&id, event.position(), window, cx);
-                        }
-                        this.assistants.asked_at = Some(event.position());
-                        this.talk_to_assistant(id.as_str(), window, cx);
-                        this.assistants.asked_at = None;
-                        // Returning from the current Thread consumes the press without
-                        // switching panes. Hand the keyboard back from the sidebar.
-                        if this.assistant_in_front(cx).as_ref() == Some(&id)
-                            && let Some(tab) = this.tabs.get(this.active)
-                            && let Some(chat) = this.panes.get(&tab.focused).and_then(|pane| pane.chat.as_ref())
-                            && chat.read(cx).space_is_up()
-                        {
-                            let focus = chat.read(cx).focus.clone();
-                            window.focus(&focus, cx);
-                        }
-                    }
-                }
+                this.rail_home(&id, event.position(), window, cx);
             }))
             .on_mouse_down(
                 MouseButton::Right,
@@ -378,12 +357,6 @@ impl Workspace {
         let handle = self.assistants.stop_of("more", cx);
         let row = controls::key_stop(row, &handle, "side-assistants-more", &theme);
         probe::named(row, || "side-assistants-more".to_string()).into_any_element()
-    }
-
-    /// A press on a row whose agent cannot be used: the one thing to do about it.
-    fn assistant_press_repair(&mut self, id: &AssistantId, next: Next, window: &mut Window, cx: &mut Context<Self>) {
-        let key = self.assistants_seen().snapshot.get(id).map(|one| one.talks.agent.clone()).unwrap_or_default();
-        self.assistant_repair(id, next, &key, window, cx);
     }
 
     fn strip_thread(&self, id: &AssistantId, cx: &gpui_kit::App) -> Option<PaneId> {
@@ -594,23 +567,33 @@ impl Workspace {
         let snapshot = self.assistants.store.read();
         let Some(one) = snapshot.get(id).filter(|one| one.is_active() && self.machine.is_none()) else { return };
         if one.allowed.len() <= 1 && self.show_current_home(id, window, cx) {
+            if let Some(tab) = self.tabs.get(self.active)
+                && let Some(chat) = self.panes.get(&tab.focused).and_then(|pane| pane.chat.as_ref())
+                && chat.read(cx).space_is_up()
+            {
+                let focus = chat.read(cx).focus.clone();
+                window.focus(&focus, cx);
+            }
             return;
         }
         let act = self.assistant_act(id.as_str(), cx);
-        if matches!(act, Act::Front(_) | Act::Resume { .. }) && one.allowed.len() == 1 {
+        if matches!(act, Act::Front(_)) && one.allowed.len() == 1 {
             self.assistant_do(act, window, cx);
             if self.assistant_in_front(cx).as_ref() == Some(id) {
                 self.focus_pane(self.tabs[self.active].focused, window, cx);
             }
             return;
         }
+        if let [grant] = one.allowed.as_slice() {
+            return self.project_home(one, &grant.project, at, window, cx);
+        }
         let theme = self.theme;
         let owner = cx.entity().downgrade();
         let id = id.clone();
         let folders: Vec<_> = one.allowed.iter().map(|place| (place.clone(), self.assistant_folder_choice(one, &place.root))).collect();
         let title = format!("{} · {}", one.name, tr!("Home"));
-        let start = matches!(act, Act::Allow(_)) || (matches!(act, Act::Begin { .. }) && one.allowed.len() == 1);
-        let repair = matches!(act, Act::Repair { .. });
+        let start = matches!(act, Act::Allow(_));
+        let repair = folders.is_empty() && matches!(act, Act::Repair { .. });
         let project = match &act {
             Act::Begin { cleared, .. } => self.folder_label(&cleared.folder),
             _ => String::new(),
@@ -639,11 +622,12 @@ impl Workspace {
                     }).on_click(move |_, window, cx| {
                         open.update(cx, |this, cx| {
                             this.close_tab_menu(window, cx);
-                            let act = this.assistant_act_in(target.as_str(), Some(&grant.project), cx);
-                            if !this.assistants.store.read().get(&target).is_some_and(|one| one.allowed.contains(&grant)) {
-                                return this.rail_home(&target, at, window, cx);
+                            let snapshot = this.assistants.store.read();
+                            if let Some(one) = snapshot.get(&target).filter(|one| one.allowed.contains(&grant)) {
+                                this.project_home(one, &grant.project, at, window, cx);
+                            } else {
+                                this.rail_home(&target, at, window, cx);
                             }
-                            this.assistant_do(act, window, cx);
                         }).ok();
                     }));
                 }
@@ -672,6 +656,7 @@ impl Workspace {
                     }).ok();
                 }))
             } else { menu };
+            if folders.len() > 1 { return menu }
             menu.item(controls::menu_item(move |_, _| {
                 probe::named(controls::menu_line(tr!("History"), Default::default(), true, theme), || "assistant-home-history".to_string())
             }).on_click(move |_, window, cx| {

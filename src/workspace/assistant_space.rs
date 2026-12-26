@@ -134,7 +134,7 @@ impl Workspace {
             let key = format!("{}/{}/{}/{}/{}", tie.assistant, tie.project, binding, look.snapshot.revision(), self.delegate.task_revision.get());
             let held = self.assistants.pages.borrow().fresh(&key);
             held.unwrap_or_else(|| {
-                let made = Rc::new(self.space_built(pane, &tie, one, cx));
+                let made = Rc::new(self.space_built(Some(pane), &tie, one, cx));
                 self.assistants.pages.borrow_mut().keep(key, made.clone());
                 made
             })
@@ -149,7 +149,7 @@ impl Workspace {
     }
 
     /// The page of `one` in the Project of `tie`, made now from the records.
-    fn space_built(&self, pane: PaneId, tie: &super::assistants::Of, one: &Assistant, cx: &gpui_kit::App) -> page::Space {
+    fn space_built(&self, pane: Option<PaneId>, tie: &super::assistants::Of, one: &Assistant, cx: &gpui_kit::App) -> page::Space {
         let tasks = self.delegate.stores.tasks.read();
         let decisions = self.assistants.notes.memory.read();
         // The background runs: what the journal of the assistant says of the triggers. The rows of its tasks are the page's own (made from the tasks), and a run that made a task is that task's line, so that
@@ -176,7 +176,7 @@ impl Workspace {
         let mut space = page::build(&Facts {
             assistant: one,
             project: &tie.project,
-            project_label: self.assistant_project_words(pane, cx).unwrap_or_default(),
+            project_label: pane.and_then(|pane| self.assistant_project_words(pane, cx)).unwrap_or_default(),
             tasks: tasks.all(),
             decisions: decisions.all(),
             runs,
@@ -190,9 +190,9 @@ impl Workspace {
     }
 
     /// The conversations that `one` is tied to in the Project of `tie`, the one this Thread is in among them. A conversation that its binding has not named yet has not begun, and is none.
-    fn space_chats(&self, pane: PaneId, tie: &super::assistants::Of, one: &Assistant, now: u64, cx: &gpui_kit::App) -> Vec<Chat> {
-        let live = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat());
-        let project = self.assistant_project_words(pane, cx).unwrap_or_default();
+    fn space_chats(&self, pane: Option<PaneId>, tie: &super::assistants::Of, one: &Assistant, now: u64, cx: &gpui_kit::App) -> Vec<Chat> {
+        let live = pane.and_then(|pane| self.panes.get(&pane)).and_then(|held| held.terminal.read(cx).chat());
+        let project = pane.and_then(|pane| self.assistant_project_words(pane, cx)).unwrap_or_default();
         let mut chats: Vec<Chat> = one
             .bindings
             .iter()
@@ -218,7 +218,7 @@ impl Workspace {
             .collect();
         // The Thread that the page stands in is a row as soon as it is open. Where its agent has not said which conversation it is (it is starting, or it stopped before it could) no tie names it, and
         // a page that said there was no Thread over a Thread that is open would be wrong. Its row has no binding: a press goes on into this very Thread (`space_open_conversation`).
-        if !chats.iter().any(|chat| chat.here) {
+        if pane.is_some() && !chats.iter().any(|chat| chat.here) {
             let title = tr!("Thread").to_string();
             chats.push(Chat { binding: String::new(), title, project, agent: crate::assistants::lines::agent_name(&tie.agent), at: Some(now), here: true, retired: false });
         }

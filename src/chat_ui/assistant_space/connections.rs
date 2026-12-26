@@ -37,6 +37,10 @@ fn inventory(agent: Option<VendorId>, kind: Kind, local: bool) -> (Standing, Opt
     (standing, state::scoped(agent, agent, local, standing == Standing::Reads))
 }
 
+pub(super) fn sign_in_pending(log: &chat::ChatLog) -> bool {
+    account_of(log).reconnect()
+}
+
 fn account_of(log: &chat::ChatLog) -> Account {
     let ended = log.over || log.agentless || log.asleep || log.waking;
     let signing = log.login || log.agent_signing.is_some();
