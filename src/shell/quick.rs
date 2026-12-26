@@ -330,7 +330,7 @@ impl Shell {
     /// Words that were dictated, typed in the field of the bar when the bar asked for them and is up. A send word that ends them is not typed (`voice.send_words`, as in a pane) and sends what the
     /// bar holds as Return does; the switch that presses Return after every dictation is the panes' and is not asked here. Whether they were taken.
     pub(super) fn quick_dictated(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let heard = crate::dictation::typing(words, false, &self.config.voice.send_words);
+        let heard = self.voice.draft_typing(words, &self.config.voice.send_words);
         let Some(panel) = &self.quick.panel else {
             // The bar was put away while it listened, and the last of what it heard comes now: it is for the draft that was kept. A bar that is gone sends nothing: a send word is left out.
             if self.quick.capture.words_go_to_draft() {

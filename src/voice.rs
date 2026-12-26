@@ -324,11 +324,15 @@ impl Voice {
         self.config.enabled && self.access_now() == Access::Ready
     }
 
+    pub fn draft_typing(&self, words: &str, commands: &[String]) -> crate::dictation::Typing {
+        self.dictation.delivery(words, false, commands)
+    }
+
     /// What to type for the words that were said, and whether Return follows: it does when the setting says so or `Send voice input` was pressed for this talk (`sends_now`), and when one of
     /// the send words ends them (`dictation::typing`).
     pub fn typing(&mut self, words: &str) -> crate::dictation::Typing {
         let send = self.sends_now();
-        crate::dictation::typing(words, send, &self.config.send_words)
+        self.dictation.delivery(words, send, &self.config.send_words)
     }
 
     /// What is on the screen, in words.

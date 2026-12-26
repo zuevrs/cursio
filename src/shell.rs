@@ -5365,6 +5365,9 @@ impl Shell {
             self.call_hotkey(down, window, cx);
             return;
         }
+        if down && !self.voice.has_the_microphone() && self.call_refuses_dictation(cx) {
+            return;
+        }
         let now = Instant::now();
         let talks = self.voice.talks();
         let typed = if down { self.voice.pressed(now) } else { self.voice.released(now) };

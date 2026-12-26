@@ -1074,9 +1074,13 @@ impl ChatView {
             entries.push(Entry::new(Slot::Voice, voice).listed(move |menu, _, _| menu.item(voice_row())));
         }
         // After the voice, so that where the room is short the two are kept in that order (`Slot::keeping`).
-        if let (Some(wave), Some(agent)) = (wave, self.voice_menu_agent(cx)) {
-            let (view, on) = (cx.entity().downgrade(), self.call_is_on());
-            entries.push(Entry::new(Slot::Wave, wave).listed(move |menu, _, _| menu.item(wave_row(&view, &agent, on))));
+        if let Some(wave) = wave {
+            if let Some(agent) = self.voice_menu_agent(cx) {
+                let (view, on) = (cx.entity().downgrade(), self.call_is_on());
+                entries.push(Entry::new(Slot::Wave, wave).listed(move |menu, _, _| menu.item(wave_row(&view, &agent, on))));
+            } else {
+                entries.push(Entry::new(Slot::Wave, wave));
+            }
         }
         // After the wave, against the voice (`Slot::keeping`): where it is offered it is the rows of the list that stand for it in the overflow.
         entries.extend(screen);

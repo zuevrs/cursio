@@ -1169,9 +1169,13 @@ impl Shell {
         }
     }
 
+    pub(super) fn call_blocks_draft(&self, cx: &App) -> bool {
+        self.call_owns_the_key() || self.talk.seat.as_ref().is_some_and(|seat| seat.intro.is_some() || !self.call_is_spent(seat, cx))
+    }
+
     /// Dictation was asked for while a conversation has the key: it is not begun, and the pill says why.
     pub(super) fn call_refuses_dictation(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.call_owns_the_key() {
+        if !self.call_blocks_draft(cx) {
             return false;
         }
         self.voice.notice(tr!("A call has the microphone. Use its button, or end it").to_string(), Instant::now());
