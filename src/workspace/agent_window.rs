@@ -1197,6 +1197,7 @@ fn shows_in_the_first_window(event: &WorkspaceEvent) -> bool {
             | WorkspaceEvent::Inbox
             | WorkspaceEvent::AddComputer
             | WorkspaceEvent::Tools
+            | WorkspaceEvent::AssistantNotifications
             | WorkspaceEvent::BringInAgents
             | WorkspaceEvent::TakeCursioOut
             | WorkspaceEvent::ScheduleRuns

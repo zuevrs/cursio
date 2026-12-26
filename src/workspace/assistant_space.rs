@@ -264,6 +264,11 @@ impl Workspace {
         match act {
             SpaceAct::Viewed(view) => self.assistants.views.borrow_mut().set(&tie.assistant, view),
             SpaceAct::NewConversation => self.begin_conversation(pane, &tie.assistant, window, cx),
+            SpaceAct::Edit => self.open_assistant_sheet(Some(tie.assistant), window, cx),
+            SpaceAct::Agent => self.open_assistant_preferences(tie.assistant, true, window, cx),
+            SpaceAct::Project => self.open_assistant_preferences(tie.assistant, false, window, cx),
+            SpaceAct::Automations => self.open_assistant_notes_in(tie.assistant.clone(), super::assistant_notes::View::Background, Some(&tie.project), window, cx),
+            SpaceAct::Notifications => cx.emit(WorkspaceEvent::AssistantNotifications),
             SpaceAct::Menu(at) => {
                 let revision = self.assistants_seen().snapshot.get(&tie.assistant).map_or(0, |one| one.revision);
                 self.open_assistant_menu(tie.assistant.clone(), revision, at, window, cx);

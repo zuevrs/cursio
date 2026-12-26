@@ -2024,6 +2024,11 @@ impl SettingsView {
         cx.notify();
     }
 
+    pub fn show_notifications(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Page::Notifications, window, cx);
+        cx.notify();
+    }
+
     /// The Diagnostics page: what `cursio doctor` says of the agents, the session server, the logs and the plugins (the key `cmd-shift-,` and the palette's row).
     pub fn show_diagnostics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Diagnostics, window, cx);

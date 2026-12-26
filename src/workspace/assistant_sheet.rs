@@ -571,6 +571,20 @@ impl Workspace {
         self.open_assistant_sheet_at(id, None, window, cx);
     }
 
+    pub(super) fn open_assistant_preferences(&mut self, id: AssistantId, agent: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_assistant_sheet(Some(id.clone()), window, cx);
+        let Some(sheet) = self.assistants.sheet.as_mut() else { return };
+        if !matches!(&sheet.form, Which::Edit { id: current, .. } if current == &id) {
+            return;
+        }
+        if agent {
+            sheet.more = true;
+            self.assistant_sheet_go(Stop::Agent, window, cx);
+        } else if sheet.ring().contains(&Stop::Projects) {
+            self.assistant_sheet_open_list(Stop::Projects, window, cx);
+        }
+    }
+
     /// The same, standing over the place that asked for it where there is one (`at`, a press on a plus): the menu that was there is the place the sheet takes, and a sheet with no place stands
     /// at the top as every sheet does.
     pub(super) fn open_assistant_sheet_at(&mut self, id: Option<AssistantId>, at: Option<gpui_kit::Point<gpui_kit::Pixels>>, window: &mut Window, cx: &mut Context<Self>) {

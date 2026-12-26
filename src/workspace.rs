@@ -3045,6 +3045,7 @@ pub enum WorkspaceEvent {
     AddComputer,
     /// The settings are to be opened at the tools that agents are given.
     Tools,
+    AssistantNotifications,
     /// A choice about the look of the window was made here, to be written in the file: every machine follows.
     Setting(Pick),
     /// The agent that has waited for the user longest is to be gone to, as its key asks for it.
