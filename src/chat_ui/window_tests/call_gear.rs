@@ -182,27 +182,6 @@ fn the_gear_stands_in_the_strip_while_a_conversation_that_has_begun_goes_on_and_
     assert!(view.read_with(cx, |view, _| view.call_gear().is_none()), "it goes with the call");
 }
 
-#[gpui_kit::test]
-fn the_gear_makes_neither_the_strip_nor_the_field_taller_and_its_menu_moves_neither(cx: &mut TestAppContext) {
-    let hello = Event::Hello { who: "Codex".into(), cwd: "/w".into(), ready: true, session: Some("gear-Codex".into()) };
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello]);
-    show(cx, handle, &view, Some(model(snapshot(Phase::Idle))), None);
-    let before = drawn(cx, handle);
-    show(cx, handle, &view, Some(model(snapshot(Phase::Idle))), Some(gear(true)));
-    let with = drawn(cx, handle);
-    let same = |one: (f32, f32, f32, f32), other: (f32, f32, f32, f32), what: &str| {
-        assert!(one.1 == other.1 && one.3 == other.3, "{what}: it stands where it stood and is as tall as it was: {one:?} against {other:?}");
-    };
-    same(at(&before, "chat-call"), at(&with, "chat-call"), "the strip");
-    same(at(&before, "chat-field"), at(&with, "chat-field"), "the field");
-    let menu = open_the_gear(cx, handle);
-    assert!(menu_is_open(cx, &view), "the press opened the menu");
-    let after = drawn_again_in(cx, handle);
-    same(at(&with, "chat-call"), at(&after, "chat-call"), "the strip, with the menu over the Thread");
-    same(at(&with, "chat-field"), at(&after, "chat-field"), "the field, with the menu over the Thread");
-    assert!(menu.keys().any(|name| name.starts_with("chat-call-gear")), "the menu is drawn: {:?}", menu.keys().collect::<Vec<_>>());
-}
-
 fn drawn_again_in(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
     cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap()
 }
@@ -446,9 +425,13 @@ fn the_transcript_of_the_conversation_stands_between_the_gear_and_the_end_and_a_
     cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-text")).unwrap();
     assert!(asked.borrow().is_empty(), "the transcript opens in the strip and asks the window nothing: {:?}", asked.borrow());
     assert_eq!(field(cx, handle, &view), before, "the draft, the caret and the keyboard are where they were");
-    assert!(drawn(cx, handle).contains_key("chat-call-empty"), "the transcript is open and says that nothing was said");
+    let transcript = drawn(cx, handle);
+    assert!(transcript.contains_key("chat-call-empty"), "the transcript is open and says that nothing was said");
+    assert!(transcript.contains_key("chat-field"), "the composer is available with the transcript open");
     cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-text")).unwrap();
-    assert!(!drawn(cx, handle).contains_key("chat-call-empty"), "a second press shuts it");
+    let closed = drawn(cx, handle);
+    assert!(!closed.contains_key("chat-call-empty"), "a second press shuts it");
+    assert!(!closed.contains_key("chat-field"), "the composer is hidden again");
     assert_eq!(field(cx, handle, &view), before, "and the field is still as it was");
     show(cx, handle, &view, None, None);
     assert!(!drawn(cx, handle).contains_key("call-text"), "no conversation, no transcript of it");

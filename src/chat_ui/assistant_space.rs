@@ -1,7 +1,6 @@
 //! The page of an assistant, which stands where the list of its Thread is until the person goes on into a conversation: who it is (its picture, its name, what it is for and the Project it works in), four
-//! tabs (Overview, Tasks, Memory, History) and, under them, what the records say. The field stays where it is at the foot, so that what is written in it, and the wave beside it, go to THIS conversation:
-//! the page is a front for the Thread, not another Thread, and a message that is sent from the field takes the page away and shows the conversation. So does a press that is refused, for the refusal is
-//! said in the Thread (`ChatView::send_with`): the page gives way to it, and the field is as it was.
+//! tabs (Overview, Tasks, Memory, History) and, under them, what the records say. The page owns the keyboard while the composer is unmounted.
+//! Talk and task drafting reveal this same Thread before handing the keyboard to its field.
 //!
 //! The window knows what the records say (`Workspace::space_of`) and gives it as plain data each frame (`Source`); a press on a line is only an event for the window (`ChatEvent::AssistantSpace`), which reads
 //! the records again before it goes where the line says. What this view keeps is which tab is open and whether the person has gone on into the conversation, and it tells the window when that changes
@@ -144,7 +143,7 @@ impl ChatView {
         let given = given?;
         if !self.assistant_page.restored {
             let page = &mut self.assistant_page;
-            (page.tab, page.away, page.restored) = (given.saved.tab, given.saved.away && !page.asked, true);
+            (page.tab, page.away, page.restored) = (given.saved.tab, starter::restore_thread(given.saved.away, page.asked), true);
         }
         Some(given)
     }
@@ -181,8 +180,12 @@ impl ChatView {
         self.page_moved(cx);
     }
 
-    /// The conversation is what this Thread shows: a message was sent from the field, a press on Send was refused (what refuses it is said in the conversation, which the page stands in front of), or a line
-    /// of the page led to it. The page is only a front, so the conversation is this Thread's own. It asks the window nothing: a Thread that has no page has none to leave.
+    /// Keep the current binding and draft. Leaving also cancels any outstanding History request.
+    fn open_space_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_space(cx);
+        window.focus(&self.focus, cx);
+    }
+
     pub fn leave_space(&mut self, cx: &mut Context<Self>) {
         if !self.assistant_page.given || self.assistant_page.away {
             return;
@@ -381,8 +384,7 @@ impl ChatView {
             .child(glyph(assets::ARROW_RIGHT, crate::controls::ICON_SMALL, dim(theme)))
             .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
-                view.leave_space(cx);
-                view.composer.update(cx, |input, cx| input.focus(window, cx));
+                view.open_space_thread(window, cx);
             }));
         let agent = space.chats.iter().find(|chat| chat.here && !chat.agent.is_empty()).map(|chat| {
             div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(chat.agent.clone()))
@@ -461,8 +463,9 @@ impl ChatView {
                         .text_color(dim(theme))
                         .child(SharedString::from(count.to_string()))
                 }))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
+                    window.focus(&this.focus, cx);
                     this.set_space_tab(tab, cx);
                 }));
             named(button, move || format!("assistant-space-tab-{}", tab.key()))
@@ -544,7 +547,8 @@ impl ChatView {
             let assign = widgets::button("assistant-space-assign", tr!("Draft a task"), widgets::Kind::Secondary, theme)
                 .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
-                    if starter::can_seed(view.composer.read(cx).value().as_ref(), view.edit_session.is_some(), view.editing.is_some()) {
+                    view.open_space_thread(window, cx);
+                    if starter::can_seed(view.composer.read(cx).value().as_ref(), view.edit_session.is_some(), view.editing.is_some(), !view.files.is_empty()) {
                         let words = tr!("Work on this task and report the result here.");
                         view.composer.update(cx, |input, cx| input.set_value(prompt_chips::restored(words, &[]), window, cx));
                         view.caret_to_end_quietly(words, window, cx);
@@ -552,7 +556,6 @@ impl ChatView {
                         view.draft_save_now(cx);
                         cx.notify();
                     }
-                    view.composer.update(cx, |input, cx| input.focus(window, cx));
                 }));
             sections.push(div().w_full().flex().flex_col().gap(px(8.0))
                 .child(part_title(theme, tr!("Tasks")))
@@ -666,6 +669,19 @@ impl ChatView {
             .min_h_0()
             .overflow_y_scroll()
             .child(in_column(div().w_full().px(px(margin)).pt(px(20.0)).pb(px(28.0)).flex().flex_col().gap(px(28.0)).children(body)));
-        named(div().flex_1().min_h_0().flex().flex_col().child(top).child(scrolling), || "assistant-space".to_string()).into_any_element()
+        // Keep the pane's existing focus handle reachable without its field. Search and
+        // other child controls own their keys, including Return on a nonempty draft.
+        let page = div().flex_1().min_h_0().flex().flex_col()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+                let key = &event.keystroke;
+                if view.focus.is_focused(window) && key.key == "enter" && key.modifiers == Default::default() {
+                    cx.stop_propagation();
+                    view.open_space_thread(window, cx);
+                }
+            }))
+            .child(top)
+            .child(scrolling);
+        named(page, || "assistant-space".to_string()).into_any_element()
     }
 }

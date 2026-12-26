@@ -242,6 +242,15 @@ impl Workspace {
                         this.assistants.asked_at = Some(event.position());
                         this.talk_to_assistant(id.as_str(), window, cx);
                         this.assistants.asked_at = None;
+                        // Returning from the current Thread consumes the press without
+                        // switching panes. Hand the keyboard back from the sidebar.
+                        if this.assistant_in_front(cx).as_ref() == Some(&id)
+                            && let Some(tab) = this.tabs.get(this.active)
+                            && let Some(chat) = this.panes.get(&tab.focused).and_then(|pane| pane.chat.as_ref())
+                            && chat.read(cx).space_is_up()
+                        {
+                            window.focus(&chat.read(cx).focus, cx);
+                        }
                     }
                 }
             }))

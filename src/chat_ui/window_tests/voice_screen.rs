@@ -227,16 +227,20 @@ fn a_window_shown_from_the_call_strip_is_taken_back_when_that_call_ends(cx: &mut
 }
 
 #[gpui_kit::test]
-fn the_composer_can_hand_over_a_window_for_the_current_call_only(cx: &mut TestAppContext) {
-    hand_over_during_call(cx, "chat-screen");
+fn the_composer_screen_control_is_hidden_during_a_call(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
+    show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
+    let open = draw_thread(cx, handle);
+    assert!(!open.contains_key("chat-screen") && !open.contains_key("chat-field"));
+    assert!(open.contains_key("call-screen"));
 }
 
 #[gpui_kit::test]
-fn ending_a_call_cancels_the_composer_choice_before_consent(cx: &mut TestAppContext) {
+fn ending_a_call_cancels_the_call_choice_before_consent(cx: &mut TestAppContext) {
     let held = Connected::held();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
     show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
-    opened(cx, handle, "chat-screen");
+    opened(cx, handle, "call-screen");
     pressed(cx, handle, "chat-screen-window");
     assert!(matches!(step(), share::Step::Preview(_)));
     show(cx, handle, &view, None);

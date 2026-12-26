@@ -10,6 +10,8 @@
 //! Where the person is asked about a step, the question stands under the picture and not at the foot, where the strip of the conversation is the only card. Without a conversation there is no
 //! middle, and the card of the share asks at the foot as it always did.
 
+mod call_stage;
+
 use super::screen_card::{asking_card, scope_words};
 use super::screen_choose;
 use super::screen_share::{self, cannot_words};

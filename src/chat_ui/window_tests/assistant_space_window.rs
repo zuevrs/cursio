@@ -1,4 +1,4 @@
-//! The page of an assistant over the Thread (`chat_ui/assistant_space.rs`): where the Thread is an assistant's it shows the page in place of the list, with the field kept at the foot. A tab, a line and the
+//! The page of an assistant over the Thread (`chat_ui/assistant_space.rs`): where the Thread is an assistant's it shows the page in place of the list, without the conversation field. A tab, a line and the
 //! menu of the head are told to the window as asks, and a message that is written leaves the page for the Thread. What the page shows is asked of the window only while the page is drawn. No agent runs: the Thread
 //! is told by hand and the window is a stand-in that only listens; the real window's side of the same asks is `workspace::delegate::tests::assistant_page`.
 
@@ -100,12 +100,14 @@ fn view_of(cx: &mut TestAppContext, view: &Entity<ChatView>) -> View {
 }
 
 #[gpui_kit::test]
-fn the_page_stands_in_place_of_the_list_and_the_field_stays_at_the_foot(cx: &mut TestAppContext) {
+fn the_page_keeps_the_thread_field_out_of_home(cx: &mut TestAppContext) {
     let (_guard, handle, _view, _heard) = up(cx, View::default());
     let names = drawn(cx, handle);
+    // The field only belongs to the conversation, including when a draft is waiting.
+    assert!(!names.iter().any(|name| name == "chat-field"));
     // The page carries the name itself. Only the conversation needs the separate addressee.
     assert!(!names.iter().any(|name| name == "chat-addressee"));
-    for wanted in ["assistant-space", "assistant-space-tab-overview", "assistant-space-tab-tasks", "assistant-space-tab-memory", "assistant-space-tab-history", "assistant-space-name", "chat-field"] {
+    for wanted in ["assistant-space", "assistant-space-tab-overview", "assistant-space-tab-tasks", "assistant-space-tab-memory", "assistant-space-tab-history", "assistant-space-name"] {
         assert!(names.iter().any(|name| name == wanted), "{wanted} is drawn; what is: {names:?}");
     }
 }
@@ -130,7 +132,7 @@ fn a_thread_that_has_said_nothing_has_the_page_and_none_of_the_empty_room(cx: &m
     for room in ["chat-new-agent", "chat-new-folder", "chat-new-where"] {
         assert!(!names.iter().any(|name| name == room), "{room} hangs over the field of the empty room and the page has none: {names:?}");
     }
-    assert!(names.iter().any(|name| name == "chat-field"), "the field stays: {names:?}");
+    assert!(!names.iter().any(|name| name == "chat-field"), "home has no field: {names:?}");
 }
 
 #[gpui_kit::test]
@@ -226,6 +228,7 @@ fn a_message_that_is_written_leaves_the_page_for_the_thread_and_the_page_is_not_
     let (_guard, handle, view, heard) = up(cx, View::default());
     drawn(cx, handle);
     assert!(heard.asked.get().0 > 0, "the page is read while it is drawn");
+    press(cx, handle, "assistant-space-open-thread");
     press(cx, handle, "chat-field");
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| view.type_text("hello", window, cx));
@@ -455,10 +458,13 @@ fn starting_a_task_twice_and_requesting_a_new_conversation_preserve_the_unsent_d
     drawn(cx, handle);
     let draft = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).composer.read(cx).value().to_string());
     press(cx, handle, "assistant-space-assign");
+    assert!(view_of(cx, &view).away);
     let started = draft(cx);
     assert!(!started.is_empty());
+    back_to_the_page(cx, handle, &view);
     press(cx, handle, "assistant-space-assign");
     assert_eq!(draft(cx), started);
+    back_to_the_page(cx, handle, &view);
     press(cx, handle, "assistant-space-new");
     assert_eq!(heard.acts.borrow().last(), Some(&SpaceAct::NewConversation));
     assert_eq!(draft(cx), started);

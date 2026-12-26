@@ -93,14 +93,12 @@ fn the_strip_stands_between_the_rows_and_the_field_as_wide_as_the_card_and_goes_
         }
         // MENDED TO THE NEW FACT: the strip has no switch of hands-free of its own, the gear's list of modes is the one place for it.
         assert!(!open.contains_key("call-hands-free"), "{who}: the way of talking is chosen in the gear: {:?}", strip_names(&open));
-        let (strip, field) = (at(&open, "chat-call"), at(&open, "chat-field"));
-        assert!(strip.1 + strip.3 <= field.1 + 0.5, "{who}: the strip stands over the card: {strip:?} {field:?}");
-        assert!((strip.0 - field.0).abs() <= 0.5 && (strip.2 - field.2).abs() <= 0.5, "{who}: as wide as the card: {strip:?} {field:?}");
+        assert!(!open.contains_key("chat-field") && !open.contains_key("chat-screen"), "{who}: the composer is hidden during the call");
         assert!(view.read_with(cx, |view, _| view.call_is_on()), "{who}: the Thread knows it is in a conversation");
         show(cx, handle, &view, None);
         let gone = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
         assert!(!gone.contains_key("chat-call") && !gone.contains_key("call-end"), "{who}: nothing of it is left: {:?}", strip_names(&gone));
-        assert!((at(&gone, "chat-field").1 - field.1).abs() <= 1.0, "{who}: the field stands where it stood");
+        assert!(gone.contains_key("chat-field"), "{who}: the composer returns after the call");
     }
 }
 
@@ -108,19 +106,16 @@ fn the_strip_stands_between_the_rows_and_the_field_as_wide_as_the_card_and_goes_
 fn over_an_empty_threads_field_the_strip_hangs_from_its_edge_and_nothing_of_the_row_shows_through(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = slash_window(cx, his_thread());
     let rest = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
-    let field = at(&rest, "chat-field");
+    assert!(rest.contains_key("chat-field"));
     show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
     let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
     assert!(open.contains_key("chat-call"), "the strip stands: {:?}", strip_names(&open));
-    let strip = at(&open, "chat-call");
-    assert!(strip.1 + strip.3 <= at(&open, "chat-field").1 + 0.5, "over the field and not on it: {strip:?} {:?}", at(&open, "chat-field"));
-    let moved = (at(&open, "chat-field").1 - field.1).abs();
-    assert!(moved <= 1.0, "the field stays in the middle where it stood: {field:?} then {:?}", at(&open, "chat-field"));
+    assert!(!open.contains_key("chat-field") && !open.contains_key("chat-screen"), "the composer is hidden during the call");
     // The folder and the model are not drawn over the strip: the row that holds them is not shown while the strip is up, and they come back with the field as it was.
     show(cx, handle, &view, None);
     let back = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
     assert!(!back.contains_key("chat-call"));
-    assert!((at(&back, "chat-field").1 - field.1).abs() <= 1.0, "{:?}", names_with(&back, "chat-"));
+    assert!(back.contains_key("chat-field"), "{:?}", names_with(&back, "chat-"));
 }
 
 #[gpui_kit::test]
@@ -167,6 +162,12 @@ fn a_press_for_codex_voice_does_not_send_the_draft_or_start_the_thread_call(cx: 
             click_on(window, cx, button);
         }).unwrap();
         cx.run_until_parked();
+        let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 860.0)).unwrap();
+        if stage == Stage::Listening {
+            assert!(!open.contains_key("chat-field") && !open.contains_key("chat-screen"), "{stage:?}: the composer is hidden");
+        } else if stage == Stage::Ended {
+            assert!(open.contains_key("chat-field"), "the composer returns after the call");
+        }
         assert_eq!(*asked.borrow(), [expected], "{stage:?}");
         asked.borrow_mut().clear();
         assert_eq!(view.read_with(cx, |view, cx| view.draft(cx)), draft, "{stage:?}");
@@ -393,12 +394,29 @@ fn what_was_typed_in_the_field_is_left_alone_by_the_strip_and_by_its_end(cx: &mu
             drawn_in(window, cx, 900.0);
         })
         .unwrap();
+        let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
+        if matches!(phase, Phase::Paused(_)) {
+            assert!(open.contains_key("chat-field"), "{phase:?}: the composer remains available for recovery");
+        } else {
+            assert!(!open.contains_key("chat-field"), "{phase:?}: the composer is hidden");
+        }
         assert_eq!(view.read_with(cx, |view, cx| view.draft(cx)), draft, "{phase:?}: the strip does not take the typed words");
     }
     cx.update_window(handle, |_, window, cx| click_on(window, cx, "call-end")).unwrap();
     assert_eq!(*asked.borrow(), [CallPanelEvent::End]);
     show(cx, handle, &view, None);
     assert_eq!(view.read_with(cx, |view, cx| view.draft(cx)), draft, "the end leaves them in the field: nothing was sent and nothing was discarded");
+    assert!(cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap().contains_key("chat-field"));
+}
+
+#[gpui_kit::test]
+fn a_permission_waiting_during_a_call_keeps_the_composer_available(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = thread_with_rows(cx, "Codex");
+    let mut waiting = snapshot(Phase::Waiting);
+    waiting.ask_waits = true;
+    show(cx, handle, &view, Some(model("Codex", waiting)));
+    let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
+    assert!(open.contains_key("chat-field"), "the Thread remains available while permission waits");
 }
 
 #[gpui_kit::test]
@@ -415,8 +433,12 @@ fn a_narrow_window_still_has_every_way_of_the_strip_inside_it_and_the_head_does_
         let wanted: Vec<&'static str> = view.read_with(cx, |view, _| view.call_plan().expect("a strip").ways.iter().map(|way| way.probe).collect());
         for width in [900.0, 560.0, 420.0, 360.0, 300.0] {
             let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, width)).unwrap();
-            let (strip, field) = (at(&open, "chat-call"), at(&open, "chat-field"));
-            assert!(strip.1 + strip.3 <= field.1 + 0.5, "{who} at {width}: the strip stands over the card, not on it: {strip:?} {field:?}");
+            let strip = at(&open, "chat-call");
+            if matches!(stage, Phase::Paused(_)) {
+                assert!(open.contains_key("chat-field"));
+            } else {
+                assert!(!open.contains_key("chat-field") && !open.contains_key("chat-screen"));
+            }
             for probe in &wanted {
                 assert!(open.contains_key(*probe), "{who} at {width}: {probe} is drawn: {:?}", strip_names(&open));
                 let way = at(&open, probe);
@@ -439,8 +461,8 @@ fn the_places_that_kept_words_may_go_are_drawn_inside_the_strip_at_every_width_a
     let wanted = ["call-discard", "call-queue", "call-steer", "call-main", "call-end"];
     for width in [900.0, 560.0, 420.0, 360.0, 300.0] {
         let open = cx.update_window(handle, |_, window, cx| drawn_in(window, cx, width)).unwrap();
-        let (strip, field) = (at(&open, "chat-call"), at(&open, "chat-field"));
-        assert!(strip.1 + strip.3 <= field.1 + 0.5, "at {width}: the strip stands over the card, not on it: {strip:?} {field:?}");
+        let strip = at(&open, "chat-call");
+        assert!(!open.contains_key("chat-field") && !open.contains_key("chat-screen"));
         for probe in wanted {
             assert!(open.contains_key(probe), "at {width}: {probe} is drawn: {:?}", strip_names(&open));
             let way = at(&open, probe);

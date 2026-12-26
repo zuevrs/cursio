@@ -1,11 +1,24 @@
 //! A starter may only write into an unused composer. Edits can temporarily have no text.
-pub(super) fn can_seed(draft: &str, session: bool, editing: bool) -> bool {
-    draft.is_empty() && !session && !editing
+pub(super) fn can_seed(draft: &str, session: bool, editing: bool, attached: bool) -> bool {
+    draft.is_empty() && !session && !editing && !attached
+}
+
+/// An explicit sidebar visit takes precedence over a saved conversation on first render.
+pub(super) fn restore_thread(saved_away: bool, requested_home: bool) -> bool {
+    saved_away && !requested_home
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacement_opens_the_thread_but_an_explicit_visit_recovers_home() {
+        assert!(restore_thread(true, false));
+        assert!(!restore_thread(true, true));
+        assert!(!restore_thread(false, false));
+        assert!(!restore_thread(false, true));
+    }
 
     #[test]
     fn overnight_work_survives_a_busy_day_without_repeating_live_tasks() {
@@ -19,12 +32,13 @@ mod tests {
 
     #[test]
     fn only_a_blank_unclaimed_draft_accepts_a_starter() {
-        assert!(can_seed("", false, false));
+        assert!(can_seed("", false, false, false));
         for draft in [" ", "\n", "π", "a pending task"] {
-            assert!(!can_seed(draft, false, false));
+            assert!(!can_seed(draft, false, false, false));
         }
-        assert!(!can_seed("", true, false));
-        assert!(!can_seed("", false, true));
+        assert!(!can_seed("", true, false, false));
+        assert!(!can_seed("", false, true, false));
+        assert!(!can_seed("", false, false, true));
     }
 }
 
