@@ -59,8 +59,11 @@ pub(super) struct Scope {
 }
 
 impl Scope {
-    // A project continuation whose account could only be compared by its short
-    // label has no proven access. An empty record contains no grant to replay.
+    fn unverified(agent: &str) -> Self {
+        Self { agent: agent.into(), value: String::new(), name: String::new(), words: String::new() }
+    }
+
+    // An empty record contains no grant to replay.
     fn needs_choice(&self) -> bool {
         self.value.is_empty() && self.name.is_empty() && self.words.is_empty()
     }
@@ -183,7 +186,11 @@ fn scope_file_keyed(home: &Path, key: &str) -> PathBuf {
 /// The record in `path`, where `agent` said it: none where there is none, where it cannot be read, or where another agent said it.
 fn read_scope(path: &Path, agent: &str) -> Option<Scope> {
     let bytes = std::fs::read(path).ok()?;
-    let record: Scope = serde_json::from_slice(&bytes).ok()?;
+    parse_scope(&bytes, agent)
+}
+
+fn parse_scope(bytes: &[u8], agent: &str) -> Option<Scope> {
+    let record: Scope = serde_json::from_slice(bytes).ok()?;
     (record.agent == agent && (!record.value.is_empty() || record.needs_choice())).then_some(record)
 }
 
@@ -198,8 +205,15 @@ fn read_kept(home: &Path, cwd: &Path, session: &str, agent: &str) -> Option<Scop
 }
 
 fn profile_record(home: &Path, cwd: &Path, session: &str, agent: &str, profile: &str) -> Option<Scope> {
-    read_scope(&profile_file(home, cwd, session, agent, profile), agent)
-        .or_else(|| if profile.is_empty() { read_kept(home, cwd, session, agent) } else { None })
+    // Only a missing file permits migration. A damaged record may have held
+    // a pending choice, which an older grant must never supersede.
+    match std::fs::read(profile_file(home, cwd, session, agent, profile)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if profile.is_empty() { read_kept(home, cwd, session, agent) } else { None }
+        }
+        Ok(bytes) => Some(parse_scope(&bytes, agent).unwrap_or_else(|| Scope::unverified(agent))),
+        Err(_) => Some(Scope::unverified(agent)),
+    }
 }
 
 /// What `agent` last said the access of the session `session` was, in the folder `cwd`: the id of the value of its `mode` setting, as the engine of that Thread kept it in the state folder `home`. It is
@@ -250,7 +264,7 @@ fn write_project_record(home: &Path, to: &Path, session: &str, agent: &str, prof
         if written.contains(&path) {
             continue;
         }
-        // Written on the window's own thread, which does not wait for the disk: a record that a power cut leaves empty is no record, and the Thread is then judged by nothing, as it was.
+        // An incomplete quick write requires a fresh access choice on restore.
         if crate::atomic_file::write_quick(&path, &bytes, crate::atomic_file::Mode::Exact(0o600)).is_ok() {
             kept = true;
         } else if record.needs_choice() {
@@ -275,7 +289,7 @@ pub(crate) fn carry_access(home: &Path, from: &Path, to: &Path, session: &str, a
     let Some(dir) = selected.filter(|dir| Said::account_name(dir) == profile) else { return false };
     let Some(full) = dir.file_name().and_then(|name| name.to_str()) else { return false };
     if crate::accounts::valid_profile_name(full).ok() != Some(full) { return false }
-    let pending = Scope { agent: agent.into(), value: String::new(), name: String::new(), words: String::new() };
+    let pending = Scope::unverified(agent);
     write_project_record(home, to, session, agent, full, &pending)
 }
 
@@ -694,7 +708,7 @@ impl Engine {
         profile_file(&self.queue_home(), &self.opts.cwd, session, &self.who, &self.scope_profile())
     }
 
-    /// What the access of the session `session` was when it was last said, kept on disk: none where nothing was kept, where it cannot be read, or where another agent said it.
+    /// A missing history has no baseline. An unverifiable profile requires a choice.
     fn scope_read(&self, session: &str) -> Option<Scope> {
         let home = self.queue_home();
         let profile = self.scope_profile();
@@ -702,7 +716,7 @@ impl Engine {
         // Old records do not identify a managed account. Require a decision
         // without applying or disclosing another profile's access.
         if record.is_none() && !profile.is_empty() && read_kept(&home, &self.opts.cwd, session, &self.who).is_some() {
-            return Some(Scope { agent: self.who.clone(), value: String::new(), name: tr!("Unknown").to_string(), words: String::new() });
+            return Some(Scope::unverified(&self.who));
         }
         record
     }
@@ -723,5 +737,42 @@ impl Engine {
             }
             self.scope.written = Some((path, seen));
         }
+    }
+}
+
+#[cfg(test)]
+mod profile_restore_tests {
+    use super::*;
+    use crate::testkit::scratch::Scratch;
+
+    #[test]
+    fn damaged_profile_cannot_revive_an_older_grant() {
+        let home = Scratch::new("scope-migration");
+        let cwd = home.path().join("project");
+        let old = scope_file(home.path(), &cwd, "s1", "codex");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(old, br#"{"agent":"codex","value":"agent-full-access","name":"Full"}"#).unwrap();
+        assert_eq!(kept_access_in(home.path(), &cwd, "s1", "codex").as_deref(), Some("agent-full-access"));
+        assert!(profile_record(home.path(), &cwd, "s1", "codex", "work").is_none());
+
+        for profile in ["", "work"] {
+            let path = profile_file(home.path(), &cwd, "s1", "codex", profile);
+            std::fs::write(path, b"{").unwrap();
+            assert!(profile_record(home.path(), &cwd, "s1", "codex", profile).unwrap().needs_choice());
+        }
+        assert!(kept_access_in(home.path(), &cwd, "s1", "codex").is_none());
+    }
+
+    #[test]
+    fn foreign_record_requires_choice_until_the_profile_has_its_own_access() {
+        let home = Scratch::new("scope-owner");
+        let cwd = home.path().join("project");
+        let path = profile_file(home.path(), &cwd, "s1", "codex", "work");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let read = || profile_record(home.path(), &cwd, "s1", "codex", "work").unwrap();
+        std::fs::write(&path, br#"{"agent":"other","value":"agent","name":"Agent"}"#).unwrap();
+        assert!(read().needs_choice());
+        std::fs::write(&path, br#"{"agent":"codex","value":"read-only","name":"Read"}"#).unwrap();
+        assert_eq!(read().value, "read-only");
     }
 }
