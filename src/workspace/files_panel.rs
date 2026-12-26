@@ -608,7 +608,7 @@ impl Workspace {
         };
         let (mut another, mut taken_back) = (false, false);
         match self.files.tree.as_mut() {
-            Some(tree) if tree.root() == root => tree.reveal(&shown_cwd),
+            Some(tree) if tree.root() == root => tree.follow_directory(&shown_cwd),
             _ => {
                 // What git leaves out is listed or not as the key `show_ignored_files` says (`show_ignored_changed` tells a tree that is already made). The tree of a folder that was left a moment ago is
                 // taken back as it stood, with the folders it had open (`files_memory`), and read again below: nothing heard the disk while it was away.
@@ -619,7 +619,7 @@ impl Workspace {
                 let kept = self.files.tree_memory.take_tree(&root, show_ignored);
                 taken_back = kept.is_some();
                 let mut tree = kept.unwrap_or_else(|| files::Tree::new_with(root, show_ignored));
-                tree.reveal(&shown_cwd);
+                tree.follow_directory(&shown_cwd);
                 self.files.tree = Some(tree);
                 // The root row that was folded was another folder's: the tree of this one is open.
                 self.files.card.tree_folded = false;
@@ -1099,7 +1099,7 @@ impl Workspace {
         if let Some(tree) = self.files.tree.as_mut()
             && cwd.starts_with(tree.root())
         {
-            tree.reveal(&cwd);
+            tree.follow_directory(&cwd);
             let line = tree.line_of(&cwd);
             if let Some(line) = line {
                 self.scroll_files_to(line, cx);
@@ -1149,7 +1149,7 @@ impl Workspace {
         };
         let mut another = false;
         match self.files.tree.as_mut() {
-            Some(tree) if tree.root() == root => tree.reveal(asked),
+            Some(tree) if tree.root() == root => tree.follow_directory(asked),
             _ => {
                 let mut tree = files::Tree::far(root);
                 tree.set_branch(told.branch.clone());

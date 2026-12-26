@@ -289,6 +289,7 @@ impl ChatView {
             started: list.total() + family.open,
             running: list.working() + family.running,
             helpers_working: list.working(),
+            unread_results: list.recent.iter().filter(|entry| entry.unread).count(),
             asks: list.asks() || !family.asking.is_empty(),
             failed: list.failed() || family.failed,
             refused: family.refused,
@@ -431,9 +432,8 @@ impl ChatView {
         // of the agents opens by itself in the frame in which the ask comes, in the place of a tray that was open. What he does with the tray is his: shut, it stays
         // shut for that ask. The Thread's own question stands over the field and wins (`asking`), as the list of names does (`held_back`): the ask opens its tray
         // when they are gone.
-        if self.pills.foot.hold.ask(&family.asking, &row, asking || held_back) {
-            self.family_list_open();
-        }
+        // Surface a new question without undoing a manual fold in the family tree.
+        self.pills.foot.hold.ask(&family.asking, &row, asking || held_back);
         if held_back {
             self.pills.foot.hold.close();
         }

@@ -60,6 +60,8 @@ pub struct Tree {
     /// The branch the project is on, when it is a clone.
     branch: Option<String>,
     open: BTreeSet<PathBuf>,
+    /// Passive pane updates must respect the folders the user closed.
+    folded_by_user: BTreeSet<PathBuf>,
     listings: HashMap<PathBuf, Listing>,
     /// The files are on another computer. Nothing is read here: what the
     /// folders that are open have is asked of it (`wanted`) and put in as it
@@ -110,6 +112,7 @@ impl Tree {
         let mut tree = Tree {
             branch: ask(&root, move || branch_of(&branch_root)).flatten(),
             open: BTreeSet::new(),
+            folded_by_user: BTreeSet::new(),
             listings: HashMap::new(),
             root,
             far: false,
@@ -140,7 +143,7 @@ impl Tree {
     pub fn far(root: PathBuf) -> Tree {
         let mut open = BTreeSet::new();
         open.insert(root.clone());
-        Tree { root, branch: None, open, listings: HashMap::new(), far: true, changes: Changes::default(), changes_failed: false, show_ignored: false, version: 1, opened: Vec::new() }
+        Tree { root, branch: None, open, folded_by_user: BTreeSet::new(), listings: HashMap::new(), far: true, changes: Changes::default(), changes_failed: false, show_ignored: false, version: 1, opened: Vec::new() }
     }
 
     /// Monotonic revision counter bumped whenever the tree's open folders, listings, branch, or changes are modified.
@@ -245,7 +248,7 @@ impl Tree {
                 break;
             }
             let Some(next) = self.sole_folder(&at).map(|entry| entry.path.clone()) else { break };
-            if self.listings.contains_key(&next) {
+            if self.listings.contains_key(&next) || self.folded_by_user.contains(&next) {
                 break;
             }
             self.open.insert(next.clone());
@@ -275,6 +278,7 @@ impl Tree {
     pub fn collapse_all(&mut self) -> bool {
         let before = self.open.len();
         let root = self.root.clone();
+        self.folded_by_user.extend(self.open.iter().filter(|dir| **dir != root).cloned());
         self.open.retain(|dir| *dir == root);
         let changed = self.open.len() != before;
         if changed {
@@ -287,9 +291,11 @@ impl Tree {
     #[cfg(test)]
     pub fn toggle(&mut self, dir: &Path) {
         if self.open.remove(dir) {
+            self.folded_by_user.insert(dir.to_path_buf());
             self.bump();
             return;
         }
+        self.folded_by_user.remove(dir);
         self.open.insert(dir.to_path_buf());
         self.open_chain_above(dir);
         self.read(dir);
@@ -299,9 +305,11 @@ impl Tree {
     /// Opens or closes a folder without listing it on the UI thread; returns `true` when the folder was opened and needs listing.
     pub fn toggle_deferred(&mut self, dir: &Path) -> bool {
         if self.open.remove(dir) {
+            self.folded_by_user.insert(dir.to_path_buf());
             self.bump();
             return false;
         }
+        self.folded_by_user.remove(dir);
         self.open.insert(dir.to_path_buf());
         self.open_chain_above(dir);
         self.bump();
@@ -322,8 +330,16 @@ impl Tree {
         }
     }
 
+    /// Follow the current directory unless that would undo an explicit fold.
+    pub(crate) fn follow_directory(&mut self, path: &Path) {
+        if !self.folded_by_user.iter().any(|dir| path.starts_with(dir)) {
+            self.reveal(path);
+        }
+    }
+
     /// Opens every folder from the root down to a path, so that it is seen.
     pub fn reveal(&mut self, path: &Path) {
+        self.folded_by_user.retain(|dir| !path.starts_with(dir));
         // On a computer of another kind than this window's own the folders down to the path are told as that computer writes them (`far_path`).
         if self.far
             && let Some(folders) = crate::far_path::folders_down(&self.root, path)
@@ -1078,6 +1094,26 @@ mod tests {
         let tree = Tree::new(dir.clone());
         assert_eq!(names(&tree.rows()), ["src/", ".gitignore", "Cargo.toml", "README.md"]);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn following_updates_respects_a_fold_until_an_explicit_reveal() {
+        let root = PathBuf::from("/project");
+        let branch = root.join("src");
+        let target = branch.join("nested");
+        let mut tree = Tree::far(root.clone());
+        tree.reveal(&target);
+        assert!(tree.is_open(&branch));
+        tree.toggle_deferred(&branch);
+        tree.follow_directory(&target);
+        assert!(!tree.is_open(&branch));
+        tree.follow_directory(&root.join("other"));
+        assert!(!tree.is_open(&branch));
+        tree.reveal(&target);
+        assert!(tree.is_open(&branch));
+        tree.collapse_all();
+        tree.follow_directory(&target);
+        assert!(!tree.is_open(&branch));
     }
 
     #[test]

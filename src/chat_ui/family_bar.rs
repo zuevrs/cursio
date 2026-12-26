@@ -177,12 +177,6 @@ impl ChatView {
         source(cx).kids.into_iter().find(|kin| kin.pane == pane)
     }
 
-    /// The list under the head of the bar is opened, where the person had shut it: a helper's ask that the row has just opened its card for is in that list, and
-    /// what needs the person is not left in a card that shows none of it.
-    pub(super) fn family_list_open(&mut self) {
-        self.family.shut = false;
-    }
-
     fn toggle_family(&mut self, cx: &mut Context<Self>) {
         self.family.shut = !self.family.shut;
         self.family.asked = None;

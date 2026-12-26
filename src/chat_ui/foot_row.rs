@@ -88,6 +88,7 @@ pub(super) struct AgentsFacts {
     /// How many of those are the Thread's own helpers and programs, the ones that its list shows (`subagent_list`): where there are any the chip says `N working`, and where only panes work it
     /// says what it always did (`Agents 3`), since a pane is an agent of its own in a pane of its own.
     pub helpers_working: usize,
+    pub unread_results: usize,
     /// Whether one of the panes that the Thread started asks the person something.
     pub asks: bool,
     /// Whether one of the panes that the Thread started failed.
@@ -119,6 +120,7 @@ impl AgentsFacts {
         self.started > 0
             && self.running == 0
             && self.unreported == 0
+            && self.unread_results == 0
             && !(self.asks || self.failed || self.refused || self.run || self.run_waits)
             && self.offers == 0
             && self.rules == 0
@@ -300,8 +302,14 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
         // The count is every helper that was started, the ones that are over too, and the dot is the state of the one that most wants a look (`agents_dot`). With none started the
         // chip is the refusal's (`Agents`) or the run's (`Workflow`): the card behind it is the same.
         // What is at work in the Thread's own list says so (`2 working`: Cursor's pill, a count of what works and nothing else); the pill that holds only what ended, or only panes, says how many there are (`Agents 3`).
-        let text = if facts.agents.helpers_working > 0 {
+        let text = if facts.agents.asks {
+            tr!("Needs you").to_string()
+        } else if facts.agents.failed {
+            tr!("Failed").to_string()
+        } else if facts.agents.helpers_working > 0 {
             tr_f!("{n} working", n = facts.agents.running)
+        } else if facts.agents.unread_results > 0 {
+            tr_f!("Results {n}", n = facts.agents.unread_results)
         } else if facts.agents.started > 0 {
             tr_f!("Agents {}", facts.agents.started)
         } else if facts.agents.run && !facts.agents.refused && facts.agents.offers == 0 && facts.agents.rules == 0 {
