@@ -155,13 +155,17 @@ impl ChatView {
     }
 
     pub(super) fn assistant_permits(&self, key: &str, cx: &App) -> bool {
-        let page = self.space_given(false, cx);
-        let target = page.as_ref().and_then(|given| given.target.as_ref());
-        let scope = self.terminal.read(cx).draft_scope().and_then(|scope| scope.split_once(':')).map(|(id, _)| id);
-        let Some(id) = target.map(|target| target.assistant.as_str()).or(scope) else {
-            return page.is_none();
+        // A palette command can run inside a Workspace update. The page source reads that same
+        // entity and consumes pending navigation. Use the bound terminal and last rendered owner
+        // instead, but always read the current permissions, even for an already queued command.
+        let terminal = self.terminal.read(cx);
+        let scope = terminal.draft_scope();
+        let owner = scope.and_then(|scope| scope.split_once(':')).map(|(id, _)| id);
+        let target = self.assistant_page.target.as_ref().map(|target| target.assistant.as_str());
+        let Some(id) = target.or(owner) else {
+            return !self.assistant_page.given && scope.is_none();
         };
-        scope.is_none_or(|owner| owner == id) && crate::workspace::assistant_toolbox::access::permits(id, key)
+        owner.is_none_or(|bound| bound == id) && crate::workspace::assistant_toolbox::access::permits(id, key)
     }
 
     /// What the window says of the page now, with what it shows only where the page is the one that is drawn.

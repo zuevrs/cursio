@@ -156,6 +156,7 @@ fn restored_window_reviews_only_consented_live_scopes_and_does_not_move_bad_data
     assert_eq!(wake[0].0, keys[1].1);
     assert_eq!(memory.inspect().revision(), before);
     let broken = fixtures::place("sweep-invalid");
+    std::fs::create_dir_all(broken.parent().unwrap()).unwrap();
     std::fs::write(&broken, b"{").unwrap();
     let invalid = crate::assistants::store::Store::at(broken.clone());
     assert!(sweep::sweep_in(&invalid, &memory, now * 4, &folder).is_empty());

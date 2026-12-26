@@ -1233,6 +1233,15 @@ impl Workspace {
                 let edit = id.clone();
                 acts.push(self.notes_button(format!("assistant-notes-edit-{at}"), tr!("Edit"), widgets::Kind::Quiet, cx, move |this, window, cx| this.notes_begin_edit(edit.clone(), window, cx)));
             }
+            if in_reach && !one.before.is_empty() {
+                let back = id.clone();
+                let label = if one.before.first().is_some_and(|prior| prior.reach != one.reach) {
+                    tr!("Restore Project scope")
+                } else {
+                    tr!("Undo")
+                };
+                acts.push(self.notes_button(format!("assistant-notes-undo-{at}"), label, widgets::Kind::Quiet, cx, move |this, _, cx| this.notes_undo(back.clone(), seen, cx)));
+            }
             if in_reach && one.is_accepted() && (one.reach == Reach::Project || one.required) {
                 let (rule, require) = (id.clone(), !one.required);
                 let words = if require { tr!("Make required") } else { tr!("Make optional") };
@@ -1254,15 +1263,6 @@ impl Workspace {
                         book.reaffirm(&anchor, &current, seen, now)
                     }, cx);
                 }));
-            }
-            if in_reach && !one.before.is_empty() {
-                let back = id.clone();
-                let label = if one.before.first().is_some_and(|prior| prior.reach != one.reach) {
-                    tr!("Restore Project scope")
-                } else {
-                    tr!("Undo")
-                };
-                acts.push(self.notes_button(format!("assistant-notes-undo-{at}"), label, widgets::Kind::Quiet, cx, move |this, _, cx| this.notes_undo(back.clone(), seen, cx)));
             }
             let words = if one.state == State::Proposed { tr!("Dismiss") } else { tr!("Remove") };
             let gone = id.clone();
@@ -1353,6 +1353,9 @@ impl Workspace {
         {
             self.answer_choices(&card.id, project, &card.book, &mut out, cx);
         }
+        let manage = card.project().is_some() && card.clearing.is_none() && card.edit.is_none() && card.recovery.is_none()
+            && card.removing.is_none() && card.choosing.is_none();
+        let mut topics = (manage && card.topics.panel.is_none()).then(|| self.topic_tools(card, window, cx));
         if card.clearing.is_none() {
             if let Some(owner) = card.base.get(&card.id).filter(|owner| owner.is_active()) {
                 let profile = card.id.clone();
@@ -1369,7 +1372,12 @@ impl Workspace {
             }
             out.push(Self::notes_line(tr!("Personality applies across Projects. Only saved decisions guide work in this Project. Memory grants no access.").to_string(), theme.text_dim));
             if card.edit.is_none() && (!shown.is_empty() || !query.is_empty() || card.filter != Filter::All) {
-                out.push(self.notes_well(&card.search, "assistant-notes-search", window, cx));
+                let search = self.notes_well(&card.search, "assistant-notes-search", window, cx);
+                let mut row = div().flex().w_full().gap(px(design::SM)).items_center().child(div().min_w_0().flex_1().child(search));
+                if card.topics.ready() && let Some(tools) = topics.take() {
+                    row = row.child(div().flex_none().child(tools));
+                }
+                out.push(row.into_any_element());
                 let mut filters = Vec::new();
                 for (choice, key, label) in [
                     (Filter::All, "assistant-notes-filter-all", tr!("All")),
@@ -1417,11 +1425,7 @@ impl Workspace {
         } else if shown.is_empty() && query.is_empty() && card.filter == Filter::All {
             out.push(Self::notes_line(nothing_kept_words(card.in_its_own_folder()).to_string(), theme.text_dim));
         }
-        let manage = card.project().is_some() && card.clearing.is_none() && card.edit.is_none() && card.recovery.is_none()
-            && card.removing.is_none() && card.choosing.is_none();
-        if manage && card.topics.panel.is_none() {
-            out.push(self.topic_tools(card, window, cx));
-        }
+        out.extend(topics);
         // Keep the original probe indices and revision checks even when the list is filtered.
         let mut matches: Vec<_> = shown.iter().enumerate().filter(|(_, one)| {
             let title = one.source.as_ref().filter(|source| !query.is_empty() && !source.title.chars().any(char::is_control)
