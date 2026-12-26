@@ -1178,6 +1178,7 @@ impl Engine {
         self.scope_begin(self.switching.is_some());
         // The window of each model that the agent lists, for the ring of an agent that says only the count of tokens (`total_tokens.rs`).
         self.totals.learn(&result);
+        self.models_pending = false;
         self.learn_settings(&result, out);
         // What the adapter tells of its start is said again as a chunk a moment after this answer: that chunk is a note (`failed.rs`, b745).
         self.adapter.startup = self.vendor().and_then(|card| card.acp_quirks.startup_info(&result));
@@ -1755,20 +1756,17 @@ impl Engine {
             );
             return false;
         };
-        if let Some(choice) = setting
-            .choices
-            .iter()
-            .find(|c| c.value == requested || c.name == requested)
-            .or_else(|| {
-                setting
-                    .choices
-                    .iter()
-                    .find(|c| c.value.eq_ignore_ascii_case(requested) || c.name.eq_ignore_ascii_case(requested))
-            })
-        {
+        let named = model_named(&setting.choices, requested);
+        if matches!(named, Named::Many) {
+            if self.wait_for_models(requested) {
+                return true;
+            }
+            self.fatal(not_offered(requested, true, &self.who), out);
+            return false;
+        }
+        if let Named::One(chosen) = named {
             let setting_id = setting.id.clone();
             let before = setting.current.clone();
-            let chosen = choice.value.clone();
             if let Some(session) = self.session.clone() {
                 let call = self.next_id();
                 let (method, params) = match self.older.iter().find(|(own, _)| own == &setting_id) {
@@ -1814,15 +1812,14 @@ impl Engine {
             return true;
         };
         let requested = requested.as_str();
-        // An effort that only the model that is being changed to may offer waits for that model's answer (`model_wait.rs`): the list that is up is the one of the model the agent began in.
-        let may_wait = what == "effort" && self.model_answer_awaited();
+        // A switch can reset even an effort that is already current on the old model.
+        if what == "effort" && (self.model_answer_awaited() || self.model_list_awaited()) {
+            self.defer_for_model(model_wait::Later::Effort(requested.to_string()));
+            return true;
+        }
         let Some(setting) = self.settings.iter().find(|setting| is_it(setting)) else {
             // The word for the setting is part of whole sentences, one for each, and never a noun put into one: a language that inflects it needs each whole.
             if what == "effort" {
-                if may_wait {
-                    self.defer_for_model(model_wait::Later::Effort(requested.to_string()));
-                    return true;
-                }
                 self.effort_note = Some(tr_f!("{who} offers no effort, so `{requested}` was not asked for", who = self.who, requested = requested));
                 return true;
             }
@@ -1845,10 +1842,6 @@ impl Engine {
                 true
             }
             None => {
-                if may_wait {
-                    self.defer_for_model(model_wait::Later::Effort(requested.to_string()));
-                    return true;
-                }
                 let offered: Vec<&str> = setting.choices.iter().map(|choice| choice.value.as_str()).collect();
                 if what == "effort" {
                     self.effort_note = Some(tr_f!(
@@ -2081,7 +2074,7 @@ impl Engine {
 
     /// A model that was asked for by a word that the list of models does not give an id for is said so in the Thread (a note, red, in the words that the window reads as a model that
     /// is not there: `model `x` is not offered by A`) and in the screen of the program, and nothing is sent to the agent. `several` is for a name that two models of the list have.
-    fn model_not_asked(&mut self, word: &str, several: bool, out: &mut Vec<Out>) {
+    pub(super) fn model_not_asked(&mut self, word: &str, several: bool, out: &mut Vec<Out>) {
         let note = not_offered(word, several, &self.who);
         self.line(out, Block::Tool, &format!("{} {note}", self.look.red("\u{2717}")));
         self.window(out, chat::Event::Note { text: note, bad: true });

@@ -6,6 +6,8 @@
 
 use super::*;
 
+mod model_wire { include!("../engine/model_wire.rs"); }
+
 /// The agent's three settings as `session/new` tells them, the model, the effort (`thought_level`) and the mode, each with the one it begins in.
 fn session_with(options: Vec<Value>) -> Value {
     json!({ "jsonrpc": "2.0", "id": 2, "result": { "sessionId": "sess-1", "configOptions": options } })
@@ -54,10 +56,13 @@ fn set_of(sent: &Value) -> (String, String) {
 fn an_offered_effort_and_mode_are_asked_after_the_model_and_before_the_first_prompt() {
     super::super::options::remember_parsed_model(Some("opus".into()));
     super::super::options::remember_parsed_choices(Some("high".into()), Some("plan".into()));
-    let talk = up_with(three());
+    // The effort is now judged after the model acknowledges the switch.
+    let mut talk = up_with(three());
     assert_eq!(set_of(&talk.sent[2]), ("model".to_string(), "opus".to_string()));
-    assert_eq!(set_of(&talk.sent[3]), ("effort".to_string(), "high".to_string()));
-    assert_eq!(set_of(&talk.sent[4]), ("mode".to_string(), "plan".to_string()));
+    assert_eq!(set_of(&talk.sent[3]), ("mode".to_string(), "plan".to_string()));
+    assert_eq!(talk.sent.len(), 4);
+    talk.hears(json!({"jsonrpc":"2.0", "id":talk.sent[2]["id"], "result":{}}));
+    assert_eq!(set_of(&talk.sent[4]), ("effort".to_string(), "high".to_string()));
     assert_eq!(talk.sent[5]["method"], "session/prompt", "the work comes after all three: {:?}", talk.sent);
     assert_eq!(talk.sent.len(), 6);
     assert_eq!(talk.exit, None);

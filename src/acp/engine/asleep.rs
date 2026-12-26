@@ -168,7 +168,10 @@ impl Engine {
     /// What the Thread had, to be asked of the session that is up: what was kept for it, or, where nothing was, what the chips show.
     pub(super) fn carried_chips(&mut self) -> Vec<(String, String)> {
         let kept = self.carried.take();
-        kept.unwrap_or_else(|| self.settings.iter().map(|setting| (setting.id.clone(), setting.current.clone())).collect())
+        let mut choices: Vec<_> = kept.unwrap_or_else(|| self.settings.iter().map(|setting| (setting.id.clone(), setting.current.clone())).collect());
+        // A provider can list effort before model. Restore the model first on wake and account switch.
+        choices.sort_by_key(|(id, _)| !self.settings.iter().any(|setting| setting.id == *id && (id == "model" || setting.category == "model")));
+        choices
     }
 
     /// Whether an update of the session that is being loaded for a wake, or for a return to a session of which the window holds every row (`rows_held`), is dropped: all of what it tells

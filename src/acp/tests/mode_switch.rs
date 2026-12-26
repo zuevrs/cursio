@@ -125,6 +125,19 @@ fn a_request_to_leave_planning_is_the_card_whether_the_switch_is_on_or_not() {
 }
 
 #[test]
+fn conflicting_option_ids_cannot_answer_a_mode_request() {
+    for id in ["allow-once", "  "] {
+        let mut frame = enter_plan_mode(74);
+        frame["params"]["options"][1]["optionId"] = json!(id);
+        let mut talk = claude_thread("default", Some(true));
+        talk.hears(frame);
+        let told = talk.heard();
+        assert_eq!(ask_of(&told).1, chat::AskKind::Permission);
+        assert!(talk.sent.iter().all(|line| line["id"] != json!(74)));
+    }
+}
+
+#[test]
 fn a_request_to_enter_a_mode_that_offers_more_than_a_yes_once_is_the_card() {
     let mut frame = enter_plan_mode(74);
     frame["params"]["options"] = json!([

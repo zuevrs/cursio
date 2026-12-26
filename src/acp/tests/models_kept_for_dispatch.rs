@@ -78,6 +78,23 @@ fn a_thread_keeps_the_models_that_its_agent_says_for_its_account_and_for_no_othe
 }
 
 #[test]
+fn discovery_does_not_replace_an_account_catalog_with_the_current_model() {
+    let profiles = Profiles::new("models-kept-discovery");
+    let mut talk = thread_on(&profiles, "alpha", said("opus", &["opus", "sonnet"]));
+    for (session, flag, values) in [
+        ("s1", "modelsPending", vec!["opus"]),
+        ("old", "modelsListed", vec!["old"]),
+        ("s1", "modelsListed", vec!["opus", "new"]),
+    ] {
+        talk.hears(json!({"jsonrpc":"2.0", "method":"session/update", "params":{"sessionId":session,
+            "update":{"sessionUpdate":"config_option_update", (flag):true, "configOptions":options(values[0], &values)}}}));
+        let expected = if values.len() == 1 { "sonnet" } else { "new" };
+        assert_eq!(kept(&talk, Some("alpha")), strings(&["opus", expected]));
+        assert_eq!(kept(&talk, Some("work")), None);
+    }
+}
+
+#[test]
 fn what_the_agent_says_last_replaces_what_it_said_before() {
     let profiles = Profiles::new("models-kept-last");
     let mut talk = thread_on(&profiles, "alpha", said("opus", &["opus", "sonnet", "haiku"]));
