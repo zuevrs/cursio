@@ -47,12 +47,20 @@ fn read_request(words: &[String]) -> Result<(Request, bool), String> {
     let mut request = Request { access: "read".to_string(), ..Request::default() };
     let mut json = false;
     let mut statement: Option<String> = None;
+    let mut seen = std::collections::HashSet::new();
     let mut at = 0;
     while at < words.len() {
         let word = words[at].as_str();
+        if matches!(word, "--title" | "--statement" | "--access" | "--folder" | "--press") && !seen.insert(word) {
+            return Err(format!("{word} was given twice"));
+        }
         let mut value = || -> Result<String, String> {
             at += 1;
-            words.get(at).cloned().ok_or_else(|| format!("{word} needs a value"))
+            let value = words.get(at).ok_or_else(|| format!("{word} needs a value"))?;
+            if matches!(value.as_str(), "--title" | "--statement" | "--access" | "--folder" | "--file" | "--press" | "--passage" | "--json") {
+                return Err(format!("{word} needs a value"));
+            }
+            Ok(value.clone())
         };
         match word {
             "--title" => request.title = value()?,
@@ -77,6 +85,9 @@ fn read_request(words: &[String]) -> Result<(Request, bool), String> {
     if !matches!(request.access.as_str(), "read" | "edit") {
         return Err("--access is read or edit".to_string());
     }
+    if let Some(press) = &mut request.press {
+        *press = crate::assistant_tasks::line(press, "press", false).map_err(|why| why.to_string())?;
+    }
     request.statement = match statement.as_deref() {
         Some("-") | None => {
             let mut text = String::new();
@@ -92,7 +103,7 @@ fn read_request(words: &[String]) -> Result<(Request, bool), String> {
 }
 
 fn hand(words: &[String]) -> i32 {
-    let (request, json) = match read_request(words) {
+    let (mut request, json) = match read_request(words) {
         Ok(read) => read,
         Err(why) => {
             eprintln!("cursio assistant hand: {why}");
@@ -103,22 +114,32 @@ fn hand(words: &[String]) -> i32 {
         eprintln!("cursio assistant hand: this is not run from a pane of Cursio, so no Thread is asking ($CURSIO_PANE is not set)");
         return EXIT_REFUSED;
     };
-    let key = match assistant_hand::put(&request) {
+    let press = request.press.get_or_insert_with(|| format!("hand-{}", crate::assistant_tasks::id::run_token()));
+    let press = press.clone();
+    let key = match assistant_hand::put_for(&request, pane) {
         Ok(key) => key,
         Err(why) => {
             eprintln!("cursio assistant hand: {why}");
             return 1;
         }
     };
-    match open_door::ask(&open_door::question(&Asked::Hand { pane, key: key.clone() })) {
+    let question = open_door::question(&Asked::Hand { pane, key: key.clone() });
+    let answer = open_door::ask(&question);
+    let accepted = assistant_hand::finish(&key);
+    resolve(answer, accepted.as_deref(), &press, |id| receipt(&Tasks::here(), &press, id, json))
+}
+
+// A lost reply can follow a committed proposal. Never send a second
+// question. Only a consumed offer can have a matching receipt.
+fn resolve(answer: Door, accepted: Option<&str>, press: &str, confirm: impl FnOnce(&str) -> bool) -> i32 {
+    match answer {
         Door::Answered(text) => match Said::read(&text) {
-            Said::Offered(task) => {
-                say_task(&task, "asked", json);
-                0
-            }
-            Said::Begun(task) => {
-                say_task(&task, "waiting", json);
-                0
+            Said::Offered(task) | Said::Begun(task) => {
+                if accepted == Some(task.as_str()) && confirm(&task) {
+                    return 0;
+                }
+                eprintln!("cursio assistant hand: the window did not identify this request, retry with --press {press}");
+                1
             }
             Said::Refused(why) => {
                 eprintln!("cursio assistant hand: {why}");
@@ -134,10 +155,24 @@ fn hand(words: &[String]) -> i32 {
             EXIT_REFUSED
         }
         Door::Failed(why) => {
+            if accepted.is_some_and(confirm) {
+                return 0;
+            }
+            eprintln!("cursio assistant hand: --press {press}");
             eprintln!("cursio assistant hand: {why}");
             1
         }
     }
+}
+
+fn receipt(tasks: &Tasks, press: &str, answer: &str, json: bool) -> bool {
+    let book = tasks.read();
+    let Some(task) = book.by_press(press) else { return false };
+    if answer != task.id.as_str() {
+        return false;
+    }
+    say_task(task.id.as_str(), assistant_hand::standing(task.phase, task.outcome), json);
+    true
 }
 
 fn say_task(task: &str, state: &str, json: bool) {
@@ -148,9 +183,15 @@ fn say_task(task: &str, state: &str, json: bool) {
     }
 }
 
-fn status(words: &[String]) -> i32 {
+fn status_args(words: &[String]) -> Option<(&str, bool)> {
     let json = words.iter().any(|word| word == "--json");
-    let Some(task) = words.iter().find(|word| !word.starts_with("--")) else {
+    let mut ids = words.iter().filter(|word| word.as_str() != "--json");
+    let task = ids.next()?;
+    (!task.starts_with("--") && ids.next().is_none()).then_some((task, json))
+}
+
+fn status(words: &[String]) -> i32 {
+    let Some((task, json)) = status_args(words) else {
         eprintln!("cursio assistant status: which task? (the id that `hand` said)");
         return 2;
     };
@@ -169,5 +210,55 @@ fn status(words: &[String]) -> i32 {
             eprintln!("cursio assistant status: {why}");
             EXIT_REFUSED
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(input: &str) -> Vec<String> {
+        input.split_whitespace().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn only_a_matching_window_and_record_can_report_success() {
+        let id = crate::assistant_tasks::id::OperationId::fresh(|_| false).unwrap().to_string();
+        let other = crate::assistant_tasks::id::OperationId::fresh(|_| false).unwrap().to_string();
+        let accepted = Some(id.as_str());
+        for reply in [Said::Offered(id.clone()), Said::Begun(id.clone())] {
+            assert_eq!(resolve(Door::Answered(reply.line()), accepted, "p", |task| task == id), 0);
+            assert_ne!(resolve(Door::Answered(reply.line()), accepted, "p", |_| false), 0);
+            assert_ne!(resolve(Door::Answered(reply.line()), None, "p", |_| panic!("no receipt")), 0);
+        }
+        for reply in [Said::Offered(other), Said::Begun("bad".into()), Said::Refused(id.clone()), Said::Shown] {
+            assert_ne!(resolve(Door::Answered(reply.line()), accepted, "p", |_| panic!("unrelated")), 0);
+        }
+        assert_eq!(resolve(Door::Failed(String::new()), accepted, "p", |task| task == id), 0);
+        assert_ne!(resolve(Door::Failed(String::new()), None, "p", |_| panic!("lost")), 0);
+        assert_eq!(resolve(Door::Nobody, None, "p", |_| panic!("offline")), EXIT_REFUSED);
+    }
+
+    #[test]
+    fn hand_preserves_scope_and_retry_identity() {
+        let args = words("--title Check --statement Review --file a --file b --passage log=a=b --press p1 --json");
+        let (request, json) = read_request(&args).unwrap();
+        assert!(json);
+        assert_eq!(request.access, "read");
+        assert_eq!(request.files, ["a", "b"]);
+        assert_eq!(request.passages[0].text, "a=b");
+        assert_eq!(request.press.as_deref(), Some("p1"));
+        assert_eq!(read_request(&args).unwrap().0, request);
+    }
+
+    #[test]
+    fn ambiguous_or_incomplete_arguments_never_reach_the_window() {
+        for tail in ["--press", "--press --json", "--press p --press q", "--access read --access edit", "--access delete", "--passage log", "--unknown"] {
+            assert!(read_request(&words(&format!("--title Check --statement Review {tail}"))).is_err(), "{tail}");
+        }
+        for args in ["--json", "a b", "a --other", "--other a"] {
+            assert!(status_args(&words(args)).is_none());
+        }
+        assert_eq!(status_args(&words("--json a")), Some(("a", true)));
     }
 }
