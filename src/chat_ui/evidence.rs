@@ -24,6 +24,7 @@ const MOST_ROWS: usize = 12;
 /// was seen of the task.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Evidenced {
+    pub key: String,
     pub said: String,
     pub result: Rc<Assessment>,
 }
@@ -362,10 +363,11 @@ impl ChatView {
     }
 
     /// What the window made of the task that the helper `pane` did, for the row that said `said`: a row of that helper that said something else is another result, and has none of this.
-    fn evidence_of(&self, pane: u32, said: &str, cx: &App) -> Option<Rc<Assessment>> {
+    fn evidence_of(&self, ix: usize, pane: u32, said: &str, cx: &App) -> Option<Rc<Assessment>> {
         let source = self.evidence.source.as_ref()?;
         let told = source(cx);
-        told.by_pane.get(&pane).filter(|one| one.said == said).map(|one| one.result.clone())
+        let Item::Report { task_key: Some(key), .. } = self.terminal.read(cx).chat()?.items.get(ix)? else { return None };
+        told.by_pane.get(&pane).filter(|one| one.key == *key && one.said == said).map(|one| one.result.clone())
     }
 
     /// Whether the row at `ix` is the newest result of the helper `pane` in this Thread: what stands now is put under that one only.
@@ -417,7 +419,7 @@ impl ChatView {
         if state != AgentState::Done {
             return None;
         }
-        let result = self.evidence_of(pane, said, cx)?;
+        let result = self.evidence_of(ix, pane, said, cx)?;
         let rows = proof_rows(&result);
         if rows.is_empty() || !self.is_newest_result(ix, pane, cx) {
             return None;

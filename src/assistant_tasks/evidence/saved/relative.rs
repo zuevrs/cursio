@@ -9,6 +9,12 @@ pub(super) fn plain(root: &str, path: &str) -> bool {
         && !path.split('/').any(|piece| piece.starts_with(".env") || piece.ends_with(".pem") || piece.ends_with(".key"))
 }
 
+/// A read-only report can retain historical counts without a patch.
+/// An edit needs a complete anchor to become the baseline of a later look.
+pub(super) fn can_keep(has_place: bool, anchor: Option<&str>, partial: bool) -> bool {
+    !has_place || anchor.is_some() && !partial
+}
+
 /// A missing observation never agrees with another missing observation.
 pub(super) fn same_snapshot(saved: Option<&str>, observed: Option<&str>, partial: bool, current: bool) -> bool {
     current && !partial && saved.is_some() && saved == observed
@@ -17,6 +23,14 @@ pub(super) fn same_snapshot(saved: Option<&str>, observed: Option<&str>, partial
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unbound_edits_do_not_poison_a_second_look() {
+        assert!(can_keep(false, None, false));
+        assert!(!can_keep(true, None, false));
+        assert!(!can_keep(true, Some("snapshot"), true));
+        assert!(can_keep(true, Some("snapshot"), false));
+    }
 
     #[test]
     fn only_a_complete_and_matching_snapshot_can_keep_a_pass() {

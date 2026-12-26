@@ -35,6 +35,7 @@ const MOST_ROWS: usize = 200;
 /// The row that a result was told as, in the Thread of the assistant.
 struct Row {
     task: OperationId,
+    round: u32,
     /// What the row said when it was told: the line stands under a row that says this and under no other of the same helper.
     said: String,
     /// When it was told, counted by the window and not by a clock: the oldest rows go first.
@@ -80,7 +81,9 @@ impl Looked {
 
     /// Whether the Thread `parent` is told something for the row of the helper `child` that said `said`.
     fn shows(&self, parent: PaneId, child: PaneId, said: &str) -> bool {
-        self.told.get(&parent).and_then(|told| told.by_pane.get(&child)).is_some_and(|one| one.said == said)
+        let Some(row) = self.rows.get(&(parent, child)) else { return false };
+        self.told.get(&parent).and_then(|told| told.by_pane.get(&child))
+            .is_some_and(|one| one.said == said && one.key == row.task.report_key(row.round) && one.result.binding.task == row.task)
     }
 
     /// Lets go of the oldest rows (and of what was made of them) when there are more than the most.
@@ -319,7 +322,9 @@ impl Workspace {
                 if files != proof.paths.len() || proof.partial {
                     lines.push(tr!("Changes unverified").to_string());
                 }
-                lines.extend(proof.paths.iter().cloned());
+                if same {
+                    lines.extend(proof.paths.iter().cloned());
+                }
                 Some(lines)
             }).await;
             let _ = this.update(cx, |this, cx| {
@@ -356,44 +361,63 @@ impl Workspace {
     /// A helper that has no pane here is looked at by no one: its Thread is where the checks are read, and a Worktree alone does not say which task it was for.
     pub(super) fn delegate_note_result(&mut self, parent: PaneId, child: PaneId, task: &OperationId, said: &str, cx: &mut Context<Self>) {
         let held = self.delegate.stores.tasks.read().get(task).map(|held| (held.report.clone(), held.tree, held.round));
-        let Some((report, tree, round)) = held else { return };
+        let Some((Some(report), tree, round)) = held else { return };
         if child == 0 {
             return;
         }
         let looked = &mut self.delegate.evidence;
         looked.count += 1;
         let order = looked.count;
-        looked.rows.insert((parent, child), Row { task: task.clone(), said: said.to_string(), order });
+        // A follow-up can have exactly the same text. Retire the old
+        // projection before the asynchronous look at its replacement.
+        if looked.rows.get(&(parent, child)).is_some_and(|row| row.task != *task || row.round != round || row.said != said)
+            && let Some(lines) = looked.told.get_mut(&parent)
+        {
+            Rc::make_mut(lines).by_pane.remove(&child);
+        }
+        looked.rows.insert((parent, child), Row { task: task.clone(), round, said: said.to_string(), order });
         // Another result for the same task is the answer to a follow-up, after the helper worked on: it stands from its own first look and not from where the round before it stood, which the helper was
         // asked to move on from. The same result told again (the Thread of the assistant came back from its history and tells its rows) is not another: it keeps what it was seen to stand on, so that a
         // result that is out of date is not made current by being told once more.
-        if looked.reported.get(task.as_str()) != report.as_ref() || looked.rounds.get(task.as_str()).is_some_and(|old| *old != round) {
+        if looked.reported.get(task.as_str()) != Some(&report) || looked.rounds.get(task.as_str()).is_some_and(|old| *old != round) {
             looked.saved.forget(task);
             looked.ledger.forget(task);
-            looked.rounds.remove(task.as_str());
             looked.base.remove(task.as_str());
             looked.folders.remove(task.as_str());
             // The folder that the Worktree was when the task ended, where its record kept it, is the one that every look and every press is held to from the start: a result that this window gets to
             // only after Cursio started again, or long after it was written, is not read from whatever was made at the place of the Worktree meanwhile.
-            if let (Some(tree), Some(_)) = (tree, &report) {
+            if let Some(tree) = tree {
                 looked.folders.insert(task.as_str().to_string(), tree);
             }
-            match report {
-                Some(report) => looked.reported.insert(task.as_str().to_string(), report),
-                None => looked.reported.remove(task.as_str()),
-            };
+            looked.reported.insert(task.as_str().to_string(), report);
         }
+        looked.rounds.insert(task.as_str().to_string(), round);
         looked.trim();
         self.delegate_look_at(parent, child, cx);
     }
 
     /// Asks for a look at the task of the row of the helper `child` in the Thread `parent`: what the window holds is gathered here, and git is read in the background.
     fn delegate_look_at(&mut self, parent: PaneId, child: PaneId, cx: &mut Context<Self>) {
-        let Some(task_id) = self.delegate.evidence.rows.get(&(parent, child)).map(|row| row.task.clone()) else { return };
+        let Some(row) = self.delegate.evidence.rows.get(&(parent, child)) else { return };
+        let task_id = row.task.clone();
         let Some(task) = self.delegate.stores.tasks.read().get(&task_id).cloned() else { return };
+        if task.round != row.round || self.delegate.evidence.reported.get(task_id.as_str()) != task.report.as_ref() {
+            return;
+        }
+        let Some(origin) = identity(&task) else { return };
+        if let Some((held, words)) = self.delegate_refused(&task_id) {
+            // Denial needs no Git read and supersedes any pending observation.
+            let said = row.said.clone();
+            self.delegate.evidence.asked.remove(&(parent, child));
+            let hidden = assess(&held, self.delegate.stores.tasks.now(), &Shut(words), &GitWitness::default(), &Told::default());
+            self.delegate_put_line(parent, child, said, hidden, cx);
+            return;
+        }
+        if self.delegate_parent_of(&task.caller, cx) != Some(parent) {
+            return;
+        }
         // The Thread that is in the pane of the helper now: its conversation, and what it holds of the calls. Whether it is the one that did the task is for the look to say.
-        let allowed = permitted(&self.delegate.stores.people, &task);
-        let thread = self.panes.get(&child).filter(|_| allowed).and_then(|pane| {
+        let thread = self.panes.get(&child).and_then(|pane| {
             let terminal = pane.terminal.read(cx);
             if self.assistant_waits_for_tie(child) || !Self::assistant_agent_matches(terminal, &task.executor.agent) {
                 return None;
@@ -402,7 +426,6 @@ impl Workspace {
         });
         let kept = self.delegate.evidence.base.get(task_id.as_str()).cloned();
         let round = task.round;
-        let origin = identity(&task);
         let tasks = self.delegate.stores.tasks.clone();
         let was = self.delegate.evidence.folders.get(task_id.as_str()).copied();
         let (now, reach) = (self.delegate.stores.tasks.now(), self.delegate.stores.people.clone());
@@ -415,7 +438,7 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     let facts = Told { thread: thread.as_ref().map(|(name, items)| (name.as_str(), items.as_slice())), kept: kept.as_ref(), folder: was, ..Told::default() };
-                    let result = if allowed && permitted(&reach, &task) {
+                    let result = if permitted(&reach, &task) {
                         assess(&task, now, &reach, &GitWitness::default(), &facts)
                     } else {
                         let denied = Shut(tr!("The assistant may not be used in that folder now").to_string());
@@ -437,7 +460,7 @@ impl Workspace {
 
     /// A look came back, with the folder of the Worktree as it was found. It is let go of when the row is gone, when another look was asked for the row after it, or when it is not of the task that the
     /// row was told for. Otherwise it is taken in, and the Thread is told only when that changes what it was told.
-    fn delegate_looked(&mut self, parent: PaneId, child: PaneId, ticket: u64, round: u32, origin: Option<String>, (result, root, folder): (Assessment, Option<PathBuf>, Option<WorktreeId>), cx: &mut Context<Self>) {
+    fn delegate_looked(&mut self, parent: PaneId, child: PaneId, ticket: u64, round: u32, origin: String, (result, root, folder): (Assessment, Option<PathBuf>, Option<WorktreeId>), cx: &mut Context<Self>) {
         let looked = &self.delegate.evidence;
         if looked.asked.get(&(parent, child)) != Some(&ticket) {
             return;
@@ -445,11 +468,13 @@ impl Workspace {
         let Some((task, said)) = looked.rows.get(&(parent, child)).map(|row| (row.task.clone(), row.said.clone())) else { return };
         let book = self.delegate.stores.tasks.read();
         let Some(current) = book.get(&task) else { return };
-        if result.binding.task != task || current.round != round || identity(current) != origin {
+        if result.binding.task != task || current.round != round || identity(current).as_ref() != Some(&origin) {
             return;
         }
-        // A reused pane may now be showing another assistant or project.
+        // A missing tie forbids publishing. It can also be the result of
+        // revocation, so recheck existing lines for withdrawal before returning.
         if self.delegate_parent_of(&current.caller, cx) != Some(parent) {
+            self.delegate_hold_lines(cx);
             return;
         }
         // The look was made under the answer of its own moment, and the allowances may have said no since (the assistant was put away while git was read): what it read is not put under the row then. Where
@@ -473,7 +498,6 @@ impl Workspace {
             Some(root) => looked.roots.insert(task.as_str().to_string(), root),
             None => looked.roots.remove(task.as_str()),
         };
-        looked.rounds.insert(task.as_str().to_string(), round);
         if matches!(result.summary.standing, Standing::Current)
             && !result.summary.gaps.contains(&Gap::Withheld)
             && !result.summary.gaps.contains(&Gap::NoThread)
@@ -488,7 +512,7 @@ impl Workspace {
         }
         let Some(held) = looked.ledger.get(&task) else { return };
         let mut told = looked.told.get(&parent).map(|told| (**told).clone()).unwrap_or_default();
-        told.by_pane.insert(child, Evidenced { said, result: Rc::new(held.clone()) });
+        told.by_pane.insert(child, Evidenced { key: task.report_key(round), said, result: Rc::new(held.clone()) });
         looked.told.insert(parent, Rc::new(told));
         if let Some(chat) = self.panes.get(&parent).and_then(|pane| pane.chat.clone()) {
             chat.update(cx, |chat, cx| chat.evidence_changed(child, cx));
@@ -510,9 +534,14 @@ impl Workspace {
     /// Puts `result` as the line under the row of the helper `child` in the Thread `parent` that said `said`, in the ledger and in what the Thread is told, and has the Thread draw it again.
     fn delegate_put_line(&mut self, parent: PaneId, child: PaneId, said: String, result: Assessment, cx: &mut Context<Self>) {
         let looked = &mut self.delegate.evidence;
+        let Some(row) = looked.rows.get(&(parent, child)) else { return };
+        if row.task != result.binding.task {
+            return;
+        }
+        let key = row.task.report_key(row.round);
         looked.ledger.take(result.clone());
         let mut told = looked.told.get(&parent).map(|told| (**told).clone()).unwrap_or_default();
-        told.by_pane.insert(child, Evidenced { said, result: Rc::new(result) });
+        told.by_pane.insert(child, Evidenced { key, said, result: Rc::new(result) });
         looked.told.insert(parent, Rc::new(told));
         if let Some(chat) = self.panes.get(&parent).and_then(|pane| pane.chat.clone()) {
             chat.update(cx, |chat, cx| chat.evidence_changed(child, cx));
@@ -591,6 +620,8 @@ impl Workspace {
         let allowed = self.delegate.stores.tasks.read().get(&task).is_some_and(|held| {
             same_round(self.delegate.evidence.rounds.get(task.as_str()).copied(), held.round)
                 && self.delegate.evidence.reported.get(task.as_str()) == held.report.as_ref()
+                && self.delegate_parent_of(&held.caller, cx) == Some(parent)
+                && crate::assistant_tasks::evidence::Binding::of(held) == bound
                 && permitted(&self.delegate.stores.people, held)
         });
         if !allowed {

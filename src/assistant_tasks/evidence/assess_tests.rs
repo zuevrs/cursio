@@ -372,6 +372,11 @@ fn saved_evidence_survives_reload_without_the_tool_or_its_output() {
         vec![Detail::Output("private_output".into()), Detail::Exit(101)])];
     let witness = Canned::new(Ok(found(vec![change("src/lib.rs")], "")));
     let result = assess(&task, clock(), &Open::default(), &witness, &with_thread("thread-persist", &rows));
+    let mut unbound = task.clone();
+    unbound.tree = None;
+    assert!(Proof::collect(&unbound, &result).is_none());
+    let again = assess(&unbound, clock(), &Open::default(), &witness, &with_thread("thread-persist", &rows));
+    assert!(result.same_as(&again));
     let proof = Proof::collect(&task, &result).unwrap();
     let encoded = serde_json::to_string(&proof).unwrap();
     for secret in ["cargo", "private_argument", "private_output", "private-call"] {
@@ -410,6 +415,9 @@ fn saved_evidence_survives_reload_without_the_tool_or_its_output() {
     assert!(Proof::read(&changed).is_none());
     reopened.round += 1;
     assert!(Proof::read(&reopened).is_none());
+    let next = assess(&reopened, clock(), &Open::default(), &witness, &Facts::default());
+    assert!(matches!(next.summary.standing, Standing::Current));
+    assert!(Proof::collect(&reopened, &next).is_some());
 }
 
 #[test]

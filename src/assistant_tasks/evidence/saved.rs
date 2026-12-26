@@ -10,6 +10,8 @@ pub(crate) const FIELD: &str = "result_evidence_v1";
 #[serde(deny_unknown_fields)]
 pub(crate) struct Proof {
     key: String,
+    #[serde(default)]
+    round: Option<u32>,
     seal: String,
     anchor: Option<String>,
     pub files: usize,
@@ -57,13 +59,25 @@ fn paths<'a>(task: &Operation, names: impl Iterator<Item = &'a str>) -> Vec<Stri
 
 impl Proof {
     fn seal(&self) -> Option<String> {
-        digest(&(&self.key, &self.anchor, self.files, &self.paths, self.checks, self.partial))
+        let fields = (&self.key, &self.anchor, self.files, &self.paths, self.checks, self.partial);
+        match self.round {
+            Some(round) => digest(&(round, fields)),
+            None => digest(&fields),
+        }
+    }
+
+    // A follow-up retains extension fields from the previous report. Only
+    // a sealed, strictly earlier round may be ignored as a foreign baseline.
+    pub(super) fn previous_round(task: &Operation) -> bool {
+        let Some(value) = task.other.get(FIELD) else { return false };
+        let Ok(proof) = serde_json::from_value::<Self>(value.clone()) else { return false };
+        proof.round.is_some_and(|round| round < task.round) && proof.seal().as_ref() == Some(&proof.seal)
     }
 
     pub fn read(task: &Operation) -> Option<Self> {
         let proof: Self = serde_json::from_value(task.other.get(FIELD)?.clone()).ok()?;
         let counts = [proof.checks.passed, proof.checks.failed, proof.checks.stale, proof.checks.skipped, proof.checks.unknown, proof.checks.not_run];
-        if proof.seal != proof.seal()? || proof.files > 1_000_000 || proof.key != identity(task)?
+        if proof.round.is_some_and(|round| round != task.round) || proof.seal != proof.seal()? || proof.files > 1_000_000 || proof.key != identity(task)?
             || counts.into_iter().any(|count| count > 1_000_000) {
             return None;
         }
@@ -81,13 +95,19 @@ impl Proof {
         }
         let current = matches!(result.summary.standing, Standing::Current) && task.tree.is_some() && task.tree == WorktreeId::of_task(task);
         let anchor = result.stamp.as_ref().filter(|_| current).and_then(|stamp| digest(&stamp.anchor));
+        // An edit without a bound snapshot cannot survive a restart. Saving
+        // an empty anchor would also invalidate the next live observation.
+        let partial = result.summary.gaps.contains(&Gap::Partly);
+        if !relative::can_keep(task.place.is_some(), anchor.as_deref(), partial) {
+            return None;
+        }
         let paths = if current {
             paths(task, result.details.files.rows.iter().map(|row| row.change.path.as_str()))
         } else {
             Vec::new()
         };
-        let mut proof = Self { key: identity(task)?, seal: String::new(), anchor, paths, files: result.summary.files.files,
-            checks: result.summary.checks, partial: result.summary.gaps.contains(&Gap::Partly) };
+        let mut proof = Self { key: identity(task)?, round: Some(task.round), seal: String::new(), anchor, paths, files: result.summary.files.files,
+            checks: result.summary.checks, partial };
         proof.seal = proof.seal()?;
         Some(proof)
     }

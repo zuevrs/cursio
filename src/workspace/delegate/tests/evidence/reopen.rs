@@ -65,6 +65,26 @@ fn opened(cx: &mut TestAppContext, world: &World, pane: PaneId, told: &Evidenced
 }
 
 #[gpui_kit::test]
+fn identical_reports_in_different_rounds_get_separate_evidence(cx: &mut TestAppContext) {
+    let (world, file) = lab(cx, "evidence-identical-rounds");
+    let op = begin_by_press(cx, &world, "Check the parser");
+    ran(cx, &world, CHILD, "first", "cargo test", Some(101));
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "Finished.");
+    let before = told_of(cx, &world, CHILD).expect("first assessment");
+    assert_eq!(before.result.details.checks.rows.len(), 1);
+    hears(cx, &world, CHILD, &[Event::User { text: "Check again".into(), queued: false, files: Vec::new() }]);
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "Finished.");
+    let next = told_of(cx, &world, CHILD).expect("follow-up assessment");
+    assert_ne!(before.key, next.key);
+    assert_eq!(next.key, task_of(&world, &op).id.report_key(1));
+    assert!(next.result.details.checks.rows.is_empty());
+    assert_eq!(next.result.summary.checks.counted(), 0);
+    deliver(cx, &world, None, &op, "Check the parser", "Finished.");
+    assert_eq!(reports(cx, &world).len(), 2);
+    assert!(Rc::ptr_eq(&next.result, &told_of(cx, &world, CHILD).unwrap().result));
+}
+
+#[gpui_kit::test]
 fn the_answer_to_a_follow_up_stands_from_its_own_first_look_and_not_from_where_the_round_before_it_stood(cx: &mut TestAppContext) {
     let (world, file) = lab(cx, "evidence-round");
     let Some((base, trees)) = worktrees(&world, &["only"]) else { return println!("SKIPPED: git is not here") };

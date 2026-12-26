@@ -177,6 +177,7 @@ pub fn assess(task: &Operation, now: u64, reach: &dyn Reach, witness: &dyn Witne
     // removed or restored without leaving a timestamp newer than the report.
     if matches!(standing, Standing::Current) && let Some(files) = seen
         && task.other.contains_key(super::saved::FIELD)
+        && !super::saved::Proof::previous_round(task)
     {
         match super::saved::Proof::read(task) {
             Some(proof) if proof.differs(&files.anchor, files.changes.totals.files) => {
