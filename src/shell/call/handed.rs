@@ -28,15 +28,17 @@ impl Shell {
     pub(in crate::shell) fn call_can_be_handed_to(&self, thread: &str, cx: &App) -> bool {
         self.talk.turns.is_some()
             && self.talk.seat.as_ref().is_some_and(|seat| seat.intro.is_none())
-            && self.call_seat_in_front(cx)
-            && share::with(|ui| ui.handed_to(thread))
+            && self.call_thread_in_front(cx).as_deref() == Some(thread)
+            && share::with(|ui| ui.handed_to(thread) && ui.live().is_some_and(|live| live.turned.is_none()))
     }
 
     /// Whether the conversation is listened to from the strip now: its press is open (the strip is lit by nothing else), the conversation has its seat, and the hand-over and the strip stand. It is asked at every beat and
     /// at every change of focus, so that a conversation whose hand-over is over is told, in that moment, that the person is not where it is.
     pub(in crate::shell) fn call_is_handed(&self) -> bool {
         let Some(press) = self.strip_call_press() else { return false };
-        self.talk.seat.as_ref().is_some_and(|seat| seat.intro.is_none()) && press.stage() == Stage::Open && share::with(|ui| ui.handed_to(press.thread()))
+        self.talk.seat.as_ref().is_some_and(|seat| seat.intro.is_none())
+            && press.stage() == Stage::Open
+            && share::with(|ui| ui.handed_to(press.thread()) && ui.live().is_some_and(|live| live.listening && live.turned.is_none()))
     }
 
     /// Whether the person is in the app that the screen was handed to, with the strip that says so up, for the Thread in front of this window that the conversation is tied to: their own "Switch to" is live and
@@ -72,6 +74,10 @@ impl Shell {
     /// listening. What it had kept of what was said before it stood still is the person's, as always, and is not sent by this.
     pub(in crate::shell) fn call_handed_begins(&mut self, press: &Arc<Press>, window: &mut Window, cx: &mut Context<Self>) {
         // The strip is lit first, by the answer of the window (`Press::opened`): a press that was ended while it waited, or whose share is gone, lights nothing and opens nothing.
+        if !self.call_can_be_handed_to(press.thread(), cx) {
+            press.closed();
+            return;
+        }
         if !press.opened() {
             return;
         }

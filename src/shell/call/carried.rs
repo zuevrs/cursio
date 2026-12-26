@@ -12,6 +12,8 @@
 //! stands still as it does when the window is left. It is never gone on with by itself, and a press of "Switch to" that comes while it stands still carries nothing: its next listening is the person's own
 //! press of the strip's microphone (`call_handed_begins`).
 
+mod handoff;
+use handoff::Handoff;
 use super::*;
 use crate::screen::attended_host::bridge::{Desktop, Press};
 use crate::screen::attended_ui as share;
@@ -33,6 +35,7 @@ pub(super) struct Carry {
     since: Instant,
     /// Cursio's window was seen out of front while it was carried: the person is in the other app, and their coming back to Cursio is the end of it.
     left: bool,
+    transfer: Handoff,
 }
 
 impl Carry {
@@ -95,10 +98,11 @@ impl Shell {
             }
             return;
         }
-        if self.call_carry_stands(window, cx) {
+        if !pressed && let Some(transfer) = self.call_carry_stands(window, cx) {
             let away = !crate::notify::window_active(window);
             if let Some(carry) = self.talk.seat.as_mut().and_then(|seat| seat.carry.as_mut()) {
                 carry.left |= away;
+                carry.transfer = transfer;
             }
         } else {
             self.call_carry_ends();
@@ -122,7 +126,7 @@ impl Shell {
         }
         let Some(thread) = self.call_thread_in_front(cx) else { return };
         let Some(seat) = self.talk.seat.as_ref() else { return };
-        if seat.intro.is_some() || seat.focus != Some(true) || !self.call_goes_on_by_itself(now) {
+        if seat.intro.is_some() || seat.focus != Some(true) || !self.call_goes_on_by_itself(now, &thread) {
             return;
         }
         let Some(Shown { window: Some(of), up: true, turned: false, fronting, handed, .. }) = shown(&thread) else { return };
@@ -135,33 +139,38 @@ impl Shell {
         }
         let left = !crate::notify::window_active(window);
         if let Some(seat) = self.talk.seat.as_mut() {
-            seat.carry = Some(Carry { thread, window: of, press, since: now, left });
+            let transfer = if handed { Handoff::Confirmed } else { Handoff::Pending };
+            seat.carry = Some(Carry { thread, window: of, press, since: now, left, transfer });
         }
     }
 
     /// Whether everything that the carrying stands on holds now.
-    fn call_carry_stands(&self, window: &Window, cx: &App) -> bool {
-        let Some(carry) = self.talk.seat.as_ref().and_then(|seat| seat.carry.as_ref()) else { return false };
+    fn call_carry_stands(&self, window: &Window, cx: &App) -> Option<Handoff> {
+        let carry = self.talk.seat.as_ref()?.carry.as_ref()?;
         let now = self.call_clock();
         // The person who is back in Cursio is where the conversation is with no hand-over at all: it is theirs there as it always is, and the strip is not lit for it.
         if carry.left && crate::notify::window_active(window) {
-            return false;
+            return None;
         }
-        if self.call_thread_in_front(cx).as_deref() != Some(carry.thread.as_str()) || !self.call_goes_on_by_itself(now) {
-            return false;
+        if self.call_thread_in_front(cx).as_deref() != Some(carry.thread.as_str()) || !self.call_goes_on_by_itself(now, &carry.thread) {
+            return None;
         }
-        let Some(strip) = shown(&carry.thread) else { return false };
+        let strip = shown(&carry.thread)?;
         let on_its_way = strip.fronting && now.saturating_duration_since(carry.since) <= FRONT_WAIT;
-        strip.up && strip.lit && !strip.turned && strip.window.as_ref() == Some(&carry.window) && (strip.handed || on_its_way)
+        if !strip.up || !strip.lit || strip.turned || strip.window.as_ref() != Some(&carry.window) {
+            return None;
+        }
+        carry.transfer.observe(strip.handed, on_its_way)
     }
 
     /// Whether the conversation listens by itself and is going: hands-free, with nothing that stands it still, ends it or shuts its microphone (a pause of any kind, the person's mute, a lost permission or
     /// microphone, the person's stop of the voice, an end).
-    fn call_goes_on_by_itself(&self, now: Instant) -> bool {
+    fn call_goes_on_by_itself(&self, now: Instant, _thread: &str) -> bool {
         #[cfg(target_os = "macos")]
         if let Some(direct) = self.talk.direct.as_ref() {
             return direct.controlling() && self.talk.seat.as_ref().is_some_and(|seat|
-                share::with(|ui| ui.owner().and_then(|owner| ui.call_of(owner)) == Some(seat.number)));
+                share::with(|ui| ui.call_of(_thread) == Some(seat.number) && ui.live().is_some_and(|live|
+                    live.reach == share::Reach::Work && live.paused.is_none() && !live.scope.is_display())));
         }
         let Some(snapshot) = self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now)) else { return false };
         snapshot.mode == Mode::HandsFree && snapshot.armed && !snapshot.muted && !matches!(snapshot.phase, Phase::Paused(_) | Phase::Ended(_))

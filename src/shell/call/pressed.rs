@@ -5,6 +5,8 @@
 //! conversation to say: that it was pressed only where the host proved it, that the host refused it, or that it could not be proved. The host is asked once. What it does not answer in time is told as not
 //! confirmed and is never asked again, and nothing of the order is ever sent to the Thread in its place.
 
+mod recipient;
+
 use super::*;
 use crate::voice::turns::Press;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -115,7 +117,19 @@ impl Shell {
     /// The press that the conversation decided on goes to the host, once, and what it comes to is brought to the conversation by the beat (`call_presses_over`). Nothing is sent to the Thread, and nothing is sent
     /// to it afterwards whatever the host says: a Thread that cannot be named any more comes to a press that was not made.
     pub(super) fn call_press(&mut self, turn: TurnId, press: Press, workspace: &Entity<Workspace>, pane: PaneId, cx: &mut Context<Self>) {
-        let thread = workspace.read(cx).voice_chat_to_say(pane, cx).map(|(chat, _)| crate::screen::attended::thread_name(chat.entity_id().as_u64()));
+        // The pane can still show the old chat after an account switch.
+        // Never dispatch under that client's lease or redirect to a new tab.
+        let source = workspace.read(cx);
+        let chat = source.voice_chat_to_say(pane, cx).map(|(chat, moved)| {
+            (crate::screen::attended::thread_name(chat.entity_id().as_u64()), moved)
+        });
+        let target = source.voice_target(pane, cx).ok();
+        let thread = recipient::recipient(
+            self.talk.turns.as_ref().and_then(|turns| turns.binding()),
+            target.as_ref().map(|target| &target.binding),
+            chat,
+            self.call_thread_in_front(cx),
+        );
         let since = self.call_clock();
         let presses = &mut self.talk.presses;
         match thread {
