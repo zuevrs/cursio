@@ -21,6 +21,7 @@
 //! of `chat_states`, and the screen they all sit in is `render.rs`.
 
 use super::*;
+use super::render::empty_assistant::Placement;
 use gpui_kit::LayoutId;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -803,11 +804,11 @@ impl ChatView {
     /// What the root holds for the field in this frame, where it stands in the middle (`middle`) or at the foot: the block of the room with
     /// its spacer, or the composer alone. Where motion is wanted the field comes drawn from where it was drawn last (`slide`), with the
     /// list of offers or the menu that is open over it kept under the head while it moves; where it is not, the field is where it stands.
-    pub(super) fn field_placed(&self, middle: bool, composer: Div, hang: Option<AnyElement>, lift: f32, screen_over_row: bool, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn field_placed(&self, middle: bool, assistant_start: Placement, composer: Div, hang: Option<AnyElement>, lift: f32, screen_over_row: bool, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         if !middle {
             self.placing.marks.row_top.set(None);
         }
-        let mut placed = if middle { self.in_the_middle(composer, hang, lift, screen_over_row, window, cx) } else { vec![composer.into_any_element()] };
+        let mut placed = if middle { self.in_the_middle(assistant_start, composer, hang, lift, screen_over_row, window, cx) } else { vec![composer.into_any_element()] };
         if !widgets::moves() {
             self.placing.slide.borrow_mut().forget();
             self.placing.marks.slid.set(0.0);
@@ -1050,7 +1051,7 @@ impl ChatView {
     /// (`hang`: the starters, or the line of the start), all one block in the middle of the pane, and as much room under it as over it (to a
     /// point, which is the one that `pad_for` says). What hangs takes no room of its own, so that the field does not move when the starters
     /// come or go (a list is open, or one was sent).
-    pub(super) fn in_the_middle(&self, composer: Div, hang: Option<AnyElement>, lift: f32, screen_over_row: bool, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn in_the_middle(&self, assistant_start: Placement, composer: Div, hang: Option<AnyElement>, lift: f32, screen_over_row: bool, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let marks = &self.placing.marks;
         let margin = self.column_margin();
         let gap = crate::scale::lens(S2 + lift);
@@ -1071,7 +1072,8 @@ impl ChatView {
         let height_mark = self.height_mark(lift, cx);
         // The row is drawn where the pane has the room for it WHOLE (`stands`: the measure of the frames): it is the one place that says the folder, the branch and where the work runs in an
         // empty Thread, and the place where they are chosen (the line under the card is gone, the owner's A1395).
-        let draws_row = stands;
+        // Keep the assistant's return control at the top when an overlay needs this row.
+        let draws_row = stands && assistant_start != Placement::AtTop;
         if !draws_row {
             marks.row_top.set(None);
         }
@@ -1082,7 +1084,15 @@ impl ChatView {
                 .relative()
                 .flex()
                 .flex_col()
-                .children(draws_row.then(|| self.room_row(screen_over_row, window, cx)))
+                .children(if !draws_row {
+                    None
+                } else if assistant_start == Placement::ByField {
+                    self.addressee_head(margin, cx).map(|head| {
+                        named(div().on_children_prepainted(self.row_listener()).child(head), || "chat-assistant-start".to_string()).into_any_element()
+                    })
+                } else {
+                    Some(self.room_row(screen_over_row, window, cx))
+                })
                 .child(gap_over)
                 .child(composer.pb(px(0.0)).child(height_mark))
                 .child(gap_under)
@@ -1097,6 +1107,10 @@ impl ChatView {
             placed.push(div().flex_none().h(px(1.0)).into_any_element());
         }
         placed
+    }
+
+    pub(super) fn assistant_row_visible(&self, lift: f32, screen_over_row: bool) -> bool {
+        row_stands_now(&self.rest.marks, &self.placing.marks, lift) && !screen_over_row && !self.dictation_over_the_row() && !self.call_over_the_row()
     }
 
     /// The listener that reads how high the row's parts stand (`Marks::row_high`): from the top of the highest to the foot of the lowest, where they were laid out, which is also what

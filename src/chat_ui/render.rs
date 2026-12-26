@@ -1,4 +1,7 @@
 use super::*;
+
+#[path = "empty_assistant.rs"]
+pub(super) mod empty_assistant;
 use crate::whole_letters::WholeLetters as _;
 use super::view_styled::DraftKeys as _;
 use gpui_kit::Keystroke;
@@ -1595,11 +1598,18 @@ impl ChatView {
         let agentless = self.terminal.read(cx).chat().is_some_and(|log| log.agentless);
         // The empty room has the quiet line of tips under its field, where the setting is on and the pane has the room for it (`tips`); the states are held beside it, as they were.
         // Where the agent has no `/init` that the Thread can run and the folder has no rules file, the offer to have one written stands in the place of the tips (`rules_offer`, b4769).
-        let rules = if hanging { self.rules_offer_line(cx) } else { None };
+        forget_named("chat-assistant-start");
+        let assistant_start = empty_assistant::placement(
+            start.room_is_alive && self.addressee(cx).is_some(),
+            middle && self.assistant_row_visible(lift, screen_over_row),
+        );
+        let thread_start = assistant_start == empty_assistant::Placement::Thread;
+        let onboarding = hanging && thread_start;
+        let rules = if onboarding { self.rules_offer_line(cx) } else { None };
         if rules.is_none() {
             forget_named("chat-rules");
         }
-        let tips = if hanging && rules.is_none() { self.tips_line(window, cx) } else { None };
+        let tips = if onboarding && rules.is_none() { self.tips_line(window, cx) } else { None };
         if tips.is_none() {
             forget_named("chat-tips");
         }
@@ -1666,8 +1676,12 @@ impl ChatView {
         // room, and the field would be painted under it for nothing. A picture of the list or a scene stands behind a conversation too (`backdrops::calm_of`): the Thread
         // that no state covers is `open`.
         let sheet = self.omp_sheet.is_some() || self.picker_sheet.is_some();
-        let backdrop = glyph_field::paint::room(self, super::backdrops::Room { empty: alive, open: !covered, sheet }, &who, window, cx);
-        let placed = if spaced { Vec::new() } else { self.field_placed(middle, composer, hang, lift, screen_over_row, window, cx) };
+        let backdrop = if thread_start {
+            glyph_field::paint::room(self, super::backdrops::Room { empty: alive, open: !covered, sheet }, &who, window, cx)
+        } else {
+            Vec::new()
+        };
+        let placed = if spaced { Vec::new() } else { self.field_placed(middle, assistant_start, composer, hang, lift, screen_over_row, window, cx) };
         // Where a window is shown to the agent, the Thread's head is the Voice screen's: the window and the agent's reach, to pause, stop or change it from. Where a conversation is held as
         // well, the middle is its too: what the agent saw, in place of the list (`voice_screen.rs`).
         let (voice_head, voice_middle) = match self.voice_screen(margin, window, cx) {
@@ -1675,7 +1689,13 @@ impl ChatView {
             None => (None, None),
         };
         let voice_middle = voice_middle.or(call_stage);
-        let head = voice_head.or_else(|| if spaced || voiced { None } else { self.addressee_head(margin, cx) });
+        let head = voice_head.or_else(|| {
+            if spaced || voiced || assistant_start == empty_assistant::Placement::ByField {
+                None
+            } else {
+                self.addressee_head(margin, cx)
+            }
+        });
         named(
             div()
                 .size_full()
