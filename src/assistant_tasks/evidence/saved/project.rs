@@ -6,9 +6,9 @@ pub(crate) struct ProjectTree<'a>(pub(crate) &'a Operation);
 
 impl ProjectTree<'_> {
     fn belongs(&self, place: &Place) -> bool {
-        self.0.place.as_ref() == Some(place) && crate::assistant_tasks::checkout::belongs(
-            Path::new(&self.0.folder), Path::new(&place.path), Path::new(&place.cwd), &place.branch,
-        ).is_some()
+        self.0.place.as_ref() == Some(place) && crate::assistant_tasks::checkout::scoped(
+            Path::new(&self.0.folder), Path::new(&place.path), Path::new(&place.cwd), &place.branch, &place.commit, false,
+        )
     }
 }
 

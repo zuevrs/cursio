@@ -9,11 +9,11 @@
 use super::Fault;
 use super::deliver::{DeliveryClaim, Ending};
 use super::dispatch::Dispatcher;
-use super::evidence::WorktreeId;
+use super::evidence::{Reach, WorktreeId};
 use super::id::OperationId;
 use super::phase::Phase;
 use super::ports::{Failed, Notice};
-use super::record::{Delivery, Link};
+use super::record::{Access, Delivery, Link, Operation};
 use super::refusal::Refused;
 #[cfg(any(test, not(feature = "gui")))]
 use super::steer::Actor;
@@ -72,6 +72,16 @@ pub(crate) fn stopped_row(task: &super::record::Operation) -> Option<(String, Li
 }
 
 impl Dispatcher<'_> {
+    pub(super) fn verified_return(&self, task: &Operation) -> Option<WorktreeId> {
+        let place = task.place.as_ref()?;
+        self.people.still(task).ok()?;
+        let cwd = std::path::Path::new(&place.cwd);
+        if !super::dispatch::in_scope(task, cwd, false) {
+            return None;
+        }
+        task.tree
+    }
+
     /// Synchronous sources report the current round of the Thread.
     pub fn finished(&self, from: &Link, end: &End<'_>) -> Result<Finished, Refused> {
         let id = self.task_of(from)?;
@@ -89,12 +99,15 @@ impl Dispatcher<'_> {
         }
         // Ask Git outside the book's write lock. An unverified return cannot
         // supply a folder for a successful result.
-        let tree = task.place.as_ref().and_then(|place| {
-            let cwd = std::path::Path::new(&place.cwd);
-            if super::dispatch::in_scope(&task, cwd, false) { WorktreeId::of_task(&task) } else { None }
-        });
+        let tree = self.verified_return(&task);
         let fresh = self.tasks.change(|book, now| {
             book.check_report(&id, key)?;
+            let current = book.get(&id).ok_or_else(|| Fault::Unknown(id.clone()))?;
+            if current.child != task.child || current.executor != task.executor || current.owner != task.owner
+                || current.place != task.place || current.tree != task.tree || current.digest != task.digest
+            {
+                return Err(Fault::NotClaimed(id.clone()));
+            }
             book.finish(&id, end.how, end.words, now, tree)
         })?;
         let told = self.deliver_for(&id, Some(key))?;
@@ -108,9 +121,24 @@ impl Dispatcher<'_> {
     }
 
     fn deliver_for(&self, id: &OperationId, key: Option<&str>) -> Result<Told, Refused> {
+        // A closed parent can reopen long after the worker finished. Leave
+        // the result owed until its own checkout can be verified again.
+        let saved = self.task(id)?;
+        let round = id.report_key(saved.round);
+        if key.is_some_and(|expected| expected != round) {
+            return Err(Fault::NotClaimed(id.clone()).into());
+        }
+        if saved.delivery == Delivery::Owed && saved.access == Access::Edit
+            && saved.host.is_empty() && saved.outcome == Some(super::phase::Outcome::Done)
+            && (self.verified_return(&saved).is_none() || !super::evidence::saved::unchanged(&saved))
+        {
+            return Err(Refused::Isolation("the task result could not be verified".into()));
+        }
         let (claim, mark) = match self.tasks.change(|book, now| {
-            if let Some(key) = key {
-                book.check_report(id, key)?;
+            book.check_report(id, &round)?;
+            let current = book.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?;
+            if current.delivery == Delivery::Owed && current != &saved {
+                return Err(Fault::NotClaimed(id.clone()));
             }
             let claim = book.claim_delivery(id, self.run, now)?;
             Ok((claim, book.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?.delivery.clone()))

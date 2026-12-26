@@ -39,6 +39,19 @@ pub(crate) fn identity(task: &Operation) -> Option<String> {
         (&task.place, &task.tree, child, task.round, task.attempt, &task.digest, task.made, &task.access, &task.title, report)))
 }
 
+// Only compare a baseline recorded for this report. Older tasks may have
+// no evidence, and a follow-up has its own round.
+pub(crate) fn unchanged(task: &Operation) -> bool {
+    if !task.other.contains_key(FIELD) || Proof::previous_round(task) {
+        return true;
+    }
+    let Some(proof) = Proof::read(task) else { return false };
+    let Some(place) = &task.place else { return false };
+    let Ok(found) = ProjectTree(task).look(place) else { return false };
+    proof.has_snapshot() && !proof.partial && found.patch.whole && !found.changes.partly
+        && !proof.differs(&found.anchor, found.changes.totals.files)
+}
+
 mod relative;
 use relative::plain;
 
@@ -156,5 +169,72 @@ impl Proof {
             self.put(book.op_mut(at));
             Ok(true)
         }).unwrap_or(false)
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::super::scene::{git, write};
+    use crate::assistant_tasks::deliver::Ending;
+    use crate::assistant_tasks::fakes::{Reply, Rig, commit_repo};
+    use crate::assistant_tasks::fixtures::{child, edits};
+    use crate::assistant_tasks::record::Delivery;
+    use crate::assistant_tasks::recover::Choice;
+    use crate::assistant_tasks::refusal::Refused;
+    use crate::assistant_tasks::report::End;
+    use std::path::Path;
+
+    #[test]
+    fn interrupted_edit_returns_only_on_its_own_branch_after_reopen() {
+        let rig = Rig::new("edit-return-branch");
+        let project = &rig.world.root;
+        if !commit_repo(project) {
+            println!("SKIPPED: git is unavailable");
+            return;
+        }
+        let original = git(project, &["rev-parse", "HEAD"]);
+        write(project, "README.md", "local");
+        let id = rig.waiting_as(&edits(&rig.world, "press"));
+        rig.agents.script([Reply::LostAfter("disconnected")]);
+        rig.dispatcher("first").dispatch(&id, &rig.here()).unwrap_err();
+        let place = rig.op(&id).place.unwrap();
+        let tree = Path::new(&place.path);
+        assert_eq!(rig.agents.seen()[0].folder.as_path(), tree);
+        write(tree, "README.md", "worker");
+        git(tree, &["commit", "--no-gpg-sign", "-qam", "worker"]);
+        let tip = git(tree, &["rev-parse", "HEAD"]);
+        assert_ne!(tip, original);
+
+        git(tree, &["switch", "-qc", "alternate"]);
+        let next = rig.dispatcher("second");
+        assert_eq!(next.restore_window().unwrap().unsure, vec![id.clone()]);
+        assert!(rig.op(&id).child.is_none());
+        assert!(next.dispatch(&id, &rig.here()).is_err());
+        let adopt = Choice::Adopt { native: "unverified".into() };
+        assert!(matches!(next.reconcile(&id, adopt), Err(Refused::Isolation(_))));
+        assert!(rig.op(&id).child.is_none());
+        git(tree, &["switch", "-q", &place.branch]);
+        assert_eq!(next.restore_window().unwrap().adopted, vec![id.clone()]);
+        let task = rig.op(&id);
+        let link = child(&task.child.unwrap().native);
+        let end = End { how: Ending::Done, words: "completed" };
+        rig.parent.script([Reply::Nothing("closed")]);
+        next.finished_for(&link, &id.report_key(task.round), &end).unwrap();
+        assert_eq!(rig.op(&id).delivery, Delivery::Owed);
+
+        git(tree, &["switch", "-q", "alternate"]);
+        let reopened = rig.dispatcher("third");
+        reopened.restore_window().unwrap();
+        assert_eq!(reopened.deliver_owed().unwrap().waiting, vec![id.clone()]);
+        assert!(matches!(reopened.deliver(&id), Err(Refused::Isolation(_))));
+        assert!(rig.parent.heard().is_empty());
+        git(tree, &["switch", "-q", &place.branch]);
+        assert_eq!(reopened.deliver_owed().unwrap().delivered, vec![id.clone()]);
+        assert!(reopened.deliver_owed().unwrap().delivered.is_empty());
+        assert_eq!(rig.parent.heard().len(), 1);
+        assert_eq!(rig.agents.seen().len(), 1);
+        assert_eq!(git(tree, &["rev-parse", "HEAD"]), tip);
+        assert_eq!(git(project, &["rev-parse", "HEAD"]), original);
+        assert_eq!(std::fs::read(project.join("README.md")).unwrap(), b"local");
     }
 }

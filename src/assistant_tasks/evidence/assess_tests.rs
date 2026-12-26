@@ -524,7 +524,9 @@ fn reopened_files_require_the_reported_branch_even_at_the_same_commit() {
     let saved = serde_json::to_vec(&task).unwrap();
     let review = || {
         let task: Operation = serde_json::from_slice(&saved).unwrap();
-        Proof::read(&task).unwrap().matches(&inspect(&task))
+        let current = Proof::read(&task).unwrap().matches(&inspect(&task));
+        assert_eq!(super::saved::unchanged(&task), current);
+        current
     };
     assert!(review());
     git(&root, &["switch", "-qc", "peer"]);

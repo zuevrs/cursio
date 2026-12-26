@@ -216,6 +216,9 @@ impl Dispatcher<'_> {
             let Some(current) = book.get(&op.id) else { return Ok(false) };
             // The lookup ran outside the file lock. A retry can have the same phase and timestamp.
             if current.start != op.start
+                || current.place != op.place
+                || current.tree != op.tree
+                || current.digest != op.digest
                 || current.follows != op.follows
                 || current.stops != op.stops
                 || current.phase != op.phase
@@ -239,6 +242,18 @@ impl Dispatcher<'_> {
 
     /// What a look for the Thread of a try that had no answer found: a Thread that is there is the task's; anything else leaves the task not sure.
     fn settle(&self, op: &Operation, found: Found, done: &mut Restored) -> Result<(), Fault> {
+        // An interrupted start may already have produced commits. Reattach
+        // only to its own checkout, without replaying the start.
+        if matches!(found, Found::Live { .. } | Found::Resting { .. }) && !self.can_adopt(op) {
+            if op.phase == Phase::Waiting {
+                self.change_once(op, &mut done.unsure, |book, id, now| {
+                    book.start_unproven(id, "the task branch could not be verified", now)
+                })?;
+            } else {
+                done.unsure.push(op.id.clone());
+            }
+            return Ok(());
+        }
         match found {
             Found::Live { native } | Found::Resting { native, .. } => {
                 // A person can rule out this attempt and start another while the lookup is in flight.
@@ -266,11 +281,24 @@ impl Dispatcher<'_> {
         Ok(())
     }
 
+    pub(super) fn can_adopt(&self, op: &Operation) -> bool {
+        op.access != super::record::Access::Edit || !op.host.is_empty() || self.verified_return(op).is_some()
+    }
+
     /// Settles a task whose start could not be proven, as a person said what became of it. A Thread that a person says was started is linked like any other.
     #[cfg(any(test, not(feature = "gui")))]
     pub fn reconcile(&self, id: &OperationId, choice: Choice) -> Result<(), Refused> {
         let adopted = matches!(choice, Choice::Adopt { .. });
-        self.tasks.change(|book, now| book.reconcile(id, choice, now))?;
+        let saved = self.task(id)?;
+        if adopted && !self.can_adopt(&saved) {
+            return Err(Refused::Isolation("the task branch could not be verified".into()));
+        }
+        self.tasks.change(|book, now| {
+            if book.get(id) != Some(&saved) {
+                return Err(Fault::NotClaimed(id.clone()));
+            }
+            book.reconcile(id, choice, now)
+        })?;
         if adopted {
             let op = self.task(id)?;
             if let Some(child) = &op.child {

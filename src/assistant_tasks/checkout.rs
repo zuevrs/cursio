@@ -44,6 +44,14 @@ pub(crate) fn belongs(project: &Path, root: &Path, cwd: &Path, branch: &str) -> 
     linked(root, cwd, branch)?;
     let project = project.canonicalize().ok()?;
     let (top, expected) = repository(&project)?;
+    // Git permits a forced second checkout of the project's branch.
+    // Compare the private HEADs even when both currently name the same commit.
+    let dot = top.join(".git");
+    let owner = if dot.is_dir() { dot } else { pointer(&dot)? };
+    let head = note(&owner.join("HEAD"))?;
+    if head.trim_end() == format!("ref: refs/heads/{branch}") {
+        return None;
+    }
     let real_cwd = cwd.canonicalize().ok()?;
     let real_root = root.canonicalize().ok()?;
     let (actual, repo) = repository(&real_cwd)?;
@@ -88,6 +96,19 @@ pub(super) fn scoped(project: &Path, root: &Path, cwd: &Path, branch: &str, base
     let within = |dir: &Path, args: &[&str]| {
         crate::worktree::ask_within(dir, args, std::time::Duration::from_secs(3)).ok()
     };
+    // A branch ref can itself be symbolic. Resolve the whole chain before
+    // accepting edits, including after a restart.
+    let symbolic = ["symbolic-ref", "-q", "HEAD"];
+    let expected = format!("refs/heads/{branch}");
+    if within(root, &symbolic).as_ref() != Some(&expected) {
+        return false;
+    }
+    // Detached projects have no branch to share. A failed query is not
+    // proof of detachment.
+    let Some(owner) = within(project, &["rev-parse", "--symbolic-full-name", "HEAD"]) else { return false };
+    if owner == expected || owner.is_empty() {
+        return false;
+    }
     let head = ["rev-parse", "--verify", "HEAD"];
     if starting {
         within(project, &head).as_deref() == Some(base) && within(root, &head).as_deref() == Some(base)
@@ -167,6 +188,22 @@ mod tests {
         assert_eq!(fs::read(project.join("item")).unwrap(), b"local");
         let base = std::str::from_utf8(&head).unwrap().trim();
         let check = |starting| scoped(&project, &tree, &tree, "worker", base, starting);
+        assert!(check(true));
+        let original = git(&project, &["symbolic-ref", "HEAD"]);
+        let original = std::str::from_utf8(&original).unwrap().trim();
+        git(&project, &["switch", "-q", "--ignore-other-worktrees", "worker"]);
+        assert!(!check(true));
+        assert!(!check(false));
+        git(&project, &["switch", "-q", original.strip_prefix("refs/heads/").unwrap()]);
+        git(&project, &["symbolic-ref", "refs/heads/alias", "refs/heads/worker"]);
+        git(&project, &["symbolic-ref", "HEAD", "refs/heads/alias"]);
+        assert!(!check(false));
+        git(&project, &["symbolic-ref", "HEAD", original]);
+        git(&project, &["symbolic-ref", "--delete", "refs/heads/alias"]);
+        git(&tree, &["symbolic-ref", "refs/heads/worker", original]);
+        assert!(!check(false));
+        git(&tree, &["symbolic-ref", "--delete", "refs/heads/worker"]);
+        git(&tree, &["update-ref", "refs/heads/worker", base]);
         assert!(check(true));
         let peer = scratch.join("peer");
         git(&project, &["worktree", "add", "-qb", "peer", "../peer"]);
