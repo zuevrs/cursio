@@ -119,3 +119,59 @@ fn an_async_failure_reaches_only_the_current_preview() {
     assert_eq!(outcome(current, vec![(old, Spoke::Finished), (current, failure)]), Err(Wrong::Voice(NoVoice::Unavailable)));
     assert_eq!(outcome(current, vec![(current, Spoke::Finished)]), Ok(true));
 }
+
+#[test]
+fn a_missing_narrator_does_not_interrupt_another_windows_preview_and_can_return() {
+    let script = Script::default();
+    floor_with(&script);
+    let mut first = crate::config::VoiceConfig::default();
+    first.speech_voice = "a".into();
+    let mut second = first.clone();
+    second.speech_voice = "b".into();
+    let playing = play_config(&first, "en", Some("ru-RU")).unwrap();
+    assert!(!playing.matches_config(&second));
+    assert!(matches!(play_config(&second, "ru", None), Err(Wrong::Voice(NoVoice::Unavailable))));
+    assert!(!playing.is_over());
+    let replacement = play_config(&second, "ru", Some("en-US")).unwrap();
+    drop(playing);
+    assert!(!replacement.is_over());
+    assert_eq!(script.languages(), ["ru-RU", "en-US"]);
+    drop(replacement);
+    assert!(!floor::with(|floor| floor.is_held()));
+}
+
+#[test]
+fn switching_engines_keeps_the_device_preference_and_the_provider_choice_separate() {
+    let mut voice = crate::config::VoiceConfig::default();
+    voice.speech_voice = "native".into();
+    voice.realtime_voice = "provider".into();
+    voice.speech_rate = crate::config::SpeechRate::Fast;
+    let device = chosen_in(&voice);
+    let local = preview_for(&device, true);
+    assert_eq!(local.pace, device.pace);
+    assert!(local.voice.is_empty());
+    assert_eq!(words_for(&local, "en", Some("ru-RU")), sentence("en").unwrap());
+    assert_eq!(preview_for(&device, false), device);
+    voice.realtime_voice.clear();
+    assert_eq!(chosen_in(&voice), device);
+}
+
+#[test]
+fn a_failed_start_restores_preferences_before_the_next_assistant_tries() {
+    let bad = Script::default();
+    bad.has_no_voice();
+    floor_with(&bad);
+    let original = named("assistant-a", Pace::Slow);
+    set_preferences(original.clone());
+    let other = named("assistant-b", Pace::Fast);
+    assert!(matches!(play(&other, "ru", Some("en-US")), Err(Wrong::Voice(NoVoice::Unavailable))));
+    assert_eq!(preferences(), original);
+    assert!(!floor::with(|floor| floor.is_held()));
+    let good = Script::default();
+    floor_with(&good);
+    let next = play(&original, "en", Some("ru-RU")).unwrap();
+    assert_eq!(good.languages(), ["ru-RU"]);
+    assert_eq!(preferences(), original);
+    drop(next);
+    set_preferences(Prefs::default());
+}

@@ -4,6 +4,8 @@
 //! It is its own thing and goes nowhere: no agent is asked, nothing is sent, typed or kept, no microphone is opened, and the words are the ones below and nobody's. The voice is the process's one
 //! (`reader::floor`): a conversation that is on keeps it and the sample is refused with a word that says so, and a reading that begins (or another sample) takes it and silences the sample.
 
+pub(crate) mod catalog;
+
 use crate::voice::reader::floor::{self, Ticket};
 use crate::voice::turns::{Call, NoVoice, Pace, Prefs, SpeechId, preferences, set_preferences};
 
@@ -13,7 +15,7 @@ const SENTENCES: &str = include_str!("sample.tsv");
 
 /// The primary language of a tag, in lower case: `pt_BR` is `pt`.
 fn primary(tag: &str) -> String {
-    tag.split(['-', '_']).next().unwrap_or_default().trim().to_ascii_lowercase()
+    tag.trim().split(['-', '_']).next().unwrap_or_default().trim().to_ascii_lowercase()
 }
 
 /// The sentence of the sample for a language (a tag such as `ru-RU`), or none where the sample has no words of that language.
@@ -92,12 +94,24 @@ pub(crate) fn play(chosen: &Prefs, language: &str, voice_language: Option<&str>)
 pub(crate) fn play_config(config: &crate::config::VoiceConfig, language: &str, voice_language: Option<&str>) -> Result<Sample, Wrong> {
     let chosen = chosen_in(config);
     let local = cfg!(target_os = "macos") && !config.piper_disabled && (!config.piper_binary.is_empty() || !config.piper_model.is_empty());
-    let mut sample = start(&chosen, language, voice_language.filter(|_| !local), local.then_some(config))?;
+    let preview = preview_for(&chosen, local);
+    let mut sample = start(&preview, language, voice_language.filter(|_| !local), local.then_some(config))?;
     sample.selection = Some((chosen, config.piper_binary.clone(), config.piper_model.clone(), config.piper_disabled));
     Ok(sample)
 }
 
+/// A local model has its own narrator. The device preference is retained
+/// for switching back and never used to choose the model's sample language.
+fn preview_for(chosen: &Prefs, local: bool) -> Prefs {
+    if local { Prefs { pace: chosen.pace, ..Prefs::default() } } else { chosen.clone() }
+}
+
 fn start(chosen: &Prefs, language: &str, voice_language: Option<&str>, local: Option<&crate::config::VoiceConfig>) -> Result<Sample, Wrong> {
+    // A named preview must never borrow another narrator, even if the
+    // inventory changes between opening the menu and pressing Try.
+    if local.is_none() && !chosen.voice.is_empty() && voice_language.is_none() {
+        return Err(Wrong::Voice(NoVoice::Unavailable));
+    }
     let words = words_for(chosen, language, voice_language);
     let ticket = floor::with(|floor| floor.claim()).map_err(|_| Wrong::Busy)?;
     let id = SpeechId::in_reading(Call::next(), 0);
