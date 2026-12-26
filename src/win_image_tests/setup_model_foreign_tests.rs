@@ -206,6 +206,59 @@ fn the_uninstaller_takes_the_builds_the_window_put_there_and_what_it_found_to_be
 }
 
 #[test]
+fn uninstall_keeps_a_replaced_current_even_when_its_first_line_names_the_installed_build() {
+    for app in [Machine::person(PROFILE).app(), r"D:\Work\Cursio".to_string()] {
+        for contents in ["notes", V1, &format!("{V1}\r\nmy work"), &format!("{V2}\r\n")] {
+            let mut pc = Machine::person(PROFILE);
+            let installer = iss(V1);
+            assert_eq!(Setup::new(&installer, &pc).in_folder(&app).run(&mut pc, None), Ended::Whole);
+            let pointer = format!(r"{app}\current");
+            pc.put(&pointer, contents).unwrap();
+            assert_eq!(installer.uninstall_from_the_list_of_apps(&mut pc), Removal::Done);
+            assert_eq!(pc.text(&pointer).as_deref(), Some(contents));
+        }
+    }
+}
+
+#[test]
+fn a_custom_upgrade_cut_on_either_side_of_publication_can_be_retried_and_removed() {
+    let app = r"D:\Work\Cursio";
+    let pointer = format!(r"{app}\current");
+    let mut before = Machine::person(PROFILE);
+    let first = iss(V1);
+    let next = iss(V2);
+    assert_eq!(Setup::new(&first, &before).in_folder(app).run(&mut before, None), Ended::Whole);
+    let upgrade = Setup::new(&next, &before).in_folder(app).with_the_calls_apart();
+    let publish = upgrade.labels().iter().position(|label| label == &format!("write {pointer}")).unwrap();
+    for stop in [publish, publish + 1] {
+        let mut pc = before.clone();
+        assert_eq!(upgrade.run(&mut pc, Some(stop)), Ended::Killed(stop));
+        let active = if stop == publish { V1 } else { V2 };
+        assert_eq!(pc.text(&pointer), Some(format!("{active}\r\n")));
+        assert_eq!(upgrade.run(&mut pc, None), Ended::Whole);
+        assert_eq!(next.uninstall_from_the_list_of_apps(&mut pc), Removal::Done);
+        assert!(!pc.has(&pointer));
+    }
+}
+
+#[test]
+fn only_the_default_folder_owns_the_pointer_published_by_the_updater() {
+    for custom in [false, true] {
+        let mut pc = Machine::person(PROFILE);
+        let app = if custom { r"D:\Work\Cursio".to_string() } else { pc.app() };
+        let installer = iss(V1);
+        assert_eq!(Setup::new(&installer, &pc).in_folder(&app).run(&mut pc, None), Ended::Whole);
+        let pointer = format!(r"{app}\current");
+        let program = format!(r"{app}\{V2}\cursio.exe");
+        pc.put(&program, "updated").unwrap();
+        pc.put(&pointer, format!("{V2}\r\n")).unwrap();
+        assert_eq!(installer.uninstall_from_the_list_of_apps(&mut pc), Removal::Done);
+        assert_eq!(pc.has(&pointer), custom);
+        assert_eq!(pc.has(&program), custom);
+    }
+}
+
+#[test]
 fn a_file_called_previous_that_names_no_build_is_not_taken_and_the_folder_stays_with_it() {
     let mut pc = Machine::person(PROFILE);
     setup(&mut pc, V1);

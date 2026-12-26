@@ -633,13 +633,25 @@ fn the_script_keeps_the_entry_out_of_the_log_asks_before_it_writes_and_before_it
     let take = text.split("procedure RemoveOwnEntry;").nth(1).and_then(|rest| rest.split("\nend;\n").next()).expect("the script has `procedure RemoveOwnEntry;`");
     let (asked, deleted) = (take.find("IsOurEntry(EntryName)").expect("the entry is read again before it is taken"), take.find("DeleteFile(EntryName)").expect("and taken"));
     assert!(asked < deleted, "{take}");
-    // MENDED to the new fact: the script deletes the entry and the two pointers of the folder of the install (`RemoveLeftBuilds`, after a look at what the file holds), which no
-    // list of files has because KeepPrevious writes it by code. Nothing else of the script deletes a file.
+    // CommitCurrent publishes outside the log. Check ownership before the log removes the executable that proves the pointer belongs here.
     assert_eq!(text.matches("DeleteFile(").count(), 3);
-    assert!(text.contains("if IsPointer(Folder + '\\current') then\n    DeleteFile(Folder + '\\current');"));
+    let current = text.split("procedure RemoveOwnCurrent(Folder: String);").nth(1).and_then(|rest| rest.split("\nend;\n").next()).unwrap();
+    let mut rest = current;
+    for guard in [
+        r"Path := Folder + '\current';",
+        "if not LoadStringFromFile(Path, Contents) then\n    exit;",
+        "if not LoadStringsFromFile(Path, Lines) then\n    exit;",
+        "if GetArrayLength(Lines) <> 1 then\n    exit;",
+        "if Contents <> Lines[0] + #13#10 then\n    exit;",
+        "if Lines[0] <> '{#Version}' then",
+        r"if CompareText(Folder, Plain(ExpandConstant('{localappdata}\Programs\Cursio'))) <> 0 then",
+        "if not IsBuildName(Lines[0]) then\n    exit;",
+        "if FileExists(Folder + '\\' + Lines[0] + '\\cursio.exe') then\n    DeleteFile(Path);",
+    ] {
+        rest = rest.split_once(guard).unwrap_or_else(|| panic!("missing or out of order: {guard}")).1;
+    }
     assert!(text.contains("if IsPointer(Folder + '\\previous') then\n    DeleteFile(Folder + '\\previous');"), "the pointer is read before it is deleted");
-    // MENDED to the new fact: the step before the log is taken now holds two calls, the entry and the registrations of the folder menu and of the address (each looked at again before it is taken).
-    assert!(text.contains("  if CurUninstallStep = usUninstall then\n  begin\n    RemoveOwnEntry;\n    RemoveOwnRegistrations;\n  end;\n"), "the entry is taken at the step before the log is taken");
+    assert!(text.contains("  if CurUninstallStep = usUninstall then\n  begin\n    RemoveOwnEntry;\n    RemoveOwnRegistrations;\n    RemoveOwnCurrent(Plain(ExpandConstant('{app}')));\n  end;\n"), "the entry and pointer are taken before the log");
     let check = text.split("function EntryMayBeWritten: Boolean;").nth(1).and_then(|rest| rest.split("\nend;\n").next()).expect("the script has `function EntryMayBeWritten: Boolean;`");
     assert!(!check.contains("DeleteFile") && !check.contains("SaveStringToFile"), "what is asked before the entry is written changes nothing: {check}");
     assert_eq!(text.matches("AfterInstall").count(), 1);

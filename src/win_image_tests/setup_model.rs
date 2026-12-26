@@ -422,6 +422,7 @@ enum Action {
         to: String,
         bytes: Vec<u8>,
         hook: Option<String>,
+        logged: bool,
     },
     Icon {
         to: String,
@@ -459,6 +460,10 @@ struct Session<'a> {
 impl World for Session<'_> {
     fn expand(&self, text: &str) -> Result<String, String> {
         self.places.expand(text)
+    }
+
+    fn contents(&self, file: &str) -> Option<String> {
+        self.pc.text(file)
     }
 
     fn lines_of(&self, file: &str) -> Option<Vec<String>> {
@@ -734,14 +739,22 @@ impl<'a> Setup<'a> {
         for row in &self.iss.files {
             let (source, dest) = (param(row, "Source").expect("a source"), expand(param(row, "DestDir").expect("a destination")));
             let hook = param(row, "BeforeInstall").map(str::to_string);
-            for (relative, bytes) in self.sources(source, param(row, "Flags").unwrap_or_default()) {
+            let flags = param(row, "Flags").unwrap_or_default();
+            let logged = !flags.split_whitespace().any(|flag| flag == "uninsneveruninstall");
+            for (relative, bytes) in self.sources(source, flags) {
+                // Collapse the stage and its native AfterInstall rename into one atomic publication.
+                if relative == CURRENT {
+                    assert_eq!(param(row, "DestName"), Some("{code:PointerStage}"));
+                    assert_eq!(param(row, "AfterInstall"), Some("CommitCurrent"));
+                    assert!(!logged, "only the script can remove the published pointer");
+                }
                 let to = format!(r"{dest}\{relative}");
                 match &hook {
                     Some(name) if self.apart => {
                         actions.push(Action::Hook(name.clone()));
-                        actions.push(Action::File { to, bytes, hook: None });
+                        actions.push(Action::File { to, bytes, logged, hook: None });
                     }
-                    _ => actions.push(Action::File { to, bytes, hook: hook.clone() }),
+                    _ => actions.push(Action::File { to, bytes, logged, hook: hook.clone() }),
                 }
             }
         }
@@ -854,15 +867,14 @@ impl<'a> Setup<'a> {
             Action::Hook(name) => {
                 self.iss.try_call(pc, self.app(), name, Vec::new()).map(|_| ())
             }
-            Action::File { to, bytes, hook } => {
+            Action::File { to, bytes, logged, hook } => {
                 if let Some(name) = hook {
                     self.iss.try_call(pc, self.app(), name, Vec::new())?;
                 }
-                if to.ends_with(r"\current") {
-                    // CommitCurrent publishes the last row atomically outside the uninstall log.
-                    pc.put(to, bytes.clone())
-                } else {
+                if *logged {
                     self.write(pc, pending, to, bytes.clone())
+                } else {
+                    pc.put(to, bytes.clone())
                 }
             }
             Action::Icon { to, text, check, logged } => {

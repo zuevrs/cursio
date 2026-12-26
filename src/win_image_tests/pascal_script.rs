@@ -31,6 +31,8 @@ pub(super) trait World {
     fn expand(&self, text: &str) -> Result<String, String>;
     /// `LoadStringsFromFile`: the lines of a file, none where it cannot be read.
     fn lines_of(&self, file: &str) -> Option<Vec<String>>;
+    /// LoadStringFromFile preserves line endings and trailing bytes.
+    fn contents(&self, file: &str) -> Option<String>;
     /// `SaveStringToFile`: whether the file was written.
     fn save(&mut self, file: &str, text: &str, append: bool) -> bool;
     /// `RegQueryStringValue`: the text of a value of the registry, none where there is no such value.
@@ -100,6 +102,7 @@ const BUILTINS: &[(&str, usize)] = &[
     ("comparetext", 2),
     ("getarraylength", 1),
     ("expandconstant", 1),
+    ("loadstringfromfile", 2),
     ("loadstringsfromfile", 2),
     ("savestringtofile", 3),
     ("writepointer", 2),
@@ -670,7 +673,7 @@ struct Run<'a> {
 /// What a variable of a type holds before the script gives it anything: Pascal Script starts strings empty and numbers at nothing.
 fn blank(kind: &str) -> Result<Val, String> {
     match kind {
-        "string" => Ok(Val::Text(String::new())),
+        "string" | "ansistring" => Ok(Val::Text(String::new())),
         "integer" => Ok(Val::Number(0)),
         "boolean" => Ok(Val::Flag(false)),
         "tarrayofstring" => Ok(Val::List(Vec::new())),
@@ -939,6 +942,14 @@ impl Run<'_> {
             "expandconstant" => {
                 let text = self.text(args, 0, frame)?;
                 self.world.expand(&text).map(Val::Text)
+            }
+            "loadstringfromfile" => {
+                let file = self.text(args, 0, frame)?;
+                let Some(contents) = self.world.contents(&file) else {
+                    return Ok(Val::Flag(false));
+                };
+                self.keep(args, 1, Val::Text(contents), frame)?;
+                Ok(Val::Flag(true))
             }
             "loadstringsfromfile" => {
                 let file = self.text(args, 0, frame)?;
