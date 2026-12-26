@@ -175,6 +175,9 @@ impl Door for TaskDoor<'_> {
     }
 
     fn launch(&self, trigger: &Trigger, shot: &Shot<'_>) -> Launched {
+        if let Err(why) = crate::assistant_availability::check(trigger.assistant.as_str()) {
+            return Launched::Refused(Barred::Scope(why));
+        }
         let stand = match self.stand(trigger) {
             Ok(stand) => stand,
             Err(barred) => return Launched::Refused(barred),
@@ -219,6 +222,12 @@ impl TaskDoor<'_> {
     /// this run for certain, so the task is taken back: no proposal of a run that did not happen is left for someone to say yes to later, and a refused run holds no place in the task layer. A task
     /// that cannot be taken back (the task layer says it has gone on) is left to the task layer, which knows what it is.
     fn after_refusal(&self, refused: Refused, task: OperationId) -> Launched {
+        // A pause between proposal and dispatch leaves the task available for a later start.
+        if matches!(&refused, Refused::NotStarted(_))
+            && self.dispatcher.tasks.read().get(&task).is_some_and(|op| crate::assistant_availability::paused(op.owner.as_str()))
+        {
+            return Launched::Waiting { task, why: refused.to_string() };
+        }
         if !matches!(refused, Refused::Grant(_) | Refused::Unproven(_)) {
             let _ = self.dispatcher.withdraw(&task);
         }
