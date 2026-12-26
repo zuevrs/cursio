@@ -14,6 +14,9 @@ const MOST_REASONS: usize = 32;
 pub(crate) struct Counts {
     /// Every request that was made, read or not.
     pub requests: u64,
+    /// Successful dispatches and the subset with a usable comparison. Neither counts completed goals.
+    pub sent: u64,
+    pub observed: u64,
     /// The requests whose answer was not `ok`.
     pub refused: u64,
     /// The requests by what they asked (`preview`, `act` ..., and `unread` where the request could not be read).
@@ -37,7 +40,14 @@ impl Counts {
     pub(super) fn seen(&mut self, op: &'static str, answer: &Value, took: Duration) {
         self.requests += 1;
         *self.by_op.entry(op).or_default() += 1;
-        if answer.get("ok").and_then(Value::as_bool) != Some(true) {
+        let accepted = answer.get("ok").and_then(Value::as_bool) == Some(true);
+        if accepted && op == "act" {
+            self.sent += 1;
+            if answer.pointer("/evidence/next").and_then(Value::as_str) == Some("check_goal") {
+                self.observed += 1;
+            }
+        }
+        if !accepted {
             self.refused += 1;
             let code = answer.pointer("/evidence/code").and_then(Value::as_str).map_or_else(|| "core".to_string(), |code| clean(code, 40));
             let named = code == "core" || self.why.contains_key(&code) || self.why.len() < MOST_REASONS;

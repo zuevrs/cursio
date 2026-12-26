@@ -229,3 +229,21 @@ fn what_the_core_said_of_a_picture_it_held_back_goes_on_with_the_refusal() {
     let silent = images::vet(&json!({ "ok": true, "reason": "seen", "evidence": {} }), bound, false).expect_err("no picture came");
     assert!(silent.reason.ends_with("is not there"), "{}", silent.reason);
 }
+
+#[test]
+fn refusal_discards_nested_pixels_and_receipts_even_with_disguised_keys() {
+    let source = json!({
+        "ok": false, "reason": "done",
+        "evidence": {"code":"denied","image":small_picture(),
+            "details":[{"im\u{200b}age":small_picture(),"receipt":"host-only"," x ":21}]}
+    });
+    let bound = Bound { side: DEFAULT_SIDE, bytes: DEFAULT_BYTES };
+    assert!(images::vet(&source, bound, false).is_err());
+    let reply = super::super::reply::from_core(&source);
+    let (text, image) = images::parted(reply);
+    assert!(image.is_none());
+    assert_eq!(text["evidence"]["details"][0], json!({}));
+    assert_eq!(text["evidence"]["code"], "denied");
+    assert_eq!(text["evidence"]["next"], "stop");
+    assert!(text["evidence"].get("image").is_none());
+}

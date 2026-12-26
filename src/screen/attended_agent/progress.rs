@@ -29,7 +29,16 @@ impl Steps {
     }
 }
 
-pub(super) fn next(status: Option<&str>, missing_observation: bool) -> &'static str {
+/// Only an observation of both complete frames permits checking the goal. Dispatch is
+/// counted independently, including older cores that supply no observation at all.
+pub(super) fn disposition(raw: &serde_json::Value, result: &serde_json::Value) -> &'static str {
+    if raw.pointer("/evidence/result").is_none() {
+        return "dispatch_only";
+    }
+    next(result["status"].as_str(), result.get("why").is_some() || result.get("partial").is_some())
+}
+
+fn next(status: Option<&str>, missing_observation: bool) -> &'static str {
     match status {
         Some("changed" | "unchanged") if !missing_observation => "check_goal",
         Some("gone") => "stop",
@@ -65,5 +74,19 @@ mod tests {
         }
         assert_eq!(next(None, false), next(Some("unverified"), false));
         assert_ne!(next(Some("gone"), false), next(Some("changed"), false));
+    }
+
+    #[test]
+    fn assistants_with_the_same_share_name_have_separate_approvals_and_stops() {
+        let mut first = Steps::default();
+        let mut second = Steps::default();
+        let _pending = first.gate.try_lock().unwrap();
+        assert!(second.gate.try_lock().is_ok());
+        drop(_pending);
+        first.sent("same");
+        first.stop();
+        assert!(!second.stopped("same"));
+        assert_eq!(second.sent("same"), 1);
+        assert!(first.stopped("same"));
     }
 }

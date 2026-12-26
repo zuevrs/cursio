@@ -31,10 +31,11 @@ pub(super) fn of(said: &Value, request: &Request, before: Option<&Frame>, node: 
     let told = said.get("evidence").and_then(|evidence| evidence.get("result")).and_then(Value::as_object);
     let word = |key: &str| told.and_then(|told| told.get(key)).and_then(Value::as_str).map(|text| clean(text, MOST_WHY)).filter(|text| !text.is_empty());
     let mut out = Map::new();
-    match word("status").as_deref() {
+    // Protocol tokens must match exactly. Cleaning display text can turn a malformed token into a valid one.
+    match told.and_then(|result| result.get("status")).and_then(Value::as_str) {
         Some(status @ ("changed" | "unchanged")) => {
             out.insert("status".into(), status.into());
-            match seen(said, request, before, node, alike) {
+            match seen(said, request, before, node, alike, status == "changed") {
                 Ok(facts) => out.extend(facts),
                 Err(why) => {
                     out.insert("why".into(), clean(&why, MOST_WHY).into());
@@ -70,14 +71,21 @@ pub(super) fn attach(answer: &mut Value, result: Value) {
 }
 
 /// What the look after the step showed: the element as it is, and what came and went. Or why it cannot be said.
-fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, alike: Option<usize>) -> Result<Map<String, Value>, String> {
+fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, alike: Option<usize>, changed: bool) -> Result<Map<String, Value>, String> {
     let raw = said.get("tree").ok_or("what the window showed after the step was not given")?;
     let generation = request.generation.as_deref().unwrap_or_default();
     let (after, shown) = scope(raw, request.window.as_deref(), generation, request.scope)
         .map_err(|refused| format!("what the window showed after the step could not be read: {}", refused.reason))?;
     let mut out = Map::new();
+    // The core can already have cut a branch before the adapter applies its own limits.
+    // A hidden sibling can change both the ordinal and the apparent list of removals.
+    let Some(before) = before.filter(|frame| !frame.partial && !after.partial) else {
+        out.insert("partial".into(), true.into());
+        out.insert("why".into(), "The comparison is incomplete. Stop and ask the person to check the window.".into());
+        return Ok(out);
+    };
     out.insert("target".into(), target(&after, &shown, before, node, alike));
-    if let Some(before) = before {
+    if changed {
         let (came, went) = (newer(&after, before), newer(before, &after));
         let omitted = came.len().saturating_sub(MOST_NAMED) + went.len().saturating_sub(MOST_NAMED);
         for (key, nodes) in [("appeared", came), ("gone", went)] {
@@ -88,9 +96,6 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
         if omitted > 0 {
             out.insert("more".into(), omitted.into());
         }
-    }
-    if shown.get("truncated").and_then(Value::as_bool) == Some(true) {
-        out.insert("partial".into(), true.into());
     }
     out.insert("note".into(), NOTE.into());
     Ok(out)
@@ -131,12 +136,12 @@ fn newer<'a>(of: &'a Frame, against: &Frame) -> Vec<&'a Node> {
 
 /// The element that was worked, as the window shows it now: found again by what it is (the id of one frame is no handle in another), told where it cannot be told from its likes,
 /// and with what the tree gives of it that is not protected.
-fn target(after: &Frame, shown: &Value, before: Option<&Frame>, node: &Node, alike: Option<usize>) -> Value {
+fn target(after: &Frame, shown: &Value, before: &Frame, node: &Node, alike: Option<usize>) -> Value {
     let matches = |other: &&Node| same(&other.role, &node.role) && same(&other.name, &node.name);
     let likes: Vec<&Node> = after.nodes.iter().filter(matches).collect();
     // A redraw can give the same id to a different control. An ordinal also stops identifying the selected
     // element when another match appears or disappears, even when only one of two remains.
-    let count_changed = before.is_some_and(|frame| frame.nodes.iter().filter(matches).count() != likes.len());
+    let count_changed = before.nodes.iter().filter(matches).count() != likes.len();
     let found = if node.name.trim().is_empty() || count_changed {
         None
     } else {
@@ -163,7 +168,7 @@ fn target(after: &Frame, shown: &Value, before: Option<&Frame>, node: &Node, ali
     if !found.name.is_empty() {
         facts.insert("name".into(), clean(&found.name, MOST_NAME).into());
     }
-    if let Some(drawn) = find(&shown["root"], &found.id) {
+    if !node.protected && !found.protected && let Some(drawn) = find(&shown["root"], &found.id) {
         if drawn.get("enabled").and_then(Value::as_bool) == Some(false) {
             facts.insert("enabled".into(), false.into());
         }
@@ -171,11 +176,11 @@ fn target(after: &Frame, shown: &Value, before: Option<&Frame>, node: &Node, ali
             facts.insert("focused".into(), true.into());
         }
         // The tree holds a value only where it is not protected: what it holds is what may be told.
-        if let Some(value) = drawn.get("value").filter(|value| !found.protected && !value.is_null()) {
+        if let Some(value) = drawn.get("value").filter(|value| !value.is_null()) {
             facts.insert("value".into(), value.clone());
         }
     }
-    if found.protected {
+    if node.protected || found.protected {
         facts.insert("protected".into(), true.into());
     }
     Value::Object(facts)

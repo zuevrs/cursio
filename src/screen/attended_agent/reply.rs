@@ -23,6 +23,10 @@ pub(super) fn answer(ok: bool, reason: &str, evidence: Map<String, Value>) -> Va
     let mut out = Map::new();
     out.insert("ok".into(), ok.into());
     out.insert("reason".into(), clean(reason, MOST_REASON).into());
+    let mut evidence = evidence;
+    if !ok {
+        evidence.insert("next".into(), "stop".into());
+    }
     if !evidence.is_empty() {
         out.insert("evidence".into(), Value::Object(evidence));
     }
@@ -58,9 +62,14 @@ pub(super) fn tidy(value: &Value, depth: usize) -> Value {
 /// The keys of an object brought within bounds, less those that say where something is.
 pub(super) fn tidy_map(map: &Map<String, Value>, depth: usize) -> Map<String, Value> {
     map.iter()
-        .filter(|(key, _)| !PLACES.contains(&key.as_str()))
+        .filter_map(|(key, value)| {
+            let name = clean(key, 40);
+            if PLACES.contains(&name.as_str()) || matches!(name.as_str(), "image" | "receipt" | "result" | "next" | "step") {
+                return None;
+            }
+            Some((name, tidy(value, depth)))
+        })
         .take(MOST_ITEMS)
-        .map(|(key, value)| (clean(key, 40), tidy(value, depth)))
         .collect()
 }
 
@@ -76,14 +85,8 @@ pub(super) fn from_core(said: &Value) -> Value {
     let reason = map.get("reason").and_then(Value::as_str).unwrap_or("");
     let reason = if !ok && reason.trim().is_empty() { "refused" } else { reason };
     let evidence = match map.get("evidence") {
-        Some(Value::Object(evidence)) => {
-            let mut kept = tidy_map(evidence, 1);
-            // Pixels reach an agent only as the picture it asked for, which the adapter vets and puts in itself (`images::check`): never as what a core left in an answer.
-            kept.remove("image");
-            // The id that the core gave a picture is what the host answers it with (`Core::receipt`): an agent is not told it, and could do nothing with it.
-            kept.remove("receipt");
-            kept
-        }
+        // Only the adapter can publish a scoped result, progress or vetted pixels.
+        Some(Value::Object(evidence)) => tidy_map(evidence, 1),
         _ => Map::new(),
     };
     answer(ok, reason, evidence)

@@ -349,3 +349,115 @@ fn two_requested_pictures_and_the_step_result_stay_out_of_a_recipe_for_another_b
     assert_eq!(sent[1]["selector"]["id"], "new-save");
     assert_eq!(rig.attended.counts().pictures, 2);
 }
+
+#[test]
+fn stale_then_two_approved_presses_use_one_fresh_resolution_each() {
+    let rig = Rig::new();
+    let (frame, _) = rig.look();
+    let inner = rig.desk.core();
+    let tree = shown(&rig.desk);
+    rig.attended.connect(move |request: &Value| {
+        if request["op"] == "act" && request["frame"] == "frame-1" {
+            return json!({"ok":false,"reason":"done","evidence":{"code":"stale","next":"check_goal","step":99,"result":{"status":"changed"}}});
+        }
+        let mut reply = inner.ask(request);
+        if request["op"] == "act" {
+            reply["evidence"]["result"] = json!({"status":"unchanged"});
+            reply["tree"] = tree.clone();
+        }
+        reply
+    });
+    let refused = rig.call(press(&frame, save()));
+    assert_eq!(refused["ok"], false);
+    assert_eq!(refused["evidence"]["code"], "stale");
+    assert_eq!(refused["evidence"]["next"], "stop");
+    assert!(refused["evidence"].get("result").is_none());
+    assert!(refused["evidence"].get("step").is_none());
+    assert_eq!(rig.call(press(&frame, save()))["ok"], false);
+    for step in 1..=2 {
+        let reply = rig.call(json!({"op":"act","button":"Save"}));
+        assert_eq!(reply["evidence"]["step"], step);
+        assert_eq!(reply["evidence"]["result"]["status"], "unchanged");
+        assert_eq!(reply["evidence"]["next"], "check_goal");
+    }
+    assert_eq!(rig.desk.presses(), 2);
+    assert_eq!(rig.desk.asked("preview").len(), 3);
+    let counts = rig.attended.counts();
+    assert_eq!((counts.sent, counts.observed, counts.pictures), (2, 2, 0));
+}
+
+#[test]
+fn omitted_siblings_in_either_frame_prevent_a_false_removal_and_a_second_press() {
+    for old in [true, false] {
+        let rig = Rig::new();
+        if old {
+            held(&rig.desk.root)["children"][0]["omitted"] = json!(1);
+        }
+        let (frame, _) = rig.look();
+        let mut tree = shown(&rig.desk);
+        tree["root"]["children"].as_array_mut().unwrap().pop();
+        tree["root"]["children"][0]["omitted"] = json!(usize::from(!old));
+        looking_after(&rig, json!({"status":"changed"}), Some(tree));
+        let sent = rig.call(press(&frame, save()));
+        let result = &sent["evidence"]["result"];
+        assert_eq!(result["partial"], true);
+        assert!(result.get("target").is_none() && result.get("gone").is_none());
+        assert_eq!(sent["evidence"]["next"], "stop_unverified");
+        assert_eq!(rig.call(json!({"op":"act","button":"Save"}))["ok"], false);
+        assert_eq!(rig.desk.presses(), 1);
+        assert_eq!(rig.attended.counts().observed, 0);
+    }
+}
+
+#[test]
+fn display_text_and_malformed_tokens_cannot_supply_an_observation() {
+    for token in [" changed ", "cha\u{200b}nged", "unchanged\n"] {
+        let reply = worked(then(|children| children.push(json!({"id":"x","name":"Success"}))), token, save());
+        assert_eq!(reply["evidence"]["result"]["status"], "unverified");
+        assert_eq!(reply["evidence"]["next"], "stop_unverified");
+        assert!(!reply.to_string().contains("Success"));
+    }
+}
+
+#[test]
+fn denial_requires_a_new_request_and_only_an_approved_dispatch_advances_the_share() {
+    use std::sync::atomic::Ordering;
+    let rig = Rig::new();
+    rig.desk.yes.store(false, Ordering::SeqCst);
+    looking_after(&rig, json!({"status":"changed"}), Some(shown(&rig.desk)));
+    let ask = json!({"op":"act","button":"Save"});
+    let (denial, error) = rig.call_error(ask.clone());
+    assert!(error);
+    assert_eq!(denial["evidence"]["next"], "stop");
+    assert!(denial["evidence"].get("step").is_none());
+    assert_eq!(rig.desk.presses(), 0);
+    rig.desk.yes.store(true, Ordering::SeqCst);
+    assert_eq!(rig.desk.asked("act").len(), 1);
+    let fresh = rig.call(ask);
+    assert_eq!(fresh["evidence"]["step"], 1);
+    assert_eq!(rig.desk.presses(), 1);
+    assert_eq!(rig.attended.counts().sent, 1);
+}
+
+#[test]
+fn an_unchanged_observation_does_not_repeat_unrelated_screen_text() {
+    let reply = worked(then(|children| children.push(json!({"id":"tick","role":"text","name":"clock-tick"}))), "unchanged", save());
+    let result = &reply["evidence"]["result"];
+    assert_eq!(result["status"], "unchanged");
+    assert!(result.get("appeared").is_none() && result.get("gone").is_none());
+    assert!(!reply.to_string().contains("clock-tick"));
+}
+
+#[test]
+fn a_field_that_loses_its_mask_during_the_press_keeps_its_value_private() {
+    let rig = Rig::new();
+    held(&rig.desk.root)["children"][4]["protected"] = json!(true);
+    let (frame, _) = rig.look();
+    let mut tree = shown(&rig.desk);
+    tree["root"]["children"][4]["protected"] = json!(false);
+    tree["root"]["children"][4]["value"] = json!("private-after-redraw");
+    looking_after(&rig, json!({"status":"changed"}), Some(tree));
+    let answer = rig.call(press(&frame, json!({"id":"f1"})));
+    assert_eq!(answer["evidence"]["result"]["target"]["protected"], true);
+    assert!(!answer.to_string().contains("private-after-redraw"));
+}

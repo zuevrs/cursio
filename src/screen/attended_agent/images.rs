@@ -72,6 +72,9 @@ pub(super) fn vet(said: &Value, bound: Bound, hides: bool) -> Result<Value, Refu
 /// (`attended::Receipt`): what was wrong with it, in the few words that the core has for that.
 pub(super) fn check(said: &Value, bound: Bound, hides: bool) -> Result<Value, (Refused, Cause)> {
     let bad = |what: &str, cause: Cause| (Refused::new("bad_image", format!("the window gave a picture that {what}")), cause);
+    if said.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err(bad("was not approved for delivery", Cause::Other));
+    }
     let evidence = said.get("evidence").and_then(Value::as_object).ok_or_else(|| bad("is not in the evidence", Cause::Other))?;
     let image = evidence.get("image").and_then(Value::as_object).ok_or_else(|| match evidence.get("image_dropped").and_then(Value::as_str) {
         Some(why) => bad(&format!("is not there ({})", crate::graphemes::head(why, 120)), Cause::Other),
