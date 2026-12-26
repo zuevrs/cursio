@@ -249,7 +249,8 @@ impl Workspace {
                             && let Some(chat) = this.panes.get(&tab.focused).and_then(|pane| pane.chat.as_ref())
                             && chat.read(cx).space_is_up()
                         {
-                            window.focus(&chat.read(cx).focus, cx);
+                            let focus = chat.read(cx).focus.clone();
+                            window.focus(&focus, cx);
                         }
                     }
                 }
