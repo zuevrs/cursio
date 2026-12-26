@@ -6,14 +6,15 @@ pub(in crate::chat_ui::assistant_space) struct Navigation {
     pub(super) expanded: std::collections::HashSet<String>,
     pub(super) scope: Scope,
     pub(super) query: String,
-    selected: Option<Go>,
-    rows: Vec<Go>,
+    // Several runs can open the same schedule and several rules the same card.
+    selected: Option<(String, Go)>,
+    rows: Vec<(String, Go)>,
     anchor: Option<ScrollAnchor>,
 }
 
 impl Navigation {
     pub(super) fn exclude_caller(&mut self) {
-        if matches!(self.rows.last(), Some(Go::Conversation(_))) {
+        if matches!(self.rows.last(), Some((_, Go::Conversation(_)))) {
             self.rows.pop();
         }
     }
@@ -32,15 +33,16 @@ impl ChatView {
 
     pub(super) fn result_line(&self, name: String, title: String, detail: String, ink: gpui_kit::Hsla, go: Go, cx: &mut Context<Self>) -> AnyElement {
         let mut keys = self.assistant_page.history_keys.borrow_mut();
-        let selected = keys.selected.as_ref() == Some(&go);
+        let selected = keys.selected.as_ref().is_some_and(|(id, target)| id == &name && target == &go);
         let anchor = if selected { keys.anchor.clone() } else { None };
         let leads = go != Go::Nowhere;
         if leads {
-            keys.rows.push(go.clone());
+            keys.rows.push((name.clone(), go.clone()));
         }
         drop(keys);
         let preview = matches!(&go, Go::Message(_)).then(|| format!("{detail}\n{title}"));
         let theme = self.theme;
+        let owner = self.assistant_page.target.clone();
         let row = div().id(SharedString::from(name.clone())).w_full().min_w_0().flex().items_center().gap(px(S2))
             .when_some(preview, |row, text| row.tooltip(move |window, cx| {
                 crate::widgets::tip_of(text.clone(), None, theme)(window, cx)
@@ -52,8 +54,13 @@ impl ChatView {
                 .child(div().w_full().truncate().text_size(px(WORDS)).text_color(self.theme.text).child(SharedString::from(title)))
                 .child(div().w_full().truncate().text_size(px(THREAD_META)).text_color(ink).child(SharedString::from(detail))))
             .when(leads, |row| row.child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, dim(self.theme)))
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
+                    if !this.space_is_up() || this.assistant_page.tab != PageTab::History
+                        || !settings::same_owner(&owner, &this.assistant_page.target)
+                        || !this.space_given(false, cx).is_some_and(|given| settings::same_owner(&owner, &given.target)) {
+                        return;
+                    }
                     cx.emit(ChatEvent::AssistantSpace(Act::Open(go.clone())));
                 })));
         named(row, move || name).into_any_element()
@@ -65,7 +72,7 @@ impl ChatView {
         if key == "enter" {
             // A late disk read may insert rows. Never move an explicit selection to a different target.
             let target = keys.selected.as_ref().filter(|go| keys.rows.contains(go));
-            if let Some(go) = target.cloned() {
+            if let Some((_, go)) = target.cloned() {
                 drop(keys);
                 cx.emit(ChatEvent::AssistantSpace(Act::Open(go)));
             }

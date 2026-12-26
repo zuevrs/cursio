@@ -162,8 +162,11 @@ fn of_thread<'a>(ctx: &mut Ctx<'a>, place: usize, into: &mut Vec<Cand<'a>>) {
         return;
     }
     let record = index.record_at(place);
-    // A Thread whose file is gone says nothing: what the index kept of it is no longer the person's to see, as the one search leaves it out too.
-    if !std::fs::metadata(&record.file).is_ok_and(|file| file.is_file()) {
+    // Keep the task record searchable when its indexed reply is stale.
+    if !record.file.symlink_metadata().is_ok_and(|meta| {
+        meta.is_file() && meta.len() == record.len && crate::session_index::stamp_of(&meta) == record.stamp
+    }) {
+        ctx.skipped.not_read += 1;
         return;
     }
     let mut first = 0;
@@ -292,7 +295,10 @@ fn tell_apart(hits: &mut [Hit]) {
     let mut places: Vec<(String, String)> = hits.iter().map(|hit| (key(&hit.project.name), hit.project.id.clone())).collect();
     places.sort();
     places.dedup();
-    let twice = |all: &[(String, String)], name: &str| all.iter().filter(|(each, _)| each == name).count() > 1;
+    let twice = |all: &[(String, String)], name: &str| {
+        let first = all.partition_point(|(each, _)| each.as_str() < name);
+        all.get(first + 1).is_some_and(|(each, _)| each == name)
+    };
     for hit in hits.iter_mut() {
         hit.owner.clash = twice(&owners, &key(&hit.owner.name));
         hit.project.clash = twice(&places, &key(&hit.project.name));
@@ -309,6 +315,9 @@ pub(super) fn stopped() -> Found {
 /// `index` is the index of the words that the one search keeps (none where that search is off or not ready): the Threads of tasks are looked through by it and by nothing else. `stop` is
 /// looked at between tasks.
 pub fn search(gated: &Gated, index: Option<&Index>, query: &Query, limits: &Limits, stop: &AtomicBool) -> Found {
+    if stop.load(Ordering::Relaxed) {
+        return stopped();
+    }
     let mut found = Found::default();
     if let Some(why) = gated.unreadable() {
         found.said = Said::Unreadable(why);
@@ -380,6 +389,9 @@ pub fn search(gated: &Gated, index: Option<&Index>, query: &Query, limits: &Limi
             rows.push((best.exact, hit));
         }
     }
+    if stop.load(Ordering::Relaxed) {
+        return stopped();
+    }
     let skipped = std::mem::take(&mut ctx.skipped);
     found.looked = ctx.looked;
     finish(found, rows, skipped, query, limits)
@@ -399,4 +411,29 @@ fn finish(mut found: Found, mut rows: Vec<(usize, Hit)>, skipped: Skipped, query
         found.said = query.said.clone();
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::assistant_find::fixtures::{World, Spec, index, thread_in};
+    use crate::session_index::Who;
+    use crate::sessions::Product;
+
+    #[test]
+    fn rewritten_thread_loses_its_reply_but_keeps_the_assignment() {
+        let mut world = World::new("changed-thread");
+        let project = world.folder("app");
+        let owner = world.personal("Mira", &[&project]);
+        world.add(Spec::new(&owner, &project).title("parser").child("history-child"));
+        let row = thread_in(&world.top, Product::Claude, "history-child", &[(Who::Agent, "delta")]);
+        let file = row.file.clone();
+        let threads = index(vec![row]);
+        let find = |word: &str| world.library_find(word, Some(&threads));
+        assert_eq!(find("delta").hits.len(), 1);
+        std::fs::write(&file, b"{}\n{}").unwrap();
+        let stale = find("delta");
+        assert!(stale.hits.is_empty());
+        assert_eq!(stale.skipped.not_read, 1);
+        assert_eq!(find("parser").hits.len(), 1);
+    }
 }

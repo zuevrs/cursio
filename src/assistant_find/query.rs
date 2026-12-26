@@ -127,14 +127,15 @@ fn assistants_named(people: &Snapshot, typed: &str) -> Named {
 
 /// The Projects that some assistant in use is allowed in, each once, with the name of its folder.
 fn projects_of(people: &Snapshot) -> Vec<(ProjectId, String)> {
-    let mut seen: Vec<(ProjectId, String)> = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut projects = Vec::new();
     for allowed in people.active().flat_map(|one| one.allowed.iter()) {
         let name = Path::new(&allowed.root).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        if !seen.iter().any(|(project, _)| *project == allowed.project) {
-            seen.push((allowed.project.clone(), name));
+        if seen.insert(allowed.project.clone()) {
+            projects.push((allowed.project.clone(), name));
         }
     }
-    seen
+    projects
 }
 
 /// The Projects that `typed` points at: the one with that id, else those whose folder has that whole name, else those whose folder's name begins so.

@@ -1,6 +1,7 @@
 //! Search only the conversations and tasks that this assistant's page is already allowed to show.
 mod collection;
 mod pages;
+mod records;
 mod scope;
 use scope::Scope;
 
@@ -30,11 +31,6 @@ impl Drop for Results {
     }
 }
 
-
-/// Keep the original indices for navigation and probes even when a group is folded.
-fn related<'a>(tasks: &'a [Task], binding: &str) -> Vec<(usize, &'a Task)> {
-    tasks.iter().enumerate().filter(|(_, task)| belongs(task.caller.as_deref(), binding)).collect()
-}
 
 fn belongs(caller: Option<&str>, binding: &str) -> bool {
     !binding.is_empty() && caller == Some(binding)
@@ -101,7 +97,7 @@ fn numbers(space: &Space) -> Numbers<'_> {
 
 fn recency(space: &Space, oldest: bool, pin_current: bool) -> Vec<usize> {
     let events = space.events.iter().filter_map(|event| conversation(&event.key).map(|id| (id, event.at)));
-    let work = space.tasks.iter().filter_map(|task| task.caller.as_deref().map(|id| (id, task.at)));
+    let work = space.tasks.iter().chain(&space.older_tasks).filter_map(|task| task.caller.as_deref().map(|id| (id, task.at)));
     collection::groups(space.chats.iter().enumerate().map(|(index, chat)| {
         (index, chat.binding.as_str(), chat.here, chat.at)
     }), events.chain(work), oldest, pin_current)
@@ -163,12 +159,16 @@ impl ChatView {
             if !query.is_empty() {
                 field.update(cx, |field, cx| field.preset(query, window, cx));
             }
-            self.assistant_page.folded_history.clear();
             cx.subscribe(&field, |this, field, _: &FieldEvent, cx| {
                 if this.assistant_page.search.as_ref() != Some(&field) {
                     return;
                 }
-                this.assistant_page.history_keys.get_mut().query = field.read(cx).text().to_owned();
+                let query = field.read(cx).text().to_owned();
+                let keys = this.assistant_page.history_keys.get_mut();
+                if keys.query == query {
+                    return;
+                }
+                keys.query = query;
                 this.assistant_page.saved_search.get_mut().take();
                 this.assistant_page.history_keys.get_mut().reset();
                 this.assistant_page.folded_history.clear();
@@ -274,6 +274,7 @@ impl ChatView {
         let mut rows = Vec::new();
         let ids = numbers(space);
         let mut shown = std::collections::HashSet::new();
+        let mut groups = records::by_caller(space.tasks.iter(), |task| task.caller.as_deref());
         let mut events = std::collections::HashMap::new();
         for (at, event) in space.events.iter().enumerate() {
             if let Some(binding) = conversation(&event.key) {
@@ -288,16 +289,16 @@ impl ChatView {
                 || format!("assistant-space-chat-{index}"),
                 |at| format!("assistant-space-event-{at}"),
             );
-            let work = related(&space.tasks, binding);
+            let work = groups.remove(binding).unwrap_or_default();
             let detail = Self::chat_detail(chat, &work);
             let talk = self.result_line(name, heading(chat, &ids), detail, dim(self.theme), Go::Conversation(chat.binding.clone()), cx);
-            rows.push(if work.is_empty() { talk } else { self.history_group(binding, talk, work, cx) });
+            rows.push(if work.is_empty() { talk } else { self.history_group(binding, talk, work, None, cx) });
         }
         let task_keys: std::collections::HashSet<_> = space.tasks.iter().map(|task| task.key.as_str()).collect();
         let mut seen = std::collections::HashSet::new();
         for (index, task) in ordered(space.tasks.iter().enumerate().collect(), self.assistant_page.oldest_first) {
             if task.caller.as_deref().is_none_or(|id| id.is_empty() || !shown.contains(id)) && seen.insert(task.key.as_str()) {
-                rows.push(self.worker_hit(index, task, cx));
+                rows.push(self.worker_hit(index, task, None, cx));
             }
         }
         for (at, event) in ordered(space.events.iter().enumerate().collect(), self.assistant_page.oldest_first) {
@@ -324,7 +325,8 @@ impl ChatView {
     }
 
     pub(crate) fn still_shows_history_hit(&self, key: &Arc<saved::Key>) -> bool {
-        self.assistant_page.tab == PageTab::History && self.assistant_page.saved_search.borrow().as_ref().is_some_and(|page| {
+        self.space_is_up() && !self.assistant_page.settings && self.evidence.proof.is_none()
+            && self.assistant_page.tab == PageTab::History && self.assistant_page.saved_search.borrow().as_ref().is_some_and(|page| {
             crate::assistant_space::messages::same_read(&page.key, key) && page.ready.as_ref().is_some_and(|answer| !answer.hits.is_empty())
         })
     }
@@ -334,9 +336,13 @@ impl ChatView {
             self.assistant_page.saved_search.borrow_mut().take();
             return Vec::new();
         }
-        let Some(request) = self.assistant_page.messages.as_ref().and_then(|search| search(words, cx)) else {
+        let Some(search) = self.assistant_page.messages.as_ref() else {
             self.assistant_page.saved_search.borrow_mut().take();
             return Vec::new();
+        };
+        let Some(request) = search(words, cx) else {
+            self.assistant_page.saved_search.borrow_mut().take();
+            return vec![self.nothing_words(tr!("Some messages are unavailable"))];
         };
         let job = request.job;
         if job.key.threads.is_empty() {
@@ -353,6 +359,7 @@ impl ChatView {
                 let worker = Arc::new(job);
                 let read = worker.clone();
                 let hits = cx.background_executor().spawn(async move { read.run_from(start) }).await;
+                let sources = Arc::new(hits.hits.iter().filter_map(|hit| hit.target.saved.clone()).collect::<Vec<_>>());
                 let current = this.update(cx, |this, cx| {
                     let slot = this.assistant_page.saved_search.get_mut();
                     let Some(page) = slot.as_mut().filter(|page| crate::assistant_space::messages::same_read(&page.key, &wanted)) else { return false };
@@ -367,8 +374,14 @@ impl ChatView {
                 // A switch made outside this window need not send a field event.
                 loop {
                     cx.background_executor().timer(std::time::Duration::from_secs(2)).await;
+                    if worker.stop.load(Ordering::Relaxed) {
+                        break;
+                    }
                     let check = worker.clone();
-                    if cx.background_executor().spawn(async move { check.still_allowed() }).await {
+                    let files = sources.clone();
+                    if cx.background_executor().spawn(async move {
+                        check.still_allowed() && files.iter().all(|place| place.unchanged())
+                    }).await {
                         continue;
                     }
                     let _ = this.update(cx, |this, cx| {
@@ -469,9 +482,17 @@ impl ChatView {
     pub(super) fn history_hits(&self, space: &Space, words: &[String], cx: &mut Context<Self>) -> Vec<AnyElement> {
         self.begin_results();
         let scope = self.assistant_page.history_keys.borrow().scope;
-        let matches = |title: &str, agent: &str| {
-            let haystack = crate::fold::lower(&format!("{title} {agent}"));
-            words.iter().all(|word| haystack.contains(word))
+        let matches = |title: &str, agent: &str| records::contains(words, &[title, agent]);
+        let tasks = space.tasks.iter().chain(&space.older_tasks);
+        let mut groups = if scope == Scope::Threads {
+            std::collections::HashMap::new()
+        } else {
+            records::by_caller(tasks.clone(), |task| task.caller.as_deref())
+        };
+        let task_matches = |task: &Task| {
+            let status = task.stand.words();
+            let report = space.reports.get(&task.key).map_or("", String::as_str);
+            records::contains(words, &[&task.title, &task.executor, status, report])
         };
         let mut rows = Vec::new();
         let ids = numbers(space);
@@ -480,18 +501,19 @@ impl ChatView {
         for index in recency(space, oldest, false) {
             let chat = &space.chats[index];
             let title = heading(chat, &ids);
+            let context = [&chat.agent, &chat.project].into_iter()
+                .filter_map(|s| collection::metadata(s)).collect::<Vec<_>>();
+            let found = matches(&title, &context.join(" "));
             if scope == Scope::Threads {
-                if matches(&title, "") {
+                if found {
                     let detail = Self::chat_detail(chat, &[]);
                     rows.push(self.result_line(format!("assistant-history-chat-{index}"), title, detail,
                         dim(self.theme), Go::Conversation(chat.binding.clone()), cx));
                 }
                 continue;
             }
-            let context = [&chat.agent, &chat.project].into_iter().filter_map(|s| collection::metadata(s)).collect::<Vec<_>>();
-            let found = matches(&title, &context.join(" "));
-            let mut work = related(&space.tasks, &chat.binding);
-            work.retain(|(at, task)| scope.includes(task) && (found || matches(&task.title, &task.executor)) && linked.insert(*at));
+            let mut work = groups.remove(chat.binding.as_str()).unwrap_or_default();
+            work.retain(|(at, task)| scope.includes(task) && (found || task_matches(task)) && linked.insert(*at));
             if (found && scope == Scope::All) || !work.is_empty() {
                 let name = format!("assistant-history-chat-{index}");
                 let detail = Self::chat_detail(chat, &work);
@@ -504,17 +526,38 @@ impl ChatView {
                 if work.is_empty() {
                     rows.push(talk);
                 } else {
-                    rows.push(self.history_group(&chat.binding, talk, work, cx));
+                    rows.push(self.history_group(&chat.binding, talk, work, Some(space), cx));
                 }
             }
         }
         let tasks = if scope == Scope::Threads {
             Vec::new()
         } else {
-            ordered(space.tasks.iter().enumerate().collect(), oldest).into_iter()
-                .filter(|(at, task)| scope.includes(task) && !linked.contains(at) && matches(&task.title, &task.executor))
-                .map(|(at, task)| self.worker_hit(at, task, cx)).collect()
+            ordered(tasks.enumerate().collect(), oldest).into_iter()
+                .filter(|(at, task)| scope.includes(task) && !linked.contains(at) && task_matches(task))
+                .map(|(at, task)| self.worker_hit(at, task, Some(space), cx)).collect()
         };
+        let mut decisions = Vec::new();
+        let mut runs = Vec::new();
+        if scope != Scope::Threads {
+            let activity = space.events.iter().chain(&space.older_activity).enumerate();
+            for (at, event) in ordered(activity.collect(), oldest) {
+                let (section, label, name) = if event.key.starts_with("rule-") && event.go == Go::Decisions {
+                    (&mut decisions, tr!("Decisions"), "decision")
+                } else if event.key.starts_with("run-") {
+                    (&mut runs, tr!("Background"), "run")
+                } else {
+                    continue;
+                };
+                if !scope.accepts(!matches!(event.ink, Ink::Warn | Ink::Bad), event.ink == Ink::Bad)
+                    || !records::contains(words, &[&event.what, &event.how, label]) {
+                    continue;
+                }
+                let detail = if event.at == 0 { event.how.clone() } else { format!("{} · {}", event.how, when(event.at)) };
+                section.push(self.result_line(format!("assistant-history-{name}-{at}"), event.what.clone(), detail,
+                    colour(event.ink, self.theme), event.go.clone(), cx));
+            }
+        }
         let messages = if matches!(scope, Scope::All | Scope::Threads) {
             self.message_hits(space, words, cx)
         } else {
@@ -522,7 +565,7 @@ impl ChatView {
             Vec::new()
         };
         let mut sections = Vec::new();
-        for (title, items) in [(tr!("Threads"), rows), (tr!("Tasks"), tasks), (tr!("Messages"), messages)] {
+        for (title, items) in [(tr!("Threads"), rows), (tr!("Tasks"), tasks), (tr!("Decisions"), decisions), (tr!("Background"), runs), (tr!("Messages"), messages)] {
             if !items.is_empty() {
                 sections.push(div().w_full().flex().flex_col().gap(px(S2)).child(part_title(self.theme, title)).child(lines(self.theme, items)).into_any_element());
             }
@@ -533,7 +576,7 @@ impl ChatView {
         sections
     }
 
-    fn history_group(&self, binding: &str, talk: AnyElement, work: Vec<(usize, &Task)>, cx: &mut Context<Self>) -> AnyElement {
+    fn history_group(&self, binding: &str, talk: AnyElement, work: Vec<(usize, &Task)>, search: Option<&Space>, cx: &mut Context<Self>) -> AnyElement {
         let searching = self.assistant_page.history_keys.borrow().scope != Scope::All || self.assistant_page.search.as_ref()
             .is_some_and(|field| !model_search::words_of(field.read(cx).text()).is_empty());
         // The idle collection opens on demand. A new search reveals the matching workers.
@@ -566,16 +609,24 @@ impl ChatView {
             .child(div().flex_1().min_w_0().child(talk));
         div().w_full().flex().flex_col().child(head)
             .children((!folded).then(|| div().pl(px(MARK + S2)).flex().flex_col()
-                .children(ordered(work, self.assistant_page.oldest_first).into_iter().map(|(at, task)| self.worker_hit(at, task, cx)).collect::<Vec<_>>())))
+                .children(ordered(work, self.assistant_page.oldest_first).into_iter().map(|(at, task)| self.worker_hit(at, task, search, cx)).collect::<Vec<_>>())))
             .into_any_element()
     }
 
-    fn worker_hit(&self, at: usize, task: &Task, cx: &mut Context<Self>) -> AnyElement {
-        let status = if task.executor.is_empty() {
+    fn worker_hit(&self, at: usize, task: &Task, search: Option<&Space>, cx: &mut Context<Self>) -> AnyElement {
+        let mut status = if task.executor.is_empty() {
             task.stand.words().to_string()
         } else {
             format!("{} · {}", task.stand.words(), task.executor)
         };
+        if let Some(report) = search.and_then(|space| space.reports.get(&task.key)).filter(|text| !text.trim().is_empty()) {
+            let words = model_search::words_of(&self.assistant_page.history_keys.borrow().query);
+            if !words.is_empty() && records::contains(&words, &[report]) {
+                let line = report.lines().find(|line| records::contains(&words, &[line])).unwrap_or(report);
+                let preview = crate::graphemes::head(line.trim(), 160);
+                status = format!("{} · {preview} · {status}", tr!("Result"));
+            }
+        }
         self.result_line(format!("assistant-history-task-{at}"), task.title.clone(), status, colour(task.ink(), self.theme), task.go.clone(), cx)
     }
 }
