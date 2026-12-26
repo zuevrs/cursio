@@ -171,7 +171,20 @@ pub(super) fn matches(row: &chat_options::ModelRow, words: &[String]) -> bool {
             provider.contains(piece) || route.contains(piece)
         }
     };
-    words.iter().all(|word| has(word) || (word.contains(JOINS) && pieces_found(word, &has)))
+    // A catalogue may join the family and version (HY4) or separate
+    // them (HY 4). Keep literal punctuation queries working too.
+    let compact = OnceCell::new();
+    let joined = |text: &str| text.replace(['-', '_', ' ', '.'], "");
+    words.iter().all(|word| {
+        if has(word) || (word.contains(JOINS) && pieces_found(word, &has)) {
+            return true;
+        }
+        if !word.contains(|c: char| c.is_ascii_digit()) {
+            return false;
+        }
+        let key = joined(word);
+        !key.is_empty() && compact.get_or_init(|| joined(&name)).contains(&key)
+    })
 }
 
 /// What the list of models lists for `query`: the models that stay, in the order the agent has them (a group is told once, before the first of
@@ -445,6 +458,17 @@ mod tests {
 
     fn row(value: &str, title: &str, group: &str) -> ModelRow {
         ModelRow { value: value.into(), title: title.into(), tip: None, thinks: false, group: group.into(), current: false }
+    }
+
+    #[test]
+    fn joined_versions_keep_the_selection_key_in_the_filter() {
+        let mut pick = row("opus", "GLM 5.3 Flash · opus", "");
+        let words = words_of("glm-5.3-flash opus");
+        assert!(matches(&pick, &words));
+        pick.value = "haiku".into();
+        pick.title = "GLM 5.3 Flash · haiku".into();
+        assert!(!matches(&pick, &words));
+        assert!(matches(&pick, &words_of("glm5.3")));
     }
 
     fn level(value: &str) -> LevelRow {

@@ -124,6 +124,9 @@ pub(super) fn rows(control: &chat_options::ModelControl) -> Vec<Row> {
                     return format!("{} · {}", model.trim(), provider.trim());
                 }
             }
+            if let Some(route) = repeats::chip_route_for(&control.rows, &row.value) {
+                return format!("{} · {}", row.title, route.short);
+            }
             row.title.clone()
         });
         rows.push(Row { part: Part::Model, value });
