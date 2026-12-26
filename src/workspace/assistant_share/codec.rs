@@ -193,3 +193,40 @@ mod tests {
         assert!(Words::decode(&"x".repeat(100_000)).is_none());
     }
 }
+
+/// Only the exact reviewed snapshot may be consumed or cleared.
+pub(super) fn still_current(reviewed: Option<&str>, clipboard: Option<&str>) -> bool {
+    reviewed.is_some() && reviewed == clipboard
+}
+
+#[cfg(test)]
+mod delivery {
+    use super::*;
+
+    #[test]
+    fn replacement_cancel_retry_and_independent_copies() {
+        let source = Words { name: "Ada".into(), role: "Review".into(), instructions: "Ask first".into(), ..Words::default() };
+        let line = source.encode().unwrap();
+        let other = Words { role: "Plan".into(), ..source.clone() }.encode().unwrap();
+        let preview = Words::decode(&line).unwrap();
+        let reviewed = preview.encode();
+        for changed in [None, Some(""), Some(other.as_str())] {
+            assert!(!still_current(reviewed.as_deref(), changed));
+        }
+        assert!(!still_current(None, None));
+        let cancelled = Once::new(preview);
+        drop(cancelled);
+        let mut recipients = Vec::new();
+        for name in ["Ada 2", "Ada 3"] {
+            let pending = Once::new(Words::decode(&line).unwrap());
+            let mut draft = pending.clone().take().unwrap();
+            assert!(still_current(draft.encode().as_deref(), Some(&line)));
+            draft.name = name.into();
+            recipients.push(draft);
+            assert!(pending.take().is_none());
+        }
+        recipients[0].role.clear();
+        assert_eq!(recipients[1].role, source.role);
+        assert_eq!(Words::decode(&line).unwrap(), source);
+    }
+}

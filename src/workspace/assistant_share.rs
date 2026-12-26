@@ -1,4 +1,4 @@
-//! Local snapshots. Only the three reviewed strings can reach the clipboard or sheet.
+//! Local snapshots. Only reviewed text and a public agent key can reach the clipboard or sheet.
 use super::*;
 use crate::assistants::{id::AssistantId, names, record::Scope};
 mod codec;
@@ -62,6 +62,14 @@ enum Step {
     Import(Item),
     Copy(Item),
     Draft(Item),
+    Clear(Item),
+}
+
+fn name_taken(snapshot: &crate::assistants::snapshot::Snapshot, candidate: &str) -> bool {
+    let key = names::typed_key(candidate);
+    !candidate.is_empty() && snapshot.active().filter(|other| matches!(other.scope, Scope::Personal)).any(|other| {
+        std::iter::once(&other.name).chain(&other.former_names).any(|name| names::key(name) == key)
+    })
 }
 
 impl Workspace {
@@ -104,7 +112,7 @@ impl Workspace {
                 rows.push(("assistant-share-paste", tr!("Review template from clipboard"), Step::Paste));
                 preview.push(tr!("Name, role, instructions and public agent").to_string());
                 preview.push(tr!("No Project, history, memory or access").to_string());
-                preview.push(tr!("Review reads the clipboard once").to_string());
+                preview.push(tr!("Open draft checks the clipboard again").to_string());
                 tr!("Local assistant template")
             }
             Step::Paste => {
@@ -159,6 +167,10 @@ impl Workspace {
                     tr!("Template contents")
                 } else {
                     preview.push(tr!("New draft without Project or access").to_string());
+                    if name_taken(&snapshot, &words.name) {
+                        preview.push(tr!("Name taken. Enter a new name in the draft.").to_string());
+                    }
+                    rows.push(("assistant-share-clear", tr!("Clear template from clipboard"), Step::Clear(item.clone())));
                     rows.push(("assistant-share-draft", tr!("Open new draft"), Step::Draft(item.clone())));
                     tr!("Included in the draft")
                 }
@@ -170,12 +182,26 @@ impl Workspace {
                 }
                 return;
             }
-            Step::Draft(item) => {
+            Step::Draft(ref item) | Step::Clear(ref item) => {
+                let clipboard = cx.read_from_clipboard().and_then(|clip| clip.text());
+                if !codec::still_current(item.line().as_deref(), clipboard.as_deref()) {
+                    self.share_step(pane, owner, Step::Choose, window, cx);
+                    self.say_here(tr!("Clipboard changed. Review the template again.").to_string(), true, cx);
+                    return;
+                }
+                if matches!(&step, Step::Clear(_)) {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(String::new()));
+                    self.say_here(tr!("Template removed from clipboard").to_string(), false, cx);
+                    return;
+                }
                 if self.assistants.sheet.is_some() {
                     self.say_here(tr!("Finish the open assistant draft first").to_string(), true, cx);
                     return;
                 }
-                let Words { agent, name, role, instructions } = item.words();
+                let Words { agent, mut name, role, instructions } = item.words();
+                if name_taken(&snapshot, &name) {
+                    name.clear();
+                }
                 return self.open_shared_role(agent, name, role, instructions, window, cx);
             }
         };
