@@ -50,11 +50,12 @@ pub(crate) struct Place {
 pub(crate) struct Answer {
     pub hits: Vec<Hit>,
     pub missing: bool,
+    pub next: Option<usize>,
 }
 
 impl Answer {
     pub fn unavailable() -> Self {
-        Self { hits: Vec::new(), missing: true }
+        Self { missing: true, ..Self::default() }
     }
 }
 
@@ -111,7 +112,12 @@ impl Job {
         !self.stopped() && self.key.scope.allowed(&self.store.read())
     }
 
+    #[cfg(test)]
     pub fn run(&self) -> Answer {
+        self.run_from(0)
+    }
+
+    pub fn run_from(&self, start: usize) -> Answer {
         let mut answer = Answer::default();
         if self.stopped() || Search::new(&self.key.words).done() || Words::parse(&self.key.words.join(" ")).is_none() {
             return answer;
@@ -122,14 +128,24 @@ impl Job {
         }
         let mut bytes = TOTAL;
         let started = std::time::Instant::now();
-        answer.missing = self.key.threads.len() > THREADS;
-        for thread in self.key.threads.iter().take(THREADS) {
-            if self.stopped() || answer.hits.len() >= super::MAX_HITS || bytes == 0 || started.elapsed() > std::time::Duration::from_secs(3) {
-                answer.missing = true;
+        for (index, thread) in self.key.threads.iter().enumerate().skip(start) {
+            if self.stopped() {
+                return Answer::unavailable();
+            }
+            if index - start >= THREADS || answer.hits.len() >= super::MAX_HITS || bytes < MAX_FILE
+                || (index > start && started.elapsed() > std::time::Duration::from_secs(3)) {
+                answer.next = Some(index);
                 break;
             }
             if let Some(record) = self.read(&snapshot, thread, &mut bytes) {
-                self.collect(thread, &record, &mut answer.hits);
+                // Keep all of this Thread's bounded preview together on one page.
+                let mut batch = Vec::new();
+                self.collect(thread, &record, &mut batch);
+                if answer.hits.len() + batch.len() > super::MAX_HITS {
+                    answer.next = Some(index);
+                    break;
+                }
+                answer.hits.extend(batch);
             } else {
                 answer.missing = true;
             }
