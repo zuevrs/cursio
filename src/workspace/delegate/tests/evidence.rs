@@ -977,3 +977,66 @@ fn a_command_leads_to_the_thread_that_ran_it_and_never_to_the_one_that_has_the_s
     assert_eq!(said_in(cx, &world, MINE), Some(true), "and the assistant's pane says that the Thread that ran it is not open");
     assert_eq!((keyboard_in(cx, &world, MINE), draft_in(cx, &world, MINE).as_str()), (true, "which of the two is right"));
 }
+
+#[gpui_kit::test]
+fn a_success_footer_cannot_finish_an_edit_on_another_branch(cx: &mut TestAppContext) {
+    let (world, file) = lab(cx, "handoff-branch");
+    if repo(&world).is_none() {
+        return println!("SKIPPED: git is not here");
+    }
+    let op = begin_edit(cx, &world, "Check the parser");
+    let original = task_of(&world, &op).place.unwrap();
+    let link = link_of(&world, &op);
+    let wrong = with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_capture(&link, cx));
+    let mismatch = super::super::evidence::handoff(&world.stores, &link, Ending::Done, String::new(), wrong.as_ref());
+    assert!(matches!(mismatch, (Ending::Blocked, _, None)));
+    hears(cx, &world, CHILD, &[Event::Hello {
+        who: "Codex".into(), cwd: original.cwd.clone(), ready: true, session: Some(link.thread.clone()),
+    }]);
+    let captured = with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_capture(&link, cx));
+    let finish = || super::super::evidence::handoff(&world.stores, &link, Ending::Done, String::new(), captured.as_ref());
+    assert!(finish().2.is_some());
+    let mut other = link.clone();
+    other.agent = "another-agent".into();
+    let foreign = super::super::evidence::handoff(&world.stores, &other, Ending::Done, String::new(), captured.as_ref());
+    assert!(matches!(foreign, (Ending::Blocked, _, None)));
+    for ending in [Ending::Blocked, Ending::Failed] {
+        assert_eq!(super::super::evidence::handoff(&world.stores, &link, ending, String::new(), captured.as_ref()).0, ending);
+    }
+    write_task(&file, &op, |task| task["place"]["branch"] = serde_json::json!("unrelated"));
+    assert!(matches!(finish(), (Ending::Blocked, _, None)));
+    write_task(&file, &op, |task| task["place"]["branch"] = serde_json::json!(original.branch));
+    let (how, _, snapshot) = finish();
+    assert_eq!(how, Ending::Done);
+    assert!(snapshot.is_some());
+    assert_eq!(task_of(&world, &op).phase, Phase::Running);
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.delegate_ended_for_test(&op, "Reviewed", window, cx));
+    for _ in 0..8 {
+        settle(cx, world.handle);
+    }
+    let ended = task_of(&world, &op);
+    assert_eq!(ended.outcome, Some(Outcome::Done));
+    assert!(crate::assistant_tasks::evidence::saved::Proof::read(&ended).is_some());
+}
+
+#[gpui_kit::test]
+fn a_missing_checkout_blocks_the_real_delivery_even_on_a_clean_exit(cx: &mut TestAppContext) {
+    let (world, _) = lab(cx, "handoff-gone");
+    if repo(&world).is_none() {
+        return println!("SKIPPED: git is not here");
+    }
+    let op = begin_edit(cx, &world, "Check the parser");
+    let tree = tree_of(&world, &op);
+    hears(cx, &world, CHILD, &[Event::Hello {
+        who: "Codex".into(), cwd: tree.to_string_lossy().into_owned(), ready: true, session: Some(link_of(&world, &op).thread),
+    }]);
+    std::fs::rename(&tree, tree.with_extension("parked")).unwrap();
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.delegate_ended_for_test(&op, "Finished", window, cx));
+    for _ in 0..8 {
+        settle(cx, world.handle);
+    }
+    let ended = task_of(&world, &op);
+    assert_eq!(ended.outcome, Some(Outcome::Blocked));
+    assert_eq!(ended.report.unwrap().kind, ReportKind::Blocker);
+    assert_eq!(world.wires.told().len(), 1);
+}

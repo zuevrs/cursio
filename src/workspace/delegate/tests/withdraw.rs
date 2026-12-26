@@ -107,3 +107,59 @@ fn a_save_that_takes_nothing_back_leaves_what_waits_and_its_yes_still_hands_over
     yes(cx, &world);
     assert_eq!(world.wires.begun().len(), 1, "a person who says yes to it hands it over, once");
 }
+
+#[gpui_kit::test]
+fn a_declined_edit_cannot_authorize_the_read_that_replaces_it(cx: &mut TestAppContext) {
+    let world = world(cx, "handoff-retry-read");
+    let edit = Proposal { access: Access::Edit, ..proposal("Review the parser", &[]) };
+    propose(cx, &world, edit).unwrap();
+    settle(cx, world.handle);
+    let old = card(cx, &world).unwrap();
+    press(cx, &world, DelegateAct::Decline { key: old.key.clone(), op: old.op.clone() });
+    settle(cx, world.handle);
+    assert_eq!(task_of(&world, &old.op).phase, Phase::Ended);
+    propose(cx, &world, proposal("Review the parser", &[])).unwrap();
+    settle(cx, world.handle);
+    let current = card(cx, &world).unwrap();
+    assert_ne!(old.op, current.op);
+    press(cx, &world, DelegateAct::Approve { key: old.key, op: old.op, digest: old.digest });
+    settle(cx, world.handle);
+    assert!(world.wires.begun().is_empty());
+    assert_eq!(card(cx, &world).unwrap().op, current.op);
+    assert_eq!(yes(cx, &world).op, current.op);
+    settle(cx, world.handle);
+    let jobs = world.wires.begun();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].access, Access::Read);
+    assert!(task_of(&world, &current.op).place.is_none());
+}
+
+#[gpui_kit::test]
+fn an_expired_card_cannot_start_work_after_the_next_offer_arrives(cx: &mut TestAppContext) {
+    let world = world(cx, "handoff-expired-card");
+    propose(cx, &world, proposal("Inspect the parser", &[])).unwrap();
+    settle(cx, world.handle);
+    let expired = card(cx, &world).unwrap();
+    let later = world.stores.grants.clone().with_clock(|| crate::manager_notes::now().saturating_add(365 * 86400));
+    with(cx, world.handle, &world.ws, |ws, _, _| ws.delegate.stores.grants = later);
+    let stale = DelegateAct::Approve { key: expired.key.clone(), op: expired.op.clone(), digest: expired.digest.clone() };
+    press(cx, &world, stale.clone());
+    settle(cx, world.handle);
+    assert!(world.wires.begun().is_empty());
+    assert!(task_of(&world, &expired.op).child.is_none());
+    if let Some(offer) = card(cx, &world) {
+        press(cx, &world, DelegateAct::Decline { key: offer.key, op: offer.op });
+        settle(cx, world.handle);
+    }
+    propose(cx, &world, proposal("Review the parser", &[])).unwrap();
+    settle(cx, world.handle);
+    let fresh = card(cx, &world).unwrap();
+    assert_ne!(fresh.op, expired.op);
+    press(cx, &world, stale);
+    settle(cx, world.handle);
+    assert!(world.wires.begun().is_empty());
+    assert_eq!(yes(cx, &world).op, fresh.op);
+    settle(cx, world.handle);
+    assert_eq!(world.wires.begun().len(), 1);
+    assert!(task_of(&world, &expired.op).child.is_none());
+}

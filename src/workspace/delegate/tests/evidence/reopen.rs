@@ -43,7 +43,7 @@ fn restart(cx: &mut TestAppContext, world: &World) {
 
 /// A second project, a repository of its own that holds the file names that the world's holds (`src/parser.rs`), and a Worktree of it called `name`: the commit it was made from, and its folder. None where
 /// git is not here.
-fn other_project(world: &World, name: &str) -> Option<(String, PathBuf)> {
+fn other_project(world: &World, name: &str) -> Option<(String, PathBuf, PathBuf)> {
     let root = crate::testkit::scratch::fresh_project(&format!("evidence-project-{}", world.tag));
     git(&root, &["init", "-q", "-b", "main"])?;
     std::fs::create_dir_all(root.join("src")).ok()?;
@@ -53,7 +53,7 @@ fn other_project(world: &World, name: &str) -> Option<(String, PathBuf)> {
     let base = git(&root, &["rev-parse", "HEAD"])?;
     let path = crate::testkit::scratch::fresh(&format!("evidence-project-trees-{}", world.tag)).join(name);
     git(&root, &["worktree", "add", "-q", "-b", &format!("cursio/{name}"), &path.to_string_lossy(), "HEAD"])?;
-    Some((base, crate::os_fs::canonical(&path).ok()?))
+    Some((base, crate::os_fs::canonical(&path).ok()?, crate::os_fs::canonical(&root).ok()?))
 }
 
 /// The file that a press on the row `name` of the result `told` of the helper in `pane` opens, with the viewer put away first: none where nothing was opened.
@@ -229,6 +229,10 @@ fn a_worktree_made_again_at_its_path_in_the_second_of_the_result_is_gone_for_a_r
     let Some(first) = WorktreeId::of(&tree) else { return println!("SKIPPED: this disk does not tell one folder from another") };
     assert_eq!(task_of(&world, &op).tree, None, "nothing of the folder is kept while the work goes on");
     change_line(&tree, "src/lib.rs", 9, "changed");
+    // The fake pane starts in the parent folder. Model the actual Edit launch.
+    hears(cx, &world, CHILD, &[Event::Hello {
+        who: "Codex".into(), cwd: tree.to_string_lossy().into_owned(), ready: true, session: Some(link_of(&world, &op).thread),
+    }]);
 
     // The Thread of the helper works, says what it found and rests, as its session would tell it: the window sees it rest, and the records keep the end, with the folder that the Worktree was.
     hears(cx, &world, CHILD, &[Event::User { text: "go".into(), queued: false, files: Vec::new() }, Event::Started]);
@@ -291,10 +295,21 @@ fn a_worktree_made_again_at_its_path_in_the_second_of_the_result_is_gone_for_a_r
 fn two_projects_that_name_the_same_file_call_and_round_keep_each_result_to_its_own_worktree_and_thread(cx: &mut TestAppContext) {
     let (world, file) = lab(cx, "evidence-roots");
     let Some((base_a, trees)) = worktrees(&world, &["first"]) else { return println!("SKIPPED: git is not here") };
-    let Some((base_b, tree_b)) = other_project(&world, "first") else { return println!("SKIPPED: git is not here") };
+    let Some((base_b, tree_b, root_b)) = other_project(&world, "first") else { return println!("SKIPPED: git is not here") };
     let tree_a = trees[0].clone();
+    // Give the second checkout a genuine project grant. Reusing the first
+    // folder with a foreign Git link is now rejected before inspection.
+    let (owner, _) = mira_now(&world);
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.open_assistant_sheet(Some(owner.clone()), window, cx));
+    with(cx, world.handle, &world.ws, |ws, _, _| ws.assistants.sheet.as_mut().unwrap().fields.folders.push(root_b.clone()));
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.save_assistant_sheet(window, cx));
+    settle(cx, world.handle);
     let one = begin_by_press(cx, &world, "First check");
-    let two = begin_by_press(cx, &world, "Second check");
+    let request = Proposal { folder: Some(root_b.clone()), ..proposal("Second check", &[]) };
+    propose(cx, &world, request).expect("a second project");
+    settle(cx, world.handle);
+    let two = yes(cx, &world).op;
+    assert_eq!(Path::new(&task_of(&world, &two).folder), root_b.as_path());
     put_in(&file, &one, "first", &tree_a, &base_a);
     put_in(&file, &two, "first", &tree_b, &base_b);
     std::fs::write(tree_a.join("src/parser.rs"), "fn parse() {}\nfn one() {}\n").expect("a file");

@@ -27,7 +27,119 @@ use super::*;
 use crate::assistant_tasks::evidence::{Assessment, Facts as Told, Gap, GitWitness, Ledger, Link as Spot, Reach, Stamp, Standing, Tally, Taken, WorktreeId, assess};
 use crate::chat_ui::{EvidenceAct, Evidenced, Evidences};
 use std::collections::BTreeMap;
-use std::path::Component;
+
+#[path = "evidence_scope.rs"]
+mod scope;
+
+use crate::assistant_tasks::evidence::{Found as Observation, Look, Witness, Why, look};
+use crate::assistant_tasks::record::{AskState, FollowState, Operation, Place};
+
+pub(super) struct Capture {
+    task: OperationId,
+    round: u32,
+    cwd: String,
+    calls: Vec<chat::Item>,
+}
+
+/// Keep the observation made before delivery. A parent can open the report
+/// while the dispatcher is returning, or edit the tree immediately afterwards.
+pub(super) struct Snapshot {
+    task: OperationId,
+    round: u32,
+    folder: WorktreeId,
+    found: Observation,
+}
+
+impl Witness for Snapshot {
+    fn look(&self, _: &Place) -> Result<Observation, Why> {
+        Ok(self.found.clone())
+    }
+}
+
+fn belongs(task: &Operation, place: &Place) -> bool {
+    crate::assistant_tasks::checkout::belongs(
+        Path::new(&task.folder), Path::new(&place.path), Path::new(&place.cwd), &place.branch,
+    ).is_some()
+}
+
+/// Keep access revocation separate from a missing or retargeted checkout.
+/// A retry can recover when the original branch is checked out again.
+struct ProjectTree<'a>(&'a Operation);
+
+impl Witness for ProjectTree<'_> {
+    fn look(&self, place: &Place) -> Result<Observation, Why> {
+        if !belongs(self.0, place) {
+            return Err(Why::Gone);
+        }
+        let folder = WorktreeId::of_task(self.0).ok_or(Why::Gone)?;
+        let found = GitWitness::default().look(place)?;
+        if WorktreeId::of_task(self.0) != Some(folder) || !belongs(self.0, place) {
+            return Err(Why::Gone);
+        }
+        Ok(found)
+    }
+}
+
+fn inspect(stores: &Stores, task: &Operation) -> Option<Snapshot> {
+    let place = task.place.as_ref()?;
+    let folder = WorktreeId::of_task(task)?;
+    let Look::Seen(seen) = look(task, stores.tasks.now(), &stores.people, &ProjectTree(task)) else { return None };
+    let allowed = |name: &str| scope::contains(Path::new(&place.path), Path::new(&place.cwd), name);
+    if seen.changes.partly || seen.changes.totals.odd > 0 || seen.anchor.dirty.partly || !seen.patch.whole
+        || seen.changes.files.iter().any(|file| !allowed(&file.path) || file.was.as_deref().is_some_and(|old| !allowed(old)))
+        || WorktreeId::of_task(task) != Some(folder)
+    {
+        return None;
+    }
+    Some(Snapshot { task: task.id.clone(), round: task.round, folder, found: Observation {
+        anchor: seen.anchor, changes: seen.changes, patch: seen.patch,
+    } })
+}
+
+/// Run on the reporting worker, before the parent can receive a success.
+pub(super) fn handoff(stores: &Stores, link: &Link, how: Ending, words: String, captured: Option<&Capture>) -> (Ending, String, Option<Snapshot>) {
+    if how != Ending::Done {
+        return (how, words, None);
+    }
+    let book = stores.tasks.read();
+    let Some(task) = book.child_of_thread(&link.host, &link.agent, &link.thread)
+        .filter(|task| task.is_active() && task.stopping.is_none() && permitted(&stores.people, task))
+    else {
+        return (Ending::Blocked, tr!("The assistant may not be used in that folder now").to_string(), None);
+    };
+    // A withdrawn interactive request can also mean it was answered in the
+    // helper pane. Only a recorded expiry or a still-live question blocks here.
+    let resumed = task.follows.iter().filter_map(|follow| match follow.state {
+        FollowState::Sent { at } => Some(at),
+        _ => None,
+    }).max();
+    if task.asks.iter().any(|ask| {
+        let expired = match ask.state {
+            AskState::Expired { at } => Some(at),
+            _ => None,
+        };
+        scope::waiting(ask.is_live(), expired, resumed)
+    }) {
+        return (Ending::Blocked, tr!("The assistant needs an answer before work can continue").to_string(), None);
+    }
+    let folder = task.place.as_ref().map_or(task.folder.as_str(), |place| place.cwd.as_str());
+    let here = captured.is_some_and(|seen| seen.task == task.id && seen.round == task.round
+        && scope::same_folder(Path::new(folder), Path::new(&seen.cwd)));
+    if !here {
+        return (Ending::Blocked, tr!("The helper finished in a different folder. Check its Thread and try again").to_string(), None);
+    }
+    if task.access == Access::Read && task.place.is_none() && permitted(&stores.people, task) {
+        return (how, words, None);
+    }
+    if task.access == Access::Edit
+        && let Some(snapshot) = inspect(stores, task)
+        && stores.tasks.read().get(&task.id) == Some(task)
+        && permitted(&stores.people, task)
+    {
+        return (how, words, Some(snapshot));
+    }
+    (Ending::Blocked, tr!("Check the Worktree and the approved folder, then ask the helper to try again").to_string(), None)
+}
 
 /// The most results that a window holds the line of: the oldest is let go of when a new one would be beyond that.
 const MOST_ROWS: usize = 200;
@@ -109,12 +221,17 @@ impl Looked {
     }
 }
 
+#[cfg(test)]
+fn calls_of(log: &chat::ChatLog) -> Vec<chat::Item> {
+    calls_since(log, 0)
+}
+
 /// The rows of a Thread that matter to what the commands of a task are read from: each call that ran a command with all that it printed, and the kind and state of every other (an edit stands
 /// between two checks and makes the first older). What the Thread said, and what the other calls printed, is not copied. A command that was stopped only because nobody told how it ended (its
 /// Thread was cut short, or came back from a session that stopped short: `ChatLog::outcome_unknown`) is given as it was told, begun and not ended: it may have run to its end, and a check that a
 /// person stopped is the only one that was not run.
-fn calls_of(log: &chat::ChatLog) -> Vec<chat::Item> {
-    log.items
+fn calls_since(log: &chat::ChatLog, at: usize) -> Vec<chat::Item> {
+    log.items[at..]
         .iter()
         .filter_map(|item| match item {
             chat::Item::Tool(tool) if tool.kind == "execute" => {
@@ -139,13 +256,6 @@ fn calls_of(log: &chat::ChatLog) -> Vec<chat::Item> {
             _ => None,
         })
         .collect()
-}
-
-/// Where a path that a result names is, inside the Worktree that the result is of: none for a path that is empty, absolute, or leaves the Worktree by `..`.
-fn inside(worktree: &str, path: &str) -> Option<PathBuf> {
-    let path = Path::new(path);
-    let plain = !worktree.is_empty() && path.components().next().is_some() && path.components().all(|part| matches!(part, Component::Normal(_)));
-    plain.then(|| Path::new(worktree).join(path))
 }
 
 /// Whether `spot` is one of the places that `result` itself names: a press on a line is done for those and for nothing else.
@@ -216,14 +326,11 @@ use crate::assistant_tasks::evidence::saved::saved_paths;
 /// A later round may reuse the same session and command names.
 /// Without its user turn the previous calls cannot prove anything about it.
 fn result_calls(log: &chat::ChatLog, round: u32) -> Option<Vec<chat::Item>> {
-    let mut calls = calls_of(log);
-    if round > 0 {
-        let at = log.items.iter().rposition(|item| matches!(item, chat::Item::User { queued: false, .. }))?;
-        let count = log.items[at..].iter().filter(|item| matches!(item, chat::Item::Tool(_))).count();
-        let before = calls.len().saturating_sub(count);
-        calls.drain(..before);
+    let at = log.turn_start().min(log.items.len());
+    if round > 0 && at == 0 {
+        return None;
     }
-    Some(calls)
+    Some(calls_since(log, at))
 }
 
 fn permitted(people: &People, task: &crate::assistant_tasks::record::Operation) -> bool {
@@ -251,7 +358,7 @@ fn permitted_for(people: &People, task: &crate::assistant_tasks::record::Operati
 
 impl Workspace {
     /// Capture the last turn even if the caller has already been closed.
-    pub(super) fn delegate_capture(&self, link: &Link, cx: &gpui_kit::App) -> Option<(OperationId, u32, Vec<chat::Item>)> {
+    pub(super) fn delegate_capture(&self, link: &Link, cx: &gpui_kit::App) -> Option<Capture> {
         let stores = &self.delegate.stores;
         let book = stores.tasks.read();
         let task = book.child_of_thread(&link.host, &link.agent, &link.thread)?;
@@ -261,23 +368,34 @@ impl Workspace {
         let pane = self.delegate_pane_of(&link.thread, &link.agent, cx)?;
         let terminal = self.panes.get(&pane)?.terminal.read(cx);
         let log = terminal.chat()?;
+        if log.working.is_some() || log.asked().is_some() || terminal.session()? != task.child.as_ref()?.native.as_str() {
+            return None;
+        }
         let calls = result_calls(log, task.round)?;
-        Some((task.id.clone(), task.round, calls))
+        Some(Capture { task: task.id.clone(), round: task.round, cwd: log.cwd.clone(), calls })
     }
 
-    pub(super) fn delegate_collect(stores: &Stores, link: &Link, captured: Option<(OperationId, u32, Vec<chat::Item>)>) {
+    pub(super) fn delegate_collect(stores: &Stores, link: &Link, captured: Option<Capture>, snapshot: Option<Snapshot>) {
         let book = stores.tasks.read();
         let Some(task) = book.child_of_thread(&link.host, &link.agent, &link.thread) else { return };
-        if task.report.as_ref().is_none_or(|report| report.link != *link) || !permitted(&stores.people, task) {
+        if task.report.as_ref().is_none_or(|report| report.link != *link || report.kind != ReportKind::Result)
+            || !permitted(&stores.people, task)
+        {
             return;
         }
-        if captured.as_ref().is_some_and(|(id, round, _)| id != &task.id || !same_round(Some(*round), task.round)) {
+        if captured.as_ref().is_some_and(|seen| seen.task != task.id || !same_round(Some(seen.round), task.round)) {
             return;
         }
         let thread = captured.as_ref()
-            .map(|(_, _, calls)| (link.thread.as_str(), calls.as_slice()));
+            .map(|seen| (link.thread.as_str(), seen.calls.as_slice()));
         let facts = Told { thread, folder: task.tree, ..Told::default() };
-        let result = assess(task, stores.tasks.now(), &stores.people, &GitWitness::default(), &facts);
+        let git = ProjectTree(task);
+        let witness: &dyn Witness = match snapshot.as_ref() {
+            Some(saved) if saved.task == task.id && saved.round == task.round && Some(saved.folder) == task.tree => saved,
+            Some(_) => return,
+            None => &git,
+        };
+        let result = assess(task, stores.tasks.now(), &stores.people, witness, &facts);
         if let Some(proof) = Proof::collect(task, &result).filter(|_| permitted(&stores.people, task)) {
             proof.save(&stores.tasks, task, &stores.people);
         }
@@ -303,7 +421,7 @@ impl Workspace {
                     return Some(vec![said, tr!("Changes unverified").to_string(), saved_checks(Tally::default(), false)]);
                 };
                 let facts = Told { folder: task.tree, ..Told::default() };
-                let result = assess(&task, stores.tasks.now(), &stores.people, &GitWitness::default(), &facts);
+                let result = assess(&task, stores.tasks.now(), &stores.people, &ProjectTree(&task), &facts);
                 if result.summary.gaps.contains(&Gap::Withheld) {
                     return None;
                 }
@@ -427,7 +545,13 @@ impl Workspace {
             if self.assistant_waits_for_tie(child) || !Self::assistant_agent_matches(terminal, &task.executor.agent) {
                 return None;
             }
-            Some((terminal.session()?.to_string(), result_calls(terminal.chat()?, task.round)?))
+            let log = terminal.chat()?;
+            if log.working.is_some() || log.asked().is_some() || terminal.session()? != task.child.as_ref()?.native.as_str()
+                || task.tree.is_some() && task.place.as_ref().is_none_or(|place| Path::new(&log.cwd) != Path::new(&place.cwd))
+            {
+                return None;
+            }
+            Some((terminal.session()?.to_string(), result_calls(log, task.round)?))
         });
         let kept = self.delegate.evidence.base.get(task_id.as_str()).cloned();
         let round = task.round;
@@ -444,12 +568,16 @@ impl Workspace {
                 .spawn(async move {
                     let facts = Told { thread: thread.as_ref().map(|(name, items)| (name.as_str(), items.as_slice())), kept: kept.as_ref(), folder: was, ..Told::default() };
                     let result = if permitted(&reach, &task) {
-                        assess(&task, now, &reach, &GitWitness::default(), &facts)
+                        assess(&task, now, &reach, &ProjectTree(&task), &facts)
                     } else {
                         let denied = Shut(tr!("The assistant may not be used in that folder now").to_string());
                         assess(&task, now, &denied, &GitWitness::default(), &Told::default())
                     };
-                    if let Some(proof) = Proof::collect(&task, &result).filter(|_| permitted(&reach, &task)) {
+                    // A later inspection may find different calls in a reused session.
+                    // Only completion owns the persisted observation for this round.
+                    if Proof::read(&task).is_none()
+                        && let Some(proof) = Proof::collect(&task, &result).filter(|_| permitted(&reach, &task))
+                    {
                         proof.save(&tasks, &task, &reach);
                     }
                     // Where the folder really is at this look, and which folder it is, asked here and not at a press: the press compares with them.
@@ -611,7 +739,7 @@ impl Workspace {
                 return;
             }
             let Some(result) = looked.ledger.get(&row.task) else { return };
-            if !names(result, &spot) {
+            if !same_round(looked.rounds.get(row.task.as_str()).copied(), row.round) || !names(result, &spot) {
                 return;
             }
             (result.binding.clone(), looked.roots.get(row.task.as_str()).cloned(), looked.folders.get(row.task.as_str()).copied(), row.task.clone())
@@ -622,13 +750,14 @@ impl Workspace {
         // The details may have stood open while the assistant was put away or its Project was taken back, and a look is made under the answer of its own moment: what a press leads to (a file of the
         // Worktree, or the card of a command in the Thread that ran it) is given only while the assistant may still be used in the folder of the task, asked of the files and the disk again here as the look
         // asks it (`Reach`).
-        let allowed = self.delegate.stores.tasks.read().get(&task).is_some_and(|held| {
+        let Some(held) = self.delegate.stores.tasks.read().get(&task).cloned() else { return };
+        let allowed = {
             same_round(self.delegate.evidence.rounds.get(task.as_str()).copied(), held.round)
                 && self.delegate.evidence.reported.get(task.as_str()) == held.report.as_ref()
                 && self.delegate_parent_of(&held.caller, cx) == Some(parent)
-                && crate::assistant_tasks::evidence::Binding::of(held) == bound
-                && permitted(&self.delegate.stores.people, held)
-        });
+                && crate::assistant_tasks::evidence::Binding::of(&held) == bound
+                && permitted(&self.delegate.stores.people, &held)
+        };
         if !allowed {
             self.say_here(tr!("The assistant may not be used in that folder now").to_string(), true, cx);
             return;
@@ -637,11 +766,12 @@ impl Workspace {
             Spot::Diff { path, line } => {
                 // The folder at the place of the Worktree is the one that was looked at, as the disk tells it and not by its path alone: a Worktree that was taken away and made again at the same path, between
                 // the look and the press, holds the files of another task, and a file of the same name in it is not the one that the result names.
-                if remade(was, looked_at.as_deref()) {
+                let Some(place) = held.place.as_ref() else { return };
+                if was.is_none() || remade(was, looked_at.as_deref()) || !belongs(&held, place) {
                     self.say_here(tr!("That file is not in its Worktree any more").to_string(), true, cx);
                     return;
                 }
-                self.delegate_show_file(&bound.path, looked_at.as_deref(), &path, line, window, cx)
+                self.delegate_show_file(place, looked_at.as_deref(), &path, line, window, cx)
             }
             Spot::Output { thread: said, call } => {
                 // The card of a command is in the Thread that the task was begun in, and that Thread is the one in the pane of the helper: another is not where this command ran.
@@ -674,11 +804,12 @@ impl Workspace {
 
     /// Shows a file that a task changed, at the line where its change begins: the viewer of the Files panel opens it from the Worktree of the task, whichever project the panel shows. The path is the
     /// one that the result names, below the Worktree and nowhere else, and the Worktree is the folder that was looked at: what is opened is the file that was found there, with every link followed.
-    fn delegate_show_file(&mut self, worktree: &str, looked_at: Option<&Path>, path: &str, line: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(file) = inside(worktree, path) else { return };
+    fn delegate_show_file(&mut self, place: &Place, looked_at: Option<&Path>, path: &str, line: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+        let worktree = place.path.as_str();
         // A link that leads out of the Worktree is not followed, a folder that is another one now (taken away and put back as a link) is not read in the place of the one that was looked at, and a file
         // that is gone is said to be.
-        let held = crate::os_fs::canonical(Path::new(worktree)).ok().zip(crate::os_fs::canonical(&file).ok());
+        let held = crate::os_fs::canonical(Path::new(worktree)).ok()
+            .zip(scope::review(Path::new(worktree), Path::new(&place.cwd), path));
         let Some((root, found)) = held.filter(|(root, found)| looked_at == Some(root.as_path()) && found.starts_with(root) && found.is_file()) else {
             self.say_here(tr!("That file is not in its Worktree any more").to_string(), true, cx);
             return;
@@ -745,11 +876,12 @@ mod tests {
 
     #[test]
     fn a_path_that_a_result_names_is_below_the_worktree_or_it_is_none() {
-        assert_eq!(inside("/w/tree", "src/a.rs"), Some(Path::new("/w/tree").join("src/a.rs")));
+        let root = std::env::temp_dir();
+        assert!(scope::contains(&root, &root, "src/a.rs"));
         for bad in ["", "/etc/passwd", "../outside.txt", "src/../../outside.txt", "./a.rs"] {
-            assert_eq!(inside("/w/tree", bad), None, "{bad:?} leads out of the Worktree or is no file of it");
+            assert!(!scope::contains(&root, &root, bad), "{bad:?} leads out of the Worktree or is no file of it");
         }
-        assert_eq!(inside("", "a.rs"), None, "a task with no Worktree has no place to name");
+        assert!(!scope::contains(Path::new(""), Path::new(""), "a.rs"), "a task with no Worktree has no place to name");
     }
 
     #[test]
