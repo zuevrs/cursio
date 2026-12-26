@@ -533,12 +533,30 @@ impl SettingsView {
                     .tab_stop(true)
                     .key_context(controls::stop_context(SharedString::from(name.clone())))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        if this.page == Page::Agents && this.catalogue.agent_page.picked_vendor() == Some(product.spec().id)
-                            && access::finish(&mut this.accounts_page.sign_in, product, &folder)
-                        {
-                            this.accounts_read_again(cx);
-                            cx.notify();
+                        if this.page != Page::Agents || this.catalogue.agent_page.picked_vendor() != Some(product.spec().id)
+                            || !this.accounts_page.sign_in.get(&folder).is_some_and(|(of, _)| *of == product) {
+                            return;
                         }
+                        let profiles = this.account_names(product);
+                        let entries = this.catalogue_entries().iter().filter_map(|entry| {
+                            let of = account_row::product_of(entry)?;
+                            Some((of.spec().id, entry.id.as_str()))
+                        });
+                        let id = access::refresh_id(
+                            this.catalogue.agent_page.picked_vendor(), product.spec().id, &folder,
+                            profiles.iter().map(|info| info.dir.as_path()), entries,
+                        ).map(str::to_owned);
+                        if let Some(id) = id {
+                            if this.catalogue_busy(&id) {
+                                return;
+                            }
+                            this.catalogue_check(&id, cx);
+                            if this.catalogue_busy(&id) {
+                                access::finish(&mut this.accounts_page.sign_in, product, &folder);
+                            }
+                        }
+                        this.accounts_read_again(cx);
+                        cx.notify();
                     })),
                 move || name,
             )

@@ -24,9 +24,39 @@ pub(in crate::settings_ui) fn prediction_current<'a>(
     live.eq(snapshot)
 }
 
+/// A return from the login tab belongs to one folder. Resolve the catalogue id
+/// again because the card can change while the tab is open.
+pub(super) fn refresh_id<'a, 'b, T: Eq + Copy>(
+    card: Option<T>,
+    vendor: T,
+    folder: &Path,
+    live: impl Iterator<Item = &'a Path>,
+    mut entries: impl Iterator<Item = (T, &'b str)>,
+) -> Option<&'b str> {
+    if !target(card, vendor, folder, live) {
+        return None;
+    }
+    entries.find(|(of, _)| *of == vendor).map(|(_, id)| id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_can_retry_after_a_missing_entry_without_checking_a_neighbour() {
+        let folder = Path::new("/test/one");
+        let check = |card, entries: &[(u8, &'static str)]| {
+            refresh_id(card, 1, folder, [folder].into_iter(), entries.iter().copied())
+        };
+        let both = [(2, "other"), (1, "selected")];
+        assert_eq!(check(Some(1), &both[..1]), None);
+        assert_eq!(check(Some(2), &both), None);
+        assert_eq!(check(None, &both), None);
+        for _ in 0..2 {
+            assert_eq!(check(Some(1), &both), Some("selected"));
+        }
+    }
 
     #[test]
     fn lost_project_never_retargets_or_clears_another_project() {
