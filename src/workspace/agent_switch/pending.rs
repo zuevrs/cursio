@@ -1,3 +1,37 @@
+use std::path::PathBuf;
+
+/// Files created for a single selection. Until replacement succeeds the
+/// background job owns them, including when its window disappears.
+pub(super) struct BriefFiles {
+    pub(super) whole: Option<PathBuf>,
+    pub(super) delta: Option<PathBuf>,
+}
+
+impl BriefFiles {
+    pub(super) fn new(whole: Option<PathBuf>, delta: Option<PathBuf>) -> Self {
+        Self { whole, delta }
+    }
+
+    pub(super) fn commit(mut self) {
+        self.whole = None;
+        self.delta = None;
+    }
+}
+
+impl Drop for BriefFiles {
+    fn drop(&mut self) {
+        for path in [self.whole.take(), self.delta.take()].into_iter().flatten() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Consume the selection before attempting replacement. A cancelled request
+/// must not probe the folder or report errors over the next selection.
+pub(super) fn may_install(selected: bool, folder_ready: impl FnOnce() -> bool) -> bool {
+    selected && folder_ready()
+}
+
 /// The transcript and launch settings used by the background handoff. Consume
 /// this check once, on the window thread, before installing a transport.
 pub(super) struct Pending<S> {
@@ -26,6 +60,25 @@ pub(super) fn sent_history(rows: &[crate::chat::Item], early: Option<usize>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancellation_cleans_only_the_uninstalled_trip_and_retry_keeps_its_files() {
+        let dir = std::env::temp_dir().join(format!("switch-{}-{:?}", std::process::id(), std::thread::current().id()));
+        std::fs::create_dir(&dir).unwrap();
+        let create = |name| {
+            let path = dir.join(name);
+            std::fs::File::create_new(&path).unwrap();
+            path
+        };
+        let interrupted = BriefFiles::new(Some(create("brief")), Some(create("delta")));
+        let retry = BriefFiles::new(Some(create("retry")), None);
+        drop(interrupted);
+        assert!(!dir.join("brief").exists());
+        assert!(!dir.join("delta").exists());
+        retry.commit();
+        std::fs::remove_file(dir.join("retry")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn late_reply_or_replaced_terminal_invalidates_even_an_idle_thread() {

@@ -1216,7 +1216,7 @@ impl Workspace {
         }
         let pending = pending::Pending { source, context: context.clone() };
         cx.spawn_in(window, async move |this, cx| {
-            let (payload, saved, plan, delta_saved, visits, goes, waiting) = cx
+            let (payload, files, plan, visits, goes, waiting) = cx
                 .background_executor()
                 .spawn(async move {
                     brief.origin.branch = branch_dir.as_deref().and_then(handoff::branch_of);
@@ -1256,7 +1256,8 @@ impl Workspace {
                         }
                         waiting
                     });
-                    (payload, saved, plan, delta_saved, visits, goes, waiting)
+                    let files = pending::BriefFiles::new(saved, delta_saved);
+                    (payload, files, plan, visits, goes, waiting)
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -1285,6 +1286,9 @@ impl Workspace {
                     {
                         return None;
                     }
+                    if !catalogue::standing(target, &agents::search_dirs_within(), &this.found).can_start() {
+                        return None;
+                    }
                     Some(this.switch_context(pane, target, &line, folder_now.as_deref(), cx))
                 }) {
                     if then == Then::Switch {
@@ -1302,9 +1306,15 @@ impl Workspace {
                     (Then::Show, _) => this.handoff_preview_ready(pane, request, switch, Some(payload), window, cx),
                     (Then::Switch, false) => this.handoff_preview_changed(pane, request, switch, payload, chosen, window, cx),
                     (Then::Switch, true) => {
-                        let trip = return_trip::Trip { visits, plan, delta_saved, now };
+                        // A newer preview or dismissal revokes this selection even if the transcript is identical.
+                        let selected = chat.as_ref().is_none_or(|chat| chat.update(cx, |chat, _| chat.handoff_answer_wanted(request)));
+                        if !pending::may_install(selected, || this.folder_is_there(cwd.as_deref(), cx)) {
+                            this.handoff_switch_over(pane, cx);
+                            return;
+                        }
+                        let trip = return_trip::Trip { visits, plan, delta_saved: files.delta.clone(), now };
                         let markdown = payload.markdown;
-                        this.finish_continue(pane, entry, line, cwd, kept, mode, (from_name, folder), (markdown, saved), (trip, waiting), wish, window, cx)
+                        this.finish_continue(pane, entry, line, cwd, kept, mode, (from_name, folder), (markdown, files), (trip, waiting), wish, window, cx)
                     }
                 }
             });
@@ -1323,7 +1333,7 @@ impl Workspace {
         kept: Vec<(chat::Item, String)>,
         mode: HandoffMode,
         (from_name, folder): (String, String),
-        (markdown, saved): (String, Option<PathBuf>),
+        (markdown, files): (String, pending::BriefFiles),
         (trip, waiting): (Trip, Option<handoff::waiting::Waiting>),
         wish: bool,
         window: &mut Window,
@@ -1340,7 +1350,8 @@ impl Workspace {
             }
             Some(_) => {}
         }
-        let prompt = match &saved {
+        let saved = &files.whole;
+        let prompt = match saved {
             Some(path) => handoff::first_prompt(&from_name, &folder, Where::File(path)),
             None => handoff::first_prompt(&from_name, &folder, Where::Inline(&markdown)),
         };
@@ -1393,6 +1404,7 @@ impl Workspace {
         };
         // The brief is a file that the agent reads later: what was written down for the work may be taken back before it does (`handoff_waiting.rs`).
         if let Some(new_pane) = new_pane {
+            files.commit();
             self.keep_visits(new_pane, visits, cx);
             if let Some(waiting) = waiting {
                 self.hold_hand_off(new_pane, waiting);
