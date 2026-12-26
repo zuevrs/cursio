@@ -15,10 +15,11 @@
 //! both are shut, and a refused request is answered with an error so that no sender waits for it. Ending a call is never refused. A `start` is answered when the server has taken the request and not
 //! when the call is up: the call is up at `thread/realtime/started`, and a failure to connect comes after the answer, as an error and a close.
 //!
-//! What is only built. `tests` holds a synthetic server that speaks the shapes of the public protocol strictly, the negotiation that asks it what a call needs, and the controller of one call, so that
-//! busy Threads, permissions that wait, a replaced account, a dropped line, a stop that is answered before or after the server says it closed, stale audio and a quick restart are each known to end in
-//! a state that closes the media once and leaves the task and the typed message alone. It is compiled into tests only: nothing in a program that ships can start a call. That the design holds is
-//! feasibility at the level of the protocol, and says nothing of a microphone, a speaker, a subscription or what a call costs; those are the six things that `vendors::native_live` asks to be shown.
+//! The dedicated subscription call uses its own ephemeral Thread and media host.
+//! The relay tests exercise only synthetic servers.
+
+#[cfg(any(target_os = "macos", test))]
+pub(super) mod media;
 
 use serde_json::{json, Value};
 
