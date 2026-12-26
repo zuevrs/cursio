@@ -94,7 +94,12 @@ impl Tasks {
                 let outcome = space.read(cx).voice_outcome(pane, job.attempt, cx);
                 // Recheck a blocked approval against new events before retrying it.
                 let approval = job.pending.take().is_some();
-                match delivery::batch(&mut job.tap, &events, outcome, &mut job.last_event, Instant::now(), approval) {
+                match delivery::batch(&mut job.tap, &events, outcome, &mut job.last_event, Instant::now(), approval, || {
+                    let Some((chat, false)) = space.read(cx).voice_chat_to_say(pane, cx) else { return false };
+                    if crate::screen::attended::thread_name(chat.entity_id().as_u64()) != thread { return false }
+                    let facts = chat.read(cx).voice_facts(cx);
+                    facts.link_up && !facts.over && (facts.working || facts.ask_waits)
+                }) {
                     delivery::Response::Wait => None,
                     delivery::Response::Signal(status) => Some(status),
                     delivery::Response::Read(text) => {

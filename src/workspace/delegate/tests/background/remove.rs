@@ -37,6 +37,12 @@ fn work_that_is_off_has_remove_beside_its_buttons_and_a_press_takes_it_away_and_
     assert_eq!(drawn_under(cx, &world, "assistant-notes-wake-remove-"), ["assistant-notes-wake-remove-0"], "and work that is off can be taken away");
 
     press_on_card(cx, &world, "assistant-notes-wake-remove-0");
+    // A changed row can move under the pointer. The first click never deletes a rule.
+    assert!(!watch.triggers.read().all().is_empty());
+    press_on_card(cx, &world, "assistant-notes-wake-keep-0");
+    assert!(!watch.triggers.read().all().is_empty());
+    press_on_card(cx, &world, "assistant-notes-wake-remove-0");
+    press_on_card(cx, &world, "assistant-notes-wake-confirm-0");
     assert_eq!(said(cx, &world), None, "nothing was refused");
     assert!(watch.triggers.read().all().is_empty(), "it is not kept any more");
     assert!(drawn_under(cx, &world, "assistant-notes-wake-0").is_empty() && drawn_under(cx, &world, "assistant-notes-wake-remove-").is_empty(), "and nothing of it is drawn");
@@ -75,6 +81,12 @@ fn a_try_that_waits_for_a_yes_holds_the_work_and_a_press_that_comes_anyway_is_re
     open(cx, &world, &watch);
     assert_eq!(drawn_under(cx, &world, "assistant-notes-wake-remove-"), ["assistant-notes-wake-remove-0"], "the wait is over, so it can go");
     press_on_card(cx, &world, "assistant-notes-wake-remove-0");
+    // A changed row can move under the pointer. The first click never deletes a rule.
+    assert!(!watch.triggers.read().all().is_empty());
+    press_on_card(cx, &world, "assistant-notes-wake-keep-0");
+    assert!(!watch.triggers.read().all().is_empty());
+    press_on_card(cx, &world, "assistant-notes-wake-remove-0");
+    press_on_card(cx, &world, "assistant-notes-wake-confirm-0");
     assert_eq!(said(cx, &world), None);
     assert!(watch.triggers.read().all().is_empty(), "it is gone");
     assert_eq!(watch.triggers.read().receipts().len(), 1, "and the receipt of the try is still written down");

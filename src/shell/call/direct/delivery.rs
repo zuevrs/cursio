@@ -63,8 +63,9 @@ fn terminal(how: How) -> Response {
     Response::Read(notice.to_string())
 }
 
-/// The watchdog measures inactivity. Long tool runs and a question
-/// answered late still have a full interval to deliver the next event.
+/// A single tool or permission can be silent for the whole interval.
+/// Only consult the owning Thread at expiry. Keep observing a live turn
+/// without granting permission or inferring completion from its activity.
 pub(super) fn batch(
     tap: &mut crate::voice::turns::ReplyTap,
     events: &[crate::chat::Event],
@@ -72,8 +73,9 @@ pub(super) fn batch(
     last: &mut Instant,
     now: Instant,
     pending_approval: bool,
+    live_turn: impl FnOnce() -> bool,
 ) -> Response {
-    if !events.is_empty() {
+    if !events.is_empty() || (stale(*last, now) && live_turn()) {
         *last = now;
     }
     let seen = events.iter().flat_map(|event| tap.observe_direct(event));
@@ -158,21 +160,42 @@ mod tests {
             said("Collecting the entries. ", true), said("Opening both sets.", false),
             tool("a"), tool("b"), closed("b", false), question,
         ];
-        assert_eq!(batch(&mut tap, &start, Some(Outcome::Heard), &mut last, clock, false), Response::Signal(Status::Approval));
+        assert_eq!(batch(&mut tap, &start, Some(Outcome::Heard), &mut last, clock, false, || false), Response::Signal(Status::Approval));
         clock += Duration::from_secs(110);
         let resume = [
             Event::Answered { id: 45, label: None, ok: true }, closed("a", true),
             said("Reviewing changes", true), Event::Thought { text: "private".into() }, tool("c"),
         ];
-        assert_eq!(batch(&mut tap, &resume, None, &mut last, clock, true), Response::Wait);
+        assert_eq!(batch(&mut tap, &resume, None, &mut last, clock, true, || false), Response::Wait);
         clock += Duration::from_secs(100);
         let finish = [
             closed("c", false), said("One record ", true), said("differs.", false),
             Event::Plan { steps: vec![] }, done(Ended::Fine), Event::Over,
         ];
-        assert_eq!(batch(&mut tap, &finish, Some(Outcome::Unsure), &mut last, clock, false),
+        assert_eq!(batch(&mut tap, &finish, Some(Outcome::Unsure), &mut last, clock, false, || false),
             Response::Read("One record differs.".into()));
-        assert_eq!(batch(&mut tap, &finish, None, &mut last, clock, false), Response::Wait);
+        assert_eq!(batch(&mut tap, &finish, None, &mut last, clock, false, || false), Response::Wait);
+    }
+
+    #[test]
+    fn silent_work_keeps_the_reader_but_an_abandoned_turn_releases_it() {
+        let start = Instant::now();
+        let mut last = start;
+        let mut tap = listener(7, "inspect");
+        let begin = [user("inspect"), said("progress", true), tool("x")];
+        assert_eq!(batch(&mut tap, &begin, None, &mut last, start, false, || unreachable!()), Response::Wait);
+        let mut now = start;
+        for gap in [181, 392, 211] {
+            now += Duration::from_secs(gap);
+            assert_eq!(batch(&mut tap, &[], None, &mut last, now, false, || true), Response::Wait);
+        }
+        let end = [closed("x", true), said("verified", true), done(Ended::Fine)];
+        assert_eq!(batch(&mut tap, &end, None, &mut last, now, false, || false), Response::Read("verified".into()));
+
+        let mut other = listener(8, "inspect");
+        assert_eq!(batch(&mut other, &begin, None, &mut last, now, false, || false), Response::Wait);
+        now += Duration::from_secs(181);
+        assert_eq!(batch(&mut other, &[], None, &mut last, now, true, || false), Response::Signal(Status::Check));
     }
 
     #[test]
@@ -186,7 +209,7 @@ mod tests {
                 Event::Thought { text: "hidden".into() }, said("Only the difference.", false),
                 said("Only the difference.", true), done(Ended::Fine), done(Ended::Failed),
             ];
-            assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false),
+            assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false, || false),
                 Response::Read("Only the difference.".into()));
             assert!(!tap.armed());
         }
@@ -210,7 +233,7 @@ mod tests {
             let mut tap = listener(3, "calculate");
             let mut last = Instant::now();
             let events = [first, user("calculate"), said("unrelated", true), done(Ended::Fine)];
-            assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false), Response::Signal(Status::Check));
+            assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false, || false), Response::Signal(Status::Check));
             assert!(!tap.armed());
         }
     }
@@ -222,8 +245,8 @@ mod tests {
         for how in [Ended::Failed, Ended::Stopped, Ended::Fine] {
             let mut tap = listener(4, "inventory");
             let end = Event::Done { how, words: "private diagnostic".into(), secs: 9 };
-            assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false), Response::Wait);
-            let Response::Read(text) = batch(&mut tap, &[end], None, &mut last, Instant::now(), true) else { panic!() };
+            assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false, || false), Response::Wait);
+            let Response::Read(text) = batch(&mut tap, &[end], None, &mut last, Instant::now(), true, || false) else { panic!() };
             assert!(!text.is_empty() && !text.contains("private diagnostic") && !text.contains("Starting"));
         }
     }
@@ -239,8 +262,8 @@ mod tests {
         ] {
             tap.arm(TurnId::for_direct(Call(number), 1), "inspect");
             let events = [user("inspect"), said("result", true), done(how)];
-            assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false), expected);
-            assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false), Response::Wait);
+            assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false, || false), expected);
+            assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false, || false), Response::Wait);
         }
     }
 

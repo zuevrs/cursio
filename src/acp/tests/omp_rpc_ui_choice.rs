@@ -201,3 +201,24 @@ fn a_new_process_is_not_given_omps_help_to_read_again_while_omp_is_the_file_it_w
     assert!(lists_kept(&kept, &program, &fact, || Some(HELP_WITH.to_string())));
     assert!(lists_kept(&kept, &program, &fact, || panic!("the file was made whole, and is read")));
 }
+
+#[cfg(unix)]
+#[test]
+fn switching_a_launcher_link_invalidates_help_even_with_equal_file_stamps() {
+    use std::fs::{self, File, FileTimes};
+    use std::os::unix::fs::symlink;
+    let fact = omp_fact();
+    let dir = crate::testkit::scratch::fresh("omp-help-link");
+    let kept = dir.join("help.json");
+    let link = dir.join("omp");
+    let stamp = FileTimes::new().set_modified(std::time::SystemTime::now());
+    for (name, help, lists) in [("before", HELP_WITHOUT, false), ("after", HELP_WITH, true)] {
+        let target = dir.join(name);
+        fs::write(&target, b"#!/bin/sh\n").unwrap();
+        File::options().write(true).open(&target).unwrap().set_times(stamp).unwrap();
+        symlink(&target, &link).unwrap();
+        assert_eq!(lists_kept(&kept, &link, &fact, || Some(help.to_owned())), lists);
+        assert_eq!(lists_kept(&kept, &link, &fact, || panic!("duplicate probe")), lists);
+        fs::remove_file(&link).unwrap();
+    }
+}

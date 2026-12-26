@@ -787,7 +787,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A press on `Remove`: the trigger goes as it stands, and everything is read again after it, whatever came of it. What was refused is in the card, in words, and the trigger stays where it was.
+    /// Recheck the stored rule even after the person confirms the displayed revision.
     pub(super) fn notes_wake_remove(&mut self, id: TriggerId, cx: &mut Context<Self>) {
         let wake = self.assistants.notes.wake.clone();
         let current = self.assistants.notes.card.as_ref().and_then(|card| card.wakes.iter()
@@ -870,10 +870,20 @@ impl Workspace {
                 cx.notify();
             }
         });
-        // `Remove` stands last, beside the four, and under a name of its own: the four are what a person does to work that is there, and this takes it away.
-        let removing = removable(wake.status.said, wake.status.last_run.as_ref().map(|line| line.stage)).then(|| {
-            let id = wake.status.id.clone();
-            self.notes_button(format!("assistant-notes-wake-remove-{at}"), tr!("Remove"), widgets::Kind::Quiet, cx, move |this, _, cx| this.notes_wake_remove(id.clone(), cx))
+        // A pause can move Remove under the pointer. Replace all row
+        // controls with a choice bound to one rule, never to its position.
+        let key = (wake.status.id.clone(), wake.status.revision);
+        let confirming = self.assistants.notes.card.as_ref().and_then(|card| card.removing_wake.as_ref()) == Some(&key);
+        let can_remove = removable(wake.status.said, wake.status.last_run.as_ref().map(|line| line.stage));
+        let removing = can_remove.then(|| {
+            let rule = key.clone();
+            self.notes_button(format!("assistant-notes-wake-remove-{at}"), tr!("Remove"), widgets::Kind::Quiet, cx, move |this, _, cx| {
+                if let Some(card) = this.assistants.notes.card.as_mut()
+                    && card.wakes.iter().any(|w| w.status.id == rule.0 && w.status.revision == rule.1) {
+                    card.removing_wake = Some(rule.clone());
+                    cx.notify();
+                }
+            })
         });
         let copy_id = wake.status.id.clone();
         let copy_revision = wake.status.revision;
@@ -926,10 +936,23 @@ impl Workspace {
                     this.notes_wake_do(id.clone(), what, window, cx)
                 })
             });
-        let acts: Vec<gpui_kit::AnyElement> = review.into_iter().chain(controls)
-            .chain(removing)
-            .chain([details, copy])
-            .collect();
+        let acts: Vec<gpui_kit::AnyElement> = if confirming && can_remove {
+            let keep = self.notes_button(format!("assistant-notes-wake-keep-{at}"), tr!("Keep"), widgets::Kind::Quiet, cx, |this, _, cx| {
+                if let Some(card) = this.assistants.notes.card.as_mut() {
+                    card.removing_wake = None;
+                    cx.notify();
+                }
+            });
+            let yes = self.notes_button(format!("assistant-notes-wake-confirm-{at}"), tr!("Remove this Automation"), widgets::Kind::Primary, cx, move |this, _, cx| {
+                let Some(card) = this.assistants.notes.card.as_mut() else { return };
+                if card.removing_wake.as_ref() != Some(&key) { return }
+                card.removing_wake = None;
+                this.notes_wake_remove(key.0.clone(), cx);
+            });
+            vec![keep, yes]
+        } else {
+            review.into_iter().chain(controls).chain([details, copy]).chain(removing).collect()
+        };
         let buttons = div().flex().flex_wrap().items_center().gap(px(design::XS)).children(acts);
         let inspected = self.assistants.notes.card.as_ref().and_then(|card| card.inspected_rule.as_ref())
             .filter(|rule| expanded && rule.id == wake.status.id && rule.assistant == wake.status.assistant && rule.revision == wake.status.revision);

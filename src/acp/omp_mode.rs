@@ -9,6 +9,8 @@
 //! program's own `--help` says whether THIS omp lists it, and an omp that does not is started as it always was. And what a Thread does when omp ends
 //! before its session began (`next_after_ended`): the next plainer way, each way once.
 
+mod launcher;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -160,7 +162,10 @@ fn kept_in(fact: &RpcUi) -> PathBuf {
 /// first, a whole start of omp (a runtime that the system's security software looks at, a second or more on a loaded Mac), in line before the start
 /// that mattered: it is the one program that `cursio acp` runs before it spawns omp (fix209, item 5: what else holds a Thread in `Starting`).
 pub fn lists_kept(kept: &Path, path: &Path, fact: &RpcUi, help: impl FnOnce() -> Option<String>) -> bool {
-    let said = crate::catalogue::said_once(kept, path, || help().map(|text| help_lists(&text, fact).to_string()));
+    // A package manager can retarget a stable link to another release with
+    // identical size and mtime. Only the cache follows the link, never argv[0].
+    let Ok(target) = path.canonicalize() else { return help().is_some_and(|text| help_lists(&text, fact)) };
+    let said = crate::catalogue::said_once(kept, &target, || help().map(|text| help_lists(&text, fact).to_string()));
     said.as_deref() == Some("true")
 }
 
@@ -197,6 +202,40 @@ pub fn choose(card: &VendorSpec, command: &[String], lists: &dyn Fn(&str, &RpcUi
         return command.to_vec();
     }
     with_words(command, found, &[fact.flag, fact.word])
+}
+
+/// Resolve on the computer running ACP before probing help. Resume, wake and
+/// protocol retries inherit this line even if an update changes the search.
+pub(super) fn prepare(command: &mut Vec<String>) -> std::io::Result<()> {
+    if command.first().is_some_and(|word| crate::vendors::by_binary(word) == Some(crate::vendors::VendorId::Omp)) {
+        launcher::bind(command, |name| crate::agents::way_to(name, &crate::agents::search_dirs()))?;
+    }
+    *command = started_with(command);
+    Ok(())
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn restored_omp_uses_the_selected_copy_when_search_order_changes_before_spawn() {
+    use crate::testkit::programs_first;
+    use super::cli;
+    let _only = programs_first::alone();
+    let first = programs_first::with(&["omp", "pi"]);
+    let mut line = vec!["omp".to_owned(), FLAG.into(), RPC_UI.into()];
+    prepare(&mut line).unwrap();
+    let other = programs_first::with(&["omp"]);
+    let resumed = super::omp_rpc::resumed_command(&line, "session-a");
+    let cwd = first.folder();
+    let own = |_: &str| false;
+    let child = cli::agent_command(&cli::Start { command: &resumed, cwd, omp_rpc: true, accounts: cwd, own: &own, direct: false });
+    assert_eq!(Path::new(child.cmd.get_program()), first.folder().join("omp"));
+    let mut next = vec!["omp".to_owned(), FLAG.into(), RPC_UI.into()];
+    prepare(&mut next).unwrap();
+    assert_eq!(Path::new(&next[0]), other.folder().join("omp"));
+    let mut wrapper = vec!["pi".to_owned(), FLAG.into(), RPC.into()];
+    let original = wrapper.clone();
+    prepare(&mut wrapper).unwrap();
+    assert_eq!(wrapper, original);
 }
 
 /// The line that a Thread of omp's own protocol starts with: `choose` over the card of the program and the help of the program itself.

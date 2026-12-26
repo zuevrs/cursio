@@ -1926,13 +1926,8 @@ fn run(mut options: Options) -> i32 {
         options.command = resolved_cmd;
         options.omp_rpc = true;
     }
-    if options.omp_rpc {
-        // omp's mode with the questions of its tools on the pipe (`--mode rpc-ui`) where THIS omp lists it in its own `--help` (the card says that the mode
-        // exists, `VendorSpec::rpc_ui`); an omp that does not is started as it was. Made here, before the engine and the wake read the line (fix187).
-        options.command = super::omp_mode::started_with(&options.command);
-    }
     // An agent whose card has a second way in, and whose Threads the person put on it (`[agent_route]`), is started by that way: dsh's `--profile acp` becomes `--profile sdk`, which the bridge of
-    // this program speaks (`dsh_sdk`). Made here, with omp's line above, before the engine and the wake read the line.
+    // this program speaks (`dsh_sdk`). Made here, before the engine and the wake read the line.
     options.command = super::dsh_sdk::routed(&options.command);
     let mut omp_rpc = options.omp_rpc;
     // In a pane that was started to run a chat, which has a key of its own and shows the conversation in its own way
@@ -1940,6 +1935,12 @@ fn run(mut options: Options) -> i32 {
     // agent's own, and nothing of a conversation is written on it.
     let key = if interactive || omp_rpc { chat::token_here() } else { None };
     options.chat = key.is_some();
+    if options.omp_rpc && let Err(error) = super::omp_mode::prepare(&mut options.command) {
+        drop(raw);
+        let (code, technical, events) = spawn_failure_events(&options, &options.command[0], &error);
+        say_failed_start(&mut std::io::stdout(), &mut std::io::stderr(), key.as_ref(), &events, &technical);
+        return code;
+    }
     // The line that a Thread of this program says first is known now: a warm adapter that was asked the same may be taken for it (`warm::claim`).
     super::warm::arm(&options);
     // What was last said in the session that is gone back to is read from the agent's file and told to the window while the agent starts

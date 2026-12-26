@@ -129,6 +129,7 @@ pub(super) struct Card {
     /// What wakes it, and how each stands now, as `Wake` said at the last look.
     pub(super) wakes: Vec<Wakes>,
     pub(super) expanded_wake: Option<TriggerId>,
+    pub(super) removing_wake: Option<(TriggerId, u64)>,
     /// Read on inspection, never from the render loop.
     pub(super) inspected_rule: Option<crate::assistant_triggers::record::Trigger>,
     /// What it did, newest first, as `Wake` said at the last look.
@@ -512,6 +513,7 @@ impl Workspace {
             wakes,
             inspected_rule: target.as_ref().and_then(|id| wake.original(id)),
             expanded_wake: target,
+            removing_wake: None,
             history,
             history_zone: crate::zone::Zone::local(),
             draft,
@@ -571,6 +573,7 @@ impl Workspace {
         let wake = self.assistants.notes.wake.clone();
         let moment = self.notes_now();
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        card.removing_wake = None;
         card.wakes = wake.shown(&card.id, moment);
         if card.expanded_wake.as_ref().is_some_and(|id| !card.wakes.iter().any(|wake| &wake.status.id == id)) {
             card.expanded_wake = None;
@@ -842,6 +845,7 @@ impl Workspace {
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         card.topics.close();
         card.topics.document = None;
+        card.removing_wake = None;
         card.view = view;
         if view == View::History {
             // Another window may have recorded or removed a wake since this card opened.
