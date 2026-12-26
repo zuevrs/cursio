@@ -41,7 +41,7 @@ pub(super) struct Told {
 impl Of {
     /// What the decisions are asked for: this work, for the conversation `key`. Words that are made before the conversation is known ask for the key none, and are marked for the one that it is.
     fn using<'a>(&'a self, key: &'a str) -> Use<'a> {
-        Use { assistant: &self.assistant, project: &self.project, host: &self.host, agent: &self.agent, account: &self.account, key, binding: None }
+        Use { assistant: &self.assistant, project: &self.project, host: &self.host, agent: &self.agent, account: &self.account, key, binding: self.binding.as_ref() }
     }
 }
 
@@ -58,6 +58,7 @@ impl Workspace {
         let one = look.snapshot.get(&of.assistant)?;
         let key = of.binding.as_ref().map_or("", BindingId::as_str);
         let words = self.decisions_seen().context(&look.snapshot, &of.using(key));
+        if words.held_back.is_some() { return None }
         // A rule typed for the assistant is not something learned from a Project. Only the latter is marked as told.
         let note = crate::acp::standing_note_for(&one.name, &one.role, &one.conversation_rules, &words.text);
         let told = (!words.items.is_empty()).then(|| Told { of, words });
@@ -78,7 +79,7 @@ impl Workspace {
         {
             return;
         }
-        if self.assistants.notes.memory.given(&told.of.using(binding.as_str()), &told.words).is_ok() {
+        if self.assistants.notes.memory.given(&now.using(binding.as_str()), &told.words).is_ok() {
             self.assistants.forget_decisions();
         }
     }
