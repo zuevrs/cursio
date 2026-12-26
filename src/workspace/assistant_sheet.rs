@@ -161,7 +161,7 @@ pub(super) struct Sheet {
     scroll: ScrollHandle,
     folder_scroll: ScrollHandle,
     other_folder: bool,
-    folder_request: u64,
+    folder_request: draft::FolderRequest,
     // Arrow keys preview a choice. Escape restores the choice from before the list opened.
     before_list: Option<Preview>,
     body_scroll: ScrollHandle,
@@ -381,6 +381,7 @@ impl Sheet {
         if self.retry.is_some() || !matches!(self.form, Which::New) {
             return;
         }
+        self.folder_request.invalidate();
         self.fields.reach = reach;
         // A Project's assistant has one Project.
         if reach == Reach::Project {
@@ -402,6 +403,7 @@ impl Sheet {
     /// Chooses the Project at `at`, or ticks it or unticks it where the Projects are a set; where there is one choice the pick is the choice, and the list goes away with it.
     fn toggle_folder(&mut self, at: usize) {
         let Some(folder) = self.folders.get(at).cloned() else { return };
+        self.folder_request.invalidate();
         self.at = at;
         if self.one_project() {
             self.fields.folders = vec![folder];
@@ -429,6 +431,7 @@ impl Sheet {
             (Some(at), false) if at > 0 => Some(at - 1),
             (Some(_), false) => (self.fields.reach == Reach::Project).then_some(0),
         };
+        self.folder_request.invalidate();
         match to {
             Some(at) => {
                 self.at = at;
@@ -446,7 +449,7 @@ impl Sheet {
     /// No Project: the assistant works in a folder of its own. The list goes away with the pick.
     fn choose_no_project(&mut self) {
         // A late native answer must not restore a grant after an explicit clear.
-        self.folder_request += 1;
+        self.folder_request.invalidate();
         self.at = 0;
         self.other_folder = false;
         self.fields.folders.clear();
@@ -771,7 +774,7 @@ impl Workspace {
             scroll: ScrollHandle::new(),
             folder_scroll: ScrollHandle::new(),
             other_folder: false,
-            folder_request: 0,
+            folder_request: draft::FolderRequest::default(),
             before_list: None,
             body_scroll: ScrollHandle::new(),
             fault: None,
@@ -873,7 +876,7 @@ impl Workspace {
     pub(super) fn save_assistant_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(sheet) = self.assistants.sheet.as_mut() else { return };
         // A pending system dialog cannot change a draft after Save has validated it.
-        sheet.folder_request += 1;
+        sheet.folder_request.invalidate();
         if sheet.cancel_list() {
             let focus = sheet.field_of(sheet.stop).map_or_else(|| sheet.focus.clone(), |field| field.read(cx).focus.clone());
             window.focus(&focus, cx);
@@ -1495,18 +1498,14 @@ impl Workspace {
             Some(Standing::Blocked(blocked)) => {
                 let key = sheet.fields.agent.clone();
                 let words = note(why_words(&blocked.why, &agent_name(&key)), theme.warn);
-                let fix = match blocked.next {
-                    Next::PickAgent | Next::PickModel => None,
-                    next => {
-                        let id = "assistant-sheet-repair";
-                        let button = widgets::button(id, next_words(next), widgets::Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.assistant_sheet_repair(next, &key, window, cx);
-                        }));
-                        Some(probe::named(button, || id.to_string()).into_any_element())
-                    }
-                };
-                Some(div().flex().items_center().gap(px(design::SM)).child(div().flex_1().min_w_0().child(words)).children(fix).into_any_element())
+                let next = blocked.next;
+                let id = "assistant-sheet-repair";
+                let button = widgets::button(id, next_words(next), widgets::Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.assistant_sheet_repair(next, &key, window, cx);
+                }));
+                let fix = probe::named(button, || id.to_string());
+                Some(div().flex().items_center().gap(px(design::SM)).child(div().flex_1().min_w_0().child(words)).child(fix).into_any_element())
             }
         };
 
@@ -1879,6 +1878,7 @@ impl Workspace {
                 sheet.reveal(stop);
             }
             if opening && stop == Stop::Projects {
+                sheet.folder_request.invalidate();
                 sheet.other_folder = sheet.fields.reach == Reach::Project && sheet.folders.is_empty();
                 sheet.at = sheet.fields.folders.first().and_then(|chosen| sheet.folders.iter().position(|folder| folder == chosen)).unwrap_or(0);
                 let offset = usize::from(sheet.fields.reach == Reach::Personal);
@@ -1964,6 +1964,7 @@ impl Workspace {
 
     fn assistant_sheet_pick_reach(&mut self, reach: Reach, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(sheet) = self.assistants.sheet.as_mut() {
+            sheet.cancel_list();
             sheet.set_reach(reach);
         }
         self.assistant_sheet_go(Stop::Reach, window, cx);
@@ -2003,8 +2004,7 @@ impl Workspace {
         if sheet.open != Some(Stop::Projects) {
             return;
         }
-        sheet.folder_request += 1;
-        let request = sheet.folder_request;
+        let request = sheet.folder_request.begin(owner);
         // Browsing to the dialog is not a grant. Cancel and invalid answers keep the previous choice.
         sheet.cancel_list();
         self.assistant_sheet_go(Stop::Projects, window, cx);
@@ -2012,7 +2012,7 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let result = asked.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if this.assistants.sheet.as_ref().is_none_or(|sheet| sheet.name.entity_id() != owner || sheet.folder_request != request) {
+                if this.assistants.sheet.as_ref().is_none_or(|sheet| !sheet.folder_request.accepts(sheet.name.entity_id(), request)) {
                     return;
                 }
                 match result {
@@ -2080,6 +2080,14 @@ impl Workspace {
 
     /// Settings opens in a separate window. Keep this sheet, including a partial save and its revision.
     fn assistant_sheet_repair(&mut self, next: Next, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // The visible warning can belong to an arrow preview. Restore the committed
+        // agent before routing a repair, so its settings never open for a preview.
+        let Some(sheet) = self.assistants.sheet.as_mut() else { return };
+        sheet.cancel_list();
+        if sheet.fields.agent != key {
+            self.assistant_sheet_go(Stop::Agent, window, cx);
+            return;
+        }
         match next {
             Next::PickAgent => self.assistant_sheet_open_list(Stop::Agent, window, cx),
             Next::PickModel => self.assistant_sheet_open_list(Stop::Model, window, cx),

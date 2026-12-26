@@ -1,3 +1,23 @@
+/// A native dialog outlives the list that launched it. Both the form and its
+/// latest choice must still match when the system eventually replies.
+#[derive(Default)]
+pub(super) struct FolderRequest(u64);
+
+impl FolderRequest {
+    pub(super) fn invalidate(&mut self) {
+        self.0 = self.0.wrapping_add(1);
+    }
+
+    pub(super) fn begin<T>(&mut self, owner: T) -> (T, u64) {
+        self.invalidate();
+        (owner, self.0)
+    }
+
+    pub(super) fn accepts<T: Eq>(&self, owner: T, request: (T, u64)) -> bool {
+        request == (owner, self.0)
+    }
+}
+
 use std::collections::BTreeMap;
 
 /// Model ids belong to the agent that offered them. Remember even a typed id, but never offer it to a different agent on a switch.
@@ -76,6 +96,22 @@ pub(super) fn ordinary_project(path: &std::path::Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_current_dialog_can_finish_a_folder_choice() {
+        let mut first = FolderRequest::default();
+        let mut second = FolderRequest::default();
+        let old = first.begin(1);
+        let other = second.begin(2);
+        assert!(!second.accepts(2, old));
+        first.invalidate();
+        assert!(!first.accepts(1, old));
+        let cancelled = first.begin(1);
+        let retry = first.begin(1);
+        assert!(!first.accepts(1, cancelled));
+        assert!(first.accepts(1, retry));
+        assert!(second.accepts(2, other));
+    }
 
     #[test]
     fn temporary_projects_keep_their_indices_and_grants_stay_local_to_the_form() {

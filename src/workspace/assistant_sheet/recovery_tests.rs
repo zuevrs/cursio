@@ -41,7 +41,32 @@ fn cancel_previews_retry_and_reopen_from_the_sidebar(cx: &mut TestAppContext) {
     assert!(cx.did_prompt_for_paths());
     cx.simulate_path_prompt_response(|_| None);
     cx.run_until_parked();
+    assert_eq!(fields(cx).folders, [root.clone()]);
+    // A native dialog may finish after the person has changed scope and
+    // selected a listed Project. Its error must not steal focus either.
+    let browse = |cx: &mut TestAppContext| {
+        click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
+        press(cx, handle, "end");
+        press(cx, handle, "enter");
+        assert!(cx.did_prompt_for_paths());
+    };
+    browse(cx);
+    click(cx, handle, "assistant-sheet", "assistant-sheet-project");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-folder-0");
+    cx.simulate_path_prompt_response(|_| Some(vec![project_folder("late")]));
+    cx.run_until_parked();
+    assert_eq!(fields(cx).folders, [root.clone()]);
+    assert_eq!(fields(cx).reach, Reach::Project);
+    browse(cx);
+    cx.simulate_path_prompt_response(|_| Some(vec![root.join("missing")]));
+    cx.run_until_parked();
     assert_eq!(fields(cx).folders, [root]);
+    ws.read_with(cx, |ws, _| assert_eq!(ws.assistants.sheet.as_ref().unwrap().refused, Some(Stop::Projects)));
+    click(cx, handle, "assistant-sheet", "assistant-sheet-personal");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-folder-none");
+    assert_eq!(fields(cx), original);
     click(cx, handle, "assistant-sheet", "assistant-sheet-agent");
     press(cx, handle, "down");
     press(cx, handle, "escape");
@@ -108,4 +133,45 @@ fn an_edit_keeps_advanced_fields_on_a_refusal_and_opens_them_on_the_next_edit(cx
         assert_eq!(sheet.fields, fields);
     });
     press(cx, handle, "escape");
+}
+
+#[gpui_kit::test]
+fn replacing_a_missing_agent_focuses_the_list_and_preserves_the_role(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "sheet-replace", &[(9878, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude", "codex"]);
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.open_assistant_sheet(None, window, cx);
+        let sheet = ws.assistants.sheet.as_mut().unwrap();
+        sheet.choose_agent("removed-card");
+        sheet.fields.model = "former/model".into();
+        ws.assistant_sheet_go(Stop::Role, window, cx);
+        assert!(ws.assistant_sheet_type("Review", window, cx));
+    });
+    cx.run_until_parked();
+    arrived(cx, handle, "assistant-sheet-repair");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-repair");
+    with(cx, handle, &ws, |ws, window, _| {
+        let sheet = ws.assistants.sheet.as_ref().unwrap();
+        assert_eq!(sheet.open, Some(Stop::Agent));
+        assert!(sheet.focus.is_focused(window));
+    });
+    press(cx, handle, "down");
+    press(cx, handle, "escape");
+    ws.read_with(cx, |ws, _| {
+        let sheet = ws.assistants.sheet.as_ref().unwrap();
+        assert_eq!(sheet.fields.agent, "removed-card");
+        assert_eq!(sheet.fields.model, "former/model");
+    });
+    click(cx, handle, "assistant-sheet", "assistant-sheet-repair");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-agent-codex");
+    ws.read_with(cx, |ws, _| {
+        let sheet = ws.assistants.sheet.as_ref().unwrap();
+        assert_eq!(sheet.fields.agent, "codex");
+        assert!(sheet.fields.model.is_empty());
+        assert_eq!(sheet.fields.role, "Review");
+    });
+    press(cx, handle, "escape");
+    assert!(store.read().active().next().is_none());
 }
