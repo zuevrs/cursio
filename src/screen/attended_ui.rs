@@ -536,6 +536,7 @@ pub struct Ui {
     revision: u64,
     /// Changes to control invalidate an open menu or an outstanding hand-over. New pictures alone do not.
     access_epoch: u64,
+    share_generation: u64,
     observed: Option<Observed>,
     approvals: Vec<Approval>,
     next_ask: u64,
@@ -575,7 +576,7 @@ impl Default for Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { call: None, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume_wanted: false, seen: None, ring: None, done: None, steps_done: 0, strip_open: false, fronts: 0, fronting: false }
+        Ui { call: None, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, share_generation: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume_wanted: false, seen: None, ring: None, done: None, steps_done: 0, strip_open: false, fronts: 0, fronting: false }
     }
 
     pub fn step(&self) -> &Step {
@@ -662,7 +663,13 @@ impl Ui {
         self.fronting
     }
 
+    /// Lease identity and permission changes, independent of picture updates.
+    pub(crate) fn control_stamp(&self) -> (u64, u64) {
+        (self.share_generation, self.access_epoch)
+    }
+
     fn set(&mut self, step: Step) {
+        self.share_generation += 1;
         if matches!(step, Step::Idle | Step::Ended(_)) {
             self.call = None;
         }
