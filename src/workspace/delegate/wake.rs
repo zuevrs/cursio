@@ -205,14 +205,25 @@ impl Wake for Engine {
         history::project_runs(&book, tasks, &self.stores.people.read(), who, project)
     }
 
-    fn act(&self, id: &TriggerId, what: Do, now: i64) -> Result<(), WakeFault> {
-        self.asking(|driver| match what {
-            Do::Try => said(driver.run_now(id, Cause::Trial, now)?),
-            Do::Check => said(driver.run_now(id, Cause::Manual, now)?),
-            Do::TurnOn => driver.enable(id, now),
-            Do::Pause => driver.pause(id, now),
-            Do::Resume => driver.resume(id, now),
+    fn request_run(&self, id: &TriggerId, what: Do, now: i64) -> Result<Option<u64>, WakeFault> {
+        let cause = match what {
+            Do::Try => Cause::Trial,
+            Do::Check => Cause::Manual,
+            _ => return Err(WakeFault::Busy),
+        };
+        self.asking(|driver| match driver.run_now(id, cause, now)? {
+            Woke::Waiting { n, .. } => Ok(Some(n)),
+            other => said(other).map(|_| None),
         })
+    }
+
+    fn act(&self, id: &TriggerId, what: Do, now: i64) -> Result<(), WakeFault> {
+        match what {
+            Do::Try | Do::Check => self.request_run(id, what, now).map(|_| ()),
+            Do::TurnOn => self.asking(|driver| driver.enable(id, now)),
+            Do::Pause => self.asking(|driver| driver.pause(id, now)),
+            Do::Resume => self.asking(|driver| driver.resume(id, now)),
+        }
     }
 
     /// Takes the trigger away as it stands now: a press has no older copy to hold it to. What it ran stays in the history and in the count of the day, and a run of it that goes or waits for a yes refuses it
