@@ -13097,3 +13097,41 @@ Search assistants again	Повторите поиск ассистентов
 Connectors (MCP)	Подключения (MCP)
 All Threads of this agent	Все Треды этого агента
 Reported MCP servers	Заявленные серверы MCP
+Retry in the Thread after signing in. If the agent is unavailable, check its program and retry.	После входа повторите попытку в Thread. Если агент недоступен, проверьте его программу и повторите попытку.
+Other Threads	Другие треды
+Latest completed task	Последняя завершённая задача
+Select a local agent program to check it.	Для проверки выберите локальную программу агента.
+Account connectors · Status unknown	Коннекторы аккаунта · Статус неизвестен
+MCP configuration unavailable for this agent	Настройка MCP для этого агента недоступна
+Skill settings unavailable for this agent	Настройки навыков для этого агента недоступны
+None seen	Не обнаружено
+Local skill files	Файлы навыков на диске
+Local command files	Файлы команд на диске
+Cursio tools at launch	Инструменты Cursio при запуске
+Check account connectors with your provider. Cursio cannot verify access.	Проверьте коннекторы аккаунта у провайдера. Cursio не может подтвердить доступ.
+Unsupported	Не поддерживается
+Not readable	Чтение недоступно
+Shared agent settings	Общие настройки агента
+Cursio tools	Инструменты Cursio
+No MCP activity reported	Нет данных об активности MCP
+Current inventory unknown	Список для этого треда неизвестен
+Manage connections on the agent’s computer	Управляйте подключениями на компьютере агента
+Sign-in status unknown	Статус входа неизвестен
+Continue sign-in in Thread	Продолжить вход в треде
+Agent hidden in the agent menu	Агент скрыт в меню агентов
+New Threads · All agents	Новые треды · Все агенты
+Cursio tools · New Threads for all agents	Инструменты Cursio · Новые треды всех агентов
+Check this Project locally every 24 hours. Missed checks run on reopen.	Проверять этот Проект локально каждые 24 часа. Пропущенная проверка запустится при следующем открытии.
+Flag decisions by age in this Project	Отмечать решения по возрасту в этом Проекте
+Task assigned	Задача назначена
+The original Thread is not open	Исходный тред не открыт
+Another edit overlaps yours. Compare the saved values before saving your draft.	Другая правка затрагивает те же поля. Перед сохранением сравните черновик с сохранёнными значениями.
+Currently saved	Сейчас сохранено
+Undo restore	Отменить восстановление
+Restore saved	Вернуть сохранённое
+Computer unavailable	Компьютер недоступен
+Name, role, instructions and public agent	Имя, роль, инструкции и стандартный агент
+Check the template for missing text, paths or secrets.	Проверьте полноту шаблона, пути и секреты.
+Local copy only. No live access.	Локальная копия без удалённого доступа.
+Choose an agent in the new draft	Выберите агента в новом черновике
+Select a field. Remove paths, secrets and long text.	Выберите поле. Уберите пути, секреты и длинный текст.
