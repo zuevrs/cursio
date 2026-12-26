@@ -351,3 +351,47 @@ fn the_thread_of_a_helper_in_its_own_folder_says_the_name_it_has_now_and_what_th
     cx.update(|cx| ws.read(cx).panes[&BLANK].terminal.clone().update(cx, |terminal, _| terminal.cwd = Some(std::path::PathBuf::from(&home))));
     assert_eq!(called(cx), "Mira", "and the pane that nothing else names");
 }
+
+#[gpui_kit::test]
+fn a_launch_recovers_in_its_project_without_claiming_an_older_chat(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "launch-return", &[(HELD, "source"), (PLAIN, "other")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
+    let root = project_folder("launch-return");
+    let other = project_folder("launch-away");
+    let id = store.create(Draft { talks: seat("claude"), ..of_project("Mira", &root.to_string_lossy()) }).unwrap();
+    tie(&store, &id, &root, "claude", "saved");
+    claude_thread(cx, &ws, HELD, &root, "saved", AgentState::Done);
+    changed(cx, &ws);
+    let launch = |cx: &mut TestAppContext| {
+        with(cx, handle, &ws, |ws, window, cx| ws.assistant_add_chat(HELD, &id, window, cx));
+        cx.run_until_parked();
+        ws.read_with(cx, |ws, _| ws.front_pane_for_test()).unwrap()
+    };
+    let child = launch(cx);
+    assert_ne!(child, HELD);
+    let before = counts(cx, &ws);
+    assert_eq!(launch(cx), child);
+    assert_eq!(counts(cx, &ws), before);
+    // The provider first echoes the source, then corrects its folder without changing the new id.
+    for (folder, session) in [(&root, "saved"), (&other, "new"), (&root, "new"), (&root, "new")] {
+        claude_thread(cx, &ws, child, folder, session, AgentState::Done);
+        with(cx, handle, &ws, |ws, _, cx| {
+            ws.assistant_thread_told(child, cx);
+            let snapshot = store.read();
+            let attached = folder == &root && session == "new";
+            assert_eq!(ws.assistant_waits_for_tie(child), !attached);
+            assert_eq!(ws.assistant_of_pane(child, &snapshot, cx), attached.then(|| id.clone()));
+            assert_eq!(snapshot.get(&id).unwrap().bindings.len(), if attached { 2 } else { 1 });
+            assert_eq!(snapshot.sole_holder_of("saved").unwrap().0.id, id);
+        });
+    }
+    claude_thread(cx, &ws, PLAIN, &root, "new", AgentState::Done);
+    assert_eq!(ws.read_with(cx, |ws, cx| ws.assistant_holder("new", "claude", cx)), Err(()));
+    claude_thread(cx, &ws, PLAIN, &root, "ordinary", AgentState::Done);
+    ws.read_with(cx, |ws, cx| {
+        assert_eq!(ws.assistant_holder("new", "claude", cx), Ok(Some(child)));
+        assert!(ws.tie_of_pane(PLAIN, &store.read(), cx).is_none());
+    });
+}

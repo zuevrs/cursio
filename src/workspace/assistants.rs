@@ -51,9 +51,88 @@ fn reported_session(expected: &str, reported: Option<&str>) -> bool {
     !expected.is_empty() && expected.trim() == expected && reported == Some(expected)
 }
 
+fn launch_matches(expected: &str, provider: Option<&str>, session: Option<&str>) -> bool {
+    match provider {
+        Some(agent) => agent == expected,
+        None => session.is_none(),
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Attachment {
+    WaitForFolder,
+    Conflict,
+    Save,
+}
+
+fn attachment(project_matches: bool, already_owned: bool) -> Attachment {
+    if already_owned {
+        Attachment::Conflict
+    } else if project_matches {
+        Attachment::Save
+    } else {
+        Attachment::WaitForFolder
+    }
+}
+
+// A second view of a live conversation is ambiguous even inside the same window.
+#[derive(Default)]
+struct Holders<T> {
+    found: Option<T>,
+    other_agent: bool,
+}
+
+impl<T> Holders<T> {
+    fn observe(&mut self, pane: T, matches: bool) -> Result<(), ()> {
+        if !matches {
+            self.other_agent = true;
+        } else if self.found.replace(pane).is_some() {
+            return Err(());
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> Result<Option<T>, ()> {
+        if self.found.is_none() && self.other_agent { Err(()) } else { Ok(self.found) }
+    }
+}
+
 #[cfg(test)]
 mod session_tests {
-    use super::reported_session;
+    use super::{Attachment, Holders, attachment, launch_matches, reported_session};
+
+    #[test]
+    fn a_failed_switch_cannot_claim_a_conversation_by_id_alone() {
+        assert!(launch_matches("claude", None, None));
+        assert!(!launch_matches("claude", None, Some("same")));
+        assert!(!launch_matches("claude", Some("codex"), Some("same")));
+        assert!(launch_matches("claude", Some("claude"), Some("same")));
+        assert!(!launch_matches("codex", Some("claude"), Some("same")));
+    }
+
+    #[test]
+    fn returning_to_the_project_recovers_only_the_original_launch() {
+        assert_eq!(attachment(false, false), Attachment::WaitForFolder);
+        assert_eq!(attachment(true, false), Attachment::Save);
+        assert_eq!(attachment(true, true), Attachment::Conflict);
+        assert_eq!(attachment(false, true), Attachment::Conflict);
+    }
+
+    #[test]
+    fn only_a_single_matching_provider_can_restore_a_thread() {
+        let mut panes = Holders::default();
+        panes.observe(1, false).unwrap();
+        assert_eq!(panes.finish(), Err(()));
+        for other in [false, true] {
+            let mut panes = Holders::default();
+            panes.observe(1, other).unwrap();
+            panes.observe(2, !other).unwrap();
+            assert_eq!(panes.finish(), Ok(Some(if other { 1 } else { 2 })));
+        }
+        let mut panes = Holders::default();
+        panes.observe(1, true).unwrap();
+        assert!(panes.observe(2, true).is_err());
+    }
 
     #[test]
     fn a_resume_target_needs_its_own_report() {
@@ -67,10 +146,7 @@ mod session_tests {
 impl Pending {
     /// The empty pane belongs to the launch. Once it reports a conversation its provider has to agree too.
     fn accepts(&self, terminal: &crate::terminal::Terminal) -> bool {
-        match Workspace::assistant_provider(terminal) {
-            Some(agent) => agent == self.who.agent,
-            None => terminal.session().is_none(),
-        }
+        launch_matches(&self.who.agent, Workspace::assistant_provider(terminal), terminal.session())
     }
 
     /// Whether the tie that the Thread waits for could still be made, as `Store::bind` asks it: the assistant is in use, talks with the agent that the Thread was begun with and is allowed in its
@@ -501,40 +577,32 @@ impl Workspace {
     /// Find a running Thread for this assistant in the same windows that hold ordinary sessions. A conversation id
     /// on its own may also belong to a different agent. In that case neither switch to that pane nor resume over it.
     pub(super) fn assistant_holder(&self, session: &str, agent: &str, cx: &gpui_kit::App) -> Result<Option<PaneId>, ()> {
-        let mut conflict = false;
-        let mut find = |ws: &Workspace| {
-            ws.panes.iter().filter_map(|(id, pane)| {
+        let mut holders = Holders::default();
+        let mut scan = |ws: &Workspace| {
+            for (id, pane) in &ws.panes {
                 let terminal = pane.terminal.read(cx);
-                if Self::session_at_work(terminal) != Some(session) || ws.assistant_waits_for_tie(*id) {
-                    return None;
+                if Self::session_at_work(terminal) == Some(session) && !ws.assistant_waits_for_tie(*id) {
+                    holders.observe(*id, Self::assistant_agent_matches(terminal, agent))?;
                 }
-                if Self::assistant_agent_matches(terminal, agent) {
-                    return Some(*id);
-                }
-                conflict = true;
-                None
-            }).min()
+            }
+            Ok::<_, ()>(())
         };
-        if let Some(id) = find(self) {
-            return Ok(Some(id));
-        }
+        scan(self)?;
         let home = self.agent.as_ref().and_then(|home| home.workspace.upgrade());
         let root = if let Some(home) = home.as_ref() {
             let ws = home.read(cx);
-            if let Some(id) = find(ws) {
-                return Ok(Some(id));
-            }
+            scan(ws)?;
             ws
         } else {
             self
         };
         let own = self.agent.as_ref().and_then(|home| home.own);
         for moved in root.agent_window_workspaces() {
-            if Some(moved.entity_id()) != own && let Some(id) = find(moved.read(cx)) {
-                return Ok(Some(id));
+            if Some(moved.entity_id()) != own {
+                scan(moved.read(cx))?;
             }
         }
-        if conflict { Err(()) } else { Ok(None) }
+        holders.finish()
     }
 
     /// The assistant whose Thread `pane` is: the one whose tie names the conversation that the pane's agent said, or that the pane was begun for and has not said its conversation yet.
@@ -685,7 +753,8 @@ impl Workspace {
         let Ok(source) = snapshot.binding_for_use(id, &parent, &who, &tie.project) else { return };
         if source.part != Part::Talks || source.conversation.is_none() || self.machine.is_some() { return }
         if let Some(waiting) = self.assistants.pending.iter().find(|waiting| &waiting.id == id && waiting.who == who
-            && waiting.cleared.project == tie.project && self.panes.contains_key(&waiting.pane)) {
+            && waiting.parent.as_ref() == Some(&parent) && waiting.cleared.project == tie.project
+            && self.panes.get(&waiting.pane).is_some_and(|pane| waiting.accepts(pane.terminal.read(cx)))) {
             let target = waiting.pane;
             self.assistant_do(Act::Front(target), window, cx);
             return;
@@ -760,7 +829,7 @@ impl Workspace {
         // agent. One that was begun in another Project, or before the assistant was given another agent, is not the Thread that it has here.
         let project = one.allowed.iter().find(|allowed| Path::new(&allowed.root) == folder.as_path()).map(|allowed| &allowed.project);
         let candidates = self.assistants.pending.iter().rev().filter(|waiting| {
-            waiting.id == id && Some(&waiting.cleared.project) == project && waiting.still_holds(&one) && self.panes.contains_key(&waiting.pane)
+            waiting.parent.is_none() && waiting.id == id && Some(&waiting.cleared.project) == project && waiting.still_holds(&one) && self.panes.contains_key(&waiting.pane)
         });
         let saved = project.and_then(|project| snapshot.binding_of(&id, Part::Talks, project))
             .is_some_and(|binding| binding.conversation.is_some());
@@ -768,7 +837,11 @@ impl Workspace {
             self.stopped_before_session(waiting.pane, cx)
         });
         if let Some(waiting) = waiting {
-            if !waiting.accepts(self.panes[&waiting.pane].terminal.read(cx)) {
+            let terminal = self.panes[&waiting.pane].terminal.read(cx);
+            if !waiting.accepts(terminal) || terminal.session().is_some()
+                && terminal.chat().and_then(|log| log.folder()).is_some_and(|folder| {
+                    !one.check_use("", &folder).is_ok_and(|place| place.project == waiting.cleared.project)
+                }) {
                 return Act::Refuse(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name));
             }
             return Act::Front(waiting.pane);
@@ -789,11 +862,16 @@ impl Workspace {
                 let matching = snapshot.sole_holder_of(&conversation).is_some_and(|(owner, tied)| {
                     owner.id == id && tied.id == binding && crate::assistants::reopen::eligible(&snapshot, &id, tied)
                 });
+                if !matching || self.assistant_session_row(&key, &conversation).is_some_and(|past| {
+                    past.archived || !one.check_use("", &past.cwd).is_ok_and(|place| place.project == cleared.project)
+                }) {
+                    return Act::Refuse(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name));
+                }
                 match self.assistant_holder(&conversation, &key, cx) {
                     Ok(Some(pane)) if self.tie_of_pane(pane, &snapshot, cx).is_some_and(|held| {
                         held.assistant == id && held.binding.as_ref() == Some(&binding) && held.project == cleared.project
                     }) => return Act::Front(pane),
-                    Ok(None) if matching => {}
+                    Ok(None) => {}
                     _ => return Act::Refuse(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name)),
                 }
                 let product = vendors::by_key(&key).and_then(|vendor| crate::sessions::Product::try_from(vendor).ok());
@@ -982,11 +1060,20 @@ impl Workspace {
         }
         let Some(folder) = terminal.chat().and_then(|log| log.folder()) else { return };
         let snapshot = self.assistants.store.read();
-        if !snapshot.get(&waiting.id).is_some_and(|one| waiting.still_holds(one)
-            && one.check_use("", &folder).is_ok_and(|clear| clear.project == waiting.cleared.project))
-        {
-            self.assistants.pending[at].retry = Some(session);
-            return;
+        let Some(one) = snapshot.get(&waiting.id).filter(|one| waiting.still_holds(one)) else { return };
+        // A provider can report its initial folder before the requested Project. A later
+        // Hello with the same id must be allowed to complete that launch.
+        let in_project = one.check_use("", &folder).is_ok_and(|clear| clear.project == waiting.cleared.project);
+        let owned = snapshot.sole_holder_of(&session).is_some()
+            || snapshot.owner_of_conversation("", &waiting.who.agent, &session).is_some()
+            || self.assistant_holder(&session, &waiting.who.agent, cx) != Ok(None);
+        match attachment(in_project, owned) {
+            Attachment::WaitForFolder => return,
+            Attachment::Conflict => {
+                self.assistants.pending[at].retry = Some(session);
+                return;
+            }
+            Attachment::Save => {}
         }
         let saved = match &waiting.parent {
             Some(parent) => opening::save_session(&self.assistants.store, &waiting.id, &waiting.cleared, &waiting.who, &session, Some(parent)),
@@ -1022,7 +1109,7 @@ impl Workspace {
         let one = snapshot.get(&pending.id).filter(|one| one.is_active())?;
         let talks = one.seat_for(Part::Talks);
         let cleared = one.check_use(&pending.who.host, &pending.cleared.folder).ok()?;
-        if talks.agent != pending.who.agent || cleared.project != pending.cleared.project {
+        if !pending.still_holds(one) || cleared != pending.cleared {
             return None;
         }
         let entry = self.assistant_entry(&talks.agent)?;
@@ -1041,20 +1128,19 @@ impl Workspace {
     /// opening begins a new conversation and ties to it. The old conversation is not touched, and nothing of it is carried over.
     pub(super) fn assistant_thread_left(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         let snapshot = self.assistants.store.read();
-        let Some(Of { assistant, binding: Some(binding), .. }) = self.tie_of_pane(pane, &snapshot, cx) else { return };
+        let Some(Of { assistant, project, binding: Some(binding), .. }) = self.tie_of_pane(pane, &snapshot, cx) else { return };
         let Some(one) = snapshot.get(&assistant) else { return };
-        let folder = self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).cwd.clone());
+        // Use the verified chat folder. The shell can still name the previous Project.
+        let Some(folder) = self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).chat()?.folder()) else { return };
+        let Ok(cleared) = one.check_use("", &folder) else { return };
+        if cleared.project != project { return }
         if let Err(fault) = opening::start_over(&self.assistants.store, &one.id, &binding) {
             self.say_here(fault.to_string(), true, cx);
             return;
         }
         // The conversation that this pane begins next is the assistant's, once the agent names it.
-        if let Some(folder) = folder
-            && let Ok(cleared) = one.check_use("", &folder)
-        {
-            let who = Identity { host: String::new(), agent: one.seat_for(Part::Talks).agent.clone(), account: String::new() };
-            self.assistants.pending.push(Pending { parent: None, retry: None, pane, id: one.id.clone(), cleared, who });
-        }
+        let who = Identity { host: String::new(), agent: one.seat_for(Part::Talks).agent.clone(), account: String::new() };
+        self.assistants.pending.push(Pending { parent: None, retry: None, pane, id: one.id.clone(), cleared, who });
         self.assistants.forget();
         cx.notify();
     }

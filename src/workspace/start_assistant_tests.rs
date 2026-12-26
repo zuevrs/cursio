@@ -661,3 +661,33 @@ fn examples_change_only_the_unedited_parts_of_a_draft_and_escape_discards_it(cx:
     press_the_tile(cx, handle);
     assert_eq!(sheet_fields(cx, &ws), Some(Fields { name: String::new(), ..before }));
 }
+
+#[gpui_kit::test]
+fn home_keeps_the_launch_with_its_original_agent_and_folder(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (_guard, handle, ws, store) = here(cx, TabsLayout::Horizontal, NewTabOpens::Thread, "home-agent");
+    cx.update(|cx| ws.update(cx, |ws, _| ws.projects.recents = Recents::new(&[])));
+    click(cx, handle, "", "new-tab");
+    cx.run_until_parked();
+    press_the_tile(cx, handle);
+    type_in_sheet(cx, handle, &ws, "Mira");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-save");
+    cx.run_until_parked();
+    let pane = front(cx, &ws);
+    let id = store.read().active().find(|one| one.name == "Mira").unwrap().id.clone();
+    let folder = store.read().get(&id).unwrap().allowed[0].root.clone();
+    assert!(crate::assistants::store::is_home(&folder));
+    let before = counts(cx, &ws);
+    for agent in ["codex", "claude"] {
+        let seen = store.read().get(&id).unwrap().revision;
+        let edit = crate::assistants::lifecycle::Edit { talks: Some(crate::testkit::assistants::seat(agent)), ..Default::default() };
+        store.edit(&id, seen, edit).unwrap();
+        ws.read_with(cx, |ws, cx| {
+            let owner = ws.assistant_of_pane(pane, &store.read(), cx);
+            assert_eq!(owner, (agent == "claude").then(|| id.clone()));
+            assert_eq!(ws.panes[&pane].terminal.read(cx).cwd.as_deref(), Some(std::path::Path::new(&folder)));
+        });
+    }
+    assert_eq!(counts(cx, &ws), before);
+    assert!(store.read().get(&id).unwrap().bindings.is_empty());
+}
