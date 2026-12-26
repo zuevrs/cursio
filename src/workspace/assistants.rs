@@ -136,6 +136,7 @@ pub(super) struct Here {
     /// is, so the pane is told as it is made (`Terminal::draft_scope`).
     pub(super) scope_next: Option<String>,
     /// The stops of the Tab key that the rows of the sidebar have, by the id of the assistant (and `more` for the last row): a row keeps its handle from one frame to the next, so the keyboard stays on it.
+    pub(super) branches: super::assistant_strip::Branches,
     stops: RefCell<HashMap<String, FocusHandle>>,
     /// Whoever keeps what was written down for the work, which a hand-off asks for what applies to it (`handoff::recall`). The window keeps nothing of its own: a build whose keeper says nothing hands off as it always did.
     pub(super) keeper: std::sync::Arc<dyn crate::handoff::recall::Keeper>,
@@ -164,6 +165,7 @@ impl Here {
             notes: super::assistant_notes::Notes::new(),
             pending: Vec::new(),
             scope_next: None,
+            branches: Default::default(),
             stops: RefCell::default(),
             keeper: std::sync::Arc::new(crate::handoff::recall::Silent),
             waiting: Vec::new(),

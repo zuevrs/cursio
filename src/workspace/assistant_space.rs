@@ -472,9 +472,13 @@ impl Workspace {
             self.assistants.views.borrow_mut().set(&tie.assistant, View { tab, away: true });
             return self.space_leave(pane, cx);
         }
+        self.open_bound_thread(&tie.assistant, &tie.project, binding_id, window, cx);
+    }
+
+    pub(super) fn open_bound_thread(&mut self, assistant: &AssistantId, project: &crate::assistants::id::ProjectId, binding_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let snapshot = self.assistants.store.read();
-        let found = snapshot.get(&tie.assistant).filter(|one| one.is_active()).and_then(|one| {
-            let binding = one.bindings.iter().find(|binding| binding.id.as_str() == binding_id && matches!(binding.part, Part::Talks) && binding.project == tie.project)?;
+        let found = snapshot.get(assistant).filter(|one| one.is_active()).and_then(|one| {
+            let binding = one.bindings.iter().find(|binding| binding.id.as_str() == binding_id && matches!(binding.part, Part::Talks) && &binding.project == project)?;
             Some((one.clone(), binding.clone()))
         });
         let Some((one, binding)) = found else {
@@ -483,14 +487,17 @@ impl Workspace {
         let Some(conversation) = binding.conversation.clone() else {
             return self.space_says(tr!("That Thread has not begun").to_string(), cx);
         };
+        if binding.who.host != one.host || !one.allowed.iter().any(|allowed| allowed.project == binding.project)
+            || snapshot.active().flat_map(|owner| &owner.bindings).any(|other| other.id != binding.id && other.conversation.as_ref() == Some(&conversation))
+        {
+            return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
+        }
         let Ok(holder) = self.assistant_holder(&conversation, &binding.who.agent, cx) else {
             return self.space_says(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name), cx);
         };
-        let tab = self.assistants.views.borrow().get(&tie.assistant).unwrap_or_default().tab;
-        self.assistants.views.borrow_mut().set(&tie.assistant, View { tab, away: true });
-        if tie.binding.as_ref() == Some(&binding.id) {
-            return self.space_leave(pane, cx);
-        }
+        let tab = self.assistants.views.borrow().get(assistant).unwrap_or_default().tab;
+        self.assistants.views.borrow_mut().set(assistant, View { tab, away: true });
+
         if let Some(holder) = holder {
             self.space_go_to(holder, window, cx);
             self.space_leave(holder, cx);
