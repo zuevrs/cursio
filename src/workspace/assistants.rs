@@ -122,6 +122,7 @@ pub(super) struct Here {
     rereads: Cell<u64>,
     /// The sheet that makes or changes one, while it is open (`assistant_sheet.rs`).
     pub(super) sheet: Option<super::assistant_sheet::Sheet>,
+    pub(super) persona: Option<super::assistant_persona::Persona>,
     /// The card that asks which Project an assistant that has none may work in, while it is open (`assistant_allow.rs`).
     pub(super) allow: Option<super::assistant_allow::Card>,
     /// Where the press on a line of the sidebar was, for as long as what it asked is being decided: a card that the press opens stands over it.
@@ -159,6 +160,7 @@ impl Here {
             seen: RefCell::default(),
             rereads: Cell::new(0),
             sheet: None,
+            persona: None,
             allow: None,
             asked_at: None,
             handing: None,

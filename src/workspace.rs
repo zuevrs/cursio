@@ -1641,6 +1641,7 @@ mod assistant_strip;
 // The page of an assistant that the Thread shows in place of its list: what the records say of that assistant in that Project, and where a press on a line of it leads.
 mod assistant_space;
 mod assistant_share;
+mod assistant_persona;
 mod assistants;
 // `Make an automation…` in the menu of a message: the Thread's folder, agent and Computer are read for the draft that the settings open (`automate.rs`).
 mod automate;
@@ -4540,6 +4541,7 @@ impl Render for Workspace {
                 || self.picture_gallery.is_some()
                 || self.task.is_some()
                 || self.assistants.sheet.is_some()
+                || self.assistants.persona.is_some()
                 || self.assistants.allow.is_some()
                 || self.assistants.notes.card.is_some()
                 || self.assistants.handing.is_some()
@@ -4965,6 +4967,9 @@ impl Render for Workspace {
         }
         // The sheet that makes an assistant or changes one (`assistant_sheet.rs`): over the panes, under the menus.
         if let Some(sheet) = self.render_assistant_sheet((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
+            root = root.child(sheet);
+        }
+        if let Some(sheet) = self.render_persona((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
             root = root.child(sheet);
         }
         // The card that asks which Project an assistant may work in (`assistant_allow.rs`): over the panes, under the menus.

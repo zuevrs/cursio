@@ -91,6 +91,10 @@ impl Workspace {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
             return;
         }
+        if self.assistants.persona.is_some() {
+            self.persona_type(text, window, cx);
+            return;
+        }
         // An open sheet owns input even between fields. Never type through it into the Thread.
         if self.assistants.sheet.is_some() {
             self.assistant_sheet_type(text, window, cx);
