@@ -1649,15 +1649,16 @@ impl Shell {
                 self.in_settings_window(cx, |settings, _, cx| settings.update_standing(standing, cx));
             }
             // An update of an agent that the window follows began or went to another stage: the Agents page, when it is open, says it on the row.
-            WorkspaceEvent::AgentUpdates(said) => {
+            WorkspaceEvent::AgentUpdates(said) if *source == self.local() => {
                 let said = said.clone();
                 self.in_settings_window(cx, |settings, _, cx| settings.agent_updates(said, cx));
             }
             // What the window knows of the agents' versions changed with an update: the page says what is true now, and not what the file said when it was opened.
-            WorkspaceEvent::AgentVersions(record) => {
+            WorkspaceEvent::AgentVersions(record) if *source == self.local() => {
                 let record = record.clone();
                 self.in_settings_window(cx, |settings, _, cx| settings.agent_versions(&record, cx));
             }
+            WorkspaceEvent::AgentUpdates(_) | WorkspaceEvent::AgentVersions(_) => {}
             // A command ended in a pane: the Agents page of Settings, when it is the page that is open, looks again at what is installed (the line that was run there may have put an agent on the computer).
             WorkspaceEvent::CommandEnded => {
                 self.in_settings_window(cx, |settings, _, cx| settings.catalogue_command_ended(cx));
@@ -1989,6 +1990,10 @@ impl Shell {
                 // This Mac's window is the one in front when it is the first of the list: only then is the tab seen, and only then may Return be
                 // pressed for the person (`agent_update_return`).
                 let (key, seen) = (*key, self.active == 0);
+                if !self.local().read(cx).agent_update_offered(key) {
+                    self.local().update(cx, |workspace, cx| workspace.read_versions_again(cx));
+                    return;
+                }
                 if self.local().read(cx).agent_update_opens_a_tab(key) {
                     self.show_in_main(from_sheet, window, cx);
                 }

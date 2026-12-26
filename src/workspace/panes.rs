@@ -1368,7 +1368,7 @@ impl Workspace {
         forget_pane_hud(&self.hud_key(id));
         self.isolation_forget(id, cx);
         // A row of the update notice that follows this pane's tab says that the tab was closed (`agent_update.rs`).
-        self.agent_update_pane_gone(id);
+        self.agent_update_pane_gone(id, cx);
         // The tab that sets a Computer up was closed before its command ended: that end is no more waited for (`set_up_follow.rs`).
         self.set_up_pane_gone(id);
         // How long the Thread had been quiet is kept for the look that lets idle Threads sleep (`asleep_watch.rs`): a pane that is gone is not looked at again.

@@ -80,6 +80,11 @@ impl Workspace {
 
     /// The Updates page was opened (`SettingsEvent::ReadVersionsAgain`).
     pub fn read_versions_again(&mut self, cx: &mut Context<Self>) {
+        // Settings just reloaded the file. Even an unchanged scan must restore
+        // the live record when its last save failed or the window is still open.
+        if self.machine.is_none() && self.config.check_updates() {
+            self.agent_update_told(cx);
+        }
         self.update_reread(cx);
     }
 
