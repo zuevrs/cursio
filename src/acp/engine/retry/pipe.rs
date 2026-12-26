@@ -86,7 +86,7 @@ fn disconnect_resume_and_refusal(prompt: &str, expected: receipt::Loss) {
         let mut input = child.stdin.take().unwrap();
         let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let mut exchange = |talk: &mut Talk| {
-            let frame = talk.sent.last().unwrap();
+            let frame = talk.sent.last().unwrap().clone();
             writeln!(input, "{frame}").unwrap();
             for line in lines.by_ref() {
                 // libtest can prefix the first reply with its test name.
@@ -207,7 +207,7 @@ fn retry_pipe_closed_before_first_write() {
     talk.up();
     say(&mut talk, "before");
     say(&mut talk, "later");
-    let frame = talk.sent.last().unwrap();
+    let frame = talk.sent.last().unwrap().clone();
     assert_eq!(frame["method"], "session/prompt");
     assert!(writeln!(input, "{frame}").is_err());
     talk.ev(Ev::Gone(None));
