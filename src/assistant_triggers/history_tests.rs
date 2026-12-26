@@ -408,3 +408,43 @@ fn separate_sleep_periods_survive_resume_and_clock_rollback_in_history() {
     assert_eq!(row_of(&history(&rig), &id, 4).outcome, Outcome::Finished);
     assert!(rig.run(|process| process.driver.statuses(next + 2)).remove(0).missed.is_none());
 }
+
+#[test]
+fn interrupted_run_follows_only_its_original_thread_after_restart() {
+    let rig = Rig::new("history-continue");
+    let id = armed(&rig, "every 1h");
+    let due = T0 + HOUR;
+    assert_eq!(started(&stepped(&rig, due)), vec![2]);
+    let task = rig.task_of(&id, 2);
+    let original = rig.receipt(&id, 2);
+    rig.edit_task(&task, |op| {
+        op.phase = Phase::Interrupted;
+        op.reason = Some(crate::assistant_tasks::phase::Reason::Gone);
+    });
+    stepped(&rig, due + 1);
+    assert_eq!(rig.receipt(&id, 2).stage, Stage::Interrupted);
+    rig.edit_task(&task, |op| {
+        op.phase = Phase::Running;
+        op.reason = None;
+        op.child.as_mut().unwrap().native = "another-thread".into();
+    });
+    stepped(&rig, due + 2);
+    assert_eq!(rig.receipt(&id, 2).stage, Stage::Interrupted);
+    assert!(row_of(&history(&rig), &id, 2).source.is_none());
+
+    rig.edit_task(&task, |op| op.child.as_mut().unwrap().native = original.native.clone().unwrap());
+    stepped(&rig, due + 3);
+    let resumed = rig.receipt(&id, 2);
+    assert_eq!(resumed.stage, Stage::Running);
+    assert_eq!(resumed.settled, None);
+    assert_eq!(resumed.assistant, original.assistant);
+    assert_eq!(resumed.task, original.task);
+    assert_eq!(resumed.native, original.native);
+    rig.end(&task, How::Done("completed"));
+    stepped(&rig, due + 4);
+    let list = history(&rig);
+    let row = row_of(&list, &id, 2);
+    assert_eq!(row.outcome, Outcome::Finished);
+    assert_eq!(row.source.as_ref().unwrap().thread, original.native.unwrap());
+    assert_eq!(rig.agents.asked(), 2);
+}

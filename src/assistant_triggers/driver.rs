@@ -598,7 +598,7 @@ impl<'a> Driver<'a> {
     fn settle_at(&self, now: i64, gap: i64, trouble: &mut Vec<String>) -> usize {
         let book = self.triggers.read();
         let following: Vec<_> = book.receipts().iter().filter(|line| {
-            if line.stage.is_open() {
+            if line.stage.is_open() || line.stage == Stage::Interrupted {
                 return true;
             }
             // The task write can become visible after an uncertain launch with no task id.
@@ -626,6 +626,9 @@ impl<'a> Driver<'a> {
         for (line, (awake, launching)) in following.iter().zip(facts) {
             let minutes = book.get(&line.trigger).map_or(Quota::default().minutes, |one| one.quota.minutes);
             let task = line.task_in(tasks.all());
+            if line.stage == Stage::Interrupted && !line.resumed(tasks.all()) {
+                continue;
+            }
             if let Some(mut update) = follow(line, task, &Watched { awake, minutes, launching }, now) {
                 if !update.stage.is_open()
                     && let Some(task) = task

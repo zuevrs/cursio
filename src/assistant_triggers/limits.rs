@@ -123,12 +123,12 @@ pub struct Usage {
 pub fn usage(book: &Book, trigger: &Trigger, active: &Active, caps: &Caps, now: i64) -> Usage {
     let mine: Vec<&Receipt> = book.receipts_of(&trigger.id).collect();
     let of_assistant = || book.receipts().iter().filter(|receipt| receipt.assistant == trigger.assistant);
-    let going = mine.iter().filter(|receipt| matches!(receipt.stage, Stage::Claimed | Stage::Running | Stage::NeedsYou)).count() as u32;
+    let going = occupied(mine.iter().map(|receipt| receipt.stage), active.trigger);
     Usage {
         trigger: Used {
             today: mine.iter().filter(|receipt| recent(receipt, now)).count() as u32,
             per_day: trigger.quota.per_day.min(super::record::MOST_PER_DAY),
-            going: going.max(active.trigger),
+            going,
             at_once: trigger.quota.at_once.min(MOST_AT_ONCE),
         },
         assistant: Used {
@@ -152,9 +152,9 @@ pub fn check(book: &Book, trigger: &Trigger, active: &Active, caps: &Caps, now: 
     if mine.iter().any(|receipt| matches!(receipt.stage, Stage::Waiting | Stage::NeedsYou)) {
         return Err(Held::WaitsForYes);
     }
-    let going = mine.iter().filter(|receipt| matches!(receipt.stage, Stage::Claimed | Stage::Running | Stage::NeedsYou)).count() as u32;
+    let going = occupied(mine.iter().map(|receipt| receipt.stage), active.trigger);
     let at_once = trigger.quota.at_once.min(MOST_AT_ONCE);
-    if going.max(active.trigger) >= at_once {
+    if going >= at_once {
         return Err(Held::AtOnce { most: at_once });
     }
     let per_day = trigger.quota.per_day.min(super::record::MOST_PER_DAY);

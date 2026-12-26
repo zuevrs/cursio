@@ -521,7 +521,19 @@ impl Receipt {
     /// After a restart a claim can lack a task id. Once recorded, it must agree with the run and its owner before we read a reply or offer a link.
     pub(super) fn task_in<'a>(&self, tasks: &'a [Operation]) -> Option<&'a Operation> {
         let press = press_of(&self.trigger, self.n);
-        tasks.iter().find(|task| task.press == press && task.owner == self.assistant && self.task.as_ref().is_none_or(|id| id == &task.id))
+        tasks.iter().find(|task| {
+            task.press == press
+                && task.origin.scheduled_key().as_deref() == Some(press.as_str())
+                && task.owner == self.assistant
+                && self.task.as_ref().is_none_or(|id| id == &task.id)
+                && self.native.as_ref().is_none_or(|native| task.child.as_ref().is_some_and(|child| &child.native == native))
+        })
+    }
+
+    /// A person can continue an interrupted task in its original Thread.
+    pub fn resumed(&self, tasks: &[Operation]) -> bool {
+        self.stage == Stage::Interrupted && self.task.is_some() && self.native.is_some()
+            && self.task_in(tasks).is_some_and(|task| task.phase != crate::assistant_tasks::phase::Phase::Interrupted)
     }
 
     /// Whether a model may have been asked for this wake: a place was taken, a Thread was started, or it cannot be told whether one was. A wake that was skipped, or that waits for a yes, asked none.

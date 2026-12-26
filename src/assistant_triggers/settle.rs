@@ -134,7 +134,13 @@ impl Book {
     pub fn apply(&mut self, update: &Update, now: i64) -> Result<bool, Fault> {
         let Some(slot) = self.receipt_slot(&update.trigger, update.n) else { return Ok(false) };
         let line = &self.receipts[slot];
-        if !(line.stage.is_open() || line.stage == Stage::Unproven) {
+        if line.stage == Stage::Interrupted {
+            if line.task.is_none() || line.native.is_none() || line.task != update.task || line.native != update.native
+                || matches!(update.stage, Stage::Claimed | Stage::Waiting | Stage::Skipped)
+            {
+                return Ok(false);
+            }
+        } else if !(line.stage.is_open() || line.stage == Stage::Unproven) {
             return Ok(false);
         }
         let same = line.stage == update.stage

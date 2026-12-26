@@ -361,3 +361,18 @@ fn a_landed_claim_still_holds_the_last_place_with_an_older_task_snapshot() {
     let later = time_want(&book, &second, T0 + 14400);
     assert!(matches!(book.decide(&later, &caps, T0 + 14400).unwrap(), Decision::Go(_)));
 }
+
+#[test]
+fn an_outstanding_claim_and_a_different_active_task_use_both_trigger_places() {
+    let mut book = bare();
+    let id = bare_trigger(&mut book, &someone(), "every 1h", Quota { at_once: 2, ..plenty() });
+    let first = time_want(&book, &id, T0 + 3600);
+    let caps = Caps::default();
+    assert!(matches!(book.decide(&first, &caps, T0 + 3600).unwrap(), Decision::Go(_)));
+    let mut next = time_want(&book, &id, T0 + 7200);
+    next.active = Active { trigger: 1, assistant: 1, all: 1 };
+    let used = super::limits::usage(&book, book.get(&id).unwrap(), &next.active, &caps, T0 + 7200);
+    assert_eq!(used.trigger.going, 2);
+    assert_eq!(book.decide(&next, &caps, T0 + 7200).unwrap(), Decision::Held(Held::AtOnce { most: 2 }));
+    assert_eq!(book.decide(&next, &caps, T0 + 7201).unwrap(), Decision::Duplicate);
+}

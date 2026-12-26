@@ -676,3 +676,20 @@ fn consent_and_a_matching_grant_survive_restart_without_replaying_the_trial() {
     assert!(stepped(&rig, due + HOUR + 1).woke.is_empty());
     assert_eq!(rig.agents.asked(), 3);
 }
+
+#[test]
+fn concurrent_late_steps_record_one_miss_and_leave_the_next_due_time_available() {
+    let rig = Rig::new("flow-late-race");
+    let id = armed(&rig, "every 1h");
+    let late = T0 + 30 * HOUR + 1800;
+    let missed: u32 = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..4).map(|_| scope.spawn(|| stepped(&rig, late))).collect();
+        workers.into_iter().map(|worker| worker.join().unwrap().missed).sum()
+    });
+    assert_eq!(missed, 1);
+    assert_eq!(rig.receipt(&id, 2).skip, Some(Skip::Missed));
+    assert_eq!(rig.book().get(&id).unwrap().cursor.missed.as_ref().unwrap().count, 30);
+    assert!(stepped(&rig, T0 + HOUR).woke.is_empty());
+    assert_eq!(started(&stepped(&rig, T0 + 31 * HOUR)), vec![3]);
+    assert_eq!(rig.agents.asked(), 2);
+}
