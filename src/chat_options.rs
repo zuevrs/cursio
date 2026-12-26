@@ -705,10 +705,25 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             .collect();
         // The rows of a provider stand together under its name (`providers`): the groups the agent told, or the provider that an id of the form `provider/model` names where the agent's card says so.
         let rows = providers::grouped(rows, who);
+        #[cfg(feature = "gui")]
+        let rows = {
+            let mut rows = rows;
+            for row in &mut rows {
+                if let Some(title) = crate::model_line::catalog::display(&row.title, &row.value, &row.group) {
+                    let original = std::mem::replace(&mut row.title, title);
+                    row.tip = Some(match row.tip.take() {
+                        Some(note) => format!("{original}\n{note}"),
+                        None => original,
+                    });
+                }
+            }
+            rows
+        };
         let searchable = rows.len() > 8;
         // A model that the agent never named (no model in use, or one with no words) is its default one: the chip says the agent's own word for it, and not nothing.
         let shown = [name, value].into_iter().find(|words| !words.trim().is_empty()).map_or_else(|| default_model_word(&rows), str::to_string);
-        let chip = chip_name(&shown, &rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>(), CHIP_WORDS);
+        let shown = rows.iter().find(|row| row.current && !row.title.trim().is_empty()).map_or(shown.as_str(), |row| row.title.as_str());
+        let chip = chip_name(shown, &rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>(), CHIP_WORDS);
         Some(ModelControl {
             id: setting.id.clone(),
             chip,
