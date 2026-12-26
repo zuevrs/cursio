@@ -48,7 +48,6 @@
 
 pub mod agent;
 pub mod binding;
-#[cfg(feature = "gui")]
 pub(crate) mod project_files;
 pub mod boundary;
 pub mod derive;

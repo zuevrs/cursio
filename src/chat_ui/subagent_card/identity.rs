@@ -45,7 +45,7 @@ pub(crate) fn next_key<'a>(keys: impl Iterator<Item = &'a str>, current: &str) -
 // Glance::facts_words separates the individual readings with a middle dot.
 /// Only the readings that are not already visible in the header.
 pub(crate) fn extra_facts(facts: &str, model: Option<&str>, status: &str) -> String {
-    let model = model.and_then(|id| id.rsplit('/').next());
+    let model = model.map(crate::os_paths::last_part);
     facts.split(" · ").filter(|word| Some(*word) != model && *word != status).collect::<Vec<_>>().join(" · ")
 }
 

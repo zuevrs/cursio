@@ -31,7 +31,7 @@ fn request(title: &str, press: Option<&str>) -> crate::assistant_hand::Request {
 
 /// The request reaches the window while a conversation is on in the Thread: the shell says so (`spoken`) and the window makes the card. Says what the door answered.
 fn ask_aloud(cx: &mut TestAppContext, world: &World, title: &str, press: Option<&str>) -> Said {
-    let key = crate::assistant_hand::put(&request(title, press)).expect("the request is left at the door");
+    let key = crate::testkit::assistants::leave_offer(&request(title, press)).expect("the request is left at the door");
     let said = with(cx, world.handle, &world.ws, |ws, window, cx| ws.hand_asked(MINE, &key, true, window, cx));
     for _ in 0..2 {
         settle(cx, world.handle);

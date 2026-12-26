@@ -1,6 +1,6 @@
 //! Menu-only identifiers. Native IDs cannot contain NUL.
 pub(super) const PIPER: &str = "\0";
-pub(super) const BROKEN: &str = "\0invalid";
+pub(super) const BROKEN: &str = "\0";
 
 pub(super) fn allowed(id: &str, local: bool, quiet: bool, piper_ready: bool, installed: impl FnOnce(&str) -> bool) -> bool {
     if id == PIPER {

@@ -31,7 +31,7 @@ pub(super) fn project(tag: &str) -> PathBuf {
 
 /// What the assistant's tool leaves at the door (`cursio assistant hand`), and the key that the door is told it by.
 fn left_at_the_door(root: &Path, title: &str) -> String {
-    crate::assistant_hand::put(&crate::assistant_hand::Request {
+    crate::testkit::assistants::leave_offer(&crate::assistant_hand::Request {
         title: title.to_string(),
         statement: format!("{title}: run it on the odd inputs and say which of them cannot be read."),
         passages: vec![crate::assistant_hand::Passage { source: "the failing log".to_string(), text: "unexpected token at line 4".to_string() }],

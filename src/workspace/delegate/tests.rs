@@ -726,7 +726,7 @@ fn the_door_makes_a_card_from_the_file_of_the_request_once_and_refuses_what_is_n
         folder: None,
         press: None,
     };
-    let key = crate::assistant_hand::put(&request("read", "Check the parser")).expect("the request is left");
+    let key = crate::testkit::assistants::leave_offer(&request("read", "Check the parser")).expect("the request is left");
     let said = with(cx, world.handle, &world.ws, |ws, window, cx| ws.hand_asked(MINE, &key, false, window, cx));
     let Said::Offered(op) = said else { panic!("a card stands: {said:?}") };
     assert_eq!(task_of(&world, &op).phase, Phase::Proposed);
@@ -737,11 +737,11 @@ fn the_door_makes_a_card_from_the_file_of_the_request_once_and_refuses_what_is_n
     assert!(matches!(again, Said::Refused(_)), "a request is read once: {again:?}");
     assert_eq!(tasks_kept(&world), 1);
 
-    let key = crate::assistant_hand::put(&request("delete", "Clean up")).expect("the request is left");
+    let key = crate::testkit::assistants::leave_offer(&request("delete", "Clean up")).expect("the request is left");
     let odd = with(cx, world.handle, &world.ws, |ws, window, cx| ws.hand_asked(MINE, &key, false, window, cx));
     assert!(matches!(&odd, Said::Refused(words) if words.contains("read or edit")), "a task may read or edit and nothing else: {odd:?}");
 
-    let key = crate::assistant_hand::put(&request("read", "From a Thread that is nobody's")).expect("the request is left");
+    let key = crate::testkit::assistants::leave_offer(&request("read", "From a Thread that is nobody's")).expect("the request is left");
     let nobody = with(cx, world.handle, &world.ws, |ws, window, cx| ws.hand_asked(OTHER, &key, false, window, cx));
     assert!(matches!(nobody, Said::Refused(_)), "{nobody:?}");
     assert_eq!(tasks_kept(&world), 1, "only the first made a task");

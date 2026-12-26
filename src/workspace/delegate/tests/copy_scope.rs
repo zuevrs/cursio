@@ -32,7 +32,7 @@ fn request(title: &str) -> crate::assistant_hand::Request {
 
 /// The assistant of the Thread in `pane` asks over the door, as its tool does, and the door says what came of it.
 fn ask_at_the_door(cx: &mut TestAppContext, world: &World, pane: PaneId, title: &str) -> Said {
-    let key = crate::assistant_hand::put(&request(title)).expect("the request is left at the door");
+    let key = crate::testkit::assistants::leave_offer(&request(title)).expect("the request is left at the door");
     let said = with(cx, world.handle, &world.ws, |ws, window, cx| ws.hand_asked(pane, &key, false, window, cx));
     for _ in 0..3 {
         settle(cx, world.handle);

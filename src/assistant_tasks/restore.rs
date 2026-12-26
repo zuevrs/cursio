@@ -16,10 +16,8 @@ use super::id::OperationId;
 use super::phase::{Phase, Reason};
 use super::ports::{Found, Shown};
 #[cfg(any(test, not(feature = "gui")))]
-use super::recover::Choice;
+use super::{recover::Choice, refusal::Refused};
 use super::record::{AskState, Child, Delivery, FollowState, Operation};
-#[cfg(any(test, not(feature = "gui")))]
-use super::refusal::Refused;
 
 /// What a pass over the tasks did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

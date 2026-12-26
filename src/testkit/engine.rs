@@ -38,6 +38,7 @@ pub(crate) mod agents {
     }
 }
 pub(crate) mod assistants {
+    pub(crate) use crate::assistant_hand::put as leave_offer;
     pub(crate) use crate::assistants::fixtures::{empty, health, of_project, personal, place, seat, signed_in, store_at};
 }
 pub(crate) mod atomic_file {

@@ -47,7 +47,7 @@ fn with_a_rule(cx: &mut TestAppContext, tag: &str) -> World {
 
 /// The agent of Mira's Thread asks, by its tool, for `title` to be handed over. `call_on` is what the window's call says of itself at that moment.
 fn hand(cx: &mut TestAppContext, world: &World, title: &str, call_on: bool) -> Said {
-    let key = crate::assistant_hand::put(&request(title)).expect("the request is left");
+    let key = crate::testkit::assistants::leave_offer(&request(title)).expect("the request is left");
     let said = with(cx, world.handle, &world.ws, |ws, window, cx| ws.hand_asked(MINE, &key, call_on, window, cx));
     // What a rule begins is begun in the background: it is let finish before anything is counted of what was begun.
     settle(cx, world.handle);
