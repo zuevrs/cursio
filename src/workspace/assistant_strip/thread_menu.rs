@@ -59,10 +59,28 @@ impl Workspace {
     }
 
     pub(super) fn thread_menu(&mut self, target: Target, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let pin = self.checked_mark(&target).map(|key| self.thread_pinned(&key));
         let theme = self.theme;
         let owner = cx.entity().downgrade();
         let popup = controls::build_menu(window, cx, Some(220.0), move |mut menu, _, _| {
             let change = if target.archived { tr!(crate::row_verbs::UNARCHIVE) } else { tr!(crate::row_verbs::ARCHIVE) };
+            if let Some(pinned) = pin.filter(|_| !target.archived) {
+                let owner = owner.clone();
+                let target = target.clone();
+                let label = if pinned { tr!("Unpin") } else { tr!("Pin to the top") };
+                menu = menu.item(controls::menu_item(move |_, _| {
+                    probe::named(controls::menu_line(label, Default::default(), true, theme), || "assistant-thread-pin".to_owned())
+                }).on_click(move |_, window, cx| {
+                    owner.update(cx, |this, cx| {
+                        this.close_tab_menu(window, cx);
+                        let Some(key) = this.checked_mark(&target).filter(|key| this.thread_pinned(key) == pinned) else {
+                            return this.notice_error(tr!("Search assistants again"), cx);
+                        };
+                        this.toggle_session_pin(&key, cx);
+                        cx.notify();
+                    }).ok();
+                }));
+            }
             for (rename, label, name) in [
                 (true, tr!("Rename\u{2026}"), "assistant-thread-rename"),
                 (false, change, if target.archived { "assistant-thread-restore" } else { "assistant-thread-archive" }),

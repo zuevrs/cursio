@@ -104,12 +104,18 @@ impl Workspace {
             rows.push(self.assistant_more_row(lines.len(), pulse, cx));
         }
         let branches = &self.assistants.branches;
+        if branches.queued.replace(false) {
+            let owner = cx.weak_entity();
+            cx.defer(move |cx| {
+                owner.update(cx, |this, cx| this.save_disclosure(cx)).ok();
+            });
+        }
         branches.drawn.set(drawn.min(branches.limit.get().unwrap_or(drawn)));
         // Reveal a newly focused Thread once. Repainting for attention or a
         // spinner must never pull a person back from browsing older history.
         if *branches.revealed.borrow() != reveal {
-            if let Some((_, index)) = &reveal {
-                branches.scroll.scroll_to_item(*index);
+            if let Some(index) = conversations::reveal_index(branches.revealed.borrow().as_ref(), reveal.as_ref()) {
+                branches.scroll.scroll_to_item(index);
             }
             branches.revealed.replace(reveal);
         }
@@ -544,6 +550,7 @@ impl LiveThread {
 type LiveRow<'a> = dyn FnMut(LiveThread, &mut Context<Workspace>) -> Option<(gpui_kit::AnyElement, f32)> + 'a;
 
 struct Item {
+    pinned: bool,
     visible: bool,
     live: Option<PaneId>,
     key: String,
@@ -725,7 +732,7 @@ impl Workspace {
         let home = self.assistant_in_front(cx).as_ref() == Some(&line.id)
             && focused.and_then(|id| self.panes.get(&id)?.chat.as_ref()).is_some_and(|chat| chat.read(cx).space_is_up());
         let mut rows = vec![Item {
-            visible: open, live: None, key: "home".into(), title: tr!("Home").to_string(), detail: String::new(),
+            pinned: false, visible: open, live: None, key: "home".into(), title: tr!("Home").to_string(), detail: String::new(),
             selected: home, unread: false, action: Action::Home,
         }];
         let now = crate::sessions::wall_now();
@@ -747,7 +754,7 @@ impl Workspace {
             if owner.assistant != line.id || owner.binding.is_some() { continue }
             let Some(held) = self.panes.get(&pane) else { continue };
             threads.push(Item {
-                visible: true, live: Some(pane), key: format!("pending-{pane}"),
+                pinned: false, visible: true, live: Some(pane), key: format!("pending-{pane}"),
                 title: held.terminal.read(cx).chat().and_then(|chat| chat.title.as_deref())
                     .map(str::trim).filter(|title| !title.is_empty()).unwrap_or(tr!("New Thread")).to_owned(),
                 detail: String::new(),
@@ -805,7 +812,7 @@ impl Workspace {
                 detail = format!("{project} · {detail}");
             }
             threads.push(Item {
-                visible: true, live: live.filter(|_| binding.is_active()).map(|(pane, _)| *pane),
+                pinned: self.thread_pinned(&mark), visible: true, live: live.filter(|_| binding.is_active()).map(|(pane, _)| *pane),
                 key: binding.id.as_str().to_owned(), title, detail,
                 selected: !home && live.is_some_and(|(id, _)| Some(*id) == focused),
                 unread: live.is_some_and(|(_, pane)| pane.attention),
@@ -828,7 +835,8 @@ impl Workspace {
                 .map(|b| (b.made, b.generation, b.id.as_str().to_owned())).collect();
             let waiting: Vec<_> = threads[..pending].iter().map(|item| item.key.clone()).collect();
             list.update(saved, &waiting);
-            threads.sort_by_key(|item| list.rank(&item.key));
+            state.remember(line.id.as_str(), list);
+            threads.sort_by_key(|item| list.display_rank(&item.key, item.pinned));
             let keys: Vec<_> = threads.iter().map(|item| item.key.as_str()).collect();
             list.indices(&keys, open, all,
                 threads.iter().position(|item| item.selected),
@@ -846,7 +854,7 @@ impl Workspace {
         }
         if open && overflow && !searching {
             rows.push(Item {
-                visible: true, live: None, key: "more".into(), title: if all { tr!("Show less") } else { tr!("Show all") }.to_string(),
+                pinned: false, visible: true, live: None, key: "more".into(), title: if all { tr!("Show less") } else { tr!("Show all") }.to_string(),
                 detail: String::new(), selected: false, unread, action: Action::More,
             });
         }
@@ -859,7 +867,8 @@ impl Workspace {
         let mut index = 0;
         let theme = self.theme;
         let slug = branch_slug(line);
-        for item in self.thread_items(line, cx) {
+        let items = self.thread_items(line, cx);
+        for item in items {
             let id = line.id.clone();
             let native = match (&item.action, item.live) {
                 (Action::Thread(project, _), Some(pane)) | (Action::Pending(project, _), Some(pane)) => {
@@ -872,8 +881,12 @@ impl Workspace {
                         visible: item.visible, selected: item.selected, title: item.title.clone(),
                     }, cx);
                     // A split, pin or stale claim still has its original project controls.
-                    let Some(tab) = tab else { continue };
-                    Some(tab)
+                    if tab.is_none() && !(item.visible && matches!(&item.action, Action::Thread(..))
+                        && self.tab_of_pane(pane).is_some_and(|place| self.tabs[place].pinned))
+                    {
+                        continue;
+                    }
+                    tab
                 }
                 _ => None,
             };
@@ -1077,9 +1090,19 @@ impl Workspace {
             let context = [&line.place, &line.role, &line.agent].into_iter().map(String::as_str)
                 .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
             results.push(Destination {
-                assistant: line.id, revision: one.revision, thread: binding, pending: None, home: true, archived: false,
+                assistant: line.id.clone(), revision: one.revision, thread: binding, pending: None, home: true, archived: false,
                 index: search::index(&[&title, &context]), title, context,
             });
+            // Preserve the host choice above even when a different Thread is pinned.
+            if let Some(list) = self.assistants.branches.lists.borrow().get(line.id.as_str()) {
+                threads.sort_by_cached_key(|row| row.thread.as_ref().map(|binding| {
+                    let pinned = binding.conversation.as_deref().is_some_and(|session| {
+                        let (key, _) = self.thread_marks(&binding.who.agent, session, None);
+                        self.thread_pinned(&key)
+                    });
+                    list.display_rank(binding.id.as_str(), pinned)
+                }));
+            }
             results.extend(threads);
         }
         results.extend(folded);

@@ -2,6 +2,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Branches {
+    // Pending pane numbers are local to this window. Only committed ids go to disk.
+    history: std::cell::RefCell<BTreeMap<String, Vec<String>>>,
+    pub queued: std::cell::Cell<bool>,
     pub lists: std::cell::RefCell<BTreeMap<String, ThreadList>>,
     pub scroll: super::ScrollHandle,
     pub revealed: std::cell::RefCell<Option<(String, usize)>>,
@@ -29,12 +32,28 @@ fn path() -> std::path::PathBuf {
 impl Branches {
     fn decode(text: &str, valid: impl Fn(&str) -> bool) -> Self {
         let mut state = Self {
+            history: Default::default(),
+            queued: Default::default(),
             lists: Default::default(),
             scroll: Default::default(),
             revealed: Default::default(),
             drawn: Default::default(), limit: Default::default(), open: BTreeSet::new(), all: BTreeSet::new(),
         };
         for row in text.lines() {
+            if let Some(rest) = row.strip_prefix("order\t") {
+                if let Some((owner, ids)) = rest.split_once('\t').filter(|(owner, _)| valid(owner)) {
+                    let keys: Vec<_> = ids.split('\t').collect();
+                    if keys.iter().all(|key| crate::assistants::id::BindingId::parse(key).is_some()) && keys.iter().collect::<BTreeSet<_>>().len() == keys.len() {
+                        let list = ThreadList {
+                            order: keys.iter().enumerate().map(|(i, key)| (key.to_string(), i)).collect(),
+                            ..Default::default()
+                        };
+                        state.lists.get_mut().insert(owner.into(), list);
+                        state.history.get_mut().insert(owner.into(), keys.into_iter().map(str::to_owned).collect());
+                    }
+                }
+                continue;
+            }
             if let Some((kind, id)) = row.split_once('\t').filter(|(_, id)| valid(id)) {
                 match kind {
                     "open" => { state.open.insert(id.into()); }
@@ -53,7 +72,25 @@ impl Branches {
                 text.push_str(&format!("{kind}\t{id}\n"));
             }
         }
+        for (owner, keys) in self.history.borrow().iter() {
+            text.push_str(&format!("order\t{owner}\t{}\n", keys.join("\t")));
+        }
         text
+    }
+
+    pub fn remember(&self, owner: &str, list: &mut ThreadList) -> bool {
+        if !std::mem::take(&mut list.changed) {
+            return false;
+        }
+        let mut keys: Vec<_> = list.order.keys().filter(|key| crate::assistants::id::BindingId::parse(key).is_some()).cloned().collect();
+        keys.sort_by_key(|key| list.rank(key));
+        let mut history = self.history.borrow_mut();
+        if keys.is_empty() || history.get(owner) == Some(&keys) {
+            return false;
+        }
+        history.insert(owner.to_owned(), keys);
+        self.queued.set(true);
+        true
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -65,6 +102,12 @@ impl Branches {
         }
         Ok(())
     }
+}
+
+/// A late reply or a pin can change the offset while the reader is elsewhere.
+pub fn reveal_index(before: Option<&(String, usize)>, after: Option<&(String, usize)>) -> Option<usize> {
+    let (key, offset) = after?;
+    before.is_none_or(|(old, _)| old != key).then_some(*offset)
 }
 
 pub fn toggle(set: &mut BTreeSet<String>, key: &str) {
@@ -102,6 +145,7 @@ pub fn recent_indices(count: usize, all: bool, selected: Option<usize>, unread: 
 pub struct ThreadList {
     order: BTreeMap<String, usize>,
     page: Vec<String>,
+    changed: bool,
 }
 
 impl ThreadList {
@@ -112,6 +156,7 @@ impl ThreadList {
         {
             return;
         }
+        self.changed = true;
         saved.sort_unstable_by(|a, b| b.cmp(a));
         let keys = pending.iter().chain(saved.iter().map(|(_, _, key)| key));
         let mut next: Vec<_> = keys.collect();
@@ -128,6 +173,7 @@ impl ThreadList {
             if self.order.contains_key(key) {
                 return;
             }
+            self.changed = true;
             self.order.insert(key.to_owned(), rank);
             if let Some(slot) = self.page.iter_mut().find(|id| **id == pending) {
                 *slot = key.to_owned();
@@ -137,6 +183,10 @@ impl ThreadList {
 
     pub fn rank(&self, key: &str) -> usize {
         self.order.get(key).copied().unwrap_or(usize::MAX)
+    }
+
+    pub fn display_rank(&self, key: &str, pinned: bool) -> (bool, usize) {
+        (!pinned, self.rank(key))
     }
 
     pub fn indices(&mut self, keys: &[&str], open: bool, all: bool, selected: Option<usize>, unread: Option<usize>) -> Vec<usize> {
@@ -177,6 +227,48 @@ pub fn projection(count: usize, open: bool, all: bool, selected: Option<usize>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_change_of_focus_scrolls_the_stack() {
+        let focused = ("a-thread".to_string(), 2);
+        let shifted = (focused.0.clone(), 5);
+        let other = ("b-thread".to_string(), 5);
+        assert_eq!(reveal_index(None, Some(&focused)), Some(2));
+        assert_eq!(reveal_index(Some(&focused), Some(&shifted)), None);
+        assert_eq!(reveal_index(Some(&shifted), Some(&other)), Some(5));
+        assert_eq!(reveal_index(Some(&other), None), None);
+    }
+
+    #[test]
+    fn pin_archive_and_restart_keep_the_original_launch_slots() {
+        let first = "bind-00000000000000000000000000000001";
+        let second = "bind-00000000000000000000000000000002";
+        let third = "bind-00000000000000000000000000000003";
+        let state = Branches::decode("open\ta\nall\tb\norder\tb\tinvalid", |_| true);
+        let mut list = ThreadList::default();
+        list.update(vec![], &["pending-2".into(), "pending-1".into()]);
+        list.bind(1, second);
+        list.bind(2, first);
+        let saved = vec![(3, 1, second.into()), (1, 1, first.into()), (2, 1, third.into())];
+        list.update(saved.clone(), &[]);
+        assert!(state.remember("a", &mut list));
+        assert!(!state.remember("a", &mut list));
+        let disk = state.encode();
+        assert!(!disk.contains("pending-"));
+        let restored = Branches::decode(&disk, |_| true);
+        let mut lists = restored.lists.borrow_mut();
+        assert!(!lists.contains_key("b"));
+        let a = lists.get_mut("a").unwrap();
+        a.update(saved, &[]);
+        let mut rows = [second, first, third];
+        rows.sort_by_key(|key| a.display_rank(key, *key == second));
+        assert_eq!(rows, [second, third, first]);
+        let archived: Vec<_> = rows.iter().copied().filter(|key| *key != second).collect();
+        assert_eq!(archived, [third, first]);
+        rows.sort_by_key(|key| a.display_rank(key, false));
+        assert_eq!(rows, [third, first, second]);
+        assert!(restored.open.contains("a") && !restored.open.contains("b") && restored.all.contains("b"));
+    }
 
     #[test]
     fn visits_and_recovery_keep_same_second_sessions_in_place() {
