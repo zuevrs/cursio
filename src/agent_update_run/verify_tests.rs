@@ -334,3 +334,97 @@ esac
     assert!(matches!(press(), State::Stayed { still, .. } if still == "19.4.9"));
     assert_eq!(crate::agents::find("omp", &dirs), Some(shadow));
 }
+
+#[test]
+fn omp_second_prefix_changes_only_after_success_and_survives_retry() {
+    use crate::update_check::thread_program::{CHOICE_DIR, preferred};
+    let computer = Computer::new("omp-retry");
+    let dirs = [computer.root().join("old prefix"), computer.root().join("new prefix")];
+    let [old, new] = dirs.each_ref().map(|dir| dir.join("omp"));
+    for dir in &dirs {
+        std::fs::create_dir(dir).unwrap();
+        std::fs::write(dir.join("version"), "18.6.1\n").unwrap();
+        crate::testkit::stage::executable(&dir.join("omp"), r#"#!/bin/sh
+cd "${0%/*}" || exit 1
+case "$1" in
+--version) read version < version && echo "$version" ;;
+session)
+    read version < version || exit 1
+    echo "$version"
+    read request && echo "$version" ;;
+update)
+    if [ -f fail ]; then exit 1; fi
+    if [ -f regress ]; then echo 18.6.1 > version; exit 0; fi
+    echo 19.4.9 > "../new prefix/version" ;;
+*) exit 2 ;;
+esac
+"#.to_string());
+    }
+    CHOICE_DIR.with(|dir| dir.replace(Some(computer.root().to_path_buf())));
+    let way = fake_update::way(&[&dirs[1], &dirs[0]], AMPLE);
+    let press = || in_place(&way, VendorId::Omp, "omp update", &dirs, Some("18.6.1"));
+    let session = || std::process::Command::new(crate::agents::find("omp", &dirs).unwrap())
+        .arg("--version").output().unwrap().stdout;
+    use std::io::{BufRead, Write};
+    use std::process::{Command, Stdio};
+    let mut open = Command::new(crate::agents::find("omp", &dirs).unwrap())
+        .arg("session").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut replies = std::io::BufReader::new(open.stdout.take().unwrap()).lines();
+    assert_eq!(replies.next().unwrap().unwrap(), "18.6.1");
+    std::fs::write(dirs[0].join("fail"), []).unwrap();
+    assert!(matches!(press(), State::Failed { .. }));
+    assert_eq!(crate::agents::find("omp", &dirs), Some(old));
+    assert_eq!(preferred("omp", &dirs), None);
+    std::fs::remove_file(dirs[0].join("fail")).unwrap();
+    assert_eq!(press(), State::Done { now: "19.4.9".into() });
+    assert_eq!(preferred("omp", &dirs), Some(new));
+    assert_eq!(preferred("claude", &dirs), None);
+    assert_eq!(crate::agents::find("omp", &dirs), Some(dirs[1].join("omp")));
+    assert_eq!(session(), b"19.4.9\n");
+    open.stdin.take().unwrap().write_all(b"version\n").unwrap();
+    assert_eq!(replies.next().unwrap().unwrap(), "18.6.1");
+    assert!(open.wait().unwrap().success());
+    std::fs::write(dirs[1].join("regress"), []).unwrap();
+    assert!(matches!(press(), State::Failed { .. }));
+    std::fs::remove_file(dirs[1].join("regress")).unwrap();
+    assert_eq!(press(), State::Done { now: "19.4.9".into() });
+    CHOICE_DIR.with(|dir| dir.replace(None));
+}
+
+#[test]
+fn omp_failed_launch_probe_restores_the_previous_choice() {
+    use crate::update_check::thread_program::{CHOICE_DIR, preferred, recover};
+    let computer = Computer::new("omp-restore");
+    let dirs = [computer.root().join("old"), computer.root().join("candidate")];
+    let [old, candidate] = dirs.each_ref().map(|dir| dir.join("omp"));
+    for dir in &dirs {
+        std::fs::create_dir(dir).unwrap();
+    }
+    crate::testkit::stage::executable(&old, "#!/bin/sh\necho 18.6.1\n".to_string());
+    crate::testkit::stage::executable(&candidate, r#"#!/bin/sh
+cd "${0%/*}" || exit 1
+[ "$1" = --version ] || exit 2
+if [ -f twice ]; then exit 3; fi
+if [ -f once ]; then echo 2 > twice; fi
+echo 1 > once
+echo 19.4.9
+"#.to_string());
+    CHOICE_DIR.with(|dir| dir.replace(Some(computer.root().to_path_buf())));
+    let file = computer.root().join("updated-omp.json");
+    let original = serde_json::to_vec(&old).unwrap();
+    std::fs::write(&file, &original).unwrap();
+    let retry = || recover(VendorId::Omp, &dirs, &[], &old, "18.6.1");
+    assert_eq!(retry(), None);
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+    assert_eq!(preferred("omp", &dirs), Some(old.clone()));
+    for marker in ["once", "twice"] {
+        std::fs::remove_file(dirs[1].join(marker)).unwrap();
+    }
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(retry(), None);
+    assert!(!file.exists());
+    crate::testkit::stage::executable(&candidate, "#!/bin/sh\necho 19.4.9\n".to_string());
+    assert_eq!(retry(), Some("19.4.9".to_string()));
+    assert_eq!(preferred("omp", &dirs), Some(candidate));
+    CHOICE_DIR.with(|dir| dir.replace(None));
+}

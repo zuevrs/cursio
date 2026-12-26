@@ -751,3 +751,16 @@ fn the_step_is_not_made_for_a_change_that_a_step_before_it_refuses() {
     let _ = std::fs::remove_dir_all(&scene.dir);
     assert_eq!(made, 0, "the step was made for a change that was refused before it");
 }
+
+#[test]
+fn first_install_preserves_an_unreadable_newcomer_and_can_retry() {
+    let scene = Scene::new("binary-newcomer");
+    let disk = Fake::default();
+    std::fs::write(&scene.file, [0xff]).unwrap();
+    assert!(scene.change(&disk, 1, NEW, None, true, &mut || {}).is_err());
+    assert_eq!(std::fs::read(&scene.file).unwrap(), [0xff]);
+    assert_eq!(text(&scene.backup), OLDER);
+    std::fs::remove_file(&scene.file).unwrap();
+    assert!(scene.change(&disk, 2, NEW, None, true, &mut || {}).is_ok());
+    assert_eq!(text(&scene.file), NEW);
+}

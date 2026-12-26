@@ -127,6 +127,15 @@ impl Stage {
     }
 }
 
+// A failed text read can also mean another writer just created a binary
+// file or a dangling link. Neither is an empty slot for a first install.
+fn matches_before<D: Disk>(disk: &D, job: &Replacing<'_>) -> bool {
+    match job.before {
+        Some(text) => disk.text_of(job.target).as_deref() == Some(text),
+        None => !disk.is_taken(job.target),
+    }
+}
+
 fn changed(path: &Path) -> String {
     format!("{} was changed by something else while Cursio was working on it, so nothing was written; say it again", path.display())
 }
@@ -140,7 +149,7 @@ fn run<D: Disk>(
     stage: &mut Stage,
 ) -> Result<Option<PathBuf>, String> {
     // What does not wait for its turn (the agent saving its own settings) may have written the file since it was read here: that is not written over, and the person says it again.
-    if disk.text_of(job.target).as_deref() != job.before {
+    if !matches_before(disk, job) {
         return Err(changed(job.path));
     }
     // The copy is of the file as it is now, which is as it was read: after the check, so that a file that was not written over has no copy made of it.
@@ -157,7 +166,7 @@ fn run<D: Disk>(
     if let Some(staged) = staged {
         staged()?;
         // The step puts a file on the disk, and that is a wait in which the agent may save its own settings once more: what it wrote is not written over, and the step is the caller's to give back.
-        if disk.text_of(job.target).as_deref() != job.before {
+        if !matches_before(disk, job) {
             return Err(changed(job.path));
         }
     }

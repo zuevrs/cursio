@@ -526,7 +526,7 @@ pub fn elsewhere_words(still: &str, other: &Elsewhere) -> String {
 /// What the notice of that says: the two copies by their places and what a person can do about it. Cursio only says it: no file is moved or taken away, and the PATH is the person's.
 pub fn elsewhere_details(still: &str, other: &Elsewhere) -> String {
     tr_f!(
-        "{at} is on {now}, and {first}, the copy that runs, is still on {still}. Remove the old copy, or put the new one first in your PATH.",
+        "{first} still runs {still}. Check the version at {at} for {now}. If you set a custom CLI path, change it to {at}. Otherwise put its folder first in PATH and restart Cursio.",
         at = other.at.display(),
         now = other.now,
         first = other.first.display(),

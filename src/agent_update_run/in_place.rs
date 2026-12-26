@@ -54,7 +54,7 @@ pub fn in_place(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], _befo
         return State::NeedsTerminal(Needs::Way);
     }
     let read = || match program.as_deref() {
-        Some(program) if pinned => agents::read_exactly(vendor, program),
+        Some(program) if pinned || vendor == VendorId::Omp => agents::read_exactly(vendor, program),
         Some(program) => agents::read_at(vendor, program, dirs),
         None => agents::read_again(vendor, dirs),
     };
@@ -98,6 +98,12 @@ pub fn in_place(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], _befo
     if let Some(program) = program.as_deref() {
         crate::catalogue::forget_version_of(program);
     }
+    // A successful exit can still leave an older launcher in place.
+    if vendor == VendorId::Omp && let State::Done { now } = &came
+        && crate::update_version::is_newer(now, &baseline)
+    {
+        return State::Failed { why: tr_f!("omp went from {} to {}. Check the CLI path before retrying.", baseline, now) };
+    }
     let result = tied_to_thread(came, way, vendor, program.as_deref(), dirs);
     if let (State::Done { now }, Some(previous)) = (&result, named_before) {
         match previous {
@@ -132,7 +138,7 @@ fn newer_copy(vendor: VendorId, first: &Path, still: &str, dirs: &[PathBuf]) -> 
     let others: Vec<PathBuf> = crate::agents::find_all(vendor.spec().tui_binary, dirs).into_iter().filter(|copy| !crate::agents::copies::same_file(copy, first)).collect();
     others.into_iter().find_map(|copy| {
         crate::catalogue::forget_version_of(&copy);
-        let now = agents::read_at(vendor, &copy, dirs).ok()?;
+        let now = agents::read_exactly(vendor, &copy).ok()?;
         crate::update_version::is_newer(still, &now).then(|| Elsewhere { first: first.to_path_buf(), at: copy, now })
     })
 }
