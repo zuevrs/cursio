@@ -13245,3 +13245,7 @@ Remove “{topic}” across Projects? Its decisions will move to Ungrouped.	Уд
 Remove topic	Удалить тему
 Move to topic	Переместить в тему
 When the task ended	На момент завершения задачи
+Reply instructions (optional)	Инструкции для ответов (необязательно)
+Applies on the next message in each Thread across all allowed Projects. This grants no access.	Изменения вступят в силу со следующим сообщением в каждом чате всех доступных проектов. Права доступа не изменятся.
+The agent receives these instructions with your next message. Keep passwords and keys out.	Агент получит инструкции вместе со следующим сообщением. Не указывайте пароли и ключи.
+Assistant personality	Личность ассистента
