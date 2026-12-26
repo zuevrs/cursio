@@ -250,3 +250,22 @@ fn repeated_names_are_one_recipient_and_ambiguous_names_stop_group_review(cx: &m
     assert_eq!(groups[0].len(), 3);
     assert!(groups[0].iter().all(|one| one.words == "check"));
 }
+
+#[gpui_kit::test]
+fn each_delivery_removes_all_its_addresses_and_keeps_unfinished_recipients(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = window_with_helpers(cx, "at-repeat-done");
+    let (heard, _subscription) = told(cx, &view);
+    let draft = "@Kit @Mira @Kit check `@Kit`";
+    type_all(cx, handle, &view, draft);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.send(window, cx))).unwrap();
+    cx.run_until_parked();
+    let pair = heard.borrow()[0].clone();
+    assert_eq!(pair.len(), 2);
+    let mut removed = Vec::new();
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| {
+        view.hand_over_group_done(&pair[0], &mut removed, window, cx);
+        assert_eq!(view.draft(cx), "@Mira check `@Kit`");
+        view.hand_over_group_done(&pair[1], &mut removed, window, cx);
+        assert_eq!(view.draft(cx), "check `@Kit`");
+    })).unwrap();
+}

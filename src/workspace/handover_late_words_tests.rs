@@ -26,6 +26,7 @@ fn handing(id: &AssistantId, words: &str) -> Handing {
         words: words.to_string(),
         selection: String::new(),
         files: Vec::new(),
+        repeats: Vec::new(),
         typed: "@Mira".to_string(),
         at: 0,
         draft: format!("@Mira {words}"),

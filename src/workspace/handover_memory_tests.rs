@@ -41,6 +41,7 @@ fn handover_memory_is_private_to_the_recipient_and_dismissal_records_nothing(cx:
         words: "Check".into(),
         selection: String::new(),
         files: Vec::new(),
+        repeats: Vec::new(),
         typed: "@Mira".into(),
         at: 0,
         draft: "@Mira Check".into(),

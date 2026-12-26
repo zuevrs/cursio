@@ -36,6 +36,7 @@ fn named(mira: &AssistantId, kit: &AssistantId, words: &str) -> [Handing; 2] {
         words: words.to_string(),
         selection: String::new(),
         files: Vec::new(),
+        repeats: Vec::new(),
         typed: typed.to_string(),
         at,
         draft: draft.clone(),
@@ -45,7 +46,7 @@ fn named(mira: &AssistantId, kit: &AssistantId, words: &str) -> [Handing; 2] {
 
 /// What the Thread holds when only Kit is named in it, as `@Kit WORDS`.
 fn alone(kit: &AssistantId, words: &str) -> Handing {
-    Handing { assistant: kit.as_str().to_string(), words: words.to_string(), selection: String::new(), files: Vec::new(), typed: "@Kit".to_string(), at: 0, draft: format!("@Kit {words}") }
+    Handing { assistant: kit.as_str().to_string(), words: words.to_string(), selection: String::new(), files: Vec::new(), repeats: Vec::new(), typed: "@Kit".to_string(), at: 0, draft: format!("@Kit {words}") }
 }
 
 /// A window with a Thread (`SOURCE`) in which Mira and Kit are named, and the Thread of each (`MIRA` for Mira, `KIT` for Kit) open and up in a tab of its own: what a session of the conversation tells a
@@ -197,6 +198,7 @@ fn named_in(draft: &str, mira: &AssistantId, kit: &AssistantId) -> [Handing; 2] 
         words: WORDS.to_string(),
         selection: String::new(),
         files: Vec::new(),
+        repeats: Vec::new(),
         typed: typed.to_string(),
         at: draft.find(typed).expect("the name is in the field"),
         draft: draft.to_string(),

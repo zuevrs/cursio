@@ -25,6 +25,8 @@ pub struct Handing {
     /// field still says what it said (`ChatView::hand_over_done`).
     pub typed: String,
     pub at: usize,
+    /// Other spellings resolved to this same recipient when the review opened.
+    pub repeats: Vec<std::ops::Range<usize>>,
     pub draft: String,
 }
 
@@ -162,6 +164,7 @@ impl ChatView {
         // Resolve full names on either side of the chosen word before opening review.
         let mut beside: Vec<(Naming, chat_offer::AssistantRow)> = Vec::new();
         let mut spans = vec![span_of(&draft, range.start, typed)];
+        let mut repeats = std::collections::BTreeMap::<String, Vec<std::ops::Range<usize>>>::new();
         let mut ambiguous = false;
         for word in namings(&draft).into_iter().filter(|word| word.at != range.start) {
             let key = crate::assistants::names::typed_key(&word.name);
@@ -175,6 +178,8 @@ impl ChatView {
             spans.push(span_of(&draft, word.at, &word.word));
             if other.id != row.id && !beside.iter().any(|(_, held)| held.id == other.id) {
                 beside.push((word, other));
+            } else {
+                repeats.entry(other.id).or_default().push(span_of(&draft, word.at, &word.word));
             }
         }
         if ambiguous {
@@ -183,7 +188,7 @@ impl ChatView {
         }
         if !beside.is_empty() {
             let words = group_words(&draft, &mut spans);
-            self.hand_over_pair(row, &range, &draft, beside, words, cx);
+            self.hand_over_pair(row, &range, &draft, beside, words, repeats, cx);
             return;
         }
         let words = without(&draft, &spans).trim().to_string();
@@ -202,6 +207,7 @@ impl ChatView {
             files,
             typed: typed.to_string(),
             at: range.start,
+            repeats: repeats.remove(&row.id).unwrap_or_default(),
             draft: draft.clone(),
         })));
         cx.notify();
@@ -232,6 +238,7 @@ impl ChatView {
         draft: &str,
         beside: Vec<(Naming, chat_offer::AssistantRow)>,
         words: String,
+        mut repeats: std::collections::BTreeMap<String, Vec<std::ops::Range<usize>>>,
         cx: &mut Context<Self>,
     ) {
         let say = |words: &str, cx: &mut Context<Self>| self.terminal.update(cx, |terminal, cx| terminal.note(words, cx));
@@ -250,13 +257,14 @@ impl ChatView {
             say(&format!("{}: {why}", other_row.name), cx);
             return;
         }
-        let make = |assistant: &str, word: &str, at: usize| Handing {
+        let mut make = |assistant: &str, word: &str, at: usize| Handing {
             assistant: assistant.to_string(),
             words: words.clone(),
             selection: selection.clone(),
             files: files.clone(),
             typed: word.to_string(),
             at,
+            repeats: repeats.remove(assistant).unwrap_or_default(),
             draft: draft.to_string(),
         };
         let mut both = vec![make(&row.id, &typed, range.start)];
@@ -269,21 +277,26 @@ impl ChatView {
     /// The message was handed over: the word that named the assistant is taken out of the field, but only where the field still says what it said when the assistant was chosen. What the person
     /// has written since is theirs and stays.
     pub fn hand_over_done(&mut self, handing: &Handing, window: &mut Window, cx: &mut Context<Self>) {
-        let draft = self.composer.read(cx).value().to_string();
-        if draft != handing.draft {
-            return;
-        }
-        let range = span_of(&draft, handing.at, &handing.typed);
-        self.take_out(&draft, range, window, cx);
+        self.hand_over_group_done(handing, &mut Vec::new(), window, cx);
     }
 
-    /// Startup callbacks can finish in any order. Only accept edits made by this same review.
+    /// Keep the reviewed offsets, even if an assistant is renamed before its reply.
+    /// Apply them right to left so later occurrences cannot move earlier ones.
     pub(crate) fn hand_over_group_done(&mut self, handing: &Handing, removed: &mut Vec<std::ops::Range<usize>>, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.draft(cx);
-        let mine = span_of(&handing.draft, handing.at, &handing.typed);
-        let Some(range) = remaining_span(&handing.draft, &now, mine.clone(), removed) else { return };
-        removed.push(mine);
-        self.take_out(&now, range, window, cx);
+        let mut mine = handing.repeats.clone();
+        mine.push(span_of(&handing.draft, handing.at, &handing.typed));
+        mine.sort_unstable_by_key(|span| std::cmp::Reverse(span.start));
+        let Some(ranges) = remaining_spans(&handing.draft, &now, &mine, removed) else { return };
+        let units = |upto: usize| now[..upto].encode_utf16().count();
+        self.composer.update(cx, |composer, cx| {
+            for range in ranges {
+                composer.replace_text_in_range(Some(units(range.start)..units(range.end)), "", window, cx);
+            }
+        });
+        removed.extend(mine);
+        self.draft_save_now(cx);
+        cx.notify();
     }
 
     #[cfg(test)]
@@ -291,27 +304,26 @@ impl ChatView {
         let mut removed = Vec::new();
         if self.draft(cx) != handing.draft {
             removed.push(span_of(&other.draft, other.at, &other.typed));
+            removed.extend(other.repeats.iter().cloned());
         }
         self.hand_over_group_done(handing, &mut removed, window, cx);
     }
-
-    /// The `range` of `draft` (in bytes), which is what the field says, is taken out of the field.
-    fn take_out(&mut self, draft: &str, range: std::ops::Range<usize>, window: &mut Window, cx: &mut Context<Self>) {
-        // The editor counts in UTF-16 units.
-        let units = |upto: usize| draft.get(..upto).map_or(0, |head| head.encode_utf16().count());
-        let range = units(range.start)..units(range.end);
-        self.composer.update(cx, |composer, cx| composer.replace_text_in_range(Some(range), "", window, cx));
-        self.draft_save_now(cx);
-        cx.notify();
-    }
 }
 
-fn remaining_span(draft: &str, now: &str, mine: std::ops::Range<usize>, removed: &[std::ops::Range<usize>]) -> Option<std::ops::Range<usize>> {
-    if removed.contains(&mine) || now != without(draft, removed) {
+fn remaining_spans(
+    draft: &str,
+    now: &str,
+    mine: &[std::ops::Range<usize>],
+    removed: &[std::ops::Range<usize>],
+) -> Option<Vec<std::ops::Range<usize>>> {
+    if now != without(draft, removed) || mine.iter().any(|span| removed.contains(span)) {
         return None;
     }
-    let shift: usize = removed.iter().filter(|span| span.end <= mine.start).map(|span| span.len()).sum();
-    Some(mine.start - shift..mine.end - shift)
+    mine.iter().map(|span| {
+        let shift: usize = removed.iter().filter(|old| old.end <= span.start).map(|old| old.len()).sum();
+        let range = span.start.checked_sub(shift)?..span.end.checked_sub(shift)?;
+        now.get(range.clone()).map(|_| range)
+    }).collect()
 }
 
 #[cfg(test)]
@@ -355,11 +367,11 @@ mod group_tests {
             let mut now = draft.to_string();
             for index in order {
                 let mine = spans[index].clone();
-                assert!(remaining_span(draft, "edited", mine.clone(), &removed).is_none());
-                let range = remaining_span(draft, &now, mine.clone(), &removed).unwrap();
+                assert!(remaining_spans(draft, "edited", std::slice::from_ref(&mine), &removed).is_none());
+                let range = remaining_spans(draft, &now, std::slice::from_ref(&mine), &removed).unwrap().remove(0);
                 now.replace_range(range, "");
                 removed.push(mine.clone());
-                assert!(remaining_span(draft, &now, mine, &removed).is_none());
+                assert!(remaining_spans(draft, &now, &[mine], &removed).is_none());
             }
             assert_eq!(now, "Я check with now");
         }

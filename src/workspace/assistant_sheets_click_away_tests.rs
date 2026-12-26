@@ -60,7 +60,7 @@ fn a_click_beside_the_card_of_a_hand_over_leaves_the_keyboard_in_the_window(cx: 
     }
     let mira = store.create(Draft { talks: seat("claude"), ..of_project("Mira", &root.to_string_lossy()) }).expect("made");
     changed(cx, &ws);
-    let said = Handing { assistant: mira.as_str().to_string(), words: "check this".to_string(), selection: String::new(), files: Vec::new(), typed: "@Mira".to_string(), at: 0, draft: "@Mira check this".to_string() };
+    let said = Handing { assistant: mira.as_str().to_string(), words: "check this".to_string(), selection: String::new(), files: Vec::new(), repeats: Vec::new(), typed: "@Mira".to_string(), at: 0, draft: "@Mira check this".to_string() };
 
     with(cx, handle, &ws, |ws, window, cx| ws.show_handover(TAB, said.clone(), window, cx));
     arrived(cx, handle, "handover-card");
