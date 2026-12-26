@@ -175,8 +175,8 @@ fn twins_in_folders_that_begin_alike_are_told_apart_by_the_end_of_the_folder_in_
     let place = |cx: &mut TestAppContext, pane| cx.update(|cx| first.read(cx).banner_place_anywhere(pane, cx)).expect("a window holds the pane");
     let ((eu_ask, eu_anchor), (us_ask, us_anchor)) = (place(cx, LOGIN), place(cx, TIDY));
     assert_eq!((eu_ask, us_ask), (eu, us));
-    assert_eq!(eu_anchor, Some(Anchor { project: Some(PathBuf::from(ACME_EU)), thread: Some("login-thread".to_string()) }));
-    assert_eq!(us_anchor, Some(Anchor { project: Some(PathBuf::from(ACME_US)), thread: Some("tidy-thread".to_string()) }));
+    assert_eq!(eu_anchor, Some(Anchor { project: Some(PathBuf::from(ACME_EU)), thread: Some("login-thread".to_string()), recipient: None }));
+    assert_eq!(us_anchor, Some(Anchor { project: Some(PathBuf::from(ACME_US)), thread: Some("tidy-thread".to_string()), recipient: None }));
 }
 
 /// A folder that is an email address is a mask in the line, as it is on a tab, and a mask before anything is cut, so that no half of an address is left in what is said.
@@ -203,7 +203,7 @@ fn a_press_on_the_banner_of_an_agent_in_a_window_of_its_own_shows_its_tab_there_
     unread(cx, &first, LOGIN, true);
     write(cx, handle, &first, LOGIN, "login words");
     write(cx, agent_handle, &agent, TIDY, "tidy words");
-    let anchor = Anchor { project: Some(PathBuf::from(API_OSS)), thread: Some("tidy-thread".to_string()) };
+    let anchor = Anchor { project: Some(PathBuf::from(API_OSS)), thread: Some("tidy-thread".to_string()), recipient: None };
     assert!(press(cx, handle, &first, TIDY, Some(&anchor)), "the window that holds the Thread is brought forward");
     assert_eq!(front(cx, &agent), TIDY, "with the tab of the Thread in front of the screen the person opened there");
     assert!(keyboard_in(cx, agent_handle, &agent, TIDY), "and the keyboard in its field");
@@ -221,7 +221,7 @@ fn a_press_on_the_banner_of_a_tab_comes_to_that_tab_while_the_twin_waits_in_its_
     write(cx, handle, &first, LOGIN, "login words");
     write(cx, agent_handle, &agent, TIDY, "tidy words");
     unread(cx, &first, LOGIN, true);
-    let anchor = Anchor { project: Some(PathBuf::from(API_WORK)), thread: Some("login-thread".to_string()) };
+    let anchor = Anchor { project: Some(PathBuf::from(API_WORK)), thread: Some("login-thread".to_string()), recipient: None };
     assert!(press(cx, handle, &first, LOGIN, Some(&anchor)));
     assert_eq!(front(cx, &first), LOGIN, "the tab of the Thread that was named is in front");
     assert!(keyboard_in(cx, handle, &first, LOGIN));
@@ -234,7 +234,7 @@ fn a_press_on_the_banner_of_a_tab_comes_to_that_tab_while_the_twin_waits_in_its_
 #[gpui_kit::test]
 fn a_second_press_on_the_same_banner_comes_to_the_same_place_and_reads_nothing_more(cx: &mut TestAppContext) {
     let (_guard, handle, first, _agent_handle, agent) = scene_out(cx);
-    let anchor = Anchor { project: Some(PathBuf::from(API_WORK)), thread: Some("login-thread".to_string()) };
+    let anchor = Anchor { project: Some(PathBuf::from(API_WORK)), thread: Some("login-thread".to_string()), recipient: None };
     assert!(press(cx, handle, &first, LOGIN, Some(&anchor)));
     // The twin asks for a look after the first press, and the same banner is pressed again.
     unread(cx, &agent, TIDY, true);
@@ -250,7 +250,7 @@ fn a_banner_whose_thread_is_gone_comes_to_the_project_tab_in_a_window_of_an_agen
     give_a_tab(cx, agent_handle, &agent, SHELL);
     cx.update(|cx| agent.update(cx, |ws, _| ws.active = 1));
     // The banner was told for a Thread of `oss` in a pane that is closed since: the Thread is held by none of the windows, and the project's only tab is the agent's in its window.
-    let anchor = Anchor { project: Some(PathBuf::from(API_OSS)), thread: Some("closed-thread".to_string()) };
+    let anchor = Anchor { project: Some(PathBuf::from(API_OSS)), thread: Some("closed-thread".to_string()), recipient: None };
     assert!(!press(cx, handle, &first, 77, Some(&anchor)), "there is no pane of it to bring in front");
     assert_eq!(front(cx, &agent), TIDY, "the project's tab, in the window that has it, is shown");
     assert!(quiet_line(cx, &agent).is_some(), "and a quiet line there says that the tab was closed");
@@ -261,7 +261,7 @@ fn a_banner_whose_thread_is_gone_comes_to_the_project_tab_in_a_window_of_an_agen
 #[gpui_kit::test]
 fn a_banner_whose_thread_is_gone_still_comes_to_the_project_tab_of_the_first_window(cx: &mut TestAppContext) {
     let (_guard, handle, first, _agent_handle, agent) = scene_out(cx);
-    let anchor = Anchor { project: Some(PathBuf::from(API_WORK)), thread: Some("closed-thread".to_string()) };
+    let anchor = Anchor { project: Some(PathBuf::from(API_WORK)), thread: Some("closed-thread".to_string()), recipient: None };
     assert!(!press(cx, handle, &first, 77, Some(&anchor)));
     assert_eq!(front(cx, &first), LOGIN, "the tab of the project is in front");
     assert!(quiet_line(cx, &first).is_some(), "with the line that its Thread is closed");
@@ -271,7 +271,7 @@ fn a_banner_whose_thread_is_gone_still_comes_to_the_project_tab_of_the_first_win
 #[gpui_kit::test]
 fn a_banner_of_a_project_that_has_no_tab_in_any_window_says_so_and_changes_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, first, _agent_handle, agent) = scene_out(cx);
-    let anchor = Anchor { project: Some(PathBuf::from("/w/other/api")), thread: Some("closed-thread".to_string()) };
+    let anchor = Anchor { project: Some(PathBuf::from("/w/other/api")), thread: Some("closed-thread".to_string()), recipient: None };
     assert!(!press(cx, handle, &first, 77, Some(&anchor)));
     assert_eq!((front(cx, &first), front(cx, &agent)), (NOTES, TIDY), "neither window moves");
     assert!(quiet_line(cx, &first).is_some(), "the window that was pressed says that the tab is gone");
@@ -281,7 +281,7 @@ fn a_banner_of_a_project_that_has_no_tab_in_any_window_says_so_and_changes_nothi
 fn what_a_press_will_come_to_is_told_before_it_is_made(cx: &mut TestAppContext) {
     let (_guard, _handle, first, _agent_handle, _agent) = scene_out(cx);
     let arrives = |cx: &mut TestAppContext, told: PaneId, project: &str, thread: &str| {
-        let anchor = Anchor { project: Some(PathBuf::from(project)), thread: Some(thread.to_string()) };
+        let anchor = Anchor { project: Some(PathBuf::from(project)), thread: Some(thread.to_string()), recipient: None };
         cx.update(|cx| first.read(cx).banner_arrives_in_a_window(told, Some(&anchor), cx))
     };
     assert!(arrives(cx, TIDY, API_OSS, "tidy-thread"), "the Thread of the agent that is out");

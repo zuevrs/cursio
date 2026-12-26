@@ -28,13 +28,19 @@ impl Workspace {
         let holder = if self.panes.contains_key(&id) {
             self
         } else {
-            let Some(owner) = windows.iter().map(|w| w.read(cx)).find(|w| w.panes.contains_key(&id)) else { return true };
+            let Some(owner) = windows.iter().map(|w| w.read(cx)).find(|w| w.panes.contains_key(&id)) else { return false };
             owner
         };
         if holder.is_a_task_thread(id) {
             return holder.task_notice_allowed(id, kind, cx);
         }
         if holder.assistant_waits_for_tie(id) { return false }
+        if let Some(pane) = holder.panes.get(&id)
+            && let Some(session) = pane.terminal.read(cx).session()
+            && holder.assistants_seen().snapshot.all().iter().any(|one|
+                one.bindings.iter().any(|binding| binding.conversation.as_deref() == Some(session))) {
+            return holder.banner_recipient(id, cx).is_some_and(|to| crate::notify::assistant_allowed(&to.assistant, kind));
+        }
         let seen = holder.assistants_seen();
         holder.assistant_of_pane(id, &seen.snapshot, cx).is_none_or(|bot| crate::notify::assistant_allowed(bot.as_str(), kind))
     }
@@ -232,6 +238,17 @@ impl Workspace {
         text: Option<String>,
         cx: &gpui_kit::App,
     ) -> Note {
+        let anchor = self.banner_anchor(id, cx);
+        if anchor.as_ref().is_some_and(|place| place.recipient.is_some()) || self.is_a_task_thread(id) {
+            return Note {
+                machine: self.machine.clone(),
+                pane: id,
+                kind,
+                title: "Cursio".into(),
+                body: crate::notify::assistant_body(kind),
+                anchor,
+            };
+        }
         let agent = if let Some(name) = self.assistant_tab_name(id, cx) {
             Some(name)
         } else if matches!(kind, Kind::Message | Kind::Told) { None } else { self.banner_agent(id, cx) };
@@ -241,7 +258,7 @@ impl Workspace {
             kind,
             title: self.banner_lead(id, cx),
             body: notify::address::said(agent.as_deref(), words.as_deref(), &body_of(kind, text)),
-            anchor: self.banner_anchor(id, cx),
+            anchor,
         }
     }
 
@@ -306,6 +323,7 @@ impl Workspace {
         let repeat = matches!(kind, Kind::Finished) && self.finish_told.contains(&id);
         // A muted tab keeps its dot, above, and tells the system nothing: no banner and no sound (`tab_mute.rs`).
         if (wanted || toned) && !notify::window_active(window) && !watched && !self.pane_muted(id) && !repeat
+            && !(kind == Kind::Waiting && self.is_a_task_thread(id))
             && self.assistant_allows_notice(id, kind, cx) {
             let note = self.note(id, kind, words, text, cx);
             // The ends of a Manager's helpers that come together are ONE notice in the Manager's name (`helper_notice.rs`), told as one banner that grows and with the sound of its first

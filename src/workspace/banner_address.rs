@@ -97,10 +97,11 @@ impl Workspace {
 
     /// What a banner about the pane keeps for its press: the project of its tab and the Thread it holds. None for a pane this window does not hold.
     pub(crate) fn banner_anchor(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Anchor> {
+        let id = self.banner_caller(id, cx)?;
         let pane = self.panes.get(&id)?;
         let project = self.banner_project(id, self.tab_ix_of(id));
         let thread = pane.terminal.read(cx).session().map(str::to_string);
-        (project.is_some() || thread.is_some()).then_some(Anchor { project, thread })
+        (project.is_some() || thread.is_some()).then_some(Anchor { project, thread, recipient: self.banner_recipient(id, cx) })
     }
 
     /// What a banner about the pane begins with and keeps, for a caller outside the window (the queue of asks): its first line, told apart from twins among the tabs of this window
@@ -179,6 +180,18 @@ impl Workspace {
     fn banner_arrival(&self, told: PaneId, anchor: Option<&Anchor>, cx: &gpui_kit::App) -> Arrival {
         if anchor.is_none() {
             return Arrival::Pane(told);
+        }
+        if let Some(address) = anchor && let Some(expected) = &address.recipient {
+            let windows = self.agent_window_workspaces();
+            let matches = |seat: &Seat| {
+                let Some((holder, _)) = self.banner_holder(seat.pane, &windows, cx) else { return false };
+                if holder.is_a_task_thread(seat.pane) { return false }
+                let current = holder.banner_recipient(seat.pane, cx);
+                expected.accepts(address.thread.as_deref(), current.as_ref().zip(seat.thread.as_deref()))
+            };
+            return self.banner_seats(cx).iter().filter(|seat| matches(seat))
+                .min_by_key(|seat| (seat.pane != told, seat.pane))
+                .map_or(Arrival::Gone, |seat| Arrival::Pane(seat.pane));
         }
         let seats = self.banner_seats(cx);
         if self.machine.is_none() { address::arrive_local(told, anchor, &seats) } else { address::arrive(told, anchor, &seats) }

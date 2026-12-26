@@ -265,7 +265,7 @@ fn a_banner_keeps_the_project_and_the_thread_of_its_pane(cx: &mut TestAppContext
     let (_guard, handle, workspace, told, _away) = scene(cx);
     attend(cx, handle, &workspace, TIDY, Kind::Finished, None, Some("Finished after 4 min"));
     let notes = told.borrow();
-    assert_eq!(notes[0].anchor, Some(Anchor { project: Some(PathBuf::from(API_OSS)), thread: Some("tidy-thread".to_string()) }));
+    assert_eq!(notes[0].anchor, Some(Anchor { project: Some(PathBuf::from(API_OSS)), thread: Some("tidy-thread".to_string()), recipient: None }));
 }
 
 // ---- where a press comes to --------------------------------------------------------------------------------------------
@@ -397,7 +397,7 @@ fn the_ask_of_an_agent_in_a_window_of_its_own_begins_where_that_window_says_it_i
 fn a_press_finds_a_thread_in_the_window_of_its_agent_when_the_pane_the_banner_was_told_for_holds_none(cx: &mut TestAppContext) {
     let (_guard, handle, first) = three_tabs(cx);
     // The banner was told for the screen in pane 1 and kept the Thread that the agent of pane 2 holds, which is taken out into a window of its own.
-    let anchor = Anchor { project: None, thread: Some("session-two".to_string()) };
+    let anchor = Anchor { project: None, thread: Some("session-two".to_string()), recipient: None };
     assert!(move_it(cx, handle, &first, 2), "the agent is out");
     let before_press = cx.update(|cx| {
         let ws = first.read(cx);

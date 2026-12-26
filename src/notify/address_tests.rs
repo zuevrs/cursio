@@ -27,7 +27,7 @@ impl Poster for Recorder {
 }
 
 fn anchor(project: &str, thread: &str) -> Anchor {
-    Anchor { project: Some(PathBuf::from(project)), thread: Some(thread.to_string()) }
+    Anchor { project: Some(PathBuf::from(project)), thread: Some(thread.to_string()), recipient: None }
 }
 
 fn seat(pane: u32, project: Option<&str>, thread: Option<&str>) -> Seat {

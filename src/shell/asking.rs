@@ -128,10 +128,12 @@ impl Shell {
                     // A tone is for a new ask only: a change of one is told by its banner alone.
                     let toned = tone && fresh;
                     if !banner && !toned {
+                        self.notifier.withdraw_ask(id.as_str(), cx);
                         continue;
                     }
                     if let Some((note, allows)) = self.asks.get(id).map(|waiting| self.banner_of(waiting, cx)) {
-                        if self.workspace_of(&note.machine).is_some_and(|ws| !ws.read(cx).assistant_allows_notice(note.pane, note.kind, cx)) {
+                        if self.workspace_of(&note.machine).is_none_or(|ws| !ws.read(cx).assistant_allows_notice(note.pane, note.kind, cx)) {
+                            self.notifier.withdraw_ask(id.as_str(), cx);
                             continue;
                         }
                         if toned {
@@ -143,7 +145,7 @@ impl Shell {
                         }
                     }
                 }
-                Change::Removed { id, .. } => self.notifier.withdraw_ask(id.as_str(), cx),
+                Change::Changed(id) | Change::Removed { id, .. } => self.notifier.withdraw_ask(id.as_str(), cx),
                 _ => {}
             }
         }
@@ -219,11 +221,16 @@ impl Shell {
         let sender = self.workspace_of(&waiting.key.0)
             .and_then(|workspace| workspace.read(cx).notice_sender(waiting.key.1, cx));
         let mut addressed = waiting.clone();
-        if let Some(name) = sender {
+        if let Some(name) = sender.clone() {
             addressed.agent = name;
         }
         let waiting = &addressed;
         let mut note = ask_note(waiting, place);
+        if note.anchor.as_ref().is_some_and(|anchor| anchor.recipient.is_some()) || sender.is_some() {
+            note.title = "Cursio".into();
+            note.body = crate::notify::assistant_body(note.kind);
+            return (note, None);
+        }
         if !self.config.notifications.banner_buttons || waiting.kind != waiting::Kind::Permission {
             return (note, None);
         }
@@ -564,7 +571,7 @@ mod tests {
         assert!(before(&note.body, "Claude", "Permission: Run cargo test") && !note.body.contains("devbox"), "{}", note.body);
         assert_eq!(note.anchor, None, "a computer that is not open has no project or Thread to find again");
         // The window that holds the pane says its first line and what the pane held, and they are used as they are.
-        let held = notify::address::Anchor { project: Some("/w/api".into()), thread: Some("s-4".to_string()) };
+        let held = notify::address::Anchor { project: Some("/w/api".into()), thread: Some("s-4".to_string()), recipient: None };
         let note = ask_note(queue.of_pane(&key).unwrap(), Some(("api \u{b7} fix login".to_string(), Some(held.clone()))));
         assert_eq!((note.title.as_str(), note.anchor), ("api \u{b7} fix login", Some(held)));
         // The agent's own words that already begin with what it is are not said twice.

@@ -39,6 +39,7 @@ const NOTHING: &str = tr_const!("No notices");
 #[derive(Default)]
 pub(super) struct State {
     pub(super) list: Notices,
+    receipts: assistant_notifications::Receipts,
     task_routes: HashMap<u64, (crate::assistant_tasks::id::OperationId, u32)>,
     pub(super) open: bool,
     pub(super) focus: Option<FocusHandle>,
@@ -95,7 +96,7 @@ impl Workspace {
         let (kind, label) = match event {
             Milestone::Assigned => (Event::Told, tr!("Task assigned")),
             Milestone::Permission(seq) => {
-                if !task.asks.iter().any(|ask| ask.seq == seq && ask.is_live()) { return }
+                if !task.is_active() || !task.asks.iter().any(|ask| ask.seq == seq && matches!(ask.state, crate::assistant_tasks::record::AskState::Open)) { return }
                 (Event::Waiting, tr!("Permission needed"))
             }
             Milestone::Completed => (Event::Finished, tr!("Task completed")),
@@ -103,6 +104,7 @@ impl Workspace {
             Milestone::Failed => (Event::Failed, tr!("Task failed")),
         };
         let key = event.key(task.id.as_str(), task.round);
+        if !self.notices_list.receipts.take(task.id.as_str(), task.round, event) { return }
         if self.notices_list.list.newest_first().any(|row| row.key.as_ref() == Some(&key)) { return }
         // A terminal result supersedes any unanswered request for this round.
         if matches!(event, Milestone::Completed | Milestone::Blocked | Milestone::Failed) {
@@ -131,15 +133,16 @@ impl Workspace {
             && event.mark_unread(watched, &mut source.attention) {
             self.report_attention(cx);
         }
-        if notify::window_active(window) || watched || self.pane_muted(pane)
+        if matches!(event, Milestone::Permission(_)) || notify::window_active(window) || watched || self.pane_muted(pane)
             || !assistant_notifications::allows(task.owner.as_str(), event.switch()) {
             return;
         }
         let (banner, tone) = self.told_by_grid(kind, &self.settings_of_pane(pane, cx).notifications);
         let Some(anchor) = self.banner_anchor(pane, cx) else { return };
-        if anchor.thread.as_deref() != Some(task.caller.thread.as_str()) { return }
+        if anchor.recipient.is_none() || anchor.thread.as_deref() != Some(task.caller.thread.as_str()) { return }
         let mut note = self.note(pane, kind, None, None, cx);
-        note.body = notify::address::said(Some(&sender), None, &words);
+        note.title = "Cursio".into();
+        note.body = label.to_string();
         if banner { cx.emit(WorkspaceEvent::Notify(note.clone())); }
         if tone { cx.emit(WorkspaceEvent::Tone(note)); }
     }
@@ -155,6 +158,23 @@ impl Workspace {
         if !task.is_active() || self.delegate_pane_of(thread, agent, cx) != Some(pane) { return None }
         self.task_destination(task, cx)?;
         Some(task.clone())
+    }
+
+    pub(super) fn banner_caller(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<PaneId> {
+        if !self.is_a_task_thread(pane) { return Some(pane) }
+        let task = self.notice_worker(pane, cx)?;
+        self.task_destination(&task, cx).map(|(caller, _)| caller)
+    }
+
+    pub(super) fn banner_recipient(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<assistant_notifications::Recipient> {
+
+        let pane = self.banner_caller(pane, cx)?;
+        let people = self.assistants_seen();
+        let tie = self.tie_of_pane(pane, &people.snapshot, cx)?;
+        Some(assistant_notifications::Recipient {
+            assistant: tie.assistant.as_str().to_owned(),
+            binding: tie.binding?.as_str().to_owned(),
+        })
     }
 
     pub(crate) fn notice_sender(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<String> {

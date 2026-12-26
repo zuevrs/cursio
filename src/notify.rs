@@ -907,6 +907,12 @@ impl Notifier {
         match action {
             Action::Open => {
                 let anchor = self.anchors.iter().find(|(kept, _)| kept == name).map(|(_, anchor)| anchor.clone());
+                if anchor.as_ref().is_some_and(|place| place.recipient.is_some()) {
+                    let (machine, pane) = untag(name)?;
+                    if !self.ledger.shows_ask(&tag(machine.as_deref(), pane), name) {
+                        return None;
+                    }
+                }
                 Some(Response { tag: name.to_string(), action, ask_id: None, said: None, thread: None, anchor })
             }
             _ => self.ledger.press(name, action),
@@ -1223,6 +1229,7 @@ impl Notifier {
         // The words are masked before the line that a yes would allow is looked for in them: a line with an address in it is not said whole, and so it has no yes.
         let note = self.masked(note);
         let (tag, name) = (note.tag(), format!("cursio:{id}"));
+        if !crate::notify::assistant::accept_ask(fresh, self.ledger.shows_ask(&tag, &name)) { return false }
         self.keep_anchor(&name, note.anchor.as_ref());
         let look = self.take_dress(&tag);
         let allows = allows.filter(|line| note.body.contains(*line));
@@ -1746,7 +1753,7 @@ mod helpers_tests;
 mod assistant;
 pub(crate) mod choices;
 pub(crate) mod assistant_rows;
-pub(crate) use assistant::allowed as assistant_allowed;
+pub(crate) use assistant::{allowed as assistant_allowed, body as assistant_body};
 pub mod address;
 #[cfg(test)]
 mod address_tests;

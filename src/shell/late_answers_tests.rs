@@ -232,7 +232,7 @@ fn a_press_on_an_agent_that_waited_for_a_computer_that_failed_is_not_kept_for_wh
 fn a_banner_pressed_while_connecting_keeps_its_thread_for_that_computer_only(cx: &mut TestAppContext) {
     let o = opened(cx, None);
     asked(cx, &o, "alpha");
-    let anchor = notify::address::Anchor { project: Some("/w/api".into()), thread: Some("build-thread".into()) };
+    let anchor = notify::address::Anchor { project: Some("/w/api".into()), thread: Some("build-thread".into()), recipient: None };
     o.handle.update(cx, |_, window, cx| {
         o.shell.update(cx, |shell, cx| {
             shell.config.machines.push(MachineConfig {

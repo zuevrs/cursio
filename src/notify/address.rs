@@ -148,6 +148,7 @@ pub fn said(agent: Option<&str>, words: Option<&str>, what: &str) -> String {
 /// pane held. Either may be missing (a shell outside every project; a Thread that has not begun).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Anchor {
+    pub(crate) recipient: Option<crate::assistant_notifications::Recipient>,
     pub project: Option<PathBuf>,
     pub thread: Option<String>,
 }

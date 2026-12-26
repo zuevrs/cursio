@@ -258,7 +258,7 @@ mod tests {
 
     #[test]
     fn a_press_of_open_carries_what_the_banner_was_about_to_the_window() {
-        let anchor = crate::notify::address::Anchor { project: Some("/w/api".into()), thread: Some("s-1".to_string()) };
+        let anchor = crate::notify::address::Anchor { project: Some("/w/api".into()), thread: Some("s-1".to_string()), recipient: None };
         let response = Response { anchor: Some(anchor.clone()), ..pressed("cursio:devbox:12#5", Action::Open) };
         assert_eq!(Command::of(&response), Some(Command::Open { machine: Some("devbox".to_string()), pane: 12, anchor: Some(anchor) }));
     }

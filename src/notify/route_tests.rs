@@ -10,7 +10,7 @@ const WORK: &str = "/w/work/api";
 const OSS: &str = "/w/oss/api";
 
 fn anchor(project: Option<&str>, thread: Option<&str>) -> Anchor {
-    Anchor { project: project.map(PathBuf::from), thread: thread.map(str::to_string) }
+    Anchor { project: project.map(PathBuf::from), thread: thread.map(str::to_string), recipient: None }
 }
 
 fn seat(pane: u32, project: Option<&str>, thread: Option<&str>) -> Seat {

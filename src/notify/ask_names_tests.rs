@@ -107,7 +107,7 @@ fn a_yes_or_a_no_pressed_on_the_banner_of_an_earlier_run_asks_nothing_of_this_on
 
 #[test]
 fn two_projects_of_one_title_that_ask_for_the_same_line_are_told_apart_by_their_runs() {
-    let project = |folder: &str| address::Anchor { project: Some(PathBuf::from(folder)), thread: Some("t-1".to_string()) };
+    let project = |folder: &str| address::Anchor { project: Some(PathBuf::from(folder)), thread: Some("t-1".to_string()), recipient: None };
     // `api` in one folder before the restart, and `api` in another after it: the same first line, the same pane number, the same command.
     let mut earlier = Run::begins(true);
     let (_, old) = earlier.asked(note(None, PANE, "Run `cargo test`", Some(project("/w/one/api"))), 1, "Run `cargo test`");
