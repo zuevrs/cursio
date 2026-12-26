@@ -5,11 +5,6 @@ use super::super::profile_tab::NoProgramsOnPath;
 use crate::projects::Recents;
 use gpui_kit::{AnyWindowHandle, Keystroke, TestAppContext};
 
-// Shared workspace fixtures call this after creating a real Project directory.
-pub(in crate::workspace) fn listed_project(path: &std::path::Path) {
-    assert!(path.is_absolute() && path.is_dir());
-}
-
 fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &'static str) {
     handle.update(cx, |_, window, cx| window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx)).unwrap();
     cx.run_until_parked();

@@ -96,7 +96,7 @@ pub(super) fn three_agents(ws: &Workspace) -> Vec<&'static str> {
 pub(super) fn project_folder(tag: &str) -> std::path::PathBuf {
     // A grant without a folder ID must match the exact spelling used by real_folder, including on Windows.
     let root = crate::os_fs::canonical(fresh_project(tag)).expect("the folder is there");
-    super::assistant_sheet::recovery_tests::listed_project(&root);
+    assert!(root.is_absolute() && root.is_dir());
     root
 }
 
