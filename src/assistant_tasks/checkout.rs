@@ -50,7 +50,8 @@ pub(crate) fn belongs(project: &Path, root: &Path, cwd: &Path, branch: &str) -> 
     let admin = pointer(&root.join(".git"))?;
     (actual == real_root && expected == repo && common(&admin)? == expected
         && admin.parent()? == expected.join("worktrees")
-        && real_root != top && real_cwd == real_root.join(project.strip_prefix(top).ok()?)).then_some(())
+        && !real_root.starts_with(&top) && !top.starts_with(&real_root)
+        && real_cwd == real_root.join(project.strip_prefix(top).ok()?)).then_some(())
 }
 
 // Check both directions of Git's link before handing the folder to an agent.
@@ -60,6 +61,9 @@ pub(super) fn linked(root: &Path, cwd: &Path, branch: &str) -> Option<()> {
         return None;
     }
     let real = root.canonicalize().ok()?;
+    if real != root && crate::os_fs::plain(&real) != root {
+        return None;
+    }
     if root.symlink_metadata().ok()?.file_type().is_symlink() || !cwd.is_dir() || cwd.canonicalize().ok()? != real.join(relative) {
         return None;
     }
@@ -73,6 +77,25 @@ pub(super) fn linked(root: &Path, cwd: &Path, branch: &str) -> Option<()> {
     (head.trim_end_matches(['\r', '\n']).strip_prefix("ref: refs/heads/")? == branch).then_some(())
 }
 
+// Starts use exactly the saved base. At return a worker may have committed
+// its edits, but the original base must still belong to that history.
+pub(super) fn scoped(project: &Path, root: &Path, cwd: &Path, branch: &str, base: &str, starting: bool) -> bool {
+    if !matches!(base.len(), 40 | 64) || !base.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || belongs(project, root, cwd, branch).is_none()
+    {
+        return false;
+    }
+    let within = |dir: &Path, args: &[&str]| {
+        crate::worktree::ask_within(dir, args, std::time::Duration::from_secs(3)).ok()
+    };
+    let head = ["rev-parse", "--verify", "HEAD"];
+    if starting {
+        within(project, &head).as_deref() == Some(base) && within(root, &head).as_deref() == Some(base)
+    } else {
+        within(root, &["merge-base", base, "HEAD"]).as_deref() == Some(base)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,7 +106,9 @@ mod tests {
         let project = std::env::temp_dir().join(format!("helper-checkout-{}", std::process::id()));
         fs::create_dir(&project).unwrap();
         let git = |dir: &Path, args: &[&str]| {
-            let result = Command::new("git").current_dir(dir).args(args).output().unwrap();
+            let mut command = Command::new("git");
+            crate::testkit::git::hermetic(&mut command);
+            let result = command.current_dir(dir).args(args).output().unwrap();
             assert!(result.status.success(), "{args:?} {}", String::from_utf8_lossy(&result.stderr));
             result.stdout
         };
@@ -140,6 +165,35 @@ mod tests {
         assert_eq!(git(&tree, &["diff", "--name-only", "HEAD"]), b"item\n");
         assert_eq!(fs::read(tree.join("item")).unwrap(), b"edit");
         assert_eq!(fs::read(project.join("item")).unwrap(), b"local");
+        let base = std::str::from_utf8(&head).unwrap().trim();
+        let check = |starting| scoped(&project, &tree, &tree, "worker", base, starting);
+        assert!(check(true));
+        let peer = scratch.join("peer");
+        git(&project, &["worktree", "add", "-qb", "peer", "../peer"]);
+        assert!(scoped(&project, &peer, &peer, "peer", base, true));
+        assert!(!scoped(&project, &tree, &peer, "worker", base, false));
+        assert!(!scoped(&project, &peer, &peer, "worker", base, false));
+        assert!(!scoped(&project, &tree, &tree, "worker", &base[..9], true));
+        git(&tree, &["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--no-gpg-sign", "-qam", "edit"]);
+        assert!(!check(true));
+        assert!(check(false));
+        let advanced = git(&tree, &["rev-parse", "HEAD"]);
+        git(&tree, &["reset", "--soft", base]);
+        assert!(check(true));
+        let later = std::str::from_utf8(&advanced).unwrap().trim();
+        assert!(!scoped(&project, &tree, &tree, "worker", later, false));
+        git(&project, &["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--no-gpg-sign", "-qm", "advance", "--allow-empty"]);
+        assert!(!check(true));
+        assert!(check(false));
+        #[cfg(unix)]
+        {
+            let alias = scratch.join("alias");
+            std::os::unix::fs::symlink(&scratch, &alias).unwrap();
+            let redirected = alias.join("worker");
+            assert!(belongs(&project, &redirected, &redirected, "worker").is_none());
+        }
+        assert_eq!(fs::read(project.join("item")).unwrap(), b"local");
+        assert_eq!(git(&project, &["diff", "--name-only"]), b"item\n");
         git(&tree, &["checkout", "--detach"]);
         assert!(linked(&tree, &tree, "worker").is_none());
         fs::remove_dir_all(scratch).unwrap();

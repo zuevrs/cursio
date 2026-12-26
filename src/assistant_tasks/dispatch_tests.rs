@@ -275,3 +275,72 @@ fn a_thread_that_is_the_parents_own_is_not_taken_for_the_childs() {
     assert_eq!(task.phase, Phase::Uncertain);
     assert!(task.child.is_none() && task.start.is_some());
 }
+
+#[test]
+fn retry_keeps_the_original_folder_even_if_its_git_pointer_is_copied() {
+    use super::fakes::commit_repo;
+    use super::fixtures::edits;
+    use std::{fs, path::Path};
+
+    let rig = Rig::new("retry-identity");
+    assert!(commit_repo(&rig.world.root));
+    let id = rig.waiting_as(&edits(&rig.world, "press-1"));
+    rig.agents.script([Reply::Nothing("offline")]);
+    let start = || rig.dispatcher("run-a").dispatch(&id, &rig.here());
+    assert!(matches!(start(), Err(Refused::NotStarted(_))));
+    let task = rig.op(&id);
+    let place = task.place.as_ref().unwrap();
+    let root = Path::new(&place.path);
+    let kept = root.with_extension("kept");
+    fs::rename(root, &kept).unwrap();
+    fs::create_dir(root).unwrap();
+    fs::copy(kept.join(".git"), root.join(".git")).unwrap();
+    assert!(matches!(start(), Err(Refused::Isolation(_))));
+    assert_eq!(rig.agents.seen().len(), 1);
+    fs::remove_file(root.join(".git")).unwrap();
+    fs::remove_dir(root).unwrap();
+    fs::rename(kept, root).unwrap();
+    assert!(matches!(start(), Ok(Dispatched::Started { .. })));
+    assert_eq!(rig.op(&id).tree, task.tree);
+    assert_eq!(rig.agents.seen().len(), 2);
+}
+
+#[test]
+fn an_edit_result_cannot_return_through_another_tasks_folder() {
+    use super::deliver::Ending;
+    use super::fakes::commit_repo;
+    use super::fixtures::{child, edits};
+    use super::phase::Outcome;
+    use super::report::End;
+    use std::path::Path;
+
+    let rig = Rig::new("return-scope");
+    assert!(commit_repo(&rig.world.root));
+    let launch = |press| {
+        let id = rig.waiting_as(&edits(&rig.world, press));
+        rig.dispatcher("run-a").dispatch(&id, &rig.here()).unwrap();
+        rig.op(&id)
+    };
+    let first = launch("first");
+    let other = launch("second");
+    let cwd = Path::new(&other.place.as_ref().unwrap().cwd);
+    assert!(!super::dispatch::in_scope(&first, cwd, false));
+    assert_ne!(first.tree, other.tree);
+    let link = child(&first.child.as_ref().unwrap().native);
+    let root = Path::new(&first.place.as_ref().unwrap().path);
+    let kept = root.with_extension("saved");
+    std::fs::rename(root, &kept).unwrap();
+    std::fs::create_dir(root).unwrap();
+    std::fs::copy(cwd.join(".git"), root.join(".git")).unwrap();
+    let end = End { how: Ending::Done, words: "finished" };
+    let dispatcher = rig.dispatcher("run-a");
+    assert!(dispatcher.finished(&link, &end).unwrap().fresh);
+    assert!(!dispatcher.finished(&link, &end).unwrap().fresh);
+    assert_eq!(rig.op(&first.id).outcome, Some(Outcome::Blocked));
+    assert_eq!(rig.op(&first.id).tree, first.tree);
+    assert_eq!(rig.op(&other.id).phase, Phase::Running);
+    std::fs::remove_file(root.join(".git")).unwrap();
+    std::fs::remove_dir(root).unwrap();
+    std::fs::rename(kept, root).unwrap();
+    assert!(super::dispatch::in_scope(&first, root, false));
+}

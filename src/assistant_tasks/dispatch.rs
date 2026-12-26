@@ -300,7 +300,14 @@ impl Dispatcher<'_> {
         };
         let (folder, place) = self.place(op, gated, here).map_err(nothing)?;
         if let Some(place) = place {
-            self.tasks.change(|book, now| book.placed(&op.id, place, now)).map_err(|fault| nothing(fault.into()))?;
+            let identity = super::evidence::WorktreeId::of(Path::new(&place.path))
+                .ok_or_else(|| nothing(Refused::Isolation(format!("could not verify Worktree {}", place.name))))?;
+            self.tasks.change(|book, now| {
+                book.placed(&op.id, place, now)?;
+                let at = book.slot(&op.id)?;
+                book.op_mut(at).tree = Some(identity);
+                Ok(())
+            }).map_err(|fault| nothing(fault.into()))?;
         }
         let last = self.gate(op, here).map_err(nothing)?;
         crate::assistant_availability::check(op.owner.as_str()).map_err(Refused::NotStarted).map_err(nothing)?;
@@ -319,6 +326,12 @@ impl Dispatcher<'_> {
             name: &op.title,
             first_message: &message,
         };
+        if op.access == Access::Edit {
+            let saved = self.task(&op.id).map_err(nothing)?;
+            if !in_scope(&saved, &folder, true) {
+                return Err(nothing(Refused::Isolation("could not verify the Worktree or its starting commit".into())));
+            }
+        }
         match self.starter.start(&request) {
             Ok(started) => {
                 self.authority.spent(op, &last.grant);
@@ -342,7 +355,7 @@ impl Dispatcher<'_> {
         }
         if let Some(have) = &op.place {
             let cwd = PathBuf::from(&have.cwd);
-            if verified(have, &cwd) {
+            if verified(have, &cwd) && op.tree.is_some() && op.tree == super::evidence::WorktreeId::of_task(op) {
                 return Ok((cwd, None));
             }
             return Err(Refused::Isolation(format!("the Worktree {} that was made for this task is not there any more", have.name)));
@@ -384,6 +397,15 @@ impl Dispatcher<'_> {
 
 pub(super) fn verified(place: &Place, cwd: &std::path::Path) -> bool {
     let root = std::path::Path::new(&place.path);
-    super::checkout::linked(root, cwd, &place.branch).is_some()
+    cwd == Path::new(&place.cwd) && super::checkout::linked(root, cwd, &place.branch).is_some()
         && crate::worktree::made_in(root).is_some_and(|tree| tree.root == root && tree.name == place.name)
+}
+
+pub(super) fn in_scope(op: &Operation, cwd: &Path, starting: bool) -> bool {
+    let Some(place) = &op.place else { return false };
+    let root = Path::new(&place.path);
+    op.host.is_empty() && op.tree.is_some() && op.tree == super::evidence::WorktreeId::of_task(op)
+        && verified(place, cwd)
+        && super::checkout::scoped(Path::new(&op.folder), root, cwd, &place.branch, &place.commit, starting)
+        && op.tree == super::evidence::WorktreeId::of_task(op)
 }

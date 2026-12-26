@@ -81,10 +81,12 @@ impl Book {
             Phase::Uncertain if one.reason == Some(Reason::StopUnproven) => {}
             phase => return Err(Fault::Phase { id: id.clone(), phase, doing: "ended" }),
         }
+        let isolated = one.access == super::record::Access::Edit && one.host.is_empty();
+        let invalid = isolated && (one.tree.is_none() || one.tree != tree);
         let link = Link { host: one.host.clone(), agent: one.executor.agent.clone(), thread: child.native.clone() };
         let (how, text, cut) = bounded(how, words);
         let how = match how {
-            Ending::Done if one.phase == Phase::NeedsAnswer => Ending::Blocked,
+            Ending::Done if invalid || one.phase == Phase::NeedsAnswer => Ending::Blocked,
             other => other,
         };
         let (kind, outcome) = match how {
@@ -98,7 +100,9 @@ impl Book {
         one.note = None;
         one.stopping = None;
         one.report = Some(Report { kind, text, at: now, link, cut });
-        one.tree = tree;
+        if !isolated {
+            one.tree = tree;
+        }
         one.delivery = Delivery::Owed;
         self.withdraw_asks(at, now);
         Ok(true)
