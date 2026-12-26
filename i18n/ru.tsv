@@ -12949,7 +12949,6 @@ Task failed	Задача завершилась ошибкой
 Task · Templates append to your instructions	Задача · Шаблоны дополняют ваши инструкции
 Tasks in this Project	Задачи этого проекта
 The original Thread ended. Review the task in the current Thread before adding it.	Исходный Тред завершён. Проверьте задачу в текущем Треде перед добавлением.
-These instructions go to the agent in new Threads. Keep passwords and keys out.	Агент получит эти инструкции в новых Тредах. Не вводите пароли и ключи.
 This assistant is paused	Работа ассистента приостановлена
 This rule is unavailable. Reopen Background to refresh the list.	Правило недоступно. Заново откройте фоновую работу, чтобы обновить список.
 This task is unavailable	Задача недоступна
@@ -13167,7 +13166,6 @@ Manage projects…	Управление проектами…
 Personal files	Личные файлы
 Project files	Файлы проекта
 Switch folder…	Сменить папку…
-These changes apply to new Threads in every Project this assistant can use. They grant no access.	Изменения действуют в новых Тредах всех доступных ассистенту Проектов. Права доступа сохраняются.
 Personality applies across Projects. Only saved decisions guide work in this Project. Memory grants no access.	Личность общая для всех Проектов. В этом Проекте действуют только сохранённые решения. Память не даёт прав доступа.
 Could not verify the active build on {host}. Check Settings, Computers before reconnecting. Roll back if needed.	Не удалось проверить активную сборку на {host}. Перед повторным подключением проверьте компьютер в настройках. При необходимости откатите обновление.
 No voice for {language}. Choose another installed voice or change Language, then try again.	Нет голоса для языка {language}. Выберите другой установленный голос или смените язык и повторите попытку.
