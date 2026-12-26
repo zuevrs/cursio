@@ -1,7 +1,7 @@
 use super::*;
 use path::Preview;
 
-const PAGE: usize = 32;
+pub(super) const PAGE: usize = 32;
 
 fn button(label: &str, key: &str, page: Page) -> Row {
     Row(label.to_owned(), key.to_owned(), Some(page))
@@ -44,9 +44,10 @@ pub(super) fn missing_location(index: usize) -> Vec<Row> {
     ]
 }
 
-pub(super) fn unavailable() -> Vec<Row> {
+pub(super) fn unavailable(retry: Page) -> Vec<Row> {
     vec![
         note(tr!("This file or folder is no longer available."), "missing"),
+        button(tr!("Retry"), "retry", retry),
         button(tr!("Files"), "folder", Page::Browse(Folder::default())),
         button(tr!("Switch folder…"), "locations", Page::Locations),
     ]
@@ -137,6 +138,7 @@ pub(super) fn preview(name: &str, content: Preview, start: usize, back: Page, pa
         button(tr!("Back"), "back", back),
         note(&crate::graphemes::middle(name, 52), "inspect"),
     ];
+    out.push(button(tr!("Refresh"), "refresh", page(start)));
     match content {
         Preview::Large => out.push(note(tr!("This file is too large to preview."), "large")),
         Preview::Binary => out.push(note(tr!("Text preview is unavailable for this file."), "binary")),
@@ -182,7 +184,7 @@ mod tests {
             assert!(rows.iter().all(|row| row.1 != "location-1"));
             assert!(matches!(pick(rows, "location-2"), Page::Select(2)));
             assert!(matches!(pick(locations(std::iter::empty()), "project"), Page::Project));
-            assert!(matches!(pick(unavailable(), "folder"), Page::Browse(_)));
+            assert!(matches!(pick(unavailable(Page::Retry), "folder"), Page::Browse(_)));
             assert!(matches!(pick(missing_location(2), "retry"), Page::Select(2)));
         }
     }
@@ -211,6 +213,51 @@ mod tests {
             assert!(all.extension.is_empty());
         }
         std::fs::remove_dir_all(root.path()).unwrap();
+    }
+
+    #[test]
+    fn refresh_and_retry_hold_the_same_file_after_edits_and_deletion() {
+        let temp = std::env::temp_dir().join(format!("files-refresh-{}", std::process::id()));
+        std::fs::create_dir(&temp).unwrap();
+        let base = crate::os_fs::canonical(&temp).unwrap();
+        let root = path::Directory::project(&base).unwrap();
+        let file = base.join("memo");
+        std::fs::write(&file, "first").unwrap();
+        let mut action = pick(browse(&root, Folder::default()).unwrap(), "file-0");
+        for text in ["second", "third"] {
+            let Page::File(folder, name, start) = action else { panic!() };
+            let rows = preview(&name, root.inspect(&name).unwrap(), start, Page::Browse(folder.clone()),
+                |at| Page::File(folder.clone(), name.clone(), at));
+            let refresh = pick(rows, "refresh");
+            std::fs::remove_file(&file).unwrap();
+            assert!(root.inspect(&name).is_none());
+            action = pick(unavailable(refresh), "retry");
+            assert!(matches!(&action, Page::File(_, target, 0) if target == &name));
+            std::fs::write(&file, text).unwrap();
+            assert!(matches!(root.inspect(&name), Some(Preview::Text(value)) if value == text));
+        }
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn change_list_keeps_the_result_page_and_rechecks_missing_paths() {
+        let temp = std::env::temp_dir().join(format!("files-results-{}", std::process::id()));
+        std::fs::create_dir(&temp).unwrap();
+        let base = crate::os_fs::canonical(&temp).unwrap();
+        let mut names = vec!["gone".to_string(); PAGE];
+        names.push("memo".to_string());
+        names.push("../outside".to_string());
+        let show = || results(&base, &names, PAGE, PAGE, |name, at| {
+            if name.is_some() { Page::Changes(at) } else { Page::Retry }
+        });
+        for _ in 0..2 {
+            std::fs::write(base.join("memo"), "saved").unwrap();
+            assert!(matches!(pick(show(), &format!("result-{PAGE}")), Page::Changes(PAGE)));
+            assert!(show().iter().any(|row| row.1 == format!("result-{}", PAGE + 1) && row.2.is_none()));
+            std::fs::remove_file(base.join("memo")).unwrap();
+            assert!(show().iter().any(|row| row.1 == format!("result-{PAGE}") && row.2.is_none()));
+        }
+        std::fs::remove_dir(&base).unwrap();
     }
 
     #[test]

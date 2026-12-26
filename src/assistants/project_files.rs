@@ -20,21 +20,33 @@ pub(crate) fn allowed(root: &Path) -> bool {
 /// Only the exact stored home can cross the hidden application directory.
 /// Its leaf can predate a rename. Never derive it from the current display name.
 #[derive(Clone, PartialEq, Eq)]
-pub(crate) struct Directory(PathBuf);
+pub(crate) struct Directory(PathBuf, (u64, u64));
+
+fn directory_id(root: &Path) -> Option<(u64, u64)> {
+    let meta = metadata(root)?;
+    if !meta.is_dir() || crate::os_fs::canonical(root).ok()? != root { return None }
+    #[cfg(unix)]
+    { crate::os_fs::file_identity(&meta) }
+    #[cfg(windows)]
+    { crate::os_query::file_identity(root) }
+}
 
 impl Directory {
     pub(crate) fn project(root: &Path) -> Option<Self> {
-        allowed(root).then(|| Self(root.to_owned()))
+        if !allowed(root) { return None }
+        Some(Self(root.to_owned(), directory_id(root)?))
     }
 
     pub(crate) fn personal(base: &Path, root: &Path, owner: &str) -> Option<Self> {
         let leaf = root.file_name()?.to_str()?;
         let parent = base.join(owner);
         let expected = parent.join(leaf);
-        (base.file_name()? == "assistant-homes" && root.is_absolute() && root == expected && !owner.is_empty()
+        let valid = base.file_name()? == "assistant-homes" && root.is_absolute() && root == expected && !owner.is_empty()
             && Path::new(owner).file_name()?.to_str()? == owner
             && visible_leaf(leaf) && metadata(base)?.is_dir() && metadata(&parent)?.is_dir()
-            && crate::os_fs::canonical(root).ok()? == root).then_some(Self(expected))
+            && crate::os_fs::canonical(root).ok()? == root;
+        if !valid { return None }
+        Some(Self(expected, directory_id(root)?))
     }
 
     pub(crate) fn personal_folder(&self) -> bool {
@@ -46,11 +58,19 @@ impl Directory {
     }
 
     pub(crate) fn list(&self, folder: &Path, filter: &str) -> Option<Listing> {
-        listing(&self.0, folder, filter)
+        self.checked(|| listing(&self.0, folder, filter))
     }
 
     pub(crate) fn inspect(&self, name: &str) -> Option<Preview> {
-        preview(&self.0, name)
+        self.checked(|| preview(&self.0, name))
+    }
+
+    // A rename followed by another folder at the same path must invalidate
+    // pending reads, including those of a Thread below the granted root.
+    fn checked<T>(&self, read: impl FnOnce() -> Option<T>) -> Option<T> {
+        if directory_id(&self.0)? != self.1 { return None }
+        let value = read()?;
+        (directory_id(&self.0)? == self.1).then_some(value)
     }
 }
 
@@ -292,6 +312,26 @@ mod tests {
             assert_eq!(child.entries, [(false, "child.RS".into())]);
             assert!(matches!(inspect(root, "src/child.RS"), Some(Preview::Text(text)) if text.contains("hello")));
             assert_eq!(list(root, Path::new(""), "").unwrap().entries.len(), 3);
+        }
+    }
+
+    #[test]
+    fn held_directory_rejects_reuse_until_the_original_returns() {
+        let Fixture(ref base) = Fixture::new("reuse");
+        let root = base.join("thread");
+        let away = base.join("away");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("memo"), "mine").unwrap();
+        let held = Directory::project(&root).unwrap();
+        for _ in 0..2 {
+            fs::rename(&root, &away).unwrap();
+            fs::create_dir(&root).unwrap();
+            fs::write(root.join("memo"), "other").unwrap();
+            assert!(held.list(Path::new(""), "").is_none());
+            assert!(held.inspect("memo").is_none());
+            fs::remove_dir_all(&root).unwrap();
+            fs::rename(&away, &root).unwrap();
+            assert!(matches!(held.inspect("memo"), Some(Preview::Text(t)) if t == "mine"));
         }
     }
 
