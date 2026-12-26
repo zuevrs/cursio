@@ -58,7 +58,10 @@ impl Workspace {
         };
         let mut rows = Vec::new();
         let live = log.ready && !log.over && !log.asleep && !log.waking && !log.agentless;
-        if let Some((health, _)) = self.assistant_health_of(&tie.agent) {
+        if let Some((health, hidden)) = self.assistant_health_of(&tie.agent) {
+            if hidden {
+                rows.push(Row(tr!("Agent hidden in the agent menu").to_string(), "hidden", None));
+            }
             for kind in [crate::agents_health::Kind::Installed, crate::agents_health::Kind::SignedIn] {
                 let fact = health.fact(kind);
                 rows.push(Row(format!("{} · {}", kind.label(), fact.grade.word()), kind.key(), None));
@@ -69,6 +72,13 @@ impl Workspace {
         }
         rows.push(Row(tr!("Agent settings affect other Threads").to_string(), "scope", None));
         let card = agent.spec();
+        rows.push(Row(tr!("Account connectors · Status unknown").to_string(), "connectors", None));
+        if !matches!(card.customize.cell(Kind::Servers), Cell::Has(_)) {
+            rows.push(Row(tr!("MCP configuration unavailable for this agent").to_string(), "servers-unavailable", None));
+        }
+        if !matches!(card.customize.cell(Kind::Skills), Cell::Has(_)) {
+            rows.push(Row(tr!("Skill settings unavailable for this agent").to_string(), "skills-unavailable", None));
+        }
         rows.push(Row(format!("{} · {}", card.display_name, tr!("Agent settings")), "agent", Some(Door::Agent)));
         for (kind, label, key) in [
             (Kind::Servers, tr!("Manage MCP servers"), "servers"),
@@ -79,25 +89,10 @@ impl Workspace {
                 rows.push(Row(label.to_string(), key, Some(Door::Customize(kind))));
             }
         }
-        rows.push(Row(tr!("Cursio tools · All agents").to_string(), "tools", Some(Door::Tools)));
+        rows.push(Row(tr!("Cursio tools · New Threads for all agents").to_string(), "tools", Some(Door::Tools)));
         rows.push(Row(tr!("Back to assistant").to_string(), "back", Some(Door::Back)));
 
         let listed = names::reported(live, !log.voices.is_empty(), log.carried_by_fork, log.brief_rows.max(log.history));
-        let mut servers = Vec::new();
-        let mut mounted = Vec::new();
-        for (server, tools) in log.mounts.toolbox_entries().iter().filter(|_| listed) {
-            let Some(name) = names::identifier(server) else { continue };
-            mounted.extend(tools.iter().filter_map(|tool| names::identifier(tool)).map(|tool| format!("{name} · {tool}")));
-            servers.push(name);
-        }
-        servers.sort();
-        servers.dedup();
-        mounted.sort();
-        mounted.dedup();
-        let chat = held.chat.as_ref().filter(|_| live).map(|chat| chat.read(cx));
-        let tools = chat.and_then(|chat| chat.assistant_tools(cx));
-        let called = chat.filter(|_| listed).map(|chat| names::unique(chat.assistant_called_servers()));
-        let commands = names::unique(log.commands.iter().filter(|_| listed).map(|command| command.name.clone()));
         let root = terminal.cwd.clone().or_else(|| log.folder());
         let expected_root = root.clone();
         let who = log.who.clone();
@@ -118,7 +113,10 @@ impl Workspace {
                 });
                 let (skills, commands): (Vec<_>, Vec<_>) = for_agent.partition(|item| item.kind == crate::library::NativeKind::Skill);
                 let commands = commands.into_iter().filter(|item| item.kind == crate::library::NativeKind::Command);
-                Some((names::unique(skills.into_iter().map(|item| item.name)), names::unique(commands.map(|item| item.name))))
+                Some((
+                    names::local_files(skills.into_iter().map(|item| (item.name, item.project_scoped))),
+                    names::local_files(commands.map(|item| (item.name, item.project_scoped))),
+                ))
             }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if !this.toolbox_here(pane, &tie, cx) || window.focused(cx) != focus
@@ -136,18 +134,31 @@ impl Workspace {
                     log.carried_by_fork, log.brief_rows.max(log.history)) {
                     return;
                 }
+                let (servers, mounted) = if listed {
+                    names::inventory(log.mounts.toolbox_entries())
+                } else {
+                    (Vec::new(), Vec::new())
+                };
+                let chat = this.panes[&pane].chat.as_ref().filter(|_| live).map(|chat| chat.read(cx));
+                let tools = chat.filter(|_| listed).and_then(|chat| chat.assistant_tools(cx));
+                let called = chat.filter(|_| listed).map(|chat| names::unique(chat.assistant_called_servers()));
+                let commands = names::unique(log.commands.iter().filter(|_| listed).map(|command| command.name.clone()));
                 let (local_skills, local_commands) = match skills {
                     Some((skills, commands)) => (Some(skills), Some(commands)),
                     None => (None, None),
                 };
+                if let Some(issue) = log.quiet_of(crate::chat::QuietKey::Tools).filter(|_| listed) {
+                    rows.push(Row(issue.reason.clone(), "tools-reason", None));
+                    rows.push(Row(issue.what_to_do.clone(), "tools-recovery", None));
+                }
                 let sections = [
                     (tr!("MCP servers reported by this Thread"), listed.then_some(servers)),
                     (tr!("MCP servers used in this Thread"), called),
                     (tr!("Reported MCP tools"), listed.then_some(mounted)),
-                    (tr!("Cursio tools in this Thread"), tools),
+                    (tr!("Cursio tools at launch"), tools),
                     (tr!("Agent commands"), listed.then_some(commands)),
-                    (tr!("Local skills"), local_skills),
-                    (tr!("Local commands"), local_commands),
+                    (tr!("Local skill files"), local_skills),
+                    (tr!("Local command files"), local_commands),
                 ];
                 let popup = controls::build_menu(window, cx, Some(410.0), move |menu, _, _| {
                     let mut menu = menu.min_w(px(230.0));
@@ -162,6 +173,7 @@ impl Workspace {
                         };
                         let owner = owner.clone();
                         let expected = tie.clone();
+                        let expected_root = expected_root.clone();
                         let session = session.clone();
                         menu = menu.item(item.on_click(move |_, window, cx| {
                             owner.update(cx, |this, cx| {
@@ -170,6 +182,10 @@ impl Workspace {
                                     || !Self::assistant_agent_matches(this.panes[&pane].terminal.read(cx), &expected.agent)
                                     || this.panes[&pane].terminal.read(cx).session() != session.as_deref() {
                                     return this.say_here(tr!("That assistant is not there any more").to_string(), true, cx);
+                                }
+                                let terminal = this.panes[&pane].terminal.read(cx);
+                                if terminal.cwd.clone().or_else(|| terminal.chat().and_then(|log| log.folder())) != expected_root {
+                                    return this.say_here(tr!("Open the assistant’s Thread and try again").to_string(), true, cx);
                                 }
                                 match door {
                                     Door::Customize(kind) => cx.emit(WorkspaceEvent::Customize(Some(kind), Some(agent))),
@@ -182,6 +198,7 @@ impl Workspace {
                     }
                     for (index, (heading, list)) in sections.into_iter().enumerate() {
                         let title = match &list {
+                            Some(items) if items.is_empty() => format!("{heading} · {}", tr!("None seen")),
                             Some(items) => format!("{heading} · {}", items.len()),
                             _ => format!("{heading} · {}", tr!("Not listed")),
                         };
@@ -189,9 +206,10 @@ impl Workspace {
                             probe::named(controls::menu_line(title.clone(), Default::default(), false, theme),
                                 move || format!("assistant-toolbox-section-{index}"))
                         }).disabled(true));
-                        for name in list.into_iter().flatten() {
+                        for (entry, name) in list.into_iter().flatten().enumerate() {
                             menu = menu.item(controls::menu_item(move |_, _| {
-                                controls::menu_line(name.clone(), Default::default(), false, theme)
+                                probe::named(controls::menu_line(name.clone(), Default::default(), false, theme),
+                                    move || format!("assistant-toolbox-entry-{index}-{entry}"))
                             }).disabled(true));
                         }
                     }

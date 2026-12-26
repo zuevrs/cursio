@@ -166,45 +166,60 @@ impl ChatView {
         let account = log.map_or(Account::Unavailable, account_of);
         let mut thread = Vec::new();
         if let Some(id) = agent.filter(|_| self.local) {
+            let account_note = named(div().w_full().flex_none().px(px(S2)).text_size(px(WORDS)).text_color(dim(theme))
+                .child(tr!("Check account connectors with your provider. Cursio cannot verify access.")),
+                || "assistant-space-account-connectors".to_string());
+            sections.push(account_note.into_any_element());
             let mut rows = Vec::new();
             for (probe, title, kind) in [
-                ("assistant-space-servers", tr!("Connectors (MCP)"), Kind::Servers),
+                ("assistant-space-servers", tr!("MCP servers"), Kind::Servers),
                 ("assistant-space-skills", tr!("Skills"), Kind::Skills),
                 ("assistant-space-commands", tr!("Commands"), Kind::Commands),
             ] {
-                if inventory(agent, kind, self.local).1.is_some() {
+                let (standing, readable) = inventory(agent, kind, self.local);
+                if readable.is_some() {
                     rows.push(self.connection_line(title, id.spec().display_name.to_owned(), (probe, Door::Manage(Some(kind))), cx));
+                } else if kind != Kind::Commands {
+                    let missing = match standing {
+                        Standing::HasNone => tr!("Unsupported"),
+                        _ => tr!("Not readable"),
+                    };
+                    let row = div().w_full().px(px(S2)).min_h(px(LINE_LEAST)).flex().items_center()
+                        .text_size(px(WORDS)).text_color(dim(theme)).child(format!("{title} · {missing}"));
+                    rows.push(named(row, move || format!("{probe}-unavailable")).into_any_element());
                 }
             }
-            if !rows.is_empty() {
-                sections.push(div().w_full().flex_none().flex().flex_col().gap(px(S2))
-                    .child(part_title(theme, tr!("All Threads of this agent")))
-                    .child(super::settings::grouped(theme, rows)).into_any_element());
-            }
+            sections.push(div().w_full().flex_none().flex().flex_col().gap(px(S2))
+                .child(part_title(theme, tr!("Shared agent settings")))
+                .child(super::settings::grouped(theme, rows)).into_any_element());
             sections.push(super::settings::grouped(theme, vec![
-                self.connection_line(tr!("Tools"), tr!("All agents").to_owned(),
+                self.connection_line(tr!("Cursio tools"), tr!("New Threads · All agents").to_owned(),
                     ("assistant-space-tools-settings", Door::Manage(None)), cx),
             ]).flex_none().into_any_element());
             let mut detail = Vec::new();
             if let Some(log) = log.filter(|log| log.ready && !log.over && !log.asleep && !log.waking) {
-                let omitted = log.quiet_of(chat::QuietKey::Tools).map(|_| "");
-                if let Some(row) = tools_list::tool_rows(self.tools_level, &[], omitted).first() {
-                    detail.push(format!("{} · {}", tr!("Cursio"), tools_status(row)));
-                }
                 if state::current_calls(log.voices.is_empty(), log.carried_by_fork, log.brief_rows, log.history) {
+                    let omitted = log.quiet_of(chat::QuietKey::Tools).map(|_| "");
+                    if let Some(row) = tools_list::tool_rows(self.tools_level, &[], omitted).first() {
+                        detail.push(format!("{} · {}", tr!("Cursio"), tools_status(row)));
+                    }
                     let mounts = log.mounts.toolbox_entries();
-                    let servers = names::unique(mounts.iter().map(|(name, _)| name.clone()));
-                    let tools = names::tool_count(mounts);
+                    let (servers, tools) = names::inventory(mounts);
                     let called = names::unique(self.assistant_called_servers());
                     if !servers.is_empty() {
                         detail.push(format!("{} · {}", tr!("Reported MCP servers"), servers.len()));
-                        if tools > 0 {
-                            detail.push(format!("{} · {tools}", tr!("Reported MCP tools")));
+                        if !tools.is_empty() {
+                            detail.push(format!("{} · {}", tr!("Reported MCP tools"), tools.len()));
                         }
+                    }
+                    if servers.is_empty() && called.is_empty() {
+                        detail.push(tr!("No MCP activity reported").to_owned());
                     }
                     if !called.is_empty() {
                         detail.push(format!("{} · {}", tr!("MCP servers used in this Thread"), called.len()));
                     }
+                } else {
+                    detail.push(tr!("Current inventory unknown").to_owned());
                 }
             } else {
                 detail.push(tr!("Thread offline or starting").to_owned());
@@ -213,19 +228,31 @@ impl ChatView {
             thread.push(self.connection_line(tr!("Tools in this Thread"), detail.join("\n"),
                 ("assistant-space-toolbox", Door::Toolbox), cx));
         }
+        if agent.is_some() && !self.local {
+            sections.push(named(div().w_full().flex_none().text_size(px(WORDS)).text_color(dim(theme))
+                .child(tr!("Manage connections on the agent’s computer")), || "assistant-space-remote-tools".to_string()).into_any_element());
+        }
         if let Some(id) = agent.filter(|_| !account.reconnect() && self.settings_agent(cx) == agent) {
-            thread.push(self.connection_line(tr!("Agent settings"), id.spec().display_name.to_owned(),
-                ("assistant-space-account", Door::Account), cx));
+            sections.push(super::settings::grouped(theme, vec![
+                self.connection_line(tr!("Agent settings"), id.spec().display_name.to_owned(),
+                    ("assistant-space-account", Door::Account), cx),
+            ]).flex_none().into_any_element());
         }
         let status = match account {
             Account::Signing => tr!("Signing in…"),
             Account::Required => tr!("Not signed in"),
             Account::Unavailable => tr!("Thread offline or starting"),
             Account::Responded => tr!("Agent replied in this Thread"),
-            Account::Unknown => "",
+            Account::Unknown => tr!("Sign-in status unknown"),
         };
         let link = named(div().w_full().flex_none(), || "assistant-space-reconnect".to_string());
-        let open = if agent.is_none() { tr!("Open the assistant’s Thread and try again") } else { tr!("Open Thread") };
+        let open = if agent.is_none() {
+            tr!("Open the assistant’s Thread and try again")
+        } else if account.reconnect() {
+            tr!("Continue sign-in in Thread")
+        } else {
+            tr!("Open Thread")
+        };
         let detail = if agent.is_none() { String::new() } else { status.to_owned() };
         thread.push(link.child(self.connection_line(open, detail,
             ("assistant-space-thread-tools", Door::Thread), cx)).into_any_element());

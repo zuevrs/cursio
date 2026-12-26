@@ -16,16 +16,46 @@ pub(crate) fn reported(live: bool, switched: bool, fork: bool, carried: usize) -
     live && !switched && !fork && carried == 0
 }
 
-/// Count a tool once per server, following the same filtering as the inventory.
-pub(crate) fn tool_count(mounts: &[(String, Vec<String>)]) -> usize {
-    mounts.iter().filter_map(|(server, tools)| Some((identifier(server)?, tools)))
-        .flat_map(|(server, tools)| tools.iter().filter_map(move |tool| Some((server.clone(), identifier(tool)?))))
-        .collect::<BTreeSet<_>>().len()
+/// The same filtered pairs feed both the count and the expandable list.
+pub(crate) fn inventory(mounts: &[(String, Vec<String>)]) -> (Vec<String>, Vec<String>) {
+    let mut servers = BTreeSet::new();
+    let mut entries = BTreeSet::new();
+    for (server, tools) in mounts {
+        let Some(server) = identifier(server) else { continue };
+        for tool in tools.iter().filter_map(|tool| identifier(tool)) {
+            entries.insert(format!("{server} · {tool}"));
+        }
+        servers.insert(server);
+    }
+    (servers.into_iter().collect(), entries.into_iter().collect())
+}
+
+pub(crate) fn local_files(items: impl IntoIterator<Item = (String, bool)>) -> Vec<String> {
+    items.into_iter().filter_map(|(raw, project)| {
+        let name = identifier(&raw)?;
+        Some(if project { format!("{name} · {}", tr!("Project")) } else { name })
+    }).collect::<BTreeSet<_>>().into_iter().collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_discards_old_mounts_and_keeps_empty_servers() {
+        let first = vec![("old".into(), vec!["read".into()])];
+        let second = vec![("new".into(), vec!["invalid option".into()])];
+        assert_eq!(inventory(&first).1.len(), 1);
+        assert_eq!(inventory(&[]), (vec![], vec![]));
+        assert_eq!(inventory(&second), (vec!["new".into()], vec![]));
+        assert_eq!(inventory(&first).0, ["old"]);
+    }
+
+    #[test]
+    fn project_and_personal_files_with_the_same_name_are_distinct() {
+        let files = [("one".into(), true), ("one".into(), false), ("one".into(), true), ("a/b".into(), false)];
+        assert_eq!(local_files(files).len(), 2);
+    }
 
     #[test]
     fn the_same_tool_on_two_servers_is_two_choices() {
@@ -34,7 +64,7 @@ mod tests {
             ("two".into(), vec!["read".into()]),
             ("https://example.org".into(), vec!["other".into()]),
         ];
-        assert_eq!(tool_count(&mounts), 2);
+        assert_eq!(inventory(&mounts).1.len(), 2);
     }
 
 
