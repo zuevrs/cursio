@@ -13085,3 +13085,5 @@ Review reads the clipboard once	При просмотре буфер обмен�
 Template copied	Шаблон скопирован
 This field is too long or contains controls	Поле слишком длинное или содержит управляющие символы
 Use a complete v1 or v2 template without secrets. Try again.	Используйте полный шаблон v1 или v2 без секретов и повторите попытку.
+
+Schedule	Расписание

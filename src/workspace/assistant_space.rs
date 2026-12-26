@@ -287,7 +287,8 @@ impl Workspace {
                     }
                     self.begin_conversation(pane, &tie.assistant, window, cx);
                     if self.tabs.get(self.active).is_some_and(|tab| tab.focused != pane
-                        && self.assistants.pending.iter().any(|next| next.pane == tab.focused && next.id == tie.assistant))
+                        && self.assistant_waits_for_tie(tab.focused)
+                        && self.assistant_in_front(cx).as_ref() == Some(&tie.assistant))
                     {
                         source.update(cx, |view, cx| view.new_thread_opened(&command, window, cx));
                     }
