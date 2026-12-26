@@ -183,9 +183,12 @@ impl Wake for Engine {
     }
 
     fn shown(&self, who: &AssistantId, now: i64) -> Vec<Wakes> {
+        self.asking(|driver| { driver.settle(now); });
+        self.inspect(who, now)
+    }
+
+    fn inspect(&self, who: &AssistantId, now: i64) -> Vec<Wakes> {
         self.asking(|driver| {
-            // What became of the runs that were asked for is read from their tasks first, so that a yes that was said on the card, or a Thread that ended, is what the list says.
-            driver.settle(now);
             driver.statuses(now).into_iter().filter(|status| &status.assistant == who).map(|status| Wakes { preview: driver.preview(&status.id, now), status }).collect()
         })
     }

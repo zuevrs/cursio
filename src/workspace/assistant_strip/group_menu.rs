@@ -139,7 +139,7 @@ impl Workspace {
                                 let mut groups = next.before.clone();
                                 if snapshot() != next.before || !groups.apply(&next.picked, &active, *target) || save(&next.before, groups).is_err() {
                                     LOCAL.with(|local| local.replace(load().ok()));
-                                    this.say_here_error(tr!("Could not save assistant groups").to_string(), cx);
+                                    this.say_here_error(tr!("Assistant groups did not save").to_string(), cx);
                                 }
                                 cx.notify();
                             }
@@ -195,7 +195,7 @@ impl Workspace {
         };
         if change().is_none() {
             LOCAL.with(|local| local.replace(load().ok()));
-            self.say_here_error(tr!("Could not save assistant groups").to_string(), cx);
+            self.say_here_error(tr!("Assistant groups did not save").to_string(), cx);
         }
         cx.notify();
         true
