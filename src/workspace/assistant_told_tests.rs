@@ -22,6 +22,8 @@ use crate::testkit::assistants::{of_project, personal};
 use crate::testkit::steps::settle;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
+#[path = "assistant_persona/injection.rs"]
+mod persona_injection;
 mod proposals;
 mod twice_held;
 

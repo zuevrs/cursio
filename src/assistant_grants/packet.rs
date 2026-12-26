@@ -28,6 +28,8 @@ pub const MOST_STATEMENT: usize = 6 * 1024;
 /// The most bytes of one passage, and how many there may be. A longer passage is refused and never cut: a cut passage is not what the assistant picked.
 pub const MOST_PASSAGE: usize = 4 * 1024;
 pub const MOST_PASSAGES: usize = 8;
+/// Reserved preview source. Even an inbound passage with this label requires a fresh yes.
+pub(crate) const PERSONALITY_SOURCE: &str = "Assistant personality";
 /// The most files that a task is told to read.
 pub const MOST_FILES: usize = 16;
 /// The most decisions of the assistant that go along with one task, and the most bytes of one on its one line. What a person chose is carried whole and never cut: a longer one is refused.

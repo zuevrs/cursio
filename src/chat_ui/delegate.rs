@@ -124,6 +124,8 @@ pub struct Offer {
     /// The words of the task, one line each.
     pub statement: Vec<String>,
     pub pieces: Vec<Piece>,
+    /// A local suggestion only. Inclusion rebuilds the preview as a real passage.
+    pub personality: Option<Piece>,
     /// The decisions of the assistant that go along (those that a person added for this task, and the rules that come with them) and those that could, none of them listed twice. Empty where the
     /// assistant has none that it may offer: then no memory is in question and the card says that none goes along.
     pub notes: Vec<Note>,
@@ -437,8 +439,9 @@ impl ChatView {
         let words_id = format!("{}-words", offer.key);
         let open = !self.delegate.read.contains(&words_id);
         rows.push(self.delegate_row(0, tr!("Task"), if open { tr!("Less").to_string() } else { offer.statement.first().cloned().unwrap_or_default() }, &offer.statement, false, open, &words_id, "chat-delegate-part-task", room, theme, cx));
-        for (at, piece) in offer.pieces.iter().enumerate() {
+        for (at, piece) in offer.pieces.iter().chain(offer.personality.iter()).enumerate() {
             let name = match piece.kind {
+                Kind::Passage if piece.id.starts_with("persona-") => tr!("Assistant personality").to_string(),
                 Kind::Passage => tr_f!("Passage \u{b7} {from}", from = piece.label),
                 Kind::File => tr_f!("File \u{b7} {path}", path = piece.label),
             };
@@ -460,7 +463,7 @@ impl ChatView {
             row = row.over([ways.into_any_element()]);
             rows.push(row);
         }
-        let first = offer.pieces.len() + 1;
+        let first = rows.len();
         let place = match &offer.computer {
             Some(computer) => tr_f!("{agent} on {computer}, in {project}", agent = offer.agent, computer = computer, project = offer.project),
             None => tr_f!("{agent} on this Computer, in {project}", agent = offer.agent, project = offer.project),
@@ -817,6 +820,7 @@ impl RenderOnce for PieceWays {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let PieceWays { n, group, row_stop, key, piece, revision, out, note, theme, view } = self;
         let (base, icon, tip) = match (note, out) {
+            (false, true) if piece.starts_with("persona-") => ("chat-delegate-leave", assets::PLUS, tr!("Add")),
             (false, true) => ("chat-delegate-leave", assets::EYE, tr!("Put back")),
             (false, false) => ("chat-delegate-leave", assets::CLOSE, tr!("Leave out")),
             (true, true) => ("chat-delegate-add", assets::PLUS, tr!("Add")),

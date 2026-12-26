@@ -49,7 +49,7 @@ fn frame(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 /// A note whose words are `words` and that counts, in `told`, how many times the window was told that a message took it.
 fn counting(words: &str, told: &Rc<Cell<usize>>) -> StandingNote {
     let told = told.clone();
-    StandingNote { words: words.to_string(), sent: Some(Rc::new(move |_: &mut gpui_kit::App| told.set(told.get() + 1))) }
+    StandingNote { profile: None, words: words.to_string(), sent: Some(Rc::new(move |_: &mut gpui_kit::App| told.set(told.get() + 1))) }
 }
 
 /// What the agent says while it starts: it is there, and not up.

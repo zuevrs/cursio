@@ -12,6 +12,8 @@ use std::rc::Rc;
 #[derive(Clone)]
 pub struct StandingNote {
     pub words: String,
+    /// Recipient and personality digest, plus the conversation binding when known.
+    pub profile: Option<(String, Option<String>)>,
     pub sent: Option<Rc<dyn Fn(&mut App)>>,
 }
 
@@ -19,7 +21,7 @@ pub struct StandingNote {
 impl StandingNote {
     /// A note that has nothing to do once it has gone.
     pub fn of(words: impl Into<String>) -> StandingNote {
-        StandingNote { words: words.into(), sent: None }
+        StandingNote { profile: None, words: words.into(), sent: None }
     }
 }
 
@@ -30,8 +32,9 @@ pub(super) struct Latch {
     note: Option<StandingNote>,
     /// The note stands among the words that go in front of the next message.
     taken: bool,
-    /// A message took it: it is not told again while this Thread stays open.
+    /// Stop polling between sends. Dispatch may discover a new recipient or saved profile.
     gone: bool,
+    delivered: Option<(String, Option<String>)>,
     flight: Option<crate::session::Attempt>,
 }
 
@@ -49,13 +52,13 @@ impl Latch {
         let Some(taken) = receipt(attempt) else { return true };
         self.flight = None;
         if !taken {
-            *self = Self::default();
+            *self = Self { delivered: self.delivered.take(), ..Self::default() };
         }
         false
     }
 
 
-    /// Whether there is nothing more to look at: the note went with a message.
+    /// Stop frame polling after delivery. Dispatch still checks saved edits.
     pub(super) fn is_done(&self) -> bool {
         self.gone
     }
@@ -64,9 +67,24 @@ impl Latch {
     /// words, the answer is what it says now, put in the place of what stood there, and none (the Thread is no assistant's any more) takes it back out. When the words that stand there are none, a
     /// message took it, and what is to be done now is given back, once.
     pub(super) fn look(&mut self, answer: Option<StandingNote>, prelude: &mut Option<String>) -> Option<Rc<dyn Fn(&mut App)>> {
-        if self.gone || self.flight.is_some() {
+        if self.gone {
+            let (identity, binding) = answer.as_ref()?.profile.as_ref()?;
+            if let Some((previous, session)) = &mut self.delivered {
+                // A new conversation can receive its binding after the first turn.
+                if previous == identity && (session.is_none() || session == binding) {
+                    if session.is_none() {
+                        session.clone_from(binding);
+                    }
+                    return None;
+                }
+            }
+            self.gone = false;
+            self.taken = false;
+        }
+        if self.flight.is_some() {
             return None;
         }
+        let answer = answer.filter(|note| note.profile.is_none() || note.profile != self.delivered);
         if !self.taken {
             self.note = answer;
             return None;
@@ -76,6 +94,7 @@ impl Latch {
         match waiting.as_deref() {
             None => {
                 self.gone = true;
+                self.delivered = self.note.as_mut().and_then(|note| note.profile.take());
                 self.note.take().and_then(|note| note.sent)
             }
             Some(words) if Some(words) == ours => {
@@ -139,7 +158,7 @@ mod tests {
 
     /// A note with something to do once it has gone.
     fn doing(words: &str) -> StandingNote {
-        StandingNote { words: words.to_string(), sent: Some(Rc::new(|_: &mut App| {})) }
+        StandingNote { profile: None, words: words.to_string(), sent: Some(Rc::new(|_: &mut App| {})) }
     }
 
     #[test]

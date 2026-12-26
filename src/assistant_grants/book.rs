@@ -545,6 +545,9 @@ impl Book {
         if !rule.actions.covers(grant.actions) {
             return Err(Refused::Rule("the task would be allowed to do more than the rule allows"));
         }
+        if grant.shown.as_ref().is_some_and(|shown| shown.passages().iter().any(|part| part.source == super::packet::PERSONALITY_SOURCE)) {
+            return Err(Refused::Rule("sharing personality requires confirmation for this task"));
+        }
         if rule.material < grant.material {
             return Err(Refused::Rule("more would go along with the task than the rule allows"));
         }

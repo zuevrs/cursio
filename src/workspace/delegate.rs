@@ -811,6 +811,9 @@ impl Workspace {
                     .items
                     .iter()
                     .filter(|item| {
+                        if item.out && item.id.starts_with("persona-") {
+                            return false; // Use only the freshly checked suggestion below.
+                        }
                         if item.out {
                             return true;
                         }
@@ -834,6 +837,7 @@ impl Workspace {
                 .chain(preview.files().iter().enumerate().map(|(at, one)| DelegatePiece { id: format!("f{at}"), kind: DelegateKind::File, label: one.path.clone(), lines: Vec::new(), out: false }))
                 .collect(),
         };
+        let personality = self.personality_piece(grant).as_ref().map(delegate_piece);
         let folder = self.folder_leaf_named(preview.folder()).unwrap_or_else(|| preview.folder().to_string());
         // The adapter picks the name of the edit preset at start. Until then only the rights and the separate Worktree are known.
         let agent = &preview.executor().agent;
@@ -856,6 +860,7 @@ impl Workspace {
             mode,
             statement: preview.statement().lines().map(str::to_owned).collect(),
             pieces,
+            personality,
             notes,
             left_out: preview.omitted().iter().map(|one| (one.what.clone(), one.why.words())).collect(),
             notice,
@@ -1167,6 +1172,16 @@ impl Workspace {
 
     /// The task `old` is taken back and made again from `extra`, with the notice on it where there is one.
     fn delegate_again(&mut self, old: &str, mut extra: Extra, notice: Option<String>, cx: &mut Context<Self>) {
+        // A stale re-preview must drop the old profile even when the offer
+        // was restored from durable passages with positional row ids.
+        if extra.items.iter().any(|item| !item.out && item.label == crate::assistant_grants::packet::PERSONALITY_SOURCE) {
+            let people = self.delegate.stores.people.read();
+            let current = people.get(&extra.owner).filter(|one| one.is_active());
+            extra.items.retain(|item| {
+                item.label != crate::assistant_grants::packet::PERSONALITY_SOURCE
+                    || current.is_some_and(|one| personality::matches_profile(one, item))
+            });
+        }
         extra.version += 1;
         extra.notice = notice;
         if let Ok(id) = OperationId::try_from(old.to_string()) {
@@ -1238,6 +1253,14 @@ impl Workspace {
     fn delegate_choose(&mut self, key: &str, piece: &str, out: bool, cx: &mut Context<Self>) {
         let held = self.delegate.extras.iter().find(|(_, extra)| extra.key == key).map(|(op, extra)| (op.clone(), extra.clone()));
         let Some((op, mut extra)) = held.or_else(|| self.delegate_extra_from_records(key).map(|extra| (key.to_string(), extra))) else { return };
+        if piece.starts_with("persona-") && !out {
+            let Ok(id) = OperationId::try_from(op.clone()) else { return };
+            let grants = self.delegate.stores.grants.read();
+            let Some(grant) = grants.live_of(&id).filter(|grant| grant.state == GrantState::Offered && grant.owner == extra.owner) else { return };
+            let Some(current) = self.personality_piece(grant).filter(|item| item.id == piece) else { return };
+            extra.items.retain(|item| !item.id.starts_with("persona-"));
+            extra.items.push(current);
+        }
         let Some(item) = extra.items.iter_mut().find(|item| item.id == piece) else { return };
         item.out = out;
         self.delegate_again(&op, extra, None, cx);
@@ -2026,6 +2049,8 @@ fn delegate_piece(item: &Piece) -> DelegatePiece {
 // What the card of an assistant's background work asks of the triggers and the tasks (`assistant_notes_background.rs`).
 pub(super) mod wake;
 mod carry;
+#[path = "assistant_persona/task.rs"]
+mod personality;
 mod evidence;
 mod last_turn;
 #[cfg(all(test, feature = "offscreen"))]

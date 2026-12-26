@@ -26,14 +26,21 @@ impl ChatView {
     }
 
     pub(super) fn refresh_standing(&mut self, dispatch: bool, cx: &mut Context<Self>) {
-        if self.standing.is_done() || self.standing.waiting(|attempt| {
+        if (!dispatch && self.standing.is_done()) || self.standing.waiting(|attempt| {
             self.terminal.read(cx).sends().standing_taken(attempt)
         }) {
             return;
         }
         let answer = self.standing_source.clone().and_then(|source| source(cx, dispatch));
+        // A receipt can arrive on the dispatch frame itself. Finish the preceding
+        // turn before checking the next one against the same fresh snapshot.
+        let pending = dispatch && !self.standing.is_done();
+        let next = pending.then(|| answer.clone());
         if let Some(sent) = self.standing.look(answer, &mut self.restart_prelude) {
             cx.defer(move |cx| sent(cx));
+        }
+        if let Some(answer) = next.filter(|_| self.standing.is_done()) {
+            let _ = self.standing.look(answer, &mut self.restart_prelude);
         }
     }
 

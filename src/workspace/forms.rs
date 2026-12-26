@@ -164,7 +164,7 @@ impl Workspace {
                         });
                         then
                     });
-                    Some(crate::chat_ui::StandingNote { words: made.note, sent })
+                    Some(crate::chat_ui::StandingNote { profile: Some(made.profile), words: made.note, sent })
                 }));
                 chat.set_delegate_source(std::rc::Rc::new(move |cx: &gpui_kit::App| delegation_here.upgrade().map(|workspace| workspace.read(cx).delegation_of(id, cx)).unwrap_or_default()));
                 chat.set_evidence_source(std::rc::Rc::new(move |cx: &gpui_kit::App| evidence_here.upgrade().map(|workspace| workspace.read(cx).delegate_evidences(id)).unwrap_or_default()));
