@@ -31,7 +31,8 @@ pub(super) fn review(root: &Path, cwd: &Path, name: &str) -> Option<PathBuf> {
     let real = root.canonicalize().ok()?;
     let scope = real.join(cwd.strip_prefix(root).ok()?);
     let file = root.join(name).canonicalize().ok()?;
-    (cwd.canonicalize().ok()? == scope && file.starts_with(scope) && file.is_file()).then_some(file)
+    let resolved = file.strip_prefix(&real).ok()?.to_str()?;
+    (cwd.canonicalize().ok()? == scope && file.starts_with(scope) && file.is_file() && contains(root, cwd, resolved)).then_some(file)
 }
 
 #[cfg(test)]
@@ -76,6 +77,12 @@ mod tests {
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(b.join("file"), a.join("file")).unwrap();
+            assert!(review(&root, &a, "a/file").is_none());
+            fs::remove_file(a.join("file")).unwrap();
+            let metadata = a.join(".git");
+            fs::create_dir(&metadata).unwrap();
+            fs::write(metadata.join("HEAD"), b"fixture").unwrap();
+            std::os::unix::fs::symlink(metadata.join("HEAD"), a.join("file")).unwrap();
             assert!(review(&root, &a, "a/file").is_none());
             fs::remove_file(a.join("file")).unwrap();
         }

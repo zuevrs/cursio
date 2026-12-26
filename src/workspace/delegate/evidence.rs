@@ -250,6 +250,19 @@ fn names(result: &Assessment, spot: &Spot) -> bool {
         || details.flags.rows.iter().any(|flag| flag.link == *spot)
 }
 
+// A replay or a later round can reuse an id. The card lookup spans the
+// whole log, so even a duplicate outside this round makes the link ambiguous.
+fn unique_call(items: &[chat::Item], call: &str) -> bool {
+    !call.is_empty() && items.iter().filter(|item| matches!(item, chat::Item::Tool(tool) if tool.id == call)).take(2).count() == 1
+}
+
+fn current_output(result: &Assessment, thread: &str, call: &str, items: &[chat::Item]) -> bool {
+    let spot = Spot::Output { thread: thread.to_owned(), call: call.to_owned() };
+    let Some(row) = result.details.checks.rows.iter().find(|row| row.output.as_ref() == Some(&spot)) else { return false };
+    crate::assistant_tasks::evidence::from_thread(items, thread, &result.binding)
+        .is_ok_and(|seen| seen.checks.contains(&row.check.seen))
+}
+
 /// Whether the folder at `root` is another one than the one that the result was first looked at in (`was`): a Worktree that was taken away and made again at the same path holds the files of another
 /// task, and its path says nothing of that. Where nothing was kept of the first, or the disk does not tell this one, nothing is claimed.
 fn remade(was: Option<WorktreeId>, root: Option<&Path>) -> bool {
@@ -276,8 +289,17 @@ fn current_checks(mut checks: Tally, same_files: bool) -> Tally {
     checks
 }
 
+// A stale snapshot cannot certify today's files. Preserve the observed
+// outcomes separately, including failures and checks that never started.
 fn saved_checks(checks: Tally, same_files: bool) -> String {
-    let checks = current_checks(checks, same_files);
+    let current = check_counts(current_checks(checks, same_files));
+    if same_files || checks.counted() == 0 {
+        return current;
+    }
+    format!("{} · {} · {}", current, tr!("When the task ended"), check_counts(checks))
+}
+
+fn check_counts(checks: Tally) -> String {
     let mut parts: Vec<String> = Vec::new();
     if checks.failed > 0 {
         parts.push(tr_n!(checks.failed, "{n} check failed", "{n} checks failed").to_string());
@@ -340,12 +362,51 @@ fn permitted_for(people: &People, task: &crate::assistant_tasks::record::Operati
     }))
 }
 
+/// A stored count describes the completed round. The detailed view checks
+/// the snapshot again before offering any names from the Worktree.
+fn recorded_result(task: &Operation) -> Option<String> {
+    let report = task.report.as_ref()?;
+    let (_, said) = row_words(report.kind, &report.text, report.cut);
+    if report.kind != ReportKind::Result {
+        return Some(said);
+    }
+    let Some(proof) = Proof::read(task) else {
+        return Some(format!("{} · {}\n{said}", tr!("Changes unverified"), tr!("No checks recorded")));
+    };
+    let checks = check_counts(proof.checks);
+    let changes = if proof.has_snapshot() && !proof.partial {
+        let files = proof.files;
+        tr_n!(files, "{n} file changed", "{n} files changed").to_string()
+    } else {
+        tr!("Changes unverified").to_string()
+    };
+    Some(format!("{} · {changes} · {checks}\n{said}", tr!("When the task ended")))
+}
+
 impl Workspace {
     pub(in crate::workspace) fn home_report(&self, task: &crate::assistant_tasks::record::Operation) -> Option<String> {
         identity(task)?;
         permitted_for(&self.delegate.stores.people, task, true).then_some(())?;
-        let report = task.report.as_ref()?;
-        Some(row_words(report.kind, &report.text, report.cut).1)
+        recorded_result(task)
+    }
+
+    /// Links and observations must use the same provider, session and turn.
+    fn report_thread(&self, child: PaneId, task: &Operation, output: Option<&str>, cx: &gpui_kit::App) -> Option<(String, Vec<chat::Item>)> {
+        let pane = self.panes.get(&child)?;
+        let terminal = pane.terminal.read(cx);
+        if self.assistant_waits_for_tie(child) || !Self::assistant_agent_matches(terminal, &task.executor.agent) {
+            return None;
+        }
+        let log = terminal.chat()?;
+        if log.working.is_some() || log.asked().is_some() || terminal.session()? != task.child.as_ref()?.native.as_str()
+            || task.tree.is_some() && task.place.as_ref().is_none_or(|place| Path::new(&log.cwd) != Path::new(&place.cwd))
+        {
+            return None;
+        }
+        if let Some(call) = output && !unique_call(&log.items, call) {
+            return None;
+        }
+        Some((terminal.session()?.to_string(), result_calls(log, task.round)?))
     }
 
     /// Capture the last turn even if the caller has already been closed.
@@ -409,7 +470,7 @@ impl Workspace {
                 let Some(proof) = Proof::read(&task) else {
                     let report = task.report.as_ref()?;
                     let (_, said) = row_words(report.kind, &report.text, report.cut);
-                    return Some(vec![said, tr!("Changes unverified").to_string(), saved_checks(Tally::default(), false)]);
+                    return Some(vec![saved_checks(Tally::default(), false), tr!("Changes unverified").to_string(), said]);
                 };
                 let facts = Told { folder: task.tree, ..Told::default() };
                 let result = assess(&task, stores.tasks.now(), &stores.people, &ProjectTree(&task), &facts);
@@ -427,7 +488,7 @@ impl Workspace {
                 };
                 let report = task.report.as_ref()?;
                 let (_, said) = row_words(report.kind, &report.text, report.cut);
-                let mut lines = vec![said, changed, saved_checks(proof.checks, same)];
+                let mut lines = vec![saved_checks(proof.checks, same), changed, said];
                 if files != proof.paths.len() || proof.partial {
                     lines.push(tr!("Changes unverified").to_string());
                 }
@@ -531,19 +592,7 @@ impl Workspace {
             return;
         }
         // The Thread that is in the pane of the helper now: its conversation, and what it holds of the calls. Whether it is the one that did the task is for the look to say.
-        let thread = self.panes.get(&child).and_then(|pane| {
-            let terminal = pane.terminal.read(cx);
-            if self.assistant_waits_for_tie(child) || !Self::assistant_agent_matches(terminal, &task.executor.agent) {
-                return None;
-            }
-            let log = terminal.chat()?;
-            if log.working.is_some() || log.asked().is_some() || terminal.session()? != task.child.as_ref()?.native.as_str()
-                || task.tree.is_some() && task.place.as_ref().is_none_or(|place| Path::new(&log.cwd) != Path::new(&place.cwd))
-            {
-                return None;
-            }
-            Some((terminal.session()?.to_string(), result_calls(log, task.round)?))
-        });
+        let thread = self.report_thread(child, &task, None, cx);
         let kept = self.delegate.evidence.base.get(task_id.as_str()).cloned();
         let round = task.round;
         let tasks = self.delegate.stores.tasks.clone();
@@ -766,13 +815,23 @@ impl Workspace {
             }
             Spot::Output { thread: said, call } => {
                 // The card of a command is in the Thread that the task was begun in, and that Thread is the one in the pane of the helper: another is not where this command ran.
-                let here = bound.thread == said && self.delegate.stores.tasks.read().get(&task)
-                    .is_some_and(|held| self.delegate_pane_of(&said, &held.executor.agent, cx) == Some(child));
+                let here = bound.thread == said && self.delegate_pane_of(&said, &held.executor.agent, cx) == Some(child);
                 let chat = self.panes.get(&child).and_then(|pane| pane.chat.clone()).filter(|_| here);
                 let Some(chat) = chat else {
                     self.say_here(tr!("The Thread that ran it is not open here").to_string(), true, cx);
                     return;
                 };
+                // Replays and follow-ups may recycle call ids in the same session.
+                // Compare the observed check again before switching panes.
+                let current = self.report_thread(child, &held, Some(&call), cx).is_some_and(|(thread, items)| {
+                    self.delegate.evidence.ledger.get(&task).is_some_and(|result| {
+                        current_output(result, &thread, &call, &items)
+                    })
+                });
+                if !current {
+                    self.say_here(tr!("That command is not in its Thread any more").to_string(), true, cx);
+                    return;
+                }
                 if !self.reveal(child, window, cx) {
                     self.say_here(tr!("The Thread that ran it is not open here").to_string(), true, cx);
                     return;
@@ -848,6 +907,42 @@ mod tests {
         assert!(!same_round(None, 0));
         assert!(!same_round(Some(0), 1));
         assert!(same_round(Some(1), 1));
+    }
+
+    #[test]
+    fn stale_receipts_keep_historical_failures_separate_from_the_current_verdict() {
+        let checks = Tally { failed: 2, passed: 3, not_run: 1, unknown: 1, stale: 1, ..Tally::default() };
+        let current = current_checks(checks, false);
+        assert_eq!(current.counted(), 0);
+        assert_eq!(current.stale, 8);
+        let history = saved_checks(checks, false);
+        assert!(history.contains(&check_counts(current)));
+        assert!(history.contains(&check_counts(checks)));
+        assert_eq!(saved_checks(checks, true), check_counts(checks));
+        assert_eq!(saved_checks(current, false), check_counts(current));
+    }
+
+    #[test]
+    fn output_links_reject_another_thread_or_a_replaced_check() {
+        use crate::assistant_tasks::evidence::{Binding, from_thread};
+        let binding = Binding {
+            task: OperationId::parse(&format!("task-{}", "a".repeat(32))).unwrap(),
+            thread: "child".into(), worktree: String::new(), branch: String::new(), path: String::new(), base: String::new(),
+        };
+        let row = |name: &str| chat::Item::Tool(chat::Tool {
+            id: "shared".into(), title: name.into(), kind: "execute".into(), state: chat::ToolState::Done,
+            details: vec![chat::Detail::Exit(0)], whole: vec![], parent: None, agent: None, args: None, purpose: None,
+        });
+        let rows = [row("cargo test")];
+        let saved = from_thread(&rows, "child", &binding).unwrap().checks;
+        assert_eq!(saved.len(), 1);
+        assert!(from_thread(&rows, "other", &binding).is_err());
+        let next = [row("cargo check")];
+        assert!(!from_thread(&next, "child", &binding).unwrap().checks.contains(&saved[0]));
+        assert!(unique_call(&rows, "shared"));
+        assert!(!unique_call(&rows, "missing"));
+        assert!(!unique_call(&[row("cargo test"), row("cargo check")], "shared"));
+        assert!(unique_call(&rows, "shared"));
     }
 
     #[test]
