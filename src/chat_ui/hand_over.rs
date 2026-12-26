@@ -160,6 +160,10 @@ impl ChatView {
         if !chosen_word(&draft, &range) {
             return;
         }
+        if !self.mentions.reading.is_empty() || !self.path_offers.is_empty() {
+            self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Wait for references to finish loading."), cx));
+            return;
+        }
         let typed = &draft[range.clone()];
         // Resolve full names on either side of the chosen word before opening review.
         let mut beside: Vec<(Naming, chat_offer::AssistantRow)> = Vec::new();
@@ -174,6 +178,10 @@ impl ChatView {
             if rows.next().is_some() {
                 ambiguous = true;
                 continue;
+            }
+            if let Some(why) = &other.cannot {
+                self.terminal.update(cx, |terminal, cx| terminal.note(why, cx));
+                return;
             }
             spans.push(span_of(&draft, word.at, &word.word));
             if other.id != row.id && !beside.iter().any(|(_, held)| held.id == other.id) {
@@ -193,10 +201,7 @@ impl ChatView {
         }
         let words = without(&draft, &spans).trim().to_string();
         let (selection, files) = (self.bar_words().unwrap_or_default(), self.attached());
-        // Where something would go with the name, a row that cannot be chosen here says why. Where only the name was written nothing goes: it asks for the conversation with the assistant, which
-        // is held in the assistant's own Project, so that the folder of this Thread is no reason to refuse it, and the window says what is the matter where the assistant itself cannot be opened.
-        let nothing_goes = words.is_empty() && selection.is_empty() && files.is_empty();
-        if let Some(why) = row.cannot.as_ref().filter(|_| !nothing_goes) {
+        if let Some(why) = row.cannot.as_ref() {
             self.terminal.update(cx, |terminal, cx| terminal.note(why, cx));
             return;
         }

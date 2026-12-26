@@ -74,6 +74,7 @@ pub(super) struct Card {
     /// The assistant was not as it was when the card was first shown: this is how it is now, and it has not been handed anything.
     pub(super) changed: bool,
     /// Tab and Shift-Tab, asked for before the window root's binding of them is, for as long as the card is open (`handover_tab`).
+    check_source: bool,
     memory: Vec<Option<(String, String)>>,
     _tab: Subscription,
 }
@@ -280,7 +281,8 @@ impl Workspace {
         if let Some(second) = &also {
             memory.extend(std::iter::once(second).chain(&rest).map(|row| self.handover_memory(&row.preview, cx)));
         }
-        self.assistants.handing = Some(Card { memory, pane, preview, handing, also, rest, beside, focus, stand: Stand::Hand, changed, _tab: tab });
+        let check_source = self.pending_handover(pane, &handing, &[], cx) || beside.as_ref().is_some_and(|removed| !removed.borrow().is_empty());
+        self.assistants.handing = Some(Card { check_source, memory, pane, preview, handing, also, rest, beside, focus, stand: Stand::Hand, changed, _tab: tab });
         cx.notify();
     }
 
@@ -299,6 +301,12 @@ impl Workspace {
         // Taken at once: a second press, or a key held down, finds no card.
         let Some(mut card) = self.assistants.handing.take() else { return };
         // Recheck each recipient against its own preview.
+        if card.check_source && !self.pending_handover(card.pane, &card.handing, &card.beside.as_ref().map(|removed| removed.borrow().clone()).unwrap_or_default(), cx)
+        {
+            self.say_here(tr!("Review the updated draft and attachments before sending.").to_string(), true, cx);
+            self.focus_current(window, cx);
+            return;
+        }
         if let Some(second) = card.also.take() {
             self.confirm_handover_pair(card, second, window, cx);
             return;
@@ -367,22 +375,37 @@ impl Workspace {
                 // The person may have gone on to write in another pane while the Thread came up: the words are in its field all the same, and the keyboard stays where it is, for a caret put in a
                 // field takes it.
                 let keyboard_here = this.panes.get(&target).is_some_and(|found| found.holds_keyboard(window, cx));
+                let snapshot = this.assistants.store.read();
+                if this.assistant_of_pane(target, &snapshot, cx).as_ref() != Some(&sendable.to) {
+                    this.say_for(target, tr!("Review the updated draft and attachments before sending.").to_string(), true, SETTLED, cx);
+                    return;
+                }
                 // Recheck after startup so a draft written while waiting cannot go with the approved message.
-                if beside.is_some() && (target == source || chat.read(cx).has_draft(cx) || chat.read(cx).editing_draft(cx).is_some()) {
+                if target == source || !chat.read(cx).handover_clear(cx) {
                     this.say_for(target, tr!("Message skipped: finish the draft in this Thread first").to_string(), true, SETTLED, cx);
                     return;
                 }
-                chat.update(cx, |chat, cx| {
+                let accepted = chat.update(cx, |chat, cx| {
                     if keyboard_here {
                         chat.add_text(&message, window, cx);
                     } else {
                         chat.add_text_apart(&message, window, cx);
                     }
                     chat.attach(&files, cx);
+                    if !chat.handover_matches(&message, &handing.files, cx) {
+                        chat.draft_save_now(cx);
+                        return false;
+                    }
+                    chat.draft_save_now(cx);
                     if send {
                         chat.send_handover_after(window, cx);
                     }
+                    true
                 });
+                if !accepted {
+                    this.say_for(target, tr!("Review the updated draft and attachments before sending.").to_string(), true, SETTLED, cx);
+                    return;
+                }
                 if !send {
                     this.say_for(target, tr!("Handed over: look at it, then send").to_string(), false, SETTLED, cx);
                 }
@@ -618,11 +641,11 @@ impl Workspace {
             }
         }
         facts.push(line(tr!("Rules and memory are checked again at send time. This review grants no access.").to_string(), theme.text_dim));
-        if !parcel.words.trim().is_empty() {
-            facts.push(fact(tr!("Your words"), shown("handover-words", parcel.words.trim())));
+        if parcel.selection.is_empty() && !parcel.words.trim().is_empty() {
+            facts.push(fact(tr!("Message"), shown("handover-words", &parcel.message())));
         }
         if !parcel.selection.is_empty() {
-            facts.push(fact(tr!("Selected text"), shown("handover-selection", &parcel.selection)));
+            facts.push(fact(tr!("Message"), shown("handover-selection", &parcel.message())));
         }
         if !parcel.files.is_empty() {
             let rows: Vec<gpui_kit::AnyElement> = parcel
@@ -630,7 +653,7 @@ impl Workspace {
                 .iter()
                 .enumerate()
                 .map(|(at, file)| {
-                    let name = Path::new(&file.path).file_name().map_or_else(|| file.path.clone(), |name| name.to_string_lossy().into_owned());
+                    let name = file.path.clone();
                     let id = format!("handover-file-{at}");
                     let row = div()
                         .flex()

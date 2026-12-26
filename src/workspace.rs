@@ -1671,6 +1671,7 @@ mod assistant_notes_tests;
 mod assistant_told_tests;
 // What would be handed to an assistant named with `@` in a Thread, shown on a card before anything is handed over.
 mod handover_card;
+mod at_assistants;
 #[cfg(all(test, feature = "offscreen"))]
 mod handover_card_tests;
 #[cfg(all(test, feature = "offscreen"))]

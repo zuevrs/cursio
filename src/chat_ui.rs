@@ -524,6 +524,7 @@ pub use resume_at::{ResumeOffer, ResumeState, Said};
 mod started_by;
 // An assistant named with `@` in the field: what would be handed over to it, told to the window, which shows it before anything is (`@name`, rows 6 and 7 of the assistants).
 mod hand_over;
+mod at_assistants;
 pub use hand_over::Handing;
 // Whom a Thread is with, where it is an assistant's: its name and Project over the Thread and in the words of the empty field.
 mod addressee;

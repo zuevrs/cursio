@@ -36,7 +36,7 @@ impl ChatView {
         let words = self.draft(cx);
         let files: Vec<_> = self.files.iter().map(|file| file.path.clone()).collect();
         cx.defer_in(window, move |this, window, cx| {
-            if this.draft(cx) != words || this.editing.is_some()
+            if !this.handover_matches(&words, &files, cx)
                 || !this.files.iter().map(|file| &file.path).eq(files.iter()) {
                 return;
             }
