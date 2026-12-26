@@ -16,13 +16,16 @@ fn confirmation_cannot_remove_a_different_revision_or_a_neighbour() {
     let next = memory.change(|book, _| book.save(&at, "Keep test data separate", None, 1)).unwrap();
     let proposed = memory.change(|book, _| book.put_forward(&at, "Run all jobs", None, 1)).unwrap();
     memory.change(|book, _| book.save(&elsewhere, "Use a local build", None, 1)).unwrap();
-    let prefs = Preferences { projects: BTreeMap::new(), scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() };
+    let prefs = Preferences { weekly: Default::default(), projects: BTreeMap::new(), scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() };
     let before = memory.read();
     assert_eq!(candidates(&before, &at, &prefs, 6 * age::DAY).len(), 2);
     let shown = before.get(&key).unwrap();
     let mut kept = prefs.clone();
     kept.kept.insert(receipt(shown), (shown.made, 2));
     let pending = candidates(&before, &at, &kept, 6 * age::DAY);
+    let all = classify(before.of(at.assistant(), at.project()).collect(), &at, &kept, 6 * age::DAY, true);
+    assert_eq!(all.len(), 2);
+    assert!(all.iter().any(|row| row.note.id == key && row.reviewed && !row.due));
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].note.id, next);
     assert!(pending[0].on_overview && pending[0].due);
@@ -113,4 +116,48 @@ fn daily_restart_edit_and_interrupted_commit() {
     assert!(Preferences::read(&path).is_err());
     assert!(fresh.replace(&path, &off).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), &committed[..committed.len()/2]);
+}
+
+#[test]
+fn restored_window_reviews_only_consented_live_scopes_and_does_not_move_bad_data() {
+    let store = crate::assistants::store::Store::at(fixtures::place("sweep-owners"));
+    let memory = Memory::at(fixtures::place("sweep-book"));
+    let folder = fixtures::place("sweep-settings");
+    let mut keys = Vec::new();
+    for (name, enabled) in [("Mira", true), ("Pip", true), ("Tia", false)] {
+        let draft = fixtures::of_project(name, "/work/shared");
+        let project = draft.allowed[0].project.clone();
+        let id = store.create(draft).unwrap();
+        let at = Anchor::check(&store.read(), &id, &project).unwrap();
+        let path = folder.join(format!("{}.json", id.as_str()));
+        let off = Preferences::read(&path).unwrap();
+        let mut prefs = off.clone();
+        prefs.configure(project.as_str(), enabled, if name == "Pip" { 0 } else { 5 });
+        off.replace(&path, &prefs).unwrap();
+        memory.change(|book, _| book.save(&at, "Keep builds local", None, 1)).unwrap();
+        keys.push((id, path, project));
+    }
+    let now = 9 * age::DAY;
+    let before = memory.inspect().revision();
+    let pass = sweep::sweep_in(&store, &memory, now, &folder);
+    assert_eq!(pass.len(), 2);
+    for (path, old, new) in pass {
+        old.replace(&path, &new).unwrap();
+    }
+    for (i, (_, path, project)) in keys.iter().enumerate() {
+        let prefs = Preferences::read(path).unwrap();
+        assert_eq!(prefs.scans.get(project.as_str()).map(|s| s.2), [Some(1), Some(0), None][i]);
+    }
+    assert!(sweep::sweep_in(&store, &memory, now, &folder).is_empty());
+    let first = &keys[0].0;
+    store.archive(first, store.read().get(first).unwrap().revision).unwrap();
+    let wake = sweep::sweep_in(&store, &memory, now * 4, &folder);
+    assert_eq!(wake.len(), 1);
+    assert_eq!(wake[0].0, keys[1].1);
+    assert_eq!(memory.inspect().revision(), before);
+    let broken = fixtures::place("sweep-invalid");
+    std::fs::write(&broken, b"{").unwrap();
+    let invalid = crate::assistants::store::Store::at(broken.clone());
+    assert!(sweep::sweep_in(&invalid, &memory, now * 4, &folder).is_empty());
+    assert_eq!(std::fs::read(broken).unwrap(), b"{");
 }

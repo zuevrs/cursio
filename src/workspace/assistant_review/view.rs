@@ -7,8 +7,12 @@ fn facts_of(row: &Candidate, now: u64) -> String {
     let mut facts = vec![
         crate::elapsed::ago(now.saturating_sub(one.changed.max(one.made)))
     ];
+    facts.push(format!("v{}", one.revision));
+    if row.reviewed { facts.push(tr!("Reviewed").to_string()); }
+    if row.due && row.aged { facts.push(tr!("Age limit reached").to_string()); }
     if row.duplicate { facts.push(tr!("Similar wording").to_string()); }
-    if row.on_overview || pinned(one) { facts.push(tr!("Pinned").to_string()); }
+    if row.on_overview { facts.push(tr!("On overview").to_string()); }
+    if pinned(one) { facts.push(tr!("Pinned").to_string()); }
     if one.required { facts.push(tr!("Required").to_string()); }
     if let Reach::Agent { agent } = &one.reach {
         facts.push(tr_f!("Only for {agent}", agent = agent));
@@ -76,13 +80,24 @@ impl Workspace {
                 if !one.required && !pinned(one) {
                     foot.push(button("forget", tr!("Forget"), false, Action::Ask));
                 }
-                foot.push(button("keep", tr!("Keep"), true, Action::AskKeep));
+                if card.rows[i].reviewed {
+                    foot.push(button("reopen", tr!("Review again"), true, Action::Reopen));
+                } else {
+                    foot.push(button("keep", tr!("Keep"), true, Action::AskKeep));
+                }
             }
         } else {
             let (daily, threshold) = card.prefs.setting(card.tie.project.as_str());
-            let label = if daily { tr!("Daily review on") } else { tr!("Daily review off") };
-            body.push(button("daily", label, daily, Action::Daily));
-            body.push(Self::notes_line(tr!("Check this Project locally every 24 hours. Missed checks run on reopen.").to_string(), theme.text_dim));
+            let label = if daily { tr!("Automatic review on") } else { tr!("Automatic review off") };
+            let mut schedule = div().flex().flex_wrap().gap(px(controls::MD))
+                .child(button("daily", label, daily, Action::Daily));
+            if daily {
+                let weekly = card.prefs.weekly.contains(card.tie.project.as_str());
+                let interval = if weekly { tr!("Every 7 days") } else { tr!("Every 24 hours") };
+                schedule = schedule.child(button("interval", interval, false, Action::Weekly));
+            }
+            body.push(schedule.flex_none().into_any_element());
+            body.push(Self::notes_line(tr!("Local checks catch up after sleep or restart.").to_string(), theme.text_dim));
             body.push(Self::notes_line(card.prefs.summary(card.tie.project.as_str(), card.now), theme.text));
             body.push(Self::notes_line(tr!("Flag decisions by age in this Project").to_string(), theme.text));
             let mut ages = div().flex().flex_wrap().gap(px(controls::MD));

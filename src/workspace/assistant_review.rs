@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 mod age;
 mod daily;
 mod settings;
+mod sweep;
 mod view;
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,8 @@ struct Preferences {
     projects: BTreeMap<String, (bool, u32)>,
     #[serde(default)]
     scans: BTreeMap<String, (u64, u64, usize)>,
+    #[serde(default)]
+    weekly: std::collections::BTreeSet<String>,
     days: u32,
     kept: BTreeMap<String, (u64, u64)>,
 }
@@ -29,7 +32,7 @@ impl Preferences {
     fn read(path: &Path) -> Result<Self, ()> {
         match std::fs::read(path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| ()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self { projects: BTreeMap::new(), scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self { weekly: Default::default(), projects: BTreeMap::new(), scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() }),
             Err(_) => Err(()),
         }
     }
@@ -37,7 +40,9 @@ impl Preferences {
     fn replace(&self, path: &Path, next: &Self) -> Result<(), ()> {
         let folder = path.parent().ok_or(())?;
         crate::atomic_file::make_private_folders(folder).map_err(|_| ())?;
-        let turn = crate::install::hold(path);
+        // A busy writer wins. The next wake retries a pending scan and the
+        // review card offers Reload, without blocking the window on the lock.
+        let turn = crate::install::hold_for(path, std::time::Duration::ZERO, |_| {});
         if turn.gave_up() {
             return Err(());
         }
@@ -62,6 +67,8 @@ struct Candidate {
     duplicate: bool,
     on_overview: bool,
     due: bool,
+    reviewed: bool,
+    aged: bool,
 }
 
 fn flaggable(one: &Decision) -> bool {
@@ -69,12 +76,16 @@ fn flaggable(one: &Decision) -> bool {
 }
 
 fn candidates(book: &Book, at: &Anchor, prefs: &Preferences, now: u64) -> Vec<Candidate> {
+    classify(book.of(at.assistant(), at.project()).collect(), at, prefs, now, false)
+}
+
+fn classify(mut notes: Vec<&Decision>, at: &Anchor, prefs: &Preferences, now: u64, include_reviewed: bool) -> Vec<Candidate> {
     let mut seen = std::collections::HashSet::new();
     let mut rows = Vec::new();
     // Prefer a protected copy, then the newest. Similar wording in another
     // agent's scope is not a duplicate.
-    let mut notes: Vec<_> = book.of(at.assistant(), at.project()).filter(|one| one.is_accepted()).collect();
-    notes.sort_by_key(|one| (std::cmp::Reverse(one.changed.max(one.made)), one.id.as_str().to_string()));
+    notes.retain(|one| one.is_accepted() && &one.owner == at.assistant() && &one.project == at.project());
+    notes.sort_by_key(|one| (std::cmp::Reverse(one.changed.max(one.made)), one.id.as_str()));
     let overview: Vec<_> = notes.iter().take(crate::assistant_space::MOST_PINNED).map(|one| one.id.clone()).collect();
     let retained = |one: &Decision| {
         prefs.kept.get(&receipt(one)).is_some_and(|&(made, time)| made == one.made && time >= one.changed.max(one.made))
@@ -89,12 +100,14 @@ fn candidates(book: &Book, at: &Anchor, prefs: &Preferences, now: u64) -> Vec<Ca
         // variations without conflating different paths or numeric values.
         let key = words::key(&one.text);
         let duplicate = !seen.insert((agent, age::wording(&key)));
-        if retained(one) {
+        let reviewed = retained(one);
+        if reviewed && !include_reviewed {
             continue;
         }
         let changed = one.changed.max(one.made);
-        let due = flaggable(one) && age::due(now, changed, None, prefs.setting(at.project().as_str()).1, duplicate);
-        rows.push(Candidate { note: one.clone(), duplicate, on_overview: overview.contains(&one.id), due });
+        let aged = age::due(now, changed, None, prefs.setting(at.project().as_str()).1, false);
+        let due = !reviewed && flaggable(one) && (aged || duplicate);
+        rows.push(Candidate { note: one.clone(), reviewed, aged, duplicate, on_overview: overview.contains(&one.id), due });
     }
     rows.sort_by_key(|row| (!row.due, row.note.required || pinned(&row.note), !row.duplicate, row.note.changed.max(row.note.made)));
     rows
@@ -132,6 +145,8 @@ enum Action {
     Reload,
     Toggle,
     Daily,
+    Weekly,
+    Reopen,
     Days(u32),
     Open(usize),
     Back,
@@ -146,7 +161,7 @@ impl Workspace {
         if self.machine.is_some() {
             return None;
         }
-        let snapshot = self.assistants.store.read();
+        let snapshot = self.assistants.store.inspect();
         if self.tie_of_pane(pane, &snapshot, cx).as_ref() != Some(tie) {
             return None;
         }
@@ -180,7 +195,7 @@ impl Workspace {
             return;
         }
         let now = self.notes_now().max(0) as u64;
-        let rows = candidates(&book, &at, &prefs, now);
+        let rows = classify(book.of(at.assistant(), at.project()).collect(), &at, &prefs, now, true);
         let mut next = prefs.clone();
         next.record(&at, &book, now, &rows);
         let failed = next != prefs && prefs.replace(&path, &next).is_err();
@@ -217,6 +232,12 @@ impl Workspace {
         }
         let memory = self.assistants.notes.memory.clone();
         let result = match action {
+            Action::Weekly => {
+                let mut next = card.prefs.clone();
+                let project = card.tie.project.as_str();
+                next.set_weekly(project, !next.weekly.contains(project));
+                card.prefs.replace(&card.path, &next)
+            }
             Action::Daily => {
                 let mut next = card.prefs.clone();
                 let project = card.tie.project.as_str();
@@ -248,11 +269,16 @@ impl Workspace {
             }
             _ => {
                 let index = if let Action::Open(i) = action { Some(i) } else { card.selected };
-                let Some(one) = index.and_then(|i| card.rows.get(i)).filter(|row| row.due || card.all).map(|row| &row.note) else {
+                let Some(row) = index.and_then(|i| card.rows.get(i)).filter(|row| row.due || card.all) else {
                     self.review_unavailable(window, cx);
                     return;
                 };
-                if matches!(action, Action::Open(_) | Action::Ask | Action::AskKeep) && verify(&memory.read(), &at, one) {
+                let one = &row.note;
+                if matches!(action, Action::Open(_) | Action::Ask | Action::AskKeep) {
+                    if !verify(&memory.inspect(), &at, one) {
+                        self.load_review(card.pane, card.tie, window, cx);
+                        return;
+                    }
                     card.selected = index;
                     card.asking = match action {
                         Action::Ask if !one.required && !pinned(one) => Some(Action::Forget),
@@ -272,6 +298,12 @@ impl Workspace {
                         return Err(Fault::Stale { revision: one.revision });
                     }
                     match action {
+                        Action::Reopen if row.reviewed => {
+                            let mut next = card.prefs.clone();
+                            next.kept.remove(&receipt(one));
+                            next.scans.remove(one.project.as_str());
+                            card.prefs.replace(&card.path, &next).map_err(|_| Fault::Stale { revision: one.revision })
+                        }
                         Action::Keep if matches!(card.asking, Some(Action::Keep)) => {
                             let mut next = card.prefs.clone();
                             // Retain receipts only for live revisions of this assistant.
@@ -280,6 +312,7 @@ impl Workspace {
                                 .map(receipt)
                                 .collect();
                             next.kept.retain(|key, _| live.contains(key));
+                            next.scans.remove(one.project.as_str());
                             next.kept.insert(receipt(one), (one.made, now.max(one.changed).max(one.made)));
                             card.prefs.replace(&card.path, &next).map_err(|_| Fault::Stale { revision: one.revision })
                         }

@@ -40,18 +40,19 @@ mod tests {
 }
 
 /// Elapsed time, not midnight. Rebase a future timestamp once after clock correction.
-pub(super) fn needs_scan(previous: Option<(u64, u64)>, now: u64, revision: u64) -> bool {
-    previous.is_none_or(|(time, version)| version != revision || now < time || now - time >= DAY)
+pub(super) fn needs_scan(previous: Option<(u64, u64)>, now: u64, revision: u64, weekly: bool) -> bool {
+    let interval = if weekly { 7 * DAY } else { DAY };
+    previous.is_none_or(|(time, version)| version != revision || now < time || now - time >= interval)
 }
 
 #[test]
 fn first_open_restart_edit_and_rollback() {
-    assert!(needs_scan(None, 1, 0));
+    assert!(needs_scan(None, 1, 0, false));
     let saved = Some((DAY, 3));
-    assert!(!needs_scan(saved, DAY, 3));
-    assert!(!needs_scan(saved, 2 * DAY - 1, 3));
-    assert!(needs_scan(saved, 2 * DAY, 3));
-    assert!(needs_scan(saved, DAY, 4));
-    assert!(needs_scan(saved, 2, 3));
-    assert!(!needs_scan(Some((2, 3)), 3, 3));
+    assert!(!needs_scan(saved, DAY, 3, false));
+    assert!(!needs_scan(saved, 2 * DAY - 1, 3, false));
+    assert!(needs_scan(saved, 2 * DAY, 3, false));
+    assert!(needs_scan(saved, DAY, 4, false));
+    assert!(needs_scan(saved, 2, 3, false));
+    assert!(!needs_scan(Some((2, 3)), 3, 3, false));
 }

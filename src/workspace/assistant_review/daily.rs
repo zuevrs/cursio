@@ -42,11 +42,15 @@ impl Workspace {
                     })
                 }) else { break };
                 if let Some((store, memory, now)) = job {
+                    let stamps = (store.stamp(), memory.stamp());
                     let updates = cx.background_executor().spawn(async move {
-                        sweep(&store, &memory, now)
+                        sweep::sweep(&store, &memory, now)
                     }).await;
                     if this.update(cx, |workspace, cx| {
                         if workspace.machine.is_some() || workspace.review.is_some() { return }
+                        if updates.is_empty() || stamps != (workspace.assistants.store.stamp(), workspace.assistants.notes.memory.stamp()) {
+                            return;
+                        }
                         for (path, old, new) in updates {
                             if old.replace(&path, &new).is_ok() {
                                 workspace.assistants.pages.borrow_mut().clear();
@@ -91,48 +95,13 @@ impl Workspace {
         };
         let project = tie.project.as_str();
         let now = self.notes_now().max(0) as u64;
-        let daily = prefs.setting(project).0;
         let last = prefs.scans.get(project).map(|&(time, rev, _)| (time, rev));
         if prefs.pending(project, now, book.revision()) {
             return tr!("Review pending").to_string();
         }
-        if daily || last.is_some_and(|(_, rev)| rev == book.revision()) {
+        if last.is_some_and(|(_, rev)| rev == book.revision()) {
             return prefs.summary(project, self.notes_now().max(0) as u64);
         }
         String::new()
     }
-}
-
-// One pass on restore and after each timer wake. No queued jobs survive a
-// window. A competing settings write invalidates the entire pending commit.
-fn sweep(store: &crate::assistants::store::Store, source: &crate::assistant_memory::store::Memory, now: u64)
-    -> Vec<(PathBuf, Preferences, Preferences)>
-{
-    let snapshot = store.read();
-    let memory = std::cell::OnceCell::new();
-    let mut updates = Vec::new();
-    for owner in snapshot.all() {
-        if !owner.is_active() || owner.other.get("paused").is_some_and(|flag| flag.as_bool() != Some(false)) {
-            continue;
-        }
-        let path = crate::config::data_dir().join("assistant-review").join(format!("{}.json", owner.id.as_str()));
-        let Ok(prefs) = Preferences::read(&path) else { continue };
-        let mut next = prefs.clone();
-        for place in &owner.allowed {
-            let project = place.project.as_str();
-            if !prefs.setting(project).0 { continue }
-            let Ok(at) = Anchor::check(&snapshot, &owner.id, &place.project) else { continue };
-            let book = memory.get_or_init(|| source.inspect());
-            if !matches!(book.found(), crate::assistant_memory::file::Found::Read | crate::assistant_memory::file::Found::Nothing) {
-                return updates;
-            }
-            if prefs.pending(project, now, book.revision()) {
-                next.record(&at, book, now, &candidates(book, &at, &prefs, now));
-            }
-        }
-        if next != prefs && store.read().get(&owner.id).is_some_and(|fresh| fresh.revision == owner.revision) {
-            updates.push((path, prefs, next));
-        }
-    }
-    updates
 }
