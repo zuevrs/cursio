@@ -1067,6 +1067,17 @@ impl Workspace {
         let in_reach = card.project().is_some();
         let editing = card.edit.as_ref().filter(|edit| edit.id == one.id);
         let mut facts: Vec<String> = Vec::new();
+        let review = card.book.review(one, crate::manager_notes::now());
+        if in_reach && one.is_accepted() {
+            facts.push(if review.delivered {
+                tr!("Sent this version before. New Threads can receive it again.").to_string()
+            } else {
+                tr!("Eligible for new Threads within the context limit. No delivery recorded for this version.").to_string()
+            });
+            if review.due {
+                facts.push(tr!("Review due after 30 days. Still active.").to_string());
+            }
+        }
         if one.state == State::Proposed {
             facts.push(tr!("Waiting for your yes").to_string());
         } else if one.required {
@@ -1184,9 +1195,23 @@ impl Workspace {
                     this.notes_choose_agent(Some(rule.clone()), window, cx);
                 }));
             }
+            if in_reach && one.is_accepted() && review.due {
+                let current = id.clone();
+                acts.push(self.notes_button(format!("assistant-notes-review-{at}"), tr!("Still current"), widgets::Kind::Quiet, cx, move |this, _, cx| {
+                    let _ = this.notes_change(|book, now, snapshot, who, project| {
+                        let anchor = anchor_of(snapshot, who, project)?;
+                        book.reaffirm(&anchor, &current, seen, now)
+                    }, cx);
+                }));
+            }
             if in_reach && !one.before.is_empty() {
                 let back = id.clone();
-                acts.push(self.notes_button(format!("assistant-notes-undo-{at}"), tr!("Undo"), widgets::Kind::Quiet, cx, move |this, _, cx| this.notes_undo(back.clone(), seen, cx)));
+                let label = if one.before.first().is_some_and(|prior| prior.reach != one.reach) {
+                    tr!("Restore Project scope")
+                } else {
+                    tr!("Undo")
+                };
+                acts.push(self.notes_button(format!("assistant-notes-undo-{at}"), label, widgets::Kind::Quiet, cx, move |this, _, cx| this.notes_undo(back.clone(), seen, cx)));
             }
             let words = if one.state == State::Proposed { tr!("Dismiss") } else { tr!("Remove") };
             let gone = id.clone();
