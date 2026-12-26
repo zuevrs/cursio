@@ -151,3 +151,15 @@ fn three_stand_in_agents_make_the_same_rows_and_each_names_its_own_card() {
     assert_eq!(agents, ["claude", "codex", "omp"].map(super::lines::agent_name));
     assert!(rows.iter().all(|row| row.unusable.is_none()));
 }
+
+#[test]
+fn cyrillic_case_resolves_the_same_id_and_keeps_distinct_prefix_matches() {
+    let (store, one, _) = world("cyrillic");
+    let short = project_assistant(&store, "Алёна", &one);
+    let long = project_assistant(&store, "Алёна Тест", &one);
+    let read = store.read();
+    let rows = choices(&read, "", &one, "аЛЁНА", ready);
+    assert_eq!(rows.iter().map(|row| &row.id).collect::<Vec<_>>(), [&short, &long]);
+    assert!(rows.iter().all(|row| !row.twin));
+    assert!(choices(&read, "", &one, "АлёнаX", ready).is_empty());
+}

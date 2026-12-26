@@ -572,7 +572,9 @@ impl ChatView {
                 }
                 // The assistants that a message can be handed to from here stand after the hints and before the files, as a name that is typed is a name that the person knows: a word that asks for
                 // another kind of mention (`folder:`, `git:`) or for the Threads alone names none.
-                if !alone && !chat_offer::git_asked(&word.typed) && !word.typed.contains(':') {
+                if !alone && !chat_offer::git_asked(&word.typed) && !word.typed.contains(':')
+                    && hand_over::chosen_word(&text, &word.range)
+                {
                     let at = rows.iter().rposition(|row| matches!(row, Offer::Hint(_) | Offer::Context(_))).map_or(0, |at| at + 1);
                     // Return on an exact name reviews it even when a file or a longer name also matches.
                     let mut assistants = self.assistant_rows(&word.typed, cx);

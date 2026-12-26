@@ -265,3 +265,17 @@ fn words_said_aloud_in_a_thread_that_can_be_spoken_with_name_no_assistant_and_le
     cx.update(|cx| assert_eq!(view.read(cx).draft(cx), "check this @mi", "the half-written name is still in the field"));
     assert_eq!(offered(cx, &view), ["Mira"], "and its list is as it was");
 }
+
+#[gpui_kit::test]
+fn repeated_address_reviews_one_recipient_and_preserves_literal_text(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = window_with_assistants(cx, "at-assistant-repeat");
+    let (heard, _subscription) = told(cx, &view);
+    let draft = "@MIRA @mira check `use @Kit here` me@Kit @Mi";
+    type_all(cx, handle, &view, draft);
+    choose(cx, handle, &view, "Mira");
+    let events = heard.borrow();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].assistant, "a-mira");
+    assert_eq!(events[0].words, "check `use @Kit here` me@Kit");
+    cx.update(|cx| assert_eq!(view.read(cx).draft(cx), draft));
+}

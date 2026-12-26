@@ -41,33 +41,61 @@ pub(super) struct Naming {
 
 /// The words of `draft` that name something with `@` in full: `@name` that begins a word and ends at a space or the end of the field, or `@"name with spaces"` in the same place. What is inside a word
 /// (`me@home`) is no such word, and a mark that goes on after a name (`@kit,`) is part of the name that it says, which no assistant has.
-pub(super) fn namings(draft: &str) -> Vec<Naming> {
+fn candidates(draft: &str) -> Vec<Naming> {
     let mut found = Vec::new();
     let mut from = 0;
-    while let Some(next) = draft.get(from..).and_then(|rest| rest.find('@')) {
+    while let Some(next) = draft[from..].find(['@', '`', '"', '“', '«']) {
         let begin = from + next;
-        from = begin + 1;
-        if draft.get(..begin).and_then(|before| before.chars().next_back()).is_some_and(|before| !before.is_whitespace()) {
+        let mark = draft[begin..].chars().next().unwrap();
+        from = begin + mark.len_utf8();
+        let boundary = draft[..begin].chars().next_back().is_none_or(char::is_whitespace);
+        // Code and quoted prose are literal, including names surrounded by spaces.
+        if mark == '`' {
+            let ticks = draft[begin..].trim_start_matches('`');
+            let width = draft.len() - begin - ticks.len();
+            let fence = &draft[begin..begin + width];
+            let Some(close) = ticks.find(fence) else { break };
+            from = begin + width + close + width;
+            continue;
+        }
+        if mark != '@' {
+            if boundary {
+                let end = match mark { '“' => '”', '«' => '»', _ => '"' };
+                if let Some(close) = draft[from..].find(end) {
+                    from += close + end.len_utf8();
+                }
+            }
+            continue;
+        }
+        if !boundary {
             continue;
         }
         let rest = &draft[begin + 1..];
         let (name, taken) = match rest.strip_prefix('"') {
             Some(quoted) => match quoted.find('"') {
                 Some(close) => (&quoted[..close], close + 2),
-                None => continue,
+                None => break,
             },
             None => {
                 let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
                 (&rest[..end], end)
             }
         };
-        if name.is_empty() || rest.get(taken..).and_then(|after| after.chars().next()).is_some_and(|after| !after.is_whitespace()) {
+        from = begin + 1 + taken;
+        if name.contains(['@', '`']) || rest.get(taken..).and_then(|after| after.chars().next()).is_some_and(|after| !after.is_whitespace()) {
             continue;
         }
         found.push(Naming { at: begin, word: draft[begin..begin + 1 + taken].to_string(), name: name.to_string() });
-        from = begin + 1 + taken;
     }
     found
+}
+
+pub(super) fn namings(draft: &str) -> Vec<Naming> {
+    candidates(draft).into_iter().filter(|word| !word.name.is_empty()).collect()
+}
+
+pub(super) fn chosen_word(draft: &str, range: &std::ops::Range<usize>) -> bool {
+    candidates(draft).iter().any(|word| word.at == range.start && word.at + word.word.len() == range.end)
 }
 
 /// Where the word `word` that stood at `at` of `draft` goes from the field, with the one space after it that goes with it.
@@ -127,7 +155,10 @@ impl ChatView {
     pub(super) fn hand_over(&mut self, row: &chat_offer::AssistantRow, range: std::ops::Range<usize>, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         let draft = self.composer.read(cx).value().to_string();
-        let (Some(typed), Some(before)) = (draft.get(range.clone()), draft.get(..range.start)) else { return };
+        if !chosen_word(&draft, &range) {
+            return;
+        }
+        let typed = &draft[range.clone()];
         // Resolve full names on either side of the chosen word before opening review.
         let mut beside: Vec<(Naming, chat_offer::AssistantRow)> = Vec::new();
         let mut spans = vec![span_of(&draft, range.start, typed)];
@@ -146,18 +177,16 @@ impl ChatView {
                 beside.push((word, other));
             }
         }
+        if ambiguous {
+            self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Choose an assistant from the list"), cx));
+            return;
+        }
         if !beside.is_empty() {
-            if ambiguous {
-                self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Choose an assistant from the list"), cx));
-                return;
-            }
             let words = group_words(&draft, &mut spans);
             self.hand_over_pair(row, &range, &draft, beside, words, cx);
             return;
         }
-        // The word and one space after it go; a line that is not the word's own is as it was.
-        let end = range.end + draft.get(range.end..).map_or(0, |rest| usize::from(rest.starts_with([' ', '\t'])));
-        let words = format!("{before}{}", draft.get(end..).unwrap_or_default()).trim().to_string();
+        let words = without(&draft, &spans).trim().to_string();
         let (selection, files) = (self.bar_words().unwrap_or_default(), self.attached());
         // Where something would go with the name, a row that cannot be chosen here says why. Where only the name was written nothing goes: it asks for the conversation with the assistant, which
         // is held in the assistant's own Project, so that the folder of this Thread is no reason to refuse it, and the window says what is the matter where the assistant itself cannot be opened.
@@ -298,6 +327,23 @@ mod group_tests {
         assert_eq!(without(draft, &spans), "check with and now mail@host");
         assert_eq!(group_words(draft, &mut spans.clone()), draft);
         assert_eq!(group_words("@A check @B", &mut [9..11, 0..3]), "check");
+    }
+
+    #[test]
+    fn literal_and_partial_addresses_stay_in_the_message() {
+        let draft = "почта a@Kit `use @Kit here` «ask @Kit now» ```rs\n@Kit\n``` @МиРа @\"Ada Kit\"";
+        let names = namings(draft);
+        assert_eq!(names.iter().map(|word| word.name.as_str()).collect::<Vec<_>>(), ["МиРа", "Ada Kit"]);
+        for (at, _) in draft.match_indices("@Kit") {
+            assert!(!chosen_word(draft, &(at..at + 4)));
+        }
+        assert!(!chosen_word(draft, &(names[1].at..names[1].at + 5)));
+        assert!(chosen_word(draft, &(names[1].at..draft.len())));
+        for literal in ["@\"Ada @Kit now", "@\"Ada\"suffix", "@Kit@mail", "@@Kit", "`code @Kit"] {
+            assert!(namings(literal).is_empty());
+        }
+        assert!(chosen_word("@", &(0..1)));
+        assert!(namings("@").is_empty());
     }
 
     #[test]
