@@ -2048,12 +2048,17 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
                 );
             }
             chat_states::Action::SignIn => {
+                let expected_owner = this.login_owner(cx);
                 let (view, said) = (view.clone(), words.to_string());
                 action_els.push(
                     named(
                         error_button_as(Button::new(("chat-error-sign-in", ix)).label(label), first, theme, cx).key_context(crate::controls::stop_context("chat-error-sign-in")).on_click(move |_: &ClickEvent, _, cx| {
                             // The card offers `Try again` from now on: the person is gone to sign in, and what is left is to say the turn again.
                             view.update(cx, |this, cx| {
+                                if this.login_owner(cx) != expected_owner {
+                                    return;
+                                }
+                                this.remember_login(cx);
                                 this.sign_in_asked = Some((ix, said.clone()));
                                 cx.emit(ChatEvent::OpenTerminal);
                                 cx.notify();
@@ -2095,12 +2100,17 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
             }
             // The sign-in of an agent whose own screen a Thread cannot open is done on its page in Settings, Agents, which opens over this Thread (`Shell::open_agent_settings`).
             chat_states::Action::AgentSettings(vendor) => {
+                let expected_owner = this.login_owner(cx);
                 let (view, said) = (view.clone(), words.to_string());
                 action_els.push(
                     named(
                         error_button_as(Button::new(("chat-error-agent-settings", ix)).label(label), first, theme, cx).key_context(crate::controls::stop_context("chat-error-agent-settings")).on_click(move |_: &ClickEvent, _, cx| {
                             // As `Sign in` does: the card offers `Try again` once the person has gone to sign in on that page.
                             view.update(cx, |this, cx| {
+                                if this.login_owner(cx) != expected_owner {
+                                    return;
+                                }
+                                this.remember_login(cx);
                                 this.sign_in_asked = Some((ix, said.clone()));
                                 cx.emit(ChatEvent::AgentSettings(vendor));
                                 cx.notify();

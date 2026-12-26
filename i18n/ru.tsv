@@ -13408,3 +13408,5 @@ Skipped: {count} · Last due: {due} · {reason}	Пропущено запуск�
 Source Thread	Исходный Тред
 Result Thread	Тред с результатом
 This Thread is unavailable. Reopen it and try again.	Тред недоступен. Откройте его заново и повторите попытку.
+Sign-in recovery pending	Вход ещё не восстановлен
+After sign-in, choose Reconnect now in the original Thread. Refresh only updates limits. If sign-in failed, choose Sign in again.	После входа нажмите «Переподключить сейчас» в исходном Треде. Кнопка «Перезапросить» обновляет только лимиты. Если войти не удалось, нажмите «Войти снова».

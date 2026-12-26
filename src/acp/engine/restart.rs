@@ -31,7 +31,35 @@ impl Engine {
     /// The window asks for the agent to be begun again (`Input::RestartAgent`). A turn that is at work is stopped first, as a Stop stops it but with what waits kept, and the agent goes when the turn is over
     /// (`next`); an agent that is quiet goes at once; one that was let go of is brought back with the servers that are current. A press while it is on its way is no second one.
     pub(super) fn restart_agent(&mut self, out: &mut Vec<Out>) {
-        if !self.chat.on || self.waking || self.restart_after_stop {
+        if !self.chat.on || self.restart_after_stop {
+            return;
+        }
+        // An external login may have finished while the rejected load is
+        // sitting at its picker. Only retire that picker, never an approval,
+        // an authentication in flight, a fork or a pending account switch.
+        if self.phase == Phase::Auth(0) && self.recovery.reviewing && self.signing.is_none()
+            && self.opts.auth.is_none() && self.opts.fork.is_none() && self.switching.is_none()
+            && self.opts.side.is_none() && self.forked.is_none()
+            && (if self.waking {
+                self.session.as_deref().is_some_and(|id| !id.trim().is_empty())
+            } else {
+                self.opts.resume.as_deref().is_some_and(|id| !id.trim().is_empty()
+                    && self.session.as_deref().is_none_or(|current| current == id))
+            })
+            && self.asks.len() == 1 && matches!(self.asks.front().map(|ask| &ask.what), Some(What::SignIn { .. }))
+        {
+            if self.profile_blocked(out) {
+                return;
+            }
+            if let Some(ask) = self.asks.pop_front() {
+                self.window(out, chat::Event::Answered { id: ask.chat_id, label: None, ok: false });
+            }
+            self.return_pending(out);
+            out.push(Out::Restart);
+            self.initialize(out);
+            return;
+        }
+        if self.waking {
             return;
         }
         if let Some(words) = self.restart_refused() {

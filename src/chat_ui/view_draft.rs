@@ -1401,6 +1401,7 @@ impl ChatView {
         self.settle_continue_offer(cx);
         // What was said and is not yet in the rows is asked of them once they are to be read, and the file of it is written when it changed (`unsent.rs`).
         self.sends_follow(cx);
+        self.follow_login(cx);
         // The message that was set for a later moment is taken in from its file, once, and the file is written when it changed (`later_send.rs`).
         self.later_follow(cx);
         // A change of the model or of the effort that the agent makes by itself is said in the Thread at once (`model_change.rs`).

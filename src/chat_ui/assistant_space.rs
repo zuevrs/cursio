@@ -620,7 +620,12 @@ impl ChatView {
             .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text).child(SharedString::from(label)))
             .child(div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child({
                 let terminal = self.terminal.read(cx);
-                overview::thread_status(terminal.chat(), terminal.lost || terminal.exited.is_some()).label()
+                let status = overview::thread_status(terminal.chat(), terminal.lost || terminal.exited.is_some());
+                if self.login_pending(cx) && status != overview::ThreadState::Offline {
+                    overview::ThreadState::SignIn.label()
+                } else {
+                    status.label()
+                }
             }))
             .child(glyph(assets::ARROW_RIGHT, crate::controls::ICON_SMALL, dim(theme)))
             .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {

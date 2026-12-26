@@ -2250,6 +2250,7 @@ pub struct ChatView {
     /// The failed turn (the row of its footer and the words it ended with) whose `Sign in` was pressed: the person has gone to sign in, so the card offers `Try again` as well,
     /// which it did not before the press because it cannot pass until the sign-in is done (`failure_ways`).
     sign_in_asked: Option<(usize, String)>,
+    login_recovery: sign_in_way::reconnect::Recovery,
     /// Whether this view draws the foot over its field, where the way out of a failed turn stands as a card (`foot`): the Thread does at every frame, and the card
     /// of a side lists rows only, so the way out of its failed turn stays on the line of the turn.
     draws_foot: std::cell::Cell<bool>,
@@ -3101,6 +3102,7 @@ impl ChatView {
             send_again: None,
             error_dismissed: None,
             sign_in_asked: None,
+            login_recovery: Default::default(),
             draws_foot: std::cell::Cell::new(false),
             undrawn: None,
             drawn: false,
@@ -3182,6 +3184,7 @@ impl ChatView {
             }
         }
         view.draft_restore(window, cx);
+        view.follow_login(cx);
         // A local pane can finish a turn while no window is open. Its rows may already be here and no more news will come.
         // Settle the saved sends now, before another restart can bring back the same session without those rows.
         if local && view.readable_log(cx).is_some_and(|log| log.items.ended_users() > 0) {

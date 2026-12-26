@@ -859,6 +859,9 @@ impl ChatView {
             self.sign_in_opens(&ask, &mut spec, cx);
             // And, where the agent's own screen refused the account and the person is back from it, what it said and what is left to do (`sign_in_refused`).
             self.sign_in_refused_notes(&mut spec, cx);
+            if self.login_pending(cx) {
+                spec.notes.push(tr!("Sign-in recovery pending").to_owned());
+            }
         }
         self.ask.permit = spec.permits() && !self.ask.draft.shut;
         let theme = self.theme;
@@ -932,7 +935,8 @@ impl ChatView {
                 dock.drag_over::<ExternalPaths>(move |style, _, _, _| ask_card::dropping(style, theme))
                     .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| this.ask_attach(dropped.paths(), cx)))
             })
-            .child(card);
+            .child(card)
+            .when(ask.shape.sign_in, |dock| dock.children(self.reconnect_button(cx)));
         // The next question of a set is the same tray, which the pager goes on in: it does not come up again, its rows clear in (`ask_card::comes_up`, `ask_pager_motion_gui.sh`).
         if !comes {
             return Some(dock.into_any_element());

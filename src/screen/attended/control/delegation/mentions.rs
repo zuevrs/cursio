@@ -122,4 +122,3 @@ mod tests {
         assert!(m.first_visible(["Очистить"].into_iter()).is_none());
     }
 }
-

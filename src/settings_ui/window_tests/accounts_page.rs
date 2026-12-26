@@ -168,6 +168,9 @@ fn sign_in_return_and_retry_stay_with_the_requested_profile(cx: &mut TestAppCont
         assert!(drawn(cx, handle).has("accounts-return-claude-team"));
         assert!(!drawn(cx, handle).has("accounts-return-claude-work"));
         press_into(cx, handle, &view, "accounts-refresh-claude-team");
+        assert!(drawn(cx, handle).has("accounts-return-claude-team"));
+        assert!(!drawn(cx, handle).has("accounts-return-claude-work"));
+        press_into(cx, handle, &view, "accounts-dismiss-claude-team");
         assert!(!drawn(cx, handle).has("accounts-return-claude-team"));
         assert_eq!(tabs.borrow().len(), attempt);
     }

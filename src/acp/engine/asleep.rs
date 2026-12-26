@@ -308,6 +308,24 @@ mod login_tests {
     }
 
     #[test]
+    fn external_reauth_reloads_only_the_requested_session_without_a_second_login() {
+        let mut talk = expired();
+        talk.ev(Ev::LoginDone(Err("cancelled".into())));
+        assert!(talk.engine.phase == Phase::Auth(0));
+        talk.heard();
+        talk.says(chat::Input::RestartAgent);
+        talk.says(chat::Input::RestartAgent);
+        hello(&mut talk);
+        assert_eq!(talk.sent.last().unwrap()["params"]["sessionId"], "old");
+        let id = last_id(&talk);
+        talk.hears(json!({"jsonrpc":"2.0", "id":id, "result":{"sessionId":"old"}}));
+        assert!(talk.engine.phase == Phase::Idle);
+        assert_eq!(talk.logins.len(), 1);
+        assert!(!talk.sent_methods().iter().any(|method| method == "session/prompt"));
+        assert_eq!(talk.sent_methods().iter().filter(|method| *method == "session/load").count(), 2);
+    }
+
+    #[test]
     fn a_confirmed_session_can_expire_again_without_automatically_repeating_login() {
         let mut talk = expired();
         talk.ev(Ev::LoginDone(Ok(())));

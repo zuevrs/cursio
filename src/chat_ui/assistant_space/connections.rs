@@ -51,7 +51,10 @@ fn account_of(log: &chat::ChatLog) -> Account {
     } else {
         *log.items.memo_for("assistant-account", start, move |rows| chat::sign_in_signs::of_rows(rows.get(start..).unwrap_or_default()))
     };
-    state::account(ended, signing, required, replies)
+    // Answered cards stay in the transcript. The durable recovery hint is
+    // scoped by the view, and only a live card can offer authentication.
+    let waiting = required && log.asked().is_some_and(|ask| ask.shape.sign_in);
+    state::account(ended, signing, waiting, replies)
 }
 
 fn tools_status(row: &tools_list::Row) -> String {
@@ -100,7 +103,8 @@ impl ChatView {
             Door::Toolbox if self.local => cx.emit(ChatEvent::AssistantSpace(Act::Toolbox)),
             Door::Toolbox => cx.notify(),
             Door::Notifications => cx.emit(ChatEvent::AssistantSpace(Act::Notifications)),
-            Door::Account if expected.is_some() && self.settings_agent(cx) == expected => self.open_settings(window, cx),
+            Door::Account if expected.is_some() && self.settings_agent(cx) == expected
+                && self.terminal.read(cx).chat().is_some_and(|log| account_of(log) != Account::Signing) => self.open_settings(window, cx),
             Door::Account => cx.notify(),
             Door::Thread => self.open_space_thread(window, cx),
         }
@@ -166,7 +170,10 @@ impl ChatView {
         let theme = self.theme;
         let mut sections = Vec::new();
         let log = self.terminal.read(cx).chat().filter(|_| agent.is_some());
-        let account = log.map_or(Account::Unavailable, account_of);
+        let account = match log.map_or(Account::Unavailable, account_of) {
+            Account::Unknown | Account::Responded if self.login_pending(cx) => Account::Required,
+            status => status,
+        };
         let mut thread = Vec::new();
         if let Some(id) = agent.filter(|_| self.local) {
             let account_note = named(div().w_full().flex_none().px(px(S2)).text_size(px(WORDS)).text_color(dim(theme))
@@ -235,7 +242,7 @@ impl ChatView {
             sections.push(named(div().w_full().flex_none().text_size(px(WORDS)).text_color(dim(theme))
                 .child(tr!("Manage connections on the agent’s computer")), || "assistant-space-remote-tools".to_string()).into_any_element());
         }
-        if let Some(id) = agent.filter(|_| !account.reconnect() && self.settings_agent(cx) == agent) {
+        if let Some(id) = agent.filter(|_| account != Account::Signing && self.settings_agent(cx) == agent) {
             sections.push(super::settings::grouped(theme, vec![
                 self.connection_line(tr!("Agent settings"), id.spec().display_name.to_owned(),
                     ("assistant-space-account", Door::Account), cx),
@@ -284,6 +291,8 @@ mod tests {
             shape: Shape { sign_in: true, ..Shape::default() },
         });
         assert_eq!(account_of(&log), Account::Required);
+        log.apply(Event::Answered { id: 1, label: None, ok: false });
+        assert!(!account_of(&log).reconnect());
         log.voices.push((log.items.len(), "Claude".into()));
         log.who = "Codex".into();
         assert_eq!(account_of(&log), Account::Unknown);

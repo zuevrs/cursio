@@ -75,7 +75,13 @@ fn every_word_the_tool_lists_is_a_word_the_adapter_reads() {
         assert!(read(&request).is_ok(), "{op}: {:?}", read(&request));
     }
     let kinds = words(&schema["properties"]["action"]["properties"]["kind"]["enum"]);
-    assert_eq!(kinds.len(), 5);
+    // The protocol still decodes five kinds. The only live MCP host is
+    // the Mac press adapter, so both schema views must offer exactly that.
+    assert_eq!(kinds, ["press"]);
+    let variants = schema["properties"]["action"]["oneOf"].as_array().unwrap();
+    let nested: Vec<_> = variants.iter().flat_map(|v| words(&v["properties"]["kind"]["enum"])).collect();
+    assert_eq!(nested, kinds);
+    assert!(schema["properties"]["action"]["properties"].get("value").is_none());
     for kind in kinds {
         let action = if matches!(kind.as_str(), "press" | "focus") { json!({ "kind": kind }) } else { json!({ "kind": kind, "value": "x" }) };
         let request = with(json!({ "op": "act", "frame": "f", "selector": { "id": "e1" }, "action": action }));

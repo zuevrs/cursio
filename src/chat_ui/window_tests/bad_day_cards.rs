@@ -78,3 +78,42 @@ fn the_band_of_a_program_that_found_no_node_has_the_button_that_types_the_line_w
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn the_reopened_thread_offers_a_manual_reconnect_only_for_its_own_login(cx: &mut TestAppContext) {
+    use crate::vendors::session_actions::{Route, Said};
+    let _state = crate::scrollsave::use_test_draft_dir("login-card");
+    let (_guard, handle, terminal, view) = chat_window(cx, true, signed_out("Claude"));
+    let declared = |profile: &str| {
+        let mut said = Said::starting(2, "claude", Route::Acp);
+        said.on_account(Some(std::path::Path::new(profile)), true);
+        Event::Declared { said }
+    };
+    cx.update_window(handle, |_, window, cx| {
+        terminal.update(cx, |term, cx| {
+            term.set_draft_scope(Some("assistant-alpha".into()));
+            term.hears(&[declared("selected")], cx);
+        });
+        view.update(cx, |view, cx| view.follow_login(cx));
+        drawn(window, cx);
+        click_on(window, cx, "chat-error-agent-settings");
+        assert!(drawn(window, cx).contains_key("chat-account-reconnect"));
+        for (binding, profile, expected) in [
+            ("assistant-beta", "selected", false),
+            ("assistant-alpha", "neighbor", false),
+            ("assistant-alpha", "selected", true),
+        ] {
+            terminal.update(cx, |term, cx| {
+                term.set_draft_scope(Some(binding.into()));
+                term.hears(&[declared(profile)], cx);
+            });
+            view.update(cx, |view, cx| {
+                view.login_recovery = Default::default();
+                view.follow_login(cx);
+                assert_eq!(view.login_pending(cx), expected);
+                cx.notify();
+            });
+            assert_eq!(drawn(window, cx).contains_key("chat-account-reconnect"), expected);
+        }
+    }).unwrap();
+}

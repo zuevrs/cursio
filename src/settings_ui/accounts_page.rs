@@ -26,6 +26,7 @@ use std::time::Duration;
 
 pub(super) mod access;
 mod sign_out;
+mod reminder;
 // A read that a test holds on its way back to the window, to see what the card does with a reply that comes late.
 #[cfg(all(test, feature = "offscreen"))]
 pub(in crate::settings_ui) mod held;
@@ -152,16 +153,25 @@ impl SettingsView {
         #[cfg(all(test, feature = "offscreen"))]
         let held = self.accounts_page.held.clone();
         self.accounts_page.reading = Some(cx.spawn(async move |this, cx| {
-            let read = cx
+            let (read, pending) = cx
                 .background_executor()
                 .spawn(async move {
                     let read = read_all(&base);
+                    let mut pending = HashMap::new();
+                    for agent in &read {
+                        for row in &agent.rows {
+                            let folder = &row.info.dir;
+                            if let Some(runs) = reminder::load(&base, accounts::product_slug(agent.product), folder) {
+                                pending.insert(folder.clone(), (agent.product, runs));
+                            }
+                        }
+                    }
                     // A test that holds the reads has this one wait, with what it read, before the window hears of it.
                     #[cfg(all(test, feature = "offscreen"))]
                     if let Some(wait) = held {
                         let _ = wait.await;
                     }
-                    read
+                    (read, pending)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -170,10 +180,8 @@ impl SettingsView {
                     this.accounts_read(cx);
                     return;
                 }
-                if this.accounts_page.read.as_ref() != Some(&read) {
-                    this.accounts_page.sign_in.retain(|dir, (product, _)| {
-                        read.iter().any(|agent| agent.product == *product && agent.rows.iter().any(|row| row.info.dir == *dir))
-                    });
+                if this.accounts_page.read.as_ref() != Some(&read) || this.accounts_page.sign_in != pending {
+                    this.accounts_page.sign_in = pending;
                     this.accounts_page.read = Some(read);
                     cx.notify();
                 }
@@ -267,8 +275,8 @@ impl SettingsView {
             return;
         }
         self.account_switch_cancel(cx);
-        self.accounts_page.sign_in.remove(dir);
-        let Some(sign_in) = account_row::sign_in(product, dir) else {
+        let Some(sign_in) = account_row::sign_in(product, dir)
+            .filter(|login| reminder::save(&self.accounts_base(), accounts::product_slug(product), dir, login.runs)) else {
             self.accounts_page.sign_outs.insert(dir.to_path_buf(), sign_out::Step::Said {
                 words: tr!("Sign-in did not open. Check the folder and try again.").to_string(),
                 failed: true,
@@ -297,7 +305,6 @@ impl SettingsView {
         let Some(plan) = sign_out::plan_for(crate::os_shell::typed_form(), product, dir) else { return };
         let asking = matches!(self.accounts_page.sign_outs.get(dir), Some(sign_out::Step::Asking { .. }));
         let sure = matches!(self.accounts_page.sign_outs.get(dir), Some(sign_out::Step::Sure));
-        access::finish(&mut self.accounts_page.sign_in, product, dir);
         match plan {
             _ if asking => {}
             sign_out::Plan::Type(tab) => {
@@ -338,7 +345,11 @@ impl SettingsView {
             };
             let _ = this.update(cx, |this, cx| {
                 let step = match said {
-                    Ok(SignedOut::Done) => sign_out::Step::Said { words: sign_out::signed_out(&profile), failed: false },
+                    Ok(SignedOut::Done) => {
+                        reminder::dismiss(&this.accounts_base(), accounts::product_slug(product), &dir);
+                        access::finish(&mut this.accounts_page.sign_in, product, &dir);
+                        sign_out::Step::Said { words: sign_out::signed_out(&profile), failed: false }
+                    }
                     Ok(SignedOut::Failed(why)) => {
                         cx.emit(SettingsEvent::TypeInNewTab(typed.line.clone()));
                         sign_out::Step::Said { words: sign_out::failed(agent, &profile, &why, &typed), failed: true }
@@ -525,6 +536,7 @@ impl SettingsView {
         let place = place_words(place).map(|words| named(card_kit::tail_word(&theme, words), { let name = format!("accounts-place-{at}"); move || name }));
         // The buttons keep to the right edge where they stand beside the name and where they wrap under a name too long for the line (the auto margin takes the room that the name leaves).
         let returning = self.accounts_page.sign_in.get(&info.dir).filter(|(of, _)| *of == product);
+        // This check updates limits. Only the original Thread can confirm a reconnect.
         let retry = returning.map(|_| {
             let name = format!("accounts-refresh-{at}");
             let folder = info.dir.clone();
@@ -551,9 +563,6 @@ impl SettingsView {
                                 return;
                             }
                             this.catalogue_check(&id, cx);
-                            if this.catalogue_busy(&id) {
-                                access::finish(&mut this.accounts_page.sign_in, product, &folder);
-                            }
                         }
                         this.accounts_read_again(cx);
                         cx.notify();
@@ -572,6 +581,8 @@ impl SettingsView {
                         if this.page == Page::Agents && this.catalogue.agent_page.picked_vendor() == Some(product.spec().id)
                             && access::finish(&mut this.accounts_page.sign_in, product, &folder)
                         {
+                            reminder::dismiss(&this.accounts_base(), accounts::product_slug(product), &folder);
+                            this.accounts_read_again(cx);
                             cx.notify();
                         }
                     })),
@@ -616,7 +627,7 @@ impl SettingsView {
             Some(note(words, if failed { theme.danger } else { theme.text_dim }, format!("accounts-sign-out-said-{at}")))
         } else if let Some((_, runs)) = returning {
             let instruction = if *runs { tr!("Complete sign-in in the new tab.") } else { tr!("In the new tab press Return, then type /login.") };
-            Some(note(format!("{} {}", instruction, tr!("If you canceled, choose Sign in again. After signing in, return to the original Thread and retry. Refresh updates limits only.")), theme.text_dim, format!("accounts-return-{at}")))
+            Some(note(format!("{} {}", instruction, tr!("After sign-in, choose Reconnect now in the original Thread. Refresh only updates limits. If sign-in failed, choose Sign in again.")), theme.text_dim, format!("accounts-return-{at}")))
         } else {
             None
         };

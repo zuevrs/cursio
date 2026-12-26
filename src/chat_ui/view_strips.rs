@@ -679,6 +679,11 @@ impl ChatView {
             forget_named("chat-subagents");
             return None;
         }
+        if log.working.is_none() && self.login_pending(cx) {
+            let label = if self.login_recovery.checking() { tr!("Reconnecting…") } else { tr!("Sign-in recovery pending") };
+            return Some(named(pill.child(div().min_w_0().truncate().child(label))
+                .children(self.reconnect_button(cx)), || "chat-login-pending".to_string()).into_any_element());
+        }
         let Some(working) = log.working.as_ref() else {
             forget_named("chat-subagents");
             return None;

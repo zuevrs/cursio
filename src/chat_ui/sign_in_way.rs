@@ -136,3 +136,164 @@ impl ChatView {
         named(button, || name.to_string()).into_any_element()
     }
 }
+
+pub(super) mod reconnect;
+
+fn completed_turns(log: &chat::ChatLog) -> usize {
+    let start = log.voices.last().map_or(0, |voice| voice.0).max(log.brief_rows).max(log.history);
+    if log.items.is_filed() || start >= log.items.len() || log.previewing() {
+        return 0;
+    }
+    // A tool call or a partial reply can precede an authentication failure.
+    *log.items.memo_for("login-review", start, move |rows| {
+        rows.get(start..).unwrap_or_default().iter()
+            .filter(|row| matches!(row, chat::Item::Footer { how: chat::How::Fine, .. }))
+            .count()
+    })
+}
+
+impl ChatView {
+    // Use the declared account even when the project default has since moved.
+    // The marker is only an affordance. It cannot supply any restart parameter.
+    pub(super) fn login_owner(&self, cx: &App) -> Option<std::path::PathBuf> {
+        use sha2::{Digest as _, Sha256};
+        let term = self.terminal.read(cx);
+        let log = term.chat()?;
+        let session = term.session().filter(|id| !id.trim().is_empty())?;
+        if term.awaiting_assistant_scope() || log.agentless || log.who.is_empty() || log.cwd.is_empty() || !self.local {
+            return None;
+        }
+        let said = log.declared.as_ref()?;
+        let machine = self.draft_machine(cx);
+        let mut digest = Sha256::new();
+        for field in [machine.as_str(), log.cwd.as_str(), log.who.as_str(), said.agent.as_str(),
+            said.account.as_str(), term.draft_scope_for(Some(session)).unwrap_or_default(), session]
+        {
+            digest.update((field.len() as u64).to_le_bytes());
+            digest.update(field.as_bytes());
+        }
+        let name: String = digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+        Some(crate::scrollsave::draft_state_dir()?.join("login-review").join(name))
+    }
+
+    pub(super) fn follow_login(&mut self, cx: &App) {
+        let Some(owner) = self.login_owner(cx) else { return };
+        let term = self.terminal.read(cx);
+        let Some(log) = term.chat() else { return };
+        let Some(said) = log.declared.as_ref() else { return };
+        let challenge = (!log.items.is_filed()).then(|| log.asked()).flatten()
+            .filter(|ask| ask.shape.sign_in).map(|ask| ask.id)
+            .or_else(|| (log.login || log.agent_signing.is_some()).then_some(0));
+        let loaded = log.ready && !log.over && !log.waking && !log.awaiting_declaration
+            && !term.lost && !term.reconnecting && log.session.as_deref() == term.session()
+            && !log.previewing();
+        let replies = if challenge.is_some() || self.login_recovery.pending(Some(&owner)) {
+            completed_turns(log)
+        } else {
+            0
+        };
+        self.login_recovery.observe(owner, challenge, replies, said.run, loaded);
+        if loaded && challenge.is_none() && log.working.is_some() {
+            self.login_recovery.turn_started(replies);
+        }
+    }
+
+    pub(super) fn remember_login(&mut self, cx: &App) {
+        self.follow_login(cx);
+        if self.login_owner(cx).is_some_and(|owner| self.login_recovery.owner.as_ref() == Some(&owner)) {
+            self.login_recovery.require();
+        }
+    }
+
+    pub(super) fn login_pending(&self, cx: &App) -> bool {
+        self.login_recovery.owner.is_some() && self.login_recovery.pending(self.login_owner(cx).as_deref())
+    }
+
+    pub(super) fn reconnect_button(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let log = self.terminal.read(cx).chat()?;
+        let run = log.declared.as_ref()?.run;
+        let owner = self.login_owner(cx)?;
+        let ask = log.asked().map(|ask| ask.id);
+        if !self.login_recovery.pending(Some(&owner)) || self.login_recovery.checking()
+            || !self.can_reconnect_here(cx)
+        {
+            return None;
+        }
+        let view = cx.weak_entity();
+        Some(self.pill_button("chat-account-reconnect", tr!("Reconnect now"), move |_: &ClickEvent, _, cx| {
+            let _ = view.update(cx, |this, cx| this.reconnect_account(&owner, run, ask, cx));
+        }))
+    }
+
+    fn can_reconnect_here(&self, cx: &App) -> bool {
+        let term = self.terminal.read(cx);
+        let Some(log) = term.chat() else { return false };
+        if !log.watches_accounts() || log.items.is_filed() || log.asleep {
+            return false;
+        }
+        // A restored load can be waiting at its own sign-in picker while
+        // history is still a preview. Leave every other question in place.
+        let allowed = log.asked().map_or(log.ready && !log.previewing(), |ask| ask.shape.sign_in);
+        allowed && self.local && !log.over && !log.login && log.agent_signing.is_none()
+            && !log.awaiting_declaration && log.working.is_none()
+            && !term.lost && !term.reconnecting && !self.restarting
+            && log.session.is_some() && log.session.as_deref() == term.session()
+    }
+
+    fn reconnect_account(&mut self, owner: &std::path::Path, run: u32, ask: Option<u64>, cx: &mut Context<Self>) {
+        if self.login_owner(cx).as_deref() != Some(owner) || !self.can_reconnect_here(cx) {
+            return;
+        }
+        let terminal = self.terminal.read(cx);
+        let Some(log) = terminal.chat() else { return };
+        let Some(said) = log.declared.as_ref() else { return };
+        let current = said.run == run && log.asked().map(|ask| ask.id) == ask;
+        if !self.login_recovery.begin(owner, run, current, || {
+            let Some(card) = terminal.agent_card().filter(|spec| spec.key == said.agent) else { return false };
+            let Ok(product) = crate::sessions::Product::try_from(card.id) else { return false };
+            if !crate::vendors::session_actions::Said::full_account_name(&said.account) {
+                return false;
+            }
+            #[cfg(test)]
+            if !crate::testkit::accounts::store_is_named_in_test() {
+                return false;
+            }
+            let base = crate::accounts::accounts_dir();
+            let expected = if said.account.is_empty() {
+                None
+            } else {
+                let Ok(name) = crate::accounts::valid_profile_name(&said.account) else { return false };
+                let dir = crate::accounts::profile_dir_in(&base, product, name);
+                if name != said.account.as_str() || !dir.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
+                    return false;
+                }
+                Some(dir)
+            };
+            crate::accounts::profile_matches(&base, product, terminal.cwd.as_deref(), expected.as_deref())
+        }) {
+            if current && !self.login_recovery.checking() {
+                self.quiet(tr!("The account changed. Switch back to the original account and resume this Thread."), cx);
+            }
+            return;
+        }
+        // The adapter may predate RestartAgent, or decline the request.
+        // Re-enable a manual retry if it never acknowledges a new run.
+        if self.tell(&chat::Input::RestartAgent, cx) {
+            let owner = owner.to_owned();
+            cx.spawn(async move |view, cx| {
+                cx.background_executor().timer(std::time::Duration::from_secs(12)).await;
+                let _ = view.update(cx, |this, cx| {
+                    if this.login_recovery.pending(Some(&owner)) && this.login_recovery.checking()
+                        && this.terminal.read(cx).chat().and_then(|log| log.declared.as_ref()).is_some_and(|said| said.run == run)
+                    {
+                        this.login_recovery.require();
+                        cx.notify();
+                    }
+                });
+            }).detach();
+        } else {
+            self.login_recovery.require();
+        }
+        cx.notify();
+    }
+}
