@@ -103,6 +103,12 @@ fn stamp(file: &std::path::Path) -> Option<(u64, SystemTime)> {
     (meta.is_file() && (1..=MAX_FILE).contains(&meta.len())).then_some((meta.len(), meta.modified().ok()?))
 }
 
+impl Place {
+    pub(crate) fn unchanged(&self) -> bool {
+        stamp(&self.file) == Some(self.seen)
+    }
+}
+
 impl Job {
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::Relaxed)

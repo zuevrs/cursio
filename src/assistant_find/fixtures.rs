@@ -411,15 +411,17 @@ impl Spec {
 
 /// A Thread of the index of the words: the agent's own name for it and what was said in it, in order. Its file is one that is there.
 pub(crate) fn thread(product: Product, native: &str, messages: &[(Who, &str)]) -> Arc<Record> {
+    let file = std::env::current_exe().unwrap();
+    let meta = file.metadata().unwrap();
     Arc::new(Record {
         product,
         id: native.to_string(),
         cwd: "/work/app".to_string(),
         title: format!("Thread {native}"),
         at: 1_000,
-        file: std::env::current_exe().unwrap(),
-        len: 1,
-        stamp: 1,
+        file,
+        len: meta.len(),
+        stamp: crate::session_index::stamp_of(&meta),
         messages: messages.iter().map(|(who, text)| Said { who: *who, at: None, text: (*text).into() }).collect(),
     })
 }
@@ -430,7 +432,11 @@ pub(crate) fn thread_in(folder: &Path, product: Product, native: &str, messages:
     let file = folder.join(format!("{native}.jsonl"));
     std::fs::write(&file, b"{}").unwrap();
     let mut record = thread(product, native, messages);
-    Arc::get_mut(&mut record).expect("a record that nothing else holds").file = file;
+    let meta = file.metadata().unwrap();
+    let row = std::sync::Arc::get_mut(&mut record).unwrap();
+    row.len = meta.len();
+    row.stamp = crate::session_index::stamp_of(&meta);
+    row.file = file;
     record
 }
 

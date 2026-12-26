@@ -304,7 +304,7 @@ fn seconds(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
 }
 
-fn stamp_of(meta: &std::fs::Metadata) -> u64 {
+pub(crate) fn stamp_of(meta: &std::fs::Metadata) -> u64 {
     meta.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map_or(0, |since| since.as_nanos() as u64)
 }
 

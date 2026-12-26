@@ -121,7 +121,11 @@ fn what_the_index_kept_of_a_thread_that_is_gone_is_not_shown() {
     let file = world.top.join("thr-1.jsonl");
     std::fs::write(&file, b"{}").unwrap();
     let mut record = thread(Product::Claude, "thr-1", &[(Who::You, "Count the animals."), (Who::Agent, "I counted one zebra.")]);
-    std::sync::Arc::get_mut(&mut record).unwrap().file = file.clone();
+    let meta = file.metadata().unwrap();
+    let row = std::sync::Arc::get_mut(&mut record).unwrap();
+    row.len = meta.len();
+    row.stamp = crate::session_index::stamp_of(&meta);
+    row.file = file.clone();
     let threads = index(vec![record]);
     assert_eq!(tasks_of(&world.library_find("zebra", Some(&threads))), vec![task.to_string()]);
     std::fs::remove_file(&file).unwrap();

@@ -185,6 +185,8 @@ impl ChatView {
             self.assistant_page.search = None;
             self.assistant_page.saved_search.get_mut().take();
             *self.assistant_page.history_keys.get_mut() = history::Navigation::default();
+            self.assistant_page.folded_history.clear();
+            self.assistant_page.history_scroll.set_offset(gpui_kit::Point::default());
             self.assistant_page.settings = false;
             self.assistant_page.preferences = None;
         }
@@ -226,7 +228,10 @@ impl ChatView {
             return;
         }
         self.assistant_page.settings = false;
-        self.assistant_page.tab = PageTab::Overview;
+        // Returning from a history destination keeps this pane's search.
+        if !self.assistant_page.away || self.assistant_page.tab != PageTab::History {
+            self.assistant_page.tab = PageTab::Overview;
+        }
         self.assistant_page.all_threads = false;
         self.assistant_page.search = None;
         self.assistant_page.saved_search.get_mut().take();
@@ -289,7 +294,7 @@ impl ChatView {
 
     fn result_page(&self, space: &Space, cx: &mut Context<Self>) -> Option<Vec<AnyElement>> {
         let super::evidence::SavedPage { key, title, lines, allowed } = self.evidence.proof.as_ref()?;
-        if !space.tasks.iter().any(|task| task.key == *key) || !allowed(cx) {
+        if !space.tasks.iter().chain(&space.older_tasks).any(|task| task.key == *key) || !allowed(cx) {
             return None;
         }
         let theme = self.theme;
@@ -905,7 +910,7 @@ impl ChatView {
         // other child controls own their keys, including Return on a nonempty draft.
         let page = div().flex_1().min_h_0().flex().flex_col()
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+            .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
                 let key = &event.keystroke;
                 if showing_result && key.key == "escape" && key.modifiers == Default::default() && !event.is_held {
                     cx.stop_propagation();

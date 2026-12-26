@@ -284,6 +284,9 @@ pub struct Space {
     pub avatar: &'static str,
     pub today: Today,
     pub tasks: Vec<Item>,
+    pub older_tasks: Vec<Item>,
+    pub reports: std::collections::HashMap<String, String>,
+    pub older_activity: Vec<Event>,
     pub notes: Vec<Note>,
     pub review_status: String,
     pub chats: Vec<Chat>,
@@ -482,7 +485,11 @@ pub fn build(facts: &Facts<'_>) -> Space {
 
     let mut events = Vec::new();
     let mut tasks = Vec::with_capacity(own.len());
+    let mut reports = std::collections::HashMap::new();
     for task in own {
+        if let Some(report) = &task.report {
+            reports.insert(task.id.as_str().to_owned(), report.text.clone());
+        }
         let detail = context(task, &names);
         tasks.push(item_of(task, &detail));
         events_of_task(task, &detail, &mut events);
@@ -528,9 +535,10 @@ pub fn build(facts: &Facts<'_>) -> Space {
     events.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.key.cmp(&b.key)));
     let mut seen_events = std::collections::HashSet::new();
     events.retain(|event| seen_events.insert(event.key.clone()));
-    events.truncate(MOST);
+    let older_activity = events.split_off(events.len().min(MOST)).into_iter()
+        .filter(|event| event.key.starts_with("run-") || event.key.starts_with("rule-")).collect();
 
-    tasks.truncate(MOST);
+    let older_tasks = tasks.split_off(tasks.len().min(MOST));
     notes.truncate(MOST);
     Space {
         assistant: one.id.as_str().to_string(),
@@ -542,7 +550,7 @@ pub fn build(facts: &Facts<'_>) -> Space {
         has_rules: !one.conversation_rules.trim().is_empty(),
         avatar: avatar_of(&one.id),
         today: Today { line, items },
-        tasks,
+        tasks, older_tasks, reports, older_activity,
         notes,
         review_status: String::new(),
         chats,
