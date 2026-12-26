@@ -19,7 +19,9 @@ const PROFILE: &str = include_str!("piper/voice.sb");
 const FIRST: Duration = Duration::from_secs(8);
 const TOTAL: Duration = Duration::from_secs(25);
 
-#[derive(Clone)]
+mod pcm;
+
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Source {
     binary: PathBuf,
     model: PathBuf,
@@ -53,20 +55,26 @@ impl Source {
     }
 
     pub(super) fn start(self, id: SpeechId, text: &str, pace: Pace) -> Result<Reply, NoVoice> {
-        let line = line(text).ok_or(NoVoice::Unavailable)?;
+        let line = line(text).ok_or_else(|| NoVoice::Failed(
+            tr!("Try a shorter passage with Piper").to_string()
+        ))?;
         let cancel = Arc::new(AtomicBool::new(false));
         let stopped = cancel.clone();
         let (send, receive) = mpsc::sync_channel(256);
         let start = Instant::now();
         std::thread::Builder::new().name("call-voice".into()).spawn(move || {
-            let Some((command, rate)) = self.command(pace) else { return };
+            if stopped.load(Ordering::Acquire) { return; }
+            let Some((command, rate)) = self.command(pace) else {
+                let _ = send.try_send(Chunk::Missing);
+                return;
+            };
             let complete = pump(command, line, &stopped, start, |bytes| {
                 send.try_send(Chunk::Pcm(rate, bytes.to_vec())).is_ok()
             });
             if complete {
                 let _ = send.try_send(Chunk::End);
             }
-        }).map_err(|_| NoVoice::Unavailable)?;
+        }).map_err(|_| NoVoice::Failed(tr!("Check Piper and the audio output, then try again").to_string()))?;
         Ok(Reply { id, receive, cancel, start, began: None, output: None, done: false })
     }
 }
@@ -114,12 +122,14 @@ fn pump(mut command: Command, line: Vec<u8>, cancel: &AtomicBool, start: Instant
     let Ok(mut child) = command.spawn() else { return false };
     drop(command);
     let mut left = line.as_slice();
+    // Reserve one byte to rejoin a sample split across reads without queuing a
+    // separate two-byte audio buffer. Keep each emission within one output block.
     let mut buffer = [0; 12_288];
     let mut total = 0;
     let mut ended = false;
-    let mut sound = false;
+    let mut frames = pcm::Frames::default();
     loop {
-        if cancel.load(Ordering::Acquire) || start.elapsed() >= TOTAL || total == 0 && start.elapsed() >= FIRST {
+        if cancel.load(Ordering::Acquire) || start.elapsed() >= TOTAL || !frames.started() && start.elapsed() >= FIRST {
             break;
         }
         if !left.is_empty() {
@@ -134,12 +144,12 @@ fn pump(mut command: Command, line: Vec<u8>, cancel: &AtomicBool, start: Instant
             }
         }
         if !ended {
-            match pipe.read(&mut buffer) {
+            let offset = frames.prefix(&mut buffer);
+            match pipe.read(&mut buffer[offset..]) {
                 Ok(0) => ended = true,
                 Ok(n) => {
                     total += n;
-                    sound |= buffer[..n].iter().any(|b| *b != 0);
-                    if total > 2_880_000 || !send(&buffer[..n]) { break; }
+                    if total > 2_880_000 || !frames.push(&buffer[..offset + n], &mut send) { break; }
                     continue;
                 }
                 Err(error) if error.kind() == ErrorKind::WouldBlock => {}
@@ -148,7 +158,7 @@ fn pump(mut command: Command, line: Vec<u8>, cancel: &AtomicBool, start: Instant
         }
         if ended {
             match child.try_wait() {
-                Ok(Some(status)) => return status.success() && sound && total % 2 == 0 && left.is_empty(),
+                Ok(Some(status)) => return status.success() && frames.complete() && left.is_empty(),
                 Ok(None) => {}
                 Err(_) => break,
             }
@@ -161,6 +171,7 @@ fn pump(mut command: Command, line: Vec<u8>, cancel: &AtomicBool, start: Instant
 }
 
 enum Chunk {
+    Missing,
     Pcm(u32, Vec<u8>),
     End,
 }
@@ -177,25 +188,30 @@ pub(super) struct Reply {
 
 impl Reply {
     pub(super) fn poll(&mut self) -> Option<Spoke> {
-        let failed = Some(Spoke::Failed(NoVoice::Unavailable));
+        let failed = || Some(Spoke::Failed(NoVoice::Failed(
+            tr!("Check Piper and the audio output, then try again").to_string()
+        )));
         while !self.done {
             let limit = if self.output.is_none() { FIRST } else { TOTAL };
-            if self.start.elapsed() >= limit { return failed; }
+            if self.start.elapsed() >= limit { return failed(); }
             match self.receive.try_recv() {
                 Ok(Chunk::Pcm(rate, bytes)) => {
                     let first = self.output.is_none();
                     if first { self.output = Output::at_rate(rate); }
-                    let Some(output) = &mut self.output else { return failed };
-                    if !output.push(&bytes) { return failed; }
+                    let Some(output) = &mut self.output else { return failed() };
+                    if !output.push(&bytes) { return failed(); }
                     if first { self.began = Some(Instant::now()); }
                 }
+                Ok(Chunk::Missing) => return Some(Spoke::Failed(NoVoice::Failed(
+                    tr!("Check the Piper executable, .onnx model and .onnx.json file, then try again").to_string()
+                ))),
                 Ok(Chunk::End) => self.done = true,
-                Err(TryRecvError::Disconnected) => return failed,
+                Err(TryRecvError::Disconnected) => return failed(),
                 Err(TryRecvError::Empty) => return None,
             }
         }
-        let Some(output) = &self.output else { return failed };
-        if output.busy() { None } else if output.failed() { failed } else { Some(Spoke::Finished) }
+        let Some(output) = &self.output else { return failed() };
+        if output.busy() { None } else if output.failed() { failed() } else { Some(Spoke::Finished) }
     }
 }
 

@@ -109,3 +109,13 @@ fn the_choice_in_the_file_is_what_the_voice_is_given() {
     voice.speech_rate = crate::config::SpeechRate::Slow;
     assert_eq!(chosen_in(&voice), Prefs { voice: "com.example.alex".into(), pace: Pace::Slow, anywhere: false });
 }
+
+#[test]
+fn an_async_failure_reaches_only_the_current_preview() {
+    let old = SpeechId::in_reading(Call::next(), 0);
+    let current = SpeechId::in_reading(Call::next(), 0);
+    let failure = Spoke::Failed(NoVoice::Unavailable);
+    assert_eq!(outcome(current, vec![(old, failure.clone())]), Ok(false));
+    assert_eq!(outcome(current, vec![(old, Spoke::Finished), (current, failure)]), Err(Wrong::Voice(NoVoice::Unavailable)));
+    assert_eq!(outcome(current, vec![(current, Spoke::Finished)]), Ok(true));
+}

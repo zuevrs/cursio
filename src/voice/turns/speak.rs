@@ -109,11 +109,17 @@ pub fn choose_for(prefs: &Prefs, text: &str, hint: &str, installed: &[Voice]) ->
         return Err(NoVoice::Unavailable);
     }
     let chosen = usable.iter().copied().find(|voice| !prefs.voice.is_empty() && voice.id == prefs.voice);
+    if prefs.anywhere && !prefs.voice.is_empty() && chosen.is_none() {
+        return Err(NoVoice::Unavailable);
+    }
     if let Some(voice) = chosen.filter(|_| prefs.anywhere) {
         return Ok(Choice::Voice { id: voice.id.clone() });
     }
     let Some(wanted) = language_of(text, hint) else {
-        return Ok(Choice::System);
+        return Ok(match chosen {
+            Some(voice) => Choice::Voice { id: voice.id.clone() },
+            None => Choice::System,
+        });
     };
     let (language, place) = split(&wanted);
     if let Some(voice) = chosen.filter(|voice| split(&voice.language).0 == language) {
@@ -732,25 +738,30 @@ mod mac {
 
     impl Speaker for MacVoice {
         fn call_voice(&mut self, config: &crate::config::VoiceConfig) {
-            self.local = super::piper::Source::from_paths(&config.piper_binary, &config.piper_model);
+            let next = super::piper::Source::from_paths(&config.piper_binary, &config.piper_model);
+            if self.local != next {
+                self.cut();
+                self.local = next;
+            }
         }
 
         fn prepare(&mut self) {
-            self.parts();
-            self.voices.refresh();
+            if self.local.is_none() {
+                self.parts();
+                self.voices.refresh();
+            }
         }
 
         fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice> {
             let prefs = preferences();
-            if !prefs.anywhere && let Some(local) = self.local.clone() {
-                self.cut();
+            self.cut();
+            if let Some(local) = self.local.clone() {
                 self.reading = Some(local.start(id, text, prefs.pace)?);
                 return Ok(());
             }
             let choice = choose_for(&prefs, text, language, &self.voices.get());
             self.voices.refresh();
             let choice = choice?;
-            self.cut();
             // SAFETY: the utterance is made and set on this thread; the voice is looked up by an id that the system gave a moment ago.
             let utterance = unsafe {
                 let utterance = AVSpeechUtterance::speechUtteranceWithString(&NSString::from_str(text));
@@ -1042,8 +1053,8 @@ mod tests {
         assert_eq!(choose_for(&chosen, english, "", &installed), Ok(Choice::Voice { id: "samantha".into() }));
         // A reply in Russian is not read in an English voice, and Russian is left to the Mac's choice.
         assert_eq!(choose_for(&chosen, "Тесты прошли, сборка зелёная.", "", &installed), Ok(Choice::Voice { id: "milena".into() }));
-        // Numbers have no language, and the system's own voice reads them whatever was chosen.
-        assert_eq!(choose_for(&chosen, "42 17", "", &installed), Ok(Choice::System));
+        // Numbers keep the selected speaker.
+        assert_eq!(choose_for(&chosen, "42 17", "", &installed), Ok(Choice::Voice { id: chosen.voice.clone() }));
     }
 
     #[test]
@@ -1057,6 +1068,13 @@ mod tests {
         let for_fun = Prefs { voice: "whisper".into(), ..Prefs::default() };
         assert_eq!(choose_for(&for_fun, english, "", &installed), Ok(Choice::Voice { id: "samantha".into() }));
         assert_eq!(choose_for(&Prefs::default(), english, "", &installed), choose(english, "", &installed), "nothing chosen is the Mac's choice");
+    }
+
+    #[test]
+    fn a_missing_preview_voice_never_plays_a_substitute() {
+        let installed = [voice("other", "en-US", Grade::Compact)];
+        let prefs = Prefs { voice: "gone".into(), anywhere: true, ..Prefs::default() };
+        assert_eq!(choose_for(&prefs, "Hello", "en", &installed), Err(NoVoice::Unavailable));
     }
 
     #[test]

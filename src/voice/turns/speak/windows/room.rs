@@ -173,8 +173,17 @@ impl Room {
         }
         let Some(output) = self.output.as_mut() else { return };
         output.pace(prefs.pace);
-        match output.say(voice.as_deref(), text) {
-            Ok(stream) => self.live = Some(Live { seq, stream }),
+        // Check again inside SAPI after token selection, immediately before Speak.
+        let wanted = || !self.shared.closed() && self.shared.wants(seq);
+        if !wanted() {
+            return;
+        }
+        match output.say(voice.as_deref(), text, &wanted) {
+            Ok(stream) if wanted() => self.live = Some(Live { seq, stream }),
+            Ok(_) => {
+                output.silence();
+                self.live = None;
+            }
             Err(fault) => {
                 // An output that failed is not trusted again: the next text makes a new one.
                 self.output = None;

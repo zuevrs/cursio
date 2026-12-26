@@ -16,7 +16,7 @@ fn queued_audio_after_the_start_deadline_is_discarded_before_opening_the_device(
         output: None,
         done: false,
     };
-    assert_eq!(reply.poll(), Some(Spoke::Failed(NoVoice::Unavailable)));
+    assert!(matches!(reply.poll(), Some(Spoke::Failed(NoVoice::Failed(_)))));
     assert!(reply.began.is_none() && reply.output.is_none());
     assert!(matches!(send.try_send(Chunk::End), Err(mpsc::TrySendError::Full(_))));
     drop(reply);

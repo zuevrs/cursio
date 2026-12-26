@@ -35,20 +35,39 @@ pub(crate) enum Wrong {
 pub(crate) struct Sample {
     ticket: Ticket,
     id: SpeechId,
+    selection: Option<(Prefs, String, String)>,
 }
 
 impl Sample {
     /// Whether it is over: said to its end, cut by a reading that took the voice, or never the voice's to say.
     pub(crate) fn is_over(&self) -> bool {
+        !matches!(self.poll(), Ok(false))
+    }
+
+    pub(crate) fn matches_config(&self, config: &crate::config::VoiceConfig) -> bool {
+        self.selection.as_ref().is_none_or(|(prefs, binary, model)| {
+            *prefs == chosen_in(config) && *binary == config.piper_binary && *model == config.piper_model
+        })
+    }
+
+    pub(crate) fn poll(&self) -> Result<bool, Wrong> {
         floor::with(|floor| {
             if !floor.holds(self.ticket) {
-                return true;
+                return Ok(true);
             }
             match floor.voice(self.ticket) {
-                Some(voice) => voice.poll().iter().any(|(id, _)| *id == self.id),
-                None => true,
+                Some(voice) => outcome(self.id, voice.poll()),
+                None => Ok(true),
             }
         })
+    }
+}
+
+fn outcome(current: SpeechId, events: Vec<(SpeechId, crate::voice::turns::Spoke)>) -> Result<bool, Wrong> {
+    match events.into_iter().find(|(id, _)| *id == current) {
+        Some((_, crate::voice::turns::Spoke::Failed(why))) => Err(Wrong::Voice(why)),
+        Some(_) => Ok(true),
+        None => Ok(false),
     }
 }
 
@@ -67,6 +86,18 @@ pub(crate) fn words_for(chosen: &Prefs, language: &str, voice_language: Option<&
 /// Says the sample with what the person chose. `language` is what is spoken to the voice for the text's language to be told from (the person's own, such as `en-US`, or nothing), and `voice_language`
 /// the language of the voice they named, whose own sentence is said where the sample has one (`words_for`). The chosen voice says it whatever the language, and the pace is the chosen one.
 pub(crate) fn play(chosen: &Prefs, language: &str, voice_language: Option<&str>) -> Result<Sample, Wrong> {
+    start(chosen, language, voice_language, None)
+}
+
+pub(crate) fn play_config(config: &crate::config::VoiceConfig, language: &str, voice_language: Option<&str>) -> Result<Sample, Wrong> {
+    let chosen = chosen_in(config);
+    let local = cfg!(target_os = "macos") && (!config.piper_binary.is_empty() || !config.piper_model.is_empty());
+    let mut sample = start(&chosen, language, voice_language.filter(|_| !local), local.then_some(config))?;
+    sample.selection = Some((chosen, config.piper_binary.clone(), config.piper_model.clone()));
+    Ok(sample)
+}
+
+fn start(chosen: &Prefs, language: &str, voice_language: Option<&str>, local: Option<&crate::config::VoiceConfig>) -> Result<Sample, Wrong> {
     let words = words_for(chosen, language, voice_language);
     let ticket = floor::with(|floor| floor.claim()).map_err(|_| Wrong::Busy)?;
     let id = SpeechId::in_reading(Call::next(), 0);
@@ -75,14 +106,20 @@ pub(crate) fn play(chosen: &Prefs, language: &str, voice_language: Option<&str>)
         let before = preferences();
         set_preferences(Prefs { anywhere: true, ..chosen.clone() });
         let said = floor.voice(ticket).map(|voice| {
-            voice.prepare();
-            voice.speak(id, words, voice_language.unwrap_or(language))
+            if let Some(_config) = local {
+                #[cfg(target_os = "macos")]
+                voice.call_voice(_config);
+                voice.speak(id, words, language)
+            } else {
+                voice.prepare();
+                voice.speak(id, words, voice_language.unwrap_or(language))
+            }
         });
         set_preferences(before);
         said
     });
     match said {
-        Some(Ok(())) => Ok(Sample { ticket, id }),
+        Some(Ok(())) => Ok(Sample { ticket, id, selection: None }),
         Some(Err(why)) => {
             floor::let_go(ticket);
             Err(Wrong::Voice(why))

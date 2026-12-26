@@ -188,7 +188,7 @@ struct Speech {
     set: Option<String>,
     /// The rate that the PC itself uses (what Windows' own speech settings say), which a pace is a step from, and the rate that is set now.
     own_rate: i32,
-    rate: i32,
+    requested_rate: i32,
     /// Where Windows played to when this voice was made, with the way to ask where it plays to now. A voice that was made where Windows could not be asked (no way to ask, or no answer) is never taken for one that moved.
     plays_to: Option<(IMMDeviceEnumerator, Endpoint)>,
 }
@@ -210,7 +210,7 @@ impl Speech {
             if voice.GetRate(&mut own_rate).is_err() {
                 own_rate = 0;
             }
-            Ok(Speech { voice, own, set: None, own_rate, rate: own_rate, plays_to })
+            Ok(Speech { voice, own, set: None, own_rate, requested_rate: own_rate, plays_to })
         }
     }
 
@@ -251,21 +251,20 @@ mod pick_tests;
 
 impl Output for Speech {
     fn pace(&mut self, pace: Pace) {
-        let wanted = rate_of(self.own_rate, pace);
-        if wanted != self.rate {
-            // SAFETY: a plain call on the interface that this value holds, from the thread that made it. A rate that is refused leaves the one that was.
-            if unsafe { self.voice.SetRate(wanted) }.is_ok() {
-                self.rate = wanted;
-            }
-        }
+        self.requested_rate = rate_of(self.own_rate, pace);
     }
 
-    fn say(&mut self, voice: Option<&str>, text: &str) -> Result<Stream, Fault> {
+    fn say(&mut self, voice: Option<&str>, text: &str, wanted: &dyn Fn() -> bool) -> Result<Stream, Fault> {
         // SAFETY: plain calls on the interfaces that this value holds, from the thread that made them; the text is a zero-ended string that lives for the call, and `stream` is where SAPI puts one number.
         unsafe {
             self.pick(voice)?;
+            // A token switch can reset the engine rate. Never read with a previous pace on failure.
+            self.voice.SetRate(self.requested_rate).map_err(|error| failed(&error))?;
             let wide: Vec<u16> = text.replace('\0', " ").encode_utf16().chain(std::iter::once(0)).collect();
             let mut stream = 0u32;
+            if !wanted() {
+                return Err(Fault::Unavailable);
+            }
             self.voice.Speak(PCWSTR(wide.as_ptr()), SAY, Some(std::ptr::from_mut(&mut stream))).map_err(|error| failed(&error))?;
             Ok(stream)
         }

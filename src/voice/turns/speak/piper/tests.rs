@@ -87,7 +87,7 @@ fn failure_reaches_the_call_and_drop_signals_cancellation_before_any_sound() {
         assert!(start.elapsed() < crate::testkit::slack_for(Duration::from_secs(3)));
         std::thread::sleep(Duration::from_millis(5));
     };
-    assert_eq!(how, Spoke::Failed(NoVoice::Unavailable));
+    assert!(matches!(how, Spoke::Failed(NoVoice::Failed(_))));
     assert!(reply.began.is_none());
     drop(reply);
     assert!(cancel.load(Ordering::Acquire));

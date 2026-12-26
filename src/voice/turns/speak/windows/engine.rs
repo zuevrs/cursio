@@ -87,7 +87,7 @@ pub(super) trait Output {
     fn pace(&mut self, _pace: Pace) {}
 
     /// Begins to say `text` as it is, with the voice of that id (none: the engine's own), and returns at once. What is being said is ended by it. A text that looks like markup is words.
-    fn say(&mut self, voice: Option<&str>, text: &str) -> Result<Stream, Fault>;
+    fn say(&mut self, voice: Option<&str>, text: &str, wanted: &dyn Fn() -> bool) -> Result<Stream, Fault>;
 
     /// Silences what is being said and what is queued.
     fn silence(&mut self);

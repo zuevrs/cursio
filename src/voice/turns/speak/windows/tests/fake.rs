@@ -349,7 +349,7 @@ impl Output for Out {
         self.fake.inner().paces.push((self.number, pace));
     }
 
-    fn say(&mut self, voice: Option<&str>, text: &str) -> Result<Stream, Fault> {
+    fn say(&mut self, voice: Option<&str>, text: &str, _wanted: &dyn Fn() -> bool) -> Result<Stream, Fault> {
         let falls_over = {
             let mut inner = self.fake.inner();
             inner.record(Call::Say { output: self.number, voice: voice.map(str::to_string), text: text.to_string() });
