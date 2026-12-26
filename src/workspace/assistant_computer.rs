@@ -8,6 +8,7 @@ mod location;
 enum Action {
     Back,
     Retry,
+    Projects,
     Copy(String),
     Show(String),
 }
@@ -60,43 +61,72 @@ impl Workspace {
         Some(Details { revision: one.revision, agent: crate::assistants::lines::agent_name(&tie.agent), folders })
     }
 
+    // A missing root can invalidate a live tie. Its saved binding can still
+    // identify the settings to repair. Only computer_details authorizes paths.
+    fn computer_target(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<Of> {
+        if self.machine.is_some() || self.tabs.get(self.active)?.focused != pane {
+            return None;
+        }
+        let held = self.panes.get(&pane)?;
+        let people = self.assistants.store.read();
+        if !people.unread().is_empty() {
+            return None;
+        }
+        let tie = self.tie_of_pane(pane, &people, cx).or_else(|| {
+            let terminal = held.terminal.read(cx);
+            let (one, binding) = people.sole_holder_of(terminal.session()?)?;
+            if !one.is_active() || self.assistant_waits_for_tie(pane)
+                || !binding.is_active() || binding.part != crate::assistants::agent::Part::Talks
+                || !binding.who.account.is_empty() || one.talks.agent != binding.who.agent
+                || !location::local(self.machine.is_some(), &binding.who.host, &one.host)
+                || !Self::assistant_agent_matches(terminal, &binding.who.agent) {
+                return None;
+            }
+            Some(Of {
+                assistant: one.id.clone(),
+                project: binding.project.clone(),
+                host: binding.who.host.clone(),
+                agent: binding.who.agent.clone(),
+                account: binding.who.account.clone(),
+                binding: Some(binding.id.clone()),
+            })
+        })?;
+        held.chat.as_ref()?.read(cx).assistant_settings_visible(tie.assistant.as_str()).then_some(tie)
+    }
+
     pub(super) fn assistant_computer(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tie) = self.space_tie(pane, cx) else {
-            return self.computer_unavailable(pane, window, cx);
+        let Some(tie) = self.computer_target(pane, cx) else {
+            return self.computer_unavailable(window, cx);
         };
         self.computer_page(pane, &tie, window, cx);
     }
 
-    // A remote window has no local tie. Retry only resolves the original pane.
-    fn computer_unavailable(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        let owner = cx.entity().downgrade();
+    // Without a unique owner, reopen settings from the sidebar.
+    fn computer_unavailable(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let theme = self.theme;
-        let menu = controls::build_menu(window, cx, None, move |menu, _, menu_cx| {
-            let focus = menu.focus_handle(menu_cx);
+        let help = if self.machine.is_some() {
+            tr!("Reconnect to the assistant’s original computer")
+        } else {
+            tr!("Open Settings from the assistant’s sidebar menu")
+        }.to_string();
+        let menu = controls::build_menu(window, cx, None, move |menu, _, _| {
             menu.item(controls::menu_item(move |_, _| {
                 probe::named(controls::menu_line(tr!("Computer unavailable"), Default::default(), false, theme),
                     || "assistant-computer-unavailable".to_string())
             }).disabled(true)).item(controls::menu_item(move |_, _| {
-                probe::named(controls::menu_line(tr!("Retry"), Default::default(), true, theme),
-                    || "assistant-computer-retry".to_string())
-            }).on_click(move |_, window, cx| {
-                owner.update(cx, |this, cx| {
-                    if this.sidebar.menu_focus.as_ref() != Some(&focus) {
-                        return;
-                    }
-                    this.close_tab_menu(window, cx);
-                    if this.tabs.get(this.active).is_some_and(|tab| tab.focused == pane) {
-                        this.assistant_computer(pane, window, cx);
-                    }
-                }).ok();
-            }))
+                probe::named(controls::menu_line(help.clone(), Default::default(), false, theme),
+                    || "assistant-computer-resolution".to_string())
+            }).disabled(true))
         });
         self.show_tab_menu("assistant-computer-menu", None, window.mouse_position(), menu, window, cx);
     }
 
     fn computer_page(&mut self, pane: PaneId, tie: &Of, window: &mut Window, cx: &mut Context<Self>) {
         let details = self.computer_details(pane, tie, cx).map(Rc::new);
-        let mut rows = vec![Row(tr!("Back").into(), "back".into(), Some(Action::Back))];
+        let mut rows = vec![
+            Row(tr!("Back").into(), "back".into(), Some(Action::Back)),
+            Row(tr!("Retry").into(), "retry".into(), Some(Action::Retry)),
+        ];
         if let Some(info) = &details {
             let machine = crate::machines::this_mac();
             rows.push(Row(tr!("This computer").into(), "local".into(), None));
@@ -128,7 +158,9 @@ impl Workspace {
         } else {
             rows.push(Row(tr!("Project access changed").into(), "missing".into(), None));
         }
-        rows.push(Row(tr!("Retry").into(), "retry".into(), Some(Action::Retry)));
+        if details.as_ref().is_none_or(|info| info.folders.iter().any(|(_, valid)| !valid)) {
+            rows.insert(1, Row(tr!("Projects").into(), "projects".into(), Some(Action::Projects)));
+        }
         let owner = cx.entity().downgrade();
         let theme = self.theme;
         let tie = tie.clone();
@@ -160,8 +192,7 @@ impl Workspace {
                         if matches!(&action, Action::Back) {
                             return;
                         }
-                        if this.tabs.get(this.active).is_none_or(|tab| tab.focused != pane)
-                            || this.space_tie(pane, cx).as_ref() != Some(&tie) {
+                        if this.computer_target(pane, cx).as_ref() != Some(&tie) {
                             return this.say_here_error(tr!("Open the assistant’s Thread again").to_string(), cx);
                         }
                         if matches!(&action, Action::Retry) {
@@ -172,6 +203,7 @@ impl Workspace {
                             return this.say_here_error(tr!("Project access changed").to_string(), cx);
                         }
                         match &action {
+                            Action::Projects => this.open_assistant_preferences(tie.assistant.clone(), false, window, cx),
                             Action::Copy(path) => {
                                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(path.clone()));
                                 this.say_here(tr!("Copied").to_string(), false, cx);

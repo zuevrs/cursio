@@ -52,3 +52,38 @@ mod tests {
         assert!(!state::paused(&dir, "one"));
     }
 }
+
+mod place;
+
+/// Check before a watcher reads files, and again before a trial or a scheduled offer.
+/// A disconnected volume can return. A replacement grant needs a person's review.
+pub(crate) fn trigger_place(
+    people: &crate::assistants::snapshot::Snapshot,
+    computer: &str,
+    trigger: &crate::assistant_triggers::record::Trigger,
+) -> Result<(), crate::assistant_triggers::door::Barred> {
+    use crate::assistant_triggers::door::Barred;
+    use crate::assistants::boundary::Denied;
+    use place::Problem;
+
+    let approved = trigger.approved.as_ref().map(|one| (one.host.as_str(), &one.project, one.folder.as_str()));
+    place::verify(computer, &trigger.source.host, approved, &trigger.project, &trigger.folder, |path| {
+        let one = people.get(&trigger.assistant).ok_or(Problem::Project)?;
+        if one.host != computer {
+            return Err(Problem::Computer);
+        }
+        let grant = one.bound_folder(&trigger.project).ok_or(Problem::Project)?;
+        if !path.starts_with(&grant.root) {
+            return Err(Problem::Project);
+        }
+        match one.check_use(computer, path) {
+            Ok(clear) => Ok((clear.project, clear.folder)),
+            Err(Denied::FolderMissing | Denied::Unreadable(_)) => Err(Problem::Offline),
+            Err(_) => Err(Problem::Project),
+        }
+    }).map_err(|why| match why {
+        Problem::Computer => Barred::Changed(tr!("Reconnect to the assistant’s original computer").to_string()),
+        Problem::Project => Barred::Scope(tr!("Review the original Project in assistant settings").to_string()),
+        Problem::Offline => Barred::Trouble(tr!("Reconnect the Project folder and retry").to_string()),
+    })
+}
