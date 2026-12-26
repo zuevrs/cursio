@@ -35,6 +35,9 @@ pub(super) fn disposition(raw: &serde_json::Value, result: &serde_json::Value) -
     if raw.pointer("/evidence/result").is_none() {
         return "dispatch_only";
     }
+    if result["status"] == "changed" && !matches!(result["effect"].as_str(), Some("disabled" | "replaced")) {
+        return "stop_unverified";
+    }
     next(result["status"].as_str(), result.get("why").is_some() || result.get("partial").is_some())
 }
 
@@ -90,3 +93,7 @@ mod tests {
         assert!(first.stopped("same"));
     }
 }
+
+#[cfg(test)]
+#[path = "tests/control_effect_tests.rs"]
+mod control_effect_tests;

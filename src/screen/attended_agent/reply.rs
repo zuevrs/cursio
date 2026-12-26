@@ -64,7 +64,7 @@ pub(super) fn tidy_map(map: &Map<String, Value>, depth: usize) -> Map<String, Va
     map.iter()
         .filter_map(|(key, value)| {
             let name = clean(key, 40);
-            if PLACES.contains(&name.as_str()) || matches!(name.as_str(), "image" | "receipt" | "result" | "next" | "step") {
+            if PLACES.contains(&name.as_str()) || matches!(name.as_str(), "image" | "receipt" | "result" | "next" | "step" | "effect" | "verified") {
                 return None;
             }
             Some((name, tidy(value, depth)))

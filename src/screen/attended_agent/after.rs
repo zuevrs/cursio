@@ -8,7 +8,7 @@
 //! A step that was done is always answered with a result, so that no answer to a step is a bare yes: where the core did not look, or the look cannot be read, the result is
 //! `unverified` and says so. `unchanged` is no failure (a step may show nothing, or take a moment): it only says that the window looks as it did.
 
-use super::request::{Request, clean};
+use super::request::{Kind, Request, clean};
 use super::scoped::{Frame, NOTE, Node, same, scope};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -84,7 +84,18 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
         out.insert("why".into(), "The comparison is incomplete. Stop and ask the person to check the window.".into());
         return Ok(out);
     };
-    out.insert("target".into(), target(&after, &shown, before, node, alike));
+    let current = target(&after, &shown, before, node, alike);
+    // A window-wide delta includes clocks and other unrelated updates. Report only
+    // observable control transitions, never infer that the person's goal was met.
+    let effect = if !changed {
+        "unchanged"
+    } else if request.action.as_ref().is_some_and(|action| action.kind == Kind::Press) {
+        press_effect(before, &after, node, &mut out)
+    } else {
+        "unverified"
+    };
+    out.insert("effect".into(), effect.into());
+    out.insert("target".into(), current);
     if changed {
         let (came, went) = (newer(&after, before), newer(before, &after));
         let omitted = came.len().saturating_sub(MOST_NAMED) + went.len().saturating_sub(MOST_NAMED);
@@ -99,6 +110,52 @@ fn seen(said: &Value, request: &Request, before: Option<&Frame>, node: &Node, al
     }
     out.insert("note".into(), NOTE.into());
     Ok(out)
+}
+
+// Compare the entire button sequence, ignoring unrelated text. A single
+// substitution describes what was observed, never an id for the next press.
+fn press_effect(before: &Frame, after: &Frame, node: &Node, out: &mut Map<String, Value>) -> &'static str {
+    if node.protected || node.name.trim().is_empty() || !(same(&node.role, "button") || same(&node.role, "AXButton")) {
+        return "unverified";
+    }
+    let button = |other: &&Node| same(&other.role, "button") || same(&other.role, "AXButton");
+    let matches = |other: &&Node| button(other) && same(&other.name, &node.name);
+    if before.nodes.iter().filter(matches).count() != 1 {
+        return "unverified";
+    }
+    let mut remaining = after.nodes.iter().filter(matches);
+    if let Some(found) = remaining.next() {
+        return if remaining.next().is_none() && !found.protected && node.enabled && !found.enabled {
+            "disabled"
+        } else {
+            "unverified"
+        };
+    }
+    let mut old = before.nodes.iter().filter(button);
+    let mut new = after.nodes.iter().filter(button);
+    let mut replacement = None;
+    loop {
+        match (old.next(), new.next()) {
+            (None, None) => break,
+            (Some(previous), Some(current)) if same(&previous.role, &current.role) => {
+                if matches(&previous) {
+                    if !current.enabled || current.protected || current.name.trim().is_empty() {
+                        return "unverified";
+                    }
+                    replacement = Some(current);
+                } else if !same(&previous.name, &current.name) {
+                    return "unverified";
+                }
+            }
+            _ => return "unverified",
+        }
+    }
+    let Some(candidate) = replacement else { return "unverified" };
+    if after.nodes.iter().filter(button).filter(|other| same(&other.name, &candidate.name)).count() != 1 {
+        return "unverified";
+    }
+    out.insert("replacement".into(), named(candidate));
+    "replaced"
 }
 
 /// What an element is, in a list: its role and its name, cut.
