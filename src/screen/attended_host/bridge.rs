@@ -662,6 +662,26 @@ impl ui::Controller for Bridge {
                 let Some(owner) = self.owner() else { return };
                 self.job(move |bridge| bridge.live.hold(&owner));
             }
+            ui::Request::FrontAndResume { owner, scope, epoch } => {
+                let began = self.stops.load(Ordering::SeqCst);
+                self.job(move |bridge| {
+                    let ui::Scope::Window { id, .. } = &scope else { return };
+                    let current = || {
+                        let mut valid = false;
+                        bridge.face.with(&mut |strip| valid = strip.resuming(&owner, &scope, epoch));
+                        valid && began == bridge.stops.load(Ordering::SeqCst)
+                    };
+                    let result = bridge.live.front_and_resume(&owner, *id, current);
+                    bridge.face.with(&mut |strip| match &result {
+                        Ok(()) if strip.is_of(&owner) && bridge.live.is_handed(&owner) => strip.apply(ui::Event::Handed(true)),
+                        Err(why) if strip.resuming(&owner, &scope, epoch) => {
+                            strip.apply(ui::Event::Turned(ui::Turned::Resume(why.reason.clone())));
+                        }
+                        _ => {}
+                    });
+                    bridge.keep_the_pause(&owner);
+                });
+            }
             ui::Request::Resume => {
                 let Some(owner) = self.owner() else { return };
                 self.job(move |bridge| {

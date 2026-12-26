@@ -470,3 +470,49 @@ fn work_and_front_never_follows_a_refusal_pause_or_replacement() {
         assert!(!scene.live.is_handed(THREAD), "{case}");
     }
 }
+
+#[test]
+fn returning_from_the_thread_resumes_only_the_same_held_grant() {
+    for case in ["go", "stopped", "lost strip", "other pause", "view only", "refused"] {
+        let scene = scene(case == "refused");
+        queue_work_and_front(&scene);
+        run_all(&scene.queue);
+        scene.live.controller().signal(Signal::ManualInput);
+        *scene.machine.in_front.locked() = Some(false);
+        scene.live.poll();
+        run_all(&scene.queue);
+        let mark = scene.machine.said().len();
+        let request = {
+            let mut strip = scene.strip.0.locked();
+            assert!(strip.front_and_resume("another").is_none());
+            let command = strip.front_and_resume(THREAD).unwrap();
+            let request = strip.command(THREAD, command.clone()).unwrap().unwrap();
+            assert_eq!(strip.command(THREAD, command), Ok(None));
+            request
+        };
+        scene.bridge.request(request);
+        match case {
+            "stopped" => assert!(scene.press(ui::Intent::Stop)),
+            "lost strip" => scene.strip.0.locked().strip_is(false),
+            "other pause" => scene.strip.0.locked().apply(ui::Event::Paused(ui::PauseWhy::Changed)),
+            "view only" => scene.strip.0.locked().apply(ui::Event::Reach(ui::Reach::Look)),
+            _ => {}
+        }
+        run_all(&scene.queue);
+        let log = scene.told_since(mark);
+        assert!(!log.iter().any(|line| line.contains("acts=true")), "{case}: {log:?}");
+        if case == "go" {
+            let switch = log.iter().position(|line| line == "bring_forward").unwrap();
+            assert!(log.iter().skip(switch + 1).any(|line| line.contains("resume")));
+            assert!(scene.handed());
+            assert_eq!((scene.held(), scene.shown()), (None, None));
+        } else {
+            assert!(!scene.live.is_handed(THREAD), "{case}");
+            if case == "refused" {
+                assert!(scene.held().is_some() && scene.shown().is_some());
+            } else {
+                assert!(!log.iter().any(|line| line == "bring_forward" || line.contains("resume")), "{case}: {log:?}");
+            }
+        }
+    }
+}

@@ -116,6 +116,8 @@ pub enum Command {
     Front,
     /// Bound to the share that was shown when the person opened the access menu.
     WorkAndFront { owner: String, scope: Scope, epoch: u64 },
+    /// The person returns to the same paused window with its existing rights.
+    FrontAndResume { owner: String, scope: Scope, epoch: u64 },
 }
 
 impl Ui {
@@ -132,6 +134,20 @@ impl Ui {
         self.access_matches(thread, scope, self.access_epoch, Reach::Look).then(|| Command::WorkAndFront {
             owner: thread.to_string(), scope: scope.clone(), epoch: self.access_epoch,
         })
+    }
+
+    /// The Thread has the keyboard. Resuming control there needs to return it to the shared window.
+    pub fn front_and_resume(&self, thread: &str) -> Option<Command> {
+        let live = self.live()?;
+        (self.is_of(thread) && self.strip_up() && !self.fronting() && !live.handed && live.asking.is_none()
+            && live.reach == Reach::Work && !live.scope.is_display()
+            && matches!(live.paused, Some(PauseWhy::Person | PauseWhy::Typing | PauseWhy::Away)))
+            .then(|| Command::FrontAndResume { owner: thread.to_owned(), scope: live.scope.clone(), epoch: self.access_epoch })
+    }
+
+    pub(crate) fn resuming(&self, thread: &str, scope: &Scope, epoch: u64) -> bool {
+        matches!(self.front_and_resume(thread), Some(Command::FrontAndResume { scope: now, epoch: stamp, .. })
+            if stamp == epoch && now == *scope)
     }
 
     pub(crate) fn access_matches(&self, thread: &str, scope: &Scope, epoch: u64, reach: Reach) -> bool {
@@ -186,6 +202,14 @@ impl Ui {
             Command::Resume => Intent::Resume,
             Command::Stop => Intent::Stop,
             Command::Front => Intent::Front,
+            Command::FrontAndResume { owner, scope, epoch } => {
+                if owner != thread || !self.resuming(thread, &scope, epoch) {
+                    return Ok(None);
+                }
+                // Consume this exact press without authorising an agent's own resume request.
+                self.access_epoch += 1;
+                return Ok(Some(Request::FrontAndResume { owner, scope, epoch: self.access_epoch }));
+            }
             Command::WorkAndFront { owner, scope, epoch } => {
                 if owner != thread || !self.access_matches(thread, &scope, epoch, Reach::Look) {
                     return Ok(None);

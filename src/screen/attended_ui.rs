@@ -357,6 +357,8 @@ pub enum Request {
     Back,
     /// One press from a call's view-only menu. Only the matching successful upgrade can finish this hand-over.
     WorkAndFront { owner: String, scope: Scope, epoch: u64 },
+    /// The person returns to the same paused window with its existing rights.
+    FrontAndResume { owner: String, scope: Scope, epoch: u64 },
 }
 
 /// What the controller tells the screen.

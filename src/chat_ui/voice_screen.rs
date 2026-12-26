@@ -244,7 +244,7 @@ impl ChatView {
     /// A press of the person on the screen's controls, which is the same as a conversation's word for it: the command goes to the share, and the screen follows how it stands.
     pub(super) fn voice_command(&mut self, command: share::Command, window: &mut Window, cx: &mut Context<Self>) {
         let owner = self.share_owner(cx);
-        if matches!(&command, share::Command::WorkAndFront { .. })
+        if matches!(&command, share::Command::WorkAndFront { .. } | share::Command::FrontAndResume { .. })
             && !self.can_hand_over_share(share::with(|ui| ui.call_of(&owner)))
         {
             return;
@@ -319,19 +319,25 @@ impl ChatView {
         let tip = widgets::tip_of(tr_f!("What {agent} may do", agent = voice.agent), None, theme);
         // Reopening the menu after granting control counts as taking over the mouse.
         // Ask for control and focus together only when the person chooses that row.
-        let handoff = if self.can_hand_over_share(call) { share::with(|ui| ui.work_and_front(&owner)) } else { None };
-        let rows = access_rows(view, voice, call, handoff, theme);
+        let (handoff, resume) = if self.can_hand_over_share(call) {
+            share::with(|ui| (ui.work_and_front(&owner), ui.front_and_resume(&owner)))
+        } else { (None, None) };
+        let paused = voice.paused.is_some();
+        let (label, toggle) = match (paused, resume) {
+            (true, Some(command)) => (tr!("Switch and resume"), command),
+            (true, None) => (tr!("Resume"), share::Command::Resume),
+            (false, _) => (tr!("Pause"), share::Command::Pause),
+        };
+        let rows = access_rows(view, voice, call, handoff, (label.to_string(), toggle.clone()), theme);
         let access_button = named(widgets::list_button("voice-access-list", access_button, Anchor::TopRight, rows, tip), || "voice-access".to_string());
 
         let scope = voice.scope.clone();
-        let paused = voice.paused.is_some();
-        let label = if paused { tr!("Resume") } else { tr!("Pause") };
         let pause = self.voice_chip("voice-toggle-button", label, theme.text, cx)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 let Some(now) = this.voice_state(cx) else { return };
                 let owner = this.share_owner(cx);
                 if now.scope == scope && now.paused.is_some() == paused && share::with(|ui| ui.call_of(&owner)) == call {
-                    this.voice_command(if paused { share::Command::Resume } else { share::Command::Pause }, window, cx);
+                    this.voice_command(toggle.clone(), window, cx);
                 }
             }));
         let line = div()
@@ -471,13 +477,13 @@ pub(super) fn front_words(voice: &share::Voice) -> Option<String> {
 
 /// The list that the access control opens: to work or to look alone (the person's own press is the right to work), to switch to the app of the window that is shown, to pause or go on, and to stop
 /// showing. A whole screen is never given the right to work, and has no app to switch to.
-fn access_rows(view: WeakEntity<ChatView>, voice: &share::Voice, call: Option<u64>, handoff: Option<share::Command>, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+fn access_rows(view: WeakEntity<ChatView>, voice: &share::Voice, call: Option<u64>, handoff: Option<share::Command>, toggle: (String, share::Command), theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let (reach, paused) = (voice.access, voice.paused.is_some());
     let view = AccessMenu { view, scope: voice.scope.clone(), call };
     let can_work = !paused && voice.scope.as_ref().is_some_and(|scope| !scope.is_display());
     let front = front_words(voice);
     move |menu, _, _| {
-        let (pause_words, pause) = if paused { (tr!("Resume"), share::Command::Resume) } else { (tr!("Pause"), share::Command::Pause) };
+        let (pause_words, pause) = toggle.clone();
         let menu = match handoff.clone() {
             Some(command) => menu.item(access_row(&view, "voice-access-work-front", tr!("Allow control and switch").to_string(), false, true, command, theme)),
             None => menu,
@@ -489,7 +495,7 @@ fn access_rows(view: WeakEntity<ChatView>, voice: &share::Voice, call: Option<u6
         if let Some(words) = front.clone() {
             menu = menu.item(access_row(&view, "voice-access-front", words, false, true, share::Command::Front, theme));
         }
-        menu.item(access_row(&view, "voice-access-pause", pause_words.to_string(), false, true, pause, theme))
+        menu.item(access_row(&view, "voice-access-pause", pause_words, false, true, pause, theme))
             .item(access_row(&view, "voice-access-stop", tr!("Stop showing").to_string(), false, true, share::Command::Stop, theme))
             .min_w(px(LIST_LEAST))
     }

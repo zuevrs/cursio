@@ -488,6 +488,27 @@ impl Live {
         }
     }
 
+    /// Resume the existing grant only. Selection and permission changes cannot race the switch,
+    /// and a stop or another pause while the platform is bringing the app forward cancels it.
+    pub(crate) fn front_and_resume(&self, thread: &str, window: u32, current: impl Fn() -> bool) -> Result<(), Refusal> {
+        let _making = self.making.locked();
+        let stale = || Refusal::new(Code::Paused, "window control paused");
+        let facts = self.controller.lease_facts(thread).ok_or_else(stale)?;
+        if !facts.paused || facts.scope != Scope::Window || facts.authority != Authority::Do
+            || !self.stood.locked().as_ref().is_some_and(|s| s.lease == facts.id && s.window == window)
+            || !current()
+        {
+            return Err(stale());
+        }
+        self.hand_over(thread)?;
+        let still_held = self.controller.lease_facts(thread).is_some_and(|now| now.id == facts.id && now.paused);
+        let result = if still_held && self.is_handed(thread) && current() { self.go_on(thread) } else { Err(stale()) };
+        if result.is_err() {
+            self.hand_back(thread);
+        }
+        result
+    }
+
     fn share_locked(
         &self, thread: &str, pick: Pick, chosen: Option<&str>, authority: Authority, ttl_ms: u64, picture: Option<&str>, view: Option<&super::LeaseFacts>,
     ) -> Result<Grant, Refusal> {

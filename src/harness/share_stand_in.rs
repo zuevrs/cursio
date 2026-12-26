@@ -62,7 +62,7 @@ impl share::Controller for Desk {
             }
             share::Request::Work { .. } => Some(share::Event::Reach(share::Reach::Work)),
             share::Request::Look { .. } => Some(share::Event::Reach(share::Reach::Look)),
-            share::Request::Resume => Some(share::Event::Resumed),
+            share::Request::Resume | share::Request::FrontAndResume { .. } => Some(share::Event::Resumed),
             share::Request::Listen(_) => Some(share::Event::Listening(false)),
             share::Request::Pause | share::Request::Stop(_) | share::Request::Answer { .. } | share::Request::Front | share::Request::Back => None,
         };
@@ -83,6 +83,7 @@ fn describe(request: &share::Request) -> String {
         share::Request::Look { scope } => format!("look {}", scope_words(scope)),
         share::Request::Pause => "pause".to_string(),
         share::Request::Resume => "resume".to_string(),
+        share::Request::FrontAndResume { scope, .. } => format!("front and resume {}", scope_words(scope)),
         share::Request::Stop(why) => format!("stop {why:?}"),
         share::Request::Answer { ask, allow } => format!("answer {ask} {}", if *allow { "allow" } else { "refuse" }),
         share::Request::Listen(on) => format!("listen {}", if *on { "yes" } else { "no" }),
