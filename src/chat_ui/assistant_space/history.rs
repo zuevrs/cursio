@@ -120,13 +120,13 @@ impl ChatView {
     }
 
     pub(crate) fn still_shows_history_hit(&self, key: &Arc<saved::Key>) -> bool {
-        self.assistant_page.saved_search.borrow().as_ref().is_some_and(|page| {
+        self.assistant_page.tab == PageTab::History && self.assistant_page.saved_search.borrow().as_ref().is_some_and(|page| {
             crate::assistant_space::messages::same_read(&page.key, key) && page.ready.as_ref().is_some_and(|answer| !answer.hits.is_empty())
         })
     }
 
     fn message_hits(&self, space: &Space, words: &[String], cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(mut request) = self.assistant_page.messages.as_ref().and_then(|search| search(words, cx)) else {
+        let Some(request) = self.assistant_page.messages.as_ref().and_then(|search| search(words, cx)) else {
             self.assistant_page.saved_search.borrow_mut().take();
             return Vec::new();
         };
@@ -173,15 +173,18 @@ impl ChatView {
         }
         let mut pending = false;
         let mut missing = false;
-        if let Some(page) = &*self.assistant_page.saved_search.borrow() {
+        let shown = self.assistant_page.saved_search.borrow();
+        let mut saved_hits = &[][..];
+        if let Some(page) = &*shown {
             if let Some(hits) = &page.ready {
                 missing = hits.missing;
-                request.hits.extend(hits.hits.iter().cloned());
+                saved_hits = hits.hits.as_slice();
             } else {
                 pending = true;
             }
         }
-        let mut rows: Vec<_> = request.hits.into_iter().take(24).enumerate().map(|(index, hit)| {
+        let hits = crate::assistant_space::messages::combined(request.hits, saved_hits);
+        let mut rows: Vec<_> = hits.enumerate().map(|(index, hit)| {
             let title = space.chats.iter().find(|chat| chat.binding == hit.target.binding).map(|chat| chat.title.as_str()).unwrap_or(tr!("Thread"));
             let source = hit.target.saved.as_ref().map(|place| place.session.as_str());
             let label = match source {

@@ -39,9 +39,38 @@ pub(crate) fn same_read<T>(shown: &std::sync::Arc<T>, sent: &std::sync::Arc<T>) 
     std::sync::Arc::ptr_eq(shown, sent)
 }
 
+pub(super) fn match_at(folded: &str, words: &[String]) -> Option<usize> {
+    let (first, rest) = words.split_first()?;
+    let at = folded.find(first)?;
+    rest.iter().all(|word| folded.contains(word)).then_some(at)
+}
+
+// Both sources have their own limit. Appending keeps live targets stable as disk results arrive.
+pub(crate) fn combined<T: Clone>(live: Vec<T>, saved: &[T]) -> impl Iterator<Item = T> {
+    live.into_iter().chain(saved.iter().cloned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_live_batch_still_leaves_saved_targets_reachable() {
+        let live: Vec<_> = (0..24).collect();
+        assert_eq!(combined(live.clone(), &[]).collect::<Vec<_>>(), live);
+        let all: Vec<_> = combined(live.clone(), &[30, 31]).collect();
+        assert_eq!(&all[..live.len()], live.as_slice());
+        assert_eq!(&all[live.len()..], &[30, 31]);
+    }
+
+    #[test]
+    fn both_terms_must_belong_to_the_same_cyrillic_message() {
+        let terms = ["маяк".into(), "север".into()];
+        let body = format!("{}север маяк", "я ".repeat(11_900));
+        assert_eq!(match_at(&body, &terms), body.rfind("маяк"));
+        assert_eq!(match_at("маяк", &terms), None);
+        assert_eq!(match_at("север", &terms), None);
+    }
 
     #[test]
     fn typing_the_same_words_again_does_not_accept_the_cancelled_read() {

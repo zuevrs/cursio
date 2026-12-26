@@ -144,16 +144,13 @@ impl Job {
         let product = crate::sessions::Product::try_from(crate::vendors::by_key(&who.agent)?).ok()?;
         product.resume_as_chat(&thread.session)?;
         let kept = Disk.kept(&who.host, &who.agent, &who.account)?;
-        let file = match &thread.file {
-            Some(file) => file.clone(),
-            None => {
-                let past = crate::sessions::past_here(product, &scope.root, &thread.session)?;
-                if past.product != product || past.id != thread.session || past.cwd != scope.root {
-                    return None;
-                }
-                past.file?
-            }
-        };
+        // A cached path may now name another conversation in the same account.
+        let past = crate::sessions::past_here(product, &scope.root, &thread.session)?;
+        let file = past.file?;
+        if past.product != product || past.id != thread.session || past.cwd != scope.root
+            || thread.file.as_ref().is_some_and(|cached| cached != &file) {
+            return None;
+        }
         if self.stopped() || !self.key.scope.allowed(snapshot) || !kept.holds(&file) || !kept.holds(&file.canonicalize().ok()?) {
             return None;
         }
@@ -177,35 +174,37 @@ impl Job {
             return;
         }
         let Some(words) = Words::parse(&self.key.words.join(" ")) else { return };
-        let mut previews = std::collections::HashMap::new();
-        let mut budget = super::MAX_BYTES;
-        let rows = record.messages.iter().take(super::MAX_ROWS).enumerate().take_while(|_| !self.stopped()).filter_map(|(row, said)| {
-            // Match what the person saw. The anchor still identifies the original row on disk.
-            let text = match said.who {
-                session_index::Who::You => {
-                    let mut visible = crate::chat_restart::displayed_user_text(&said.text);
-                    while let Some(rest) = crate::acp::after_the_note(visible) {
-                        visible = crate::chat_restart::displayed_user_text(rest);
-                    }
-                    visible
+        if record.id != thread.session || !self.key.threads.contains(thread) {
+            return;
+        }
+        let visible = |row: usize| {
+            let said = &record.messages[row];
+            let mut text: &str = &said.text;
+            if matches!(said.who, session_index::Who::You) {
+                text = crate::chat_restart::displayed_user_text(text);
+                while let Some(rest) = crate::acp::after_the_note(text) {
+                    text = crate::chat_restart::displayed_user_text(rest);
                 }
-                session_index::Who::Agent => &said.text,
-            };
-            if !words.say(text) {
+            }
+            text
+        };
+        // Replay counts every matching row, including those outside the preview window.
+        let first = record.messages.len().saturating_sub(super::MAX_ROWS);
+        let rows = record.messages.iter().enumerate().take_while(|_| !self.stopped()).filter_map(|(row, said)| {
+            if !words.say(&said.text) {
                 return None;
             }
-            if text.len() <= super::MAX_MESSAGE && text.len() <= budget {
-                budget -= text.len();
-                let folded = crate::fold::lower(text);
-                if let Some(at) = folded.find(&self.key.words[0])
-                    && self.key.words[1..].iter().all(|word| folded.contains(word)) {
-                    previews.insert(row, super::snippet(text, &folded, at, &self.key.words[0]));
-                }
-            }
-            Some((row, session_index::anchor_of(&said.text), previews.contains_key(&row)))
+            let wanted = row >= first && matches::match_at(&crate::fold::lower(visible(row)), &self.key.words).is_some();
+            Some((row, session_index::anchor_of(&said.text), wanted))
         });
         for position in matches::newest(rows, super::MAX_HITS - hits.len()) {
-            let Some(snippet) = previews.remove(&position.row) else { continue };
+            if self.stopped() {
+                return;
+            }
+            let text = visible(position.row);
+            let folded = crate::fold::lower(text);
+            let Some(at) = folded.find(&self.key.words[0]) else { continue };
+            let snippet = super::snippet(text, &folded, at, &self.key.words[0]);
             let saved = Place {
                 key: self.key.clone(), session: thread.session.clone(), file: record.file.clone(),
                 seen: (record.len, UNIX_EPOCH + std::time::Duration::from_nanos(record.stamp)),
@@ -219,7 +218,7 @@ impl Job {
     }
 
     pub fn open(&self, place: &Place) -> Option<session_index::Hit> {
-        if self.key != place.key || self.stopped() {
+        if !matches::same_read(&self.key, &place.key) || self.stopped() {
             return None;
         }
         let snapshot = self.store.read();
@@ -232,8 +231,8 @@ impl Job {
         let pos = &place.position;
         let text = &record.messages.get(pos.row)?.text;
         let words = Words::parse(&self.key.words.join(" "))?;
-        let same = record.messages[..pos.row].iter().filter(|said| words.say(&said.text)
-            && session_index::anchor_of(&said.text) == pos.anchor).count();
+        let same = record.messages[..pos.row].iter().filter(|said| session_index::anchor_of(&said.text) == pos.anchor
+            && words.say(&said.text)).count();
         if same != pos.occurrence || session_index::anchor_of(text) != pos.anchor {
             return None;
         }
@@ -250,4 +249,47 @@ fn fingerprint(text: &str) -> u64 {
     let mut hash = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut hash);
     hash.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assistant_find::fixtures::{World, thread};
+    use crate::session_index::Who;
+
+    #[test]
+    fn saved_matches_keep_the_replay_index_and_reject_another_binding() {
+        let world = World::new("history-evidence");
+        let project = world.folder("app");
+        let scope = Scope {
+            assistant: world.personal("Ada", &[&project]), project: project.project.clone(), root: project.root().into(),
+            who: Identity { host: String::new(), agent: "codex".into(), account: "work".into() },
+            revision: world.people().read().revision(), current: None,
+        };
+        let source = Thread { binding: "first".into(), session: "saved-1".into(), pane: 1, file: None };
+        let key = Key { scope, threads: vec![source.clone()], words: vec!["маяк".into(), "север".into()] };
+        let job = Job { key: key.into(), store: world.people(), stop: Default::default() };
+        let long = format!("{} МАЯК Север", "я ".repeat(11_900));
+        let mut rows = vec![(Who::Agent, "маяк север")];
+        rows.resize(super::super::MAX_ROWS + 1, (Who::Agent, "юг"));
+        rows.push((Who::Agent, "маяк"));
+        rows.push((Who::Agent, "север"));
+        rows.push((Who::Agent, &long));
+        let record = thread(crate::sessions::Product::Codex, &source.session, &rows);
+        let mut hits = Vec::new();
+        let mut other = source.clone();
+        other.binding = "second".into();
+        job.collect(&other, &record, &mut hits);
+        assert!(hits.is_empty());
+        let foreign = thread(crate::sessions::Product::Codex, "saved-2", &rows);
+        job.collect(&source, &foreign, &mut hits);
+        assert!(hits.is_empty());
+        job.collect(&source, &record, &mut hits);
+        assert_eq!(hits.len(), 1);
+        let place = hits[0].target.saved.as_ref().unwrap();
+        assert_eq!((place.position.row, place.position.nth), (rows.len() - 1, 1));
+        assert!(hits[0].snippet.contains("МАЯК"));
+        let repeated = Job { key: Arc::new((*job.key).clone()), store: world.people(), stop: Default::default() };
+        assert!(repeated.open(place).is_none());
+    }
 }

@@ -1,6 +1,6 @@
 //! Keep resident rows on the window thread and read saved messages on the background executor.
 mod matches;
-pub(crate) use matches::same_read;
+pub(crate) use matches::{combined, same_read};
 pub(crate) mod saved;
 use crate::chat::{Item, Rows, RowsMark};
 
@@ -69,10 +69,7 @@ impl<'a> Search<'a> {
             }
             self.bytes -= text.len();
             let folded = crate::fold::lower(text);
-            let Some(at_word) = folded.find(&self.words[0]) else { continue };
-            if !self.words[1..].iter().all(|word| folded.contains(word)) {
-                continue;
-            }
+            let Some(at_word) = matches::match_at(&folded, self.words) else { continue };
             self.hits.push(Hit {
                 snippet: snippet(text, &folded, at_word, &self.words[0]),
                 target: Target { pane, binding: binding.to_owned(), row: at, mark: Some(rows.mark()), saved: None },
