@@ -118,7 +118,7 @@ impl Shell {
     /// Whether the call is quiet: ready, with nothing being said, heard, put together or kept that did not go.
     fn call_is_quiet(&self) -> bool {
         let now = self.call_clock();
-        self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now)).is_some_and(|snapshot| snapshot.phase == Phase::Idle && snapshot.kept.is_none() && snapshot.saying.is_none())
+        self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now)).is_some_and(|snapshot| crate::voice::call::quiet(&snapshot))
     }
 
     /// What the Thread is given of the gear, or nothing where no conversation has begun or it is over.

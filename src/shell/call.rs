@@ -1109,6 +1109,7 @@ impl Shell {
         #[cfg(target_os = "macos")]
         if let Some(direct) = &self.talk.direct {
             match event {
+                CallPanelEvent::OpenOwnSettings if !direct.busy() => return self.open_settings_link("cursio://settings/dictation", window, cx),
                 CallPanelEvent::DirectMute { call, muted } => return self.direct_mute(*call, *muted, cx),
                 CallPanelEvent::Retry => return self.direct_retry(window, cx),
                 CallPanelEvent::DirectTask => return self.direct_begin(false, true, window, cx),
