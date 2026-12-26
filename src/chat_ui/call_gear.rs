@@ -78,6 +78,7 @@ fn name_of(list: &str, value: &str) -> String {
 pub(super) fn plan(snapshot: &Snapshot, gear: &Gear) -> Vec<Row> {
     // The way that the call is talked to is chosen while nothing is being said, as the strip's own switch is.
     let idle = snapshot.phase == Phase::Idle;
+    let quiet = idle && snapshot.kept.is_none() && snapshot.saying.is_none();
     let hands_free = snapshot.mode == Mode::HandsFree;
     let way = |value: &str, label: &'static str, on: bool, event: CallPanelEvent| Choice {
         name: name_of("mode", value),
@@ -108,11 +109,21 @@ pub(super) fn plan(snapshot: &Snapshot, gear: &Gear) -> Vec<Row> {
             label: tr_f!("Listen in: {language}", language = shown(&gear.languages, &gear.language, &gear.language)),
             choices: gear.languages.iter().map(|(label, value)| choice("language", label, value, *value == gear.language, CallChoice::Language(value.clone()))).collect(),
         },
-        Row::When(tr!("From the next reply")),
+        Row::When(tr!("Local playback · next reply")),
         Row::List {
             name: "voice",
-            label: tr_f!("Reply voice: {voice}", voice = shown(&gear.voices, &gear.voice, tr!("System"))),
-            choices: gear.voices.iter().map(|(label, value)| choice("voice", label, value, *value == gear.voice, CallChoice::Voice(value.clone()))).collect(),
+            label: tr_f!("Reply voice: {voice}", voice = shown(&gear.voices, &gear.voice, tr!("Unavailable — choose System"))),
+            choices: gear.voices.iter().map(|(label, value)| {
+                let mut row = choice("voice", label, value, *value == gear.voice, CallChoice::Voice(value.clone()));
+                if value == "\0" {
+                    row.name = "voice-piper".into();
+                }
+                if !quiet && value.starts_with('\0') != gear.voice.starts_with('\0') {
+                    row.enabled = false;
+                    row.note = Some(tr!("When idle"));
+                }
+                row
+            }).collect(),
         },
         Row::List {
             name: "speed",
@@ -133,7 +144,7 @@ pub(super) fn plan(snapshot: &Snapshot, gear: &Gear) -> Vec<Row> {
         "hear",
         tr!("Hear the voice").to_string(),
         gear.can_hear,
-        (!gear.can_hear).then(|| tr!("Not while you talk")),
+        (!gear.can_hear).then(|| tr!("Not now")),
         CallPanelEvent::Choose(CallChoice::Hear),
     )));
     rows.push(Row::Choice(action("sound", tr!("Open sound settings").to_string(), true, None, CallPanelEvent::Choose(CallChoice::SoundSettings))));
@@ -141,8 +152,11 @@ pub(super) fn plan(snapshot: &Snapshot, gear: &Gear) -> Vec<Row> {
     rows
 }
 
-/// A row that is pressed, as the library's menu takes it: the menu goes and the keyboard with it before the window is asked.
-fn item_of(choice: Choice, view: &WeakEntity<ChatView>, theme: Theme) -> PopupMenuItem {
+mod ownership;
+type Owner = (crate::voice::turns::Call, crate::voice::turns::Binding);
+
+fn item_of(owner: &Owner, choice: Choice, view: &WeakEntity<ChatView>, theme: Theme) -> PopupMenuItem {
+    let owner = (*owner).clone();
     let Choice { name, label, ticked, enabled, note, event } = choice;
     let (name, label, on) = (SharedString::from(name), SharedString::from(label), view.clone());
     menu_item(move |_, _| {
@@ -159,7 +173,12 @@ fn item_of(choice: Choice, view: &WeakEntity<ChatView>, theme: Theme) -> PopupMe
         let event = event.clone();
         on.update(cx, |this, cx| {
             this.close_small_menu(window, cx);
-            this.call_pressed(event, window, cx);
+            // The popup can outlive a call or its assistant.
+            if this.call_gear.is_some() && matches!(this.call.as_ref().map(|model| &model.what),
+                Some(What::Call { snapshot }) if ownership::current(&owner, &snapshot.call, &snapshot.binding) && !matches!(snapshot.phase, Phase::Ended(_)))
+            {
+                this.call_pressed(event, window, cx);
+            }
         })
         .ok();
     })
@@ -172,38 +191,39 @@ pub(super) fn voice_matches(label: &str, query: &str) -> bool {
 }
 
 /// The rows of the list of voices for what is typed: the voices that it finds, in the order of the list, or a quiet line that says there is none.
-fn voices_in(menu: PopupMenu, choices: &[Choice], query: &str, view: &WeakEntity<ChatView>, theme: Theme) -> PopupMenu {
+fn voices_in(owner: &Owner, menu: PopupMenu, choices: &[Choice], query: &str, view: &WeakEntity<ChatView>, theme: Theme) -> PopupMenu {
     let found: Vec<&Choice> = choices.iter().filter(|choice| voice_matches(&choice.label, query)).collect();
     if found.is_empty() {
         return menu.item(PopupMenuItem::label(tr!("No voice found")));
     }
-    found.into_iter().fold(menu, |menu, choice| menu.item(item_of(choice.clone(), view, theme)))
+    found.into_iter().fold(menu, |menu, choice| menu.item(item_of(owner, choice.clone(), view, theme)))
 }
 
 /// The menu's rows, put in `menu`.
-fn fill(menu: PopupMenu, rows: Vec<Row>, view: WeakEntity<ChatView>, theme: Theme, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
+fn fill(owner: Owner, menu: PopupMenu, rows: Vec<Row>, view: WeakEntity<ChatView>, theme: Theme, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
     let mut menu = menu.min_w(px(MENU_LEAST));
     for row in rows {
         menu = match row {
             Row::When(words) => menu.item(PopupMenuItem::label(words)),
             Row::Rule => menu.separator(),
-            Row::Choice(choice) => menu.item(item_of(choice, &view, theme)),
+            Row::Choice(choice) => menu.item(item_of(&owner, choice, &view, theme)),
             Row::List { name, label, choices } => {
                 let view = view.clone();
+                let owner = owner.clone();
                 menu.submenu(label, window, cx, move |list, window, cx| {
                     let list = list.min_w(px(LIST_LEAST)).max_h(px(LIST_MOST)).scrollable(true);
                     // The voices of a Mac are many: their list has a field to search it with, the one that the list of models has (`chat-model-search` to a script), and a pick is heard once where the
                     // call is quiet (`shell/call/gear.rs`). The list is made with the menu, so its field takes the keyboard when the key to the right enters the list (`Takes::OnEntry`), not as the
                     // menu opens: the keyboard stays on the menu while a person goes down its lines.
                     if name == "voice" {
-                        let (choices, view) = (choices.clone(), view.clone());
+                        let (choices, view, owner) = (choices.clone(), view.clone(), owner.clone());
                         let live: LiveTheme = std::rc::Rc::new(std::cell::Cell::new(theme));
                         let takes = super::model_search::Takes::OnEntry;
                         return super::model_search::with_field_asking(tr!("Search voices"), takes, list, window, cx, live, view.clone(), None, move |menu, query| {
-                            voices_in(menu, &choices, query, &view, theme)
+                            voices_in(&owner, menu, &choices, query, &view, theme)
                         });
                     }
-                    choices.iter().fold(list, |list, choice| list.item(item_of(choice.clone(), &view, theme)))
+                    choices.iter().fold(list, |list, choice| list.item(item_of(&owner, choice.clone(), &view, theme)))
                 })
             }
         };
@@ -231,7 +251,7 @@ impl ChatView {
         }
         let view = cx.entity().downgrade();
         let open = self.small_menu.as_ref().is_some_and(|menu| menu.is(MENU));
-        let way = Way::icon("call-settings", assets::SETTINGS, tr!("Call settings"), move |event: &ClickEvent, window, cx| {
+        let way = Way::icon("call-settings", assets::SETTINGS, tr!("Call settings · language, voice, speed and preview"), move |event: &ClickEvent, window, cx| {
             let at = event.position();
             view.update(cx, |this, cx| this.call_gear_open(at, window, cx)).ok();
         });
@@ -242,6 +262,7 @@ impl ChatView {
     /// keyboard is where it was before the press and comes back there when the menu goes (`open_popup_with`).
     pub(super) fn call_gear_open(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(gear), Some(What::Call { snapshot })) = (self.call_gear.as_ref(), self.call.as_ref().map(|model| &model.what)) else { return };
+        let owner = (snapshot.call, snapshot.binding.clone());
         let rows = plan(snapshot, gear);
         let high = f32::from(window.viewport_size().height);
         let (corner, at) = if f32::from(at.y) > high / 2.0 {
@@ -249,7 +270,7 @@ impl ChatView {
         } else {
             (gpui_kit::Anchor::TopRight, gpui_kit::point(at.x + px(GAP), at.y + px(GAP)))
         };
-        self.open_popup_with(MENU, at, corner, move |menu, view, theme, window, cx| fill(menu, rows, view, theme, window, cx), window, cx);
+        self.open_popup_with(MENU, at, corner, move |menu, view, theme, window, cx| fill(owner, menu, rows, view, theme, window, cx), window, cx);
     }
 
     /// What the strip was last given to draw its gear from, for a test of the window that gives it.

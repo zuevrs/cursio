@@ -9,19 +9,27 @@
 //! it is for a reply. Nothing is sent to the agent, and no reply is made of it. A voice that is picked from the list is heard so, once, where the call is quiet.
 
 use super::*;
+use crate::settings_ui::ReplyEngine;
+mod selection;
+use selection::{BROKEN, PIPER};
 
-// Native voice IDs are OS strings and cannot contain NUL. Never serialize this menu action.
-const PIPER: &str = "\0";
+fn piper_configured(voice: &crate::config::VoiceConfig) -> bool {
+    crate::settings_ui::voice_terms_page::engine::engine(cfg!(target_os = "macos"), false, &voice.piper_binary, &voice.piper_model) == ReplyEngine::Piper
+}
 
 impl Shell {
     /// A choice of the gear was made. A conversation that has not begun has no gear, so a choice that comes then is nobody's.
     pub(super) fn call_chose(&mut self, choice: &CallChoice, window: &mut Window, cx: &mut Context<Self>) {
-        if self.talk.seat.as_ref().is_none_or(|seat| seat.intro.is_some()) {
+        if self.call_gear(self.call_clock()).is_none() {
             return;
         }
         match choice {
             CallChoice::Language(code) => {
-                self.pick(&Pick::DictationLanguage(code.clone()), window, cx);
+                if !crate::settings_ui::language_options("").iter().any(|(_, id)| id == code)
+                    || !self.picks(&[Pick::DictationLanguage(code.clone())], window, cx)
+                {
+                    return;
+                }
                 // The words that are being said go on in the language they began in; the next ones are heard in the new one.
                 let language = self.call_language();
                 if let Some(turns) = self.talk.turns.as_mut() {
@@ -30,16 +38,18 @@ impl Shell {
             }
             CallChoice::Voice(id) => {
                 let voice = &self.config.voice;
-                let local = crate::settings_ui::reply_engine(voice) != crate::settings_ui::ReplyEngine::System;
+                let local = crate::settings_ui::reply_engine(voice) != ReplyEngine::System;
+                // Recheck after the popup has been open. Changing engines cuts the
+                // current utterance, even when only the next voice was requested.
+                let ready = piper_configured(voice);
+                if !selection::allowed(id, local, self.call_is_quiet(), ready, |id| {
+                    self.talk.voices.borrow().as_ref().is_some_and(|voices| crate::voice::sample::catalog::selected(voices, id).is_some())
+                }) {
+                    return;
+                }
                 let saved = if id == PIPER {
-                    if crate::settings_ui::voice_terms_page::engine::engine(cfg!(target_os = "macos"), false, &voice.piper_binary, &voice.piper_model) != crate::settings_ui::ReplyEngine::Piper {
-                        return;
-                    }
                     self.picks(&[Pick::PiperDisabled(false)], window, cx)
                 } else {
-                    if !id.is_empty() && crate::voice::sample::catalog::selected(self.talk.voices.borrow().as_deref().unwrap_or_default(), id).is_none() {
-                        return;
-                    }
                     let mut changes = vec![Pick::SpeechVoice(id.clone())];
                     if local {
                         changes.push(Pick::PiperDisabled(true));
@@ -50,7 +60,7 @@ impl Shell {
                     return;
                 }
                 #[cfg(target_os = "macos")]
-                if let Some(turns) = self.talk.turns.as_mut() {
+                if local != (id == PIPER) && let Some(turns) = self.talk.turns.as_mut() {
                     turns.reply_voice(&self.config.voice);
                 }
                 if self.call_is_quiet() {
@@ -60,6 +70,7 @@ impl Shell {
             CallChoice::Speed(rate) => self.pick(&Pick::SpeechRate(*rate), window, cx),
             CallChoice::Hear => self.call_hear(window, cx),
             CallChoice::SoundSettings => {
+                self.talk.voices_asked = false;
                 // The same door as the strip's button: where this macOS has no such pane, System Settings itself is opened instead, once.
                 crate::settings_ui::open_system_pane(crate::os_words::by_system(|| crate::screen::SOUND_PANE, || call::WINDOWS_SOUND_PANE), cx);
             }
@@ -85,6 +96,9 @@ impl Shell {
     /// One sentence is said with the voice and the speed that are chosen: by the conversation, which shuts the microphone for it and puts what it was doing back after it, and where words of the
     /// person's are in the making it says so and says nothing.
     fn call_hear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.call_gear(self.call_clock()).is_some_and(|gear| gear.can_hear) {
+            return;
+        }
         let chosen = crate::voice::sample::chosen_in(&self.config.voice);
         let voice_language = if crate::settings_ui::reply_engine(&self.config.voice) == crate::settings_ui::ReplyEngine::Piper {
             None
@@ -104,7 +118,7 @@ impl Shell {
     /// Whether the call is quiet: ready, with nothing being said, heard, put together or kept that did not go.
     fn call_is_quiet(&self) -> bool {
         let now = self.call_clock();
-        self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now)).is_some_and(|snapshot| snapshot.phase == Phase::Idle && snapshot.kept.is_none())
+        self.talk.turns.as_ref().and_then(|turns| turns.snapshot(now)).is_some_and(|snapshot| snapshot.phase == Phase::Idle && snapshot.kept.is_none() && snapshot.saying.is_none())
     }
 
     /// What the Thread is given of the gear, or nothing where no conversation has begun or it is over.
@@ -118,34 +132,39 @@ impl Shell {
         let voice = &self.config.voice;
         let known = self.talk.voices.borrow();
         let worded = |options: Vec<(SharedString, String)>| options.into_iter().map(|(label, value)| (label.to_string(), value)).collect::<Vec<_>>();
-        use crate::settings_ui::ReplyEngine;
         let engine = crate::settings_ui::reply_engine(voice);
         let mut voices = worded(crate::settings_ui::voice_options(known.as_deref().unwrap_or_default(), ""));
-        let mut selected = crate::voice::sample::catalog::current(known.as_deref(), &voice.speech_voice);
-        if cfg!(target_os = "macos") && (!voice.piper_binary.is_empty() || !voice.piper_model.is_empty()) {
-            if crate::settings_ui::voice_terms_page::engine::engine(true, false, &voice.piper_binary, &voice.piper_model) == ReplyEngine::Piper {
-                voices.insert(1, (tr!("Piper (local)").to_string(), PIPER.to_string()));
-            }
-            if engine == ReplyEngine::Piper {
-                selected = PIPER.to_string();
-            }
+        // Keep a missing preference visible without offering it as an installed voice.
+        let mut selected = voice.speech_voice.clone();
+        let ready = piper_configured(voice);
+        if ready {
+            voices.insert(1, (tr!("Piper (local)").to_string(), PIPER.to_string()));
         }
+        match engine {
+            ReplyEngine::System => {}
+            ReplyEngine::Piper => selected = PIPER.into(),
+            ReplyEngine::Incomplete | ReplyEngine::Unsupported => selected = BROKEN.into(),
+        }
+        let available = voices.iter().any(|(_, id)| id == &selected);
         Some(Gear {
             language: voice.language.clone(),
             languages: worded(crate::settings_ui::language_options(&voice.language)),
             voice: selected,
             voices,
             speed: voice.speech_rate,
-            can_hear: turns.can_sample(),
+            can_hear: selection::preview(available, snapshot.saying.is_some(), snapshot.kept.is_some(), turns.can_sample()),
         })
     }
 
     /// The Thread is given the gear when it changes: what is chosen, the voices once they are known, and whether the voice can be heard now.
     pub(super) fn call_gear_refresh(&mut self, now: Instant, cx: &mut Context<Self>) {
-        if self.talk.seat.is_none() {
-            return;
+        let Some(seat) = self.talk.seat.as_ref() else { return };
+        if seat.intro.is_none() && self.talk.turns.as_ref().is_some_and(|turns| turns.active()) {
+            if seat.gear.is_none() {
+                self.talk.voices_asked = false;
+            }
+            self.call_read_voices(cx);
         }
-        self.call_read_voices(cx);
         let gear = self.call_gear(now);
         let Some(seat) = self.talk.seat.as_mut() else { return };
         if seat.gear == gear {
@@ -161,6 +180,15 @@ impl Shell {
         if std::mem::replace(&mut self.talk.voices_asked, true) {
             return;
         }
+        // The offscreen list is a bundled fixture. Make it available before
+        // the first scripted click, without scheduling a device scan.
+        if cfg!(feature = "offscreen") {
+            *self.talk.voices.borrow_mut() = Some(crate::voice::turns::installed_voices());
+            return;
+        }
+        // An older device scan must never replace a newer result.
+        let previous = self.talk.voices.borrow_mut().take();
+        self.talk.voices = std::rc::Rc::new(std::cell::RefCell::new(previous));
         let shared = self.talk.voices.clone();
         cx.spawn(async move |this, cx| {
             let voices = cx.background_executor().spawn(async move { crate::voice::turns::installed_voices() }).await;

@@ -251,3 +251,21 @@ fn the_voices_that_the_list_has_are_the_settings_own_and_a_pick_of_one_asks_for_
         assert!(matches!(&choice.event, CallPanelEvent::Choose(CallChoice::Voice(_))), "{choice:?}: a voice is asked for by its id and nothing else is asked");
     }
 }
+
+#[test]
+fn a_missing_voice_can_be_replaced_and_an_engine_change_waits_for_idle() {
+    let mut options = gear();
+    options.voices.push(("Piper".into(), "\0".into()));
+    options.voice = "removed".into();
+    let idle = plan(&snapshot(Phase::Idle, Mode::PushToTalk), &options);
+    assert!(marked(&idle, "voice").is_empty());
+    assert!(list(&idle, "voice").iter().all(|row| row.enabled));
+    for current in ["", "\0"] {
+        options.voice = current.into();
+        let busy = plan(&snapshot(Phase::Speaking, Mode::PushToTalk), &options);
+        for row in list(&busy, "voice") {
+            let CallPanelEvent::Choose(CallChoice::Voice(id)) = &row.event else { panic!() };
+            assert_eq!(row.enabled, (id == "\0") == (current == "\0"));
+        }
+    }
+}
