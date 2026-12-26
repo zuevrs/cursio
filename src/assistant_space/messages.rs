@@ -30,6 +30,7 @@ impl Target {
 
 #[derive(Clone)]
 pub struct Hit {
+    pub(crate) from_user: bool,
     pub snippet: String,
     pub target: Target,
 }
@@ -71,6 +72,7 @@ impl<'a> Search<'a> {
             let folded = crate::fold::lower(text);
             let Some(at_word) = matches::match_at(&folded, self.words) else { continue };
             self.hits.push(Hit {
+                from_user: matches!(item, Item::User { .. }),
                 snippet: snippet(text, &folded, at_word, &self.words[0]),
                 target: Target { pane, binding: binding.to_owned(), row: at, mark: Some(rows.mark()), saved: None },
             });
@@ -85,7 +87,7 @@ fn snippet(original: &str, folded: &str, at: usize, word: &str) -> String {
         Some(found) if crate::fold::lower(found) == word => original,
         _ => folded,
     };
-    let before = crate::graphemes::tail(&text[..at], 44);
+    let before = crate::graphemes::tail(&text[..at], 16);
     let start = at - before.len();
     let part = crate::graphemes::head(&text[start..], CONTEXT.max(before.chars().count() + text[at..at + len].chars().count()));
     let left = if start > 0 { "…" } else { "" };
@@ -110,6 +112,7 @@ mod tests {
         let mut search = Search::new(&words);
         search.scan(1, "a", &rows);
         assert_eq!(search.hits.len(), 1);
+        assert!(!search.hits[0].from_user);
         let hit = &search.hits[0];
         assert!(hit.snippet.contains("БЕТА Alpha"));
         assert_eq!(hit.target.resolve(&rows), Some(4));

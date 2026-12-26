@@ -122,8 +122,10 @@ impl Job {
         }
         let mut bytes = TOTAL;
         let started = std::time::Instant::now();
+        answer.missing = self.key.threads.len() > THREADS;
         for thread in self.key.threads.iter().take(THREADS) {
             if self.stopped() || answer.hits.len() >= super::MAX_HITS || bytes == 0 || started.elapsed() > std::time::Duration::from_secs(3) {
+                answer.missing = true;
                 break;
             }
             if let Some(record) = self.read(&snapshot, thread, &mut bytes) {
@@ -211,6 +213,7 @@ impl Job {
                 fingerprint: fingerprint(&record.messages[position.row].text), position,
             };
             hits.push(Hit {
+                from_user: matches!(record.messages[saved.position.row].who, session_index::Who::You),
                 snippet,
                 target: Target { pane: thread.pane, binding: thread.binding.clone(), row: saved.position.row, mark: None, saved: Some(Box::new(saved)) },
             });
@@ -286,6 +289,7 @@ mod tests {
         assert!(hits.is_empty());
         job.collect(&source, &record, &mut hits);
         assert_eq!(hits.len(), 1);
+        assert!(!hits[0].from_user);
         let place = hits[0].target.saved.as_ref().unwrap();
         assert_eq!((place.position.row, place.position.nth), (rows.len() - 1, 1));
         assert!(hits[0].snippet.contains("МАЯК"));
