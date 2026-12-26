@@ -340,7 +340,7 @@ fn after_an_account_change_the_assistant_begins_anew_and_its_namesake_in_another
         Act::Back => "back",
         _ => "other",
     };
-    assert_eq!((kind(cx, &here_id), kind(cx, &there_id)), ("resume", "resume"), "each goes back to its own conversation");
+    assert_eq!((kind(cx, &here_id), kind(cx, &there_id)), ("other", "resume"), "a named account needs its own identity before resume");
     let there_before = store.read().get(&there_id).cloned().expect("kept");
 
     // The account `work` is gone: what was tied on it ends, for that assistant only.

@@ -749,6 +749,11 @@ impl ChatView {
         if self.draft_scope(cx).is_some() && keys.iter().any(|key| key.starts_with("chat-session:")) {
             return keys.iter().filter(|key| !key.starts_with("chat-pane:")).cloned().collect();
         }
+        // An unnamed assistant pane has no durable session identity. Keep its saved
+        // words on disk, but never import them by a recycled pane number.
+        if self.draft_scope(cx).is_some() {
+            return Vec::new();
+        }
         own_first(keys)
     }
 

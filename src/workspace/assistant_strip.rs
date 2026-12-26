@@ -347,18 +347,7 @@ impl Workspace {
             self.say_here(tr!("Wait until the assistant is idle and try again.").to_string(), true, cx);
             return;
         }
-        self.assistant_thread_left(pane, cx);
-        // A failed store write leaves the old binding in place.
-        if self.assistant_waits_for_tie(pane) {
-            // The replacement reads the saved view on its first frame. New Thread goes
-            // directly to the conversation and keeps the selected tab for the way back.
-            let prior = self.assistants.views.borrow().get(id).unwrap_or_default();
-            self.assistants.views.borrow_mut().set(id, crate::assistant_space::View { away: true, ..prior });
-            self.new_thread_with_brief(pane, window, cx);
-            if self.panes.contains_key(&pane) {
-                self.assistants.views.borrow_mut().set(id, prior);
-            }
-        }
+        self.assistant_add_chat(pane, id, window, cx);
     }
 
     /// The menu of a row: change it, make another like it, or put it away. `revision` is what it was when the row was drawn: a change from somewhere else meanwhile is refused and said.

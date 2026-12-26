@@ -38,6 +38,7 @@ const LOOK: Duration = Duration::from_secs(1);
 
 /// A Thread that was begun for an assistant and whose agent has not said its conversation yet.
 struct Pending {
+    parent: Option<BindingId>,
     retry: Option<String>,
     pane: PaneId,
     id: AssistantId,
@@ -531,7 +532,9 @@ impl Workspace {
         let tied = session.and_then(|session| {
             let (one, binding) = snapshot.sole_holder_of(&session)?;
             let terminal = self.panes.get(&pane)?.terminal.read(cx);
-            if !Self::assistant_agent_matches(terminal, &binding.who.agent) {
+            if !Self::assistant_agent_matches(terminal, &binding.who.agent) || !binding.who.host.is_empty()
+                || !binding.who.account.is_empty() || one.talks.agent != binding.who.agent || binding.part != Part::Talks
+                || !terminal.chat()?.folder().is_some_and(|folder| one.check_use("", &folder).is_ok_and(|clear| clear.project == binding.project)) {
                 return None;
             }
             Some(Of {
@@ -603,7 +606,7 @@ impl Workspace {
             let agent = Self::assistant_provider(terminal)?;
             let mut matching = look.snapshot.active().flat_map(|one| one.bindings.iter().map(move |tie| (one, tie)))
                 .filter(|(_, tie)| tie.is_active() && tie.part == Part::Talks && tie.who.host.is_empty()
-                    && tie.who.agent == agent && tie.conversation.as_deref() == Some(session));
+                    && tie.who.account.is_empty() && one.talks.agent == agent && tie.who.agent == agent && tie.conversation.as_deref() == Some(session));
             let (one, tie) = matching.next()?;
             if matching.next().is_some() || !one.check_use("", &terminal.chat()?.folder()?).is_ok_and(|clear| clear.project == tie.project) {
                 return None;
@@ -652,6 +655,57 @@ impl Workspace {
         Said::Refused(words)
     }
 
+    /// Keep the source pane and its draft intact. Only a named session can
+    /// authorize a second chat, and a pending launch is reused on another press.
+    pub(super) fn assistant_add_chat(&mut self, pane: PaneId, id: &AssistantId, window: &mut Window, cx: &mut Context<Self>) {
+        let snapshot = self.assistants.store.read();
+        let Some(tie) = self.tie_of_pane(pane, &snapshot, cx).filter(|tie| &tie.assistant == id) else { return };
+        let Some(parent) = tie.binding else { return };
+        let Some(one) = snapshot.get(id) else { return };
+        let Some(place) = one.allowed.iter().find(|place| place.project == tie.project) else { return };
+        let who = Identity { host: String::new(), agent: tie.agent.clone(), account: String::new() };
+        let Ok(source) = snapshot.binding_for_use(id, &parent, &who, &tie.project) else { return };
+        if source.part != Part::Talks || source.conversation.is_none() || self.machine.is_some() { return }
+        if let Some(waiting) = self.assistants.pending.iter().find(|waiting| &waiting.id == id && waiting.who == who
+            && waiting.cleared.project == tie.project && self.panes.contains_key(&waiting.pane)) {
+            let target = waiting.pane;
+            self.assistant_do(Act::Front(target), window, cx);
+            return;
+        }
+        let health = self.assistant_health_of(&who.agent);
+        let facts = match &health {
+            Some((health, off)) => Facts { health: Some(health), switched_off: *off, ..Facts::default() },
+            None => Facts::default(),
+        };
+        let ask = crate::assistants::permit::Ask {
+            assistant: id, part: Part::Talks, folder: Path::new(&place.root), who: &who, binding: Some(&parent), facts: &facts,
+        };
+        let permit = match snapshot.permit(&ask) {
+            Ok(permit) => permit,
+            Err(reason) => {
+                self.assistant_cannot(refused_words(&reason, &one.name, &lines::agent_name(&who.agent)), cx);
+                return;
+            }
+        };
+        let Some(entry) = self.assistant_entry(&who.agent) else {
+            self.assistant_cannot(tr_f!("{name} cannot be started as a Thread here", name = one.name), cx);
+            return;
+        };
+        let line = self.assistant_launch_line(&entry, &one.talks);
+        let cleared = permit.cleared;
+        self.assistants.scope_next = Some(format!("{}:{}", id.as_str(), cleared.project.as_str()));
+        let started = self.start_thread_tab(Some(cleared.folder.clone()), &entry, line, window, cx);
+        self.assistants.scope_next = None;
+        if let Some(pane) = started {
+            self.assistants.pending.push(Pending { parent: Some(parent), retry: None, pane, id: id.clone(), cleared, who });
+            let tab = self.assistants.views.borrow().get(id).unwrap_or_default().tab;
+            self.assistants.views.borrow_mut().set(id, crate::assistant_space::View { tab, away: true });
+            self.space_leave(pane, cx);
+        } else {
+            self.assistant_cannot(tr_f!("{name} could not be opened", name = one.name), cx);
+        }
+    }
+
     /// The folder that an assistant is opened in: the Project of the folder that the person is in, where the assistant is allowed there; else the one Project it has, or the one it was
     /// last tied in. None where it is allowed in no Project, for a Project is what it needs to work in.
     fn assistant_folder(&self, one: &Assistant, cx: &gpui_kit::App) -> Option<PathBuf> {
@@ -684,7 +738,7 @@ impl Workspace {
         // A Thread that was begun for it, in this Project and with the agent that it talks with, and has not said its conversation yet is the one that opens: a second press does not begin another
         // agent. One that was begun in another Project, or before the assistant was given another agent, is not the Thread that it has here.
         let project = one.allowed.iter().find(|allowed| Path::new(&allowed.root) == folder.as_path()).map(|allowed| &allowed.project);
-        let waiting = self.assistants.pending.iter().find(|waiting| {
+        let waiting = self.assistants.pending.iter().rev().find(|waiting| {
             waiting.id == id && Some(&waiting.cleared.project) == project && waiting.still_holds(&one) && self.panes.contains_key(&waiting.pane)
         });
         if let Some(waiting) = waiting {
@@ -708,7 +762,9 @@ impl Workspace {
             Opening::Resume { cleared, conversation, binding, .. } => {
                 let matching = snapshot.sole_holder_of(&conversation).is_some_and(|(_, tied)| tied.id == binding);
                 match self.assistant_holder(&conversation, &key, cx) {
-                    Ok(Some(pane)) if matching => return Act::Front(pane),
+                    Ok(Some(pane)) if matching && self.tie_of_pane(pane, &snapshot, cx).is_some_and(|held| held.binding.as_ref() == Some(&binding))
+                        && self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat()?.folder())
+                            .is_some_and(|folder| one.check_use("", &folder).is_ok_and(|place| place.project == cleared.project)) => return Act::Front(pane),
                     Ok(None) if matching => {}
                     _ => return Act::Refuse(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name)),
                 }
@@ -837,7 +893,7 @@ impl Workspace {
                 match started {
                     Some(pane) => {
                         let who = Identity { host: String::new(), agent: talks.agent.clone(), account: String::new() };
-                        self.assistants.pending.push(Pending { retry: None, pane, id, cleared, who });
+                        self.assistants.pending.push(Pending { parent: None, retry: None, pane, id, cleared, who });
                         self.space_show(pane, cx);
                         self.let_blank_tab_go(blank, window, cx);
                         Said::Opened
@@ -848,7 +904,7 @@ impl Workspace {
         }
     }
 
-    fn assistant_visited(&mut self, id: &AssistantId, binding: &BindingId, cx: &mut Context<Self>) {
+    pub(super) fn assistant_visited(&mut self, id: &AssistantId, binding: &BindingId, cx: &mut Context<Self>) {
         if let Err(fault) = opening::visited(&self.assistants.store, id, binding) {
             self.say_here(fault.to_string(), true, cx);
         } else {
@@ -896,7 +952,10 @@ impl Workspace {
         if !waiting.accepts(terminal) || waiting.retry.as_deref() == Some(session.as_str()) {
             return;
         }
-        let saved = opening::remember(&self.assistants.store, &waiting.id, &waiting.cleared, &waiting.who, &session);
+        let saved = match &waiting.parent {
+            Some(parent) => opening::save_session(&self.assistants.store, &waiting.id, &waiting.cleared, &waiting.who, &session, Some(parent)),
+            None => opening::remember(&self.assistants.store, &waiting.id, &waiting.cleared, &waiting.who, &session),
+        };
         // A failed attachment must not turn this pane into the other assistant's Thread. Retry on an explicit return or a different conversation, never on every streamed update.
         if saved.is_err() {
             self.assistants.pending[at].retry = Some(session);
@@ -958,7 +1017,7 @@ impl Workspace {
             && let Ok(cleared) = one.check_use("", &folder)
         {
             let who = Identity { host: String::new(), agent: one.seat_for(Part::Talks).agent.clone(), account: String::new() };
-            self.assistants.pending.push(Pending { retry: None, pane, id: one.id.clone(), cleared, who });
+            self.assistants.pending.push(Pending { parent: None, retry: None, pane, id: one.id.clone(), cleared, who });
         }
         self.assistants.forget();
         cx.notify();

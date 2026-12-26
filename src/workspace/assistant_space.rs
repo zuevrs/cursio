@@ -233,7 +233,7 @@ impl Workspace {
     }
 
     /// The conversation is what the Thread of `pane` shows.
-    fn space_leave(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+    pub(super) fn space_leave(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         if let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) {
             chat.update(cx, |chat, cx| chat.leave_space(cx));
         }
@@ -512,8 +512,12 @@ impl Workspace {
         let Some(conversation) = binding.conversation.clone() else {
             return self.space_says(tr!("That Thread has not begun").to_string(), cx);
         };
-        if binding.who.host != one.host || !one.allowed.iter().any(|allowed| allowed.project == binding.project)
-            || snapshot.active().flat_map(|owner| &owner.bindings).any(|other| other.id != binding.id && other.conversation.as_ref() == Some(&conversation))
+        if binding.who.host != one.host
+            || snapshot.active().flat_map(|owner| &owner.bindings).any(|other| other.id != binding.id && other.is_active() && other.conversation.as_ref() == Some(&conversation))
+            || !binding.who.account.is_empty() || !binding.who.host.is_empty() || one.talks.agent != binding.who.agent
+            || !one.allowed.iter().any(|place| place.project == *project && one.check_use("", std::path::Path::new(&place.root)).is_ok_and(|clear| clear.project == *project))
+            || (binding.is_active() && snapshot.sole_holder_of(&conversation).is_none_or(|(_, held)| held.id != binding.id))
+            || binding.retired.is_some_and(|end| !matches!(end.why, crate::assistants::binding::Ended::Closed))
         {
             return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
         }
@@ -524,6 +528,16 @@ impl Workspace {
         self.assistants.views.borrow_mut().set(assistant, View { tab, away: true });
 
         if let Some(holder) = holder {
+            if binding.is_active() {
+                let held = self.tie_of_pane(holder, &snapshot, cx);
+                if held.as_ref().and_then(|held| held.binding.as_ref()) != Some(&binding.id)
+                    || !self.panes.get(&holder).and_then(|pane| pane.terminal.read(cx).chat()?.folder())
+                        .is_some_and(|folder| one.check_use("", &folder).is_ok_and(|place| place.project == *project))
+                {
+                    return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
+                }
+                self.assistant_visited(&one.id, &binding.id, cx);
+            }
             self.space_go_to(holder, window, cx);
             self.space_leave(holder, cx);
             return;
@@ -541,7 +555,12 @@ impl Workspace {
             },
             None => None,
         };
-        if self.resume_found_with(&past, line, true, false, window, cx).is_none() {
+        if let Some(opened) = self.resume_found_with(&past, line, true, false, window, cx) {
+            if binding.is_active() {
+                self.assistant_visited(&one.id, &binding.id, cx);
+            }
+            self.space_leave(opened, cx);
+        } else {
             self.space_says(tr_f!("{name} could not be opened", name = one.name), cx);
         }
     }
