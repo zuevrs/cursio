@@ -478,6 +478,11 @@ fn a_refusal_for_what_passes_keeps_the_yes_and_a_change_of_the_screens_ends_it_f
     rig.fixture.record = false;
     assert_eq!(code(&rig.screen_picture(&frame, json!(true))), "no_recording");
     rig.fixture.record = true;
+    // Losing recording permission retires every outstanding frame, but not consent to this screen.
+    assert_eq!(code(&rig.screen_picture(&frame, json!(true))), "stale_frame");
+    let renewed = rig.screen_frame();
+    assert_ne!(renewed, frame);
+    let frame = renewed;
     rig.fixture.capture_fails = Some("the screen could not be pictured".into());
     assert_eq!(code(&rig.screen_picture(&frame, json!(true))), "platform");
     rig.fixture.capture_fails = None;

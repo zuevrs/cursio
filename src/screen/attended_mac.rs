@@ -3652,9 +3652,10 @@ pub(crate) mod tests {
         pressed_objects: Vec<(u32, String, String)>,
         /// A change in the app that comes after the last check and before the press, which is when the platform walks the path again.
         after_the_last_check: Option<Change>,
+        /// A change during the one wait for the initial window tree.
+        during_first_look: Option<Change>,
         /// What happens inside the next press, while the platform has the window and walks the path to the element, before it asks whether that is what was meant: the last moment
         /// there is for a person's hands (or a pause from the controller) to come in.
-        during_first_look: Option<Change>,
         while_the_path_is_walked: Option<Change>,
         /// A change that comes while a picture of a window is being made: a window closed, moved, resized or given to another process under it.
         while_pictured: Option<Change>,
@@ -5584,6 +5585,8 @@ pub(crate) mod tests {
                 "picture_dir",
                 "press",
                 "secure_input",
+                // The first window read can wait for lazy controls. It adds no input capability.
+                "settle_window_controls",
                 "started",
                 "tree",
                 "unwatch",
