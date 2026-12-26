@@ -55,6 +55,12 @@ impl Door for Library {
         let id = OperationId::parse(&hit.task).ok_or(Gone::Closed)?;
         let gated = Gated::read_one(&self.people, &self.tasks, &*self.ground, &id).map_err(|why| why.map_or(Gone::Closed, Gone::Unreadable))?;
         let view = gated.views().into_iter().next().ok_or(Gone::Closed)?;
+        // A restored task file can reuse an operation and native session id.
+        // Recheck the stable owner and project even for a row made before launch.
+        if view.assistant.id.as_str() != hit.owner.id || view.op.project.as_str() != hit.project.id
+            || view.op.executor.agent != hit.executor.agent {
+            return Err(Gone::Closed);
+        }
         match where_is(&view) {
             Where::Elsewhere(host) => Err(Gone::Elsewhere(host.to_string())),
             Where::Nothing | Where::Unknown => Err(Gone::NoThread),

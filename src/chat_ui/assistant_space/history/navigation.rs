@@ -64,7 +64,7 @@ impl ChatView {
                 drop(keys);
                 cx.emit(ChatEvent::AssistantSpace(Act::Open(go)));
             }
-        } else if let Some(at) = collection::step(&keys.rows, keys.selected.as_ref(), key == "up") {
+        } else if let Some(at) = collection::position(&keys.rows, keys.selected.as_ref(), key) {
             keys.selected = Some(keys.rows[at].clone());
             let anchor = ScrollAnchor::for_handle(page.history_scroll.clone());
             anchor.scroll_to(window, cx);

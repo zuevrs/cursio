@@ -21,6 +21,21 @@ fn scene(tag: &str) -> (World, AssistantId, Folder, Index, Hit) {
 }
 
 #[test]
+fn same_name_and_session_do_not_redirect_a_stale_row() {
+    let (mut world, first, app, _, hit) = scene("jump-collision");
+    let other = world.of_project("Mira", &app);
+    let library = world.library();
+    for owner in [&other, &first, &other, &first] {
+        world.edit(|rows| rows[0]["owner"] = json!(owner.as_str()));
+        if owner == &first {
+            assert_eq!(library.open(&hit), Ok(hit.source.clone()));
+        } else {
+            assert_eq!(library.open(&hit), Err(Gone::Closed));
+        }
+    }
+}
+
+#[test]
 fn a_row_is_gone_to_the_message_it_was_made_from() {
     let (world, _, _, _, hit) = scene("jump-message");
     let source = world.library().open(&hit).unwrap();
