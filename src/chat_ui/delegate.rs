@@ -487,7 +487,7 @@ impl ChatView {
             row = row.quiet();
         }
         if open {
-            let mut body = div().w_full().min_w_0().flex().flex_col().gap(px(2.0)).pl(px(thread_card::SIDE + thread_card::SIGN + thread_card::GAP)).pr(px(thread_card::SIDE)).pb(px(S1));
+            let body = div().w_full().min_w_0().flex().flex_col().gap(px(2.0)).pl(px(thread_card::SIDE + thread_card::SIGN + thread_card::GAP)).pr(px(thread_card::SIDE)).pb(px(S1));
             let lines_name = format!("{probe}-lines");
             let body = body.id(SharedString::from(format!("delegate-text-{id}"))).max_h(px(DETAIL_HEIGHT)).overflow_y_scroll()
                 .child(div().w_full().flex_none().text_size(px(thread_card::FIGURE)).text_color(theme.text).child(SharedString::from(lines.join("\n"))));

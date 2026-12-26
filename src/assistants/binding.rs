@@ -19,7 +19,6 @@ mod session_name;
 
 use super::agent::Part;
 use super::id::{AssistantId, BindingId, ProjectId};
-use super::names;
 use super::record::Assistant;
 use super::snapshot::Snapshot;
 use super::{Fault, MOST_ALLOWED};

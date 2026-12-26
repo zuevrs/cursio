@@ -1,7 +1,7 @@
 use super::*;
 use super::connections::{Door, activation};
 use crate::notify::assistant_rows::Choices;
-use gpui_kit::component::{Sizable as _, switch::Switch};
+use gpui_kit::component::switch::Switch;
 
 // Read the preferences once on entry, never from the paint path.
 pub(super) struct Preferences {

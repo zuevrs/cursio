@@ -162,7 +162,13 @@ impl Workspace {
         let (second, ink) = match &line.repair {
             Some(blocked) => (next_words(blocked.next).to_string(), theme.warn),
             None => match look_of(line.pulse).state() {
-                Some(state) => (crate::activity::state_word(Some(state)).to_string(), theme.text_dim),
+                Some(state) => {
+                    // A long role used to squeeze even a short assistant name down to an ellipsis.
+                    let status = crate::activity::state_word(Some(state));
+                    let role = line.role.trim();
+                    let detail = if role.is_empty() { status.to_string() } else { format!("{status} · {role}") };
+                    (detail, theme.text_dim)
+                }
                 None if !line.role.is_empty() => (line.role.clone(), theme.text_dim),
                 None => (line.agent.clone(), theme.text_faint),
             },
@@ -219,9 +225,6 @@ impl Workspace {
             None,
         );
         // Where two share one name, what tells them apart is the last thing a narrow row gives up: the name is cut at its end and whose it is stays whole.
-        let role = (line.repair.is_none() && line.pulse != Pulse::Quiet && !line.role.trim().is_empty())
-            .then(|| div().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text_dim)
-                .child(SharedString::from(format!(" · {}", line.role))));
         let name = match group {
             Some(number) => format!("{} · {}", line.name, group_menu::label(number)),
             None => line.name.clone(),
@@ -234,7 +237,6 @@ impl Workspace {
             .text_color(theme.text)
             .font_weight(crate::theme::medium())
             .child(div().min_w_0().truncate().child(SharedString::from(name)))
-            .children(role)
             .children(whose.map(|whose| div().flex_none().whitespace_nowrap().child(SharedString::from(format!(" \u{b7} {whose}")))));
         let second_line = div()
             .min_w_0()
@@ -782,7 +784,7 @@ impl Workspace {
             {
                 let live_name = format!("{name}-live");
                 let tab = probe::named(div().w_full().child(tab), move || live_name);
-                let child = stop.pl(px(TILE)).child(tab).on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                let child = stop.pl(px(TILE)).child(tab).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     if let Action::Thread(project, binding) = &item.action {
                         this.open_bound_thread(&id, project, binding, window, cx);

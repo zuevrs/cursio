@@ -8,7 +8,9 @@ pub struct Target {
     pub name: String,
 }
 
-pub use crate::assistants::request::{intent, Intent};
+pub use crate::assistants::request::intent;
+#[cfg(test)]
+use crate::assistants::request::Intent;
 
 /// A click belongs to one particular offer, even after cancel and retry with identical text.
 #[derive(Default)]

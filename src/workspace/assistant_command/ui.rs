@@ -62,7 +62,7 @@ impl ChatView {
             }));
         let question = tr_f!("Start a new Thread with {name}?", name = press.name);
         let create = widgets::button("assistant-command-create", tr!("New Thread"), widgets::Kind::Secondary, theme)
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 let current = this.local_action_allowed(cx).then_some(&this.assistant_page.target).and_then(Option::as_ref);
                 if let Some(target) = this.assistant_page.confirmation.accept(&press, current) {
