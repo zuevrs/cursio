@@ -2846,7 +2846,9 @@ impl Workspace {
         // The rule is the window's (`chrome.applies`) and not the list's own place, so that a list that is going (drawn in the frames of its fold, when the window is already one row) keeps the stack that it had.
         let head_shown = (!in_drawer && !at_right && self.sidebar.chrome.applies() && !crate::caption::windows_window()).then(|| self.sidebar.chrome.shown());
         let head_h = head_shown.map_or(bar_row(), |_| design::list_rest().min(bar_row()));
-        let column = (f32::from(viewport.height) - head_h - FOOT - list_limits::height(limit_rows.len()) - standing_strip::height(standing_lines.len()) - self.branch_height(&assistant_lines, f32::from(viewport.height), cx) - if apart && head_shown.is_none() { CHIP_ROW } else { 0.0 }).max(0.0);
+        let agent_updates = self.sidebar_agent_updates(window, cx);
+        let updates_height = if agent_updates.is_some() { crate::design::rhythm::CONTROL } else { 0.0 };
+        let column = (f32::from(viewport.height) - head_h - FOOT - updates_height - list_limits::height(limit_rows.len()) - standing_strip::height(standing_lines.len()) - self.branch_height(&assistant_lines, f32::from(viewport.height), cx) - if apart && head_shown.is_none() { CHIP_ROW } else { 0.0 }).max(0.0);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
         let mut says = tab_hook::Says::of(hook.as_ref());
@@ -3651,6 +3653,7 @@ impl Workspace {
                 .children(plugin_note)
                 .children(standing)
                 .children(limits)
+                .children(agent_updates)
                 .child(foot)
                 .child(edge)
                 .children(over),
