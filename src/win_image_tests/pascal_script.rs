@@ -102,6 +102,7 @@ const BUILTINS: &[(&str, usize)] = &[
     ("expandconstant", 1),
     ("loadstringsfromfile", 2),
     ("savestringtofile", 3),
+    ("writepointer", 2),
     ("regquerystringvalue", 4),
     ("regwriteexpandstringvalue", 4),
     ("regdeletevalue", 3),
@@ -948,6 +949,13 @@ impl Run<'_> {
                     }
                     None => Ok(Val::Flag(false)),
                 }
+            }
+            "writepointer" => {
+                let (target, bytes) = (self.text(args, 0, frame)?, self.text(args, 1, frame)?);
+                if !self.world.save(&target, &bytes, false) {
+                    return Err(format!("cannot replace {target}"));
+                }
+                Ok(Val::Flag(true))
             }
             "savestringtofile" => {
                 let (file, text, append) = (self.text(args, 0, frame)?, self.text(args, 1, frame)?, self.flag(args, 2, frame)?);

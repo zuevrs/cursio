@@ -50,6 +50,7 @@ AppVerName=Cursio {#Version}
 AppPublisher=Cursio
 DefaultDirName={localappdata}\Programs\Cursio
 UsePreviousAppDir=no
+SetupMutex=CursioSetup52C0A613
 DisableDirPage=yes
 DefaultGroupName=Cursio
 DisableProgramGroupPage=yes
@@ -81,15 +82,15 @@ Name: "path"; Description: "Put Cursio on my PATH, so that typing cursio works i
 
 [Files]
 ; The build: its program and its licences, in the folder that is named like it.
-Source: "{#Source}\{#Version}\*"; DestDir: "{app}\{#Version}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#Source}\Read me first.txt"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Source}\cursio.cmd"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Source}\{#Version}\*"; DestDir: "{app}\{#Version}"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: BuildMayBeWritten
+Source: "{#Source}\Read me first.txt"; DestDir: "{app}"; Flags: ignoreversion onlyifdoesntexist
+Source: "{#Source}\cursio.cmd"; DestDir: "{app}"; Flags: ignoreversion onlyifdoesntexist
 ; What a double-click starts. It is the same for every build, as the launcher is: it reads the pointer.
-Source: "{#Source}\cursio-launch.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Source}\cursio-launch.exe"; DestDir: "{app}"; Flags: ignoreversion onlyifdoesntexist
 ; The pointer is the last file: until it is written the build that was current still is, so a setup that stops half way leaves what ran. What was current is kept as `previous` right before the
 ; pointer is replaced (BeforeInstall), and not at the start of the setup: a setup that stops before its last file (a scanner that holds a file, a full disk, a power cut) leaves `previous` as it was. A stop
 ; between that call and the pointer leaves `previous` naming the build that is current, and the build that it named before is on its second line (KeepPrevious), where the window finds it.
-Source: "{#Source}\current"; DestDir: "{app}"; Flags: ignoreversion; BeforeInstall: KeepPrevious
+Source: "{#Source}\current"; DestDir: "{app}"; DestName: "{code:PointerStage}"; Flags: ignoreversion uninsneveruninstall; BeforeInstall: KeepPrevious; AfterInstall: CommitCurrent
 
 [Icons]
 ; uninsneveruninstall keeps the entry out of the log of the uninstaller, which would take whatever stands under its name, and the uninstaller takes the entry itself while it is this setup's (RemoveOwnEntry).
@@ -133,6 +134,8 @@ Filename: "{app}\cursio-launch.exe"; Description: "Start Cursio"; WorkingDir: "{
 Filename: "{app}\cursio.cmd"; Parameters: "--kill-server"; WorkingDir: "{%USERPROFILE}"; Flags: runhidden skipifdoesntexist; RunOnceId: "EndSessionServer"
 
 [Code]
+#include "setup_commit.inc"
+
 // Where a letter of a string is read, the check that there is one is an `if` of its own and not the left side of an `and`: the manual of Inno Setup does not say that the right side is left
 // unread when the left one is false, and the reading of a letter that is not there stops the setup (or the uninstaller) with an error.
 
@@ -177,9 +180,9 @@ begin
   if Older = Old then
     Older := '';
   if Older = '' then
-    SaveStringToFile(ExpandConstant('{app}\previous'), Old + #13#10, False)
+    WritePointer(ExpandConstant('{app}\previous'), Old + #13#10)
   else
-    SaveStringToFile(ExpandConstant('{app}\previous'), Old + #13#10 + Older + #13#10, False);
+    WritePointer(ExpandConstant('{app}\previous'), Old + #13#10 + Older + #13#10);
 end;
 
 // The folder goes at the end of the PATH of the person, once, and what was there is kept as it was written (a name with %VARIABLES% stays one, and so does every empty piece between two semicolons and
@@ -501,6 +504,8 @@ begin
     if IsLeftBuild(Folder, Name) then
       DelTree(Folder + '\' + Name, True, True, True);
   end;
+  if IsPointer(Folder + '\current') then
+    DeleteFile(Folder + '\current');
   if IsPointer(Folder + '\previous') then
     DeleteFile(Folder + '\previous');
 end;

@@ -45,7 +45,7 @@ pub struct Checked {
 pub fn put_beside(install: &Install, version: &str, zip: &Path) -> Result<(), String> {
     match install.stage_zip(version, zip) {
         Ok(_) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && install.exe(version).is_some_and(|exe| exe.is_file()) => Ok(()),
         Err(error) => Err(io_words::why(&error)),
     }
 }
@@ -53,14 +53,12 @@ pub fn put_beside(install: &Install, version: &str, zip: &Path) -> Result<(), St
 /// Takes away the folder of a build that did not pass its check, so that the next try opens the zip again and does not meet the same folder. The build that is current or
 /// was before it is never taken away, and a program that runs cannot be (its folder is then left as it was, as `Install::apply` leaves one).
 fn discard(install: &Install, version: &str) {
-    if install.current().as_deref() == Some(version) || install.previous().as_deref() == Some(version) {
+    let Ok(_writer) = install.writer() else { return };
+    if [install.current(), install.previous()].into_iter().flatten().any(|name| name.eq_ignore_ascii_case(version)) {
         return;
     }
-    let Some(exe) = install.exe(version) else { return };
-    if std::fs::remove_file(&exe).is_ok()
-        && let Some(folder) = exe.parent()
-    {
-        let _ = std::fs::remove_dir_all(folder);
+    if super::is_version(version) {
+        install.take_away(version);
     }
 }
 
@@ -80,21 +78,24 @@ pub fn check(install: &Install, version: &str, ours: u32, ask: impl FnOnce(&Path
     }
 }
 
+#[cfg(test)]
+pub fn switch(install: &Install, version: &str) -> Result<Applied, String> {
+    switch_for_restart(install, version).map(|(_, applied)| applied)
+}
+
 /// Makes the build of `version` current: `previous` names the one that was, and the builds that the planner of a Computer's update takes away are removed, but not one
 /// that runs. The pointer is written whole, so that it names the old build or the new one and never half of either. It is not written at all where the small program that starts the
 /// build is not beside the builds: the restart that follows is that program's start, the pointer decides what every later start is (a double-click, the Start menu, a link), and a card that says the
 /// restart could not be made, over a pointer that already names the new build, leaves a person on a build that nothing was said of.
-pub fn switch(install: &Install, version: &str) -> Result<Applied, String> {
+pub fn switch_for_restart(install: &Install, version: &str) -> Result<(Pointers, Applied), String> {
     if !install.stub().is_file() {
         return Err(no_small_program());
     }
-    let mut plan = install.plan(version)?;
-    // A cancelled restart restores both pointers. A leftover download can push the
-    // earlier build beyond the retention limit before that decision is made.
-    if let Some(earlier) = install.previous() {
-        plan.prune.retain(|file| !super::build_of(file).is_some_and(|name| name.eq_ignore_ascii_case(&earlier)));
-    }
-    install.apply(&plan).map_err(|error| io_words::why(&error))
+    let writer = install.writer().map_err(|error| io_words::why(&error))?;
+    let was = pointers(install);
+    let plan = install.plan(version)?;
+    let applied = install.apply_locked(&plan, &writer).map_err(|error| io_words::why(&error))?;
+    Ok((was, applied))
 }
 
 /// What the two pointers said before `switch`: the bytes that were in them (none where a pointer was not there) and the builds that they read as (`Install::current`, and
@@ -123,7 +124,8 @@ pub fn pointers(install: &Install) -> Pointers {
 /// refuses ends it where it stands, with `current` whole, and says why. A `previous` that cannot be written as it was, at the end, is left as the first write made it: it names the
 /// build that runs and keeps the way back that it had, which reads the same. The folders of the builds are not touched (what the switch took away is not brought back).
 pub fn give_back(install: &Install, was: &Pointers, version: &str) -> Result<(), String> {
-    if install.current().as_deref() != Some(version) {
+    let _writer = install.writer().map_err(|error| io_words::why(&error))?;
+    if install.current().as_deref() != Some(version) || install.previous().is_some_and(|name| Some(name) != was.ran) {
         return Ok(());
     }
     let (Some(ran), Some(current)) = (was.ran.as_deref(), was.current.as_deref()) else { return Ok(()) };

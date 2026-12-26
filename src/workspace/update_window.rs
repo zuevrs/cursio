@@ -588,9 +588,9 @@ impl Workspace {
         let task = cx.spawn(async move |this, cx| {
             let (put, wanted) = (install.clone(), version.clone());
             // The pointers are read before they are moved: where the last look before the restart refuses it, they are given back as they were (`update_inside_go`).
-            let (was, switched) = cx.background_executor().spawn(async move { (beside::pointers(&put), beside::switch(&put, &wanted)) }).await;
+            let switched = cx.background_executor().spawn(async move { beside::switch_for_restart(&put, &wanted) }).await;
             let _ = this.update(cx, |this, cx| match switched {
-                Ok(applied) => {
+                Ok((was, applied)) => {
                     log::info!("the update is current: builds removed {:?}, builds kept because they run {:?}", applied.removed, applied.kept_in_use);
                     this.update_inside_go(&install, &was, &version, end_panes, cx);
                 }

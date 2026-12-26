@@ -1,0 +1,94 @@
+#![cfg(any(windows, target_os = "macos"))]
+
+use super::*;
+use super::beside::{give_back, pointers, put_beside, switch};
+use super::zip_tests::{release, write_zip};
+use crate::testkit::scratch::Scratch;
+
+#[test]
+fn competing_windows_retry_after_a_cut_in_a_renamed_install() {
+    let scratch = Scratch::new("win-setup-retry");
+    scratch.create();
+    let world = scratch.path();
+    let first = world.join("Setup (temporary)");
+    let root = world.join("Программы (local)");
+    let zip = write_zip(world, "release.zip", &release("v3", b"three"));
+    for version in ["v1", "v2", "v4"] {
+        std::fs::create_dir_all(first.join(version)).unwrap();
+        std::fs::write(first.join(version).join(EXE), version).unwrap();
+    }
+    std::fs::write(first.join(STUB), b"stub").unwrap();
+    std::fs::write(first.join(CURRENT), b"v2\r\n").unwrap();
+    std::fs::write(first.join(PREVIOUS), b"v2\r\nv1\r\n").unwrap();
+    std::fs::rename(first, &root).unwrap();
+    let install = Install::at(&root);
+    let other = Install::at(&root);
+    let stage = root.join(".stage-v3");
+    std::fs::create_dir(&stage).unwrap();
+    std::fs::write(stage.join("partial"), b"extracting").unwrap();
+    let held = install.writer().unwrap();
+    assert!(put_beside(&other, "v3", &zip).is_err());
+    assert!(switch(&other, "v4").is_err());
+    assert_eq!(std::fs::read(stage.join("partial")).unwrap(), b"extracting");
+    drop(held);
+
+    let folder = root.join("v3");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("notes"), b"keep").unwrap();
+    let built = stage.join("v3");
+    std::fs::create_dir(&built).unwrap();
+    std::fs::write(built.join(EXE), b"three").unwrap();
+    let failure = install.place(&built, &folder, |_, target| {
+        assert!(!target.exists());
+        assert_eq!(std::fs::read(root.join(".recovered-v3/notes")).unwrap(), b"keep");
+        Err(io::Error::from(io::ErrorKind::PermissionDenied))
+    });
+    assert_eq!(failure.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(std::fs::read(folder.join("notes")).unwrap(), b"keep");
+    put_beside(&other, "v3", &zip).unwrap();
+    assert_eq!(std::fs::read(root.join(".recovered-v3/notes")).unwrap(), b"keep");
+    assert_eq!(install.previous().as_deref(), Some("v1"));
+    assert_eq!(std::fs::read(root.join(".recovered-stage-v3/partial")).unwrap(), b"extracting");
+    let was = pointers(&install);
+    let stale = other.plan("v4").unwrap();
+    let plan = install.plan("v3").unwrap();
+    install.apply(&plan).unwrap();
+    assert_eq!(other.apply(&plan).unwrap(), Applied::default());
+    assert!(other.apply(&stale).is_err());
+    assert_eq!(install.previous().as_deref(), Some("v2"));
+    give_back(&install, &was, "v3").unwrap();
+    assert_eq!(pointers(&install), was);
+    let (seen, _) = super::beside::switch_for_restart(&other, "v3").unwrap();
+    assert_eq!(seen, was);
+    assert_eq!(install.current().as_deref(), Some("v3"));
+    assert_eq!(std::fs::read(root.join("v2").join(EXE)).unwrap(), b"v2");
+}
+
+#[test]
+fn a_delayed_refusal_cannot_undo_a_second_activation_of_the_same_version() {
+    let scratch = Scratch::new("win-setup-newer");
+    let root = scratch.create();
+    let install = Install::at(root);
+    for build in ["v1", "v2", "v3"] {
+        std::fs::create_dir(root.join(build)).unwrap();
+        std::fs::write(root.join(build).join(EXE), build).unwrap();
+    }
+    std::fs::write(root.join(STUB), b"launcher").unwrap();
+    std::fs::write(root.join(CURRENT), b"v1\r\n").unwrap();
+    let first = pointers(&install);
+    switch(&install, "v2").unwrap();
+    switch(&install, "v3").unwrap();
+    switch(&install, "v2").unwrap();
+    let latest = pointers(&install);
+    give_back(&install, &first, "v2").unwrap();
+    assert_eq!(pointers(&install), latest);
+    let protected = root.join("v1/notes");
+    std::fs::write(&protected, b"private").unwrap();
+    assert!(!install.take_away("v1"));
+    assert_eq!(std::fs::read(protected).unwrap(), b"private");
+    let renamed = root.join(".stage-gone-v1");
+    std::fs::create_dir(&renamed).unwrap();
+    std::fs::write(renamed.join("notes"), b"mine").unwrap();
+    assert!(sweep_old_stages(root, SystemTime::now() + 2 * STAGE_STALE_AFTER).is_empty());
+    assert_eq!(std::fs::read(renamed.join("notes")).unwrap(), b"mine");
+}

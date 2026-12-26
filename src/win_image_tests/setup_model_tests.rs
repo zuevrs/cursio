@@ -44,6 +44,25 @@ fn setup(pc: &mut Machine, version: &str) {
     assert_eq!(ended, Ended::Whole);
 }
 
+#[test]
+fn a_busy_way_back_aborts_before_activation_and_retry_recovers() {
+    let mut pc = Machine::person(PROFILE);
+    let app = pc.app();
+    setup(&mut pc, V1);
+    setup(&mut pc, V2);
+    let previous = format!(r"{app}\previous");
+    pc.hold(&previous);
+    let next = iss(V3);
+    assert!(matches!(Setup::new(&next, &pc).run(&mut pc, None), Ended::Failed { .. }));
+    assert_eq!(named_by(&pc, &app, CURRENT).as_deref(), Some(V2));
+    assert_eq!(named_by(&pc, &app, PREVIOUS).as_deref(), Some(V1));
+    pc.release(&previous);
+    setup(&mut pc, V3);
+    setup(&mut pc, V3);
+    assert_eq!(named_by(&pc, &app, CURRENT).as_deref(), Some(V3));
+    assert_eq!(named_by(&pc, &app, PREVIOUS).as_deref(), Some(V2));
+}
+
 /// A setup of `version` run whole over the PC, with the uninstaller written at `when`.
 fn setup_with(pc: &mut Machine, version: &str, when: Uninstaller) {
     let iss = iss(version);
@@ -290,8 +309,8 @@ fn an_upgrade_that_is_cut_off_at_any_step_leaves_the_build_that_ran_and_the_way_
 /// The script as it was before the build that `previous` named was kept on a second line: `KeepPrevious` wrote only the build that was current, which a kill between that write and the write of the
 /// pointer leaves as the one that is current, with no way back.
 fn with_the_one_line_way_back(text: &str) -> String {
-    let two = "  if Older = '' then\n    SaveStringToFile(ExpandConstant('{app}\\previous'), Old + #13#10, False)\n  else\n    SaveStringToFile(ExpandConstant('{app}\\previous'), Old + #13#10 + Older + #13#10, False);\n";
-    let one = "  SaveStringToFile(ExpandConstant('{app}\\previous'), Old + #13#10, False);\n";
+    let two = "  if Older = '' then\n    WritePointer(ExpandConstant('{app}\\previous'), Old + #13#10)\n  else\n    WritePointer(ExpandConstant('{app}\\previous'), Old + #13#10 + Older + #13#10);\n";
+    let one = "  WritePointer(ExpandConstant('{app}\\previous'), Old + #13#10);\n";
     let old = text.replace(two, one);
     assert_ne!(old, text, "the text of the script as it was is made of the one that is");
     old

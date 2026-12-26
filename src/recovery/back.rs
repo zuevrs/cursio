@@ -295,6 +295,7 @@ pub(crate) fn go_with(back: &Back, reopen: &dyn Fn(&Path) -> Result<(), String>,
             back_app(root, app, previous, here, reopen)
         }
         Place::Folders { install, here, before, pointers } => {
+            let _writer = install.writer().map_err(|error| crate::io_words::why(&error))?;
             if &win_install::beside::pointers(install) != pointers {
                 return Err(tr_f!("the earlier version could not be made current: {why}", why = tr!("the earlier version can no longer be checked")));
             }

@@ -137,11 +137,11 @@ fn the_start_menu_the_path_and_the_uninstaller_are_there_and_take_only_what_is_t
 fn a_second_setup_keeps_what_was_current_as_previous_in_the_way_win_install_writes_it() {
     let text = unix(&read(SCRIPT));
     assert!(text.contains(&format!("LoadStringsFromFile(ExpandConstant('{{app}}\\{CURRENT}')")));
-    assert!(text.contains(&format!("SaveStringToFile(ExpandConstant('{{app}}\\{PREVIOUS}'), Old + #13#10, False)")), "the build and a line end of Windows, as pointer_text has it");
+    assert!(text.contains(&format!("WritePointer(ExpandConstant('{{app}}\\{PREVIOUS}'), Old + #13#10)")), "the build and a line end of Windows, as pointer_text has it");
     assert_eq!(pointer_text("0.1.0-alpha.1").as_deref(), Some("0.1.0-alpha.1\r\n"));
     // Where `previous` named a build before, that build goes on a second line of the same write, as `way_back_text` has it, so that a kill between this write and the write of the pointer leaves the way back
     // (the first line, which every reader of the pointer reads, is the same).
-    assert!(text.contains(&format!("SaveStringToFile(ExpandConstant('{{app}}\\{PREVIOUS}'), Old + #13#10 + Older + #13#10, False)")));
+    assert!(text.contains(&format!("WritePointer(ExpandConstant('{{app}}\\{PREVIOUS}'), Old + #13#10 + Older + #13#10)")));
     assert_eq!(way_back_text("0.1.0-alpha.2", Some("0.1.0-alpha.1")).as_deref(), Some("0.1.0-alpha.2\r\n0.1.0-alpha.1\r\n"));
     // It is kept right before the pointer is replaced (the pointer is still the old one then), and not at the start of the setup: a setup that stops before its last file would leave `previous` and
     // `current` naming one build, and the window would be told that no earlier build is kept (`setup_model_tests` cuts a setup off at every step and asks the program's own rule). The PATH is after
@@ -149,6 +149,13 @@ fn a_second_setup_keeps_what_was_current_as_previous_in_the_way_win_install_writ
     let rows: Vec<Vec<(String, String)>> = section(&text, "Files").iter().map(|line| line.trim()).filter(|line| line.starts_with("Source:")).map(params).collect();
     let pointer = rows.iter().find(|row| param(row, "Source") == Some(format!("{{#Source}}\\{CURRENT}").as_str())).expect("a row for the pointer");
     assert_eq!(param(pointer, "BeforeInstall"), Some("KeepPrevious"));
+    assert_eq!(param(pointer, "DestName"), Some("{code:PointerStage}"));
+    assert_eq!(param(pointer, "AfterInstall"), Some("CommitCurrent"));
+    let native = unix(&read("release/windows/setup_commit.inc"));
+    assert!(text.contains("#include \"setup_commit.inc\""));
+    assert!(native.contains("MoveFileExW@kernel32.dll") && native.contains("ReplacePointer(ScratchPath, Target, 9)"));
+    assert!(native.contains("PublishPointer('current')") && native.contains("RaiseException(SysErrorMessage(DLLGetLastError))"));
+    assert!(native.contains(".cursio-install.lock") && native.contains("$04000000"));
     assert!(!text.contains("if CurStep = ssInstall then"), "nothing is done at the start of the setup that a stop before the pointer leaves behind");
     assert!(text.contains("if CurStep = ssPostInstall then"), "the PATH and the Git look run at ssPostInstall");
     // The build that is installed again is not its own predecessor.

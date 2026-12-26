@@ -555,7 +555,10 @@ impl Iss {
     pub(super) fn read(text: &str, version: &str) -> Iss {
         let text = text.replace("{#Version}", version).replace("{#Source}", "");
         let rows = |name: &str| -> Vec<Vec<(String, String)>> { section(&text, name).iter().map(|line| line.trim()).filter(|line| !line.is_empty() && !line.starts_with(';')).map(params).collect() };
-        let code = Script::parse(&section(&text, "Code").join("\n")).unwrap_or_else(|why| panic!("the code of the script does not read: {why}"));
+        // Model the native same-volume replace as one disk write. Interpret
+        // KeepPrevious from the script, including both branches and retries.
+        let pascal = section(&text, "Code").join("\n").replace("#include \"setup_commit.inc\"", "");
+        let code = Script::parse(&pascal).unwrap_or_else(|why| panic!("the code of the script does not read: {why}"));
         Iss {
             version: version.to_string(),
             setup: section(&text, "Setup"),
@@ -849,14 +852,18 @@ impl<'a> Setup<'a> {
                 Ok(())
             }
             Action::Hook(name) => {
-                self.call(pc, name, Vec::new());
-                Ok(())
+                self.iss.try_call(pc, self.app(), name, Vec::new()).map(|_| ())
             }
             Action::File { to, bytes, hook } => {
                 if let Some(name) = hook {
-                    self.call(pc, name, Vec::new());
+                    self.iss.try_call(pc, self.app(), name, Vec::new())?;
                 }
-                self.write(pc, pending, to, bytes.clone())
+                if to.ends_with(r"\current") {
+                    // CommitCurrent publishes the last row atomically outside the uninstall log.
+                    pc.put(to, bytes.clone())
+                } else {
+                    self.write(pc, pending, to, bytes.clone())
+                }
             }
             Action::Icon { to, text, check, logged } => {
                 // The `Check` is asked right before the icon is written; an icon that it says no to is not written, not logged and not an error.

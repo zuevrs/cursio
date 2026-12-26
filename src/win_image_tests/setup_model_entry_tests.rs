@@ -618,9 +618,10 @@ fn the_script_keeps_the_entry_out_of_the_log_asks_before_it_writes_and_before_it
     let (name, program) = (param(&rows[0], "Name").expect("a name"), param(&rows[0], "Filename").expect("a program"));
     assert!(text.contains(&format!("ExpandConstant('{name}.lnk')")), "the entry that the code looks at is the one of the row: {name}");
     assert!(text.contains(&format!("CompareText(Trim(Target), ExpandConstant('{program}')) = 0")), "the program that the code asks for is the one that the row runs: {program}");
-    // No file is written for the uninstaller to find: no row of the files has a procedure that runs after it, and no note is named.
+    // The only post-copy operation publishes the pointer. No shortcut note is installed.
     for row in section(&text, "Files").iter().map(|line| line.trim()).filter(|line| line.starts_with("Source:")).map(params) {
-        assert!(param(&row, "AfterInstall").is_none(), "no file is written, after the pointer or any other file, for the uninstaller to find: {row:?}");
+        let publish = param(&row, "Source") == Some(r"{#Source}\current");
+        assert_eq!(param(&row, "AfterInstall"), publish.then_some("CommitCurrent"), "{row:?}");
     }
     // The uninstaller asks at its start, always: the entry alone decides, and what asks changes nothing.
     let initialize = text.split("function InitializeUninstall(): Boolean;").nth(1).and_then(|rest| rest.split("\nend;\n").next()).expect("the script has `function InitializeUninstall(): Boolean;`");
@@ -632,16 +633,19 @@ fn the_script_keeps_the_entry_out_of_the_log_asks_before_it_writes_and_before_it
     let take = text.split("procedure RemoveOwnEntry;").nth(1).and_then(|rest| rest.split("\nend;\n").next()).expect("the script has `procedure RemoveOwnEntry;`");
     let (asked, deleted) = (take.find("IsOurEntry(EntryName)").expect("the entry is read again before it is taken"), take.find("DeleteFile(EntryName)").expect("and taken"));
     assert!(asked < deleted, "{take}");
-    // MENDED to the new fact: the script deletes a file in two places, the entry and the pointer `previous` of the folder of the install (`RemoveLeftBuilds`, after a look at what the file holds), which no
+    // MENDED to the new fact: the script deletes the entry and the two pointers of the folder of the install (`RemoveLeftBuilds`, after a look at what the file holds), which no
     // list of files has because KeepPrevious writes it by code. Nothing else of the script deletes a file.
-    assert_eq!(text.matches("DeleteFile(").count(), 2, "the script deletes a file in two places: the entry and the pointer `previous`");
+    assert_eq!(text.matches("DeleteFile(").count(), 3);
+    assert!(text.contains("if IsPointer(Folder + '\\current') then\n    DeleteFile(Folder + '\\current');"));
     assert!(text.contains("if IsPointer(Folder + '\\previous') then\n    DeleteFile(Folder + '\\previous');"), "the pointer is read before it is deleted");
     // MENDED to the new fact: the step before the log is taken now holds two calls, the entry and the registrations of the folder menu and of the address (each looked at again before it is taken).
     assert!(text.contains("  if CurUninstallStep = usUninstall then\n  begin\n    RemoveOwnEntry;\n    RemoveOwnRegistrations;\n  end;\n"), "the entry is taken at the step before the log is taken");
     let check = text.split("function EntryMayBeWritten: Boolean;").nth(1).and_then(|rest| rest.split("\nend;\n").next()).expect("the script has `function EntryMayBeWritten: Boolean;`");
     assert!(!check.contains("DeleteFile") && !check.contains("SaveStringToFile"), "what is asked before the entry is written changes nothing: {check}");
+    assert_eq!(text.matches("AfterInstall").count(), 1);
+    assert!(text.contains("BeforeInstall: KeepPrevious; AfterInstall: CommitCurrent"));
     // Nothing is moved, renamed or looked for beside the entry, and no note is written, read or deleted.
-    for word in ["RenameFile", "FileCopy", ".kept", "SetAside", "PutBack", "entry-not-in-log", "NoteName", "AfterInstall"] {
+    for word in ["RenameFile", "FileCopy", ".kept", "SetAside", "PutBack", "entry-not-in-log", "NoteName"] {
         assert!(!text.contains(word), "{SCRIPT} has `{word}`: a name beside the entry is nobody's to look at, and a file beside the program proves nothing");
     }
     // MENDED to the new fact: a search of a folder is in the script now, in ONE place and not beside the entry: the folder of the install, for the builds that the window put there (`RemoveLeftBuilds`;

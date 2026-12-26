@@ -62,6 +62,8 @@ mod swap_failure_tests;
 mod synthetic_tree_tests;
 #[cfg(test)]
 mod way_back_cut_tests;
+#[cfg(test)]
+mod retry_tests;
 
 /// Where the folders of the builds are, below `%LOCALAPPDATA%`: the place that Windows names for a program that one person installs.
 #[cfg(test)]
@@ -109,7 +111,7 @@ fn sweep_old_stages(root: &Path, now: SystemTime) -> Vec<String> {
         let name = entry.file_name().to_string_lossy().into_owned();
         // `DirEntry::metadata` does not follow a link: a link that is named as a stage is no folder here, and is left alone.
         let changed = entry.metadata().ok().filter(|meta| meta.is_dir()).and_then(|meta| meta.modified().ok());
-        if is_stale_stage(&name, changed, now) && std::fs::remove_dir_all(entry.path()).is_ok() {
+        if is_stale_stage(&name, changed, now) && known_files(&entry.path(), true) && std::fs::remove_dir_all(entry.path()).is_ok() {
             gone.push(name);
         }
     }
@@ -217,7 +219,7 @@ pub fn version_that_runs(root: &Path, exe: &Path) -> Option<String> {
 /// that is written again is changed, whatever a system does with a write of nothing over nothing.
 fn keep(folder: &Path) -> io::Result<()> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
-    std::fs::write(folder.join(STAMP), now.to_string())
+    crate::atomic_file::write(&folder.join(STAMP), now.to_string().as_bytes(), crate::atomic_file::Mode::Usual)
 }
 
 fn invalid(words: String) -> io::Error {
@@ -238,7 +240,84 @@ pub struct Install {
     root: PathBuf,
 }
 
+/// Leave release trees with extra files or links intact. A cut can
+/// leave any subset of the release, either in staging or during removal.
+fn release_files_only(folder: &Path) -> bool {
+    known_files(folder, false)
+}
+
+fn known_files(folder: &Path, stage: bool) -> bool {
+    let Ok(meta) = folder.symlink_metadata() else { return false };
+    if !meta.is_dir() {
+        return false;
+    }
+    let Ok(mut entries) = std::fs::read_dir(folder) else { return false };
+    entries.all(|entry| {
+        let Ok(entry) = entry else { return false };
+        let Ok(kind) = entry.file_type() else { return false };
+        let name = entry.file_name();
+        if kind.is_dir() && stage {
+            return name.to_str().is_some_and(is_version) && release_files_only(&entry.path());
+        }
+        if kind.is_dir() && name == "remote" {
+            let Ok(mut files) = std::fs::read_dir(entry.path()) else { return false };
+            return files.all(|file| {
+                let Ok(file) = file else { return false };
+                file.file_type().is_ok_and(|kind| kind.is_file())
+                    && matches!(file.file_name().to_str(), Some("cursio-linux-x86_64" | "cursio-linux-aarch64"))
+            });
+        }
+        kind.is_file() && match name.to_str() {
+            Some(EXE | STAMP | "LICENSE" | "NOTICES.md" | "THIRD-PARTY-LICENSES.txt") => true,
+            Some(LAUNCHER | STUB | CURRENT | "Read me first.txt") => stage,
+            _ => false,
+        }
+    })
+}
+
+pub(crate) struct Writer {
+    _handle: std::fs::File,
+}
+
+#[cfg(not(windows))]
+impl Drop for Writer {
+    fn drop(&mut self) {
+        // A fork can retain an open directory until exec. Release explicitly.
+        let _ = self._handle.unlock();
+    }
+}
+
 impl Install {
+    /// One writer per install, including Setup. A killed writer releases the
+    /// handle even when its scratch folder survives. Never truncate a lock file.
+    pub(crate) fn writer(&self) -> io::Result<Writer> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt as _;
+            // CREATE_NEW and FILE_FLAG_DELETE_ON_CLOSE, shared with cursio.iss.
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .share_mode(0)
+                .custom_flags(0x04000000)
+                .open(self.root.join(".cursio-install.lock"))
+                .map(|file| Writer { _handle: file })
+                .map_err(|error| {
+                    if error.kind() == io::ErrorKind::AlreadyExists {
+                        io::Error::from(io::ErrorKind::WouldBlock)
+                    } else {
+                        error
+                    }
+                })
+        }
+        #[cfg(not(windows))]
+        {
+            let directory = std::fs::File::open(&self.root)?;
+            directory.try_lock()?;
+            Ok(Writer { _handle: directory })
+        }
+    }
+
     pub fn at(root: impl Into<PathBuf>) -> Install {
         Install { root: root.into() }
     }
@@ -271,7 +350,9 @@ impl Install {
     pub fn takes_a_build(&self) -> bool {
         let probe = self.root.join(format!("{STAGE}probe-{}", std::process::id()));
         let made = std::fs::create_dir(&probe).is_ok();
-        let _ = std::fs::remove_dir(&probe);
+        if made {
+            let _ = std::fs::remove_dir(&probe);
+        }
         made
     }
 
@@ -360,7 +441,9 @@ impl Install {
     #[cfg(test)]
     pub fn stage(&self, version: &str, from: &Path) -> io::Result<PathBuf> {
         let exe = self.exe(version).ok_or_else(|| invalid(format!("{version:?} cannot be the name of a build's folder")))?;
-        if exe.exists() {
+        std::fs::create_dir_all(&self.root)?;
+        let _writer = self.writer()?;
+        if exe.is_file() {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("build {version} is kept already, and is not written over")));
         }
         let folder = exe.parent().unwrap_or(&self.root);
@@ -381,18 +464,26 @@ impl Install {
     /// best): the one that is wanted again is chosen, not put again.
     pub fn stage_zip(&self, version: &str, zip: &Path) -> io::Result<PathBuf> {
         let exe = self.exe(version).ok_or_else(|| invalid(format!("{version:?} cannot be the name of a build's folder")))?;
-        if exe.exists() {
+        std::fs::create_dir_all(&self.root)?;
+        let _writer = self.writer()?;
+        if exe.is_file() {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("build {version} is kept already, and is not written over")));
         }
         let folder = exe.parent().unwrap_or(&self.root).to_path_buf();
         let names = unzip::names_of(zip).map_err(io::Error::other)?;
         unzip::check_names(version, &names).map_err(io::Error::other)?;
-        std::fs::create_dir_all(&self.root)?;
         // The folders that killed tries of other builds left a day ago or more go; a younger one may be a second window's try, and stays.
         sweep_old_stages(&self.root, SystemTime::now());
         let stage = self.root.join(format!("{STAGE}{version}"));
-        // What a killed try left is of no use to this one. A folder that cannot be taken away (a program holds a file of it: a scan of what that try wrote, a viewer, a second window at the same
-        // build) stops the try with the reason that the system gave: going on would meet the folder again at `create_dir`, and the caller takes `AlreadyExists` for a build that is there.
+        // A killed extraction may share a name with someone's folder.
+        // Preserve unrecognised contents outside the automatic sweep.
+        if stage.try_exists()? && !known_files(&stage, true) {
+            let saved = self.root.join(format!(".recovered-stage-{version}"));
+            if saved.try_exists()? {
+                return Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty));
+            }
+            std::fs::rename(&stage, saved)?;
+        }
         match std::fs::remove_dir_all(&stage) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -407,27 +498,62 @@ impl Install {
                 Ok(meta) if meta.is_file() && meta.len() > 0 => Ok(()),
                 _ => Err(io::Error::other(tr_f!("the zip did not open to a {path}", path = format!("{version}/{EXE}")))),
             })
-            .and_then(|()| {
-                // A folder of this name with no program in it is what an earlier try left (the program is checked above): it goes, and the whole one takes its place.
-                if folder.exists() {
-                    std::fs::remove_dir_all(&folder)?;
-                }
-                // Windows refuses the move for a moment when a program that scans what was just written still holds a file of it: `rename_over` tries again before it is an error.
-                crate::os_fs::rename_over(&built, &folder)?;
-                keep(&folder).inspect_err(|_| {
-                    let _ = std::fs::remove_dir_all(&folder);
-                })
-            });
+            .and_then(|()| self.publish(&built, &folder));
         let _ = std::fs::remove_dir_all(&stage);
         done.map(|()| exe)
+    }
+
+    /// Finish all fallible writes before publication. A version-shaped folder
+    /// may contain someone's files. Set it aside intact and restore it on failure.
+    fn publish(&self, built: &Path, folder: &Path) -> io::Result<()> {
+        keep(built)?;
+        self.place(built, folder, |from, to| crate::os_fs::rename_over(from, to))
+    }
+
+    fn place(&self, built: &Path, folder: &Path, publish: impl FnOnce(&Path, &Path) -> io::Result<()>) -> io::Result<()> {
+        let parked = self.root.join(format!(".recovered-{}", folder.file_name().unwrap_or_default().to_string_lossy()));
+        let occupied = folder.try_exists()?;
+        if occupied {
+            if !folder.symlink_metadata()?.is_dir() || folder.join(EXE).try_exists()? {
+                return Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty));
+            }
+            if parked.try_exists()? {
+                return Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty));
+            }
+            std::fs::rename(folder, &parked)?;
+        }
+        if let Err(error) = publish(built, folder) {
+            if occupied {
+                std::fs::rename(&parked, folder)?;
+            }
+            return Err(error);
+        }
+        if occupied && release_files_only(&parked) {
+            let _ = std::fs::remove_dir_all(parked);
+        }
+        Ok(())
     }
 
     /// Makes the build of the plan current: the build must be there, `previous` and `current` are written whole (the pointer is the new text or the
     /// old one, never half of either), and the builds that the plan takes away are removed whole, unless they are what a pointer names after all, and
     /// unless a program holds a file of them, which is said and not an error.
+    #[cfg(test)]
     pub fn apply(&self, plan: &Plan) -> io::Result<Applied> {
-        let version = build_of(&plan.file).ok_or_else(|| invalid(format!("{:?} is no build's file", plan.file)))?;
+        let writer = self.writer()?;
+        self.apply_locked(plan, &writer)
+    }
+
+    fn apply_locked(&self, plan: &Plan, _writer: &Writer) -> io::Result<Applied> {
+        let version = build_of(&plan.file).filter(|name| is_version(name)).ok_or_else(|| invalid(format!("{:?} is no build's file", plan.file)))?;
         let exe = self.exe(version).filter(|exe| exe.is_file()).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("build {version} is not kept here")))?;
+        if let Some(active) = self.current() {
+            if active.eq_ignore_ascii_case(version) {
+                return Ok(Applied::default());
+            }
+            if !plan.previous.as_deref().and_then(build_of).is_some_and(|name| name.eq_ignore_ascii_case(&active)) {
+                return Err(io::Error::from(io::ErrorKind::WouldBlock));
+            }
+        }
         if plan.renew {
             keep(exe.parent().unwrap_or(&self.root))?;
         }
@@ -439,6 +565,9 @@ impl Install {
         // holds the file) leaves `previous` as it was as well: a change that did not happen does not take the way back away. A cut takes none away either: the way back that stands (the one that a
         // cut of an earlier try left on the second line included) is kept on the second line of the text that is written (`way_back_text`), and `previous` reads it there until the pointer has moved.
         let previous = plan.previous.as_deref().and_then(build_of);
+        // A cancelled restart needs both old pointers, including line two
+        // after a cut. Read under the same lock as the switch and pruning.
+        let earlier = self.previous();
         let mut way_back = None;
         if let Some(previous) = previous {
             way_back = Some(self.keep_way_back(previous)?);
@@ -454,8 +583,9 @@ impl Install {
             let _ = point(PREVIOUS, previous);
         }
         let mut applied = Applied::default();
-        for old in plan.prune.iter().filter_map(|file| build_of(file)) {
-            if self.current().as_deref() == Some(old) || self.previous().as_deref() == Some(old) {
+        let fallback = self.previous();
+        for old in plan.prune.iter().filter_map(|file| build_of(file)).filter(|name| is_version(name)) {
+            if [Some(version), earlier.as_deref(), fallback.as_deref(), previous].into_iter().flatten().any(|name| name.eq_ignore_ascii_case(old)) {
                 continue;
             }
             if self.take_away(old) {
@@ -497,7 +627,12 @@ impl Install {
     /// with the next one, and with `sweep_old_stages`.
     fn take_away(&self, version: &str) -> bool {
         let (folder, moved) = (self.root.join(version), self.root.join(format!("{STAGE}gone-{version}")));
-        let _ = std::fs::remove_dir_all(&moved);
+        if !is_version(version) || !release_files_only(&folder) || (moved.exists() && !release_files_only(&moved)) {
+            return false;
+        }
+        if moved.try_exists().unwrap_or(true) && std::fs::remove_dir_all(&moved).is_err() {
+            return false;
+        }
         if crate::os_fs::rename_over(&folder, &moved).is_err() {
             return false;
         }
