@@ -36,6 +36,8 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 mod conversation;
+#[cfg(test)]
+mod reentry;
 mod cut_in;
 use cut_in::Watch;
 mod editing;
@@ -546,7 +548,7 @@ impl Machine {
             return fx;
         }
         if matches!(&input, Input::Interrupt | Input::Pause | Input::Cancel | Input::Edit | Input::End
-            | Input::Mute(true) | Input::Focus(false) | Input::HandsFree(false) | Input::Overheard { .. }) {
+            | Input::Mute(true) | Input::Focus(false) | Input::HandsFree(false) | Input::MicTaken(true)) {
             self.cancel_answer();
         }
         match input {
@@ -592,8 +594,11 @@ impl Machine {
             Input::Edited { text, caret, composing } => self.edited(&text, caret, composing),
             Input::Send => self.send(now, &mut fx),
             Input::Overheard { capture, interrupt } => {
-                if interrupt && self.is_talk(capture) && self.conversation.enabled {
-                    self.conversation.interrupted = self.sent.as_ref().map(|sent| sent.id);
+                if self.is_talk(capture) {
+                    self.cancel_answer();
+                    if interrupt && self.conversation.enabled {
+                        self.conversation.interrupted = self.sent.as_ref().map(|sent| sent.id);
+                    }
                 }
                 self.overheard(capture, now, &mut fx);
             }
@@ -609,6 +614,10 @@ impl Machine {
         }
         self.settle(now, &mut fx);
         self.sync_watch(now, &mut fx);
+        #[cfg(target_os = "macos")]
+        if self.conversation.completed.as_ref().is_some_and(|(id, _)| Some(*id) != self.open_capture()) {
+            self.conversation.completed = None;
+        }
         #[cfg(target_os = "macos")]
         if self.audio.capture.as_ref().is_some_and(|(id, _)| Some(*id) != self.open_capture()) {
             self.audio.capture = None;
@@ -969,6 +978,7 @@ impl Machine {
 
     /// A talk that is listened to from now on: its number. What opens the microphone for it says so itself (`Effect::Open`, `Effect::Adopt`).
     fn begin_capture(&mut self, held: bool, now: Instant) -> CaptureId {
+        self.cut_talk = None;
         self.captures += 1;
         let id = CaptureId::new(self.call, self.captures);
         self.cap = Some(Cap { id, heard_without_tool: false, heard_under: None, opened: now, held, words: String::new(), words_at: now, last: None, over: false, stopped: None, grace: None, evidence: Evidence::default(), unopened: false, since: now, before: String::new(), sound: Sounding::default(), lent_from: self.look.as_ref().and_then(|look| look.facts.lent_under.clone()), lent_moved: false, crossed_handoff: false });
@@ -1025,15 +1035,45 @@ impl Machine {
         }
         match cap.last {
             Some(text) => {
+                // Never pair a complete transcript with just the tail of a different
+                // recording. A continued phrase uses the text model if available.
+                #[cfg(target_os = "macos")]
+                if !cap.before.is_empty() {
+                    self.audio.capture = self.conversation.completed.take()
+                        .filter(|(id, _)| *id == cap.id && cap.before == text);
+                }
+                let cut = self.cut_talk == Some(cap.id);
+                self.cut_talk_ended(cap.id, &text, now);
+                let local = self.is_conversation() && !cap.lent_moved && !cap.crossed_handoff && !cap.heard_without_tool;
+                let leaked = local && cut && self.spoken.as_ref().is_some_and(|s| echo::fragment(&text, &s.text));
+                if local && cut && !leaked && echo::stop_only(&text) {
+                    self.cancel_answer();
+                    self.conversation.interrupted = self.sent.as_ref().map(|sent| sent.id);
+                    return self.rest(now, Duration::ZERO);
+                }
+                // Speaker leakage can finish after the echo timer expires. The adopted
+                // capture still belongs to that speech, even across recognizer rollover.
+                if leaked {
+                    self.tell(Notice::Echo, now);
+                    return self.rest(now, Duration::ZERO);
+                }
                 // Only a complete spoken turn may end this call. Editing, resending and ordinary dictation never pass through here. Words that wait for the person (`kept`) do not hold it back: the end
                 // hands them over the field of the Thread as the button's does (`unsent`), whereas a hang-up that was taken for a message would be sent to the agent as a prompt and leave the call on.
-                if spoken_hang_up(&text) && !self.is_the_replys_own(&text, now) && !self.is_a_sentence_heard_back(&text, now) {
+                let echo = self.is_the_replys_own(&text, now) || self.is_a_sentence_heard_back(&text, now);
+                #[cfg(target_os = "macos")]
+                let verified = self.audio.unverified != Some(cap.id);
+                #[cfg(not(target_os = "macos"))]
+                let verified = true;
+                if verified && !cap.lent_moved && !cap.crossed_handoff && spoken_hang_up(&text) && !echo {
                     return self.end(End::Person, fx);
                 }
-                self.cut_talk_ended(cap.id, &text, now);
                 if cap.crossed_handoff {
                     self.keep_a_phrase(text, Refusal::Target, now);
                     self.armed = false;
+                    return self.rest(now, Duration::ZERO);
+                }
+                if local && echo {
+                    self.tell(Notice::Echo, now);
                     return self.rest(now, Duration::ZERO);
                 }
                 self.cancel_answer();
@@ -1042,8 +1082,7 @@ impl Machine {
                 }
                 // Until the audio transcript arrives an echo cannot be checked against it.
                 // Keep a possible action for the owner instead of running the speaker's words.
-                #[cfg(target_os = "macos")]
-                if self.audio.unverified == Some(cap.id) {
+                if !verified {
                     self.keep_a_phrase(text, Refusal::Command, now);
                     self.armed = false;
                     return self.rest(now, Duration::ZERO);
@@ -1156,6 +1195,11 @@ impl Machine {
                 return self.finished(now, fx);
             }
         }
+        // Natural finals use the same short wait as a settled hands-free
+        // question. Keep the continuation window for corrections.
+        let quick = self.phase == Phase::Listening && self.mode == Mode::HandsFree
+            && self.cap.as_ref().and_then(|c| c.last.as_deref()).is_some_and(|text| self.quick_conversation(text));
+        let Some(cap) = self.cap.as_mut() else { return };
         match self.phase {
             // The person asked for them, or the grace period is over: they go.
             Phase::Finalizing => self.finished(now, fx),
@@ -1167,7 +1211,8 @@ impl Machine {
             // Hands-free, by itself: the phrase waits out its grace period like any other, and the talk goes on over a recognizer of its own for what is said in it (`goes_on`).
             Phase::Listening => {
                 if cap.last.is_some() {
-                    cap.grace = Some((cap.goes_at(now, self.cfg.timing.grace), cap.words.clone()));
+                    let grace = if quick { self.cfg.timing.grace.min(Duration::from_millis(850)) } else { self.cfg.timing.grace };
+                    cap.grace = Some((cap.goes_at(now, grace), cap.words.clone()));
                     self.phase = Phase::Pending;
                     if !own.is_empty() {
                         self.goes_on(now, fx);
@@ -1202,6 +1247,10 @@ impl Machine {
         // A recognizer that gave up on silence, or whose service was interrupted, says so as a failure. Hands-free, with nothing heard in a stretch that was long enough to be a wait and not a fault,
         // that is only the quiet that it listens through: it begins again. Any other failure is told: the call is not made to listen again behind the person's back.
         // The usual silence deadline bounds retries. In a handed-over window allow at most one unexpected restart per stretch.
+        // An adopted watch can end immediately on a click. Its guard is closed
+        // below, so this one fresh, ordinary capture cannot loop on adoption.
+        let false_cut = nothing_said && self.cut_talk == Some(id) && cap.before.is_empty()
+            && self.is_conversation() && !cap.unopened && !cap.crossed_handoff;
         let quiet = self.mode == Mode::HandsFree && words_empty && matches!(kind, Trouble::NoSpeech | Trouble::Interrupted) && open >= Duration::from_secs(2)
             && (!self.attended || self.listening_since == Some(cap.opened));
         let expired_quietly = nothing_said && cap.stopped.is_some() && self.quiet_between_turns(cap, now);
@@ -1219,6 +1268,10 @@ impl Machine {
         self.drop_capture(fx);
         if (drained || expired_quietly) && self.phase == Phase::Finalizing {
             return self.rest(now, Duration::ZERO);
+        }
+        if false_cut {
+            self.cut_talk = None;
+            return self.rest(now, self.cfg.timing.after_cut);
         }
         if quiet && self.phase == Phase::Listening {
             self.phase = Phase::Idle;
@@ -1391,6 +1444,13 @@ impl Machine {
             (old.binding == look.binding && look.facts.lent_under.is_some() && old.facts.lent_under == look.facts.lent_under
                 && *seq > old.facts.changed_button.0).then(|| title.clone()).flatten()
         });
+        let grant_changed = self.look.as_ref().is_some_and(|old| old.facts.lent_under != look.facts.lent_under);
+        if moved || gone || grant_changed {
+            self.forget_answers();
+        }
+        if awaits_tool || self.ask_waits {
+            self.cancel_answer();
+        }
         self.look = Some(look);
         // The yes that the window is lent under now: a talk that began under another is no order for the window, and a press that went under another, or for another Thread, is given up (`pressing`).
         self.window_moved(now);
@@ -1789,7 +1849,12 @@ impl Machine {
         if kind == Saying::Sample && matches!(self.phase, Phase::Paused(_)) {
             return;
         }
-        self.rest(now, self.cfg.timing.after_speech);
+        let wait = if self.is_conversation() && kind == Saying::Announce {
+            self.cfg.timing.after_cut.min(self.cfg.timing.after_speech)
+        } else {
+            self.cfg.timing.after_speech
+        };
+        self.rest(now, wait);
     }
 
     // The voice, heard on its own.
@@ -1876,14 +1941,14 @@ impl Machine {
         }
     }
 
-    /// Only hands-free capture can mistake a short sample or a button result for a new message.
+    /// Short local answers can come straight back when a hands-free call reopens.
     fn is_a_sentence_heard_back(&self, text: &str, now: Instant) -> bool {
         let Some(spoken) = &self.spoken else { return false };
         if self.mode != Mode::HandsFree || spoken.until.is_some_and(|until| now > until) {
             return false;
         }
         (spoken.sample && echo::is_sentence_echo(text, &spoken.text))
-            || (spoken.press_result && echo::is_press_echo(text, &spoken.text))
+            || ((spoken.press_result || self.conversation.enabled) && echo::is_press_echo(text, &spoken.text))
     }
 
     /// The voice is stopped by the person: it stops and the microphone waits a moment less than after a reply that was said to its end.

@@ -411,6 +411,29 @@ mod tests {
     const SPEECH: [f32; 12] = [0.40, 0.55, 0.50, 0.15, 0.45, 0.60, 0.20, 0.50, 0.55, 0.12, 0.45, 0.50];
 
     #[test]
+    fn pcm_click_then_speech_cuts_within_one_confirmation_and_keeps_the_first_frame() {
+        let mut feed = Feeder::new();
+        let frame = |amp: i16| {
+            let pcm: Vec<_> = (0..1056).map(|i| if i % 80 < 40 { amp } else { -amp }).collect();
+            crate::speech::local::audio::level(&pcm)
+        };
+        let room = frame(160);
+        assert_eq!(feed.levels(&[room; 16]), Sight::Nothing);
+        assert_eq!(feed.levels(&[frame(7200)]), Sight::Nothing);
+        assert_eq!(feed.levels(&[room; 6]), Sight::Nothing);
+        let start = feed.at + FRAME;
+        for amp in [3200, 4400, 4000, 1200, 3600, 4800, 1600, 4000] {
+            if let Sight::Person { began } = feed.levels(&[frame(amp)]) {
+                assert_eq!(began, start);
+                assert!(feed.at - began <= feed.onset.tuning().confirm + FRAME);
+                assert!(feed.onset.preroll(began, feed.at) >= feed.at - start);
+                return;
+            }
+        }
+        panic!("no onset");
+    }
+
+    #[test]
     fn a_quiet_room_is_nothing() {
         let mut feed = Feeder::new();
         assert_eq!(feed.quiet(5.0), Sight::Nothing);

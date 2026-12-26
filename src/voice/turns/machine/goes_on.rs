@@ -205,11 +205,26 @@ impl Machine {
         // The microphone that the recognizer left open is closed, as `finished` does.
         fx.push(Effect::Cancel(old.id));
         // A talk that a cut began was a person's, as these words show: what is said next is theirs too, and cutting in is not shut by it.
-        self.cut_talk_ended(old.id, &text, now);
+        let interrupted = self.cut_talk == Some(old.id) && self.is_conversation();
+        if !interrupted {
+            self.cut_talk_ended(old.id, &text, now);
+        }
         if self.adopted.is_some_and(|(id, _)| id == old.id) {
             self.adopted = None;
         }
         let id = self.begin_capture(false, now);
+        if interrupted {
+            self.cut_talk = Some(id);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            if self.audio.unverified == Some(old.id) {
+                self.audio.unverified = Some(id);
+            }
+            self.conversation.completed = self.audio.capture.take()
+                .filter(|(capture, _)| *capture == old.id && old.before.is_empty())
+                .map(|(_, tap)| (id, tap));
+        }
         self.phase = Phase::Pending;
         if let Some(cap) = self.cap.as_mut() {
             cap.opened = old.opened;

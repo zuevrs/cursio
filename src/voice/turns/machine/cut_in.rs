@@ -189,7 +189,8 @@ impl Machine {
     pub(super) fn adopted_silent(&mut self, now: Instant) {
         let Some((id, at)) = self.adopted else { return };
         match self.cap.as_ref().filter(|cap| cap.id == id) {
-            Some(cap) if !cap.words.is_empty() => self.adopted = None,
+            // A short interruption can arrive as a final without any partial.
+            Some(cap) if !cap.words.is_empty() || cap.last.is_some() || !cap.before.is_empty() => self.adopted = None,
             Some(_) if now.saturating_duration_since(at) >= self.cfg.tuning.words_within => {
                 self.adopted = None;
                 self.shut = Some(Limit::Mistook);

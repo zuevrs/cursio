@@ -8,6 +8,10 @@ pub(super) struct Conversation {
     pub(super) enabled: bool,
     pub(super) interrupted: Option<TurnId>,
     pub(super) announced: Option<(TurnId, String)>,
+    // A natural final can open another recognizer for the grace period.
+    // The new microphone may have recorded only silence.
+    #[cfg(target_os = "macos")]
+    pub(super) completed: Option<(CaptureId, crate::voice::turns::realtime::Tap)>,
     model: Option<companion::Model>,
     pending: Option<companion::Question>,
     last_answer: Option<String>,
@@ -34,7 +38,7 @@ fn intent(text: &str) -> Option<Local> {
     let words = words.trim_end_matches(['?', '!', '.', '…']).to_lowercase();
     if matches!(words.as_str(), "can you hear me" | "are you there" | "ты меня слышишь" | "слышишь меня" | "ты слышишь меня" | "меня слышишь" | "слышишь" | "меня слышно" | "слышно меня" | "слышно" | "ты здесь" | "ты на связи") { return Some(Local::Check) }
     if matches!(words.as_str(), "what are you doing" | "what are you doing now" | "how is it going" | "are you still working" |  "что ты делаешь" | "что ты сейчас делаешь" | "что сейчас делаешь" | "как дела с задачей" | "что с задачей" | "ты ещё работаешь") { return Some(Local::Status) }
-    if matches!(words.as_str(), "repeat that" | "repeat the answer" | "повтори ответ" | "повтори последний ответ") { return Some(Local::Repeat) }
+    if matches!(words.as_str(), "repeat" | "repeat that" | "repeat the answer" | "повтори" | "повтори ответ" | "повтори последний ответ") { return Some(Local::Repeat) }
     if matches!(words.as_str(), "is my screen shared" | "can you see my window" | "ты видишь окно" | "ты видишь моё окно" | "ты видишь мое окно") { return Some(Local::Window) }
     None
 }
@@ -45,6 +49,7 @@ fn language(words: &str) -> Lang {
 
 impl Machine {
     pub(crate) fn conversation(&mut self, port: u16, model: &str) {
+        self.forget_answers();
         self.conversation.enabled = true;
         self.conversation.model = companion::Model::new(port, model);
     }
@@ -87,7 +92,9 @@ impl Machine {
         let say = |key| i18n::text_for(lang, key).to_owned();
         let Some(look) = &self.look else { return false };
         let busy = self.sent.is_some() || look.facts.working;
-        let reply = match intent(text) {
+        let local = intent(text);
+        let repeat = matches!(&local, Some(Local::Repeat));
+        let reply = match local {
             None if look.facts.lent_under.is_some() && missing_button(text) => say(tr_const!("Which button should I press?")),
             Some(Local::Check) => say(tr_const!("I can hear you.")),
             Some(Local::Status) => {
@@ -107,18 +114,33 @@ impl Machine {
             None => {
                 if !companion::question(text) { return false }
                 #[cfg(target_os = "macos")]
-                if let Some(endpoint) = self.audio.endpoint.clone() {
-                    let tap = self.audio.capture.take().filter(|(id, _)| *id == _capture).map(|(_, tap)| tap);
-                    self.audio.pending = Some(crate::voice::turns::realtime::Reply::start(endpoint, text, tap, self.conversation.previous.clone()));
+                if let Some(endpoint) = self.audio.endpoint.clone()
+                    && let Some((_, tap)) = self.audio.capture.take().filter(|(id, _)| *id == _capture)
+                {
+                    self.audio.pending = Some(crate::voice::turns::realtime::Reply::start(endpoint, text, Some(tap), self.conversation.previous.clone()));
                     self.rest(now, Duration::ZERO);
                     return true
                 }
-                let Some(model) = self.conversation.model.as_ref() else { return false };
+                let Some(model) = self.conversation.model.as_ref() else {
+                    // A missing recording must never turn a voice-only question into
+                    // a Thread submission, even when only the audio backend is set.
+                    #[cfg(target_os = "macos")]
+                    if self.audio.endpoint.is_some() {
+                        self.keep_a_phrase(text.to_owned(), Refusal::Command, now);
+                        self.armed = false;
+                        self.rest(now, Duration::ZERO);
+                        return true;
+                    }
+                    return false;
+                };
                 self.conversation.pending = Some(model.ask(text, self.conversation.previous.as_ref(), now));
                 self.rest(now, Duration::ZERO);
                 return true;
             }
         };
+        if !repeat {
+            self.note_answer(&reply);
+        }
         self.say(reply, Saying::Announce, now, fx);
         true
     }
@@ -176,6 +198,7 @@ impl Machine {
 
     pub(super) fn quick_conversation(&self, words: &str) -> bool {
         self.is_conversation() && (intent(words).is_some() || spoken_hang_up(words)
+            || (self.cut_talk.is_some() && echo::stop_only(words))
             || (self.look.as_ref().is_some_and(|look| look.facts.lent_under.is_some()) && goes_on::complete_lookup(words))
             || (self.has_voice_backend() && words.split_whitespace().count() >= 3 && companion::question(words)))
     }
@@ -188,7 +211,12 @@ impl Machine {
     }
 
     #[cfg(target_os = "macos")]
-    pub(crate) fn remember_audio(&mut self, question: String, answer: String) {
+    pub(crate) fn remember_audio(&mut self, speech: SpeechId, question: String, answer: String) {
+        if !self.is_conversation() || !self.talk.as_ref().is_some_and(|talk| {
+            talk.id == speech && talk.kind == Saying::Announce && talk.text.is_empty()
+        }) {
+            return;
+        }
         if let Some(spoken) = &mut self.spoken && spoken.text.is_empty() {
             spoken.text = answer.clone();
         }
@@ -202,9 +230,18 @@ impl Machine {
         self.conversation.model.is_some()
     }
 
+    pub(super) fn forget_answers(&mut self) {
+        self.cancel_answer();
+        self.conversation.previous = None;
+        self.conversation.last_answer = None;
+    }
+
     pub(super) fn cancel_answer(&mut self) {
         #[cfg(target_os = "macos")]
-        { self.audio.pending = None; }
+        {
+            self.audio.pending = None;
+            self.audio.ready = None;
+        }
         self.conversation.pending = None;
     }
 
