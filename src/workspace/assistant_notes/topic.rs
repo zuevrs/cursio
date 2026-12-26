@@ -1,3 +1,4 @@
+mod document;
 mod store;
 mod ui;
 use store::{Change, Error, Index};

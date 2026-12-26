@@ -1,3 +1,4 @@
+use super::document::topic_markdown;
 use super::{Change, Error, Index};
 use super::super::*;
 
@@ -10,6 +11,7 @@ pub(in super::super) enum Panel {
 pub(in super::super) struct Topics {
     pub(in super::super) index: Index,
     pub(in super::super) panel: Option<Panel>,
+    pub(in super::super) document: Option<String>,
     failed: bool,
     problem: Option<String>,
     undo: Option<Index>,
@@ -18,13 +20,15 @@ pub(in super::super) struct Topics {
 impl Topics {
     pub(in super::super) fn open(id: &AssistantId) -> Self {
         let index = Index::load(id);
-        Self { failed: index.is_err(), index: index.unwrap_or_default(), panel: None, undo: None, problem: None }
+        Self { document: None, failed: index.is_err(), index: index.unwrap_or_default(), panel: None, undo: None, problem: None }
     }
 
     pub(in super::super) fn refresh(&mut self, id: &AssistantId) {
         self.close_move();
         if self.panel.is_none() {
+            let document = self.document.take();
             *self = Self::open(id);
+            self.document = document;
         }
     }
 
@@ -40,7 +44,7 @@ impl Topics {
     }
 
     pub(in super::super) fn ready(&self) -> bool {
-        !self.failed && self.panel.is_none()
+        !self.failed && self.panel.is_none() && self.document.is_none()
     }
 
     pub(in super::super) fn typing(&self, window: &Window, cx: &Context<Workspace>) -> bool {
@@ -180,11 +184,30 @@ impl Workspace {
         div().flex().flex_col().child(line).children(card.topics.problem.as_ref().map(|message| Self::notes_line(message.clone(), self.theme.warn))).into_any_element()
     }
 
-    pub(in super::super) fn topic_heading(&self, name: Option<&str>, at: usize, count: usize, manage: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(in super::super) fn topic_heading(&self, card: &Card, name: Option<&str>, at: usize, count: usize, manage: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let label = format!("{} · {count}", name.unwrap_or(tr!("Ungrouped")));
-        let mut line = div().flex().items_center().gap(px(design::XS))
-            .child(div().min_w_0().flex_1().child(self.notes_words(&label, format!("assistant-notes-topic-heading-{at}"))));
+        let mut line = div().flex().items_center().gap(px(design::XS));
         if manage && let Some(name) = name {
+            let topic = name.to_owned();
+            let owner = card.id.clone();
+            let project = card.project().cloned();
+            let open = format!("assistant-notes-topic-open-{at}");
+            let button = div().id(SharedString::from(open.clone())).min_w_0().flex_1().cursor_pointer()
+                .child(self.notes_words(&label, format!("assistant-notes-topic-heading-{at}")))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    if let Some(card) = this.assistants.notes.card.as_mut()
+                        && card.id == owner && card.project() == project.as_ref() && card.topics.ready()
+                        && card.view == View::Decisions && card.edit.is_none() && card.clearing.is_none()
+                    {
+                        card.topics.document = Some(topic.clone());
+                        window.focus(&card.focus, cx);
+                        this.reload_topic_rows();
+                        cx.notify();
+                    }
+                }));
+            let stop = self.assistants.stop_of(&open, cx);
+            line = line.child(probe::named(controls::key_stop(button, &stop, open.clone(), &self.theme), move || open));
             let old = name.to_string();
             let remove = old.clone();
             line = line.child(self.notes_button(format!("assistant-notes-topic-rename-{at}"), tr!("Rename"), widgets::Kind::Quiet, cx,
@@ -196,6 +219,8 @@ impl Workspace {
                             cx.notify();
                         }
                     }));
+        } else {
+            line = line.child(div().min_w_0().flex_1().child(self.notes_words(&label, format!("assistant-notes-topic-heading-{at}"))));
         }
         line.into_any_element()
     }
@@ -213,5 +238,98 @@ impl Workspace {
         }
         acts.push(self.topic_cancel(cx));
         acts
+    }
+}
+
+impl Workspace {
+    // Navigation must not quarantine a damaged book or reset an unrelated
+    // pending topic undo. Preserve the card's Project, query and draft.
+    pub(in super::super) fn reload_topic_rows(&mut self) {
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        card.base = Rc::new(self.assistants.store.inspect());
+        card.book = self.assistants.notes.memory.inspect();
+        let mut next = Topics::open(&card.id);
+        next.document = card.topics.document.take();
+        if next.index == card.topics.index && !next.failed {
+            next.undo = card.topics.undo.take();
+        }
+        card.topics = next;
+        card.removing = None;
+        card.choosing = None;
+    }
+
+    pub(in super::super) fn leave_topic(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reload_topic_rows();
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        if anchor_of(&card.base, &card.id, card.project()).is_err() {
+            self.leave_assistant_notes(window, cx);
+            return;
+        }
+        card.topics.document = None;
+        window.focus(&card.focus, cx);
+        cx.notify();
+    }
+
+    pub(in super::super) fn topic_back(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        self.notes_button("assistant-notes-topic-back".into(), tr!("Back"), widgets::Kind::Secondary, cx, |this, window, cx| {
+            this.leave_topic(window, cx);
+        })
+    }
+
+    pub(in super::super) fn topic_document(&self, card: &Card, name: &str, window: &Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        let mut out = Vec::new();
+        let Some(rows) = self.current_topic(card, name) else {
+            if card.edit.is_some() {
+                out.push(self.notes_button("assistant-notes-topic-cancel-edit".into(), tr!("Cancel"), widgets::Kind::Quiet, cx,
+                    |this, window, cx| this.notes_end_edit(window, cx)));
+            }
+            out.push(Self::notes_line(tr!("Topic unavailable. Check Project access and reload.").into(), self.theme.warn));
+            out.push(self.notes_button("assistant-notes-topic-reload".into(), tr!("Retry"), widgets::Kind::Secondary, cx, |this, _, cx| {
+                this.reload_topic_rows();
+                cx.notify();
+            }));
+            return out;
+        };
+        let label = format!("{name} · {}", rows.len());
+        let mut header = div().flex_none().flex().flex_wrap().items_center().gap(px(design::XS))
+            .child(div().min_w_0().flex_1().child(self.notes_words(&label, "assistant-notes-topic-title".into())));
+        let can_copy = !rows.is_empty() && card.edit.is_none() && card.removing.is_none() && card.choosing.is_none() && card.recovery.is_none();
+        let markdown = can_copy.then(|| topic_markdown(name, &rows)).flatten();
+        let blocked = can_copy && markdown.is_none();
+        if let Some(project) = card.project().cloned()
+            && let Some(markdown) = markdown
+        {
+            let topic = name.to_owned();
+            let owner = card.id.clone();
+            let seen = card.book.revision();
+            header = header.child(self.notes_button("assistant-notes-topic-copy".into(), tr!("Copy as Markdown"), widgets::Kind::Secondary, cx,
+                move |this, _, cx| {
+                    let Some(card) = this.assistants.notes.card.as_ref() else { return };
+                    if card.view != View::Decisions || card.book.revision() != seen || card.id != owner || card.project() != Some(&project)
+                        || card.topics.document.as_ref() != Some(&topic) || card.edit.is_some() || card.topics.panel.is_some()
+                    {
+                        return;
+                    }
+                    if this.current_topic(card, &topic).and_then(|rows| topic_markdown(&topic, &rows)).as_ref() == Some(&markdown) {
+                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(markdown.clone()));
+                    }
+                    cx.notify();
+                }));
+        }
+        out.push(header.into_any_element());
+        if blocked {
+            out.push(Self::notes_line(tr!("Copy requires approved decisions without sensitive text.").into(), self.theme.text_dim));
+        }
+        if rows.is_empty() {
+            out.push(Self::notes_line(tr!("No decisions in this topic for this Project.").into(), self.theme.text_dim));
+        }
+        if let Some(words) = &card.recovery {
+            out.push(Self::notes_line(tr!("Your unsaved edit").into(), self.theme.warn));
+            out.push(self.notes_words(words, "assistant-notes-recovery-text".into()));
+        }
+        out.extend(rows.into_iter().map(|(at, one)| {
+            div().flex_none().w_full().child(self.notes_decision(card, at, one, window, cx)).into_any_element()
+        }));
+        out
     }
 }

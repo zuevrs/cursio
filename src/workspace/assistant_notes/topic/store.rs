@@ -55,6 +55,17 @@ impl Index {
         })
     }
 
+    /// An assignment is a label, never authority to look up another record.
+    pub(in super::super) fn document<'a, T>(&self, name: &str, owner: &AssistantId, project: &crate::assistants::id::ProjectId,
+        rows: impl IntoIterator<Item = &'a T>, keys: impl Fn(&T) -> (&AssistantId, &crate::assistants::id::ProjectId, &DecisionId))
+        -> Option<Vec<(usize, &'a T)>>
+    {
+        self.names.contains(name).then(|| rows.into_iter().enumerate().filter(|(_, row)| {
+            let (who, place, id) = keys(row);
+            who == owner && place == project && self.group(id) == Some(name)
+        }).collect())
+    }
+
     fn apply(&mut self, change: Change) -> Result<(), Error> {
         match change {
             Change::Name(old, name) => {
@@ -279,5 +290,36 @@ mod tests {
         assert_eq!(std::fs::read(&file).unwrap(), broken);
         crate::atomic_file::write(&file, &original, crate::atomic_file::PRIVATE).unwrap();
         assert!(reopen(&file, add).names.contains("Archive"));
+    }
+}
+
+#[cfg(test)]
+mod document_tests {
+    use super::*;
+    use crate::assistants::id::ProjectId;
+
+    #[test]
+    fn topic_selection_checks_both_keys_even_for_indexed_foreign_rows() {
+        let owner = AssistantId::fresh(|_| false).unwrap();
+        let other = AssistantId::fresh(|id| id == &owner).unwrap();
+        let here = ProjectId::of("local", Path::new("/fixture/a"));
+        let away = ProjectId::of("local", Path::new("/fixture/b"));
+        let mut index = Index::default();
+        for name in ["one", "two"] {
+            index.apply(Change::Name(None, name.into())).unwrap();
+        }
+        let mut rows = Vec::new();
+        for at in 0..305 {
+            let key = DecisionId::fresh(|id| index.group(id).is_some()).unwrap();
+            index.apply(Change::Move(key.clone(), Some(if at == 2 { "two" } else { "one" }.into()))).unwrap();
+            rows.push((if at == 0 { &other } else { &owner }, if at == 1 { &away } else { &here }, key));
+        }
+        let select = |index: &Index| index.document("one", &owner, &here, &rows, |r| (r.0, r.1, &r.2));
+        let selected = select(&index).unwrap();
+        assert_eq!(selected.iter().map(|r| r.0).collect::<Vec<_>>(), (3..305).collect::<Vec<_>>());
+        index.apply(Change::Remove("one".into())).unwrap();
+        assert!(select(&index).is_none());
+        index.apply(Change::Name(None, "one".into())).unwrap();
+        assert!(select(&index).unwrap().is_empty());
     }
 }
