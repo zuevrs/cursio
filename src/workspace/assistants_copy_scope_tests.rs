@@ -13,7 +13,7 @@
 
 use super::assistant_sheet::Began;
 use super::assistants::Act;
-use super::assistants_tests::{changed, counts, found_agents, pane_says, project_folder, tie, with};
+use super::assistants_tests::{changed, claude_thread, counts, found_agents, pane_says, project_folder, tie, with};
 use super::delegate::Stores;
 use super::delegate::wake::Engine;
 use super::popover_kit::{arrived, click};
@@ -840,8 +840,8 @@ fn picked_messages_of_an_assistants_thread_make_one_that_is_told_its_own_note_an
     };
 
     // The app is closed and opened again: a window over the same files, with a tab for each Thread that comes back.
-    let (opened, _store) = reopened(cx, &file, &[(BASE, "one"), (RESTORED_COPY, "wren"), (RESTORED_EXAMPLE, "mira")]);
-    let (_guard, _handle, ws, _clock) = opened;
+    let (opened, restored) = reopened(cx, &file, &[(BASE, "one"), (RESTORED_COPY, "wren"), (RESTORED_EXAMPLE, "mira")]);
+    let (_guard, handle, ws, _clock) = opened;
     found_agents(cx, &ws, &["claude"]);
     keeps_decisions_in(cx, &ws, &decisions_at(&memory_dir));
     changed(cx, &ws);
@@ -850,9 +850,27 @@ fn picked_messages_of_an_assistants_thread_make_one_that_is_told_its_own_note_an
         let Act::Resume { past, .. } = act else { panic!("a press goes back to the conversation that the assistant is tied to") };
         assert_eq!(past.id, conversation, "its own conversation, and not the other's");
     }
+    // A session id alone cannot establish the Project. Even an allowed second
+    // folder of Mira's is the wrong Project for this particular conversation.
     pane_says(cx, &ws, RESTORED_COPY, "conv-wren", AgentState::Done);
-    pane_says(cx, &ws, RESTORED_EXAMPLE, "conv-1", AgentState::Done);
+    claude_thread(cx, &ws, RESTORED_EXAMPLE, &other, "conv-1", AgentState::Done);
     changed(cx, &ws);
+    for pane in [RESTORED_COPY, RESTORED_EXAMPLE] {
+        assert!(ws.read_with(cx, |ws, cx| ws.space_tie(pane, cx)).is_none());
+        assert!(first_note(cx, &ws, pane).is_none());
+    }
+    claude_thread(cx, &ws, RESTORED_COPY, &here, "conv-wren", AgentState::Done);
+    claude_thread(cx, &ws, RESTORED_EXAMPLE, &here, "conv-1", AgentState::Done);
+    changed(cx, &ws);
+    let snapshot = restored.read();
+    for (who, session, pane) in [(&wren, "conv-wren", RESTORED_COPY), (&mira, "conv-1", RESTORED_EXAMPLE)] {
+        let (owner, binding) = snapshot.sole_holder_of(session).expect("one persisted owner");
+        assert_eq!(&owner.id, who);
+        let tie = ws.read_with(cx, |ws, cx| ws.space_tie(pane, cx)).expect("restored Project");
+        assert_eq!((&tie.assistant, &tie.project, tie.binding.as_ref()), (who, &binding.project, Some(&binding.id)));
+        with(cx, handle, &ws, |ws, window, cx| ws.open_bound_thread(who, &binding.project, binding.id.as_str(), window, cx));
+        assert_eq!(ws.read_with(cx, |ws, _| ws.front_pane_for_test()), Some(pane));
+    }
     let (copy, example) = (ws.read_with(cx, |ws, cx| ws.addressee_of(RESTORED_COPY, cx)), ws.read_with(cx, |ws, cx| ws.addressee_of(RESTORED_EXAMPLE, cx)));
     assert_eq!((copy.map(|one| one.name), example.map(|one| one.name)), (Some("Wren".to_string()), Some("Mira".to_string())), "each Thread that comes back says whose it is");
     let (copy, example) = (first_note(cx, &ws, RESTORED_COPY), first_note(cx, &ws, RESTORED_EXAMPLE));

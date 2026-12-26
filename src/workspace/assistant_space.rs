@@ -429,10 +429,16 @@ impl Workspace {
         if session.is_empty() || log.carried_by_fork || log.brief_rows != 0 || !log.voices.is_empty() {
             return None;
         }
-        let (one, binding) = snapshot.sole_holder_of(session)?;
-        if one.id != owner.assistant || binding.project != owner.project || !matches!(binding.part, Part::Talks)
-            || binding.who.agent != owner.agent || binding.who.host != owner.host || binding.who.account != owner.account || self.assistant_waits_for_tie(id)
-            || !Self::assistant_agent_matches(terminal, &binding.who.agent) {
+        // A restored pane can report a session before its folder, or change
+        // Projects while a search result is on screen. Apply the Thread's
+        // ownership checks again before exposing any live text.
+        let source = self.tie_of_pane(id, snapshot, cx)?;
+        if source.assistant != owner.assistant || source.project != owner.project
+            || source.agent != owner.agent || source.host != owner.host || source.account != owner.account {
+            return None;
+        }
+        let (_, binding) = snapshot.sole_holder_of(session)?;
+        if source.binding.as_ref() != Some(&binding.id) {
             return None;
         }
         Some((binding.id.as_str(), log))
