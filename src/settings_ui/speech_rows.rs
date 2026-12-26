@@ -39,10 +39,7 @@ pub(super) struct Live {
     watching: Option<Task<()>>,
 }
 
-/// The name of a voice as the list shows it: the system's name for it and the language it speaks, which tells the voices of one name apart.
-fn label_of(voice: &Voice) -> String {
-    format!("{} ({})", voice.name, voice.language)
-}
+use crate::voice::sample::catalog;
 
 /// The short name inside a voice's id (`com.apple.voice.compact.en-US.Samantha` is `Samantha`; the id of a voice of Windows is the place of its token, `...\\Voices\\Tokens\\TTS_MS_EN-US_ZIRA_11.0`,
 /// and its name is what follows the last backslash), for a voice that is named in the file and not installed any more.
@@ -57,10 +54,7 @@ fn short_name(id: &str) -> &str {
 pub(crate) fn options_of(voices: &[Voice], chosen: &str) -> Vec<(SharedString, String)> {
     let mut options = vec![(SharedString::from(tr!("System")), String::new())];
     let ours = if crate::i18n::english() { "en" } else { "ru" };
-    let mut listed: Vec<&Voice> = voices.iter().filter(|voice| !voice.skip).collect();
-    // A stable sort keeps the order that the list came in (by language, the better voice first) within each of the two.
-    listed.sort_by_key(|voice| !voice.language.to_ascii_lowercase().starts_with(ours));
-    options.extend(listed.iter().map(|voice| (SharedString::from(label_of(voice)), voice.id.clone())));
+    options.extend(catalog::available(voices, ours).into_iter().map(|(label, id)| (SharedString::from(label), id)));
     if !chosen.is_empty() && !options.iter().any(|(_, id)| id == chosen) {
         options.push((SharedString::from(format!("{} ({})", short_name(chosen), tr!("Not installed").to_lowercase())), chosen.to_string()));
     }
@@ -69,7 +63,7 @@ pub(crate) fn options_of(voices: &[Voice], chosen: &str) -> Vec<(SharedString, S
 
 /// Whether the voice that the file names is one that this Mac has not: only said when the list of voices is known and the file names one.
 pub(super) fn is_gone(voices: Option<&[Voice]>, chosen: &str) -> bool {
-    !chosen.is_empty() && voices.is_some_and(|voices| !voices.iter().any(|voice| voice.id == chosen))
+    !chosen.is_empty() && voices.is_some_and(|voices| catalog::selected(voices, chosen).is_none())
 }
 
 /// The line under Reply voice when nothing is to be told: how a voice is used, in the words of the system that the window is on.
@@ -94,7 +88,7 @@ impl SettingsView {
         self.speech_read(cx);
         let voice = &self.config.voice;
         let known = self.speech.voices.borrow().clone();
-        let picker = self.choices("voice-speech-voice", options_of(known.as_deref().unwrap_or_default(), &voice.speech_voice), voice.speech_voice.clone(), Pick::SpeechVoice, cx);
+        let picker = self.choices("voice-speech-voice", options_of(known.as_deref().unwrap_or_default(), ""), catalog::current(known.as_deref(), &voice.speech_voice), Pick::SpeechVoice, cx);
         let playing = self.speech.sample.is_some();
         let label = if playing { tr!("Stop") } else { tr!("Try") };
         let try_it = named(
@@ -122,19 +116,28 @@ impl SettingsView {
     /// The line under `Reply voice`: what a press just found when it could not say the sample, else that the Mac reads because the chosen voice is gone, and the rest of the time how a voice is used.
     pub(super) fn speech_hint(&self) -> (String, Hsla) {
         let known = self.speech.voices.borrow();
+        let config = &self.config.voice;
+        let saved = config.speech_voice.trim();
+        let direct = cfg!(target_os = "macos") && config.realtime_port != 0 && !config.realtime_model.is_empty();
+        let fallback = |words: &str| (format!("{} · {words}", short_name(saved)), self.theme.warn);
         match &self.speech.refused {
             Some(Wrong::Voice(_)) if reply_engine(&self.config.voice) == ReplyEngine::Piper =>
                 (tr!("Piper failed. Check the executable and model or select System").to_string(), self.theme.warn),
+            Some(Wrong::Voice(NoVoice::Unavailable)) if known.as_deref().is_some_and(|list| !list.is_empty()) =>
+                (tr!("Voice unavailable. Select System or try again").to_string(), self.theme.warn),
             Some(why) => (refused_words(why), self.theme.warn),
             None if reply_engine(&self.config.voice) == ReplyEngine::Piper => {
                 let name = std::path::Path::new(&self.config.voice.piper_model).file_stem().unwrap_or_default().to_string_lossy();
-                (name.into_owned(), self.theme.text_dim)
+                let info = if direct { format!("Piper · {}", tr!("Direct audio uses the model’s voice")) } else { name.into_owned() };
+                (info, self.theme.text_dim)
             }
             None if reply_engine(&self.config.voice) == ReplyEngine::Incomplete =>
                 (tr!("Piper configuration incomplete").to_string(), self.theme.warn),
             None if known.as_deref().is_some_and(<[_]>::is_empty) => (tr!("No system voices found").to_string(), self.theme.warn),
-            None if is_gone(known.as_deref(), &self.config.voice.speech_voice) && mac_only::windows_here() => (tr!("That voice is not installed; the voice of Windows reads").to_string(), self.theme.warn),
-            None if is_gone(known.as_deref(), &self.config.voice.speech_voice) => (tr!("That voice is not installed; the Mac's voice reads").to_string(), self.theme.warn),
+            None if is_gone(known.as_deref(), &self.config.voice.speech_voice) && mac_only::windows_here() => fallback(tr!("That voice is not installed; the voice of Windows reads")),
+            None if is_gone(known.as_deref(), &self.config.voice.speech_voice) => fallback(tr!("That voice is not installed; the Mac's voice reads")),
+            None if direct =>
+                (tr!("Try plays the device voice. Direct audio uses the model’s voice").to_string(), self.theme.text_dim),
             None => (tr!(voice_about()).to_string(), self.theme.text_dim),
         }
     }
@@ -165,11 +168,25 @@ impl SettingsView {
         if code.trim().is_empty() { (if crate::i18n::english() { "en" } else { "ru" }).to_string() } else { code }
     }
 
+    fn speech_preview(&self) -> config::VoiceConfig {
+        let mut config = self.config.voice.clone();
+        let known = self.speech.voices.borrow();
+        if reply_engine(&config) == ReplyEngine::System && known.is_some() {
+            config.speech_voice = catalog::current(known.as_deref(), &config.speech_voice);
+        }
+        config
+    }
+
     /// `Try`: a short sample is said with the voice and the pace that are chosen, where a conversation is not using the voice.
     pub(super) fn speech_try(&mut self, cx: &mut Context<Self>) {
+        if self.speech.voices.borrow().is_some() {
+            self.speech.asked.set(false);
+            self.speech_read(cx);
+        }
         let chosen = sample::chosen_in(&self.config.voice);
-        let voice_language = self.speech.voices.borrow().as_ref().and_then(|voices| voices.iter().find(|voice| voice.id == chosen.voice).map(|voice| voice.language.clone()));
-        match sample::play_config(&self.config.voice, &self.speech_language(), voice_language.as_deref()) {
+        let voice_language = self.speech.voices.borrow().as_ref().and_then(|voices| catalog::selected(voices, &chosen.voice).map(|voice| voice.language.clone()));
+        let config = self.speech_preview();
+        match sample::play_config(&config, &self.speech_language(), voice_language.as_deref()) {
             Ok(said) => {
                 self.speech.sample = Some(said);
                 self.speech.refused = None;
@@ -193,6 +210,9 @@ impl SettingsView {
 
     /// The page is left or the window goes: a sample that is being said is cut and no word of an old refusal stays for the next visit.
     pub(super) fn speech_leave(&mut self, cx: &mut Context<Self>) {
+        if self.speech.voices.borrow().is_some() {
+            self.speech.asked.set(false);
+        }
         if self.speech.sample.is_some() || self.speech.refused.is_some() || self.speech.watching.is_some() {
             self.speech_stop(cx);
         }
@@ -212,7 +232,8 @@ impl SettingsView {
     /// One look at the sample: whether it goes on.
     pub(super) fn speech_ticked(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(sample) = &self.speech.sample else { return false };
-        if !sample.matches_config(&self.config.voice) {
+        let config = self.speech_preview();
+        if !sample.matches_config(&config) {
             self.speech_stop(cx);
             return false;
         }

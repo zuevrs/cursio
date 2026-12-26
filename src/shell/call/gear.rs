@@ -37,7 +37,7 @@ impl Shell {
                     }
                     self.picks(&[Pick::PiperDisabled(false)], window, cx)
                 } else {
-                    if id.contains('\0') {
+                    if !id.is_empty() && crate::voice::sample::catalog::selected(self.talk.voices.borrow().as_deref().unwrap_or_default(), id).is_none() {
                         return;
                     }
                     let mut changes = vec![Pick::SpeechVoice(id.clone())];
@@ -89,7 +89,7 @@ impl Shell {
         let voice_language = if crate::settings_ui::reply_engine(&self.config.voice) == crate::settings_ui::ReplyEngine::Piper {
             None
         } else {
-            self.talk.voices.borrow().as_ref().and_then(|voices| voices.iter().find(|voice| voice.id == chosen.voice).map(|voice| voice.language.clone()))
+            self.talk.voices.borrow().as_ref().and_then(|voices| crate::voice::sample::catalog::selected(voices, &chosen.voice).map(|voice| voice.language.clone()))
         };
         // The person's own language where dictation has one, and the window's where it is the system's.
         let code = self.call_language();
@@ -120,12 +120,13 @@ impl Shell {
         let worded = |options: Vec<(SharedString, String)>| options.into_iter().map(|(label, value)| (label.to_string(), value)).collect::<Vec<_>>();
         use crate::settings_ui::ReplyEngine;
         let engine = crate::settings_ui::reply_engine(voice);
-        let mut voices = worded(crate::settings_ui::voice_options(known.as_deref().unwrap_or_default(), &voice.speech_voice));
-        let mut selected = voice.speech_voice.clone();
+        let mut voices = worded(crate::settings_ui::voice_options(known.as_deref().unwrap_or_default(), ""));
+        let mut selected = crate::voice::sample::catalog::current(known.as_deref(), &voice.speech_voice);
         if cfg!(target_os = "macos") && (!voice.piper_binary.is_empty() || !voice.piper_model.is_empty()) {
-            let label = if engine == ReplyEngine::Incomplete { tr!("Piper configuration incomplete") } else { tr!("Piper (local)") };
-            voices.insert(1, (label.to_string(), PIPER.to_string()));
-            if engine != ReplyEngine::System {
+            if crate::settings_ui::voice_terms_page::engine::engine(true, false, &voice.piper_binary, &voice.piper_model) == ReplyEngine::Piper {
+                voices.insert(1, (tr!("Piper (local)").to_string(), PIPER.to_string()));
+            }
+            if engine == ReplyEngine::Piper {
                 selected = PIPER.to_string();
             }
         }
