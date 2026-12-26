@@ -88,7 +88,12 @@ pub fn switch(install: &Install, version: &str) -> Result<Applied, String> {
     if !install.stub().is_file() {
         return Err(no_small_program());
     }
-    let plan = install.plan(version)?;
+    let mut plan = install.plan(version)?;
+    // A cancelled restart restores both pointers. A leftover download can push the
+    // earlier build beyond the retention limit before that decision is made.
+    if let Some(earlier) = install.previous() {
+        plan.prune.retain(|file| !super::build_of(file).is_some_and(|name| name.eq_ignore_ascii_case(&earlier)));
+    }
     install.apply(&plan).map_err(|error| io_words::why(&error))
 }
 
@@ -122,6 +127,9 @@ pub fn give_back(install: &Install, was: &Pointers, version: &str) -> Result<(),
         return Ok(());
     }
     let (Some(ran), Some(current)) = (was.ran.as_deref(), was.current.as_deref()) else { return Ok(()) };
+    if !install.exe(ran).is_some_and(|exe| exe.is_file()) {
+        return Err(tr_f!("the new build {version} is not in its folder", version = ran));
+    }
     let Some(kept) = way_back_text(ran, was.way_back.as_deref()) else { return Ok(()) };
     let words = |error: &std::io::Error| tr_f!("the earlier version could not be made current: {why}", why = io_words::why(error));
     let write = |name: &str, bytes: &[u8]| crate::atomic_file::write(&install.root().join(name), bytes, crate::atomic_file::Mode::Usual).map_err(|error| words(&error));
@@ -132,6 +140,14 @@ pub fn give_back(install: &Install, was: &Pointers, version: &str) -> Result<(),
         None => std::fs::remove_file(install.root().join(PREVIOUS)).map_err(|error| words(&error)),
     };
     Ok(())
+}
+
+/// A failed handoff leaves the window running. Show both failures if the pointer is locked too.
+pub fn failed_restart(install: &Install, was: &Pointers, version: &str, reason: String) -> String {
+    match give_back(install, was, version) {
+        Ok(()) => reason,
+        Err(stuck) => format!("{reason}\n{stuck}"),
+    }
 }
 
 /// The sentence for a small program that is not beside the builds: it is the one file that an update from a window does not bring, and the setup brings it again.

@@ -102,3 +102,34 @@ fn a_pointer_that_cannot_be_written_stops_the_give_back_at_the_first_refusal_wit
     assert_eq!(std::fs::read(root.join(CURRENT)).unwrap(), line(NEW).into_bytes(), "`current` was not touched, so it names a build that is whole");
     assert_eq!(install.current().as_deref(), Some(NEW));
 }
+
+#[test]
+fn failed_handoff_keeps_the_old_target_beyond_retention_and_retry_observes_the_new_program() {
+    let (install, root) = layout("win-retry-retention", Some(line(OLDER)));
+    let older = std::fs::File::options().write(true).open(root.join(OLDER).join(EXE)).unwrap();
+    older.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(86400)).unwrap();
+    drop(older);
+    for version in [NEWER, "0.1.0-alpha.7", "0.1.0-alpha.8"] {
+        build(&root, version);
+    }
+    assert!(install.plan(NEW).unwrap().prune.contains(&crate::remote_update::file_of(OLDER).unwrap()));
+    let observe = |exe: &Path| {
+        let bytes = std::fs::read_to_string(exe).unwrap();
+        Ok(super::Said { version: bytes.strip_prefix("program ").unwrap().into(), wire: 1 })
+    };
+    let was = pointers(&install);
+    let checked = super::check(&install, NEW, 1, observe).unwrap();
+    switch(&install, &checked.version).unwrap();
+    let failure = super::failed_restart(&install, &was, NEW, "refused".into());
+    assert_eq!(failure, "refused");
+    assert_eq!(pointers(&install), was);
+    assert_eq!(both(&install), (Some(RAN.into()), Some(OLDER.into())));
+
+    let retry = super::check(&install, NEW, 1, observe).unwrap();
+    switch(&install, &retry.version).unwrap();
+    let launched = install.exe(&install.current().unwrap()).unwrap();
+    assert_eq!(observe(&launched).unwrap().version, NEW);
+    assert_eq!(crate::win_install::version_that_runs(&root, &launched).as_deref(), Some(NEW));
+    assert_ne!(launched, install.exe(RAN).unwrap());
+    assert_eq!(install.previous().as_deref(), Some(RAN));
+}
