@@ -3,8 +3,10 @@
 //! which named Cursio's own server twice (`cursio mcp`, the name that the Thread was started with, and `cursio`, the name that the agent's calls carry), said nothing of what it gives, and made the
 //! card two rows high.
 //!
-//! What the rows say is `tool_rows`, a plain function of what the window knows, so that a test holds it; `plus_rows` only draws it. Only what is KNOWN is said: for Cursio's own server the level
-//! the Thread was started with and how many tools that serves; for every other server the calls that the Thread has seen of it, and nothing of how it stands, because the window is not told.
+//! The built-in catalog comes from the same server options as the Thread.
+//! An external server may have gone away since its last call.
+
+mod catalog;
 
 use super::*;
 use crate::chat::{Rows, RowsMark};
@@ -85,6 +87,23 @@ impl Tally {
     #[cfg(test)]
     pub(super) fn upto(&self) -> usize {
         self.upto
+    }
+
+    /// Reuse the call indices on the common path. After a replay the
+    /// previous assistant's indices can point to unrelated rows.
+    fn history(&self, rows: &Rows) -> Vec<catalog::Entry> {
+        let items: &[Item] = rows;
+        fn identity(item: &Item) -> Option<(&str, &str)> {
+            match item {
+                Item::Tool(tool) => chat_tools::server_and_tool(&tool.title),
+                _ => None,
+            }
+        }
+        if self.upto == rows.len() && self.mark.is_some_and(|mark| rows.first_changed_since(mark) >= self.upto) {
+            catalog::history(self.counted.iter().filter_map(|&(row, _)| identity(&items[row])))
+        } else {
+            catalog::history(items.iter().filter_map(identity))
+        }
     }
 
     /// Brings what is held up to the rows as they are now. Rows that are as they were are not read again, and a Thread that was not changed is not read at all.
@@ -183,16 +202,14 @@ fn served(level: ChatTools) -> usize {
 
 // ---- the drawing -------------------------------------------------------------------------------------------------------------------
 
-/// The words at the right of a row: what Cursio gave (the tools of its server), what the Thread saw of another server (its calls), or that Cursio's own is off for this Thread.
+/// Calls can outlive a connection. Never let them replace a refusal or an off state.
 fn at_right(row: &Row) -> Option<String> {
-    let calls = || (row.calls > 0).then(|| tr_n!(row.calls, "{n} call", "{n} calls"));
     match &row.kind {
-        Kind::Given { tools, read_only, .. } => (*tools > 0).then(|| {
-            let count = tr_n!(*tools, "{n} tool", "{n} tools");
-            if *read_only { tr_f!("{groups} (read only)", groups = count) } else { count }
-        }),
-        Kind::LeftOut(_) | Kind::Other => calls(),
-        Kind::Off => calls().or_else(|| Some(tr!("off for this Thread").to_string())),
+        Kind::Given { read_only: true, .. } => Some(tr!("Read only").to_string()),
+        Kind::Given { .. } => None,
+        Kind::LeftOut(_) => Some(tr!("Unavailable").to_string()),
+        Kind::Off => Some(tr!("off for this Thread").to_string()),
+        Kind::Other => Some(tr!("Tool calls").to_string()),
     }
 }
 
@@ -230,8 +247,8 @@ const LIST_W: f32 = 260.0;
 const MOST_HIGH: f32 = 360.0;
 
 /// The rows in a column, set in `theme`; the column's own ink is the plain one.
-fn tools_list(rows: &[Row], theme: Theme) -> Div {
-    let mut list = div().w(px(LIST_W)).flex_none().flex().flex_col().text_color(theme.text);
+fn tools_list(rows: &[Row], theme: Theme, width: f32) -> Div {
+    let mut list = div().w(px(width)).flex_none().flex().flex_col().text_color(theme.text);
     for row in rows {
         list = list.child(tool_line(row, theme));
     }
@@ -241,13 +258,14 @@ fn tools_list(rows: &[Row], theme: Theme) -> Div {
 /// The rows of the list as ONE row of the menu, as the menu draws it on every frame that it is open: it takes its colours from the look as it is at that frame (`live`), not from the look the menu
 /// was opened in, for the menu's ground follows the window at once. It says things and does nothing, so it is a row that is not lit by the pointer.
 pub(super) fn tools_row(rows: Vec<Row>, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
-    move |_, _| named(tools_list(&rows, live.get()), || "chat-footer-tools-list".to_string())
+    move |window, _| named(tools_list(&rows, live.get(), list_width(window)), || "chat-footer-tools-list".to_string())
 }
 
 /// What the Threads that are started next are given, as ONE row of the menu (as `tools_row` is one): Cursio's own server and, at the right, the groups of tools it serves at the level that the
 /// page of the tools has NOW (`words`), or that it is off. It says things and does nothing.
 fn next_row(words: Option<String>, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
-    move |_, _| {
+    move |window, _| {
+        let width = list_width(window);
         let theme = live.get();
         let words = words.clone().unwrap_or_else(|| tr!("off").to_string());
         let line = div()
@@ -256,8 +274,8 @@ fn next_row(words: Option<String>, live: LiveTheme) -> impl Fn(&mut Window, &mut
             .items_center()
             .gap(px(S2))
             .child(div().flex_none().text_size(px(MENU_WORDS)).text_color(theme.text).child(SharedString::from(tr!("Cursio"))))
-            .child(div().flex_1().min_w_0().truncate().text_right().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(words)));
-        named(div().w(px(LIST_W)).flex_none().pt(px(S1)).pb(px(S1)).child(line), || "chat-footer-tools-next".to_string())
+            .child(div().flex_1().min_w_0().text_right().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(words)));
+        named(div().w(px(width)).flex_none().pt(px(S1)).pb(px(S1)).child(line), || "chat-footer-tools-next".to_string())
     }
 }
 
@@ -278,18 +296,98 @@ pub(super) struct PlusTools {
     pub live: LiveTheme,
 }
 
-/// The rows of the `+` list for the tools: the two blocks, then the way to the page where the level for new Threads is set. A list taller than half of the window scrolls.
-pub(super) fn plus_rows(menu: PopupMenu, window: &mut Window, tools: &PlusTools, view: WeakEntity<ChatView>) -> PopupMenu {
-    let room = window.window_bounds().get_bounds().size.height * 0.5;
-    menu.max_h(room.min(px(MOST_HIGH)))
-        .scrollable(true)
-        .item(PopupMenuItem::separator())
-        .item(PopupMenuItem::label(tr!("Tools in this Thread")))
+fn list_width(window: &Window) -> f32 {
+    let width: f32 = window.window_bounds().get_bounds().size.width.into();
+    (width - 56.0).clamp(1.0, LIST_W)
+}
+
+fn bounded(menu: PopupMenu, window: &Window) -> PopupMenu {
+    let room = window.window_bounds().get_bounds().size;
+    menu.max_w((room.width - px(16.0)).max(px(1.0))).max_h((room.height * 0.7).min(px(MOST_HIGH))).scrollable(true)
+}
+
+fn catalog_for(rows: &[Row]) -> Vec<catalog::Entry> {
+    let Some(Kind::Given { level, .. }) = rows.first().map(|row| &row.kind) else { return Vec::new() };
+    let Some(options) = options_of(*level) else { return Vec::new() };
+    let names = crate::mcp::cost::assistant_tool_names(&options);
+    let metadata = crate::mcp::all_tools(&options);
+    catalog::offered(&names, metadata.iter().map(|tool| (tool.name, tool.title)))
+}
+
+/// Each item has a real keyboard action. Copying an identifier leaves the
+/// insertion point, selection and any unsent text alone.
+fn entry_row(entry: catalog::Entry, live: LiveTheme, section: &'static str, index: usize) -> PopupMenuItem {
+    let catalog::Entry { name, title } = entry;
+    let copy = name.clone();
+    crate::controls::menu_item(move |window, _| {
+        let theme = live.get();
+        let probe = format!("chat-footer-tools-{section}-{index}");
+        let line = div()
+            .id(SharedString::from(probe.clone()))
+            .w(px(list_width(window)))
+            .flex()
+            .flex_col()
+            .gap(px(1.0))
+            .tooltip(crate::widgets::tip_with(name.clone(), title.clone(), theme))
+            .child(div().w_full().truncate().text_size(px(MENU_WORDS)).text_color(theme.text).child(SharedString::from(name.clone())))
+            .child(div().w_full().truncate().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(title.clone())));
+        named(line, || probe)
+    }).on_click(move |_, _, cx| {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copy.clone()));
+    })
+}
+
+fn browse(mut menu: PopupMenu, window: &Window, tools: &PlusTools, calls: Vec<catalog::Entry>) -> PopupMenu {
+    menu = bounded(menu, window);
+    for (heading, section, entries) in [
+        (tr!("Tools in this Thread"), "tool", catalog_for(&tools.rows)),
+        (tr!("Tool calls"), "call", calls),
+    ] {
+        if entries.is_empty() {
+            continue;
+        }
+        menu = menu.item(PopupMenuItem::separator()).item(PopupMenuItem::label(heading)).item(PopupMenuItem::label(tr!("Copy name")));
+        for (index, entry) in entries.into_iter().enumerate() {
+            menu = menu.item(entry_row(entry, tools.live.clone(), section, index));
+        }
+    }
+    menu
+}
+
+fn summary(menu: PopupMenu, tools: &PlusTools, view: WeakEntity<ChatView>) -> PopupMenu {
+    menu.item(PopupMenuItem::label(tr!("Tools in this Thread")))
         .item(crate::controls::menu_item(tools_row(tools.rows.clone(), tools.live.clone())).disabled(true))
         .item(PopupMenuItem::separator())
         .item(PopupMenuItem::label(tr!("Tools in new Threads")))
         .item(crate::controls::menu_item(next_row(tools.next.clone(), tools.live.clone())).disabled(true))
         .item(change_row(view))
+}
+
+/// Rebuild on every open, including after a change of agent. The ordinary
+/// level gets one entry in the attachment list. Keep exceptions visible
+/// without requiring a second gesture to discover a failure.
+pub(super) fn plus_rows(menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>, view: WeakEntity<ChatView>) -> PopupMenu {
+    let Ok((tools, expanded, calls)) = view.read_with(cx, |this, cx| {
+        let inline = this.tools_in_plus(cx);
+        let expanded = inline.is_some();
+        let tools = inline.unwrap_or_else(|| this.tools_snapshot(cx));
+        let terminal = this.terminal.read(cx);
+        let calls = terminal.chat().map(|log| this.tool_calls.history(&log.items)).unwrap_or_default();
+        let expanded = expanded || matches!(tools.rows.first().map(|row| &row.kind), Some(Kind::LeftOut(_)));
+        (tools, expanded, calls)
+    }) else { return menu };
+    let menu = bounded(menu, window).item(PopupMenuItem::separator());
+    if !expanded {
+        return menu.submenu(tr!("Tools"), window, cx, move |sub, window, _| {
+            let sub = summary(sub, &tools, view.clone());
+            browse(sub, window, &tools, calls)
+        });
+    }
+    let menu = summary(menu, &tools, view);
+    if calls.is_empty() && !matches!(tools.rows.first().map(|row| &row.kind), Some(Kind::Given { .. })) {
+        return menu;
+    }
+    menu.submenu(tr!("Browse tools"), window, cx, move |sub, window, _| browse(sub, window, &tools, calls))
 }
 
 #[cfg(test)]
@@ -504,6 +602,20 @@ mod tests {
             args: None,
             purpose: None,
         })
+    }
+
+    #[test]
+    fn opening_before_sync_uses_only_the_replacement_transcript() {
+        let first = Rows::new(vec![call("mcp__one__list"), call("mcp__one__list")]);
+        let second = Rows::new(vec![Item::Said(String::new()), call("Tool: two/read")]);
+        let mut tally = Tally::default();
+        for rows in [&first, &second, &first] {
+            let before = tally.history(rows);
+            tally.read(rows);
+            assert_eq!(before, tally.history(rows));
+            assert_eq!(before.len(), 1);
+            assert_eq!(before[0].title, tally.seen()[0].server);
+        }
     }
 
     /// The servers of the rows as the first reading of the window had them: every title asked in turn, a server added where it is first called.
