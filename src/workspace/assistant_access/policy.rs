@@ -7,9 +7,23 @@ pub(super) fn remaining(active: bool, used: u32, uses: u32, now: u64, until: u64
     (active && now < until && used < uses).then(|| uses - used)
 }
 
+pub(super) fn trigger(key: &str) -> Option<crate::assistant_triggers::record::TriggerId> {
+    let id = crate::assistant_triggers::record::TriggerId::parse(key.strip_prefix("trigger:")?)?;
+    (key == id.automation()).then_some(id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_scheduled_origin_can_resolve_a_trigger() {
+        let id = crate::assistant_triggers::record::TriggerId::fresh(|_| false).unwrap();
+        assert_eq!(trigger(&id.automation()).as_ref(), Some(&id));
+        assert!(trigger(id.as_str()).is_none());
+        assert!(trigger(&format!("other:{}", id.automation())).is_none());
+        assert!(trigger("trigger:").is_none());
+    }
 
     #[test]
     fn late_or_replaced_confirmations_fail_closed() {

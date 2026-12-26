@@ -44,10 +44,12 @@ enum Press {
 
 struct Row(String, String, Option<Press>);
 
-fn scope(class: &Class, actions: Actions, material: Material) -> [String; 3] {
+fn scope(class: &Class, actions: Actions, material: Material, title: impl FnOnce(&str) -> Option<String>) -> [String; 3] {
     let source = match class {
         Class::Asked => tr!("On request").to_string(),
-        Class::Automation { automation } => tr_f!("Automation {id}", id = automation).to_string(),
+        Class::Automation { automation } => title(automation)
+            .map(|name| format!("{} · {}", tr!("Automation"), name))
+            .unwrap_or_else(|| tr_f!("Automation {id}", id = automation).to_string()),
     };
     let rights = if actions.list().contains(&Action::EditInWorktree) {
         tr!("Edit in a separate Worktree")
@@ -74,7 +76,9 @@ fn context_rows(people: &Snapshot, tie: &Of) -> Option<Vec<Row>> {
         Row(tr!("These rules cover handoffs on this Computer.").into(), "local".into(), None),
         Row(tr!("A request needs your approval or a matching rule.").into(), "approval".into(), None),
         Row(tr!("Thread tools follow the agent’s own permissions.").into(), "boundary".into(), None),
-        Row(tr_f!("{name} · {count} allowed Projects", name = one.name, count = one.allowed.len()).to_string(), "owner".into(), None),
+        Row(if one.allowed.len() == 1 { one.name.clone() } else {
+            tr_f!("{name} · {count} allowed Projects", name = one.name, count = one.allowed.len()).to_string()
+        }, "owner".into(), None),
         Row(tr_f!("Current Project · {folder}", folder = folder_name(&place.root)).to_string(), "project".into(), None),
     ];
     for (i, other) in one.allowed.iter().filter(|other| other.project != tie.project).enumerate() {
@@ -103,6 +107,14 @@ impl Workspace {
         let revision = book.revision();
         let people_revision = people.revision();
         let task_revision = tasks.revision();
+        // A permission belongs to an exact Automation. Resolve it only inside this assistant's Project.
+        let title = |key: &str| {
+            let id = policy::trigger(key)?;
+            let rule = self.assistants.notes.wake.original(&id)?;
+            if rule.assistant != tie.assistant || rule.project != tie.project || rule.id != id { return None }
+            let name = crate::report::redact(&rule.name);
+            (!name.trim().is_empty()).then_some(name)
+        };
         let mut found = false;
         if !people.unread().is_empty() || !matches!(book.found(), Found::Read | Found::Nothing) || !book.unread().is_empty()
             || !matches!(tasks.found(), Found::Read | Found::Nothing) || !tasks.unread().is_empty() {
@@ -121,14 +133,22 @@ impl Workspace {
                 } else {
                     tr_f!("{left} uses left", left = left).to_string()
                 };
-                let label = format!("{} · {} · {}", status, r.executor.agent, r.id);
+                let agent = crate::vendors::by_key(&r.executor.agent).map(|id| id.spec().display_name).unwrap_or(&r.executor.agent);
+                let label = if review.is_some() {
+                    format!("{agent} · {status}")
+                } else {
+                    format!("{agent} · {status} · {}…", tr!("Review access"))
+                };
                 rows.push(Row(label, format!("rule-{count}"), Some(Press::Review(target))));
-                for (i, text) in scope(&r.class, r.actions, r.material).into_iter().enumerate() {
+                for (i, text) in scope(&r.class, r.actions, r.material, title).into_iter().enumerate() {
                     rows.push(Row(text, format!("scope-{count}-{i}"), None));
                 }
                 if review.is_some() {
                     found = true;
-                    rows.push(Row(format!("{} · {}", r.executor.agent, r.executor.model.as_deref().unwrap_or_default()), "executor".into(), None));
+                    if let Some(model) = r.executor.model.as_deref().filter(|model| !model.is_empty()) {
+                        rows.push(Row(model.to_owned(), "executor".into(), None));
+                    }
+                    rows.push(Row(r.id.to_string(), "rule-id".into(), None));
                     rows.push(Row(tr_f!("Expires in {time}", time = crate::elapsed::span(r.until - now)).to_string(), "expires".into(), None));
                     rows.push(Row(tr!("Also withdraws unused approvals from this rule.").into(), "effect".into(), None));
                 }
@@ -164,7 +184,7 @@ impl Workspace {
                 let label = format!("{} · {}", status, crate::report::redact(&task.title));
                 rows.push(Row(label, format!("task-{shown}"), Some(Press::Open(task.id.to_string()))));
                 rows.push(Row(g.executor.agent.clone(), format!("agent-{shown}"), None));
-                for (i, text) in scope(&g.class, g.actions, g.material).into_iter().enumerate() {
+                for (i, text) in scope(&g.class, g.actions, g.material, title).into_iter().enumerate() {
                     rows.push(Row(text, format!("task-scope-{shown}-{i}"), None));
                 }
                 if g.state == State::Given && task.start.is_none() {
@@ -181,7 +201,9 @@ impl Workspace {
             if !found {
                 return self.say_here_error(tr!("Permissions changed. Open Permissions again.").to_string(), cx);
             }
-            rows.retain(|row| row.1 != "rules" && !row.1.starts_with("grant-") && !row.1.starts_with("other-"));
+            // The detail view keeps the exact target and consequences next to the confirmation.
+            rows.retain(|row| !matches!(row.1.as_str(), "rules" | "who" | "caller" | "scheduled" | "local" | "approval" | "boundary")
+                && !row.1.starts_with("grant-") && !row.1.starts_with("other-"));
             for row in &mut rows {
                 row.2 = None;
             }
