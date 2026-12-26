@@ -61,6 +61,7 @@ pub(super) struct Frame {
     pub scope: Scope,
     /// The elements in the order of the tree.
     pub nodes: Vec<Node>,
+    pub partial: bool,
     /// How many pictures of it were asked for.
     pictures: u32,
 }
@@ -238,6 +239,7 @@ struct Walk {
 /// One element and what is below it, or None where it is not one that can be handed over (no id, an id that was used, too many elements already).
 fn walk(raw: &Value, depth: usize, state: &mut Walk) -> Option<Value> {
     let map = raw.as_object()?;
+    state.truncated |= map.get("omitted").is_some_and(|count| count.as_u64() != Some(0));
     if state.nodes.len() >= MOST_TREE_ELEMENTS {
         state.truncated = true;
         return None;
@@ -299,6 +301,7 @@ fn walk(raw: &Value, depth: usize, state: &mut Walk) -> Option<Value> {
             .filter_map(|child| {
                 let one = walk(child, depth + 1, state);
                 if one.is_none() {
+                    state.truncated = true;
                     omitted += 1;
                 }
                 one
@@ -330,6 +333,7 @@ pub(super) fn scope(raw: &Value, window: Option<&str>, generation: &str, scope: 
         return Err(Refused::new("other_window", "the tree is of another window than the one you were given"));
     }
     let mut state = Walk::default();
+    state.truncated = map.get("truncated") == Some(&Value::Bool(true));
     let root = map.get("root").and_then(|root| walk(root, 1, &mut state)).ok_or_else(|| bad("has no root"))?;
     let mut tree = Map::new();
     tree.insert("window".into(), window.unwrap_or_default().into());
@@ -345,6 +349,7 @@ pub(super) fn scope(raw: &Value, window: Option<&str>, generation: &str, scope: 
         generation: generation.to_string(),
         scope,
         nodes: state.nodes,
+        partial: state.truncated,
         pictures: 0,
     };
     Ok((kept, Value::Object(tree)))

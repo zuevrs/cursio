@@ -401,6 +401,13 @@ impl Attended {
         }
         let raw = self.ask_core(to_core(request, Some(&node)));
         let mut said = reply::from_core(&raw);
+        // A stale refusal retires the rejected frame without replaying the action.
+        if said["ok"] == false && said.pointer("/evidence/code").and_then(Value::as_str) == Some("stale") {
+            let mut threads = self.threads();
+            if let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) {
+                held.invalidate(&self.bindings);
+            }
+        }
         if let Some(action) = action
             && said.get("ok").and_then(Value::as_bool) == Some(true)
         {
@@ -421,18 +428,15 @@ impl Attended {
             };
             // The step was carried out: the agent is told what it came to, which is that the window changed or did not, or that nobody looked.
             let result = after::of(&raw, request, before.as_ref(), &node, alike);
-            let next = progress::next(result["status"].as_str(), result.get("why").is_some());
-            // Older cores acknowledge dispatch only. A failed observation from a reporting core
-            // ends this share's sequence even if a later preview succeeds.
-            let dispatch_only = raw.get("evidence").and_then(|e| e.get("result")).is_none();
-            if next != "check_goal" && !dispatch_only {
+            let next = progress::disposition(&raw, &result);
+            if matches!(next, "stop" | "stop_unverified") {
                 let mut threads = self.threads();
                 if let Some(held) = threads.get_mut(&request.thread).filter(|held| std::sync::Arc::ptr_eq(&held.progress.gate, &gate)) {
                     held.progress.stop();
                 }
             }
             said["evidence"]["step"] = step.into();
-            said["evidence"]["next"] = if dispatch_only { "dispatch_only" } else { next }.into();
+            said["evidence"]["next"] = next.into();
             after::attach(&mut said, result);
         }
         said
