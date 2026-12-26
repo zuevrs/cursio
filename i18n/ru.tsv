@@ -13257,3 +13257,6 @@ Review selection	Проверить выбранное
 Unchanged for at least {days} days	Без изменений не менее {days} дн.
 Unchanged for {days} full days	Полных дней без изменений: {days}
 Other decisions	Другие решения
+Topic unavailable. Check Project access and reload.	Тема недоступна. Проверьте доступ к проекту и повторите попытку.
+No decisions in this topic for this Project.	В этом проекте у темы пока нет решений.
+Copy requires approved decisions without sensitive text.	Для копирования нужны подтверждённые решения без конфиденциальных данных.
