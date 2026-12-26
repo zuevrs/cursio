@@ -11,7 +11,7 @@ use crate::launch_record::{self, Begin, Offer, Record};
 use crate::os_process::Pid;
 use crate::testkit::scratch::Scratch;
 use crate::update_tried;
-use crate::win_install::beside::{check, put_beside, switch};
+use crate::win_install::beside::{check, put_beside, switch_for_restart};
 use crate::win_install::says::Said;
 use crate::testkit::release_zip::{release, write_zip};
 use std::cell::{Cell, RefCell};
@@ -225,7 +225,7 @@ fn a_failed_unpack_in_a_long_path_leaves_the_install_as_it_was_and_the_try_again
         Ok(Said { version: NEW.to_string(), wire: 7 })
     })
     .expect("the build answers for itself");
-    switch(&install, NEW).unwrap();
+    switch_for_restart(&install, NEW).unwrap();
     update_tried::mark_at(&w.tried(), NEW);
     assert_eq!(both(&install), named(NEW, OLD));
 
@@ -271,7 +271,7 @@ fn a_failed_unpack_in_a_long_path_leaves_the_install_as_it_was_and_the_try_again
     put_beside(&install, NEW, &w.zip).expect("a build that is kept is chosen and not put again");
     assert_eq!(snapshot(&moved.join(NEW)), kept, "the folder of the build is what the first unpack made of it, to the byte");
     check(&install, NEW, 7, |_| Ok(Said { version: NEW.to_string(), wire: 7 })).expect("the build answers for itself");
-    switch(&install, NEW).unwrap();
+    switch_for_restart(&install, NEW).unwrap();
     assert_eq!(both(&install), named(NEW, OLD));
     update_tried::mark_at(&w.tried(), NEW);
     assert!(matches!(start(&w, &programs, NEW, 401, at(20_000)), Begin::Normal));
