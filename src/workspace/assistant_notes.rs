@@ -53,9 +53,6 @@ const INSET: f32 = 12.0;
 /// The most rows of the history that the card draws: the rest is older than anyone reads.
 const MOST_HISTORY: usize = 200;
 
-/// The least width of what is said of a decision (what it is for, where it came from), so that the buttons that do not fit beside it wrap under it and do not squeeze it to a word to a line.
-const SAID_LEAST: f32 = 96.0;
-
 /// What stands between the things that are said of one decision.
 const JOINT: &str = " \u{b7} ";
 
@@ -1165,7 +1162,7 @@ impl Workspace {
         let warn = one.state == State::Proposed || !in_reach;
         // What it is for and where it came from are said on one line, and it is the card's head that says once what is true of every decision in the list.
         let said = (!facts.is_empty())
-            .then(|| anatomy::sub(if warn { theme.warn } else { theme.text_dim }).flex_1().min_w(px(SAID_LEAST)).child(SharedString::from(facts.join(JOINT))));
+            .then(|| anatomy::sub(if warn { theme.warn } else { theme.text_dim }).w_full().min_w_0().child(SharedString::from(facts.join(JOINT))));
         // A long Thread title used to push Keep and Dismiss beyond the card. Only the title can shrink.
         let origin = if let (Way::Open { agent, session, message }, Some(source)) = (came, one.source.as_ref()) {
             let title = if !source.title.trim().is_empty() && !source.title.chars().any(char::is_control) && crate::report::redact(&source.title) == source.title {
@@ -1298,8 +1295,9 @@ impl Workspace {
         {
             acts = self.topic_targets(card, one, cx);
         }
-        // The buttons keep to the right edge where they stand beside what is said of the decision and where they wrap under it (the auto margin takes the room that it leaves).
-        let buttons = div().min_w_0().max_w_full().flex().flex_wrap().items_center().justify_end().ml_auto().gap(px(design::XS)).children(acts);
+        // A delivery summary needs the full line even with just two available actions.
+        let buttons = (!acts.is_empty()).then(|| div().w_full().min_w_0().flex().flex_wrap()
+            .items_center().justify_end().gap(px(design::XS)).children(acts));
         let row = div()
             .id(SharedString::from(format!("assistant-notes-row-{at}")))
             .w_full()
@@ -1312,7 +1310,8 @@ impl Workspace {
             .shaped(design::Form::Control)
             .child(text)
             .children(origin)
-            .child(div().w_full().flex().flex_wrap().items_center().gap_x(px(design::SM)).gap_y(px(design::XS)).children(said).child(buttons));
+            .children(said)
+            .children(buttons);
         probe::named(row, move || format!("assistant-notes-row-{at}")).into_any_element()
     }
 

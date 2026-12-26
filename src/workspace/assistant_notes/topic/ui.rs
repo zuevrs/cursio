@@ -236,7 +236,7 @@ impl Workspace {
             acts.push(self.notes_button(format!("assistant-notes-topic-target-{at}"), label, widgets::Kind::Secondary, cx,
                 move |this, window, cx| this.commit_topic(change.clone(), window, cx)));
         }
-        acts.push(self.topic_cancel(cx));
+        // Keep the single Cancel in the footer even if the selected row is filtered out.
         acts
     }
 }
