@@ -5007,8 +5007,9 @@ pub(crate) mod tests {
             fn tree(&self, _: &Window, _: usize) -> Result<Vec<AxNode>, String> {
                 panic!("a fault in the platform")
             }
-            fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Self, &Found) -> bool) -> Result<Pressed, String> {
-                self.0.press(window, path, &|_, found| meant(self, found))
+            fn press(&mut self, _: &Window, _: &[usize], _: &dyn Fn(&Self, &Found) -> bool) -> Result<Pressed, String> {
+                // This fixture only allows preview. It fails while reading the tree, before a press can be requested.
+                Err("a broken window cannot receive a press".into())
             }
             fn can_record(&self) -> bool {
                 self.0.can_record()
