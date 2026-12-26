@@ -181,14 +181,11 @@ impl Job {
         }
         let visible = |row: usize| {
             let said = &record.messages[row];
-            let mut text: &str = &said.text;
             if matches!(said.who, session_index::Who::You) {
-                text = crate::chat_restart::displayed_user_text(text);
-                while let Some(rest) = crate::acp::after_the_note(text) {
-                    text = crate::chat_restart::displayed_user_text(rest);
-                }
+                super::visible_user(&said.text)
+            } else {
+                &said.text
             }
-            text
         };
         // Replay counts every matching row, including those outside the preview window.
         let first = record.messages.len().saturating_sub(super::MAX_ROWS);

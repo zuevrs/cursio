@@ -158,7 +158,8 @@ fn the_space_holds_only_the_tasks_and_decisions_of_this_assistant_in_this_projec
     ];
     let zone = Zone::utc();
     let space = build(&facts(&world, &zone, &tasks, &decisions));
-    assert_eq!(space.tasks.iter().map(|item| item.title.as_str()).collect::<Vec<_>>(), ["Mine"]);
+    assert_eq!(space.tasks.iter().map(|item| item.go.clone()).collect::<Vec<_>>(), [Go::Task(tasks[0].id.to_string())]);
+    assert!(space.tasks[0].title.contains(tasks[0].title.as_str()));
     assert_eq!(space.notes.iter().map(|note| note.words.as_str()).collect::<Vec<_>>(), ["Use English by default."]);
     assert_eq!(space.task_count(), 1, "the count of the tab is the count of what it shows");
     assert_eq!(space.assistant, world.ada.as_str());
@@ -176,14 +177,19 @@ fn what_asks_the_person_comes_first_in_the_list_and_in_today_whatever_day_it_was
     ];
     let zone = Zone::utc();
     let space = build(&facts(&world, &zone, &tasks, &[]));
-    let titles: Vec<&str> = space.tasks.iter().map(|item| item.title.as_str()).collect();
-    assert_eq!(titles, ["Review the Windows installer", "Check the parser", "Build the Mac preview"]);
-    let today: Vec<(&str, Stand)> = space.today.items.iter().map(|item| (item.title.as_str(), item.stand)).collect();
-    assert_eq!(
-        today,
-        [("Review the Windows installer", Stand::NeedsYou(Need::Answer)), ("Check the parser", Stand::Working), ("Build the Mac preview", Stand::Done)],
-        "what waits is there from any day, and what went or was done today follows it"
-    );
+    // Titles carry worker context. The operation id continues to identify the destination.
+    let ordered = [2, 3, 1].map(|n| Go::Task(task_id(n).as_str().to_string()));
+    assert_eq!(space.tasks.iter().map(|item| item.go.clone()).collect::<Vec<_>>(), ordered);
+    let today: Vec<_> = space.today.items.iter().map(|item| (item.go.clone(), item.stand)).collect();
+    assert_eq!(today, [
+        (ordered[0].clone(), Stand::NeedsYou(Need::Answer)),
+        (ordered[1].clone(), Stand::Working),
+        (ordered[2].clone(), Stand::Done),
+    ]);
+    for (item, task) in space.tasks.iter().zip([&tasks[1], &tasks[2], &tasks[0]]) {
+        assert!(item.title.contains(task.title.as_str()));
+        assert!(item.title.contains(item.executor.as_str()));
+    }
     assert_eq!(space.today.line, "1 done today, 1 at work, 1 needs you.");
     assert_eq!(space.tasks[0].go, Go::Task(task_id(2).as_str().to_string()), "a press leads to the task, whose record is read again there");
 }
@@ -256,6 +262,10 @@ fn same_named_runs_lead_to_their_own_trigger_even_when_their_order_changes() {
     let second = TriggerId::parse("trig-00000000000000000000000000000002").unwrap();
     let run = |key: &str, trigger, at| Ran { key: key.into(), trigger, at, what: "Build".into(), how: String::new(), ink: Ink::Good };
     with.runs = vec![run("a", Some(first.clone()), 1), run("b", Some(second.clone()), 3), run("c", None, 2)];
+    // A replay of one receipt and a different trigger with the same local run key.
+    with.runs[1].key = "a".into();
+    let replay = with.runs[1].clone();
+    with.runs.push(replay);
     let space = build(&with);
     let links: Vec<_> = space.events.into_iter().filter(|event| event.key.starts_with("run-")).map(|event| event.go).collect();
     assert_eq!(links, [Go::Background(second), Go::Nowhere, Go::Background(first)]);
@@ -321,13 +331,29 @@ fn with_no_records_every_part_is_empty_and_says_so_in_its_own_words() {
 
 #[test]
 fn the_conversations_come_newest_first_and_the_one_of_this_thread_is_marked() {
-    let world = world();
+    let mut world = world();
+    let who = crate::assistants::binding::Identity { host: String::new(), agent: "claude".into(), account: "work".into() };
+    let mut ids = Vec::new();
+    for (n, session) in ["old", "unknown", "new"].into_iter().enumerate() {
+        let binding = world.people.bind(&world.ada, Part::Talks, &world.app, &who, 100 + n as u64).unwrap();
+        world.people.attach_conversation(&world.ada, &binding, session).unwrap();
+        if n < 2 {
+            world.people.close_binding(&world.ada, &binding, 101 + n as u64).unwrap();
+        }
+        ids.push(binding.as_str().to_owned());
+    }
     let zone = Zone::utc();
     let mut with = facts(&world, &zone, &[], &[]);
     let chat = |binding: &str, at: Option<u64>, here: bool| Chat { binding: binding.into(), title: binding.into(), project: "app".into(), agent: "Claude Code".into(), at, here, retired: false };
-    with.chats = vec![chat("old", Some(NOW - 2 * DAY), false), chat("unknown", None, false), chat("new", Some(NOW - 60), true)];
+    with.chats = vec![
+        chat(&ids[0], Some(NOW - 2 * DAY), false), chat(&ids[1], None, false), chat(&ids[2], Some(NOW - 60), true),
+        chat(&ids[2], Some(NOW), false), chat("foreign", Some(NOW), false),
+    ];
     let space = build(&with);
-    assert_eq!(space.chats.iter().map(|chat| chat.binding.as_str()).collect::<Vec<_>>(), ["new", "old", "unknown"], "a conversation with no time is last");
+    with.chats.reverse();
+    assert_eq!(build(&with), space);
+    assert!(space.chats.iter().all(|chat| chat.title != chat.binding));
+    assert_eq!(space.chats.iter().map(|chat| chat.binding.as_str()).collect::<Vec<_>>(), [ids[2].as_str(), ids[0].as_str(), ids[1].as_str()], "a conversation with no time is last");
     assert!(space.chats[0].here);
 }
 
@@ -359,4 +385,52 @@ fn a_task_with_no_name_is_not_drawn_as_an_empty_line() {
     let zone = Zone::utc();
     let space = build(&facts(&world, &zone, &tasks, &[]));
     assert!(!space.tasks[0].title.trim().is_empty());
+}
+
+#[test]
+fn simultaneous_workers_reopen_by_task_even_after_an_interruption_and_a_refused_start() {
+    let world = world();
+    let zone = Zone::utc();
+    let mut tasks = [
+        task(1, &world.ada, &world.app, "Package", Phase::Waiting, None, NOW - DAY, NOW),
+        task(2, &world.ada, &world.app, "Package", Phase::Running, None, NOW - DAY, NOW - DAY),
+        task(3, &world.ada, &world.app, "Package", Phase::Interrupted, None, NOW - DAY, NOW),
+        task(4, &world.other, &world.app, "Another owner", Phase::Running, None, NOW, NOW),
+    ];
+    tasks[0].note = Some("refused".into());
+    tasks[1].origin = Origin::Scheduled { automation: "private-automation".into(), run: "private-run".into() };
+    tasks[2].executor.agent = "claude".into();
+    tasks[2].report = Some(Report {
+        kind: Kind::Result, text: "previous".into(), at: NOW - DAY,
+        link: Link { host: String::new(), agent: "claude".into(), thread: "child".into() }, cut: false,
+    });
+    let page = |rows: &[Operation]| build(&facts(&world, &zone, rows, &[]));
+    let before = page(&tasks);
+    assert_eq!(before.tasks.len(), 3);
+    assert_eq!(before.tasks[0].stand, Stand::NeedsYou(Need::Yes));
+    assert_ne!(before.tasks[1].title, before.tasks[2].title);
+    assert!(before.tasks.iter().all(|row| !row.title.contains("private-")));
+    assert!(before.today.items.iter().any(|row| row.go == Go::Task(task_id(2).to_string())));
+    let interrupted = before.events.iter().find(|row| row.key == format!("stood-{}", task_id(3))).unwrap();
+    assert_eq!(interrupted.at, NOW);
+    tasks.reverse();
+    assert_eq!(before, page(&tasks));
+    tasks[1].phase = Phase::Running;
+    tasks[3].phase = Phase::Running;
+    tasks[3].note = None;
+    let after = page(&tasks);
+    assert_eq!(after.tasks.iter().filter(|row| row.stand == Stand::Working).count(), 3);
+    assert!(after.events.iter().any(|row| row.key == interrupted.key && row.go == interrupted.go));
+}
+
+#[test]
+fn the_tab_limit_cannot_hide_work_from_the_counts_or_recent_results_from_history() {
+    let world = world();
+    let zone = Zone::utc();
+    let mut tasks: Vec<_> = (1..=MOST).map(|n| task(n as u128, &world.ada, &world.app, "Review", Phase::Proposed, None, 2, 2)).collect();
+    tasks.push(task(1001, &world.ada, &world.app, "Ship", Phase::Ended, Some(Outcome::Done), NOW - 1, NOW));
+    let page = build(&facts(&world, &zone, &tasks, &[]));
+    assert_eq!(page.tasks.len(), MOST);
+    assert_eq!(page.today.line, today_line(1, 0, 0, MOST));
+    assert_eq!(page.events[0].go, Go::Task(task_id(1001).to_string()));
 }

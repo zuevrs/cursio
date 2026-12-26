@@ -335,16 +335,55 @@ pub fn empty_words(tab: Tab) -> &'static str {
 }
 
 fn title_of(task: &Operation) -> String {
-    let title = task.title.trim();
-    if title.is_empty() { tr!("A task without a name").to_string() } else { title.to_string() }
+    let title = crate::chat_restart::displayed_user_text(task.title.trim()).trim();
+    if title.is_empty() || title == task.id.as_str() || title == task.caller.thread || crate::acp::begins_with_the_note(title) {
+        tr!("A task without a name").to_string()
+    } else {
+        crate::graphemes::on_one_line(title).into_owned()
+    }
 }
 
-fn item_of(task: &Operation) -> Item {
+fn worker_name(task: &Operation) -> String {
+    crate::vendors::by_key(&task.executor.agent).map_or_else(String::new, |id| id.spec().display_name.to_owned())
+}
+
+/// Keep the worker and the originating Thread visible when tasks share a title.
+fn context(task: &Operation, names: &std::collections::HashMap<&str, &str>) -> String {
+    let mut parts = Vec::new();
+    if matches!(task.origin, crate::assistant_tasks::record::Origin::Scheduled { .. }) {
+        parts.push(tr!("Automation").to_owned());
+    }
+    let worker = worker_name(task);
+    if !worker.is_empty() {
+        parts.push(worker);
+    }
+    if let Some(name) = task.caller.binding.as_ref().and_then(|id| names.get(id.as_str())) && *name != tr!("Thread") {
+        parts.push(crate::graphemes::head(name, 60).to_string());
+    }
+    parts.join(" · ")
+}
+
+fn status(task: &Operation) -> &'static str {
+    match task.phase {
+        Phase::Interrupted => tr!("Interrupted"),
+        Phase::Proposed => tr!("Needs approval"),
+        Phase::NeedsAnswer => {
+            if task.asks.iter().any(|ask| ask.is_live() && matches!(ask.kind, crate::assistant_tasks::record::AskKind::Access)) {
+                tr!("Needs approval")
+            } else {
+                tr!("Needs an answer")
+            }
+        }
+        _ => Stand::of(task).words(),
+    }
+}
+
+fn item_of(task: &Operation, context: &str) -> Item {
     let key = task.id.as_str().to_string();
     Item {
-        executor: crate::assistants::lines::agent_name(&task.executor.agent),
+        executor: worker_name(task),
         caller: task.caller.binding.as_ref().map(|id| id.as_str().to_string()),
-        title: title_of(task), stand: Stand::of(task), at: task.changed.max(task.made), go: Go::Task(key.clone()), key,
+        title: contextual(title_of(task), context), stand: Stand::of(task), at: task.changed.max(task.made), go: Go::Task(key.clone()), key,
     }
 }
 
@@ -373,17 +412,31 @@ fn today_line(done: usize, working: usize, stuck: usize, asking: usize) -> Strin
     format!("{}.", parts.join(", "))
 }
 
+fn contextual(title: String, context: &str) -> String {
+    if context.is_empty() { title } else { format!("{title} · {context}") }
+}
+
 /// The lines of the history that tell of one task: that it was written down, and what became of it since.
-fn events_of_task(task: &Operation, out: &mut Vec<Event>) {
+fn events_of_task(task: &Operation, context: &str, out: &mut Vec<Event>) {
     let key = task.id.as_str();
-    let title = title_of(task);
-    out.push(Event { key: format!("made-{key}"), at: task.made, what: title.clone(), how: tr!("Proposed").to_string(), ink: Ink::Quiet, go: Go::Task(key.to_string()) });
-    if task.phase == Phase::Proposed {
+    let title = contextual(title_of(task), context);
+    let proposed = task.phase == Phase::Proposed;
+    let how = if proposed { status(task) } else { tr!("Proposed") };
+    out.push(Event {
+        key: format!("made-{key}"), at: task.made, what: title.clone(), how: how.to_owned(),
+        ink: if proposed { Ink::Warn } else { Ink::Quiet }, go: Go::Task(key.to_string()),
+    });
+    if proposed {
         return;
     }
     let stand = Stand::of(task);
-    let at = task.report.as_ref().map_or(task.changed, |report| report.at).max(task.made);
-    out.push(Event { key: format!("stood-{key}"), at, what: title, how: stand.words().to_string(), ink: stand.ink(), go: Go::Task(key.to_string()) });
+    // A follow-up keeps the previous result. It cannot date a new question or interruption.
+    let at = if task.phase == Phase::Ended {
+        task.report.as_ref().map_or(task.changed, |report| report.at)
+    } else {
+        task.changed
+    }.max(task.made);
+    out.push(Event { key: format!("stood-{key}"), at, what: title, how: status(task).to_string(), ink: stand.ink(), go: Go::Task(key.to_string()) });
 }
 
 /// The space of `facts.assistant` in `facts.project`. Only what belongs to that assistant in that Project is read: another assistant's task, another Project's decision and a conversation that
@@ -397,13 +450,37 @@ pub fn build(facts: &Facts<'_>) -> Space {
     let replaced = superseded(facts.tasks);
     let own: Vec<&Operation> = facts.tasks.iter().filter(|task| task.owner == one.id && task.project == *facts.project && !replaced.contains(&task.id)).collect();
 
-    let mut tasks: Vec<Item> = own.iter().copied().map(item_of).collect();
+    // The current pane can precede its durable binding. Only that pane can use an empty key.
+    let mut chats: Vec<Chat> = facts.chats.clone();
+    let allowed: std::collections::HashMap<_, _> = one.bindings.iter()
+        .filter(|tie| tie.part == Part::Talks && tie.project == *facts.project)
+        .map(|tie| (tie.id.as_str(), tie.conversation.as_deref())).collect();
+    chats.retain(|chat| (chat.here && chat.binding.is_empty()) || allowed.contains_key(chat.binding.as_str()));
+    for chat in &mut chats {
+        let title = crate::chat_restart::displayed_user_text(chat.title.trim()).trim();
+        chat.title = if title.is_empty() || title == chat.binding || allowed.get(chat.binding.as_str()).copied().flatten() == Some(title) || crate::acp::begins_with_the_note(title) {
+            tr!("Thread").to_string()
+        } else {
+            crate::graphemes::on_one_line(title).into_owned()
+        };
+    }
+    chats.sort_by(|a, b| b.here.cmp(&a.here).then(b.at.cmp(&a.at)).then_with(|| a.binding.cmp(&b.binding)));
+
+    let mut seen = std::collections::HashSet::new();
+    chats.retain(|chat| seen.insert(chat.binding.clone()));
+    let names: std::collections::HashMap<_, _> = chats.iter().map(|chat| (chat.binding.as_str(), chat.title.as_str())).collect();
+
+    let mut events = Vec::new();
+    let mut tasks = Vec::with_capacity(own.len());
+    for task in own {
+        let detail = context(task, &names);
+        tasks.push(item_of(task, &detail));
+        events_of_task(task, &detail, &mut events);
+    }
     tasks.sort_by(|a, b| a.stand.rank().cmp(&b.stand.rank()).then(b.at.cmp(&a.at)).then_with(|| a.key.cmp(&b.key)));
-    tasks.truncate(MOST);
 
     let mut notes: Vec<Note> = facts.decisions.iter().filter(|one_of| one_of.owner == one.id && one_of.project == *facts.project).map(note_of).collect();
     notes.sort_by(|a, b| b.waits.cmp(&a.waits).then(b.at.cmp(&a.at)).then_with(|| a.key.cmp(&b.key)));
-    notes.truncate(MOST);
 
     let asking: Vec<Item> = tasks.iter().filter(|item| item.stand.asks_you()).cloned().collect();
     let waiting_rules: Vec<Item> = notes
@@ -411,30 +488,21 @@ pub fn build(facts: &Facts<'_>) -> Space {
         .filter(|note| note.waits)
         .map(|note| Item { caller: None, executor: String::new(), key: note.key.clone(), title: note.words.clone(), stand: Stand::NeedsYou(Need::Yes), at: note.at, go: Go::Decisions })
         .collect();
-    let moved: Vec<Item> = tasks.iter().filter(|item| !item.stand.asks_you() && day(item.at) == today).cloned().collect();
+    let moved: Vec<Item> = tasks.iter().filter(|item| item.stand == Stand::Working || (!item.stand.asks_you() && day(item.at) == today)).cloned().collect();
     let done = moved.iter().filter(|item| item.stand == Stand::Done).count();
     let stuck = moved.iter().filter(|item| matches!(item.stand, Stand::Blocked | Stand::Failed)).count();
     let working = tasks.iter().filter(|item| item.stand == Stand::Working).count();
     let line = today_line(done, working, stuck, asking.len() + waiting_rules.len());
-    let mut items: Vec<Item> = asking.into_iter().chain(waiting_rules).chain(moved).collect();
-    items.truncate(MOST_TODAY);
+    let items = asking.into_iter().chain(waiting_rules).chain(moved).take(MOST_TODAY).collect();
 
-    let mut chats: Vec<Chat> = facts.chats.clone();
-    chats.sort_by(|a, b| b.at.cmp(&a.at).then(b.here.cmp(&a.here)).then_with(|| a.binding.cmp(&b.binding)));
-
-    let mut events: Vec<Event> = Vec::new();
     for ran in &facts.runs {
         let go = ran.trigger.clone().map_or(Go::Nowhere, Go::Background);
-        events.push(Event { key: format!("run-{}", ran.key), at: u64::try_from(ran.at).unwrap_or(0), what: ran.what.clone(), how: ran.how.clone(), ink: ran.ink, go });
-    }
-    for task in own.iter().copied() {
-        events_of_task(task, &mut events);
+        events.push(Event { key: format!("run-{}-{}", ran.trigger.as_ref().map_or("", |id| id.as_str()), ran.key), at: u64::try_from(ran.at).unwrap_or(0), what: ran.what.clone(), how: ran.how.clone(), ink: ran.ink, go });
     }
     for note in &notes {
         let how = if note.waits { tr!("Suggested").to_string() } else { tr!("Remembered").to_string() };
         events.push(Event { key: format!("rule-{}", note.key), at: note.at, what: note.words.clone(), how, ink: if note.waits { Ink::Warn } else { Ink::Quiet }, go: Go::Decisions });
     }
-    let names: std::collections::HashMap<_, _> = chats.iter().map(|chat| (chat.binding.as_str(), chat.title.as_str())).collect();
     for binding in one.bindings.iter().filter(|binding| matches!(binding.part, Part::Talks) && binding.project == *facts.project) {
         let key = binding.id.as_str();
         let go = if binding.is_active() { Go::Conversation(key.to_string()) } else { Go::Nowhere };
@@ -448,8 +516,12 @@ pub fn build(facts: &Facts<'_>) -> Space {
         events.push(Event { key: "made".to_string(), at: one.made, what: one.name.clone(), how: tr!("Made").to_string(), ink: Ink::Quiet, go: Go::Nowhere });
     }
     events.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.key.cmp(&b.key)));
+    let mut seen_events = std::collections::HashSet::new();
+    events.retain(|event| seen_events.insert(event.key.clone()));
     events.truncate(MOST);
 
+    tasks.truncate(MOST);
+    notes.truncate(MOST);
     Space {
         assistant: one.id.as_str().to_string(),
         name: one.name.clone(),

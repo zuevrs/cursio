@@ -42,6 +42,15 @@ pub(crate) struct Search<'a> {
     pub hits: Vec<Hit>,
 }
 
+/// Search the same visible user turn before and after the conversation is filed.
+fn visible_user(text: &str) -> &str {
+    let mut text = crate::chat_restart::displayed_user_text(text);
+    while let Some(rest) = crate::acp::after_the_note(text) {
+        text = crate::chat_restart::displayed_user_text(rest);
+    }
+    if crate::acp::begins_with_the_note(text) { "" } else { text }
+}
+
 impl<'a> Search<'a> {
     pub fn new(words: &'a [String]) -> Self {
         let valid = (1..=12).contains(&words.len()) && words.iter().all(|word| !word.is_empty() && word.len() <= 256);
@@ -69,6 +78,7 @@ impl<'a> Search<'a> {
                 continue;
             }
             self.bytes -= text.len();
+            let text = if matches!(item, Item::User { .. }) { visible_user(text) } else { text };
             let folded = crate::fold::lower(text);
             let Some(at_word) = matches::match_at(&folded, self.words) else { continue };
             self.hits.push(Hit {
@@ -98,6 +108,21 @@ fn snippet(original: &str, folded: &str, at: usize, word: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeat_search_keeps_the_same_row_and_conversation() {
+        let rows = Rows::new(vec![Item::Said("release".into())]);
+        let words = ["release".to_string()];
+        let find = |binding: &str| {
+            let mut search = Search::new(&words);
+            search.scan(1, binding, &rows);
+            search.hits.pop().unwrap().target
+        };
+        let first = find("main");
+        assert_ne!(first, find("other"));
+        assert_eq!(first, find("main"));
+        assert_eq!(first.resolve(&rows), Some(0));
+    }
 
     #[test]
     fn only_sent_messages_and_replies_match_in_one_row() {
