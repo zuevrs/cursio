@@ -78,7 +78,7 @@ fn name_of(list: &str, value: &str) -> String {
 pub(super) fn plan(snapshot: &Snapshot, gear: &Gear) -> Vec<Row> {
     // The way that the call is talked to is chosen while nothing is being said, as the strip's own switch is.
     let idle = snapshot.phase == Phase::Idle;
-    let quiet = idle && snapshot.kept.is_none() && snapshot.saying.is_none();
+    let quiet = crate::voice::call::quiet(snapshot);
     let hands_free = snapshot.mode == Mode::HandsFree;
     let way = |value: &str, label: &'static str, on: bool, event: CallPanelEvent| Choice {
         name: name_of("mode", value),
@@ -97,6 +97,9 @@ pub(super) fn plan(snapshot: &Snapshot, gear: &Gear) -> Vec<Row> {
         event: CallPanelEvent::Choose(event),
     };
     let action = |name: &str, label: String, enabled: bool, note: Option<&'static str>, event: CallPanelEvent| Choice { name: name.into(), label, ticked: None, enabled, note, event };
+    // Native tokens are case sensitive. Preserve the usual probe for the
+    // first match, reserving the two engine shortcuts even after filtering.
+    let mut probes = std::collections::HashSet::from(["voice-system".to_string(), "voice-piper".to_string()]);
     let mut rows = vec![
         Row::List {
             name: "mode",
@@ -117,6 +120,11 @@ pub(super) fn plan(snapshot: &Snapshot, gear: &Gear) -> Vec<Row> {
                 let mut row = choice("voice", label, value, *value == gear.voice, CallChoice::Voice(value.clone()));
                 if value == "\0" {
                     row.name = "voice-piper".into();
+                } else if !value.is_empty() && !probes.insert(row.name.clone()) {
+                    // A dot cannot occur in the normalized base name.
+                    row.name.push('.');
+                    row.name.push_str(&probes.len().to_string());
+                    probes.insert(row.name.clone());
                 }
                 if !quiet && value.starts_with('\0') != gear.voice.starts_with('\0') {
                     row.enabled = false;
@@ -140,20 +148,67 @@ pub(super) fn plan(snapshot: &Snapshot, gear: &Gear) -> Vec<Row> {
     if super::call_strip::pausable(snapshot) {
         rows.push(Row::Choice(action("pause", tr!("Pause").to_string(), true, None, CallPanelEvent::Pause)));
     }
-    rows.push(Row::Choice(action(
-        "hear",
-        tr!("Hear the voice").to_string(),
-        gear.can_hear,
-        (!gear.can_hear).then(|| tr!("Not now")),
-        CallPanelEvent::Choose(CallChoice::Hear),
-    )));
+    if snapshot.phase == Phase::Speaking {
+        rows.push(Row::Choice(action("stop", tr!("Stop speaking").to_string(), true, None, CallPanelEvent::StopSpeaking)));
+    } else {
+        let available = gear.voices.iter().any(|(_, id)| id == &gear.voice);
+        let hear = gear.can_hear && available;
+        rows.push(Row::Choice(action(
+            "hear",
+            tr!("Hear the voice").to_string(),
+            hear,
+            (!hear).then(|| if available { tr!("Not now") } else { tr!("Unavailable") }),
+            CallPanelEvent::Choose(CallChoice::Hear),
+        )));
+    }
     rows.push(Row::Choice(action("sound", tr!("Open sound settings").to_string(), true, None, CallPanelEvent::Choose(CallChoice::SoundSettings))));
     rows.push(Row::Choice(action("access", tr!("Microphone and speech access").to_string(), true, None, CallPanelEvent::OpenAccess)));
     rows
 }
 
 mod ownership;
-type Owner = (crate::voice::turns::Call, crate::voice::turns::Binding);
+type Owner = std::rc::Rc<Opened>;
+
+struct Opened {
+    target: (crate::voice::turns::Call, crate::voice::turns::Binding),
+    mode: Mode,
+    gear: Gear,
+    saying: Option<String>,
+}
+
+impl Opened {
+    fn new(snapshot: &Snapshot, gear: &Gear) -> Owner {
+        std::rc::Rc::new(Self {
+            target: (snapshot.call, snapshot.binding.clone()),
+            mode: snapshot.mode,
+            gear: gear.clone(),
+            saying: snapshot.saying.clone(),
+        })
+    }
+}
+
+// A menu can stay open through a device refresh or a change in Settings.
+// Never preview a different selection or apply a now-disabled engine change.
+fn accepts(snapshot: &Snapshot, gear: &Gear, owner: &Owner, event: &CallPanelEvent) -> bool {
+    if !ownership::current(&owner.target, &snapshot.call, &snapshot.binding) || matches!(snapshot.phase, Phase::Ended(_)) {
+        return false;
+    }
+    if matches!(event, CallPanelEvent::Choose(CallChoice::SoundSettings) | CallPanelEvent::OpenAccess) {
+        return true;
+    }
+    if matches!(event, CallPanelEvent::StopSpeaking) {
+        return snapshot.phase == Phase::Speaking && snapshot.saying == owner.saying;
+    }
+    if snapshot.mode != owner.mode || gear != &owner.gear {
+        return false;
+    }
+    let allows = |choice: &Choice| choice.enabled && &choice.event == event;
+    plan(snapshot, gear).iter().any(|row| match row {
+        Row::Choice(choice) => allows(choice),
+        Row::List { choices, .. } => choices.iter().any(allows),
+        _ => false,
+    })
+}
 
 fn item_of(owner: &Owner, choice: Choice, view: &WeakEntity<ChatView>, theme: Theme) -> PopupMenuItem {
     let owner = (*owner).clone();
@@ -174,8 +229,8 @@ fn item_of(owner: &Owner, choice: Choice, view: &WeakEntity<ChatView>, theme: Th
         on.update(cx, |this, cx| {
             this.close_small_menu(window, cx);
             // The popup can outlive a call or its assistant.
-            if this.call_gear.is_some() && matches!(this.call.as_ref().map(|model| &model.what),
-                Some(What::Call { snapshot }) if ownership::current(&owner, &snapshot.call, &snapshot.binding) && !matches!(snapshot.phase, Phase::Ended(_)))
+            if let (Some(gear), Some(What::Call { snapshot })) = (this.call_gear.as_ref(), this.call.as_ref().map(|model| &model.what))
+                && accepts(snapshot, gear, &owner, &event)
             {
                 this.call_pressed(event, window, cx);
             }
@@ -244,6 +299,23 @@ impl ChatView {
     /// The gear as a way of the strip, a quiet button that stands beside End, while a conversation that has begun goes on: it is never a button that has nothing to open. It is a stop of the Tab key
     /// like the words beside it, so the keyboard reaches it, opens the menu with Enter or Space and finds itself on it again when the menu goes.
     pub(super) fn call_gear_way(&self, cx: &mut Context<Self>) -> Option<Way> {
+        #[cfg(target_os = "macos")]
+        if let Some(What::Direct { call, stage, .. }) = self.call.as_ref().map(|model| &model.what) {
+            use crate::codex_bridge::subscription::Stage;
+            if !matches!(stage, Stage::Offer | Stage::VoiceUnavailable) {
+                return None;
+            }
+            let stamp = (*call, *stage);
+            let view = cx.entity().downgrade();
+            let way = Way::icon("call-settings", assets::SETTINGS, tr!("Codex subscription voice"), move |_: &ClickEvent, window, cx| {
+                view.update(cx, |this, cx| {
+                    if matches!(this.call.as_ref().map(|model| &model.what), Some(What::Direct { call, stage, .. }) if (*call, *stage) == stamp) {
+                        this.call_pressed(CallPanelEvent::OpenOwnSettings, window, cx);
+                    }
+                }).ok();
+            });
+            return Some(way.stop(self.stop_handle("call-settings", cx)));
+        }
         self.call_gear.as_ref()?;
         match self.call.as_ref().map(|model| &model.what) {
             Some(What::Call { snapshot }) if !matches!(snapshot.phase, Phase::Ended(_)) => {}
@@ -262,7 +334,7 @@ impl ChatView {
     /// keyboard is where it was before the press and comes back there when the menu goes (`open_popup_with`).
     pub(super) fn call_gear_open(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(gear), Some(What::Call { snapshot })) = (self.call_gear.as_ref(), self.call.as_ref().map(|model| &model.what)) else { return };
-        let owner = (snapshot.call, snapshot.binding.clone());
+        let owner = Opened::new(snapshot, gear);
         let rows = plan(snapshot, gear);
         let high = f32::from(window.viewport_size().height);
         let (corner, at) = if f32::from(at.y) > high / 2.0 {

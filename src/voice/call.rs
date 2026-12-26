@@ -124,6 +124,11 @@ pub enum Main {
     Close,
 }
 
+/// A preview must not take over a reply or a retained message.
+pub fn quiet(snapshot: &Snapshot) -> bool {
+    snapshot.phase == Phase::Idle && snapshot.kept.is_none() && snapshot.saying.is_none()
+}
+
 /// What the main button does for a conversation that stands as `snapshot` says.
 pub fn main_of(snapshot: &Snapshot) -> Main {
     let hands_free = snapshot.mode == Mode::HandsFree;

@@ -269,3 +269,65 @@ fn a_missing_voice_can_be_replaced_and_an_engine_change_waits_for_idle() {
         }
     }
 }
+
+#[test]
+fn an_open_menu_cannot_preview_another_selection_or_switch_engines_mid_turn() {
+    let mut state = snapshot(Phase::Idle, Mode::PushToTalk);
+    let mut options = gear();
+    options.voices.push(("Piper".into(), "\0".into()));
+    let opened = Opened::new(&state, &options);
+    let piper = CallPanelEvent::Choose(CallChoice::Voice("\0".into()));
+    let hear = CallPanelEvent::Choose(CallChoice::Hear);
+    assert!(accepts(&state, &options, &opened, &piper));
+    state.phase = Phase::Listening;
+    assert!(!accepts(&state, &options, &opened, &piper));
+    state.phase = Phase::Idle;
+    state.mode = Mode::HandsFree;
+    assert!(!accepts(&state, &options, &opened, &hear));
+    options.language = "de-DE".into();
+    let fresh = Opened::new(&state, &options);
+    assert!(accepts(&state, &options, &fresh, &hear));
+    options.voices.retain(|(_, id)| id != &options.voice);
+    assert!(!accepts(&state, &options, &fresh, &hear));
+    let missing = Opened::new(&state, &options);
+    assert!(!accepts(&state, &options, &missing, &hear));
+    assert!(accepts(&state, &options, &missing, &CallPanelEvent::Choose(CallChoice::Voice(String::new()))));
+    options.voices = gear().voices;
+    let restored = Opened::new(&state, &options);
+    let reselect = CallPanelEvent::Choose(CallChoice::Voice(options.voice.clone()));
+    assert!(accepts(&state, &options, &restored, &reselect));
+    state.binding.generation += 1;
+    assert!(!accepts(&state, &options, &restored, &reselect));
+}
+
+#[test]
+fn stop_targets_the_current_playback_and_preview_returns_afterwards() {
+    let mut state = snapshot(Phase::Speaking, Mode::PushToTalk);
+    state.saying = Some("sample".into());
+    let options = Gear { can_hear: false, ..gear() };
+    let opened = Opened::new(&state, &options);
+    let stop = action(&plan(&state, &options), "stop").event.clone();
+    assert_eq!(stop, CallPanelEvent::StopSpeaking);
+    assert!(accepts(&state, &options, &opened, &stop));
+    state.saying = Some("reply".into());
+    assert!(!accepts(&state, &options, &opened, &stop));
+    state.phase = Phase::Idle;
+    state.saying = None;
+    assert!(!accepts(&state, &options, &opened, &stop));
+    assert!(action(&plan(&state, &gear()), "hear").enabled);
+}
+
+#[test]
+fn native_tokens_never_alias_engine_shortcuts_or_each_other() {
+    let mut options = gear();
+    for token in ["system", "Piper", "A.B", "a-b", "\0"] {
+        options.voices.push((token.into(), token.into()));
+    }
+    let rows = plan(&snapshot(Phase::Idle, Mode::PushToTalk), &options);
+    let choices = list(&rows, "voice");
+    let mut probes = std::collections::HashSet::new();
+    for (choice, (_, token)) in choices.iter().zip(&options.voices) {
+        assert!(probes.insert(&choice.name));
+        assert_eq!(choice.event, CallPanelEvent::Choose(CallChoice::Voice(token.clone())));
+    }
+}
