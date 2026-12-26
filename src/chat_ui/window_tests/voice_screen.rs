@@ -170,7 +170,7 @@ fn the_picture_the_ring_and_the_step_are_drawn_while_the_share_holds_them_and_go
 }
 
 #[gpui_kit::test]
-fn the_controls_of_the_head_are_the_persons_presses_and_give_nothing_before_the_controller_says_so(cx: &mut TestAppContext) {
+fn a_share_that_predates_the_call_cannot_give_it_control(cx: &mut TestAppContext) {
     let (held, _guard, handle, view) = talking_in_a_share(cx);
     assert_eq!(voice_of(&view).access, share::Reach::Look, "a window is lent to be looked at");
     let open = opened(cx, handle, "voice-access");
@@ -180,6 +180,19 @@ fn the_controls_of_the_head_are_the_persons_presses_and_give_nothing_before_the_
 
     assert!(!open.contains_key("voice-access-work-front"), "a share that predates the call cannot be handed over as part of it");
 
+    // An older share must refuse the ordinary Work press as well as Work and Front.
+    pressed(cx, handle, "voice-access-work");
+    assert!(!held.asked().iter().any(|ask| matches!(ask, share::Request::Work { .. })));
+    assert_eq!(voice_of(&view).access, share::Reach::Look);
+}
+
+#[gpui_kit::test]
+fn the_controls_of_the_head_are_the_persons_presses_and_give_nothing_before_the_controller_says_so(cx: &mut TestAppContext) {
+    // Use a share owned by this Thread, not one that preceded an unrelated call.
+    let held = Connected::held();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
+    begin(cx, handle);
+    opened(cx, handle, "voice-access");
     // The right to work is the person's press and is asked of the controller; the screen says what is so until the controller answers.
     pressed(cx, handle, "voice-access-work");
     assert!(matches!(held.asked().last(), Some(share::Request::Work { .. })), "the controller was asked: {:?}", held.asked());

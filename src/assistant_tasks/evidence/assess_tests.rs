@@ -503,8 +503,11 @@ fn incomplete_observations_cannot_verify_a_claim() {
 fn reopened_files_require_the_reported_branch_even_at_the_same_commit() {
     use super::saved::{FIELD, ProjectTree, Proof};
     let Some(repo) = tree("project-review") else { return };
-    let root = repo.root.canonicalize().unwrap().join("worker");
-    git(&repo.root, &["worktree", "add", "-qb", "worker", "worker", "HEAD"]);
+    // A delegated checkout must live outside its source repository, including in this fixture.
+    let checkout = crate::testkit::scratch::Scratch::new("review-checkout");
+    let root = checkout.create().canonicalize().unwrap().join("worker");
+    let location = root.to_str().unwrap();
+    git(&repo.root, &["worktree", "add", "-qb", "worker", location, "HEAD"]);
     let mut task = reporting("review", "Done", clock() + 100);
     task.folder = repo.root.display().to_string();
     let place = task.place.as_mut().unwrap();
@@ -532,6 +535,6 @@ fn reopened_files_require_the_reported_branch_even_at_the_same_commit() {
     assert!(!review());
     assert_eq!(std::fs::read(repo.root.join("tests/one.rs")).unwrap(), b"local");
     assert_eq!(git(&repo.root, &["diff", "--name-only"]), "tests/one.rs");
-    git(&repo.root, &["worktree", "remove", "--force", "worker"]);
+    git(&repo.root, &["worktree", "remove", "--force", location]);
     std::fs::remove_dir_all(repo.root).unwrap();
 }
