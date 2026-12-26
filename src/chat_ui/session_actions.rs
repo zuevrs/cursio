@@ -9,7 +9,22 @@ use crate::vendors::session_actions::ways::{Message, Want, Way};
 use crate::vendors::session_actions::{Block, SessionActions};
 use crate::voice::turns::{AtWork, Delivery, Refusal};
 
+pub(super) type MenuTarget = (crate::vendors::session_actions::Target, String);
+
 impl ChatView {
+    /// Capture the same target as the send path, even for an idle or offline
+    /// Thread. A restore in progress cannot identify the destination yet.
+    pub(super) fn menu_origin(&self, cx: &App) -> Option<(u64, MenuTarget)> {
+        let terminal = self.terminal.read(cx);
+        let log = terminal.chat()?;
+        if log.awaiting_declaration {
+            return None;
+        }
+        let target = log.target(self.machine.as_deref().unwrap_or_default(), terminal.restarts());
+        Some((self.terminal.entity_id().as_u64(), (target, log.who.clone())))
+    }
+
+
     /// What the session of this Thread can do now, or none for a pane that is a terminal screen. `account_moved` is what the window that looks at the store of accounts says of it
     /// (`Workspace::account_moved`): the view does not read the disk, so a caller that has not looked says no.
     pub(crate) fn session_actions(&self, account_moved: bool, cx: &App) -> Option<SessionActions> {

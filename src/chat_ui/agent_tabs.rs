@@ -15,6 +15,8 @@
 //! Where the row has no room for a tab of every ready agent (`Tabs::fitted`: a tab is never narrower than its mark with a point of air at each side) the tail of the window's list has no tab and is
 //! the first rows of the `+` (`More::ready`, three dots where there are some), and a press on one lights that agent, whose tab takes a place in the row and the tail of the others goes to the `+` (the owner's A1163f: with many agents ready the strip ran out of the card). The lit agent's tab says its name beside its mark (`Tabs::strip`), measured and never cut.
 
+pub(crate) mod origin;
+
 use super::agent_list::{AgentList, AgentRow};
 use super::model_menu::{self, Part};
 use super::{model_search, model_stars};
