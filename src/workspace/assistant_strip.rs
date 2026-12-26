@@ -561,12 +561,9 @@ impl Workspace {
     /// just to display a page, or guess a Project from the last active tab.
     fn rail_home(&mut self, id: &AssistantId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         use super::assistants::Act;
-        let snapshot = self.assistants_seen().snapshot;
+        let snapshot = self.assistants.store.read();
         let Some(one) = snapshot.get(id).filter(|one| one.is_active() && self.machine.is_none()) else { return };
-        if self.assistant_in_front(cx).as_ref() == Some(id) {
-            let pane = self.tabs[self.active].focused;
-            self.space_show(pane, cx);
-            self.focus_pane(pane, window, cx);
+        if self.show_current_home(id, window, cx) {
             return;
         }
         let act = self.assistant_act(id.as_str(), cx);
@@ -930,14 +927,12 @@ impl Workspace {
             return;
         }
         if let Some(binding) = &row.thread {
-            self.open_bound_thread(&row.assistant, &binding.project, binding.id.as_str(), window, cx);
+            return self.open_selected_thread(&row.assistant, &binding.project, binding.id.as_str(), row.home, window, cx);
         }
         if row.home {
-            if self.assistant_in_front(cx).as_ref() == Some(&row.assistant) {
-                let pane = self.tabs[self.active].focused;
-                self.space_show(pane, cx);
-                self.focus_pane(pane, window, cx);
-            } else if row.thread.is_none() {
+            if self.show_current_home(&row.assistant, window, cx) {
+                return;
+            } else {
                 // An assistant without a conversation has no Home pane yet.
                 // Keep creation and permission choices behind an explicit click.
                 let act = self.assistant_act(row.assistant.as_str(), cx);

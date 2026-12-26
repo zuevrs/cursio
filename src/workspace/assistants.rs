@@ -743,11 +743,14 @@ impl Workspace {
         if self.machine.is_some() {
             return Act::Refuse(tr!("Not available while this window shows another Computer").to_string());
         }
-        // The press on the assistant whose Thread is in front goes back to the place before it.
-        if self.assistant_in_front(cx).as_ref() == Some(&id) {
+        let snapshot = self.assistants.store.read();
+        if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused)
+            && let Some(tie) = self.tie_of_pane(pane, &snapshot, cx).filter(|tie| tie.assistant == id)
+            && !(self.stopped_before_session(pane, cx) && snapshot.binding_of(&id, Part::Talks, &tie.project)
+                .is_some_and(|binding| binding.conversation.is_some()))
+        {
             return Act::Back;
         }
-        let snapshot = self.assistants.store.read();
         let Some(one) = snapshot.get(&id).cloned() else { return gone() };
         if !one.is_active() {
             return Act::Restore { id, revision: one.revision };
@@ -756,8 +759,13 @@ impl Workspace {
         // A Thread that was begun for it, in this Project and with the agent that it talks with, and has not said its conversation yet is the one that opens: a second press does not begin another
         // agent. One that was begun in another Project, or before the assistant was given another agent, is not the Thread that it has here.
         let project = one.allowed.iter().find(|allowed| Path::new(&allowed.root) == folder.as_path()).map(|allowed| &allowed.project);
-        let waiting = self.assistants.pending.iter().rev().find(|waiting| {
+        let candidates = self.assistants.pending.iter().rev().filter(|waiting| {
             waiting.id == id && Some(&waiting.cleared.project) == project && waiting.still_holds(&one) && self.panes.contains_key(&waiting.pane)
+        });
+        let saved = project.and_then(|project| snapshot.binding_of(&id, Part::Talks, project))
+            .is_some_and(|binding| binding.conversation.is_some());
+        let waiting = super::assistant_space::pending(candidates, saved, |waiting| {
+            self.stopped_before_session(waiting.pane, cx)
         });
         if let Some(waiting) = waiting {
             if !waiting.accepts(self.panes[&waiting.pane].terminal.read(cx)) {
