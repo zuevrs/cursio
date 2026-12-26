@@ -755,6 +755,14 @@ pub(super) struct Agent {
 }
 
 impl Agent {
+    fn for_same_thread(self, engine: &super::engine::Engine) -> std::io::Result<Self> {
+        if engine.same_process_profile(self.account.as_deref()) {
+            return Ok(self);
+        }
+        self.retire();
+        Err(std::io::ErrorKind::PermissionDenied.into())
+    }
+
     /// Lets go of it, as a connection that was and is not the one that goes on: what it says from now on is not heard, it
     /// is asked to end, and it is made to if it does not. The agent's own end is not its group's (see `end_group`): it may
     /// end at the request, and a child of it that ignores the request is left, so what is left of the group is what is asked. The commands that it started in groups
@@ -1397,7 +1405,12 @@ pub(super) fn resume_after_stop(
     backlog: &Arc<Backlog>,
 ) -> std::io::Result<()> {
     let Again { resume, lines, rest } = again;
+    let previous = agent.as_ref().map(|old| old.account.clone());
     let fresh = begin_again(agent.take(), command, cwd, tx, backlog)?;
+    if previous.as_ref() != Some(&fresh.account) {
+        fresh.retire();
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
     let mut kept = Vec::new();
     while let Ok(pending_ev) = rx.try_recv() {
         backlog.taken(&pending_ev);
@@ -2132,7 +2145,7 @@ fn run(mut options: Options) -> i32 {
                 // as for a session that was asked for). What the engine says to the agent after this, in the same list, is said to it.
                 Out::Wake { session } => {
                     let woken = kept_at_home(&crate::codex_bridge::wrap(&configured, Some(&session)), &cwd, Some(&session));
-                    match start_agent_mode(&woken, &cwd, &tx, &backlog, omp_rpc) {
+                    match start_agent_mode(&woken, &cwd, &tx, &backlog, omp_rpc).and_then(|fresh| fresh.for_same_thread(&engine)) {
                         Ok(fresh) => {
                             AGENT.store(fresh.pid, Ordering::Relaxed);
                             agent = Some(fresh);
@@ -2263,7 +2276,7 @@ fn run(mut options: Options) -> i32 {
             let _ = stdout.flush();
             if result.is_ok() {
                 // The agent that was is not the one that is signed in: this is begun again, and the old one let go of.
-                match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc) {
+                match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc).and_then(|fresh| fresh.for_same_thread(&engine)) {
                     Ok(fresh) => {
                         // The new one is what ends with this program before the old one is let go of.
                         AGENT.store(fresh.pid, Ordering::Relaxed);
@@ -2336,7 +2349,7 @@ fn run(mut options: Options) -> i32 {
         // restart by hand (made from the configured line: see the first start above).
         if omp_falls_back(omp_rpc, &ev, &engine)
             && let Some(next) = super::omp_mode::next_after_ended(&configured, &command)
-            && let Ok(fresh) = start_agent_mode(&next.started, &cwd, &tx, &backlog, next.rpc)
+            && let Ok(fresh) = start_agent_mode(&next.started, &cwd, &tx, &backlog, next.rpc).and_then(|fresh| fresh.for_same_thread(&engine))
         {
             omp_rpc = next.rpc;
             command = next.started.clone();
@@ -2363,7 +2376,7 @@ fn run(mut options: Options) -> i32 {
         // started once more without that flag, the same agent in the same Thread, so a person who keeps an older version opens it as before. The line that has no such flag is the one that
         // runs next, so each flag is dropped once; a start that cannot be made again goes on to the end below, which says that the program is too old.
         if let Some(flag) = unknown_flag_falls_back(&ev, &engine, &command)
-            && let Ok(fresh) = start_agent_mode(&without_flag(&command, &flag), &cwd, &tx, &backlog, omp_rpc)
+            && let Ok(fresh) = start_agent_mode(&without_flag(&command, &flag), &cwd, &tx, &backlog, omp_rpc).and_then(|fresh| fresh.for_same_thread(&engine))
         {
             command = without_flag(&command, &flag);
             configured = without_flag(&configured, &flag);
@@ -2390,7 +2403,7 @@ fn run(mut options: Options) -> i32 {
         // with no answer between (`adapters::distrust`, fix105, b4836).
         if let Some(in_use) = direct.take_if(|_| matches!(ev, Ev::Gone(_)) && engine.initializing()) {
             super::direct::distrust(&in_use);
-            if let Ok(fresh) = start_agent_with(&command, &cwd, &tx, &backlog, omp_rpc, false) {
+            if let Ok(fresh) = start_agent_with(&command, &cwd, &tx, &backlog, omp_rpc, false).and_then(|fresh| fresh.for_same_thread(&engine)) {
                 AGENT.store(fresh.pid, Ordering::Relaxed);
                 if let Some(old) = agent.replace(fresh) {
                     old.retire();
