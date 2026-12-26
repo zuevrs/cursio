@@ -128,6 +128,8 @@ enum Start {
 
 /// The sheet while it is open.
 pub(super) struct Sheet {
+    notifications: Option<crate::notify::assistant_rows::Choices>,
+    notification_error: Option<String>,
     form: Which,
     /// Where its words came from, for a new assistant that began from something.
     pub(super) began: Option<Began>,
@@ -711,6 +713,11 @@ impl Workspace {
         }));
         let name_focus = name.read(cx).focus.clone();
         self.assistants.sheet = Some(Sheet {
+            notification_error: None,
+            notifications: match &form {
+                Which::Edit { id, .. } => Some(crate::notify::assistant_rows::Choices::load(id.as_str())),
+                _ => None,
+            },
             form,
             began,
             fields,
@@ -1637,6 +1644,19 @@ impl Workspace {
                 if ready {
                     let works_model = self.assistant_model_line(Stop::WorksModel, "assistant-sheet-works-model", model_width, model_limit, cx);
                     parts.push(section(label(tr!("Model that does its work"), Stop::WorksModel), works_model));
+                }
+            }
+            if let (Which::Edit { id, .. }, Some(choices)) = (&sheet.form, sheet.notifications) {
+                let rows = choices.rows(id.as_str(), theme, |this: &mut Self, saved, result, cx| {
+                    if let Some(sheet) = this.assistants.sheet.as_mut() {
+                        sheet.notifications = Some(saved);
+                        sheet.notification_error = result.err();
+                    }
+                    cx.notify();
+                }, cx);
+                parts.push(section(anatomy::label(&theme, tr!("Notifications")), rows.into_any_element()));
+                if let Some(error) = &sheet.notification_error {
+                    parts.push(note(error.clone(), theme.warn));
                 }
             }
             parts

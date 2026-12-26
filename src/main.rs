@@ -533,6 +533,8 @@ mod memory;
 mod mouse;
 #[cfg(feature = "gui")]
 mod notify;
+#[cfg(feature = "gui")]
+mod assistant_notifications;
 // The list of the notices of a window: what the foot line, the agents and the commands told (`workspace/notices_list.rs`, build240).
 #[cfg(feature = "gui")]
 mod notices;

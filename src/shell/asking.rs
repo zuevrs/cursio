@@ -131,6 +131,9 @@ impl Shell {
                         continue;
                     }
                     if let Some((note, allows)) = self.asks.get(id).map(|waiting| self.banner_of(waiting, cx)) {
+                        if self.workspace_of(&note.machine).is_some_and(|ws| !ws.read(cx).assistant_allows_notice(note.pane, note.kind, cx)) {
+                            continue;
+                        }
                         if toned {
                             self.play_tone(crate::config::grid::State::Needs, &note);
                         }

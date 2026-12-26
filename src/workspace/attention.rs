@@ -20,6 +20,21 @@ fn body_of(kind: Kind, text: Option<String>) -> String {
 }
 
 impl Workspace {
+    pub(crate) fn assistant_allows_notice(&self, id: PaneId, kind: Kind, cx: &gpui_kit::App) -> bool {
+        if self.machine.is_some() {
+            return true;
+        }
+        let windows = self.agent_window_workspaces();
+        let holder = if self.panes.contains_key(&id) {
+            self
+        } else {
+            let Some(owner) = windows.iter().map(|w| w.read(cx)).find(|w| w.panes.contains_key(&id)) else { return true };
+            owner
+        };
+        let seen = holder.assistants_seen();
+        holder.assistant_of_pane(id, &seen.snapshot, cx).is_none_or(|bot| crate::notify::assistant_allowed(bot.as_str(), kind))
+    }
+
     pub(super) fn bell(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         self.attend(id, Kind::Bell, None, None, window, cx);
         let in_view = self
@@ -284,7 +299,8 @@ impl Workspace {
         // answered, and an agent that starts turns of its own (a loop, a schedule) would ring at every one of them. The dot and the count were marked above and stay.
         let repeat = matches!(kind, Kind::Finished) && self.finish_told.contains(&id);
         // A muted tab keeps its dot, above, and tells the system nothing: no banner and no sound (`tab_mute.rs`).
-        if (wanted || toned) && !notify::window_active(window) && !watched && !self.pane_muted(id) && !repeat {
+        if (wanted || toned) && !notify::window_active(window) && !watched && !self.pane_muted(id) && !repeat
+            && self.assistant_allows_notice(id, kind, cx) {
             let note = self.note(id, kind, words, text, cx);
             // The ends of a Manager's helpers that come together are ONE notice in the Manager's name (`helper_notice.rs`), told as one banner that grows and with the sound of its first
             // end only. A helper that is alone in its burst, an ask, a failure and every pane that has no Manager here are told as they always were.
@@ -370,7 +386,7 @@ impl Workspace {
     /// banner or a tone for it only where the Working row of the grid says so, and only while the window is away and the pane is not
     /// being watched, as for everything else.
     fn work_began(&mut self, id: PaneId, window: &Window, cx: &mut Context<Self>) {
-        if notify::window_active(window) || self.watched(id, window) || self.pane_muted(id) {
+        if notify::window_active(window) || self.watched(id, window) || self.pane_muted(id) || !self.assistant_allows_notice(id, Kind::Working, cx) {
             return;
         }
         let settings = self.settings_of_pane(id, cx).notifications;
