@@ -2770,6 +2770,7 @@ struct Pane {
     /// The conversation, when the program in the pane tells one (`cursio acp`): it shows in the place of
     /// the screen, which is one click away.
     chat: Option<Entity<ChatView>>,
+    resume_draft: Option<forms::ResumeDraft>,
     /// Whether it is the conversation that is shown, when there is one.
     chat_shown: bool,
     terminal: Entity<Terminal>,
