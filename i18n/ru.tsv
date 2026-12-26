@@ -13238,3 +13238,5 @@ Automatic review off	Автопроверка выключена
 Every 7 days	Каждые 7 дней
 Every 24 hours	Каждые 24 часа
 Local checks catch up after sleep or restart.	После сна или перезапуска пропущенная проверка выполняется локально.
+the task branch could not be verified	не удалось проверить ветку задачи
+the task result could not be verified	не удалось проверить результат задачи
