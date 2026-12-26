@@ -456,7 +456,13 @@ impl Attended {
             };
             // The step was carried out: the agent is told what it came to, which is that the window changed or did not, or that nobody looked.
             let result = after::of(&raw, request, before.as_ref(), &node, alike);
-            let next = progress::disposition(&raw, &result);
+            // An intermediate dispatch needs a verified transition before
+            // another action can be proposed under this lease.
+            let next = if request.return_observation && result["status"] != "changed" && result["status"] != "gone" {
+                "stop_unverified"
+            } else {
+                progress::disposition(&raw, &result)
+            };
             if matches!(next, "stop" | "stop_unverified") {
                 let mut threads = self.threads();
                 if let Some(held) = threads.get_mut(&request.thread).filter(|held| std::sync::Arc::ptr_eq(&held.progress.gate, &gate)) {

@@ -463,6 +463,19 @@ fn a_field_that_loses_its_mask_during_the_press_keeps_its_value_private() {
 }
 
 #[test]
+fn unchanged_intermediate_step_stops_before_another_press() {
+    let rig = Rig::new();
+    looking_after(&rig, json!({"status":"unchanged"}), None);
+    let (frame, _) = rig.look();
+    let mut step = press(&frame, save());
+    step["return_observation"] = true.into();
+    let (done, _) = rig.call_error(step);
+    assert_eq!(done["evidence"]["next"], "stop_unverified");
+    assert!(done.get("tree").is_none());
+    assert_eq!(rig.desk.presses(), 1);
+}
+
+#[test]
 fn the_next_step_can_use_a_requested_fresh_observation_but_never_the_receipt_frame() {
     let rig = Rig::new();
     // The button is briefly disabled on dispatch and available again in the requested preview.
