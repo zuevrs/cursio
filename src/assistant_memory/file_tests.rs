@@ -193,7 +193,7 @@ fn the_stamp_of_the_file_is_none_until_it_is_written_and_moves_with_each_change(
 }
 
 #[test]
-fn a_correction_replaces_the_source_and_undo_restores_it_only_with_the_original_words() {
+fn a_correction_keeps_the_source_and_undo_cannot_duplicate_a_newer_decision() {
     let path = place("source-correction");
     let world = people();
     let at = world.anchor(&world.mira, &world.app);
@@ -201,7 +201,7 @@ fn a_correction_replaces_the_source_and_undo_restores_it_only_with_the_original_
     let from = source("conv-a");
     let id = memory.change(|book, now| book.save(&at, "Use tabs", Some(from.clone()), now)).unwrap();
     memory.change(|book, now| book.edit(&at, &id, 1, "Use spaces", now)).unwrap();
-    assert!(memory_at(&path).read().get(&id).unwrap().source.is_none());
+    assert_eq!(memory_at(&path).read().get(&id).unwrap().source.as_ref(), Some(&from));
     let other = memory.change(|book, now| book.save(&at, "use  TABS", None, now)).unwrap();
     assert!(matches!(memory.change(|book, now| book.undo(&at, &id, 2, now)), Err(Fault::Text(_))));
     assert_eq!(memory.read().get(&id).unwrap().revision, 2);

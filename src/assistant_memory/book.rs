@@ -235,7 +235,6 @@ impl Book {
             return Ok(());
         }
         keep_earlier(one, now);
-        one.source = None;
         one.text = text;
         one.revision += 1;
         one.changed = now;
@@ -270,10 +269,7 @@ impl Book {
             self.check_distinct(at, id, &text)?;
         }
         let one = self.open_for(at, id, seen)?;
-        let Earlier { text, reach, source, .. } = one.before.remove(0);
-        if one.text != text {
-            one.source = source;
-        }
+        let Earlier { text, reach, .. } = one.before.remove(0);
         one.text = text;
         one.reach = reach;
         one.revision += 1;
@@ -353,6 +349,6 @@ impl Book {
 
 /// Keeps how the decision was, to take a change back: the newest first, no more than `MOST_EARLIER`.
 fn keep_earlier(one: &mut Decision, now: u64) {
-    one.before.insert(0, Earlier { source: one.source.clone(), text: one.text.clone(), reach: one.reach.clone(), at: now });
+    one.before.insert(0, Earlier { text: one.text.clone(), reach: one.reach.clone(), at: now });
     one.before.truncate(MOST_EARLIER);
 }

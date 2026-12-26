@@ -66,9 +66,6 @@ pub struct Source {
 /// How a decision was before a change, so that the change can be taken back.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Earlier {
-    /// The Thread for these words, before a correction replaced them.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<Source>,
     pub text: String,
     #[serde(default)]
     pub reach: Reach,

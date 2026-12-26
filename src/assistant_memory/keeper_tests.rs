@@ -246,7 +246,7 @@ fn leaving_out_a_note_once_cannot_hide_a_later_rule_or_restore_a_narrowed_decisi
     w.memory.change(|book, now| book.require(&w.anchor(), &id, 2, true, now)).unwrap();
     let current = read(&left);
     let row = &current.rows()[0];
-    assert!(row.carried && row.record.origin.is_none());
+    assert!(row.carried && row.record.origin.as_ref().is_some_and(|origin| origin.session == "conv-a"));
     assert_eq!((row.record.revision, row.record.kind), (3, Kind::Constraint));
     w.memory.change(|book, now| book.narrow(&w.anchor(), &id, 3, Narrowed::Agent { agent: "claude".into() }, now)).unwrap();
     assert!(read(&BTreeSet::new()).rows().is_empty());
