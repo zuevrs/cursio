@@ -416,3 +416,64 @@ fn an_ambiguous_observation_cannot_be_repaired_by_removing_one_control() {
     assert!(rig.fake().lit.is_none());
     assert!(rig.fake().done.is_empty());
 }
+
+#[test]
+fn a_unique_match_today_does_not_resolve_yesterdays_ambiguous_label() {
+    let mut rig = Rig::new();
+    rig.fake().element_mut(5).name = "Save".into();
+    let (generation, frame) = rig.open();
+    rig.fake().element_mut(1).children.remove(3);
+    let show = by(json!({ "name": "Save" }), kind("invoke"));
+    assert_eq!(code(&rig.call(&show("show", &generation, &frame))), "ambiguous");
+    assert!(rig.fake().lit.is_none());
+    let (generation, frame) = rig.open();
+    assert!(is_ok(&rig.call(&show("show", &generation, &frame))));
+    assert!(is_ok(&rig.call(&show("act", &generation, &frame))));
+    assert_eq!(rig.fake().done.len(), 1);
+}
+
+#[test]
+fn a_provider_change_after_the_last_read_cannot_redirect_an_approval() {
+    use super::fake_tests::Fake;
+    let changes: [fn(&mut Fake); 7] = [
+        |fake| fake.window_mut(WINDOW).title = "Another document".into(),
+        |fake| fake.element_mut(3).focused = true,
+        |fake| fake.element_mut(5).name = "Save".into(),
+        |fake| fake.window_mut(WINDOW).dpi = 144,
+        |fake| fake.element_mut(1).children.clear(),
+        |fake| {
+            let mut other = fake.element_mut(2).clone();
+            other.name = "Different".into();
+            fake.element_mut(1).children.push(other);
+        },
+        |fake| fake.element_mut(2).patterns.invoke = false,
+    ];
+    for change in changes {
+        let mut rig = Rig::new();
+        let (generation, frame) = rig.open();
+        assert!(is_ok(&rig.show(&generation, &frame, 2, "invoke")));
+        rig.fake().before_perform = Some(Box::new(change));
+        assert!(!is_ok(&rig.act(&generation, &frame, 2, "invoke")));
+        assert!(!is_ok(&rig.act(&generation, &frame, 2, "invoke")));
+        assert!(rig.fake().lit.is_none());
+        assert!(rig.fake().done.is_empty());
+    }
+}
+
+#[test]
+fn a_failed_refresh_drops_the_highlight_and_cannot_reuse_the_old_tree() {
+    let mut rig = Rig::new();
+    let (generation, frame) = rig.open();
+    assert!(is_ok(&rig.show(&generation, &frame, 2, "invoke")));
+    rig.fake().on_read = Some(Box::new(|fake, _| fake.window_mut(WINDOW).title = "Another document".into()));
+    assert_eq!(code(&rig.call(&preview_of(LEASE))), "stale_frame");
+    assert!(rig.fake().lit.is_none());
+    rig.fake().on_read = None;
+    rig.fake().window_mut(WINDOW).title = "Notes".into();
+    assert_eq!(code(&rig.act(&generation, &frame, 2, "invoke")), "stale_frame");
+    assert!(rig.fake().done.is_empty());
+    let (generation, fresh) = rig.open();
+    assert!(is_ok(&rig.show(&generation, &fresh, 2, "invoke")));
+    assert!(is_ok(&rig.act(&generation, &fresh, 2, "invoke")));
+    assert_eq!(rig.fake().done.len(), 1);
+}

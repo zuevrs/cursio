@@ -24,6 +24,9 @@ pub(super) struct Listed {
     pub name: String,
     pub automation_id: String,
     pub rect: Option<Rect>,
+    pub parent: Option<Vec<i32>>,
+    pub depth: usize,
+    pub focused: bool,
     pub actions: Vec<&'static str>,
 }
 
@@ -31,6 +34,7 @@ pub(super) struct Listed {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Frame {
     pub token: String,
+    pub title: String,
     pub listed: Vec<Listed>,
     pub geometry: Geometry,
 }
@@ -39,6 +43,7 @@ pub(super) use super::backend::Found;
 
 struct Flat<'a> {
     depth: usize,
+    parent: Option<&'a Element>,
     element: &'a Element,
 }
 
@@ -68,13 +73,13 @@ fn count(element: &Element) -> usize {
 fn flatten<'a>(identity: &Identity, roots: &'a [Element]) -> Flattened<'a> {
     let mut out = Flattened { items: Vec::new(), foreign: 0, omitted: 0 };
     for root in roots {
-        walk(identity, root, 0, &mut out);
+        walk(identity, root, None, 0, &mut out);
     }
     out
 }
 
 /// The depth that this goes to is the bound `MOST_TREE_DEPTH`, so the calls are as few as that.
-fn walk<'a>(identity: &Identity, element: &'a Element, depth: usize, out: &mut Flattened<'a>) {
+fn walk<'a>(identity: &Identity, element: &'a Element, parent: Option<&'a Element>, depth: usize, out: &mut Flattened<'a>) {
     if !in_target(identity, element) {
         out.foreign += count(element);
         return;
@@ -83,14 +88,14 @@ fn walk<'a>(identity: &Identity, element: &'a Element, depth: usize, out: &mut F
         out.omitted += count(element);
         return;
     }
-    out.items.push(Flat { depth, element });
+    out.items.push(Flat { depth, element, parent });
     out.omitted += element.cut;
     if depth + 1 >= MOST_TREE_DEPTH {
         out.omitted += element.children.iter().map(count).sum::<usize>();
         return;
     }
     for child in &element.children {
-        walk(identity, child, depth + 1, out);
+        walk(identity, child, Some(element), depth + 1, out);
     }
 }
 
@@ -152,6 +157,9 @@ fn describe(number: usize, depth: usize, element: &Element, geometry: &Geometry,
     if !element.enabled {
         out.insert("disabled".into(), json!(true));
     }
+    if element.focused && !element.password {
+        out.insert("focused".into(), json!(true));
+    }
     if element.offscreen {
         out.insert("offscreen".into(), json!(true));
     }
@@ -164,22 +172,47 @@ fn describe(number: usize, depth: usize, element: &Element, geometry: &Geometry,
     Value::Object(out)
 }
 
+fn observed(item: &Flat<'_>) -> Listed {
+    let element = item.element;
+    Listed {
+        parent: item.parent.map(|parent| parent.runtime_id.clone()),
+        depth: item.depth,
+        focused: element.focused,
+        runtime_id: element.runtime_id.clone(),
+        role: element.role.clone(),
+        name: element.name.clone(),
+        automation_id: element.automation_id.clone(),
+        rect: element.rect,
+        actions: actions_of(element),
+    }
+}
+
+/// The relay converts even a label with an ordinal to a reference. A different
+/// set or order of peers makes that choice stale, even if the target survived.
+pub(super) fn current(frame: &Frame, snapshot: &Snapshot, identity: &Identity, target: &Found) -> bool {
+    let flat = flatten(identity, &snapshot.roots);
+    if flat.items.iter().filter(|item| item.element.runtime_id == target.runtime_id).count() != 1 {
+        return false;
+    }
+    let label = said(&target.name);
+    let same_label = |role: &str, name: &str| role.eq_ignore_ascii_case(&target.role) && said(name) == label;
+    let before = frame.listed.iter().filter(|item| item.focused || item.runtime_id == target.runtime_id || same_label(&item.role, &item.name));
+    let now = flat.items.iter().filter(|item| {
+        let element = item.element;
+        element.focused || element.runtime_id == target.runtime_id || same_label(&element.role, &element.name)
+    });
+    before.cloned().eq(now.map(observed))
+}
+
 /// The numbered elements of the window, for the agent, and what each number stands for, for the frame.
 pub(super) fn list(live: &Live, geometry: &Geometry, snapshot: &Snapshot, identity: &Identity) -> (Value, Vec<Listed>) {
     let flat = flatten(identity, &snapshot.roots);
     let (mut elements, mut listed) = (Vec::new(), Vec::new());
     for (at, item) in flat.items.iter().enumerate() {
         let element = item.element;
-        let actions = actions_of(element);
-        elements.push(describe(at + 1, item.depth, element, geometry, &actions));
-        listed.push(Listed {
-            runtime_id: element.runtime_id.clone(),
-            role: element.role.clone(),
-            name: element.name.clone(),
-            automation_id: element.automation_id.clone(),
-            rect: element.rect,
-            actions,
-        });
+        let entry = observed(item);
+        elements.push(describe(at + 1, item.depth, element, geometry, &entry.actions));
+        listed.push(entry);
     }
     let size = geometry.points(geometry.window);
     let tree = json!({
@@ -217,16 +250,20 @@ pub(super) fn resolve<'a>(selector: &Selector, frame: &'a Frame, snapshot: &Snap
             item.element
         }
         Selector::Match { id, name, role } => {
-            let found: Vec<&Flat> = flat
-                .items
-                .iter()
-                .filter(|item| {
-                    let element = item.element;
-                    id.as_ref().is_none_or(|id| *id == element.automation_id)
-                        && name.as_ref().is_none_or(|name| *name == element.name)
-                        && role.as_ref().is_none_or(|role| role.eq_ignore_ascii_case(&element.role))
-                })
-                .collect();
+            let matches = |automation_id: &str, label: &str, kind: &str| {
+                id.as_deref().is_none_or(|id| id == automation_id)
+                    && name.as_deref().is_none_or(|name| name == label)
+                    && role.as_deref().is_none_or(|role| role.eq_ignore_ascii_case(kind))
+            };
+            let found: Vec<&Flat> = flat.items.iter().filter(|item| {
+                let element = item.element;
+                matches(&element.automation_id, &element.name, &element.role)
+            }).collect();
+            // A broad selector must also have been unique in the approved observation.
+            let prior = frame.listed.iter().filter(|entry| matches(&entry.automation_id, &entry.name, &entry.role)).count();
+            if prior > 1 {
+                return Err(Refusal::new("ambiguous", "look again before choosing between matching elements").with(json!({ "matches": prior })));
+            }
             match found.as_slice() {
                 [] => return Err(Refusal::new("not_found", "no element of the window is like that")),
                 [one] => one.element,
@@ -251,6 +288,7 @@ pub(super) fn resolve<'a>(selector: &Selector, frame: &'a Frame, snapshot: &Snap
         return Err(Refusal::new("offscreen_element", "that element has no place on the screen"));
     };
     let found = Found {
+        focused: element.focused,
         owner_pid: identity.pid,
         runtime_id: element.runtime_id.clone(),
         role: element.role.clone(),

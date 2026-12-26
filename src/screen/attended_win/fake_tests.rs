@@ -36,6 +36,7 @@ pub(super) fn element(id: i32, role: &str, name: &str, automation_id: &str, rect
         offscreen: false,
         password: false,
         focusable: true,
+        focused: false,
         pid: 2000,
         window: 0,
         patterns: Patterns::default(),
@@ -287,10 +288,15 @@ impl Backend for Fake {
         tree
     }
 
-    fn perform(&mut self, hwnd: Hwnd, element: &[i32], what: &Do) -> Result<(), DoError> {
+    fn checked(&mut self, hwnd: Hwnd, target: &super::backend::Found, what: &Do, current: impl FnOnce(&Self, &Snapshot) -> bool) -> Result<(), DoError> {
         if let Some(hook) = self.before_perform.take() {
             hook(self);
         }
+        let Some(Ok(snapshot)) = self.trees.get(&hwnd) else { return Err(DoError::Gone) };
+        if !current(self, snapshot) {
+            return Err(DoError::Changed);
+        }
+        let element = target.runtime_id.as_slice();
         // What the world is at this instant is what the call is held to, whatever the adapter believed a moment ago.
         if let Some(guard) = self.guard
             && let Some(wrong) = guard(self, hwnd, element, what)

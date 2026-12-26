@@ -147,6 +147,7 @@ impl Walk {
                 automation_id: node.CurrentAutomationId().map_err(|_| TreeError::Denied)?.to_string(),
                 enabled: node.CurrentIsEnabled().is_ok_and(|v| v.as_bool()),
                 offscreen: node.CurrentIsOffscreen().map_or(true, |v| v.as_bool()),
+                focused: node.CurrentHasKeyboardFocus().map_err(|_| TreeError::Denied)?.as_bool(),
                 focusable: node.CurrentIsKeyboardFocusable().is_ok_and(|v| v.as_bool()),
                 rect,
                 patterns: Patterns { invoke: node.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId).is_ok(), ..Default::default() },
@@ -206,12 +207,12 @@ pub(super) fn read(hwnd: Hwnd, owner_pid: u32, depth: usize, count: usize) -> Re
     walk(hwnd, owner_pid, depth, count, None).map(|(tree, _)| tree)
 }
 
-pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, current: impl FnOnce() -> bool) -> Result<(), DoError> {
+pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, current: impl FnOnce(&Snapshot) -> bool) -> Result<(), DoError> {
     if !matches!(what, Do::Invoke | Do::Focus) {
         return Err(DoError::Denied);
     }
     let _apartment = apartment().map_err(|_| DoError::Denied)?;
-    let (_, mut walk) = walk(hwnd, target.owner_pid, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, Some(&target.runtime_id)).map_err(|_| DoError::Changed)?;
+    let (snapshot, mut walk) = walk(hwnd, target.owner_pid, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS, Some(&target.runtime_id)).map_err(|_| DoError::Changed)?;
     let node = walk.selected.take().ok_or(DoError::Changed)?;
     // SAFETY: hold the actual provider object through validation and dispatch on this apartment.
     // No retry on an ambiguous provider failure: the action may already have taken effect.
@@ -225,7 +226,7 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, current: impl FnOn
         walk.wanted = None;
         let item = walk.visit(&node, 0, false).map_err(|_| DoError::Changed)?.ok_or(DoError::Changed)?;
         if !target.still_matches(&item)
-            || (pattern.is_none() && !item.focusable) || !walk.attached(&node) || !current() {
+            || (pattern.is_some() && !item.patterns.invoke) || (pattern.is_none() && !item.focusable) || !walk.attached(&node) || !current(&snapshot) {
             return Err(DoError::Changed);
         }
         match pattern {

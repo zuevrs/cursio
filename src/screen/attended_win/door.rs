@@ -80,8 +80,9 @@ pub(super) trait Gate: Send + Sync {
     /// Milliseconds, never going back.
     fn now(&self) -> u64;
 
-    /// Only the person's grant or explicit hand-back may transfer the app's own foreground.
-    fn return_front(&self, _armed: &Armed, _resuming: bool) {}
+    fn front(&self, _armed: &Armed, _intent: Focus) -> Option<bool> {
+        None
+    }
 }
 
 /// A window as a lease for it would name it, and as the person is told of it.
@@ -113,12 +114,55 @@ impl<B: Backend> Adapter<B> {
         if binding.generation_word() != generation || matches!(binding.state, State::Revoked(_)) {
             return None;
         }
-        let live = identity::verify(&self.backend, &Identity::parse(window).ok()?, None).ok()?;
+        let super::revoke::Place::Window { identity, class } = &binding.place else { return None };
+        if identity.token() != window {
+            return None;
+        }
+        let live = identity::verify(&self.backend, identity, Some(class)).ok()?;
         if !live.window.visible || live.window.minimized || live.window.cloaked || geometry::counted(&self.backend).is_err() {
             return None;
         }
         let place = Geometry::of(&live.window, self.backend.monitors()).ok()?.window;
         Some(Rect { x: f64::from(place.x), y: f64::from(place.y), w: f64::from(place.w), h: f64::from(place.h) })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Focus {
+    Grant,
+    Resume,
+    Switch,
+    Poll,
+}
+
+impl<B: Backend> Adapter<B> {
+    /// A handover never changes the lease. Verify the exact window again after
+    /// Windows has processed activation, even if it reported success.
+    pub(super) fn front_for(&self, armed: &Armed, intent: Focus) -> bool {
+        use super::revoke::Place;
+        if !armed.acts || self.backend.now() >= armed.until || self.halts.waiting() {
+            return false;
+        }
+        let Some(binding) = self.bindings.get(&armed.lease) else { return false };
+        let Place::Window { identity, class } = &binding.place else { return false };
+        let permitted = match intent {
+            Focus::Grant => matches!(binding.state, State::Active),
+            Focus::Resume => matches!(binding.state, State::Paused(_)),
+            Focus::Switch | Focus::Poll => matches!(binding.state, State::Active | State::Paused(_)),
+        };
+        if !permitted || binding.thread != armed.thread || binding.generation_word() != armed.inside || identity.token() != armed.window {
+            return false;
+        }
+        let backend = &self.backend;
+        if intent == Focus::Poll {
+            return backend.foreground() == Some(identity.hwnd) && identity::verify(backend, identity, Some(class)).is_ok();
+        }
+        let Ok((live, _)) = super::ops::vouched(backend, identity, Some(class), false) else { return false };
+        if backend.foreground() != Some(identity.hwnd) && live.window.enabled
+            && !self.halts.waiting() && backend.now() < armed.until {
+            backend.hand_back(&live.window, armed.until);
+        }
+        super::ops::vouched(backend, identity, Some(class), true).is_ok() && !self.halts.waiting() && backend.now() < armed.until
     }
 }
 
@@ -156,25 +200,17 @@ impl Gate for Boundary {
         adapter.place_of(lease, window, generation)
     }
 
-    #[cfg(all(windows, not(test)))]
-    fn return_front(&self, armed: &Armed, resuming: bool) {
-        use super::revoke::Place;
-        if !armed.acts || self.now() >= armed.until {
-            return;
-        }
-        let adapter = ADAPTER.locked();
-        let Some(binding) = adapter.bindings.get(&armed.lease) else { return };
-        let Place::Window { identity, class } = &binding.place else { return };
-        if binding.thread != armed.thread || binding.generation_word() != armed.inside || identity.token() != armed.window
-            || !matches!((&binding.state, resuming), (State::Active, false) | (State::Paused(_), true)) {
-            return;
-        }
-        let backend = &adapter.backend;
-        let Ok((live, _)) = super::ops::vouched(backend, identity, Some(class), false) else { return };
-        if !live.window.enabled || adapter.halts.waiting() || self.now() >= armed.until {
-            return;
-        }
-        super::system::hand_back(&live.window, armed.until);
+    fn front(&self, armed: &Armed, intent: Focus) -> Option<bool> {
+        let adapter = if intent == Focus::Poll {
+            match ADAPTER.try_lock() {
+                Ok(adapter) => adapter,
+                Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+                Err(TryLockError::WouldBlock) => return None,
+            }
+        } else {
+            ADAPTER.locked()
+        };
+        Some(adapter.front_for(armed, intent))
     }
 
     fn now(&self) -> u64 {
@@ -531,7 +567,7 @@ impl<G: Gate> Door<G> {
             return no("paused", "only the person hands a held lease back, and they have not said so");
         };
         if armed.acts {
-            self.gate.return_front(&armed, true);
+            self.gate.front(&armed, Focus::Resume);
         }
         let reply = self.gate.call(&Self::request(&armed, "resume", json!({})));
         if !is_ok(&reply) {
@@ -669,7 +705,7 @@ impl<G: Gate> Platform for Door<G> {
             // The adapter's lease was made by the first look, and the pause that came before it, or while it was made, may not have found it.
             self.gate.call(&halt("pause", Some(&armed)));
         } else if armed.acts {
-            self.gate.return_front(&armed, false);
+            self.gate.front(&armed, Focus::Grant);
         }
         Ok(())
     }
@@ -685,6 +721,17 @@ impl<G: Gate> Platform for Door<G> {
     fn allow_resume(&self) {
         let mut inner = self.inner.locked();
         inner.allowed = inner.armed.is_some() && matches!(inner.standing, Standing::Paused(_));
+    }
+
+    fn bring_forward(&self) -> Result<(), String> {
+        match self.check_front(Focus::Switch) {
+            Some(true) => Ok(()),
+            _ => Err("Bring the shared window to the front and try again".into()),
+        }
+    }
+
+    fn lent_app_in_front(&self) -> Option<bool> {
+        self.check_front(Focus::Poll)
     }
 
     fn standing(&self) -> Standing {
@@ -711,6 +758,24 @@ impl<G: Gate> Platform for Door<G> {
 }
 
 impl<G: Gate> Door<G> {
+    fn check_front(&self, intent: Focus) -> Option<bool> {
+        let armed = {
+            let inner = self.inner.locked();
+            if !matches!(inner.standing, Standing::Running | Standing::Paused(_)) {
+                return Some(false);
+            }
+            inner.armed.clone()?
+        };
+        if !armed.acts || self.gate.now() >= armed.until {
+            return Some(false);
+        }
+        let front = self.gate.front(&armed, intent)?;
+        let timely = self.gate.now() < armed.until;
+        let inner = self.inner.locked();
+        Some(front && inner.epoch == armed.epoch && timely
+            && inner.armed.as_ref().is_some_and(|now| now.inside == armed.inside))
+    }
+
     /// Milliseconds on the gate's clock, which never goes back.
     pub(super) fn now(&self) -> u64 {
         self.gate.now()
@@ -802,12 +867,18 @@ fn facts_of(elem: &Elem) -> Value {
 fn select<'a>(seen: &'a Seen, selector: &Value) -> Result<&'a Elem, Value> {
     let none = || no("no_element", "no element of the tree that was told is like that");
     if let Some(number) = selector.get("ref") {
+        if selector.as_object().is_none_or(|fields| fields.len() != 1) {
+            return Err(no("bad_request", "name one element by reference"));
+        }
         let number = number.as_u64().or_else(|| number.as_str().and_then(|word| word.parse().ok())).and_then(|number| usize::try_from(number).ok());
         return number.and_then(|number| seen.elements.iter().find(|elem| elem.number == number)).ok_or_else(none);
     }
     let (Some(role), Some(label)) = (selector.get("role").and_then(Value::as_str), selector.get("label").and_then(Value::as_str)) else {
         return Err(no("bad_request", "an element is named by its number, or by its role and its label"));
     };
+    if selector.get("nth").is_some_and(|nth| !nth.is_u64()) {
+        return Err(no("bad_request", "choose an element by a nonnegative index"));
+    }
     let like: Vec<&Elem> = seen.elements.iter().filter(|elem| elem.role.eq_ignore_ascii_case(role) && elem.name == label).collect();
     match (selector.get("nth").and_then(Value::as_u64), like.as_slice()) {
         (_, []) => Err(none()),
@@ -850,6 +921,9 @@ fn outline_of(tree: &Value) -> Option<Outline> {
         }
         let enabled = !flag("disabled");
         line.push_str(if enabled { " enabled" } else { " disabled" });
+        if flag("focused") && !secure {
+            line.push_str(" focused");
+        }
         lines.push(line);
         let actions = item.get("actions").and_then(Value::as_array).map(|actions| actions.iter().filter_map(|action| action.as_str().map(str::to_string)).collect());
         elements.push(Elem { number, role, name, enabled, secure, actions: actions.unwrap_or_default() });

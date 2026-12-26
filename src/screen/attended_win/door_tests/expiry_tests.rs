@@ -117,3 +117,67 @@ fn a_focus_only_control_needs_a_new_look_before_it_can_be_pressed() {
     assert!(door.pick(ticket).is_err());
     assert_eq!(world.fake(|fake| fake.done.len()), 2);
 }
+
+#[test]
+fn foreground_is_bound_to_the_ticket_and_never_resumes_a_pause() {
+    let world = Arc::new(World::new());
+    let platform = super::super::platform::Looks::new(world.clone());
+    let offer = world.fake(|fake| platform.offer(fake, 12));
+    let ticket = offer.windows.iter().find(|window| window.pid == 2000).expect("listed").id;
+    let picked = platform.pick(ticket).expect("picked");
+    platform.arm(THREAD, "focus", &picked, true, 60).expect("armed");
+    assert_eq!(platform.lent_app_in_front(), Some(true));
+    world.fake(|fake| fake.raise(OTHER));
+    assert_eq!(platform.lent_app_in_front(), Some(false));
+    assert!(platform.bring_forward().is_err());
+    assert_eq!(world.fake(|fake| fake.front), Some(OTHER));
+    assert!(is_ok(&platform.call(&relay_for("focus", "pause"))));
+    world.fake(|fake| fake.raise(WINDOW));
+    assert!(platform.bring_forward().is_ok());
+    assert!(matches!(platform.standing(), Standing::Paused(_)));
+    assert!(!is_ok(&platform.call(&relay_for("focus", "resume"))));
+    platform.allow_resume();
+    assert!(is_ok(&platform.call(&relay_for("focus", "resume"))));
+    world.fake(|fake| fake.windows.retain(|window| window.hwnd != WINDOW));
+    assert_eq!(platform.lent_app_in_front(), Some(false));
+    assert!(platform.bring_forward().is_err());
+    world.nothing_was_done();
+}
+
+#[test]
+fn a_relay_label_is_bound_to_the_observed_peers_and_focus() {
+    let world = Arc::new(World::new());
+    let door = Door::new(world.clone());
+    let picked = door.pick(WINDOW as u32).expect("listed");
+    door.arm(THREAD, "peers", &picked, true, 60).expect("armed");
+    world.fake(|fake| fake.element_mut(3).focused = true);
+    let look = relay_for("peers", "preview");
+    let press = |preview: &Value| {
+        let mut request = relay_for("peers", "act");
+        request["frame"] = preview["evidence"]["frame"].clone();
+        request["selector"] = json!({ "role": "Button", "label": "Save" });
+        request["action"] = json!("press");
+        request
+    };
+    let preview = door.call(&look);
+    let mut invalid = press(&preview);
+    invalid["selector"]["nth"] = json!(-1);
+    assert_eq!(code_of(&door.call(&invalid)), "bad_request");
+    assert!(preview["tree"].as_str().expect("outline").lines().any(|line| line.ends_with(" focused")));
+    world.fake(|fake| fake.element_mut(5).name = "Save".into());
+    assert!(!is_ok(&door.call(&press(&preview))));
+    let two = door.call(&look);
+    assert_eq!(code_of(&door.call(&press(&two))), "ambiguous");
+    let mut second = press(&two);
+    second["selector"]["nth"] = json!(1);
+    world.fake(|fake| fake.element_mut(1).children.swap(0, 3));
+    assert!(!is_ok(&door.call(&second)));
+    let fresh = press(&door.call(&look));
+    world.fake(|fake| fake.element_mut(3).focused = false);
+    assert!(!is_ok(&door.call(&fresh)));
+    world.nothing_was_done();
+    let mut chosen = press(&door.call(&look));
+    chosen["selector"]["nth"] = json!(0);
+    assert!(is_ok(&door.call(&chosen)));
+    assert_eq!(world.fake(|fake| fake.done.clone()), [(WINDOW, vec![42, 5], Do::Invoke)]);
+}

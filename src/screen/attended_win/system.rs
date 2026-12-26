@@ -188,6 +188,10 @@ impl Backend for System {
         process_facts(pid)
     }
 
+    fn hand_back(&self, target: &WindowFacts, until: u64) {
+        hand_back(target, until);
+    }
+
     fn foreground(&self) -> Option<Hwnd> {
         // SAFETY: read-only query with no pointers.
         root_of(unsafe { GetForegroundWindow() })
@@ -217,8 +221,8 @@ impl Backend for System {
     }
 
     #[cfg(feature = "windows-automation")]
-    fn checked(&mut self, hwnd: Hwnd, target: &super::backend::Found, what: &super::backend::Do, current: impl FnOnce(&Self) -> bool) -> Result<(), super::backend::DoError> {
-        super::automation::dispatch(hwnd, target, what, || current(self))
+    fn checked(&mut self, hwnd: Hwnd, target: &super::backend::Found, what: &super::backend::Do, current: impl FnOnce(&Self, &Snapshot) -> bool) -> Result<(), super::backend::DoError> {
+        super::automation::dispatch(hwnd, target, what, |snapshot| current(self, snapshot))
     }
 }
 

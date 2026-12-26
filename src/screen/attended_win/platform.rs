@@ -142,6 +142,14 @@ impl<G: Gate> Platform for Looks<G> {
         self.door.allow_resume();
     }
 
+    fn bring_forward(&self) -> Result<(), String> {
+        self.door.bring_forward()
+    }
+
+    fn lent_app_in_front(&self) -> Option<bool> {
+        self.door.lent_app_in_front()
+    }
+
     fn standing(&self) -> Standing {
         self.door.standing()
     }

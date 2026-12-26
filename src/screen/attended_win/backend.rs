@@ -177,6 +177,7 @@ pub(super) struct Element {
     /// `UIA_IsPasswordPropertyId`. The backend never reads the value of such an element.
     pub password: bool,
     pub focusable: bool,
+    pub focused: bool,
     /// `UIA_ProcessIdPropertyId`: a window can host content of another program, and that is not the window's own.
     pub pid: u32,
     /// The root window of the element's own native window (`UIA_NativeWindowHandlePropertyId`, then `GetAncestor(GA_ROOT)`): 0 for an element that has none.
@@ -228,6 +229,7 @@ pub(super) enum DoError {
 /// The element that a selector named, as far as it is needed after the tree is let go.
 #[derive(Clone, Debug)]
 pub(super) struct Found {
+    pub focused: bool,
     pub runtime_id: Vec<i32>,
     pub owner_pid: u32,
     pub role: String,
@@ -260,7 +262,7 @@ impl Found {
     pub(super) fn still_matches(&self, item: &Element) -> bool {
         self.owner_pid != 0 && self.owner_pid == item.pid && !self.runtime_id.is_empty() && item.runtime_id == self.runtime_id && item.rect == Some(self.rect)
             && item.name == self.name && item.role == self.role && item.automation_id == self.id
-            && item.enabled && !item.offscreen && !item.password
+            && item.focused == self.focused && item.enabled && !item.offscreen && !item.password
     }
 }
 
@@ -320,6 +322,9 @@ pub(super) trait Backend {
         Process::Denied
     }
 
+    /// Recheck ownership of the foreground before returning it to the approved window.
+    fn hand_back(&self, _target: &WindowFacts, _until: u64) {}
+
     /// The top-level window that has the keyboard (`GetForegroundWindow`, then `GetAncestor(GA_ROOT)`).
     fn foreground(&self) -> Option<Hwnd> {
         None
@@ -349,20 +354,11 @@ pub(super) trait Backend {
         self.tree(hwnd, depth, count)
     }
 
-    /// Does one thing to one element of one window: the element is found again by its runtime id inside that window's own tree, and the call is its pattern
-    /// (`IUIAutomationInvokePattern::Invoke`, `TogglePattern::Toggle`, `ExpandCollapsePattern`, `SelectionItemPattern::Select`, `ValuePattern::SetValue`,
-    /// `IUIAutomationElement::SetFocus`). It never sends input to the system.
-    fn perform(&mut self, _hwnd: Hwnd, _element: &[i32], _what: &Do) -> Result<(), DoError> {
-        Err(DoError::Denied)
-    }
-
-    /// Native providers can block resolving a pattern. Check again after resolution, immediately before dispatch.
-    fn checked(&mut self, hwnd: Hwnd, target: &Found, what: &Do, current: impl FnOnce(&Self) -> bool) -> Result<(), DoError>
+    /// Keep the resolved provider object through the final tree, lease and
+    /// deadline checks. Never fall back to keyboard or pointer input.
+    fn checked(&mut self, _hwnd: Hwnd, _target: &Found, _what: &Do, _current: impl FnOnce(&Self, &Snapshot) -> bool) -> Result<(), DoError>
     where Self: Sized {
-        if !current(self) {
-            return Err(DoError::Changed);
-        }
-        self.perform(hwnd, &target.runtime_id, what)
+        Err(DoError::Denied)
     }
 
     /// Shows, or with none takes away, the one frame that tells the person which element is meant.
@@ -403,7 +399,7 @@ mod coverage {
 
     #[test]
     fn provider_replacement_and_motion_in_physical_pixels_reject_the_same_name() {
-        let target = Found { owner_pid: 45, runtime_id: vec![1, 23], role: "Button".into(), name: "Run".into(), id: "run".into(), rect: Rect::new(-115, 49, 75, 30) };
+        let target = Found { focused: false, owner_pid: 45, runtime_id: vec![1, 23], role: "Button".into(), name: "Run".into(), id: "run".into(), rect: Rect::new(-115, 49, 75, 30) };
         let mut item = Element {
             pid: target.owner_pid, runtime_id: target.runtime_id.clone(), role: target.role.clone(), name: target.name.clone(),
             automation_id: target.id.clone(), rect: Some(target.rect), enabled: true, ..Default::default()

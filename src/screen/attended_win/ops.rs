@@ -264,22 +264,25 @@ impl<B: Backend> Adapter<B> {
             Some(Place::Window { class, .. }) => Some(class.as_str()),
             _ => None,
         };
+        // A failed refresh must not leave the previous approval available for retry.
+        self.take_shown(Some(&who.lease));
+        if let Some(binding) = self.bindings.get_mut(&who.lease) {
+            binding.frame = None;
+        }
         let vouched = self.vouch(identity, class, false);
         let (live, geometry) = self.failed(&who.lease, vouched)?;
         let read = self.read(identity);
         let snapshot = self.failed(&who.lease, read)?;
         // Provider calls can pump messages. Never publish a tree for a replaced owner or a former layout.
         let again = self.vouch(identity, Some(&live.window.class), false);
-        let (_, after) = self.failed(&who.lease, again)?;
+        let (after_read, after) = self.failed(&who.lease, again)?;
         self.unhalted()?;
-        if after != geometry {
-            return Err(Refusal::new("stale_frame", "the window moved during the look"));
+        if after != geometry || live.window.title != after_read.window.title {
+            return Err(Refusal::new("stale_frame", "the window changed during the look"));
         }
         let (tree, listed) = lookup::list(&live, &geometry, &snapshot, identity);
-        // A tree that is told replaces the one before it, and what was shown on the one before it is no longer anything that the person saw.
-        self.take_shown(Some(who.lease.as_str()));
         self.serial += 1;
-        let frame = Frame { token: format!("f{}", self.serial), listed, geometry };
+        let frame = Frame { title: live.window.title.clone(), token: format!("f{}", self.serial), listed, geometry };
         let token = frame.token.clone();
         let generation = match self.bindings.get_mut(&who.lease) {
             Some(binding) => {
@@ -332,12 +335,12 @@ impl<B: Backend> Adapter<B> {
     fn confirm(&mut self, known: &Known, lease: &str, parts: Option<&[Rect]>) -> Result<Live, Refusal> {
         let vouched = self.vouch(&known.identity, Some(&known.class), true);
         let (live, geometry) = self.failed(lease, vouched)?;
-        if geometry != known.frame.geometry {
+        if geometry != known.frame.geometry || live.window.title != known.frame.title {
             if let Some(binding) = self.bindings.get_mut(lease) {
                 binding.frame = None;
             }
             self.take_shown(Some(lease));
-            return Err(Refusal::new("stale_frame", "the window moved, or the screen changed, since the tree was told: look at the window again"));
+            return Err(Refusal::new("stale_frame", "the window or screen changed: look again"));
         }
         if let Some(parts) = parts {
             let under = presence::uncovered(&self.backend, &known.identity, parts).map_err(Trouble::Hold);
@@ -363,6 +366,9 @@ impl<B: Backend> Adapter<B> {
         // A provider can add a pattern without moving or renaming the control.
         if !entry.actions.contains(&work.action.word()) {
             return Err(Refusal::new("element_changed", "look again before using this action"));
+        }
+        if !lookup::current(&known.frame, &snapshot, &known.identity, &found) {
+            return Err(Refusal::new("element_changed", "look again before using this element"));
         }
         // The last look is after the tree was read, so that what changed while it was being read is seen, and it is as close to the call as it can be.
         self.confirm(known, lease, Some(&seen.parts))?;
@@ -432,9 +438,10 @@ impl<B: Backend> Adapter<B> {
         let halts = self.halts;
         let until = self.until;
         let mut expired = false;
-        let done = self.backend.checked(known.identity.hwnd, &found, &work.action.to_do(), |backend| {
-            let Ok((_, geometry)) = vouched(backend, &known.identity, Some(&known.class), true) else { return false };
-            let current = geometry == known.frame.geometry
+        let done = self.backend.checked(known.identity.hwnd, &found, &work.action.to_do(), |backend, snapshot| {
+            let Ok((live, geometry)) = vouched(backend, &known.identity, Some(&known.class), true) else { return false };
+            let current = live.window.title == known.frame.title && geometry == known.frame.geometry
+                && lookup::current(&known.frame, snapshot, &known.identity, &found)
                 && geometry.visible(found.rect).is_some_and(|seen| presence::uncovered(backend, &known.identity, &seen.parts).is_ok());
             let now = backend.now();
             let start = super::backend::approval_start(shown.shown_at, now, until);

@@ -104,6 +104,10 @@ impl Gate for Arc<World> {
         self.adapter.locked().place_of(lease, window, generation)
     }
 
+    fn front(&self, armed: &super::door::Armed, intent: super::door::Focus) -> Option<bool> {
+        Some(self.adapter.locked().front_for(armed, intent))
+    }
+
     fn now(&self) -> u64 {
         self.fake(|fake| fake.now)
     }
