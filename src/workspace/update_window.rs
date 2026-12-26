@@ -603,8 +603,10 @@ impl Workspace {
     /// The build is current: the new one is started, and this window quits, as `Quit` does (the standalone server stays and holds the panes). A small program that is not there is
     /// found out before anything is ended.
     fn update_inside_go(&mut self, install: &crate::win_install::Install, was: &beside::Pointers, version: &str, end_panes: bool, cx: &mut Context<Self>) {
+        let failed = |words| beside::failed_restart(install, was, version, words);
         if !install.stub().is_file() {
-            self.update_inside_failed(tr_f!("{stub} is not beside the builds, so run the setup again", stub = crate::win_install::STUB), cx);
+            let words = tr_f!("{stub} is not beside the builds, so run the setup again", stub = crate::win_install::STUB);
+            self.update_inside_failed(failed(words), cx);
             return;
         }
         // The last look before anything is ended or started: what the restart would end now is all that the person was shown, or the pointers are given back as they were
@@ -619,7 +621,7 @@ impl Workspace {
         if end_panes {
             // The new build must not meet the old server: where that does not end, the update stops here and says so, and nothing is started.
             if let Err(words) = self.end_panes() {
-                self.update_inside_failed(tr_f!("{words}, so the new build was not started", words = words), cx);
+                self.update_inside_failed(failed(tr_f!("{words}, so the new build was not started", words = words)), cx);
                 return;
             }
         } else {
@@ -636,7 +638,7 @@ impl Workspace {
             Err(words) => {
                 self.update.tried_clear();
                 crate::open_door::leaving(false);
-                self.update_inside_failed(words, cx);
+                self.update_inside_failed(failed(words), cx);
             }
         }
     }
