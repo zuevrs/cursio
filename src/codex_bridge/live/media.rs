@@ -33,12 +33,36 @@ pub(crate) fn release<T>(pending: &mut Option<T>, drained: bool, cancelling: boo
     if drained && !cancelling { pending.take() } else { None }
 }
 
+// The host acknowledges controls before it plays anything. Only an
+// inspectAudio peak demonstrates playout. A new VAD boundary invalidates
+// the previous reply's success and its loopback exit timer.
+#[derive(Default)]
+pub(crate) struct Delivery {
+    turns: std::collections::HashSet<String>,
+    pub(crate) last: Option<Instant>,
+}
+
+impl Delivery {
+    pub(crate) fn begin(&mut self, id: &str) -> bool {
+        if id.is_empty() || id.len() > 256 || !self.turns.insert(id.to_owned()) {
+            return false;
+        }
+        self.last = None;
+        true
+    }
+
+    pub(crate) fn inspect(&mut self, now: Instant, peak: u64) -> bool {
+        peak > 80 && self.last.replace(now).is_none()
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Playback {
     inspected: Option<Instant>,
     quiet_since: Option<Instant>,
     quiet: bool,
     onset: Option<Instant>,
+    interrupted: bool,
 }
 
 impl Playback {
@@ -52,6 +76,9 @@ impl Playback {
             self.quiet_since = None;
             if !reading { self.quiet = false; }
         }
+        // Do not immediately mute the rest of the interruption for a
+        // queued reader. Resume eligibility on the first quiet mic sample.
+        self.interrupted &= mic > 80;
         if speaker > 80 {
             self.quiet = false;
             self.quiet_since = None;
@@ -74,17 +101,49 @@ impl Playback {
             return false;
         }
         self.onset = None;
+        self.interrupted = true;
         true
     }
 
     pub(crate) fn grant(&self, requested: bool) -> bool {
-        requested && self.quiet
+        requested && self.quiet && !self.interrupted
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_new_speaker_peak_confirms_the_interrupted_reply() {
+        let now = Instant::now();
+        let mut call = Delivery::default();
+        assert!(call.begin("a"));
+        assert!(call.inspect(now, 81));
+        assert!(call.begin("b"));
+        assert!(!call.inspect(now, 0));
+        assert!(call.last.is_none());
+        assert!(call.inspect(now, 900));
+        assert!(!call.begin("a"));
+        assert!(!call.begin("b"));
+        assert!(!call.inspect(now, 900));
+        assert_eq!(call.last, Some(now));
+        assert!(Delivery::default().begin("a"));
+    }
+
+    #[test]
+    fn reader_cannot_remute_an_ongoing_interruption() {
+        let mut reader = Playback::default();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        for ms in [0, 200, 400] { reader.sample(at(ms), 0, 0, false); }
+        assert!(!reader.sample(at(480), 0, 150, true));
+        assert!(reader.sample(at(560), 0, 150, true));
+        reader.sample(at(640), 0, 150, false);
+        assert!(!reader.grant(true));
+        reader.sample(at(720), 0, 0, false);
+        assert!(reader.grant(true));
+    }
 
     #[test]
     fn delayed_audio_and_interruption() {
