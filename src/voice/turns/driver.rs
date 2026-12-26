@@ -428,7 +428,7 @@ impl Turns {
         #[cfg(target_os = "macos")]
         if let Some(player) = self.playing.as_mut() && let Some((how, memory)) = player.poll() {
             if let Some((question, answer)) = memory && let Some(machine) = self.machine.as_mut() {
-                machine.remember_audio(question, answer);
+                machine.remember_audio(player.id, question, answer);
             }
             inputs.push(Input::Spoke { speech: player.id, how });
             self.playing = None;
