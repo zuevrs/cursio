@@ -11,6 +11,9 @@
 //!
 //! Nothing here decides anything: a press asks the window (`ChatEvent::Call`), which asks the conversation. What the strip is made of is a plain value (`plan`) that a test reads.
 
+#[cfg(target_os = "macos")]
+mod direct;
+
 use super::dictation_bar::{self, latest};
 use super::foot_card::{FootCard, Sign, Way, letters_in};
 use super::thread_card;
@@ -410,28 +413,34 @@ fn intro_note(model: &Model, place: Where, language: &str, hands_free: bool) -> 
 pub(super) fn plan(model: &Model, width: f32) -> Plan {
     match &model.what {
         #[cfg(target_os = "macos")]
-        What::Direct { stage, history, window, .. } => {
+        What::Direct { call, stage, history, window, mic } => {
             use crate::codex_bridge::subscription::Stage;
-            let offer = *stage == Stage::Offer;
-            let live = *stage == Stage::Listening;
-            let busy = live || *stage == Stage::Connecting;
-            let warn = matches!(stage, Stage::Failed | Stage::AccountChanged | Stage::VoiceUnavailable | Stage::DeviceUnavailable);
+            let action = direct::action(*stage, *mic, *history, *window);
+            let live = *stage == Stage::Listening && !mic.applied && !mic.requested;
+            let busy = matches!(action, direct::Action::Talk { .. } | direct::Action::Cancel);
+            let warn = action == direct::Action::Retry;
             let mut ways = Vec::new();
-            if !busy {
+            if matches!(action, direct::Action::Offer { .. } | direct::Action::Retry | direct::Action::Close) {
                 ways.push(Pressing { probe: "call-not-now", label: tr!("Close"), event: Some(CallPanelEvent::Close), main: false, danger: false });
                 ways.push(Pressing { probe: "call-local", label: tr!("Talk in Thread"), event: Some(CallPanelEvent::Begin), main: false, danger: false });
             }
-            if offer {
-                if *window {
-                    ways.push(Pressing { probe: "call-codex-window", label: tr!("Allow control and talk"), event: Some(CallPanelEvent::DirectWindow), main: true, danger: false });
-                } else if *history {
+            if action == direct::Action::Retry {
+                ways.push(Pressing { probe: "call-retry", label: tr!("Try again"), event: Some(CallPanelEvent::Retry), main: true, danger: false });
+            }
+            if let direct::Action::Offer { history, window } = action {
+                ways.push(Pressing { probe: "call-codex", label: tr!("Audio only"), event: Some(CallPanelEvent::Direct), main: true, danger: false });
+                if window {
+                    ways.push(Pressing { probe: "call-codex-window", label: tr!("Allow control and talk"), event: Some(CallPanelEvent::DirectWindow), main: false, danger: false });
+                } else if history {
                     ways.push(Pressing { probe: "call-codex-history", label: tr!("With history"), event: Some(CallPanelEvent::DirectWithHistory), main: false, danger: false });
                 }
-                if !*window {
-                    ways.push(Pressing { probe: "call-codex-task", label: tr!("Talk with agent"), event: Some(CallPanelEvent::DirectTask), main: true, danger: false });
+                if !window {
+                    ways.push(Pressing { probe: "call-codex-task", label: tr!("Talk with agent"), event: Some(CallPanelEvent::DirectTask), main: false, danger: false });
                 }
-                let label = tr!("Start Codex Voice");
-                ways.push(Pressing { probe: "call-codex", label, event: Some(CallPanelEvent::Direct), main: false, danger: false });
+            }
+            if let direct::Action::Talk { muted } = action {
+                let label = if muted { tr!("Unmute microphone") } else { tr!("Mute microphone") };
+                ways.push(Pressing { probe: "call-direct-mic", label, event: Some(CallPanelEvent::DirectMute { call: *call, muted: !muted }), main: false, danger: false });
             }
             if busy {
                 ways.push(Pressing { probe: "call-direct-end", label: tr!("End"), event: Some(CallPanelEvent::End), main: false, danger: true });
@@ -439,14 +448,18 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
             let title = match stage {
                 Stage::Offer => tr!("Voice call"),
                 Stage::Connecting => tr!("Connecting to Codex Voice…"),
+                Stage::Listening if mic.requested != mic.applied => tr!("Updating microphone…"),
+                Stage::Listening if mic.applied => tr!("Mic off"),
                 Stage::Listening => tr!("Codex Voice"),
                 Stage::Ended => tr!("Codex Voice ended"),
-                Stage::Failed | Stage::AccountChanged | Stage::VoiceUnavailable | Stage::DeviceUnavailable => tr!("Codex Voice stopped"),
+                Stage::Failed | Stage::AccountChanged | Stage::VoiceUnavailable | Stage::WindowLost | Stage::DeviceUnavailable => tr!("Codex Voice stopped"),
             };
             let said = match stage {
-                Stage::Offer if *window => tr!("Allow this Thread to control the window. Codex receives audio and task status. Replies are read locally."),
-                Stage::Offer if *history => tr!("Talk with agent sends tasks to this Thread. With history also shares up to 6 messages with Codex alongside audio."),
-                Stage::Offer => tr!("Talk with agent sends tasks to this Thread. Codex receives audio. Replies are read locally."),
+                Stage::Offer if *window => tr!("Codex receives audio. Allow control also lets this Thread operate the selected window and share task status."),
+                Stage::Offer if *history => tr!("Codex receives audio. Talk with agent sends tasks to this Thread. With history also shares up to 6 messages."),
+                Stage::Offer => tr!("Codex receives audio. Talk with agent also sends tasks to this Thread."),
+                Stage::WindowLost => tr!("Window control ended. Choose the window again to allow control."),
+                Stage::Failed | Stage::AccountChanged | Stage::VoiceUnavailable | Stage::DeviceUnavailable => tr!("Codex Voice stopped"),
                 Stage::DeviceUnavailable => tr!("Check microphone access and the selected audio devices, then start a new call."),
                 Stage::VoiceUnavailable => tr!("Voice unavailable. Choose Service default in Settings → Dictation and retry."),
                 Stage::AccountChanged => tr!("The ChatGPT account check failed. Check the Codex account and try again."),
@@ -548,6 +561,14 @@ pub(super) fn plan(model: &Model, width: f32) -> Plan {
 /// Whether the model is a conversation whose main button is held to talk.
 fn holds_to_talk(model: Option<&Model>) -> bool {
     matches!(model.map(|model| &model.what), Some(What::Call { snapshot }) if call::main_of(snapshot) == Main::HoldToTalk)
+}
+
+#[cfg(target_os = "macos")]
+fn direct_stamp(model: &Model) -> Option<(u64, crate::codex_bridge::subscription::Stage, bool, bool)> {
+    match &model.what {
+        What::Direct { call, stage, history, window, .. } => Some((*call, *stage, *history, *window)),
+        _ => None,
+    }
 }
 
 impl ChatView {
@@ -725,6 +746,12 @@ impl ChatView {
             "call-settings",
             "call-end",
             "call-direct-end",
+            "call-direct-mic",
+            "call-codex",
+            "call-codex-window",
+            "call-codex-history",
+            "call-codex-task",
+            "call-local",
             "call-screen",
             "chat-call-lines",
             "chat-call-empty",
@@ -734,6 +761,8 @@ impl ChatView {
             "call-stop-task",
             "call-text",
             "call-text-show",
+            "call-queue",
+            "call-steer",
             "call-resend",
             "call-discard",
             "call-open-access",
@@ -761,10 +790,20 @@ impl ChatView {
         let said = if ready_to_begin && !self.call_details { String::new() } else { said };
         let view = cx.entity().downgrade();
         let troubled = matches!(&model.what, What::Call { snapshot } if talk_trouble(snapshot).is_some());
+        // An offer may change while a pointer is down. Its consent belongs to
+        // the displayed call and choices, never to the next offer in this pane.
+        #[cfg(target_os = "macos")]
+        let displayed = direct_stamp(model);
         let tell = |event: CallPanelEvent| {
             let view = view.clone();
             move |window: &mut Window, cx: &mut App| {
-                view.update(cx, |this, cx| this.call_pressed(event.clone(), window, cx)).ok();
+                view.update(cx, |this, cx| {
+                    #[cfg(target_os = "macos")]
+                    if displayed != this.call.as_ref().and_then(direct_stamp) {
+                        return;
+                    }
+                    this.call_pressed(event.clone(), window, cx);
+                }).ok();
             }
         };
         let details = ready_to_begin.then(|| {
@@ -797,6 +836,12 @@ impl ChatView {
                         let stop = self.stop_handle(pressing.probe, cx);
                         let say = tell(event);
                         Way::icon(pressing.probe, assets::CALL_END, pressing.label, move |_: &ClickEvent, window, cx| say(window, cx)).stop(stop)
+                    }
+                    #[cfg(target_os = "macos")]
+                    Some(event @ CallPanelEvent::DirectMute { muted, .. }) => {
+                        let stop = self.stop_handle(pressing.probe, cx);
+                        let say = tell(event);
+                        Way::icon(pressing.probe, assets::MIC, pressing.label, move |_: &ClickEvent, window, cx| say(window, cx)).stop(stop).lit(muted)
                     }
                     // The microphone that talks is held, as the button was: the key goes down on the press and up on the release, once each, by the pointer or by Space and Return.
                     None if mic => {
@@ -841,7 +886,7 @@ impl ChatView {
             );
         }
         // The chart of the microphone is for a call that is on: the explanation before the first one has nothing to measure, and the room it would take goes to its words.
-        let on = matches!(model.what, What::Call { .. });
+        let on = width >= 440.0 && matches!(model.what, What::Call { .. });
         let chart = on.then(|| {
             let ink = if live { theme.text_dim } else { theme.text_faint };
             let bars = div().flex_none().h(px(dictation_bar::BAR_MOST)).flex().items_center().gap(px(dictation_bar::BAR_GAP)).children(
@@ -869,7 +914,8 @@ impl ChatView {
         }
         // What has nothing to say under its head has no line there, so that a call that is ready is one row.
         if !said.trim().is_empty() {
-            card = card.said(said).said_warns(warn).said_most((f32::from(crate::scale::viewport(window).height) * SAID_SHARE).max(SAID_LEAST));
+            let height = self.rest.marks.pane_height().map(crate::scale::design).unwrap_or_else(|| f32::from(crate::scale::viewport(window).height));
+            card = card.said(said).said_warns(warn).said_most((height * SAID_SHARE).max(SAID_LEAST));
         }
         Some(card)
     }

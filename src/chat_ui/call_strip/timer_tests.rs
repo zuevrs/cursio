@@ -82,7 +82,7 @@ fn the_codex_preview_requires_its_own_press_and_can_end_while_connecting() {
     use crate::codex_bridge::subscription::Stage;
     let mut m = call("Codex", "one", Phase::Idle, None);
     for stage in [Stage::Offer, Stage::Connecting, Stage::Listening, Stage::Failed, Stage::AccountChanged, Stage::Ended] {
-        m.what = What::Direct { call: 9, stage, history: false, window: false };
+        m.what = What::Direct { mic: Default::default(), call: 9, stage, history: false, window: false };
         let card = plan(&m, 420.);
         let has = |event| card.ways.iter().any(|button| button.event.as_ref() == Some(&event));
         assert_eq!(has(CallPanelEvent::Direct), stage == Stage::Offer);
@@ -91,5 +91,37 @@ fn the_codex_preview_requires_its_own_press_and_can_end_while_connecting() {
         assert_eq!(has(CallPanelEvent::End), matches!(stage, Stage::Connecting | Stage::Listening));
         assert_eq!(has(CallPanelEvent::Begin), !has(CallPanelEvent::End));
         assert_eq!(card.live, stage == Stage::Listening);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_microphone_and_consent_belong_to_one_attempt() {
+    use crate::codex_bridge::subscription::{Mic, Stage};
+    let mut m = call("Codex", "one", Phase::Idle, None);
+    let mut token = None;
+    for id in [42, 43] {
+        m.what = What::Direct { call: id, mic: Mic::default(), stage: Stage::Offer, history: true, window: true };
+        let offer = direct_stamp(&m);
+        assert_ne!(token, offer);
+        token = offer;
+        let has = |card: &Plan, event| card.ways.iter().any(|way| way.event.as_ref() == Some(&event));
+        let card = plan(&m, 320.);
+        assert!(has(&card, CallPanelEvent::Direct) && has(&card, CallPanelEvent::DirectWindow));
+        assert!(!has(&card, CallPanelEvent::DirectWithHistory) && !has(&card, CallPanelEvent::DirectTask));
+        for requested in [false, true, false] {
+            let mic = Mic { requested, applied: requested };
+            m.what = What::Direct { call: id, mic, stage: Stage::Listening, history: false, window: false };
+            let active = plan(&m, 320.);
+            assert_eq!(active.live, !requested);
+            assert!(has(&active, CallPanelEvent::DirectMute { call: id, muted: !requested }));
+            assert!(has(&active, CallPanelEvent::End));
+            assert!(!has(&active, CallPanelEvent::Send));
+        }
+        m.what = What::Direct { call: id, mic: Mic::default(), stage: Stage::Failed, history: false, window: false };
+        let stopped = plan(&m, 320.);
+        assert!(has(&stopped, CallPanelEvent::Retry));
+        assert!(!has(&stopped, CallPanelEvent::Direct));
+        assert_ne!(direct_stamp(&m), offer);
     }
 }

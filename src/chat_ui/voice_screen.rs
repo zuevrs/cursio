@@ -192,7 +192,15 @@ impl ChatView {
 
     /// Whether a spoken conversation is tied to this Thread: the middle of the screen stands only then.
     fn in_conversation(&self) -> bool {
-        self.screen_call().is_some() || self.call.as_ref().is_some_and(|model| matches!(model.what, What::Call { .. }))
+        match self.call.as_ref().map(|model| &model.what) {
+            Some(What::Call { .. }) => true,
+            #[cfg(target_os = "macos")]
+            Some(What::Direct { stage, .. }) => {
+                use crate::codex_bridge::subscription::Stage;
+                matches!(stage, Stage::Connecting | Stage::Listening)
+            }
+            _ => false,
+        }
     }
 
     /// Keep a screen decision reachable even while reading. Other decisions need the Thread.
@@ -245,7 +253,7 @@ impl ChatView {
     /// A press of the person on the screen's controls, which is the same as a conversation's word for it: the command goes to the share, and the screen follows how it stands.
     pub(super) fn voice_command(&mut self, command: share::Command, window: &mut Window, cx: &mut Context<Self>) {
         let owner = self.share_owner(cx);
-        if matches!(&command, share::Command::WorkAndFront { .. } | share::Command::FrontAndResume { .. })
+        if matches!(&command, share::Command::Access(share::Reach::Work) | share::Command::WorkAndFront { .. } | share::Command::FrontAndResume { .. })
             && !self.can_hand_over_share(share::with(|ui| ui.call_of(&owner)))
         {
             return;
@@ -373,7 +381,7 @@ impl ChatView {
     fn voice_middle(&self, margin: f32, voice: &share::Voice, owner: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let dim = dim(theme);
-        let height = f32::from(crate::scale::viewport(window).height);
+        let height = self.rest.marks.pane_height().map(crate::scale::design).unwrap_or_else(|| f32::from(crate::scale::viewport(window).height));
         let preview = layout::preview_height(height, voice.asking.is_some());
         let mut middle = div().flex_1().min_h_0().w_full().px(px(margin)).flex().flex_col().items_center().justify_center().gap(px(S3)).overflow_hidden();
         middle = match voice.frame.as_ref().filter(|_| preview > 0.0) {
@@ -484,7 +492,7 @@ fn access_row(menu: &AccessMenu, epoch: u64, name: &'static str, words: String, 
             }
             if matches!(command, share::Command::WorkAndFront { .. }) && work.as_ref() != Some(&command) { return }
             if matches!(command, share::Command::Access(share::Reach::Work))
-                && (current.paused.is_some() || current.scope.as_ref().is_none_or(|scope| scope.is_display())) {
+                && (!this.can_hand_over_share(menu.call) || current.paused.is_some() || current.scope.as_ref().is_none_or(|scope| scope.is_display())) {
                 return;
             }
             this.voice_command(command.clone(), window, cx);
@@ -506,9 +514,12 @@ pub(super) fn front_words(voice: &share::Voice) -> Option<String> {
 /// showing. A whole screen is never given the right to work, and has no app to switch to.
 fn access_rows(view: AccessMenu, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, _, cx| {
-        let Some((epoch, voice, handoff, _)) = view.view.upgrade().and_then(|entity| view.state(entity.read(cx))) else { return menu };
+        let Some(entity) = view.view.upgrade() else { return menu };
+        let this = entity.read(cx);
+        let Some((epoch, voice, handoff, _)) = view.state(this) else { return menu };
         let reach = voice.access;
-        let can_work = voice.paused.is_none() && voice.scope.as_ref().is_some_and(|scope| !scope.is_display());
+        let can_work = this.can_hand_over_share(view.call)
+            && voice.paused.is_none() && voice.scope.as_ref().is_some_and(|scope| !scope.is_display());
         let front = front_words(&voice);
         let menu = match handoff.clone() {
             Some(command) => menu.item(access_row(&view, epoch, "voice-access-work-front", tr!("Allow control and switch").to_string(), false, true, command, theme)),

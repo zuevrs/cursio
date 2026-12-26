@@ -37,8 +37,14 @@ impl ChatView {
                 }
             }
             #[cfg(target_os = "macos")]
-            What::Direct { stage: crate::codex_bridge::subscription::Stage::Listening, .. } if !reading => {
-                status = tr!("Voice call");
+            What::Direct { stage: crate::codex_bridge::subscription::Stage::Listening, mic, .. } if !reading => {
+                status = if mic.requested != mic.applied {
+                    tr!("Updating microphone…")
+                } else if mic.applied {
+                    tr!("Mic off")
+                } else {
+                    tr!("Voice call")
+                };
             }
             _ => return None,
         }
@@ -46,6 +52,11 @@ impl ChatView {
             return None;
         }
 
+        // The strip already carries the status. Give the Thread the remaining
+        // space when even the name and status would be clipped.
+        if self.foot_width() < 260.0 || self.rest.marks.pane_height().map(crate::scale::design).is_some_and(|height| height < 400.0) {
+            return None;
+        }
         let theme = self.theme;
         let wave = if levels.is_empty() {
             glyph(assets::AUDIO_LINES, THREAD_META * 2.0, dim(theme)).into_any_element()
