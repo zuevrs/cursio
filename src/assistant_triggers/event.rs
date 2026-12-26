@@ -29,6 +29,7 @@ pub const GITHUB_AT_ONCE: usize = 1;
 
 /// The three ways to say when that a person is offered most, in the words of an Automation: a time of day on weekdays, every hour, and a change in the files of the Project. A person reads
 /// what is put in the line, and changes it as they like; each of them is accepted by `Source::parse`.
+pub const WHEN_DAILY: &str = "daily 09:00";
 pub const WHEN_WEEKDAYS: &str = "weekdays 09:00";
 pub const WHEN_FOUR_HOURS: &str = "every 4h";
 pub const WHEN_HOURLY: &str = "every 1h";
