@@ -455,23 +455,29 @@ pub fn build(facts: &Facts<'_>) -> Space {
     let own: Vec<&Operation> = facts.tasks.iter().filter(|task| task.owner == one.id && task.project == *facts.project && !replaced.contains(&task.id)).collect();
 
     // The current pane can precede its durable binding. Only that pane can use an empty key.
-    let mut chats: Vec<Chat> = facts.chats.clone();
     let allowed: std::collections::HashMap<_, _> = one.bindings.iter()
         .filter(|tie| tie.part == Part::Talks && tie.project == *facts.project)
-        .map(|tie| (tie.id.as_str(), tie.conversation.as_deref())).collect();
-    chats.retain(|chat| (chat.here && chat.binding.is_empty()) || allowed.contains_key(chat.binding.as_str()));
-    for chat in &mut chats {
+        .map(|tie| (tie.id.as_str(), tie)).collect();
+    let mut chats = Vec::new();
+    for row in &facts.chats {
+        let binding = allowed.get(row.binding.as_str());
+        if binding.is_none() && !(row.here && row.binding.is_empty()) {
+            continue;
+        }
+        let mut chat = row.clone();
+        if let Some(tie) = binding {
+            chat.retired = !tie.is_active();
+            chat.here &= !chat.retired;
+        }
         let title = crate::chat_restart::displayed_user_text(chat.title.trim()).trim();
-        chat.title = if title.is_empty() || title == chat.binding || allowed.get(chat.binding.as_str()).copied().flatten() == Some(title) || crate::acp::begins_with_the_note(title) {
+        chat.title = if title.is_empty() || title == chat.binding || binding.and_then(|tie| tie.conversation.as_deref()) == Some(title) || crate::acp::begins_with_the_note(title) {
             tr!("Thread").to_string()
         } else {
             crate::graphemes::on_one_line(title).into_owned()
         };
+        chats.push(chat);
     }
-    chats.sort_by(|a, b| b.here.cmp(&a.here).then(b.at.cmp(&a.at)).then_with(|| a.binding.cmp(&b.binding)));
-
-    let mut seen = std::collections::HashSet::new();
-    chats.retain(|chat| seen.insert(chat.binding.clone()));
+    messages::merge_threads(&mut chats);
     let names: std::collections::HashMap<_, _> = chats.iter().map(|chat| (chat.binding.as_str(), chat.title.as_str())).collect();
 
     let mut events = Vec::new();

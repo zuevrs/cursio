@@ -26,6 +26,24 @@ pub enum Fresh {
     Unnamed,
 }
 
+pub(crate) fn readable(snapshot: &Snapshot) -> bool {
+    use super::file::Found;
+    matches!(snapshot.found(), Found::Read | Found::Nothing) && snapshot.unread().is_empty()
+}
+
+/// Only a complete read can confirm removal. In particular a missing mount,
+/// a quarantined document or an unread row is not a request to start over.
+pub(crate) fn missing_owner(snapshot: &Snapshot, id: &AssistantId) -> Fault {
+    use super::file::Found;
+    if let Some(reason) = snapshot.found().forbids_writing() {
+        return reason;
+    }
+    if matches!(snapshot.found(), Found::Read) && readable(snapshot) {
+        return Fault::Unknown(id.clone());
+    }
+    Fault::Unreadable("assistant records are temporarily unavailable".into())
+}
+
 /// What opening the assistant comes to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Opening {
@@ -55,7 +73,9 @@ pub fn plan(snapshot: &Snapshot, id: &AssistantId, host: &str, folder: &Path, fa
 
 /// A caller with a named account must supply it independently of the stored binding.
 pub fn plan_for(snapshot: &Snapshot, id: &AssistantId, host: &str, account: &str, folder: &Path, facts: &Facts) -> Opening {
-    let Some(one) = snapshot.get(id) else { return Opening::Stopped(Refused::Assistant(Fault::Unknown(id.clone()))) };
+    let Some(one) = snapshot.get(id) else {
+        return Opening::Stopped(Refused::Assistant(missing_owner(snapshot, id)));
+    };
     let who = Identity { host: host.to_string(), agent: one.seat_for(Part::Talks).agent.clone(), account: account.to_string() };
     let permit = match snapshot.permit(&Ask { assistant: id, part: Part::Talks, folder, who: &who, binding: None, facts }) {
         Ok(permit) => permit,
@@ -149,4 +169,34 @@ pub fn visited(store: &Store, id: &AssistantId, binding: &BindingId) -> Result<(
         one.bindings.push(recent);
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    use crate::assistants::file::Found;
+    use crate::assistants::fixtures::{personal, place, store_at};
+
+    #[test]
+    fn only_a_complete_reload_can_report_a_removed_assistant() {
+        let path = place("owner-read");
+        let store = store_at(&path);
+        let id = store.create(personal("Mira")).unwrap();
+        let mut interrupted = store.read();
+        interrupted.assistants.clear();
+        for found in [Found::Nothing, Found::Held("busy".into()), Found::Newer(999), Found::SetAside(path.clone())] {
+            interrupted.found = found;
+            assert!(matches!(missing_owner(&interrupted, &id), Fault::Unreadable(_) | Fault::Newer(_)));
+        }
+        interrupted.found = Found::Read;
+        interrupted.unread.push(serde_json::Value::Null);
+        assert!(matches!(missing_owner(&interrupted, &id), Fault::Unreadable(_)));
+        let recovered = store_at(&path).read();
+        assert!(recovered.get(&id).is_some());
+        store.archive(&id, recovered.get(&id).unwrap().revision).unwrap();
+        let archived = store.read();
+        assert!(!archived.get(&id).unwrap().is_active());
+        store.let_go(&id, archived.get(&id).unwrap().revision).unwrap();
+        assert!(matches!(missing_owner(&store.read(), &id), Fault::Unknown(gone) if gone == id));
+    }
 }

@@ -1,5 +1,7 @@
 //! Keep resident rows on the window thread and read saved messages on the background executor.
 mod matches;
+mod threads;
+pub(super) use threads::merge_threads;
 pub(crate) use matches::{combined, same_read};
 pub(crate) mod saved;
 use crate::chat::{Item, Rows, RowsMark};

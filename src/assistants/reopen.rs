@@ -7,6 +7,30 @@ use super::store::Store;
 use super::Fault;
 use std::path::Path;
 
+/// A provider may announce its session after the composer was made. Recover
+/// only the storage key, never permission to resume, send or delegate. Provider
+/// collisions remain ambiguous for actions that only have a session id.
+pub(crate) fn draft_owner<'a>(snapshot: &'a Snapshot, session: &str, agent: &str, folder: &Path)
+    -> Option<(&'a AssistantId, &'a super::id::ProjectId)>
+{
+    if session.is_empty() || session.trim() != session || agent.is_empty() || !super::opening::readable(snapshot) {
+        return None;
+    }
+    // Count before filtering by access. A revoked or archived claim cannot
+    // become evidence for the other assistant in the same folder.
+    let mut claims = snapshot.all().iter().flat_map(|one| {
+        one.bindings.iter().filter(move |tie| tie.who.host.is_empty() && tie.who.agent == agent
+            && tie.conversation.as_deref() == Some(session)).map(move |tie| (one, tie))
+    });
+    let (one, tie) = claims.next()?;
+    if claims.next().is_some() || !tie.is_active() || tie.part != Part::Talks || !tie.who.account.is_empty()
+        || one.talks.agent != agent || one.check_use("", folder).ok()?.project != tie.project
+    {
+        return None;
+    }
+    Some((&one.id, &tie.project))
+}
+
 pub(crate) fn eligible(snapshot: &Snapshot, id: &AssistantId, binding: &Binding) -> bool {
     let Some(owner) = snapshot.get(id).filter(|one| one.is_active()) else { return false };
     let Some(session) = binding.conversation.as_deref() else { return false };
@@ -55,6 +79,47 @@ mod tests {
     use super::*;
     use crate::assistants::binding::{Identity, Retired};
     use crate::assistants::fixtures::{personal, place, store_at};
+
+    #[test]
+    fn late_sessions_after_restart_restore_only_their_own_draft() {
+        use crate::assistants::opening::{remember, save_session};
+        let path = place("late-sessions");
+        let store = store_at(&path);
+        let root = path.parent().unwrap().join("shared");
+        std::fs::create_dir_all(&root).unwrap();
+        let who = Identity { agent: "claude".into(), ..Identity::default() };
+        let make = |name, session| {
+            let id = store.create(personal(name)).unwrap();
+            store.allow_folder(&id, 1, &root).unwrap();
+            let clear = store.clear(&id, "", &root).unwrap();
+            let main = remember(&store, &id, &clear, &who, session).unwrap();
+            (id, clear, main)
+        };
+        let (ada, a, first) = make("Ada", "a-main");
+        let (bo, b, second) = make("Bo", "b-main");
+        let child = save_session(&store, &bo, &b, &who, "b-more", Some(&second)).unwrap();
+        store.rename(&ada, "Vera", store.read().get(&ada).unwrap().revision).unwrap();
+        assert!(save_session(&store, &ada, &a, &who, "b-more", Some(&first)).is_err());
+        save_session(&store, &ada, &a, &who, "a-more", Some(&first)).unwrap();
+        assert_eq!(save_session(&store, &bo, &b, &who, "b-more", Some(&second)).unwrap(), child);
+        let mut after = store_at(&path).read();
+        for _ in 0..2 {
+            after.assistants.reverse();
+            for one in &mut after.assistants {
+                one.bindings.reverse();
+            }
+            for (session, owner) in [("b-more", &bo), ("a-main", &ada), ("a-more", &ada), ("b-main", &bo)] {
+                assert_eq!(draft_owner(&after, session, "claude", &root), Some((owner, &a.project)));
+                assert!(draft_owner(&after, session, "codex", &root).is_none());
+                assert!(draft_owner(&after, session, "claude", path.parent().unwrap()).is_none());
+            }
+        }
+        let mut clash = after.clone();
+        clash.assistants[1].bindings[0].conversation = Some("a-main".into());
+        clash.assistants[1].archived = Some(1);
+        assert!(draft_owner(&clash, "a-main", "claude", &root).is_none());
+        assert_eq!(draft_owner(&after, "a-main", "claude", &root), Some((&ada, &a.project)));
+    }
 
     #[test]
     fn explicit_visit_survives_reload_and_rejects_stale_and_revoked_rows() {

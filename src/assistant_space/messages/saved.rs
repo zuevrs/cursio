@@ -39,7 +39,7 @@ pub(crate) struct Key {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Place {
     pub key: Arc<Key>,
-    pub session: String,
+    thread: Thread,
     pub file: PathBuf,
     seen: (u64, SystemTime),
     position: matches::Position,
@@ -72,7 +72,7 @@ pub(crate) struct Job {
 
 impl Scope {
     pub fn permits(&self, snapshot: &Snapshot, thread: &Thread) -> bool {
-        if snapshot.revision() != self.revision || !self.who.host.is_empty() || !crate::sessions::valid_session_id(&thread.session) {
+        if !crate::assistants::opening::readable(snapshot) || snapshot.revision() != self.revision || !self.who.host.is_empty() || !crate::sessions::valid_session_id(&thread.session) {
             return false;
         }
         let Some(one) = snapshot.get(&self.assistant).filter(|one| one.is_active()) else { return false };
@@ -92,7 +92,7 @@ impl Scope {
     fn allowed(&self, snapshot: &Snapshot) -> bool {
         let Some(one) = snapshot.get(&self.assistant) else { return false };
         let who = &self.who;
-        snapshot.revision() == self.revision && one.is_active() && who.host.is_empty()
+        crate::assistants::opening::readable(snapshot) && snapshot.revision() == self.revision && one.is_active() && who.host.is_empty()
             && one.check_use(&who.host, &self.root).is_ok_and(|place| place.project == self.project)
             && Disk.account(&who.host, &who.agent, &self.root).as_ref() == Some(&who.account)
     }
@@ -221,7 +221,7 @@ impl Job {
             let Some(at) = folded.find(&self.key.words[0]) else { continue };
             let snippet = super::snippet(text, &folded, at, &self.key.words[0]);
             let saved = Place {
-                key: self.key.clone(), session: thread.session.clone(), file: record.file.clone(),
+                key: self.key.clone(), thread: thread.clone(), file: record.file.clone(),
                 seen: (record.len, UNIX_EPOCH + std::time::Duration::from_nanos(record.stamp)),
                 fingerprint: fingerprint(&record.messages[position.row].text), position,
             };
@@ -238,7 +238,9 @@ impl Job {
             return None;
         }
         let snapshot = self.store.read();
-        let thread = self.key.threads.iter().find(|thread| thread.session == place.session)?;
+        // A late hit belongs to the exact binding and pane that were
+        // searched. Never substitute the first row with a matching native id.
+        let thread = &place.thread;
         if self.stopped() || !self.key.scope.allowed(&snapshot) || stamp(&place.file)? != place.seen {
             return None;
         }
@@ -304,6 +306,8 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert!(!hits[0].from_user);
         let place = hits[0].target.saved.as_ref().unwrap();
+        assert_eq!(place.thread, source);
+        assert_ne!(place.thread, other);
         assert_eq!((place.position.row, place.position.nth), (rows.len() - 1, 1));
         assert!(hits[0].snippet.contains("МАЯК"));
         let repeated = Job { key: Arc::new((*job.key).clone()), store: world.people(), stop: Default::default() };
