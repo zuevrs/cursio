@@ -1356,6 +1356,7 @@ impl Workspace {
         let id = one.op.clone();
         let doors = self.delegate_doors(window, cx);
         let (stores, run) = (self.delegate.stores.clone(), self.delegate.run.clone());
+        let target = id.clone();
         let work = cx.background_executor().spawn(async move {
             with_handoffs(&stores, &run, &*doors, |handoffs| match &by {
                 Some(caller) => handoffs.stop_as(&id, Actor::Parent(caller)),
@@ -1364,12 +1365,15 @@ impl Workspace {
         });
         cx.spawn_in(window, async move |this, cx| {
             let done = work.await;
-            this.update_in(cx, |this, _, cx| {
+            this.update_in(cx, |this, window, cx| {
                 this.delegate.forget();
                 if let Err(refused) = done {
-                    // The records did not stop it: the person's Stop is still done, as it is for every helper.
+                    // A late refusal cannot authorize a second cancel against a newer turn.
+                    if let Some(one) = this.delegate.live.iter_mut().find(|one| one.op == target && one.pane == pane) {
+                        one.ended = false;
+                    }
+                    this.delegate_watch(window, cx);
                     this.say_here(refused_words(&refused), true, cx);
-                    this.interrupt_pane(pane, cx);
                 }
                 cx.notify();
             })
@@ -1477,7 +1481,13 @@ impl Workspace {
         if self.delegate.stopped.contains(&job.key) {
             return Ok(());
         }
-        if self.delegate.live.iter().any(|one| one.op == job.id && (one.link.thread != job.native || one.link.agent != job.agent)) {
+        let tasks = self.delegate.stores.tasks.read();
+        let current = tasks.get(&job.id).is_some_and(|task| {
+            task.stopping.as_ref().is_some_and(|claim| claim.key == job.key)
+                && task.child.as_ref().is_some_and(|child| child.native == job.native)
+                && task.executor.agent == job.agent && task.host == job.host && task.account == job.account
+        });
+        if !current || self.delegate.live.iter().any(|one| one.op == job.id && (one.link.thread != job.native || one.link.agent != job.agent)) {
             return Err(Failed::Nothing(tr!("That is not the Thread that the task began").to_string()));
         }
         let Some(pane) = self.delegate_pane_of(&job.native, &job.agent, cx) else {
