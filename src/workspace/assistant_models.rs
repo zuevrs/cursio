@@ -88,12 +88,16 @@ fn row_of(value: &str, title: &str, current: bool) -> ModelRow {
 pub(super) fn offer(source: &Source<'_>, set: &str, query: &str) -> Offer {
     let set = set.trim();
     let typed = query.trim();
+    let mut seen = std::collections::HashSet::new();
     let kept = !set.is_empty() && !source.listed.iter().any(|(value, _)| value == set);
     let mut models: Vec<ModelRow> = Vec::with_capacity(source.listed.len() + 1);
     if kept {
         models.push(row_of(set, set, true));
     }
     for (value, name) in source.listed {
+        if value.trim().is_empty() || !seen.insert(value) {
+            continue;
+        }
         let title = if name.trim().is_empty() { value } else { name };
         models.push(row_of(value, title, !set.is_empty() && value == set));
     }
@@ -126,7 +130,7 @@ pub(super) fn offer(source: &Source<'_>, set: &str, query: &str) -> Offer {
     if left > 0 {
         notes.push(model_search::more_words(left));
     }
-    if source.listed.is_empty() {
+    if seen.is_empty() {
         notes.push(crate::models_probe::no_list_words());
     } else if let Some(ago) = &source.ago {
         notes.push(tr_f!("As {} listed them {ago}", source.name, ago = ago));
@@ -148,6 +152,17 @@ mod tests {
 
     fn source<'a>(name: &'a str, models: &'a [(String, String)]) -> Source<'a> {
         Source { name, listed: models, ago: None }
+    }
+
+    #[test]
+    fn repeated_ids_have_one_keyboard_target_per_agent() {
+        for agent in ["claude", "codex", "claude"] {
+            let models = listed(&[("", ""), ("x", agent), ("x", "duplicate"), ("y", agent)]);
+            let choices = offer(&source(agent, &models), "x", "");
+            assert_eq!(values(&choices), ["", "x", "y"]);
+            assert_eq!(choices.rows.iter().filter(|row| row.lit).count(), 1);
+            assert!(matches!(&choices.rows[1].entry, Entry::Listed { title, .. } if title == agent));
+        }
     }
 
     /// The agent's own choice is the first row and is lit while no model is set; a pick of it writes nothing.

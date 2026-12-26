@@ -7,14 +7,14 @@
 //!
 //! WHAT IT SAYS BEFORE IT SAVES is the standing of the agent that was chosen where it is not simply ready (signed out, not installed, not here, with the one thing to do about it), and, for one
 //! that is changed, what the change does to the conversations it already has (`assistants::sheet::consequences`). It says one thing about what is wrong at a time, and never `Ready` for an agent
-//! that was only found. A NEW assistant needs no Project: the one of the folder that the person is in is already chosen where the window lists it, and the agent of the Thread in front too, and
+//! that was only found. A NEW assistant needs no Project: only the agent of the Thread in front is suggested,
 //! with none chosen it works in a folder of its own that is none of the person's (`assistants::sheet::settle_home`), and where that folder cannot be made the sheet stays with what was typed, says
 //! why, and the next press of Save goes on with the same assistant (`Sheet::retry`); a folder that is no listed Project is chosen with the system's own dialog, as a separate step. The list of the
 //! Projects of one that is changed is a set of ticks: it has its own `Done`, and a press anywhere else in the sheet, or Esc, puts it away before the sheet itself
 //! is left. `Create & open` makes the assistant and opens its Thread with the keyboard in the message field and nothing sent: no task is given and no message is made for the person. What the sheet
 //! asks and how it saves is `crate::assistants::sheet`; this file draws it and takes the keys.
 //!
-//! The sheet reads the disk once, when it is opened. What the draw asks at each frame is what the window already holds.
+//! Opening the form reads the saved assistant. Only a new picker answer needs a directory check before Save.
 
 mod draft;
 
@@ -154,6 +154,7 @@ pub(super) struct Sheet {
     scroll: ScrollHandle,
     folder_scroll: ScrollHandle,
     other_folder: bool,
+    folder_request: u64,
     body_scroll: ScrollHandle,
     /// What the last press of Save was refused for, in words; empty until then and gone with the next thing that is typed or chosen.
     pub(super) fault: Option<String>,
@@ -656,13 +657,13 @@ impl Workspace {
                 fields.conversation_rules = instructions.clone();
                 (Which::New, fields, None)
             }
-            Start::Fresh => (Which::New, Fields::empty(Reach::Personal, self.assistant_sheet_folder(cx)), None),
+            Start::Fresh => (Which::New, Fields::empty(Reach::Personal, None), None),
             Start::Change(id) => match base.get(id).filter(|one| one.is_active()) {
                 Some(one) => (Which::Edit { id: id.clone(), seen: one.revision }, Fields::of(one), None),
                 None => return self.assistant_sheet_source_gone(cx),
             },
             Start::Like(id) => match base.get(id).filter(|one| one.is_active()) {
-                Some(one) => (Which::New, derive::like(one, self.assistant_sheet_folder(cx)), Some(Began::Like { name: one.name.clone() })),
+                Some(one) => (Which::New, derive::like(one, None), Some(Began::Like { name: one.name.clone() })),
                 None => return self.assistant_sheet_source_gone(cx),
             },
             Start::Messages { role, picked } => (Which::New, derive::of_role(role, None), Some(Began::Messages { picked: *picked })),
@@ -691,20 +692,19 @@ impl Workspace {
         let allowed_now = fields.folders.clone();
         let folders = self.assistant_folders_offered(&allowed_now);
         let mut fields = fields;
-        // The agent of the Thread that the person is in, and the Project of its folder, are already chosen: the person who asks from there has said both. Where the window knows one Project only, that
-        // is the one. Anything else is chosen by the person, and a sheet that was begun from another assistant keeps what that one had.
-        if matches!(form, Which::New) {
-            if fields.agent.is_empty() && !matches!(&start, Start::SharedRole { .. }) {
-                fields.agent = self.assistant_sheet_default_agent(&agents, cx);
-            }
-            // The one Project is the example's own for a copy of an assistant that is allowed in it: that access was given to the example, so the person chooses (`derive::is_project_of`).
-            let example_has = |only: &PathBuf| matches!(&start, Start::Like(id) if base.get(id).is_some_and(|one| derive::is_project_of(one, only)));
-            // Picking messages proposes a role only. Even a single known folder needs a separate choice.
-            if !matches!(start, Start::Messages { .. } | Start::SharedRole { .. }) && fields.folders.is_empty() && folders.len() == 1 && !example_has(&folders[0])
-                && !self.current_directory(cx).as_deref().is_some_and(Self::private_assistant_folder)
-            {
-                fields.folders = folders.clone();
-            }
+        // A recent or current directory is a suggestion, never a personal grant.
+        if matches!(form, Which::New) && fields.agent.is_empty() && !matches!(&start, Start::SharedRole { .. }) {
+            fields.agent = self.assistant_sheet_default_agent(&agents, cx);
+        }
+        if let Start::Like(id) = &start
+            && fields.reach == Reach::Project
+            && let Some(one) = base.get(id)
+        {
+            let suggested = self.assistant_sheet_folder(cx).or_else(|| match folders.as_slice() {
+                [only] if !self.current_directory(cx).as_deref().is_some_and(Self::private_assistant_folder) => Some(only.clone()),
+                _ => None,
+            });
+            fields.folders = suggested.filter(|folder| !derive::is_project_of(one, folder)).into_iter().collect();
         }
         // What an assistant has for its work is kept as it is: another agent or model is shown, and is kept, where it has one; where it has none the sheet has none until a person sets one up.
         let executor = !fields.works_agent.is_empty() || !fields.works_model.is_empty();
@@ -748,6 +748,7 @@ impl Workspace {
             scroll: ScrollHandle::new(),
             folder_scroll: ScrollHandle::new(),
             other_folder: false,
+            folder_request: 0,
             body_scroll: ScrollHandle::new(),
             fault: None,
             refused: None,
@@ -1521,8 +1522,8 @@ impl Workspace {
                 cx,
             );
             let rows: Vec<gpui_kit::AnyElement> = none.into_iter().chain(projects).chain(std::iter::once(other)).collect();
-            // Projects that are ticked are a set, and a set is closed by a button of its own: a list that has no end to it but Esc is a list that people take for stuck.
-            let done = (!sheet.one_project()).then(|| {
+            // Keep dismissal outside the scroll area even on a single-choice list.
+            let done = Some({
                 let id = "assistant-sheet-folders-done";
                 let button = widgets::button(id, tr!("Done"), widgets::Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
@@ -1759,7 +1760,7 @@ impl Workspace {
             .child(line(tr!("Agent"), div().flex_1().min_w_0().flex().flex_col().gap(px(design::XS)).child(agent_line).children(standing).into_any_element()))
             .child(line(tr!("Model"), model))
             .children(reach_section)
-            .child(line(tr!("Project"), project_line))
+            .child(line(if sheet.fields.reach == Reach::Personal { tr!("Folder") } else { tr!("Project") }, project_line))
             .child(more)
             .children(advanced)
             .children(changes);
@@ -1946,17 +1947,36 @@ impl Workspace {
             return;
         }
         let Some(sheet) = self.assistants.sheet.as_mut() else { return };
-        sheet.open = None;
         let owner = sheet.name.entity_id();
+        sheet.folder_request += 1;
+        let request = sheet.folder_request;
+        sheet.open = None;
+        self.assistant_sheet_go(Stop::Projects, window, cx);
         let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(tr!("Choose").into()) });
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = asked.await
-                && let Some(folder) = paths.into_iter().next()
-            {
-                let _ = this.update_in(cx, |this, window, cx| this.assistant_sheet_take_folder(owner, folder, window, cx));
-            }
+            let result = asked.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.assistants.sheet.as_ref().is_none_or(|sheet| sheet.name.entity_id() != owner || sheet.folder_request != request) {
+                    return;
+                }
+                match result {
+                    Ok(Ok(answer)) => match answer.and_then(|paths| paths.into_iter().next()) {
+                        Some(folder) => this.assistant_sheet_take_folder(owner, folder, window, cx),
+                        None => this.assistant_sheet_go(Stop::Projects, window, cx),
+                    },
+                    _ => this.assistant_folder_error(window, cx),
+                }
+            });
         })
         .detach();
+    }
+
+    fn assistant_folder_error(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(sheet) = self.assistants.sheet.as_mut() {
+            sheet.open = None;
+            sheet.refused = Some(Stop::Projects);
+            sheet.fault = Some(tr!("Choose an available local folder").to_string());
+        }
         self.assistant_sheet_go(Stop::Projects, window, cx);
     }
 
@@ -1967,6 +1987,13 @@ impl Workspace {
         if sheet.name.entity_id() != owner {
             return;
         }
+        let Some(folder) = draft::local_folder(&folder).filter(|path| !Self::private_assistant_folder(path)) else {
+            self.assistant_folder_error(window, cx);
+            return;
+        };
+        sheet.open = None;
+        sheet.fault = None;
+        sheet.refused = None;
         sheet.take_folder(folder);
         self.assistant_sheet_go(Stop::Projects, window, cx);
     }

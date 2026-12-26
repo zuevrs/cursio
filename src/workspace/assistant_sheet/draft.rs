@@ -17,9 +17,32 @@ pub(super) fn initial_pick<'a>(ids: impl Iterator<Item = &'a str>, query: &str) 
     ids.enumerate().find_map(|(at, id)| (id == query).then_some(at)).unwrap_or(0)
 }
 
+/// Only persist absolute, representable directories. Resolve aliases before comparing grants.
+pub(super) fn local_folder(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let candidate = path.to_owned();
+    crate::os_fs::asked_in_time("assistant folder", path, move || {
+        let real = crate::os_fs::canonical(candidate).ok()?;
+        real.to_str()?;
+        real.is_dir().then_some(real)
+    })?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_answers_can_be_retried_without_using_the_process_directory() {
+        let file = std::path::Path::new(file!()).canonicalize().unwrap();
+        let directory = file.parent().unwrap();
+        for bad in [std::path::Path::new("."), file.as_path(), &file.join("missing")] {
+            assert!(local_folder(bad).is_none());
+            assert_eq!(local_folder(&directory.join(".")).as_deref(), Some(directory));
+        }
+    }
 
     #[test]
     fn switching_back_recovers_custom_ids_and_explicit_defaults() {

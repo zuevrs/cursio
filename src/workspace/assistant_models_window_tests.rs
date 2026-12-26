@@ -263,3 +263,86 @@ fn a_saved_model_that_no_list_has_stays_as_it_was_written_until_the_person_picks
     assert_eq!(one.talks, seat_with("claude", "sonnet"));
     assert_eq!(one.works, Some(seat_with("claude", "my-gateway/x-1")), "the model that was not touched is still the one that was written");
 }
+
+#[gpui_kit::test]
+fn retrying_a_folder_keeps_the_personal_draft_and_keyboard(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "folder-retry", &[(BASE, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
+    let first = project_folder("folder-first");
+    let next = project_folder("folder-next");
+    cx.update(|cx| ws.update(cx, |ws, _| ws.projects.recents = Recents::new(std::slice::from_ref(&first))));
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(None, window, cx));
+    arrived(cx, handle, "assistant-sheet");
+    type_in_sheet(cx, handle, &ws, "Mira");
+    with(cx, handle, &ws, |ws, _, _| {
+        let fields = &mut ws.assistants.sheet.as_mut().unwrap().fields;
+        assert!(fields.folders.is_empty());
+        fields.model = "custom/talk".into();
+        fields.works_model = "custom/work".into();
+    });
+    click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-folder-0");
+    let draft = |cx: &mut TestAppContext| ws.read_with(cx, |ws, _| ws.assistants.sheet.as_ref().unwrap().fields.clone());
+    let before = draft(cx);
+    assert_eq!(before.name, "Mira");
+    assert_eq!(before.folders, [first.clone()]);
+    for (step, answer) in [None, Some(first.join("missing")), None, Some(next.clone())].into_iter().enumerate() {
+        press_key(cx, handle, "enter");
+        press_key(cx, handle, "end");
+        press_key(cx, handle, "enter");
+        assert!(cx.did_prompt_for_paths());
+        cx.simulate_path_prompt_response(move |_| answer.clone().map(|path| vec![path]));
+        cx.run_until_parked();
+        assert!(drawn(cx, handle, "assistant-sheet-folder-").is_empty());
+        if step < 3 {
+            assert_eq!(draft(cx), before);
+        }
+    }
+    let mut expected = before;
+    expected.folders = vec![next];
+    assert_eq!(draft(cx), expected);
+    assert!(store.read().all().is_empty());
+}
+
+#[gpui_kit::test]
+fn attaching_twice_keeps_the_first_grant_and_both_models_on_the_right_assistant(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "personal-attach", &[(BASE, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude", "codex"]);
+    let first = project_folder("attach-first");
+    let other = project_folder("attach-other");
+    let id = store.create(Draft {
+        talks: seat_with("claude", "custom/talk"),
+        works: Some(seat_with("codex", "custom/work")),
+        allowed: of_project("Mira", &first.to_string_lossy()).allowed,
+        ..crate::testkit::assistants::personal("Mira")
+    }).unwrap();
+    let second = store.create(crate::testkit::assistants::personal("Rae")).unwrap();
+    changed(cx, &ws);
+    let unchanged = store.read().get(&second).cloned();
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(Some(id.clone()), window, cx));
+    arrived(cx, handle, "assistant-sheet");
+    for _ in 0..2 {
+        click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
+        click(cx, handle, "assistant-sheet", "assistant-sheet-folder-other");
+        let answer = other.clone();
+        cx.simulate_path_prompt_response(move |_| Some(vec![answer.clone()]));
+        cx.run_until_parked();
+        assert_eq!(ws.read_with(cx, |ws, _| ws.assistants.sheet.as_ref().unwrap().fields.folders.clone()), [first.clone(), other.clone()]);
+    }
+    click(cx, handle, "assistant-sheet", "assistant-sheet-save");
+    cx.run_until_parked();
+    assert!(ws.read_with(cx, |ws, _| ws.assistants.sheet.is_none()));
+    let kept = store.read();
+    let one = kept.get(&id).unwrap();
+    assert_eq!(one.talks, seat_with("claude", "custom/talk"));
+    assert_eq!(one.works, Some(seat_with("codex", "custom/work")));
+    assert_eq!(one.allowed.len(), 2);
+    for folder in [first, other] {
+        assert!(one.allowed.iter().any(|grant| std::path::Path::new(&grant.root) == folder));
+    }
+    assert_eq!(kept.get(&second), unchanged.as_ref());
+}
