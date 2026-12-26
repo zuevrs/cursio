@@ -13217,10 +13217,10 @@ Request declined	Запрос отклонён
 Past decisions	Прошлые решения
 Only when src/** changes	Только при изменениях в src/**
 This Project already has this check-in. Review its status above. Your draft is still here.	В этом Проекте уже есть такая проверка. Статус указан выше. Черновик сохранён.
-Timing changed. Try it once before turning it on.	Расписание изменено. Перед включением выполните пробную проверку.
+Timing changed. Try it once before turning it on.	Время запуска изменилось. Перед включением выполните пробную проверку.
 The four-hour task will be replaced with: {task}	Задание на четыре часа заменится следующим: {task}
-Change timing · After saving, run a trial before turning it back on. Only changes in src/** count.	Изменить расписание · После сохранения правило выключится. Нужна новая проба. Отслеживаются изменения только в src/**.
-This task always looks back four hours. Adjust the instructions to match that interval.	Задание охватывает последние четыре часа. Согласуйте инструкции с расписанием.
+Change timing · After saving, run a trial before turning it back on. Only changes in src/** count.	Изменить время запуска · После сохранения запустите пробную проверку и включите правило заново. Учитываются только изменения в src/**.
+This task always looks back four hours. Adjust the instructions to match that interval.	Задание охватывает последние четыре часа. Учитывайте этот интервал в инструкциях.
 Unchanged files skip the request. A manual trial still asks for approval.	Если файлы не изменились, запроса не будет. Ручная проверка потребует подтверждения.
 Timed checks can request a run even without changes.	Проверки по времени могут запросить запуск даже без изменений.
 File checks this session · {quiet} of {total} skipped without a request	Проверки файлов за сеанс · Без запроса пропущено {quiet} из {total}
