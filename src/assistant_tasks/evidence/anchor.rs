@@ -20,7 +20,6 @@ fn is_false(value: &bool) -> bool {
 
 impl Dirty {
     /// Nothing differs from HEAD, and all of it was looked at.
-    #[cfg(test)]
     pub fn is_clean(&self) -> bool {
         self.edited == 0 && self.fresh == 0 && !self.partly
     }

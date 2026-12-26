@@ -112,6 +112,9 @@ impl Agreed {
 
     /// Whether `path` (from the root of the Worktree, with `/`) is one of the folders or inside one.
     pub fn holds(&self, path: &str) -> bool {
+        if path.split('/').any(|part| matches!(part, "" | "." | "..")) {
+            return false;
+        }
         self.folders.iter().any(|folder| path == folder || path.strip_prefix(folder.as_str()).is_some_and(|rest| rest.starts_with('/')))
     }
 }

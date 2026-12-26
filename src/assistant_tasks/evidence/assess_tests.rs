@@ -108,7 +108,7 @@ fn a_green_claim_with_no_check_at_all_is_unsupported_and_the_gap_is_said() {
 #[test]
 fn a_skipped_test_is_counted_apart_and_does_not_make_a_pass() {
     let task = reporting("a4", "All checks pass.", clock() + 100);
-    let witness = Canned::new(Ok(found(vec![change("src/lib.rs")], "")));
+    let witness = Canned::new(Ok(found(Vec::new(), "")));
     let pr = pull("abc", gitops::CheckState::Skipped);
     let facts = Facts { pull: Some(&pr), ..Facts::default() };
     let result = assess(&task, clock(), &Open::default(), &witness, &facts);
@@ -127,6 +127,9 @@ fn a_pass_of_the_pull_request_for_another_commit_is_not_one_for_these_files() {
     assert_eq!(result.details.claims[0].verdict, Verdict::Outdated);
     let same = pull("abc", gitops::CheckState::Passed);
     let result = assess(&task, clock(), &Open::default(), &witness, &Facts { pull: Some(&same), ..Facts::default() });
+    assert_eq!((result.summary.checks.passed, result.summary.checks.stale), (0, 1));
+    let clean = Canned::new(Ok(found(Vec::new(), "")));
+    let result = assess(&task, clock(), &Open::default(), &clean, &Facts { pull: Some(&same), ..Facts::default() });
     assert_eq!(result.details.claims[0].verdict, Verdict::Supported { by: vec!["ci / unit".into()] });
 }
 
@@ -407,4 +410,33 @@ fn saved_evidence_survives_reload_without_the_tool_or_its_output() {
     assert!(Proof::read(&changed).is_none());
     reopened.round += 1;
     assert!(Proof::read(&reopened).is_none());
+}
+
+#[test]
+fn shell_success_cannot_turn_a_failed_or_empty_suite_into_proof() {
+    let task = reporting("suite", "All tests pass.", clock() + 100);
+    let witness = Canned::new(Ok(found(vec![change("src/lib.rs")], "")));
+    for (output, expected) in [
+        ("test result: FAILED. 1 failed", Outcome::Failed),
+        ("test result: ok. 0 passed; 0 failed; 1 ignored", Outcome::Skipped),
+        ("No tests found, exiting with code 0", Outcome::Skipped),
+        ("test result: ok. 1 passed; 0 failed", Outcome::Passed),
+    ] {
+        let rows = [ran("a", "cargo test", ToolState::Done, vec![Detail::Output(output.into()), Detail::Exit(0)])];
+        let result = assess(&task, clock(), &Open::default(), &witness, &with_thread("thread-suite", &rows));
+        assert_eq!(result.details.checks.rows[0].check.outcome, expected);
+        assert_eq!(result.summary.checks.passed, usize::from(expected == Outcome::Passed));
+    }
+}
+
+#[test]
+fn a_change_after_completion_invalidates_a_thread_pass_even_without_an_edit_row() {
+    let task = reporting("late", "All tests pass.", 20);
+    let rows = [ran("a", "cargo test", ToolState::Done, vec![Detail::Exit(0)])];
+    let mut files = found(vec![change("src/lib.rs")], "");
+    files.anchor.touched = 21;
+    let witness = Canned::new(Ok(files));
+    let result = assess(&task, clock(), &Open::default(), &witness, &with_thread("thread-late", &rows));
+    assert_eq!((result.summary.checks.passed, result.summary.checks.stale), (0, 1));
+    assert_eq!(result.details.claims[0].verdict, Verdict::Outdated);
 }

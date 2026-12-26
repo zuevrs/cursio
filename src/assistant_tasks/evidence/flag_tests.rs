@@ -324,3 +324,11 @@ fn a_file_that_is_no_workflow_and_a_step_that_runs_nothing_that_checks_are_not_f
     assert!(flag::read(&list, &patch(&tidied), None).is_empty(), "only a command that checks or tests counts");
 }
 
+
+#[test]
+fn a_relative_escape_cannot_supply_an_in_scope_path() {
+    let scope = Agreed::named(&["app"]).unwrap();
+    assert!(scope.holds("app/src/lib.rs"));
+    assert!(!scope.holds("app/../other/lib.rs"));
+    assert!(!scope.holds("app/src/../../other/lib.rs"));
+}

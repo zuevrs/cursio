@@ -172,7 +172,16 @@ pub fn assess(task: &Operation, now: u64, reach: &dyn Reach, witness: &dyn Witne
         Look::Seen(seen) => Some(seen),
         Look::Unavailable(_) => None,
     };
-    let checks = settle(observed, &edits, seen.map(|seen| &seen.anchor));
+    let standing = Standing::of(&looked, task, facts.kept);
+    let mut checks = settle(observed, &edits, seen.map(|seen| &seen.anchor));
+    // Thread calls carry no snapshot of their own. A later look cannot date them to the new patch.
+    if matches!(standing, Standing::Stale { .. }) {
+        for check in &mut checks {
+            if check.currency == Currency::Current && matches!(check.seen.source, Source::Thread { .. }) {
+                check.currency = Currency::Changed;
+            }
+        }
+    }
     let claims = match &task.report {
         Some(report) if !withheld => claims(super::claim::complete(&report.text, report.cut), &checks),
         _ => Vec::new(),
@@ -197,6 +206,6 @@ pub fn assess(task: &Operation, now: u64, reach: &dyn Reach, witness: &dyn Witne
         revision = Some(seen.anchor.revision.clone());
         dirty = Some(seen.anchor.dirty);
     }
-    let summary = Summary { standing: Standing::of(&looked, task, facts.kept), revision, dirty, files, checks: tally(&checks), flags, claims: ClaimTally::of(&details.claims), gaps };
+    let summary = Summary { standing, revision, dirty, files, checks: tally(&checks), flags, claims: ClaimTally::of(&details.claims), gaps };
     Assessment { binding, at: now, summary, details, stamp: seen.map(|seen| seen.stamp()) }
 }

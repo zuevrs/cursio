@@ -4,6 +4,8 @@
 //! itself made and kept. Whether a check PASSED is not read from the absence of an error: a command that ended with no code told
 //! has come to `unknown`, and only a zero that was told (or a service that said it passed) is a pass.
 
+mod summary;
+
 use super::*;
 use crate::chat::{Detail, Item, ToolState};
 use crate::gitops::CheckState;
@@ -339,7 +341,11 @@ fn ended_of(tool: &crate::chat::Tool) -> Ended {
     // A summary and its full output can both report exit codes. A zero cannot
     // overrule a failure reported by the tool or by another part of the call.
     let mut zero = false;
+    let mut tests = summary::Tests::default();
     for detail in tool.details.iter().chain(&tool.whole) {
+        if let Detail::Output(line) = detail {
+            tests.read(line);
+        }
         if let Detail::Exit(code) = detail {
             if *code != 0 {
                 return Ended::Code(*code);
@@ -347,7 +353,15 @@ fn ended_of(tool: &crate::chat::Tool) -> Ended {
             zero = true;
         }
     }
-    if tool.state == ToolState::Failed { Ended::Failed } else if zero { Ended::Zero } else { Ended::NoCode }
+    if tool.state == ToolState::Failed || tests.failed() {
+        Ended::Failed
+    } else if tests.skipped() {
+        Ended::Skipped
+    } else if zero {
+        Ended::Zero
+    } else {
+        Ended::NoCode
+    }
 }
 
 /// The checks that the rows of a Thread hold, for the Thread `thread`, which must be the one that does the task `binding` is of: the rows of another Thread are another task's and are refused, whole.
@@ -510,6 +524,7 @@ pub fn settle(mut observed: Vec<Observed>, edits: &[usize], now: Option<&Anchor>
                     Source::Thread { .. } => Currency::Current,
                     Source::Pull { head: None, .. } => Currency::Unplaced,
                     Source::Pull { head: Some(head), .. } if *head != now.revision => Currency::OtherRevision { was: head.clone() },
+                    Source::Pull { .. } if !now.dirty.is_clean() => Currency::Changed,
                     Source::Pull { .. } => Currency::Current,
                     Source::Run { revision, .. } if *revision != now.revision => Currency::OtherRevision { was: revision.clone() },
                     Source::Run { state, .. } if *state != now.state => Currency::Changed,
