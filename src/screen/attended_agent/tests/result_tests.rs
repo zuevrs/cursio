@@ -465,7 +465,10 @@ fn a_field_that_loses_its_mask_during_the_press_keeps_its_value_private() {
 #[test]
 fn the_next_step_can_use_a_requested_fresh_observation_but_never_the_receipt_frame() {
     let rig = Rig::new();
-    looking_after(&rig, json!({"status":"changed"}), Some(shown(&rig.desk)));
+    // The button is briefly disabled on dispatch and available again in the requested preview.
+    let mut receipt = shown(&rig.desk);
+    receipt["root"]["children"][0]["enabled"] = false.into();
+    looking_after(&rig, json!({"status":"changed"}), Some(receipt));
     let (frame, _) = rig.look();
     let mut first = press(&frame, save());
     first["return_observation"] = true.into();
