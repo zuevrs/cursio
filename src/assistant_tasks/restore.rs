@@ -166,8 +166,22 @@ impl Dispatcher<'_> {
 
     /// Makes one change to the task `op` and lists it in `list` when it was made. A task that moved on since the look is left as it is.
     fn change_once(&self, op: &Operation, list: &mut Vec<OperationId>, change: impl FnOnce(&mut Book, &OperationId, u64) -> Result<(), Fault>) -> Result<(), Fault> {
-        match self.tasks.change(|book, now| change(book, &op.id, now)) {
-            Ok(()) => list.push(op.id.clone()),
+        match self.tasks.change(|book, now| {
+            let Some(current) = book.get(&op.id) else { return Ok(false) };
+            // The lookup ran outside the file lock. A retry can have the same phase and timestamp.
+            if current.phase != op.phase
+                || current.reason != op.reason
+                || current.stopping != op.stopping
+                || current.child != op.child
+                || current.round != op.round
+            {
+                return Ok(false);
+            }
+            change(book, &op.id, now)?;
+            Ok(true)
+        }) {
+            Ok(true) => list.push(op.id.clone()),
+            Ok(false) => {}
             Err(Fault::Phase { .. } | Fault::NotClaimed(_)) => {}
             Err(fault) => return Err(fault),
         }
@@ -213,3 +227,7 @@ impl Dispatcher<'_> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "restart_tests.rs"]
+mod restart_tests;

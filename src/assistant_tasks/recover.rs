@@ -38,7 +38,7 @@ impl Book {
             Choice::NotStarted if one.phase == Phase::Waiting && one.start.is_none() => return Ok(()),
             Choice::Drop if one.phase == Phase::Ended && one.outcome == Some(Outcome::Dropped) => return Ok(()),
             Choice::Stopped if one.phase == Phase::Interrupted && one.reason == Some(Reason::Stopped) => return Ok(()),
-            Choice::StillRunning if one.phase == Phase::Running && one.stopping.is_none() => return Ok(()),
+            Choice::StillRunning if matches!(one.phase, Phase::Running | Phase::NeedsAnswer) && one.stopping.is_none() => return Ok(()),
             _ => {}
         }
         let not_sure = (one.phase == Phase::Uncertain).then_some(one.reason).flatten();
@@ -57,6 +57,10 @@ impl Book {
                 one.stopping = None;
                 one.reason = None;
                 one.note = Some(super::one_line("a person said the stop did not work"));
+                // A failed stop resumes the same Thread. Its question may have closed while the stop was uncertain.
+                if one.asks.iter().any(|ask| ask.is_live()) {
+                    self.go(at, Phase::NeedsAnswer, "resumed with a question", now)?;
+                }
                 Ok(())
             }
             (Choice::Drop, Some(Reason::StartUnproven | Reason::StopUnproven)) => {
