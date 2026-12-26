@@ -216,11 +216,13 @@ fn an_assistant_made_with_no_project_works_in_a_folder_of_its_own_is_tied_at_its
 #[gpui_kit::test]
 fn no_project_is_a_choice_of_the_list_and_a_project_that_is_chosen_is_the_one_it_works_in(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
-    // The window knows one Project, as before it is chosen already: a person who wants none says so with the first row of the list.
+    // The window knows one Project, pick it explicitly before removing it.
     let ((_guard, handle, ws, store), _) = sheet_of_a_new_assistant(cx, TabsLayout::Horizontal, "choice", 1);
     let root = ws.read_with(cx, |ws, _| ws.known_projects()).first().cloned().expect("the window lists one Project");
-    assert_eq!(sheet_fields(cx, &ws).map(|fields| fields.folders), Some(vec![root.clone()]), "the one Project that the window knows is chosen already");
+    assert_eq!(sheet_fields(cx, &ws).map(|fields| fields.folders), Some(Vec::new()));
     type_in_sheet(cx, handle, &ws, "Kit");
+    pick_project(cx, handle, 0);
+    assert_eq!(sheet_fields(cx, &ws).unwrap().folders, vec![root.clone()]);
     click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
     click(cx, handle, "assistant-sheet", "assistant-sheet-folder-none");
     assert!(!projects_open(cx, handle), "the pick is the choice, and the list goes away with it");

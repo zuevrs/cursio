@@ -526,21 +526,23 @@ fn a_copy_does_not_begin_with_a_project_that_the_example_is_allowed_in_where_the
     assert!(held(cx, &ws).expect("the sheet is open").0.folders.is_empty(), "so is every Project that it is allowed in");
     with(cx, handle, &ws, |ws, window, cx| ws.leave_assistant_sheet(window, cx));
 
-    // Standing in a Project that it is not allowed in: the sheet begins with it, as a plain new assistant's does, and the person's own choice of any Project is still theirs.
+    // Only a Project-scoped copy suggests an unrelated current Project.
     stand_in(cx, &ws, &strange);
     for (example, name) in [(&kit, "Kit"), (&mira, "Mira")] {
         with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet_like(example.clone(), window, cx));
-        assert_eq!(held(cx, &ws).expect("the sheet is open").0.folders, vec![strange.clone()], "{name}: a Project that it is not allowed in begins the sheet");
+        let fields = held(cx, &ws).unwrap().0;
+        let expected = if fields.reach == Reach::Project { vec![strange.clone()] } else { Vec::new() };
+        assert_eq!(fields.folders, expected, "{name}");
         with(cx, handle, &ws, |ws, window, cx| ws.leave_assistant_sheet(window, cx));
     }
-    // A plain new assistant keeps the Project of where the person stands, in either place.
+    // Current directories do not grant personal access.
     stand_in(cx, &ws, &own);
     with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(None, window, cx));
-    assert_eq!(held(cx, &ws).expect("the sheet is open").0.folders, vec![own.clone()], "a plain new assistant begins with the Project of the folder that they are in");
+    assert!(held(cx, &ws).unwrap().0.folders.is_empty());
 }
 
 #[gpui_kit::test]
-fn the_only_project_the_window_lists_is_chosen_for_a_plain_new_assistant_and_not_for_a_copy_of_one_that_has_it(cx: &mut TestAppContext) {
+fn the_only_known_project_requires_an_explicit_personal_grant(cx: &mut TestAppContext) {
     let (opened, store, _file) = scene_at(cx, "copy-sole");
     let (_guard, handle, ws, _clock) = opened;
     found_agents(cx, &ws, &["claude"]);
@@ -553,7 +555,7 @@ fn the_only_project_the_window_lists_is_chosen_for_a_plain_new_assistant_and_not
     changed(cx, &ws);
 
     with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(None, window, cx));
-    assert_eq!(held(cx, &ws).expect("the sheet is open").0.folders, vec![only.clone()], "a plain new assistant: the one Project that the window knows is chosen");
+    assert!(held(cx, &ws).unwrap().0.folders.is_empty());
     with(cx, handle, &ws, |ws, window, cx| ws.leave_assistant_sheet(window, cx));
 
     with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet_from_messages("review".into(), 1, window, cx));
@@ -571,9 +573,9 @@ fn the_only_project_the_window_lists_is_chosen_for_a_plain_new_assistant_and_not
     assert!(refused_with(cx, &ws), "so a Project's assistant is not made until the person says where");
     with(cx, handle, &ws, |ws, window, cx| ws.leave_assistant_sheet(window, cx));
 
-    // A copy of one that is allowed in another Project begins with the one Project that the window lists.
+    // Personal copies also start without grants.
     with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet_like(wren.clone(), window, cx));
-    assert_eq!(held(cx, &ws).expect("the sheet is open").0.folders, vec![only.clone()], "the example has none of the Projects that the window lists");
+    assert!(held(cx, &ws).unwrap().0.folders.is_empty());
 }
 
 /// Whether the open sheet says that it was refused.

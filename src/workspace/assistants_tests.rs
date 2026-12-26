@@ -199,7 +199,9 @@ fn the_sheet_makes_a_personal_assistant_and_one_of_a_project_and_opens_its_threa
     assert_eq!(store.read().active().count(), 0, "nothing is made by opening it");
     arrived(cx, handle, "assistant-sheet");
     let chosen = ws.read_with(cx, |ws, _| ws.assistants.sheet.as_ref().map(|sheet| (sheet.fields.agent.clone(), sheet.fields.folders.clone())));
-    assert_eq!(chosen, Some(("claude".to_string(), vec![root.clone()])), "the one agent that is ready and the one Project that the window knows are already chosen");
+    assert_eq!(chosen, Some(("claude".to_string(), Vec::new())));
+    click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-folder-0");
     with(cx, handle, &ws, |ws, window, cx| {
         let name = ws.assistants.sheet.as_ref().expect("the sheet is open").name.clone();
         name.update(cx, |field, cx| field.type_text("Mira", window, cx));
@@ -222,6 +224,8 @@ fn the_sheet_makes_a_personal_assistant_and_one_of_a_project_and_opens_its_threa
     arrived(cx, handle, "assistant-sheet");
     click(cx, handle, "assistant-sheet", "assistant-sheet-more");
     click(cx, handle, "assistant-sheet", "assistant-sheet-project");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-folder-0");
     with(cx, handle, &ws, |ws, window, cx| {
         let name = ws.assistants.sheet.as_ref().expect("the sheet is open").name.clone();
         name.update(cx, |field, cx| field.type_text("Kit", window, cx));

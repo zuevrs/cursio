@@ -359,6 +359,7 @@ fn a_new_assistant_from_the_plus_is_one_thread_tied_at_its_first_reply_with_both
         press_the_tile(cx, handle);
         type_in_sheet(cx, handle, &ws, "Ada");
         fill_in(cx, handle, &ws);
+        pick_project(cx, handle, 0);
         click(cx, handle, "assistant-sheet", "assistant-sheet-save");
         cx.run_until_parked();
         frames(cx, handle);
@@ -552,7 +553,7 @@ fn the_arrows_on_the_project_line_walk_the_rows_as_they_are_listed_with_no_proje
 }
 
 #[gpui_kit::test]
-fn the_arrows_on_the_project_line_move_from_the_project_that_the_window_is_in(cx: &mut TestAppContext) {
+fn the_arrows_on_the_project_line_move_from_the_explicitly_chosen_project(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
     let (_guard, handle, ws, _store) = here(cx, TabsLayout::Vertical, NewTabOpens::Thread, "arrow-in");
     let projects = projects_listed(cx, &ws, "arrow-in", 3);
@@ -564,7 +565,9 @@ fn the_arrows_on_the_project_line_move_from_the_project_that_the_window_is_in(cx
     cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = Some(projects[2].clone())));
     press_the_tile(cx, handle);
     let chosen = |cx: &mut TestAppContext| sheet_fields(cx, &ws).map(|fields| fields.folders);
-    assert_eq!(chosen(cx), Some(vec![projects[2].clone()]), "the Project of the folder that the person is in is chosen already");
+    assert_eq!(chosen(cx), Some(Vec::new()));
+    pick_project(cx, handle, 2);
+    assert_eq!(chosen(cx), Some(vec![projects[2].clone()]));
 
     // The arrows walk from that Project, not from the top of the list.
     click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
