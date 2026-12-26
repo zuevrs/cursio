@@ -137,7 +137,7 @@ pub fn fault(fault: &EarFault, language: &str) -> Option<Said> {
 /// What a download that did not end in the model comes to, or none where it did (or was stopped by the person).
 pub fn download(outcome: &Outcome) -> Option<Said> {
     match outcome {
-        Outcome::Installed | Outcome::Already | Outcome::Stopped { .. } => None,
+        Outcome::Changed | Outcome::Installed | Outcome::Already | Outcome::Stopped { .. } => None,
         Outcome::NoRoom { need, free } => Some(said(tr_f!("Not enough room: {need} more are needed and {free} are free", need = size(*need), free = size(*free)), Fix::FreeSpace)),
         Outcome::Failed { fault, .. } => Some(road(fault)),
         Outcome::Damaged(_) => Some(said(tr!("What came is not the speech model, so it was not installed: try again"), Fix::Retry)),

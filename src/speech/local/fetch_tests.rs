@@ -443,3 +443,21 @@ fn the_real_curl_that_is_not_there_is_told_as_not_started() {
     let outcome = run(&s.store, &model, &mut Curl::local("no-such-curl-program-for-speech"), &|_| None, NOW, &mut |_| {}, &Cancel::new());
     assert!(matches!(outcome, Outcome::Failed { fault: Fault::NotStarted(_), kept: 0 }), "{outcome:?}");
 }
+
+#[test]
+fn checking_a_disappeared_model_never_fetches_or_overwrites_a_partial_replacement() {
+    let s = setup("check-replacement", 1024);
+    s.store.make_dir(&s.model).unwrap();
+    let path = s.store.path(&s.model);
+    std::fs::write(&path, &s.bytes).unwrap();
+    assert_eq!(s.store.standing(&s.model), Standing::Unverified);
+    std::fs::remove_file(&path).unwrap();
+    let inspect = || check(&s.store, &s.model, NOW, &mut |event| assert!(matches!(event, Event::Checking { .. })), &Cancel::new());
+    assert_eq!(inspect(), Outcome::Changed);
+    put_part(&s, &s.bytes[..500]);
+    assert_eq!(inspect(), Outcome::Changed);
+    assert_eq!(std::fs::read(s.store.part(&s.model)).unwrap(), s.bytes[..500]);
+    std::fs::write(&path, &s.bytes).unwrap();
+    assert_eq!(inspect(), Outcome::Installed);
+    assert_eq!(inspect(), Outcome::Already);
+}

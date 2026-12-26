@@ -65,6 +65,8 @@ pub enum Event {
 /// What a run came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
+    /// The file disappeared or was replaced before Check acquired the lock. Refresh the row.
+    Changed,
     /// The model is in its place, checked.
     Installed,
     /// It was in its place already: nothing was fetched.
@@ -93,6 +95,23 @@ pub fn run(
     tell: &mut dyn FnMut(Event),
     stop: &Cancel,
 ) -> Outcome {
+    run_with(store, model, Some(transport), free, now, tell, stop)
+}
+
+/// Verification has no transport. Only a separate download press can fetch a missing file.
+pub fn check(store: &Store, model: &Model, now: u64, tell: &mut dyn FnMut(Event), stop: &Cancel) -> Outcome {
+    run_with(store, model, None, &|_| None, now, tell, stop)
+}
+
+fn run_with(
+    store: &Store,
+    model: &Model,
+    transport: Option<&mut dyn Transport>,
+    free: &dyn Fn(&Path) -> Option<u64>,
+    now: u64,
+    tell: &mut dyn FnMut(Event),
+    stop: &Cancel,
+) -> Outcome {
     if let Err(error) = store.make_dir(model) {
         return Outcome::Blocked(crate::io_words::why(&error));
     }
@@ -109,11 +128,13 @@ pub fn run(
         Standing::Unverified => return finish_unverified(store, model, now, tell, stop),
         Standing::Damaged(wrong) if store.path(model).exists() => return Outcome::Damaged(wrong),
         // A part that is bigger than the model can never become it.
+        Standing::Damaged(_) if transport.is_none() => return Outcome::Changed,
         Standing::Damaged(_) => {
             let _ = std::fs::remove_file(&part);
         }
         Standing::Absent | Standing::Partial { .. } => {}
     }
+    let Some(transport) = transport else { return Outcome::Changed };
     let have = std::fs::metadata(&part).map_or(0, |meta| meta.len());
     if stop.is_cancelled() {
         return Outcome::Stopped { kept: have };

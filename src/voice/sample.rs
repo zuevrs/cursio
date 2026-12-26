@@ -5,6 +5,7 @@
 //! (`reader::floor`): a conversation that is on keeps it and the sample is refused with a word that says so, and a reading that begins (or another sample) takes it and silences the sample.
 
 pub(crate) mod catalog;
+pub(crate) mod engine;
 
 use crate::voice::reader::floor::{self, Ticket};
 use crate::voice::turns::{Call, NoVoice, Pace, Prefs, SpeechId, preferences, set_preferences};
@@ -37,7 +38,7 @@ pub(crate) enum Wrong {
 pub(crate) struct Sample {
     ticket: Ticket,
     id: SpeechId,
-    selection: Option<(Prefs, String, String, bool)>,
+    selection: Option<Selection>,
 }
 
 impl Sample {
@@ -47,9 +48,7 @@ impl Sample {
     }
 
     pub(crate) fn matches_config(&self, config: &crate::config::VoiceConfig) -> bool {
-        self.selection.as_ref().is_none_or(|(prefs, binary, model, disabled)| {
-            *prefs == chosen_in(config) && *binary == config.piper_binary && *model == config.piper_model && *disabled == config.piper_disabled
-        })
+        self.selection.as_ref().is_none_or(|selection| *selection == selection_for(config, cfg!(target_os = "macos")))
     }
 
     pub(crate) fn poll(&self) -> Result<bool, Wrong> {
@@ -92,16 +91,39 @@ pub(crate) fn play(chosen: &Prefs, language: &str, voice_language: Option<&str>)
 }
 
 pub(crate) fn play_config(config: &crate::config::VoiceConfig, language: &str, voice_language: Option<&str>) -> Result<Sample, Wrong> {
-    let chosen = chosen_in(config);
-    let local = cfg!(target_os = "macos") && !config.piper_disabled && (!config.piper_binary.is_empty() || !config.piper_model.is_empty());
-    let preview = preview_for(&chosen, local);
-    let mut sample = start(&preview, language, voice_language.filter(|_| !local), local.then_some(config))?;
-    sample.selection = Some((chosen, config.piper_binary.clone(), config.piper_model.clone(), config.piper_disabled));
+    let selection = selection_for(config, cfg!(target_os = "macos"));
+    if selection.engine == engine::Engine::Incomplete {
+        return Err(Wrong::Voice(NoVoice::Failed(
+            tr!("Check both absolute Piper paths and the .onnx model, or select System").to_string()
+        )));
+    }
+    let local = selection.model.is_some();
+    let mut sample = start(&selection.prefs, language, voice_language.filter(|_| !local), local.then_some(config))?;
+    sample.selection = Some(selection);
     Ok(sample)
 }
 
-/// A local model has its own narrator. The device preference is retained
-/// for switching back and never used to choose the model's sample language.
+// Track the effective narrator, not unrelated settings. A saved Mac model
+// on Windows is dormant, as is the device token during a local preview.
+#[derive(PartialEq, Eq)]
+struct Selection {
+    engine: engine::Engine,
+    prefs: Prefs,
+    model: Option<(String, String)>,
+    language: String,
+}
+
+fn selection_for(config: &crate::config::VoiceConfig, mac: bool) -> Selection {
+    let engine = engine::engine(mac, config.piper_disabled, &config.piper_binary, &config.piper_model);
+    let local = matches!(engine, engine::Engine::Piper | engine::Engine::Incomplete);
+    Selection {
+        engine: if local { engine } else { engine::Engine::System },
+        prefs: preview_for(&chosen_in(config), local),
+        model: local.then(|| (config.piper_binary.clone(), config.piper_model.clone())),
+        language: config.language.clone(),
+    }
+}
+
 fn preview_for(chosen: &Prefs, local: bool) -> Prefs {
     if local { Prefs { pace: chosen.pace, ..Prefs::default() } } else { chosen.clone() }
 }
@@ -112,6 +134,7 @@ fn start(chosen: &Prefs, language: &str, voice_language: Option<&str>, local: Op
     if local.is_none() && !chosen.voice.is_empty() && voice_language.is_none() {
         return Err(Wrong::Voice(NoVoice::Unavailable));
     }
+    let voice_language = voice_language.filter(|tag| !tag.trim().is_empty());
     let words = words_for(chosen, language, voice_language);
     let ticket = floor::with(|floor| floor.claim()).map_err(|_| Wrong::Busy)?;
     let id = SpeechId::in_reading(Call::next(), 0);

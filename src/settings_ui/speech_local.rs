@@ -224,6 +224,14 @@ fn plan(view: &View) -> Plan {
             Doing::Removing => calm(tr!("Removing the model").to_string(), Vec::new()),
         };
     }
+    // A bad download discards its part. A failed check leaves the owner's
+    // file in place, where Retry would just check the same bytes forever.
+    if view.note.is_some_and(|note| note.fix == Fix::Retry)
+        && matches!(view.standing, Standing::Unverified | Standing::Damaged(_))
+    {
+        let said = says::need(&Need::Damaged, view.language);
+        return matter(said.line, Press::for_fix(said.fix, 0));
+    }
     if let Some(note) = view.note {
         let have = if let Standing::Partial { have } = view.standing { *have } else { 0 };
         return matter(note.line.clone(), Press::for_fix(note.fix, have));
@@ -380,7 +388,8 @@ impl SettingsView {
             Press::Cancel => self.local_cancel(cx),
             Press::Remove => self.local_remove(cx),
             Press::Again => self.local_look(cx),
-            Press::Download | Press::Resume | Press::Retry | Press::Check => self.local_download(cx),
+            Press::Check => self.local_download(true, cx),
+            Press::Download | Press::Resume | Press::Retry => self.local_download(false, cx),
         }
         cx.notify();
     }
@@ -394,8 +403,8 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// `Download`, `Resume`, `Retry` and `Check` are one thing: the run goes on from what is on the disk, and checks what it has before it puts it in its place.
-    fn local_download(&mut self, cx: &mut Context<Self>) {
+    /// Check only the existing file, even if it changes while the worker is queued.
+    fn local_download(&mut self, check_only: bool, cx: &mut Context<Self>) {
         if self.local_speech.job.is_some() {
             return;
         }
@@ -405,18 +414,16 @@ impl SettingsView {
         let working = {
             let (env, stop, tell) = (env.clone(), stop.clone(), tell.clone());
             cx.background_executor().spawn(async move {
-                let mut road = (env.road)();
-                let outcome = fetch::run(
-                    &env.store,
-                    &env.model,
-                    &mut *road,
-                    &*env.free,
-                    crate::tabs::unix_now(),
-                    &mut |event| {
-                        let _ = tell.unbounded_send(Told::Event(event));
-                    },
-                    &stop,
-                );
+                let now = crate::tabs::unix_now();
+                let mut progress = |event| {
+                    let _ = tell.unbounded_send(Told::Event(event));
+                };
+                let outcome = if check_only {
+                    fetch::check(&env.store, &env.model, now, &mut progress, &stop)
+                } else {
+                    let mut road = (env.road)();
+                    fetch::run(&env.store, &env.model, &mut *road, &*env.free, now, &mut progress, &stop)
+                };
                 let _ = tell.unbounded_send(Told::Over(outcome));
             })
         };
@@ -432,7 +439,8 @@ impl SettingsView {
         let have = env.store.standing(&env.model);
         let from = if let Standing::Partial { have } = have { have } else { 0 };
         self.local_speech.note = None;
-        self.local_speech.job = Some(Job { stop, doing: Doing::Fetching, have: from, _reading: reading, _working: working });
+        let doing = if check_only { Doing::Checking } else { Doing::Fetching };
+        self.local_speech.job = Some(Job { stop, doing, have: from, _reading: reading, _working: working });
     }
 
     fn local_remove(&mut self, cx: &mut Context<Self>) {
@@ -562,6 +570,16 @@ mod tests {
             let plan = plan_of(&needs(need.clone()), &Standing::Absent);
             assert!(plan.buttons.is_empty() && plan.trouble, "{need:?} is mended elsewhere, and a button here would do nothing");
         }
+    }
+
+    #[test]
+    fn failed_verification_offers_explicit_removal_before_a_fresh_download() {
+        let readiness = needs(Need::Verify);
+        let note = says::download(&Outcome::Damaged(Wrong::Size { want: 2, got: 1 })).unwrap();
+        let failed = plan(&View { note: Some(&note), ..view(&readiness, &Standing::Unverified) });
+        assert_eq!(failed.buttons, [Press::Remove]);
+        let absent = needs(Need::Download { bytes: MODEL.bytes, have: 0, free: None });
+        assert_eq!(plan_of(&absent, &Standing::Absent).buttons, [Press::Download]);
     }
 
     #[test]

@@ -175,3 +175,74 @@ fn a_failed_start_restores_preferences_before_the_next_assistant_tries() {
     drop(next);
     set_preferences(Prefs::default());
 }
+
+#[test]
+fn restored_profiles_route_only_active_files_and_keep_native_tokens() {
+    let mut profile = crate::config::VoiceConfig::default();
+    profile.speech_voice = r"HKLM\Tokens\Vendor.11".into();
+    profile.piper_binary = "/Applications/Local Voice/piper".into();
+    profile.piper_model = "/voices/a.onnx".into();
+    profile.piper_disabled = false;
+    let windows = selection_for(&profile, false);
+    assert_eq!(windows.prefs.voice, profile.speech_voice);
+    assert!(windows.model.is_none());
+    let mac = selection_for(&profile, true);
+    assert!(mac.prefs.voice.is_empty());
+    assert_eq!(mac.model.as_ref().unwrap().1, profile.piper_model);
+    let mut restarted = profile.clone();
+    restarted.piper_model.clear();
+    assert!(selection_for(&restarted, true).model.is_some());
+    assert!(selection_for(&restarted, true) != mac);
+    assert!(selection_for(&restarted, false) == windows);
+    restarted.piper_disabled = true;
+    assert!(selection_for(&restarted, true) == windows);
+    restarted.language = "de-DE".into();
+    assert!(selection_for(&restarted, true) != windows);
+}
+
+#[test]
+fn missing_language_releases_the_floor_and_retry_uses_the_returned_voice() {
+    let mut config = crate::config::VoiceConfig::default();
+    config.speech_voice = "vendor".into();
+    config.piper_disabled = true;
+    let missing = Script::default();
+    missing.lacks("ru");
+    floor_with(&missing);
+    assert!(matches!(play_config(&config, "en", Some("ru-RU")), Err(Wrong::Voice(NoVoice::Language(_)))));
+    assert!(!floor::with(|floor| floor.is_held()));
+    let restored = Script::default();
+    floor_with(&restored);
+    let playing = play_config(&config, "en", Some("ru-RU")).unwrap();
+    assert!(playing.matches_config(&config));
+    config.speech_voice.clear();
+    assert!(!playing.matches_config(&config));
+    let system = play_config(&config, "en", None).unwrap();
+    drop(playing);
+    assert!(!system.is_over());
+    assert_eq!(restored.languages(), ["ru-RU", "en"]);
+}
+
+#[test]
+fn retry_after_repair_does_not_replace_a_running_sample_with_an_incomplete_choice() {
+    let script = Script::default();
+    floor_with(&script);
+    let mut profile = crate::config::VoiceConfig::default();
+    profile.piper_disabled = true;
+    let first = play_config(&profile, "en", None).unwrap();
+    profile.piper_disabled = false;
+    profile.piper_model = "/voices/restored.onnx".into();
+    assert_eq!(selection_for(&profile, true).engine, engine::Engine::Incomplete);
+    #[cfg(target_os = "macos")]
+    {
+        assert!(matches!(play_config(&profile, "en", None), Err(Wrong::Voice(NoVoice::Failed(_)))));
+        assert!(!first.is_over());
+    }
+    profile.piper_binary = "/Applications/Piper/piper".into();
+    assert_eq!(selection_for(&profile, true).engine, engine::Engine::Piper);
+    let next = play_config(&profile, "en", Some("ru-RU")).unwrap();
+    assert!(first.is_over());
+    drop(first);
+    assert!(!next.is_over());
+    assert_eq!(script.languages(), ["en", "en"]);
+    assert!(next.matches_config(&profile));
+}
