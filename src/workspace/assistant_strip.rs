@@ -322,7 +322,7 @@ impl Workspace {
                 match repair {
                     Some(next) => this.assistant_press_repair(&id, next, window, cx),
                     None => {
-                        if this.assistants.branches.open.contains(id.as_str()) {
+                        if this.assistants.branches.open.contains(id.as_str()) || this.assistants_seen().snapshot.get(&id).is_some_and(|one| one.allowed.len() > 1) {
                             return this.rail_home(&id, event.position(), window, cx);
                         }
                         this.assistants.asked_at = Some(event.position());
@@ -593,7 +593,7 @@ impl Workspace {
         use super::assistants::Act;
         let snapshot = self.assistants.store.read();
         let Some(one) = snapshot.get(id).filter(|one| one.is_active() && self.machine.is_none()) else { return };
-        if self.show_current_home(id, window, cx) {
+        if one.allowed.len() <= 1 && self.show_current_home(id, window, cx) {
             return;
         }
         let act = self.assistant_act(id.as_str(), cx);
@@ -628,6 +628,27 @@ impl Workspace {
                     this.open_assistant_sheet(Some(edit_id.clone()), window, cx);
                 }).ok();
             }));
+            let mut menu = menu;
+            if one.allowed.len() > 1 {
+                for (index, place) in one.allowed.iter().enumerate() {
+                    let target = id.clone();
+                    let grant = place.clone();
+                    let open = owner.clone();
+                    let label = self.assistant_folder_choice(one, &place.root);
+                    menu = menu.item(controls::menu_item(move |_, _| {
+                        probe::named(controls::menu_line(label.clone(), Default::default(), true, theme), || format!("assistant-home-folder-{index}"))
+                    }).on_click(move |_, window, cx| {
+                        open.update(cx, |this, cx| {
+                            this.close_tab_menu(window, cx);
+                            let act = this.assistant_act_in(target.as_str(), Some(&grant.project), cx);
+                            if !this.assistants.store.read().get(&target).is_some_and(|one| one.allowed.contains(&grant)) {
+                                return this.rail_home(&target, at, window, cx);
+                            }
+                            this.assistant_do(act, window, cx);
+                        }).ok();
+                    }));
+                }
+            }
             let menu = if start || repair {
                 let target = id.clone();
                 let create = owner.clone();

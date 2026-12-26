@@ -793,27 +793,20 @@ impl Workspace {
         }
     }
 
-    /// The folder that an assistant is opened in: the Project of the folder that the person is in, where the assistant is allowed there; else the one Project it has, or the one it was
-    /// last tied in. None where it is allowed in no Project, for a Project is what it needs to work in.
-    fn assistant_folder(&self, one: &Assistant, cx: &gpui_kit::App) -> Option<PathBuf> {
-        let roots: Vec<PathBuf> = one.allowed.iter().map(|allowed| PathBuf::from(&allowed.root)).collect();
-        let here = self.memory_key_of(self.current_directory(cx).as_deref());
-        if let Some(here) = here.as_ref().filter(|here| roots.iter().any(|root| root == *here)) {
-            return Some(here.clone());
-        }
-        opening::last_folder(one).map(Path::to_path_buf).or_else(|| roots.into_iter().next())
-    }
-
     /// What a press on an assistant comes to, decided from what the window holds. Nothing is started, opened or written here, so that looking at the assistants costs no agent, and a test reads
     /// the decision without one being started.
     pub(super) fn assistant_act(&self, id: &str, cx: &gpui_kit::App) -> Act {
+        self.assistant_act_in(id, None, cx)
+    }
+
+    pub(super) fn assistant_act_in(&self, id: &str, selected: Option<&ProjectId>, cx: &gpui_kit::App) -> Act {
         let gone = || Act::Refuse(tr!("That assistant is not there any more").to_string());
         let Some(id) = AssistantId::parse(id) else { return gone() };
         if self.machine.is_some() {
             return Act::Refuse(tr!("Not available while this window shows another Computer").to_string());
         }
         let snapshot = self.assistants.store.read();
-        if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused)
+        if selected.is_none() && let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused)
             && let Some(tie) = self.tie_of_pane(pane, &snapshot, cx).filter(|tie| tie.assistant == id)
             && !(self.stopped_before_session(pane, cx) && snapshot.binding_of(&id, Part::Talks, &tie.project)
                 .is_some_and(|binding| binding.conversation.is_some()))
@@ -824,14 +817,24 @@ impl Workspace {
         if !one.is_active() {
             return Act::Restore { id, revision: one.revision };
         }
-        let Some(folder) = self.assistant_folder(&one, cx) else { return Act::Allow(id) };
-        // A Thread that was begun for it, in this Project and with the agent that it talks with, and has not said its conversation yet is the one that opens: a second press does not begin another
-        // agent. One that was begun in another Project, or before the assistant was given another agent, is not the Thread that it has here.
-        let project = one.allowed.iter().find(|allowed| Path::new(&allowed.root) == folder.as_path()).map(|allowed| &allowed.project);
+        if one.allowed.is_empty() && selected.is_none() {
+            return Act::Allow(id);
+        }
+        let here = self.memory_key_of(self.current_directory(cx).as_deref());
+        // A named Thread can be resumed from outside its Project. Never use
+        // recency to create a first conversation or to override a menu choice.
+        let recent = selected.is_none() && one.allowed.len() > 1 && one.opening_folder(None, here.as_deref()).is_none();
+        let fallback = if recent { opening::last_folder(&one) } else { None };
+        let Some(folder) = one.opening_folder(selected, fallback.or(here.as_deref())) else {
+            return Act::Refuse(tr!("Choose an allowed folder from the assistant menu").to_string());
+        };
+        let Some(clear) = one.opening_clearance(folder).filter(|clear| selected.is_none_or(|project| project == &clear.project)) else {
+            return Act::Refuse(tr!("Restore the folder or update the assistant’s folders in Settings").to_string());
+        };
         let candidates = self.assistants.pending.iter().rev().filter(|waiting| {
-            waiting.parent.is_none() && waiting.id == id && Some(&waiting.cleared.project) == project && waiting.still_holds(&one) && self.panes.contains_key(&waiting.pane)
+            waiting.parent.is_none() && waiting.id == id && waiting.cleared == clear && waiting.still_holds(&one) && self.panes.contains_key(&waiting.pane)
         });
-        let saved = project.and_then(|project| snapshot.binding_of(&id, Part::Talks, project))
+        let saved = snapshot.binding_of(&id, Part::Talks, &clear.project)
             .is_some_and(|binding| binding.conversation.is_some());
         let waiting = super::assistant_space::pending(candidates, saved, |waiting| {
             self.stopped_before_session(waiting.pane, cx)
@@ -852,7 +855,7 @@ impl Workspace {
             Some((health, off)) => Facts { health: Some(health), switched_off: *off, ..Facts::default() },
             None => Facts::default(),
         };
-        match opening::plan(&snapshot, &id, "", &folder, &facts) {
+        match opening::plan(&snapshot, &id, "", folder, &facts) {
             Opening::Stopped(Refused::Agent(blocked)) => {
                 let words = format!("{}: {}", one.name, why_words(&blocked.why, &lines::agent_name(&key)));
                 Act::Repair { words, id, next: blocked.next, key }
@@ -901,6 +904,7 @@ impl Workspace {
                     None => Act::Refuse(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name)),
                 }
             }
+            Opening::Begin { .. } if recent => Act::Refuse(tr!("Choose an allowed folder from the assistant menu").to_string()),
             Opening::Begin { talks, cleared, .. } => match self.assistant_entry(&talks.agent) {
                 Some(entry) => {
                     let line = self.assistant_launch_line(&entry, &talks);
