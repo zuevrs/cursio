@@ -152,10 +152,11 @@ fn route_among(rows: &[ModelRow], current: &ModelRow) -> Option<ChipRoute> {
         let whole = Route { provider: provider.clone(), id }.text();
         [row.group.trim().to_string(), provider, end, whole]
     };
+    // A group on one route can be the last segment of another. Compare the actual
+    // short choices across columns before falling back to the full safe route.
     let mine = ways(current);
-    let theirs: Vec<[String; 4]> = twins.iter().filter(|row| !std::ptr::eq(**row, current)).map(|row| ways(*row)).collect();
-    let at = (0..mine.len()).find(|&way| !mine[way].is_empty() && theirs.iter().all(|other| !same_words(&other[way], &mine[way])))?;
-    let short = mine[at].clone();
+    let theirs: Vec<_> = twins.into_iter().filter(|row| !std::ptr::eq(*row, current)).map(ways).collect();
+    let short = mine[distinct_route(&mine, &theirs)?].clone();
     // The tooltip says where the model comes from as its route reads, with the provider that the agent listed it under in front of that where the route does not say it already.
     let [label, _, _, route] = &mine;
     let whole = if route.is_empty() {
@@ -166,6 +167,34 @@ fn route_among(rows: &[ModelRow], current: &ModelRow) -> Option<ChipRoute> {
         format!("{label} \u{b7} {route}")
     };
     Some(ChipRoute { short, whole })
+}
+
+fn distinct_route(mine: &[String; 4], theirs: &[[String; 4]]) -> Option<usize> {
+    let keys = |parts: &[String; 4]| parts.each_ref().map(|word| crate::fold::lower(word.trim()));
+    route_index(&keys(mine), &theirs.iter().map(keys).collect::<Vec<_>>())
+}
+
+fn route_index(mine: &[String; 4], theirs: &[[String; 4]]) -> Option<usize> {
+    let unique = |at: usize| !mine[at].is_empty() && theirs.iter().all(|other| other[at] != mine[at]);
+    let at = (0..mine.len()).find(|&at| unique(at))?;
+    let ambiguous = theirs.iter().flatten().any(|word| word == &mine[at]);
+    Some(if ambiguous && unique(3) { 3 } else { at })
+}
+
+#[cfg(test)]
+mod route_tests {
+    use super::route_index;
+
+    #[test]
+    fn a_group_and_another_routes_model_id_must_not_identify_both_choices() {
+        let a = ["flash", "", "alpha", "local/alpha"].map(String::from);
+        let b = ["", "", "flash", "remote/flash"].map(String::from);
+        let first = route_index(&a, std::slice::from_ref(&b)).unwrap();
+        let second = route_index(&b, std::slice::from_ref(&a)).unwrap();
+        assert_ne!(a[first], b[second]);
+        let hidden = std::array::from_fn(|_| String::new());
+        assert!(route_index(&hidden, &[a, b]).is_none());
+    }
 }
 
 /// The ellipsis that stands where the middle of a name was taken out.

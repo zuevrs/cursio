@@ -115,7 +115,17 @@ pub(super) fn rows(control: &chat_options::ModelControl) -> Vec<Row> {
     }
     // Fast mode is no part of the model's list: it is a button of the fixed row above the levels (`Foot::Fast`), so an agent with no model to choose has no row of it.
     if !control.rows.is_empty() {
-        let value = control.rows.iter().find(|row| row.current).map_or_else(|| control.chip.clone(), |row| row.title.clone());
+        let value = control.rows.iter().find(|row| row.current).map_or_else(|| control.chip.clone(), |row| {
+            // The first menu clips on the right. Keep the model first on spaced provider
+            // paths, using the same sibling rules as the chip with room for the full name.
+            if let Some((provider, model)) = row.title.split_once(" / ") {
+                let compact = chat_options::chip_name(&row.title, &control.names(), row.title.chars().count());
+                if compact == model.trim() || compact.strip_prefix(model.trim()).is_some_and(|tail| tail.starts_with(" · ")) {
+                    return format!("{} · {}", model.trim(), provider.trim());
+                }
+            }
+            row.title.clone()
+        });
         rows.push(Row { part: Part::Model, value });
     }
     rows
