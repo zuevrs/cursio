@@ -8,6 +8,7 @@ pub(crate) struct Progress {
     start: Option<u64>,
     latest: u64,
     verified: bool,
+    reviewed: bool,
     since: Option<Instant>,
     reminded: bool,
     invalid: bool,
@@ -27,8 +28,23 @@ impl Progress {
         self.since = None;
     }
 
+    /// A review can end in rejection without a Worked event. A previous
+    /// click can no longer stand for the outcome, even after the ask closes.
+    pub(crate) fn review(&mut self, now: Instant) {
+        if !self.invalid && !self.reviewed && self.start.is_some() {
+            self.reviewed = true;
+            self.since = Some(now);
+        }
+    }
+
+    /// The agent can stream between tools. Wait for its terminal reply once
+    /// work or review has started. Verified host observations still go out.
+    pub(crate) fn defer_stream(&self) -> bool {
+        self.invalid || self.reviewed || self.start.is_some_and(|start| self.latest > start)
+    }
+
     pub(crate) fn single_step(&self) -> bool {
-        !self.invalid && self.verified && self.start.is_some_and(|start| self.latest.saturating_sub(start) == 1)
+        !self.invalid && !self.reviewed && self.verified && self.start.is_some_and(|start| self.latest.saturating_sub(start) == 1)
     }
 
     /// The caller supplies only the label of a changed button under the same
@@ -68,6 +84,34 @@ impl Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_preserves_the_final_outcome_and_consumes_hidden_work() {
+        let now = Instant::now();
+        let limit = Duration::from_secs(3);
+        for count in 0..17 {
+            let mut turn = Progress::default();
+            turn.begin(30, now);
+            assert!(!turn.defer_stream());
+            for sequence in 31..31 + count {
+                assert!(turn.observe(sequence, Some("β7"), "β7 / Iris", now));
+                assert!(turn.defer_stream());
+                assert_eq!(turn.single_step(), sequence == 31);
+            }
+            // Rejection may leave the sequence exactly where it was.
+            turn.review(now);
+            assert!(turn.defer_stream());
+            assert!(!turn.single_step());
+            let hidden = 31 + count;
+            assert!(!turn.observe(hidden, None, "Iris", now));
+            turn.review(now + limit);
+            assert!(!turn.observe(hidden, Some("Iris"), "Iris", now + limit));
+            assert!(turn.due(now + limit, limit));
+            assert!(turn.observe(hidden + 1, Some("Iris"), "Iris", now + limit));
+            assert!(!turn.single_step());
+            assert!(!turn.due(now + limit + limit, limit));
+        }
+    }
 
     #[test]
     fn sparse_verification_and_correction() {

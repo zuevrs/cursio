@@ -32,6 +32,8 @@ use crate::assistant_triggers::watch::Disk;
 use crate::assistant_triggers::{Fault as WakeFault, history, one_line};
 use std::collections::HashMap;
 
+mod recovery;
+
 /// How often the triggers that are on are stepped, in seconds: well inside the gap that still counts as time that the computer was awake (`driver::STEP_GAP`), and no slower than the files are looked at.
 const STEP_EVERY: u64 = crate::assistant_triggers::watch::LOOK_EVERY as u64;
 
@@ -129,12 +131,7 @@ impl Clock {
         if book.all().iter().any(Trigger::is_enabled) || book.receipts().iter().any(|line| line.stage.is_open()) {
             return true;
         }
-        let mut interrupted = book.receipts().iter().filter(|line| line.stage == Stage::Interrupted).peekable();
-        if interrupted.peek().is_none() {
-            return false;
-        }
-        let tasks = self.stores.tasks.read();
-        interrupted.any(|line| line.resumed(tasks.all()))
+        recovery::pending(&book, || self.stores.tasks.read())
     }
 
     /// Tests of the offers alone do not need to redraw the card.
@@ -358,15 +355,17 @@ impl Workspace {
     /// rule of a person's own gave its yes to is begun, once, as any request that nobody spoke is, while its approval holds (`Clock::held`). Every other run waits for the press of its card.
     fn triggers_stepped(&mut self, fresh: Vec<Fresh>, changed: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.assistants.notes.in_step = false;
-        if fresh.is_empty() {
-            if changed && self.assistants.notes.card.is_some() {
-                self.notes_reload();
-                cx.notify();
-            }
+        if fresh.is_empty() && !changed {
             return;
         }
+        // Settlement alone can restore a pending preview or change a result
+        // in the personal Thread, even with the background card closed.
         self.delegate.forget();
         self.notes_reload();
+        if fresh.is_empty() {
+            cx.notify();
+            return;
+        }
         // The yes of the rule was given at the offer, and what a person did to the trigger since is looked at once more right before the begin: a run is begun only while its approval holds.
         let clock = self.assistants.notes.wake.clock();
         for run in fresh.iter().filter(|run| run.by_rule) {

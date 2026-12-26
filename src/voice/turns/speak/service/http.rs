@@ -1,0 +1,107 @@
+//! One HTTP transaction on a literal IPv4 loopback address. No resolver, proxy,
+//! credentials, redirects, retries or read-until-close audio.
+use super::{Connection, Duration, Instant, TcpStream};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Mutex;
+
+const MAX_PCM: usize = 24_000 * 2 * 60;
+const MAX_METADATA: usize = 16 * 1024;
+
+pub(super) fn post(port: u16, body: String, until: Instant, socket: &Mutex<Connection>) -> Option<Vec<u8>> {
+    if socket.lock().ok()?.stopped || Instant::now() >= until { return None; }
+    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(1)).ok()?;
+    {
+        let mut connection = socket.lock().ok()?;
+        if connection.stopped || Instant::now() >= until { return None; }
+        connection.stream = Some(stream.try_clone().ok()?);
+    }
+    let request = format!(
+        "POST /v1/audio/speech HTTP/1.1\r\nHost: {addr}\r\nUser-Agent: Cursio\r\nConnection: close\r\nContent-Type: application/json\r\nAccept: audio/pcm, application/octet-stream\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+    stream.set_write_timeout(Some(Duration::from_secs(2))).ok()?;
+    stream.write_all(request.as_bytes()).ok()?;
+    if socket.lock().ok()?.stopped || Instant::now() >= until { return None; }
+    stream.write_all(body.as_bytes()).ok()?;
+    let result = recording(BufReader::new(Timed(stream, until)));
+    socket.lock().ok()?.stream.take();
+    result
+}
+
+struct Timed(TcpStream, Instant);
+
+impl Read for Timed {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let left = self.1.checked_duration_since(Instant::now()).ok_or(std::io::ErrorKind::TimedOut)?;
+        self.0.set_read_timeout(Some(left))?;
+        self.0.read(buf)
+    }
+}
+
+fn line(reader: &mut impl BufRead, budget: &mut usize) -> Option<String> {
+    let mut bytes = Vec::new();
+    let n = reader.take(*budget as u64).read_until(b'\n', &mut bytes).ok()?;
+    *budget -= n;
+    let value = bytes.strip_suffix(b"\r\n")?;
+    if !value.iter().all(|b| b.is_ascii_graphic() || matches!(b, b' ' | b'\t')) { return None; }
+    String::from_utf8(value.to_vec()).ok()
+}
+
+pub(super) fn recording(mut reader: impl BufRead) -> Option<Vec<u8>> {
+    let mut budget = MAX_METADATA;
+    let status = line(&mut reader, &mut budget)?;
+    let mut parts = status.split(' ');
+    if !matches!(parts.next()?, "HTTP/1.1" | "HTTP/1.0") || parts.next()? != "200" { return None; }
+    let mut length = None;
+    let mut chunked = false;
+    let mut audio = false;
+    loop {
+        let header = line(&mut reader, &mut budget)?;
+        if header.is_empty() { break; }
+        let (key, value) = header.split_once(':')?;
+        if key.is_empty() || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') { return None; }
+        let value = value.trim();
+        match key.to_ascii_lowercase().as_str() {
+            "content-length" if length.is_none() && value.bytes().all(|b| b.is_ascii_digit()) => {
+                length = Some(value.parse::<usize>().ok()?);
+            }
+            "transfer-encoding" if !chunked && value.eq_ignore_ascii_case("chunked") => chunked = true,
+            "content-type" if !audio => {
+                audio = matches!(value.to_ascii_lowercase().as_str(), "audio/pcm" | "application/octet-stream" | "audio/raw");
+                if !audio { return None; }
+            }
+            "content-type" | "transfer-encoding" | "content-length" | "content-encoding" | "content-range" => return None,
+            _ => {}
+        }
+    }
+    if !audio || chunked == length.is_some() { return None; }
+    // 24 kHz mono signed little-endian PCM. Reject ambiguous framing, a partial
+    // sample and silent or container responses before creating an audio queue.
+    let mut pcm = Vec::new();
+    loop {
+        let size = if let Some(size) = length {
+            size
+        } else {
+            let digits = line(&mut reader, &mut budget)?;
+            if !digits.bytes().all(|b| b.is_ascii_hexdigit()) { return None; }
+            let size = usize::from_str_radix(&digits, 16).ok()?;
+            if size == 0 {
+                if !line(&mut reader, &mut budget)?.is_empty() { return None; }
+                break;
+            }
+            size
+        };
+        if size > MAX_PCM - pcm.len() { return None; }
+        let start = pcm.len();
+        pcm.resize(start + size, 0);
+        reader.read_exact(&mut pcm[start..]).ok()?;
+        if !chunked { break; }
+        if !line(&mut reader, &mut budget)?.is_empty() { return None; }
+    }
+    if pcm.len() % 2 != 0 || !pcm.iter().any(|&b| b != 0) || pcm.starts_with(b"RIFF") || pcm.starts_with(b"OggS") {
+        return None;
+    }
+    Some(pcm)
+}

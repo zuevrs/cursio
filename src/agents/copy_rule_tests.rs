@@ -128,9 +128,87 @@ fn what_the_shell_said_is_kept_by_the_name_of_a_cards_program_and_a_shell_that_d
     assert_eq!(said, vec![("opencode".to_string(), far.clone())], "the shell's latest word stands");
     assert!(!said_after(&mut said, &asked, &answered(&[], Some(Why::TimedOut))), "a shell that was not done says nothing new, and what was known stays");
     assert_eq!(said, vec![("opencode".to_string(), far.clone())]);
+    let mismatch = answered(&[("opencode", Path::new("/other/bin/claude"))], Some(Why::TimedOut));
+    assert!(!said_after(&mut said, &asked, &mismatch));
+    assert_eq!(said[0].1, far);
     let not_asked: Vec<String> = vec!["git".to_string()];
     assert!(!said_after(&mut said, &not_asked, &answered(&[], None)), "a program that was not asked about is not taken back by an answer that does not name it");
     assert_eq!(said.len(), 1);
     assert!(said_after(&mut said, &asked, &answered(&[], None)), "a shell that ended and gave no way has none: the copy is let go");
     assert!(said.is_empty());
+}
+
+#[test]
+fn a_shell_directory_alias_tracks_replacements_only_inside_the_search() {
+    use std::os::unix::fs::symlink;
+    let scratch = Scratch::new("shell-directory-alias");
+    let root = scratch.create();
+    let fallback = program(&root.join("fallback"), "opencode");
+    let current = program(&root.join("release a"), "opencode");
+    let next = program(&root.join("release b"), "opencode");
+    let alias = root.join("active");
+    let dirs = [root.join("fallback"), root.join("release a"), root.join("release b")];
+    let _shell = say(&[("opencode", &alias.join("opencode"))]);
+    let check = |expected: &Path| {
+        assert_eq!(find("opencode", &dirs).as_deref(), Some(expected));
+        assert_eq!(table_says(&dirs), Some(Seen::At(expected.to_owned())));
+    };
+    symlink(&dirs[1], &alias).unwrap();
+    check(&current);
+    assert_eq!(find_all("opencode", &dirs)[0], current);
+    assert_eq!(find("opencode", &[dirs[0].clone(), alias.clone()]), Some(alias.join("opencode")));
+    std::fs::remove_file(&alias).unwrap();
+    symlink(&alias, &alias).unwrap();
+    check(&fallback);
+    std::fs::remove_file(&alias).unwrap();
+    symlink(&dirs[2], &alias).unwrap();
+    check(&next);
+    let other = program(&dirs[0], "claude");
+    program(&dirs[2], "claude");
+    assert_eq!(find("claude", &dirs), Some(other));
+    // A link to the same executable from a different folder is not a directory alias.
+    std::fs::remove_file(&alias).unwrap();
+    std::fs::create_dir(&alias).unwrap();
+    symlink(&next, alias.join("opencode")).unwrap();
+    check(&fallback);
+    let _wrong = say(&[("opencode", &dirs[2].join("claude"))]);
+    check(&fallback);
+}
+
+#[test]
+fn a_silent_selected_folder_does_not_replace_a_known_launcher_with_another_copy() {
+    use super::kept_programs::{Wanted, asked_in, look_in};
+    let scratch = Scratch::new("copy-retry");
+    let root = scratch.create();
+    let dirs = [root.join("other"), root.join("selected")];
+    let other = program(&dirs[0], "opencode");
+    let selected = program(&dirs[1], "opencode");
+    let _shell = say(&[("opencode", &selected)]);
+    let wanted = [(Wanted::Name("opencode".into()), Some(Seen::At(selected.clone())))];
+    let held = dirs[1].clone();
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let wait = std::sync::Mutex::new(wait);
+    let answers = asked_in(&dirs, crate::testkit::slack_for(Duration::from_millis(250)), &wanted, move |dir, in_path, words| {
+        if dir == held {
+            let _ = wait.lock().unwrap().recv();
+        }
+        look_in(dir, in_path, words)
+    });
+    drop(release);
+    assert_eq!(answers, vec![None]);
+    std::fs::remove_file(&selected).unwrap();
+    assert_eq!(table_says(&dirs), Some(Seen::At(other)));
+    program(&dirs[1], "opencode");
+    assert_eq!(table_says(&dirs), Some(Seen::At(selected)));
+}
+
+#[test]
+fn different_native_paths_cannot_share_a_launcher_answer_when_displayed_alike() {
+    use super::kept_programs::group_of;
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let left = OsStr::from_bytes(b"/bin/\xfe/tools");
+    let right = OsStr::from_bytes(b"/bin/\xff/tools");
+    assert_eq!(left.to_string_lossy(), right.to_string_lossy());
+    assert_ne!(group_of(Some(left), false), group_of(Some(right), false));
 }

@@ -337,11 +337,25 @@ fn offered_by(keeper: &dyn recall::Keeper, owner: &AssistantId, project: &Projec
 /// Whether what the task `id` carries of its assistant's decisions is what `keeper` offers that assistant now, in the Project that the preview was made for: each at the revision and with the words that
 /// were shown, and every rule that applies among them (`carry::hold`). A task that carries none, or whose words were let go of when its Thread began, is held to nothing. The answer, where it is not, is
 /// the notes that are still as they were. The records are read from the yes that holds the preview, so that it is the same check wherever it is asked.
-fn decisions_hold(grants: &Grants, keeper: &dyn recall::Keeper, id: &OperationId) -> Result<(), BTreeSet<String>> {
+fn decisions_hold(grants: &Grants, keeper: &dyn recall::Keeper, id: &OperationId, attempt: Option<&str>) -> Result<(), BTreeSet<String>> {
     let (owner, project, carried) = {
         let book = grants.read();
-        let Some(grant) = book.of_operation(id) else { return Ok(()) };
-        let Some(preview) = grant.shown.as_ref().filter(|preview| !preview.decisions().is_empty()) else { return Ok(()) };
+        // Historical tasks may have released the brief. At dispatch only the
+        // live grant for this exact start can establish that no notes go along.
+        let preview = book.of_operation(id).and_then(|grant| grant.shown.as_ref().map(|preview| (grant, preview)));
+        let Some((grant, preview)) = preview else {
+            return if attempt.is_some() { Err(BTreeSet::new()) } else { Ok(()) };
+        };
+        if let Some(expected) = attempt {
+            if !matches!(&grant.state, GrantState::Starting { key, .. } if key == expected)
+                || preview.digest() != grant.preview || preview.brief_digest() != grant.brief || !preview.intact()
+            {
+                return Err(BTreeSet::new());
+            }
+        }
+        if preview.decisions().is_empty() {
+            return Ok(());
+        }
         (grant.owner.clone(), grant.project.clone(), preview.decisions().to_vec())
     };
     carry::hold(&carried, &offered_by(keeper, &owner, &project))
@@ -367,7 +381,7 @@ impl Starter for Late<'_> {
     }
 
     fn start(&self, request: &StartRequest<'_>) -> Result<Started, Failed> {
-        if decisions_hold(self.grants, self.keeper, request.id).is_err() {
+        if decisions_hold(self.grants, self.keeper, request.id, Some(request.key)).is_err() {
             return Err(Failed::Nothing(refused_words(&changed_decision())));
         }
         self.inner.start(request)
@@ -1111,7 +1125,7 @@ impl Workspace {
     /// applies among them. Nothing is asked of a task that carries none, or that was begun (what was told to a Thread cannot be taken back, and no check says it can). The answer, where it is not, is the notes
     /// that are still as they were.
     fn delegate_decisions_hold(&self, id: &OperationId) -> Result<(), BTreeSet<String>> {
-        decisions_hold(&self.delegate.stores.grants, &*self.assistants.keeper, id)
+        decisions_hold(&self.delegate.stores.grants, &*self.assistants.keeper, id, None)
     }
 
     /// What was carried is not what the keeper says now: nothing is handed over, and the card is made again with what is true now. The notes that changed or were taken back are not chosen any more, so
@@ -1293,7 +1307,17 @@ impl Workspace {
                 return;
             }
         };
-        let Some(record) = offered.iter().find(|record| record.id == id) else { return };
+        let Some(record) = offered.iter().find(|record| record.id == id) else {
+            // A vanished offer cannot authorize a change to the selected set.
+            // A removed row was verified against this operation's preview above.
+            if add {
+                self.delegate.forget();
+                cx.notify();
+            } else {
+                self.delegate_stale(&operation, &changed_decision(), cx);
+            }
+            return;
+        };
         // A decision may have changed between a note and a rule since the press was drawn.
         if record.revision != revision {
             self.delegate_stale(&operation, &changed_decision(), cx);
@@ -1458,6 +1482,12 @@ impl Workspace {
         }
     }
 
+
+    pub(super) fn delegate_knows_start(&self, id: &OperationId, key: &str) -> bool {
+        self.delegate.starting.iter().any(|one| &one.id == id && one.key == key)
+            || self.delegate.begun.iter().any(|one| &one.id == id && one.key == key)
+    }
+
     /// Begins the Thread of a task behind the tab in front, in the mode that holds it to what the card promised, and waits for it to say its conversation (`delegate_look_after`).
     fn delegate_start_here(&mut self, job: StartJob, back: SyncSender<Result<Started, Failed>>, window: &mut Window, cx: &mut Context<Self>) {
         let nothing = |words: String| Failed::Nothing(words);
@@ -1470,7 +1500,10 @@ impl Workspace {
             let _ = back.send(Err(Failed::Unknown(tr!("This start is being made already").to_string())));
             return;
         }
-        let Some(owner) = self.delegate.stores.tasks.read().get(&job.id).map(|task| task.owner.clone()) else {
+        let Some(owner) = self.delegate.stores.tasks.read().get(&job.id).filter(|task| {
+            task.phase == Phase::Waiting && task.has_start_claim() && task.child.is_none() && task.executor.agent == job.agent
+                && task.start.as_ref().is_some_and(|mark| mark.key == job.key && mark.run == self.delegate.run)
+        }).map(|task| task.owner.clone()) else {
             let _ = back.send(Err(nothing(tr!("This task is unavailable").to_string())));
             return;
         };
@@ -1554,7 +1587,9 @@ impl Workspace {
         let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) else {
             return Err(Failed::Nothing(tr!("That Thread is not open here").to_string()));
         };
-        terminal.update(cx, |terminal, _| terminal.send_chat(&chat::Input::Cancel));
+        if !terminal.update(cx, |terminal, _| terminal.send_chat(&chat::Input::Cancel)) {
+            return Err(Failed::Nothing(tr!("The Thread could not receive the stop request").to_string()));
+        }
         self.delegate.stopped.insert(job.key.clone(), job.clone());
         Ok(())
     }
@@ -1645,7 +1680,7 @@ impl Workspace {
     }
 
     /// Looks at the Threads that were begun, now and while any is there: a start that waits is answered when the Thread says its conversation, a question is told when it opens, and the end is told once.
-    fn delegate_watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn delegate_watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.delegate.watching {
             return;
         }
@@ -1673,7 +1708,7 @@ impl Workspace {
                     let _ = start.back.send(Ok(Started { native }));
                 }
                 Some((None, true)) | None => {
-                    let _ = start.back.send(Err(Failed::Nothing(tr!("The agent ended before it said that the Thread was there").to_string())));
+                    let _ = start.back.send(Err(Failed::Unknown(tr!("The agent ended before it said that the Thread was there").to_string())));
                 }
                 Some((None, false)) if start.since.elapsed() > START_WAIT => {
                     let _ = start.back.send(Err(Failed::Unknown(tr!("The Thread did not say that it was there in time").to_string())));
@@ -1832,7 +1867,7 @@ impl Workspace {
         // A session that is told again from its beginning (the link to the pane was found again) is the same conversation, and has none of the rows that the window made for it: the results of its tasks that
         // were told in it are put back once its rows stand still (`delegate_restore_results`).
         let replayed = self.delegate.replayed.insert(entity, replays).is_some_and(|before| before != replays);
-        if self.delegate.told.get(&entity).is_some_and(|known| known.session == session && known.provider == provider) {
+        if self.delegate.restored && self.delegate.told.get(&entity).is_some_and(|known| known.session == session && known.provider == provider) {
             if replayed && self.delegate_restore_later(pane, cx) {
                 self.delegate_watch(window, cx);
             }
@@ -1857,23 +1892,41 @@ impl Workspace {
         let (stores, run) = (self.delegate.stores.clone(), self.delegate.run.clone());
         let work = cx.background_executor().spawn(async move {
             let dispatcher = Dispatcher::new(&stores.tasks, &stores.people, &*doors, &*doors, &run).reporting_to(&*doors);
-            if first {
+            let recovered = if first {
                 // What a run that was cut short left marked is settled from what became of the Threads (the tasks first, which adopt the Thread of a start that had no answer), and the yes's and the rules
                 // that no longer hold are taken back.
-                dispatcher.restore_window().ok();
+                let recovered = dispatcher.restore_window().is_ok();
                 with_handoffs(&stores, &run, &*doors, |handoffs| {
                     handoffs.restore();
                     handoffs.refresh();
                 });
-            }
-            dispatcher.deliver_owed().ok();
+                recovered
+            } else { true };
+            dispatcher.deliver_owed().is_ok() && recovered
         });
         cx.spawn_in(window, async move |this, cx| {
-            work.await;
+            let restored = work.await;
             this.update_in(cx, |this, window, cx| {
                 this.delegate.forget();
-                if first && this.delegate_restore_later(pane, cx) {
-                    this.delegate_watch(window, cx);
+                if !restored {
+                    // A read or write failed. The next session announcement can retry.
+                    this.delegate.restored = false;
+                }
+                if first {
+                    // Either conversation can arrive during the background read.
+                    // A recovered child needs its watcher even if it arrived first.
+                    let tasks = this.delegate.stores.tasks.read();
+                    let sessions: Vec<_> = this.panes.iter().filter_map(|(id, held)| {
+                        let key = held.terminal.entity_id();
+                        this.delegate.told.get(&key).map(|one| (*id, one.session.clone()))
+                    }).collect();
+                    let mut watch = this.delegate_restore_later(pane, cx);
+                    for (id, session) in sessions {
+                        watch |= this.delegate_relink(&tasks, &session, id, cx);
+                    }
+                    if watch {
+                        this.delegate_watch(window, cx);
+                    }
                 }
                 cx.notify();
             })
@@ -1998,7 +2051,7 @@ impl Workspace {
     /// The Threads of the tasks that the conversation `session` is a part of, as far as they are open here, are tied again, and those that were at work are looked after again. The Thread in `pane` is
     /// either the one that handed work out, and the Threads that did it are its helpers, or the one that did it, and it is a helper of the Thread that handed it out where that is open: whichever of
     /// the two says its conversation first, the other is found when it does. Says whether there are any to look after.
-    fn delegate_relink(&mut self, tasks: &crate::assistant_tasks::book::Book, session: &str, pane: PaneId, cx: &mut Context<Self>) -> bool {
+    pub(super) fn delegate_relink(&mut self, tasks: &crate::assistant_tasks::book::Book, session: &str, pane: PaneId, cx: &mut Context<Self>) -> bool {
         // Either side may have opened first. Their agents may even have given the two sides the same id.
         let mine: Vec<(OperationId, u32, Link, bool, Caller)> = tasks
             .all()
@@ -2009,7 +2062,7 @@ impl Workspace {
                     return None;
                 }
                 let link = Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread: child.native.clone() };
-                Some((task.id.clone(), task.round, link, matches!(task.phase, Phase::Running | Phase::NeedsAnswer), task.caller.clone()))
+                Some((task.id.clone(), task.round, link, matches!(task.phase, Phase::Running | Phase::NeedsAnswer) || task.reason == Some(crate::assistant_tasks::phase::Reason::StopUnproven), task.caller.clone()))
             })
             .collect();
         let mut watch = false;

@@ -28,9 +28,48 @@ pub(crate) fn accept_ask(fresh: bool, shown: bool) -> bool {
     fresh != shown
 }
 
+// Keep the routing requirement in the opaque system name. The in-memory
+// address can be evicted or lost on restart while the OS still has the banner.
+pub(crate) fn banner_name(tag: &str, serial: u64, bound: bool) -> String {
+    let prefix = if bound { "r" } else { "" };
+    format!("{tag}#{prefix}{serial}")
+}
+
+pub(crate) fn ask_name(id: &str, bound: bool) -> String {
+    if bound && let Some((pane, number)) = id.rsplit_once('#') {
+        return format!("cursio:{pane}#r{number}");
+    }
+    format!("cursio:{id}")
+}
+
+pub(crate) fn serial(suffix: &str) -> bool {
+    let digits = suffix.strip_prefix('r').unwrap_or(suffix);
+    !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+pub(crate) fn can_open(name: &str, has_recipient: bool) -> bool {
+    has_recipient || !name.rsplit_once('#').is_some_and(|(_, suffix)| suffix.starts_with('r'))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lost_address_must_not_reveal_a_reused_pane() {
+        let pane = notify::tag(None, 93);
+        let bound = banner_name(&pane, 781, true);
+        let ordinary = banner_name(&pane, 782, false);
+        assert!(can_open(&ordinary, false));
+        assert!(can_open(&bound, true));
+        assert!(!can_open(&bound, false));
+        assert_eq!(notify::untag(&bound), Some((None, 93)));
+        let ask = ask_name(":93#888", true);
+        assert!(!can_open(&ask, false));
+        assert_eq!(notify::untag(&ask), Some((None, 93)));
+        assert!(!serial("r"));
+        assert!(!serial("r9/2"));
+    }
 
     #[test]
     fn raise_update_remove_and_retry() {

@@ -3883,6 +3883,7 @@ impl Workspace {
         let close_note = self.close_note_of_tab(ix, cx);
         // The lines that add-ons put in the menu of a row of a plugin's list, which only that list has: none where the window's own list is drawn.
         let add_ons = self.plugin_list_slots(cx).menu_lines();
+        let actions = self.assistant_tab_actions(tab_now.focused, cx);
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0));
@@ -3898,6 +3899,9 @@ impl Workspace {
                         line_this.update(cx, |this, cx| this.tab_menu_do(TabDo::Beside, tab, window, cx)).ok();
                     }),
                 ));
+            }
+            if let Some(item) = actions {
+                lines.push((tab_menu_group(TabDo::Rename), item));
             }
             for (label, key, what, enabled) in items {
                 let line_this = this.clone();

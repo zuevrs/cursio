@@ -5,10 +5,13 @@
 //! behind it, each time the answer had run out. Here the ask is made by a thread of its own, one at a time. Whoever wants the answer takes the last one at once, even when it has
 //! run out, and the next is found meanwhile. Only the first ask, with no answer yet to take, is waited for, by everyone who needs it and for a bounded time.
 
+use std::path::PathBuf;
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 struct State {
+    /// The terminal probe belongs to the shell copy that started it.
+    program: Option<PathBuf>,
     /// The last answer, and when it was found.
     last: Option<(Instant, bool)>,
     /// An ask is on its way, so that no second one is begun.
@@ -24,7 +27,7 @@ pub(crate) struct Remembered {
 
 impl Remembered {
     pub(crate) const fn new() -> Self {
-        Remembered { state: Mutex::new(State { last: None, asking: false }), ended: Condvar::new() }
+        Remembered { state: Mutex::new(State { program: None, last: None, asking: false }), ended: Condvar::new() }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -35,8 +38,22 @@ impl Remembered {
     /// together). With no answer yet, the ask that is on its way (or the one that this call begins) is waited for, at most `wait`; where it did not come in time the answer
     /// is `false`, which is what the callers do when they know nothing of the program.
     pub(crate) fn get(&'static self, fresh: Duration, wait: Duration, ask: fn() -> bool) -> bool {
+        let program = super::copies::shell_folder("codex");
+        let began = Instant::now();
         let (known, begin) = {
-            let mut state = self.lock();
+            // Share the wait budget with an older probe. Let it finish under its
+            // original key before starting the first probe of the new copy.
+            let (mut state, _) = self
+                .ended
+                .wait_timeout_while(self.lock(), wait, |state| state.asking && state.program != program)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if state.asking && state.program != program {
+                return false;
+            }
+            if state.program != program {
+                state.last = None;
+                state.program = program.clone();
+            }
             let begin = !state.asking && state.last.is_none_or(|(when, _)| when.elapsed() >= fresh);
             state.asking |= begin;
             (state.last, begin)
@@ -50,9 +67,9 @@ impl Remembered {
         // Here nothing is known, and an ask is on its way: it ends with an answer, or without one when it fell, and either way those who wait are told.
         let (state, _) = self
             .ended
-            .wait_timeout_while(self.lock(), wait, |state| state.last.is_none() && state.asking)
+            .wait_timeout_while(self.lock(), wait.saturating_sub(began.elapsed()), |state| state.program == program && state.last.is_none() && state.asking)
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.last.is_some_and(|(_, answer)| answer)
+        state.program == program && state.last.is_some_and(|(_, answer)| answer)
     }
 
     /// Begins the ask on a thread of its own. Where the computer has no thread to give (a person's own limit on processes), the ask is made here, as it was before.

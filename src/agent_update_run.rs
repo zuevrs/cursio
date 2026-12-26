@@ -259,9 +259,40 @@ fn spelt_in(shell: &Path, line: &str, found: impl Fn(&str) -> Option<PathBuf>, h
     crate::os_shell::launch_line_for_c(shell, line, found, held).map_err(|refused| refused.why())
 }
 
-/// The program that is started for a line: the shell, what goes before the line, and the line as ONE argument. Nothing else is ever run (no `sudo` in front, no
-/// second command after), and it begins in the person's home as a new Terminal does, so that a version manager answers for no project's folder. An error is a line that
-/// is not started because the folder holds a program that the line would run in place of the one that was chosen (`spelt`).
+// A bare name can be shadowed even when the working directory is empty.
+// Native programs take argv directly. Batch shims need cmd's outer quotes
+// and delayed expansion disabled, including for names containing '!'.
+#[cfg(any(windows, test))]
+fn batch_line(path: &Path, args: &str) -> Result<String, String> {
+    let path = crate::os_shell::path_for_cmd(path).map_err(|error| error.why())?;
+    Ok(format!(r#"""{path}" {args}""#))
+}
+
+#[cfg(windows)]
+fn selected_command(shell: &Path, path: &Path, args: &str) -> Result<Command, String> {
+    let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+    if extension.eq_ignore_ascii_case("exe") || extension.eq_ignore_ascii_case("com") {
+        let mut process = crate::os_exec::command(path);
+        process.args(args.split_ascii_whitespace());
+        return Ok(process);
+    }
+    if extension.eq_ignore_ascii_case("ps1") && crate::os_shell::dialect_of(shell) == crate::os_shell::Dialect::PowerShell {
+        let mut process = crate::os_exec::command(shell);
+        process.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-File"]).arg(path).args(args.split_ascii_whitespace());
+        return Ok(process);
+    }
+    if extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat") {
+        let shell = crate::os_shell::cmd_program();
+        let mut process = crate::os_exec::command(&shell);
+        process.args(["/D", "/V:OFF", "/S", "/C"]);
+        crate::os_shell::push_line(&mut process, &shell, &batch_line(path, args)?);
+        return Ok(process);
+    }
+    Err(crate::update_check::agents::OTHER_COPY.into())
+}
+
+/// Run the selected self-updater or the card's package command in the home
+/// folder, outside any project's version-manager settings.
 #[cfg(test)]
 fn process_for(shell: &Path, flags: &[&str], line: &str) -> Result<Command, String> {
     process_for_copy(shell, flags, line, None)
@@ -273,24 +304,29 @@ fn process_for_copy(shell: &Path, flags: &[&str], line: &str, selected: Option<&
     let begins_in = if home.is_dir() { Some(home.clone()) } else { std::env::current_dir().ok() };
     // A login shell can put the old copy back at the front. Pass the
     // selected file as data, including spaces and shell metacharacters.
-    let line = match selected {
+    let mut process = if let Some(selected_path) = selected {
+        if !selected_path.is_absolute() {
+            return Err(crate::update_check::agents::OTHER_COPY.into());
+        }
+        let args = update_args(line).ok_or_else(|| crate::update_check::agents::OTHER_COPY.to_string())?;
         #[cfg(unix)]
-        Some(_) => {
-            // Only literal arguments from the card are allowed past the quoted path.
-            let args = match line {
-                "opencode upgrade" => "upgrade",
-                "pi update --self" => "update --self",
-                _ => "update",
-            };
-            format!(r#""$CURSIO_UPDATE_PROGRAM" {args}"#)
+        {
+            let mut process = crate::os_exec::command(shell);
+            process.args(flags);
+            crate::os_shell::push_line(&mut process, shell, &format!(r#""$CURSIO_UPDATE_PROGRAM" {args}"#));
+            process
         }
         #[cfg(windows)]
-        Some(path) => spelt_in(shell, line, |_| Some(path.to_path_buf()), crate::os_shell::held_in(begins_in.as_deref()))?,
-        _ => spelt(shell, line, begins_in.as_deref())?,
+        {
+            selected_command(shell, selected_path, args)?
+        }
+    } else {
+        let line = spelt(shell, line, begins_in.as_deref())?;
+        let mut process = crate::os_exec::command(shell);
+        process.args(flags);
+        crate::os_shell::push_line(&mut process, shell, &line);
+        process
     };
-    let mut process = crate::os_exec::command(shell);
-    process.args(flags);
-    crate::os_shell::push_line(&mut process, shell, &line);
     if home.is_dir() {
         process.current_dir(home);
     }
@@ -594,10 +630,10 @@ pub fn brewed_words(brew: &str) -> String {
 
 /// Self-updaters must run the same file we probe. Package-manager
 /// commands keep their own executable and installation rules.
-fn self_update(line: &str) -> bool {
-    let Some((binary, args)) = line.split_once(' ') else { return false };
-    matches!(args, "update" | "upgrade" | "update --self")
-        && crate::vendors::by_binary(binary).is_some_and(|id| id.spec().update_line == Some(line))
+fn update_args(line: &str) -> Option<&str> {
+    let (binary, args) = line.split_once(' ')?;
+    (matches!(args, "update" | "upgrade" | "update --self")
+        && crate::vendors::by_binary(binary).is_some_and(|id| id.spec().update_line == Some(line))).then_some(args)
 }
 
 /// `update` for the agent whose card is `install`ed in the ways it names, with its program at `program` (where the shell finds it, if it does): a copy from Homebrew is not given the card's npm line,
@@ -618,9 +654,8 @@ pub fn update_of(
     {
         return State::Failed { why: brewed_words(brew) };
     }
-    if let Some(path) = program.filter(|path| path.is_absolute())
-        && self_update(line)
-    {
+    if update_args(line).is_some() {
+        let Some(path) = program.filter(|path| path.is_absolute()) else { return State::NeedsTerminal(Needs::Way) };
         return came_to(way.run_with(line, Some(path)), before, read);
     }
     update(way, line, before, read)

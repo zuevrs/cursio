@@ -317,7 +317,7 @@ impl Workspace {
 
     /// The layout and what it says as text, where that is not what was written last. None where the window keeps no layout, has no tab, or has
     /// nothing new to write.
-    fn layout_to_save(&mut self, cx: &gpui_kit::App) -> Option<(State, String)> {
+    pub(super) fn layout_to_save(&mut self, cx: &gpui_kit::App) -> Option<(State, String)> {
         if !self.persist || (self.tabs.is_empty() && !self.has_moved_agents()) {
             return None;
         }

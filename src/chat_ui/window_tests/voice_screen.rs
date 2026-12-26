@@ -170,6 +170,25 @@ fn the_picture_the_ring_and_the_step_are_drawn_while_the_share_holds_them_and_go
 }
 
 #[gpui_kit::test]
+fn a_spoken_request_cannot_upgrade_an_independent_window_during_a_call(cx: &mut TestAppContext) {
+    let (_held, _guard, handle, view) = talking_in_a_share(cx);
+    let request = |cx: &mut TestAppContext| {
+        cx.update(|cx| view.update(cx, |this, cx| this.screen_needs(share::Needs { authority: true, approval: false }, cx)));
+    };
+    request(cx);
+    assert!(matches!(step(), share::Step::Live(live) if live.asking.is_none()));
+    show(cx, handle, &view, None);
+    request(cx);
+    let old = share::with(|ui| ui.live().unwrap().asking.as_ref().unwrap().id);
+    show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
+    share::with(|ui| {
+        assert!(ui.live().unwrap().asking.is_none());
+        assert_eq!(ui.intend(share::Intent::Allow(old)), None);
+        assert_eq!(ui.live().unwrap().reach, share::Reach::Look);
+    });
+}
+
+#[gpui_kit::test]
 fn a_share_that_predates_the_call_cannot_give_it_control(cx: &mut TestAppContext) {
     let (held, _guard, handle, view) = talking_in_a_share(cx);
     assert_eq!(voice_of(&view).access, share::Reach::Look, "a window is lent to be looked at");

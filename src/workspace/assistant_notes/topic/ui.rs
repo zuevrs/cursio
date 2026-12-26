@@ -12,6 +12,8 @@ pub(in super::super) struct Topics {
     pub(in super::super) index: Index,
     pub(in super::super) panel: Option<Panel>,
     pub(in super::super) document: Option<String>,
+    pub(in super::super) file: Option<std::io::Result<Rc<crate::assistant_memory::topic_files::Document>>>,
+    pub(in super::super) review: Option<super::document::Review>,
     failed: bool,
     problem: Option<String>,
     undo: Option<Index>,
@@ -20,7 +22,7 @@ pub(in super::super) struct Topics {
 impl Topics {
     pub(in super::super) fn open(id: &AssistantId) -> Self {
         let index = Index::load(id);
-        Self { document: None, failed: index.is_err(), index: index.unwrap_or_default(), panel: None, undo: None, problem: None }
+        Self { document: None, file: None, review: None, failed: index.is_err(), index: index.unwrap_or_default(), panel: None, undo: None, problem: None }
     }
 
     pub(in super::super) fn refresh(&mut self, id: &AssistantId) {
@@ -256,16 +258,17 @@ impl Workspace {
         card.topics = next;
         card.removing = None;
         card.choosing = None;
+        self.open_markdown(false);
     }
 
     pub(in super::super) fn leave_topic(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(card) = self.assistants.notes.card.as_mut() { card.topics.document = None; }
         self.reload_topic_rows();
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         if anchor_of(&card.base, &card.id, card.project()).is_err() {
             self.leave_assistant_notes(window, cx);
             return;
         }
-        card.topics.document = None;
         window.focus(&card.focus, cx);
         cx.notify();
     }
@@ -317,6 +320,27 @@ impl Workspace {
                 }));
         }
         out.push(header.into_any_element());
+        if matches!(card.topics.file, Some(Err(_))) {
+            out.push(Self::notes_line(tr!("Private Markdown unavailable or changed on disk.").into(), self.theme.warn));
+            out.push(self.notes_button("assistant-notes-topic-reset".into(), tr!("Rebuild from Memory"), widgets::Kind::Secondary, cx,
+                |this, _, cx| {
+                    this.open_markdown(true);
+                    cx.notify();
+                }));
+        } else if card.topics.file.is_some() {
+            out.push(Self::notes_line(tr!("Private Markdown").into(), self.theme.text_dim));
+        }
+        if let Some(edit) = &card.edit
+            && let Some(one) = card.book.get(&edit.id)
+            && rows.iter().any(|(_, row)| row.id == edit.id && row.revision == edit.seen)
+        {
+            out.push(Self::notes_line(tr!("Current decision").into(), self.theme.text_dim));
+            out.push(self.notes_words(&one.text, "assistant-notes-topic-before".into()));
+            if let Some(review) = &card.topics.review {
+                out.push(Self::notes_line(tr!("Proposed replacement").into(), self.theme.warn));
+                out.push(self.notes_words(&review.words, "assistant-notes-topic-after".into()));
+            }
+        }
         if blocked {
             out.push(Self::notes_line(tr!("Copy requires approved decisions without sensitive text.").into(), self.theme.text_dim));
         }

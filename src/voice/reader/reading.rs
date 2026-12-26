@@ -91,16 +91,15 @@ impl Reading {
         if self.stage != Stage::Reading {
             return;
         }
-        // A piece that has just ended is over: what comes after it is what a continue says.
-        for (id, how) in voice.poll() {
-            if self.speaking == Some(id) && how == Spoke::Finished {
-                self.speaking = None;
-                self.at += 1;
+        // Drain the pending result without starting the next sentence.
+        if self.advance(voice) {
+            if self.is_over() {
+                return;
             }
-        }
-        if self.at >= self.pieces.len() {
-            self.finish(End::Done { skipped: self.skipped.clone() });
-            return;
+            if self.at >= self.pieces.len() {
+                self.complete();
+                return;
+            }
         }
         if let Some(id) = self.speaking.take() {
             voice.stop(id);
@@ -136,31 +135,32 @@ impl Reading {
         if self.stage != Stage::Reading {
             return false;
         }
-        let mut changed = false;
-        for (id, how) in voice.poll() {
-            // What is told of a piece that is not the live one (an old one, one that a pause cut, another reading's) is nothing.
-            if self.speaking != Some(id) || self.stage != Stage::Reading {
-                continue;
+        if !self.advance(voice) {
+            return false;
+        }
+        if !self.is_over() {
+            self.say(voice);
+        }
+        true
+    }
+
+    fn advance(&mut self, voice: &mut dyn Speaker) -> bool {
+        let Some(current) = self.speaking else { return false };
+        let Some((_, how)) = voice.poll().into_iter().find(|(id, _)| *id == current) else { return false };
+        self.speaking = None;
+        match how {
+            Spoke::Finished => {
+                self.spoke = true;
+                self.at += 1;
             }
-            self.speaking = None;
-            changed = true;
-            match how {
-                Spoke::Finished => {
+            Spoke::Cut => self.finish(End::Taken),
+            Spoke::Failed(no) => {
+                if self.pass_over(no) {
                     self.at += 1;
-                    self.say(voice);
-                }
-                // Cut by the system, or by something else that has the voice: it is not this reading's to go on with.
-                Spoke::Cut => self.finish(End::Taken),
-                Spoke::Failed(no) => {
-                    if !self.pass_over(no) {
-                        continue;
-                    }
-                    self.at += 1;
-                    self.say(voice);
                 }
             }
         }
-        changed
+        true
     }
 
     pub(crate) fn stage(&self) -> &Stage {
@@ -203,7 +203,6 @@ impl Reading {
             match voice.speak(id, &piece.text, &piece.language) {
                 Ok(()) => {
                     self.speaking = Some(id);
-                    self.spoke = true;
                     self.stage = Stage::Reading;
                     return;
                 }
@@ -215,6 +214,10 @@ impl Reading {
                 }
             }
         }
+        self.complete();
+    }
+
+    fn complete(&mut self) {
         let how = match (self.spoke, self.refused.take()) {
             (false, Some(no)) => End::Failed(Why::Voice(no)),
             _ => End::Done { skipped: self.skipped.clone() },

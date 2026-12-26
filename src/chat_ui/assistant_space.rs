@@ -48,7 +48,7 @@ pub type Source = Rc<dyn Fn(&App, bool) -> Option<Given>>;
 pub enum Act {
     /// The tab, or the way (page or conversation), changed: the window keeps it for this assistant.
     Viewed(View),
-    DraftResult(Transfer),
+    DraftResult(Vec<Transfer>),
     NewConversation,
     Edit,
     Agent,
@@ -320,15 +320,15 @@ impl ChatView {
     }
 
     pub(crate) fn finish_proof(&mut self, request: u64, key: String, title: String, lines: Vec<String>,
-        allowed: Rc<dyn Fn(&App) -> bool>, cx: &mut Context<Self>) {
+        allowed: Rc<dyn Fn(&App) -> bool>, review: Option<super::evidence::ReviewAction>, cx: &mut Context<Self>) {
         if self.evidence.request == request && self.space_is_up() {
-            self.evidence.proof = Some(super::evidence::SavedPage { key, title, lines, allowed });
+            self.evidence.proof = Some(super::evidence::SavedPage { key, title, lines, allowed, review });
             cx.notify();
         }
     }
 
     fn result_page(&self, space: &Space, cx: &mut Context<Self>) -> Option<Vec<AnyElement>> {
-        let super::evidence::SavedPage { key, title, lines, allowed } = self.evidence.proof.as_ref()?;
+        let super::evidence::SavedPage { key, title, lines, allowed, review } = self.evidence.proof.as_ref()?;
         if !space.tasks.iter().chain(&space.older_tasks).any(|task| task.key == *key) || !allowed(cx) {
             return None;
         }
@@ -365,6 +365,43 @@ impl ChatView {
             details = details.child(named(item, move || format!("assistant-proof-row-{index}")));
         }
         rows.push(details.into_any_element());
+        if let Some(review) = review {
+            for (id, label, decision) in [
+                ("assistant-proof-approve", tr!("Approve Worktree changes"), true),
+                ("assistant-proof-decline", tr!("Decline Worktree changes"), false),
+            ] {
+                let act = review.clone();
+                let allowed = allowed.clone();
+                let request = self.evidence.request;
+                let button = div().id(id).tab_index(0)
+                    .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
+                    .cursor_pointer().text_color(theme.text).child(label.to_string())
+                    .on_key_down(cx.listener({
+                        let act = act.clone();
+                        let allowed = allowed.clone();
+                        move |view, event: &KeyDownEvent, _, cx| {
+                            if connections::activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held)
+                                && view.evidence.request == request && allowed(cx) {
+                                cx.stop_propagation();
+                                view.clear_proof();
+                                cx.notify();
+                                act(decision, cx);
+                            }
+                        }
+                    }))
+                    .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        if view.evidence.request == request && allowed(cx) {
+                            view.clear_proof();
+                            cx.notify();
+                            act(decision, cx);
+                        }
+                    }));
+                rows.push(named(button, move || id.to_string()).into_any_element());
+            }
+        }
+        rows.push(self.page_line("assistant-proof-thread".to_string(), None, tr!("Open Thread").to_string(), None,
+            Some(Go::TaskThread(key.clone())), cx));
         let refresh = self.page_line("assistant-proof-refresh".to_string(), None, tr!("Refresh").to_string(), None, Some(Go::Task(key.clone())), cx);
         rows.push(refresh);
         Some(rows)
@@ -911,6 +948,9 @@ impl ChatView {
         let theme = self.theme;
         if let Some(field) = &self.assistant_page.search {
             let words = model_search::words_of(field.read(cx).text());
+            if let Some(rows) = self.context_rows(space, &words, cx) {
+                return rows;
+            }
             if !words.is_empty() {
                 return self.history_hits(space, &words, cx);
             }
@@ -927,7 +967,7 @@ impl ChatView {
             return self.space_settings(space, margin, cx);
         }
         let proof = self.result_page(space, cx);
-        let search = self.assistant_page.search.as_ref().filter(|_| proof.is_none()).map(|field| self.history_bar(field, cx));
+        let search = self.assistant_page.search.as_ref().filter(|_| proof.is_none()).map(|field| self.history_bar(field, space, cx));
         let top = in_column(div().w_full().px(px(margin)).flex().flex_col().child(self.space_head(space, cx)).child(self.space_tabs(space, cx)).children(search));
         let history_visible = tab == PageTab::History && proof.is_none();
         let showing_result = proof.is_some();

@@ -1,6 +1,13 @@
 //! A dropped response can belong to a prompt already running remotely.
 //! Reconnecting the transport does not authorize replaying its side effects.
 
+/// The adapter accepts case and separator variants of the protocol enum.
+/// A different tag describes failure to open the stream in the first place.
+pub(super) fn disconnected(tag: &str) -> bool {
+    tag.bytes().filter(|byte| !matches!(byte, b'_' | b'-'))
+        .map(|byte| byte.to_ascii_lowercase()).eq(b"responsestreamdisconnected".iter().copied())
+}
+
 pub(super) fn expired(text: &str) -> bool {
     says_any(text, &["token has expired", "token expired", "token_expired", "expired_token", "invalid_grant", "session has expired"])
 }
@@ -54,6 +61,16 @@ pub(super) fn has(text: &str, phrase: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_broken_stream_implies_possible_delivery() {
+        for tag in ["ResponseStreamDisconnected", "response-stream-disconnected", "response_stream_disconnected"] {
+            assert!(disconnected(tag));
+        }
+        for tag in ["responseStreamConnectionFailed", "responseStreamDisconnectedLater", "responseStreamDisconnected\0"] {
+            assert!(!disconnected(tag));
+        }
+    }
 
     #[test]
     fn bounded_diagnostics_fail_closed_even_at_a_multibyte_cut() {

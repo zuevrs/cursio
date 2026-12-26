@@ -181,6 +181,7 @@ pub enum Ink {
 pub enum Go {
     /// The task, by its id: its question, its card or its result, wherever it stands now.
     Task(String),
+    TaskThread(String),
     Background(crate::assistant_triggers::record::TriggerId),
     /// The conversation of a binding, by its id.
     Conversation(String),
@@ -498,7 +499,7 @@ pub fn build(facts: &Facts<'_>) -> Space {
     }
     tasks.sort_by(|a, b| a.stand.rank().cmp(&b.stand.rank()).then(b.at.cmp(&a.at)).then_with(|| a.key.cmp(&b.key)));
 
-    let mut notes: Vec<Note> = facts.decisions.iter().filter(|one_of| one_of.owner == one.id && one_of.project == *facts.project).map(note_of).collect();
+    let mut notes: Vec<Note> = facts.decisions.iter().filter(|one_of| one_of.state != Said::Retired && one_of.owner == one.id && one_of.project == *facts.project).map(note_of).collect();
     notes.sort_by(|a, b| b.waits.cmp(&a.waits).then(b.at.cmp(&a.at)).then_with(|| a.key.cmp(&b.key)));
 
     let asking: Vec<Item> = tasks.iter().filter(|item| item.stand.asks_you()).cloned().collect();

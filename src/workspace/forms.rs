@@ -30,23 +30,24 @@ impl Workspace {
         })
     }
 
-    fn resume_field(&self, id: PaneId, session: Option<&str>, cx: &gpui_kit::App) -> Option<ResumeDraft> {
+    fn resume_field(&self, id: PaneId, session: Option<&str>, target: Option<&str>, cx: &gpui_kit::App) -> Option<ResumeDraft> {
         let pane = self.panes.get(&id)?;
         if session.is_some() && pane.terminal.read(cx).session() != session {
             return None;
         }
         let field = pane.chat.as_ref()?.read(cx).field_for_resume(cx)?;
-        Some(ResumeDraft::new(self.resume_origin(id, cx)?, field))
+        Some(ResumeDraft::new(self.resume_origin(id, cx)?, target, field))
     }
 
     fn offer_resume_field(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pane) = self.panes.get_mut(&id) else { return };
         let Some(chat) = pane.chat.clone() else { return };
-        if pane.resume_draft.is_none() || !pane.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.awaiting_declaration && log.session.is_some()) {
+        if pane.resume_draft.is_none() || !pane.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.awaiting_declaration && log.session.as_deref().is_some_and(|id| !id.trim().is_empty())) {
             return;
         }
+        let terminal = pane.terminal.clone();
         let Some(saved) = pane.resume_draft.take() else { return };
-        if let Some(field) = saved.into_field(self.resume_origin(id, cx)) {
+        if let Some(field) = saved.into_field(self.resume_origin(id, cx), terminal.read(cx).session()) {
             chat.update(cx, |chat, cx| chat.restore_resume_field(field, window, cx));
         }
     }
@@ -57,11 +58,12 @@ impl Workspace {
         &mut self,
         id: PaneId,
         session: Option<&str>,
+        target: Option<&str>,
         window: &mut Window,
         cx: &mut Context<Self>,
         begin: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) -> Option<PaneId>,
     ) -> Option<PaneId> {
-        let saved = self.resume_field(id, session, cx);
+        let saved = self.resume_field(id, session, target, cx);
         // A failed launch may end before Hello. Only an untouched retry can
         // continue that handoff. Its eventual destination still has to match.
         let retry = self.panes.get_mut(&id).and_then(|pane| {
@@ -1224,7 +1226,7 @@ impl Workspace {
         if !self.switch_of(id, cx).is_some_and(|switch| exact_chat_command(switch.product, recorded.as_deref()).is_some()) {
             return terminal.update(cx, |terminal, cx| terminal.note(tr!(crate::chat_states::NOT_RESUMED_UNKNOWN), cx));
         }
-        if let Some(new) = self.begin_resume(id, session.as_deref(), window, cx, |this, window, cx| this.begin_again_in_place(id, window, cx))
+        if let Some(new) = self.begin_resume(id, session.as_deref(), None, window, cx, |this, window, cx| this.begin_again_in_place(id, window, cx))
             && let Some(pane) = self.panes.get(&new)
         {
             pane.terminal.update(cx, |terminal, _| terminal.begins_anew());

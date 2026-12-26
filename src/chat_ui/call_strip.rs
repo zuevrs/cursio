@@ -597,7 +597,11 @@ impl ChatView {
         let begun = |model: Option<&Model>| matches!(model.map(|model| &model.what), Some(What::Call { .. }));
         let begins = begun(model.as_ref()) && !begun(self.call.as_ref());
         let previous = self.screen_call();
+        let was_talking = self.in_conversation();
         self.call = model;
+        if !was_talking && self.in_conversation() {
+            self.withdraw_screen_authority(cx);
+        }
         if let Some(call) = previous.filter(|old| Some(*old) != self.screen_call()) {
             self.release_call_screen(call, cx);
         }

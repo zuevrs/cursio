@@ -204,6 +204,7 @@ fn every_place_is_a_parameter_of_the_script_with_the_systems_own_path() {
     assert_eq!(words[0], "-c");
     assert!(words[1].contains("kill -0 \"$pid\""), "the second word is the script");
     assert!(!words[1].contains(&world.app.display().to_string()) && !words[1].contains(VERSION), "no place and no version is spliced into the text of the script");
+    let attempt = super::standing::identity_of(&pending_file(&world.root)).unwrap();
     assert_eq!(
         words[2..],
         [
@@ -219,6 +220,8 @@ fn every_place_is_a_parameter_of_the_script_with_the_systems_own_path() {
             "7".to_string(),
             PUT_BACK.to_string(),
             super::relaunch::marker_for(&world.app, VERSION).unwrap().trim_end().to_string(),
+            super::relaunch::folder_id(&world.replaced.previous).unwrap(),
+            format!("{}:{}", attempt.0, attempt.1),
         ]
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "/usr/bin:/bin", "the helper runs with the system's own folders");
@@ -370,4 +373,26 @@ fn a_new_build_that_does_not_come_up_leaves_the_old_app_with_the_way_back_of_the
     assert_eq!(who(&world.replaced.previous), "older", "the way back that the update before kept is the way back of the old app again");
     assert_eq!(who(&staged(&world.root, &world.app, VERSION).unwrap()), "new", "the new build waits in its stage");
     assert!(!held.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn the_next_attempt_at_the_same_release_keeps_its_own_marker() {
+    let world = world("mac-start-next-attempt");
+    let pending = pending_file(&world.root);
+    let sibling = world.base.join("Elsewhere.app");
+    std::fs::create_dir(&sibling).unwrap();
+    let marker = super::relaunch::marker_for(&world.app, VERSION).unwrap();
+    std::fs::write(&pending, &marker).unwrap();
+    let first = world.base.join("first");
+    assert!(!super::relaunch::acknowledge(&world.root, VERSION, || {
+        std::fs::rename(&pending, &first).unwrap();
+        std::fs::write(&pending, &marker).unwrap();
+        Some(world.app.clone())
+    }));
+    assert_eq!(std::fs::read_to_string(&pending).unwrap(), marker);
+    assert!(!super::relaunch::acknowledge(&world.root, VERSION, || Some(sibling)));
+    assert!(super::relaunch::acknowledge(&world.root, VERSION, || Some(world.app.clone())));
+    assert!(first.is_file());
+    assert_eq!(who(&world.replaced.previous), "old");
 }

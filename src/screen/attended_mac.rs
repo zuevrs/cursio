@@ -241,6 +241,8 @@ impl Fit {
 /// Why a request was not done. Each has a `code` that a program may rely on and `words` for a person.
 #[derive(Debug)]
 enum Refusal {
+    /// AX accepted the press, but the lease no longer allows checking its effect.
+    Sent(Box<Refusal>),
     BadRequest(String),
     Version,
     UnknownKey(String),
@@ -290,8 +292,16 @@ enum Refusal {
 }
 
 impl Refusal {
+    fn cause(&self) -> &Self {
+        match self {
+            Self::Sent(why) => why,
+            other => other,
+        }
+    }
+
     fn code(&self) -> &'static str {
         match self {
+            Refusal::Sent(cause) => cause.code(),
             Refusal::BadRequest(_) => "bad_request",
             Refusal::Version => "version",
             Refusal::UnknownKey(_) => "unknown_key",
@@ -334,6 +344,7 @@ impl Refusal {
 
     fn words(&self) -> String {
         match self {
+            Refusal::Sent(cause) => format!("The press was sent. Its effect is unknown. Do not repeat it. {}", cause.words()),
             Refusal::BadRequest(what) => format!("the request is not understood: {what}"),
             Refusal::Version => format!("this speaks version {VERSION} of the request only"),
             Refusal::UnknownKey(key) => {
@@ -523,7 +534,7 @@ fn done(tree: Option<String>, evidence: Value) -> Value {
 }
 
 fn refuse(why: &Refusal, state: State) -> Value {
-    if matches!(why, Refusal::NoAccess | Refusal::NoRecording) {
+    if matches!(why.cause(), Refusal::NoAccess | Refusal::NoRecording) {
         return json!({ "ok": false, "reason": why.words(), "code": why.code() });
     }
     json!({ "ok": false, "reason": why.words(), "evidence": { "code": why.code(), "state": state.word() } })
@@ -1530,7 +1541,7 @@ fn handle_in(session: &mut Session, mac: &mut impl Mac, request: &Value) -> Valu
         Op::Replay => act(session, mac, &request, true),
     };
     served.unwrap_or_else(|why| {
-        if matches!(why, Refusal::NoAccess | Refusal::NoRecording | Refusal::WrongTree | Refusal::NoWindow | Refusal::Interrupted | Refusal::Expired) {
+        if matches!(why.cause(), Refusal::NoAccess | Refusal::NoRecording | Refusal::WrongTree | Refusal::NoWindow | Refusal::Interrupted | Refusal::Expired) {
             session.pictures.forget_all();
             *session.mark() = None;
             session.interlock.cell().epoch += 1;
@@ -2983,17 +2994,19 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
         session.pictures.forget_all();
         *session.mark() = None;
     }
-    if interlock.read().0 == State::Paused(Why::Focus) {
-        return Err(Refusal::Paused(Why::Focus));
-    }
-    if !mac.can_control() {
-        return Err(Refusal::NoAccess);
-    }
-    if !interlock.unchanged_since(expected) {
-        return Err(Refusal::Interrupted);
-    }
-    if mac.now_ms() >= armed.ends_at {
-        return Err(Refusal::Expired);
+    let stopped = if interlock.read().0 == State::Paused(Why::Focus) {
+        Some(Refusal::Paused(Why::Focus))
+    } else if !mac.can_control() {
+        Some(Refusal::NoAccess)
+    } else if !interlock.unchanged_since(expected) {
+        Some(Refusal::Interrupted)
+    } else if mac.now_ms() >= armed.ends_at {
+        Some(Refusal::Expired)
+    } else {
+        None
+    };
+    if let Some(why) = stopped {
+        return Err(if matches!(pressed, Ok(Pressed::Done)) { Refusal::Sent(Box::new(why)) } else { why });
     }
     if pressed.map_err(Refusal::Platform)? == Pressed::Another {
         // Nothing was pressed: another element or window stood there, or the person came in, and then it is told as that.
@@ -3701,6 +3714,7 @@ pub(crate) mod tests {
         ax_numbers: bool,
         /// What was really pressed: the window whose tree was walked, and the kind and the name of the element that stood at the end of the path.
         reply_lost: bool,
+        after_delivery: Option<Change>,
         pressed_objects: Vec<(u32, String, String)>,
         /// A change in the app that comes after the last check and before the press, which is when the platform walks the path again.
         after_the_last_check: Option<Change>,
@@ -3835,6 +3849,7 @@ pub(crate) mod tests {
                 unwatches: std::cell::Cell::new(0),
                 ax_numbers: true,
                 reply_lost: false,
+                after_delivery: None,
                 pressed_objects: Vec::new(),
                 after_the_last_check: None,
                 during_first_look: None,
@@ -4063,6 +4078,9 @@ pub(crate) mod tests {
             let object = (at.id, node.role.clone(), node.label());
             self.pressed.push((window.id, path.to_vec()));
             self.pressed_objects.push(object);
+            if let Some(change) = self.after_delivery.take() {
+                change(self);
+            }
             if self.reply_lost {
                 return Err("AX reply lost".into());
             }

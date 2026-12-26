@@ -55,7 +55,7 @@ pub(super) fn height(lines: usize, can_make: bool) -> f32 {
 mod conversations;
 mod repair;
 pub(super) use conversations::Branches;
-use conversations::{toggle, RECENT};
+use conversations::RECENT;
 mod group_menu;
 mod groups;
 mod priority;
@@ -311,7 +311,7 @@ impl Workspace {
                     cx.stop_propagation();
                     let key = key_id.as_str();
                     if this.assistants.branches.open.contains(key) != (event.keystroke.key == "right") {
-                        toggle(&mut this.assistants.branches.open, key);
+                        this.assistants.branches.toggle_open(key);
                         this.save_disclosure(cx);
                         cx.notify();
                     } else if event.keystroke.key == "right" {
@@ -697,7 +697,7 @@ impl Workspace {
             .tip_said(if open { tr!("Show less") } else { tr!("Expand") }, None)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                toggle(&mut this.assistants.branches.open, &key);
+                this.assistants.branches.toggle_open(&key);
                 this.save_disclosure(cx);
                 cx.notify();
             }));
@@ -717,6 +717,18 @@ impl Workspace {
             self.space_conversation(pane, id, cx);
             self.focus_pane(pane, window, cx);
         }
+    }
+
+    fn strip_holder(
+        &self, binding: &crate::assistants::binding::Binding, session: &str, root: &str, cx: &gpui_kit::App,
+    ) -> Result<Option<PaneId>, ()> {
+        search::local_holder(self.panes.iter().filter_map(|(id, pane)| {
+            let terminal = pane.terminal.read(cx);
+            if Self::session_at_work(terminal) != Some(session) { return None }
+            let matches = !self.assistant_waits_for_tie(*id) && Self::assistant_agent_matches(terminal, &binding.who.agent)
+                && terminal.chat().and_then(|chat| chat.folder()).is_some_and(|path| path == std::path::Path::new(root));
+            Some((*id, matches))
+        }))
     }
 
     fn thread_items(&self, line: &Line, cx: &gpui_kit::App) -> Vec<Item> {
@@ -780,14 +792,8 @@ impl Workspace {
             if past.is_some_and(|row| row.cwd != std::path::Path::new(&folder.root)) {
                 continue;
             }
-            let live = self.panes.iter().filter(|(id, _)| !self.assistant_waits_for_tie(**id)).find(|(_, pane)| {
-                let terminal = pane.terminal.read(cx);
-                Self::session_at_work(terminal) == Some(session) && Self::assistant_agent_matches(terminal, &binding.who.agent)
-                    && terminal.chat().and_then(|chat| chat.folder()).is_some_and(|path| path == std::path::Path::new(&folder.root))
-            });
-            if live.is_none() && self.panes.values().any(|pane| Self::session_at_work(pane.terminal.read(cx)) == Some(session)) {
-                continue;
-            }
+            let Ok(holder) = self.strip_holder(binding, session, &folder.root, cx) else { continue };
+            let live = holder.and_then(|id| self.panes.get_key_value(&id));
             let (mark, archived) = self.thread_marks(&binding.who.agent, session, past.map(|p| p.at));
             if archived && !searching {
                 // Leave an open pane in its Project, with its draft intact.
@@ -802,14 +808,23 @@ impl Workspace {
             let made = UNIX_EPOCH.checked_add(std::time::Duration::from_secs(binding.made)).unwrap_or(UNIX_EPOCH);
             let at = past.map_or(made, |p| p.at.max(made));
             let mut detail = if at > UNIX_EPOCH { crate::elapsed::ago_at(now, at) } else { String::new() };
-            if one.allowed.len() > 1 {
+            if searching || one.allowed.len() > 1 {
                 let path = std::path::Path::new(&folder.root);
                 let label = self.folder_label(path);
                 let project = if one.allowed.iter().any(|other| other.project != folder.project
                     && self.folder_label(std::path::Path::new(&other.root)) == label) {
                     folder.root.clone()
                 } else { label };
-                detail = format!("{project} · {detail}");
+                detail = if one.allowed.len() == 1 { project } else { format!("{project} · {detail}") };
+            }
+            // Opening uses the last visited active binding per Project. Pins,
+            // pending launches and display order are independent of that choice.
+            if snapshot.binding_of(&line.id, Part::Talks, &binding.project).is_some_and(|b| b.id == binding.id) {
+                detail = if detail.is_empty() {
+                    tr!("Default Thread").to_owned()
+                } else {
+                    format!("{} · {detail}", tr!("Default Thread"))
+                };
             }
             threads.push(Item {
                 pinned: self.thread_pinned(&mark), visible: true, live: live.filter(|_| binding.is_active()).map(|(pane, _)| *pane),
@@ -947,7 +962,7 @@ impl Workspace {
                     cx.stop_propagation();
                     match &action {
                         Action::More => {
-                            toggle(&mut this.assistants.branches.all, id.as_str());
+                            this.assistants.branches.toggle_all(id.as_str());
                             this.save_disclosure(cx);
                         }
                         Action::Pending(project, pane) => this.visit_pending(&id, project, *pane, window, cx),
@@ -1065,10 +1080,7 @@ impl Workspace {
                 }
                 let Action::Thread(project, key) = item.action else { continue };
                 let Some(binding) = one.bindings.iter().find(|b| b.id.as_str() == key && b.project == project) else { continue };
-                let Some(folder) = one.allowed.iter().find(|f| f.project == project) else { continue };
-                let label = self.folder_label(std::path::Path::new(&folder.root));
-                let project_name = if one.allowed.len() == 1 { label } else { item.detail };
-                let context = format!("#{} · {} · {}", binding.generation, line.name, project_name);
+                let context = format!("#{} · {} · {}", binding.generation, line.name, item.detail);
                 let Some(session) = binding.conversation.as_deref() else { continue };
                 let past = self.assistant_session_row(&binding.who.agent, session);
                 let (_, archived) = self.thread_marks(&binding.who.agent, session, past.map(|p| p.at));
@@ -1117,7 +1129,7 @@ impl Workspace {
         }
         let snapshot = self.assistants.store.read();
         let current = snapshot.get(&row.assistant).filter(|one| one.is_active()).map(|one| one.revision);
-        if self.machine.is_some() || row.target().is_some_and(|target| self.checked_mark(&target).is_none())
+        if self.machine.is_some() || row.target().is_some_and(|target| self.checked_mark(&target, cx).is_none())
             || !search::current(row.revision, current, row.thread.as_ref(), |binding| {
                 crate::assistants::reopen::eligible(&snapshot, &row.assistant, binding)
             })

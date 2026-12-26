@@ -15,6 +15,8 @@
 use super::*;
 mod recovery;
 mod rejoin;
+pub(super) mod run_history;
+mod run_links;
 pub(super) use rejoin::pending;
 pub(super) use recovery::source_is_current;
 use crate::assistant_space::messages::saved;
@@ -170,7 +172,8 @@ impl Workspace {
                     _ => Ink::Quiet,
                 };
                 let trigger = row.trigger.as_deref().and_then(crate::assistant_triggers::record::TriggerId::parse);
-                Ran { trigger, key: row.id, at: row.at, what: row.what, how: super::assistant_notes::outcome_words(row.outcome), ink }
+                let how = run_history::outcome(&row);
+                Ran { trigger, key: row.id, at: row.at, what: row.what, how, ink }
             })
             .collect();
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
@@ -343,7 +346,18 @@ impl Workspace {
             }
             SpaceAct::Open(Go::Decisions) => self.open_assistant_notes_in(tie.assistant.clone(), super::assistant_notes::View::Decisions, Some(&tie.project), window, cx),
             SpaceAct::Open(Go::Background(id)) => self.open_background_run(tie.assistant, &tie.project, id, window, cx),
-            SpaceAct::Open(Go::Task(key)) => self.space_open_task(pane, &tie, &key, window, cx),
+            SpaceAct::Open(Go::Task(key)) => {
+                let task = OperationId::parse(&key).and_then(|id| self.delegate.stores.tasks.read().get(&id).cloned());
+                if let Some(task) = task.filter(|task| task.owner == tie.assistant && task.project == tie.project
+                    && task.place.is_some() && task.is_settled() && task.outcome == Some(crate::assistant_tasks::phase::Outcome::Done)
+                    && task.report.as_ref().is_some_and(|report| report.kind == crate::assistant_tasks::record::Kind::Result))
+                {
+                    self.delegate_saved_result(pane, task, cx);
+                } else {
+                    self.space_open_task(pane, &tie, &key, window, cx);
+                }
+            }
+            SpaceAct::Open(Go::TaskThread(key)) => self.space_open_task(pane, &tie, &key, window, cx),
             SpaceAct::Open(Go::Conversation(binding)) => self.space_open_conversation(pane, &tie, &binding, window, cx),
             SpaceAct::Open(Go::Message(target)) => self.space_open_message(pane, &target, window, cx),
             SpaceAct::Open(Go::Nowhere) => {}
@@ -364,6 +378,19 @@ impl Workspace {
         // The conversation that handed it over, where this Computer holds it open, and the Thread of the work, where there is one.
         let caller = self.delegate_parent_of(&task.caller, cx);
         let helper = task.child.as_ref().filter(|_| task.host.is_empty()).and_then(|child| self.delegate_pane_of(&child.native, &task.executor.agent, cx));
+        if caller == Some(pane) {
+            if self.task_review(pane, &task, window, cx) {
+                return;
+            }
+            // Looking again can repair a missed footer after a failed result write.
+            // Reuse the watcher and the saved round. No input is sent to the helper.
+            if helper.is_some() && task.is_active() && self.delegate_may_read(&task.id) {
+                let latest = self.delegate.stores.tasks.read();
+                if latest.get(&task.id) == Some(&task) && self.delegate_relink(&latest, &task.caller.thread, pane, cx) {
+                    self.delegate_watch(window, cx);
+                }
+            }
+        }
         match Stand::of(&task) {
             Stand::NeedsYou(Need::Answer) => match helper {
                 Some(helper) => self.space_go_to(helper, window, cx),
@@ -658,6 +685,9 @@ impl Workspace {
             None => None,
         };
         let previous = self.panes.keys().copied().collect::<std::collections::HashSet<_>>();
+        let Some(line) = super::assistant_toolbox::access::resume(assistant.as_str(), &past, line) else {
+            return self.space_says(tr!("The assistant tool restrictions did not take effect").to_string(), cx);
+        };
         if let Some(opened) = self.resume_found_with(&past, line, true, false, window, cx) {
             if previous.contains(&opened) {
                 return self.space_says(tr_f!("{name} could not be opened", name = one.name), cx);

@@ -989,6 +989,7 @@ pub enum Pick {
     SubscriptionVoice(String),
     PiperFile(bool, String),
     PiperDisabled(bool),
+    SpeechService(bool),
     /// How fast replies are read aloud (`voice.speech_rate`).
     SpeechRate(config::SpeechRate),
     /// How the wave button begins the next spoken conversation, hands-free or hold to talk (`voice.call_mode`): the way that the person chose last, from the menu of the wave, the gear of the strip or Settings.
@@ -1650,6 +1651,7 @@ impl Pick {
                 Change::Set { table: "voice", key: "piper_disabled", value: Setting::Bool(true) },
             ],
             Pick::PiperDisabled(disabled) => one("voice", "piper_disabled", Setting::Bool(*disabled)),
+            Pick::SpeechService(enabled) => one("voice", "speech_service_enabled", Setting::Bool(*enabled)),
             Pick::SpeechRate(rate) => one("voice", "speech_rate", Setting::Text(rate.word().to_string())),
             Pick::CallMode(mode) => one("voice", "call_mode", Setting::Text(mode.word().to_string())),
             Pick::DictationRecognizer(kind) => one("voice", "recognizer", Setting::Text(kind.word().to_string())),

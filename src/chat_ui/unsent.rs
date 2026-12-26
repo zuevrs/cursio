@@ -248,19 +248,32 @@ impl ChatView {
 
     /// The book is written under every key that the Thread's draft is, and the file of a key that holds nothing of the book's is let go of.
     pub(super) fn sends_save_now(&mut self, cx: &mut Context<Self>) {
+        let _ = self.save_sends_checked(cx);
+    }
+
+    pub(crate) fn save_sends_checked(&mut self, cx: &mut Context<Self>) -> std::io::Result<()> {
         if self.send_owner_pending(cx) {
-            return;
+            // A pending owner must never write under the previous account's keys.
+            return if self.terminal.read(cx).sends().rev() == self.unsent.saved {
+                Ok(())
+            } else {
+                Err(std::io::ErrorKind::NotConnected.into())
+            };
         }
         self.sends_adopt(cx);
-        let Some(state) = crate::scrollsave::draft_state_dir() else { return };
+        let Some(state) = crate::scrollsave::draft_state_dir() else { return Ok(()) };
         let keys = self.draft_keys_all(cx);
         let (rev, records) = {
             let sends = self.terminal.read(cx).sends();
             (sends.rev(), sends.records())
         };
-        if keys.iter().any(|key| !key.is_empty()) && sends_kept::write_in(&state, &keys, &records).is_ok() {
+        if keys.iter().any(|key| !key.is_empty()) {
+            sends_kept::write_in(&state, &keys, &records)?;
             self.unsent.saved = rev;
+        } else if !records.is_empty() {
+            return Err(std::io::ErrorKind::NotConnected.into());
         }
+        Ok(())
     }
 
     /// Writes the book when it has changed since it was last written.

@@ -22,15 +22,42 @@ pub(super) fn contains(root: &Path, cwd: &Path, name: &str) -> bool {
         })
 }
 
+/// Git can still report a tracked deletion below a directory replaced
+/// by a link. Never enter that directory, even when it points back inside.
+/// A genuinely deleted parent has no more components to walk.
+pub(super) fn attributable(root: &Path, cwd: &Path, name: &str) -> bool {
+    if !contains(root, cwd, name) {
+        return false;
+    }
+    let mut parent = root.to_path_buf();
+    let mut parts = Path::new(name).components().peekable();
+    while let Some(part) = parts.next() {
+        if parts.peek().is_none() {
+            break;
+        }
+        parent.push(part);
+        match parent.symlink_metadata() {
+            Ok(meta) if meta.is_dir() && !meta.is_symlink() => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return true,
+            _ => return false,
+        }
+    }
+    true
+}
+
 /// Recheck the target after resolving links. A file under a sibling project
 /// in the same repository is outside a scoped handoff too.
 pub(super) fn review(root: &Path, cwd: &Path, name: &str) -> Option<PathBuf> {
-    if !contains(root, cwd, name) {
+    if !attributable(root, cwd, name) {
         return None;
     }
     let real = root.canonicalize().ok()?;
     let scope = real.join(cwd.strip_prefix(root).ok()?);
-    let file = root.join(name).canonicalize().ok()?;
+    let target = root.join(name);
+    if !target.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let file = target.canonicalize().ok()?;
     let resolved = file.strip_prefix(&real).ok()?.to_str()?;
     (cwd.canonicalize().ok()? == scope && file.starts_with(scope) && file.is_file() && contains(root, cwd, resolved)).then_some(file)
 }
@@ -48,6 +75,37 @@ mod tests {
         assert!(!waiting(false, Some(5), Some(6)));
         assert!(waiting(true, Some(5), Some(6)));
         assert!(!waiting(false, None, None));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deleted_files_and_redirected_parents_are_distinct() {
+        use std::os::unix::fs::symlink;
+        let mark = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("receipt-{}-{mark}", std::process::id()));
+        let project = root.join("client");
+        let nested = project.join("modules");
+        let sibling = root.join("client-next");
+        fs::create_dir_all(&nested).unwrap();
+        fs::create_dir(&sibling).unwrap();
+        let name = "client/modules/data";
+        fs::write(sibling.join("data"), b"foreign").unwrap();
+        fs::remove_dir(&nested).unwrap();
+        assert!(attributable(&root, &project, name));
+        assert!(review(&root, &project, name).is_none());
+        symlink(&sibling, &nested).unwrap();
+        assert!(!attributable(&root, &project, name));
+        assert!(review(&root, &project, name).is_none());
+        fs::remove_file(&nested).unwrap();
+        fs::create_dir(&nested).unwrap();
+        fs::write(project.join("local"), b"unrelated").unwrap();
+        symlink("../local", root.join(name)).unwrap();
+        assert!(review(&root, &project, name).is_none());
+        fs::remove_file(root.join(name)).unwrap();
+        fs::write(root.join(name), b"recovered").unwrap();
+        assert!(review(&root, &project, name).is_some());
+        assert_eq!(fs::read(sibling.join("data")).unwrap(), b"foreign");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

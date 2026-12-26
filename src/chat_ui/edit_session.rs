@@ -21,7 +21,7 @@ pub(super) enum Subject {
     /// A message that waited: its place among all that wait (the engine's, then the window's own), its place among those that wait for the agent to come up where it was one of them,
     /// its words and the files that went with it, and the name that the program gave it where it was a combination of messages (`was`, 0 for any other: it is said again under that name, so that
     /// the program gives back what it was made of).
-    Message { place: usize, held: Option<usize>, words: String, files: Vec<String>, was: u64 },
+    Message { owner: crate::send_policy::Who, place: usize, held: Option<usize>, words: String, files: Vec<String>, was: u64 },
     /// The goal, with the objective that it had, and whether the goal that was is dropped already: Send tells the drop and then the create, and where the link took the drop and not
     /// the create the session stays, and the next press tells the create alone (Cancel makes the goal again as it was).
     Goal { objective: String, dropped: bool },
@@ -74,6 +74,13 @@ impl Session {
         }
     }
 
+    pub(super) fn held_place(&self) -> Option<usize> {
+        match &self.subject {
+            Subject::Message { held, .. } => *held,
+            Subject::Goal { .. } => None,
+        }
+    }
+
     /// The place that the message had in the engine's queue; none for the goal and for a message that waited for the agent to come up (the window's own list has its place).
     pub(super) fn queue_place(&self) -> Option<usize> {
         match &self.subject {
@@ -115,7 +122,10 @@ impl ChatView {
     pub(super) fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(mut session) = self.edit_session.take() else { return false };
         let back = match session.subject.clone() {
-            Subject::Message { place, held, words, files, was } => self.queue_back(place, held, words, files, was, cx),
+            Subject::Message { owner, place, held, words, files, was } => {
+                let message = held::Held { owner, words, files };
+                self.queue_back(place, held, message, was, cx)
+            }
             Subject::Goal { objective, dropped } => !dropped || self.goal_back(objective, cx),
         };
         if !back {
@@ -137,19 +147,21 @@ impl ChatView {
     /// A message that was taken back to be changed stands in the queue again where it stood. Whether it is back: where the link did not take the message nothing was told, and the
     /// session stays for another press (the message is still in the field, with its files). Once it was told it is in the queue, once, and the session is over: a move after it that
     /// the link does not take leaves it where it stands, and it is never told a second time.
-    fn queue_back(&mut self, place: usize, held: Option<usize>, words: String, files: Vec<String>, was: u64, cx: &mut Context<Self>) -> bool {
-        let ready = self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over) && !self.terminal.read(cx).picks_wait;
-        // Still waiting for the agent to come up: it stands among those that wait for it, where it stood.
-        if let Some(at) = held.filter(|_| !ready) {
-            self.hold_again(at, words, files, cx);
+    fn queue_back(&mut self, place: usize, held: Option<usize>, message: held::Held, was: u64, cx: &mut Context<Self>) -> bool {
+        // Cancel restores the original destination even if a different
+        // assistant became ready while the field was open.
+        let now = self.who_now(cx);
+        let changed = !held::matches_owner(&message.owner, &now);
+        if changed || self.terminal.read(cx).chat().is_some_and(|log| log.over) {
+            self.hold_again(held.unwrap_or(place), message, cx);
             return true;
         }
-        // A program that has ended has no queue to take it, and what is told to it is told to nobody: the message waits for the Thread to come back, where the words that are typed in
-        // such a Thread wait (`send_with`), and the engine's queue it came out of is gone with the program.
-        if self.terminal.read(cx).chat().is_some_and(|log| log.over) {
-            self.hold_again(self.held.len(), words, files, cx);
+        if !self.can_flush_held(cx) {
+            let Some(at) = held else { return false };
+            self.hold_again(at, message, cx);
             return true;
         }
+        let held::Held { words, files, .. } = message;
         let end = self.terminal.read(cx).chat().map_or(0, rows::waiting_at_end);
         let say = if was != 0 { chat::Input::SayAgain { text: words.clone(), files, was } } else { chat::Input::Say { text: words.clone(), files } };
         if !self.tell(&say, cx) {

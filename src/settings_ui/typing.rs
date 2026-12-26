@@ -33,6 +33,8 @@ impl SettingsView {
         all.extend(self.catalogue.texts.fields());
         all.extend(self.worktree_commands.fields());
         all.extend(self.voice_terms.fields());
+        #[cfg(target_os = "macos")]
+        all.extend(self.voice_download.fields());
         all.extend(self.schedules.form.fields());
         // The Plugins page makes its fields when the page opens and keeps them: the one that installs and one for each text setting.
         all.extend(self.plugins.install_field.iter().chain(self.plugins.fields.values()));

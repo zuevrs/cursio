@@ -145,6 +145,25 @@ fn resizing_without_reflow_requires_another_observation() {
 }
 
 #[test]
+fn access_lost_after_delivery_keeps_the_stop_and_the_first_receipt() {
+    let mut rig = Rig::armed(true);
+    let selector = json!({ "role": "AXButton", "label": save_of(&mut rig.fixture).label() });
+    assert_eq!(rig.act(selector.clone())["ok"], true);
+    let frame = rig.frame();
+    let request = rig.request("act", json!({ "frame": frame, "selector": selector, "action": "press" }));
+    rig.fixture.after_delivery = Some(Box::new(|mac| mac.control = false));
+    let reply = rig.ask(request.clone());
+    assert_eq!(reply["ok"], false);
+    assert_eq!(code(&reply), Refusal::NoAccess.code());
+    assert_ne!(reply["reason"], Refusal::NoAccess.words());
+    assert_eq!(code(&rig.ask(request.clone())), Refusal::NoAccess.code());
+    rig.fixture.control = true;
+    assert_eq!(code(&rig.ask(request)), Refusal::Stale.code());
+    assert_eq!(rig.fixture.pressed.len(), 2);
+    assert_eq!(rig.act(selector)["ok"], true);
+}
+
+#[test]
 fn a_lost_reply_cannot_repeat_delivery_with_the_same_reference() {
     let mut rig = Rig::armed(true);
     let frame = rig.frame();

@@ -119,12 +119,8 @@ pub(super) fn notes_of(carried: &[Carried], offered: &[Record]) -> Vec<DelegateN
     for record in offered {
         // An untitled Thread is still a source, just as on the Decisions card. Its session ID stays private.
         let from = record.origin.as_ref().map(|origin| {
-            let title = origin.title.trim();
-            if title.is_empty() || title.chars().any(char::is_control) || crate::report::redact(title) != title {
-                tr!("a Thread").to_string()
-            } else {
-                title.to_string()
-            }
+            super::super::assistant_proposal::provenance::public_title(&origin.title)
+                .unwrap_or(tr!("a Thread")).to_string()
         });
         rows.push(match carried.iter().find(|one| one.id == record.id) {
             Some(one) => {

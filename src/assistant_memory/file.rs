@@ -21,7 +21,8 @@ use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 
 /// What this build writes, and the newest that it reads.
-pub const VERSION: u32 = 1;
+// Older readers would set aside a book containing the new decision state.
+pub const VERSION: u32 = 2;
 /// The most bytes of the file that are read, and that are ever written.
 pub const READ_AT_MOST: u64 = 4 * 1024 * 1024;
 /// The folder, under Cursio's own, that holds the file and nothing else.
@@ -177,7 +178,8 @@ pub fn save(file: &Path, doc: &Doc) -> Result<(), Fault> {
 
 /// `save` with the most bytes that may be written said: a test gives a small one.
 pub fn save_with(file: &Path, doc: &Doc, most: u64) -> Result<(), Fault> {
-    let doc = Doc { version: VERSION, ..doc.clone() };
+    let retired = doc.decisions.iter().any(|row| row.get("state").and_then(Value::as_str) == Some("retired"));
+    let doc = Doc { version: if retired { VERSION } else { 1 }, ..doc.clone() };
     let bytes = serde_json::to_vec_pretty(&doc).map_err(|error| Fault::Disk(error.to_string()))?;
     if bytes.len() as u64 > most {
         return Err(Fault::TooBig);

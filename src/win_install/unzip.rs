@@ -248,7 +248,8 @@ pub(super) fn only_what_was_named(dir: &Path, names: &[String]) -> Result<(), St
 
 /// One folder of `only_what_was_named`: `within` is the path of `dir` from the folder that was opened, written with `/`.
 fn walk(dir: &Path, within: &str, named: &std::collections::BTreeSet<String>) -> Result<(), String> {
-    for entry in std::fs::read_dir(dir).map_err(|error| io_words::why(&error))?.flatten() {
+    for entry in std::fs::read_dir(dir).map_err(|error| io_words::why(&error))? {
+        let entry = entry.map_err(|error| io_words::why(&error))?;
         let kind = entry.file_type().map_err(|error| io_words::why(&error))?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let here = if within.is_empty() { name } else { format!("{within}/{name}") };

@@ -33,6 +33,7 @@ fn suggestion(reply: &str) -> Option<String> {
 }
 
 mod answer;
+pub(super) mod provenance;
 use answer::completed;
 
 impl Turn {
@@ -146,7 +147,7 @@ impl Workspace {
             let revision = turn.revision;
             let title = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat())
                 .and_then(|log| log.title.as_deref())
-                .filter(|t| !crate::typeahead::looks_secret(t) && !crate::elicit::says_secret(t) && crate::report::redact(t) == *t)
+                .and_then(provenance::public_title)
                 .unwrap_or_default().to_owned();
             let made = self.notes_change(|book, now, snapshot, who, project| {
                 let at = super::assistant_notes::anchor_of(snapshot, who, project)?;

@@ -1,7 +1,15 @@
 //! Disclosure by stable assistant id survives assistant snapshots and title changes.
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Default)]
+struct Changes {
+    open: BTreeSet<String>,
+    all: BTreeSet<String>,
+    order: BTreeSet<String>,
+}
+
 pub struct Branches {
+    dirty: std::cell::RefCell<Changes>,
     // Pending pane numbers are local to this window. Only committed ids go to disk.
     history: std::cell::RefCell<BTreeMap<String, Vec<String>>>,
     pub queued: std::cell::Cell<bool>,
@@ -32,6 +40,7 @@ fn path() -> std::path::PathBuf {
 impl Branches {
     fn decode(text: &str, valid: impl Fn(&str) -> bool) -> Self {
         let mut state = Self {
+            dirty: Default::default(),
             history: Default::default(),
             queued: Default::default(),
             lists: Default::default(),
@@ -89,8 +98,53 @@ impl Branches {
             return false;
         }
         history.insert(owner.to_owned(), keys);
+        self.dirty.borrow_mut().order.insert(owner.to_owned());
         self.queued.set(true);
         true
+    }
+
+    pub fn toggle_open(&mut self, owner: &str) {
+        toggle(&mut self.open, owner);
+        self.dirty.get_mut().open.insert(owner.to_owned());
+    }
+
+    pub fn toggle_all(&mut self, owner: &str) {
+        toggle(&mut self.all, owner);
+        self.dirty.get_mut().all.insert(owner.to_owned());
+    }
+
+    // Each window has its own view. A deferred order write must never replay
+    // an old disclosure choice from before another window changed it.
+    fn commit(&self, mut latest: Self, write: impl FnOnce(&str) -> std::io::Result<()>) -> std::io::Result<()> {
+        let changes = self.dirty.borrow();
+        for (owners, local, disk) in [
+            (&changes.open, &self.open, &mut latest.open),
+            (&changes.all, &self.all, &mut latest.all),
+        ] {
+            for id in owners {
+                if local.contains(id) {
+                    disk.insert(id.clone());
+                } else {
+                    disk.remove(id);
+                }
+            }
+        }
+        let history = self.history.borrow();
+        for id in &changes.order {
+            if let Some(keys) = history.get(id) {
+                // Another window may have launched a sibling since this
+                // snapshot. Keep its slots even if our store has not caught up.
+                let disk = latest.history.get_mut().entry(id.clone()).or_default();
+                let known: BTreeSet<_> = disk.iter().collect();
+                let mut merged: Vec<_> = keys.iter().filter(|key| !known.contains(key)).cloned().collect();
+                merged.append(disk);
+                *disk = merged;
+            }
+        }
+        write(&latest.encode())?;
+        drop(changes);
+        self.dirty.take();
+        Ok(())
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -98,7 +152,17 @@ impl Branches {
         {
             let file = path();
             crate::atomic_file::make_private_folders(file.parent().ok_or(std::io::ErrorKind::InvalidInput)?)?;
-            crate::atomic_file::write(&file, self.encode().as_bytes(), crate::atomic_file::PRIVATE)?;
+            let turn = crate::install::hold(&file);
+            if turn.gave_up() {
+                return Err(std::io::ErrorKind::WouldBlock.into());
+            }
+            let text = match std::fs::read_to_string(&file) {
+                Ok(text) => text,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(error) => return Err(error),
+            };
+            let latest = Self::decode(&text, |id| crate::assistants::id::AssistantId::parse(id).is_some());
+            self.commit(latest, |text| crate::atomic_file::write(&file, text.as_bytes(), crate::atomic_file::PRIVATE))?;
         }
         Ok(())
     }
@@ -146,20 +210,28 @@ pub struct ThreadList {
     order: BTreeMap<String, usize>,
     page: Vec<String>,
     changed: bool,
+    pending_count: usize,
 }
 
 impl ThreadList {
     pub fn update(&mut self, mut saved: Vec<(u64, u64, String)>, pending: &[String]) {
-        if self.order.len() == saved.len() + pending.len()
+        if self.pending_count == pending.len()
             && pending.iter().all(|key| self.order.contains_key(key))
             && saved.iter().all(|(_, _, key)| self.order.contains_key(key))
         {
             return;
         }
+        self.pending_count = pending.len();
         self.changed = true;
         saved.sort_unstable_by(|a, b| b.cmp(a));
         let keys = pending.iter().chain(saved.iter().map(|(_, _, key)| key));
         let mut next: Vec<_> = keys.collect();
+        // A partial snapshot must not turn a returning saved Thread into
+        // a new launch. Keep only durable ids, never missing pending panes.
+        let present: BTreeSet<_> = next.iter().copied().collect();
+        next.extend(self.order.keys().filter(|key| {
+            !present.contains(key) && crate::assistants::id::BindingId::parse(key).is_some()
+        }));
         // New ids precede existing ones. Preserve the first observed order when
         // several providers finish starting in a different order.
         next.sort_by_key(|key| self.order.get(*key).copied());
@@ -169,8 +241,14 @@ impl ThreadList {
     pub fn bind(&mut self, pane: u32, key: &str) {
         let pending = format!("pending-{pane}");
         if let Some(rank) = self.order.remove(&pending) {
+            self.pending_count -= 1;
             // A provider can return an already known session on retry.
             if self.order.contains_key(key) {
+                for slot in self.order.values_mut() {
+                    if *slot > rank {
+                        *slot -= 1;
+                    }
+                }
                 return;
             }
             self.changed = true;
@@ -215,8 +293,8 @@ pub fn budget(available: f32, reserve: f32) -> f32 {
     (room - reserve).min(room * 0.72).max(room * 0.5)
 }
 
-/// The first conversation is the assistant's current default. Additional
-/// conversations share the remaining slots with the selection and unread work.
+/// Keep the leading pinned or recent row while making room for the selection
+/// and unread work. Project defaults are determined by the store.
 pub fn projection(count: usize, open: bool, all: bool, selected: Option<usize>, unread: Option<usize>) -> Vec<usize> {
     if !open || count == 0 {
         return selected.filter(|&index| index < count).into_iter().collect();
@@ -227,6 +305,76 @@ pub fn projection(count: usize, open: bool, all: bool, selected: Option<usize>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_siblings_and_stale_windows_survive_retry_and_restart() {
+        let read = |text: &str| Branches::decode(text, |_| true);
+        let [a, b, c, d] = [31, 82, 47, 126].map(|n| format!("bind-{n:032x}"));
+        let mut disk = format!("order\tnorth\t{a}\t{b}\norder\tsouth\t{d}\n");
+        let first = read(&disk);
+        let stale = read(&disk);
+        let update = |state: &Branches, ids: &[&String]| {
+            let mut lists = state.lists.borrow_mut();
+            let list = lists.get_mut("north").unwrap();
+            list.update(ids.iter().map(|id| (0, 0, (*id).clone())).collect(), &[]);
+            state.remember("north", list)
+        };
+        assert!(!update(&first, &[&b]));
+        assert!(update(&first, &[&b, &c]));
+        first.commit(read(&disk), |text| {
+            disk = text.into();
+            Ok(())
+        }).unwrap();
+        assert!(update(&stale, &[&a, &b, &d]));
+        assert!(stale.commit(read(&disk), |_| Err(std::io::ErrorKind::WouldBlock.into())).is_err());
+        stale.commit(read(&disk), |text| {
+            disk = text.into();
+            Ok(())
+        }).unwrap();
+        let recovered = read(&disk);
+        assert!(!update(&recovered, &[&b, &a, &c, &d]));
+        let lists = recovered.lists.borrow();
+        let north = &lists["north"];
+        assert!(north.rank(&a) < north.rank(&b));
+        assert!(north.rank(&c) < north.rank(&a));
+        assert_eq!(lists["south"].rank(&a), usize::MAX);
+        assert_eq!(lists["south"].rank(&d), 0);
+    }
+
+    #[test]
+    fn concurrent_windows_merge_disclosure_and_retry_failed_writes() {
+        let read = |text: &str| Branches::decode(text, |id| matches!(id, "east" | "west"));
+        let mut disk = String::new();
+        let mut east = read(&disk);
+        let mut west = read(&disk);
+        east.toggle_open("east");
+        east.toggle_all("east");
+        let save = |state: &Branches, disk: &mut String| {
+            state.commit(read(disk), |text| {
+                *disk = text.to_owned();
+                Ok(())
+            }).unwrap();
+        };
+        save(&east, &mut disk);
+        west.toggle_open("west");
+        let mut list = ThreadList::default();
+        let key = "bind-3b01ea0aa328bc7462f123eae1728844";
+        list.update(vec![(19, 7, key.into())], &["pending-42".into()]);
+        assert!(west.remember("west", &mut list));
+        assert!(west.commit(read(&disk), |_| Err(std::io::ErrorKind::PermissionDenied.into())).is_err());
+        east.toggle_open("east");
+        save(&east, &mut disk);
+        save(&west, &mut disk);
+        let mut restarted = read(&disk);
+        assert_eq!(restarted.open, BTreeSet::from(["west".into()]));
+        assert_eq!(restarted.all, BTreeSet::from(["east".into()]));
+        assert_eq!(restarted.lists.borrow()["west"].rank(key), 0);
+        assert!(!disk.contains("pending-"));
+        restarted.toggle_open("west");
+        save(&restarted, &mut disk);
+        save(&west, &mut disk);
+        assert!(read(&disk).open.is_empty());
+    }
 
     #[test]
     fn only_a_change_of_focus_scrolls_the_stack() {

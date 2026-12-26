@@ -285,7 +285,7 @@ pub(super) fn said_words(said: Said) -> (String, Say) {
     }
 }
 
-fn precise_time(zone: &crate::zone::Zone, at: i64) -> String {
+pub(super) fn precise_time(zone: &crate::zone::Zone, at: i64) -> String {
     review::with_seconds(&zone.show(at), zone.civil(at).second)
 }
 

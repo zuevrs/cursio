@@ -110,7 +110,7 @@ fn the_chip_goes_with_the_first_message_and_while_a_message_is_held_for_the_agen
         assert!(drawn(window, cx, 900.0, 700.0).contains_key("chat-isolation"));
         // A message that waits for the agent to be up is the Thread's first: what the work runs in is chosen.
         view.update(cx, |view, cx| {
-            view.hold("fix the build".into(), Vec::new());
+            view.hold("fix the build".into(), Vec::new(), cx);
             cx.notify();
         });
         assert!(!drawn(window, cx, 900.0, 700.0).contains_key("chat-isolation"), "no chip while a message is held");

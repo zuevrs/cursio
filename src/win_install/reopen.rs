@@ -82,7 +82,7 @@ pub fn open_again(programs: &Programs) -> Result<(), String> {
 /// `open_again` for another process than this one to wait for, another wait, and another way to start the helper. The program that opens Cursio is looked for first: it is the one file that an update from
 /// a window never brings, and it is told in the words of the update when it is gone, before anything is started.
 pub(super) fn reopen(programs: &Programs, pid: u32, wait_seconds: u32, start: Start) -> Result<(), String> {
-    if !programs.open.is_file() {
+    if !super::plain_file(&programs.open) {
         return Err(tr_f!("{stub} is not beside the builds, so run the setup again", stub = STUB));
     }
     start(&mut helper(programs, pid, wait_seconds)).map_err(|error| io_words::not_started("PowerShell", &error))

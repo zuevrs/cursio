@@ -54,6 +54,7 @@ pub struct Choice {
     pub unusable: Option<Unusable>,
 }
 
+pub(crate) mod addresses;
 mod destination;
 pub use destination::Destination;
 

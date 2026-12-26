@@ -135,6 +135,14 @@ impl Machine {
             .then_some(talk.text.as_str())
     }
 
+    /// The local recognizer opened for this reply. Only its independent
+    /// transcript can interrupt, even if a level arrives first.
+    pub(crate) fn require_watch_words(&mut self, id: CaptureId) {
+        if let Some(watch) = self.watch.as_mut().filter(|w| w.id == id) {
+            watch.onset.require_words();
+        }
+    }
+
     pub(super) fn recognized_interruption(&mut self, id: CaptureId, now: Instant, fx: &mut Vec<Effect>) {
         if self.is_watch(id) && self.decision().is_ok() && self.can_listen() && self.duplex_reply().is_some() {
             self.person_cuts_in(now, now, fx);

@@ -16,6 +16,8 @@ struct Log {
     lacking: Vec<String>,
     unavailable: bool,
     prepared: u32,
+    #[cfg(target_os = "macos")]
+    model: String,
 }
 
 /// The test's handle on a `Fake`: the voice goes to the reading, and this stays with the test.
@@ -25,6 +27,11 @@ pub(crate) struct Script(Rc<RefCell<Log>>);
 pub(crate) struct Fake(Script);
 
 impl Script {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn model(&self) -> String {
+        self.0.borrow().model.clone()
+    }
+
     pub(crate) fn voice(&self) -> Fake {
         Fake(self.clone())
     }
@@ -87,6 +94,11 @@ impl Script {
 }
 
 impl Speaker for Fake {
+    #[cfg(target_os = "macos")]
+    fn call_voice(&mut self, config: &crate::config::VoiceConfig) {
+        self.0.0.borrow_mut().model = config.piper_model.clone();
+    }
+
     fn prepare(&mut self) {
         self.0.0.borrow_mut().prepared += 1;
     }

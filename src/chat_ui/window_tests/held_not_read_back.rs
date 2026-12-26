@@ -14,7 +14,7 @@ fn a_draft_saved_with_the_words_that_wait_is_not_read_back_into_the_field_of_the
         window.render_frame(cx);
         view.update(cx, |view, cx| {
             // The words are said and wait; the field is emptied and the draft is saved with them.
-            view.hold("what waits".to_string(), Vec::new());
+            view.hold("what waits".to_string(), Vec::new(), cx);
             view.clear_field(window, cx);
             // A key that this view has not looked for a draft under comes up, and the look at the drafts is made.
             view.draft_keys.clear();
@@ -34,7 +34,7 @@ fn a_draft_is_read_back_again_once_nothing_waits_and_the_field_is_empty(cx: &mut
     scrollsave::write_chat_draft_in(drafts.path(), &keys, &scrollsave::ChatDraft { text: "what was typed before".into(), ..Default::default() }).unwrap();
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            view.hold("what waits".to_string(), Vec::new());
+            view.hold("what waits".to_string(), Vec::new(), cx);
             view.draft_keys.clear();
             view.draft_edited = false;
             view.empty = true;

@@ -109,3 +109,33 @@ fn an_ask_that_fell_leaves_no_answer_and_nobody_waits_the_whole_time_for_it() {
     assert!(!MEMORY.get(KEPT, WAIT, ask));
     assert_eq!(ASKED.load(SeqCst), 2);
 }
+
+#[test]
+fn a_probe_finishing_after_a_shell_switch_cannot_supply_the_new_programs_flag() {
+    use super::copies::say;
+    use std::path::Path;
+    static MEMORY: Remembered = Remembered::new();
+    static GATE: Gate = Gate::shut();
+    let first = say(&[("codex", Path::new("/first/bin/codex"))]);
+    GATE.yes.store(true, SeqCst);
+    assert!(!MEMORY.get(KEPT, OLD, || GATE.answer()));
+    until(|| GATE.asked() == 1);
+    drop(first);
+    let _next = say(&[("codex", Path::new("/next/bin/codex"))]);
+    assert!(!MEMORY.get(KEPT, OLD, || false));
+    GATE.open.store(true, SeqCst);
+    static RETRIES: AtomicUsize = AtomicUsize::new(0);
+    until(|| {
+        let answer = MEMORY.get(KEPT, OLD, || {
+            RETRIES.fetch_add(1, SeqCst);
+            false
+        });
+        assert!(!answer);
+        RETRIES.load(SeqCst) == 1
+    });
+    assert!(!MEMORY.get(KEPT, WAIT, || true));
+    assert_eq!(RETRIES.load(SeqCst), 1);
+    let _another = say(&[("codex", Path::new("/third/bin/codex"))]);
+    assert!(MEMORY.get(KEPT, WAIT, || true));
+    assert!(MEMORY.get(KEPT, WAIT, || false));
+}

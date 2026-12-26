@@ -34,7 +34,7 @@ impl Ops {
 
 /// Puts the folder `from` at the name `to`, which is free.
 fn rename(from: &Path, to: &Path) -> io::Result<()> {
-    crate::os_fs::rename_over(from, to)
+    super::place::rename_free(from, to)
 }
 
 /// Swaps the folders `a` and `b` in one step: each is at the other's place afterwards.
@@ -92,17 +92,21 @@ pub fn replace_keeping(root: &Path, app: &Path, version: &str) -> Result<Replace
 
 pub(super) fn replace_keeping_with(ops: &Ops, root: &Path, app: &Path, version: &str) -> Result<Replaced, String> {
     // A second press may have passed the window check before the first exchange consumed the copy.
-    let busy = || tr!("another window is putting the new Cursio in its folder, and it has not ended").to_string();
-    let _turn = crate::update_check::download::take(&super::install_dir(root)).map_err(|error| why(&error))?.ok_or_else(busy)?;
+    let _turn = super::restart::turn(root)?;
+    keeping_locked(ops, root, app, version)
+}
+
+pub(super) fn keeping_locked(ops: &Ops, root: &Path, app: &Path, version: &str) -> Result<Replaced, String> {
     super::available(root)?;
-    if super::whole_copy(root, app, version).is_none() {
-        return Err(tr_f!("the new build {version} is not in its folder", version = version));
-    }
     if !super::real_folder(app) {
         return Err(tr_f!("the old Cursio could not be moved aside: {why}", why = why(&io::ErrorKind::NotFound.into())));
     }
+    super::restore_backup(root, version).map_err(|error| why(&error))?;
+    if super::whole_copy(root, app, version).is_none() {
+        return Err(tr_f!("the new build {version} is not in its folder", version = version));
+    }
     let aside = put_aside(root, version).map_err(|error| why(&error))?;
-    let replaced = replace_with(ops, root, app, version);
+    let replaced = place_copy(ops, root, app, version, true);
     if aside && replaced.is_err() {
         bring_back(root, version);
     }
@@ -110,28 +114,124 @@ pub(super) fn replace_keeping_with(ops: &Ops, root: &Path, app: &Path, version: 
 }
 
 pub(super) fn replace_with(ops: &Ops, root: &Path, app: &Path, version: &str) -> Result<Replaced, String> {
-    let new = staged(root, app, version).filter(|new| new.is_dir()).ok_or_else(|| tr_f!("the new build {version} is not in its folder", version = version))?;
+    place_copy(ops, root, app, version, false)
+}
+
+fn place_copy(ops: &Ops, root: &Path, app: &Path, version: &str, keeping: bool) -> Result<Replaced, String> {
+    let new = super::whole_copy(root, app, version).ok_or_else(|| tr_f!("the new build {version} is not in its folder", version = version))?;
     let backup = previous_of(root, app).ok_or_else(|| tr!("the app has no name to keep it by").to_string())?;
     // The folder of the way back is made before anything moves, so that a place that cannot hold it is told first.
     let previous = previous_dir(root);
+    if previous.is_symlink() || !super::real_folder(app) {
+        return Err(why(&io::ErrorKind::InvalidInput.into()));
+    }
     std::fs::create_dir_all(&previous).map_err(|error| why(&error))?;
     // What the update before this one kept is taken away: one way back is kept, the newest. An update that is refused has not happened, and takes nothing away.
     let empty = || {
+        // The window already moved its way back aside. Anything arriving
+        // since then belongs to a different attempt, even under the same name.
+        if keeping {
+            return Ok(());
+        }
         let _ = std::fs::remove_dir_all(&previous);
         std::fs::create_dir_all(&previous).map_err(|error| why(&error))
     };
-    match (ops.exchange)(&new, app) {
+    // After an exchange the stage holds the running app until its last rename.
+    // Record both identities outside the signed bundle before that crash window.
+    let receipt = new.with_file_name(".exchange");
+    #[cfg(unix)]
+    {
+        let old = super::relaunch::folder_id(app).map_err(|error| why(&error))?;
+        let copy = super::relaunch::folder_id(&new).map_err(|error| why(&error))?;
+        let mut data = format!("{version}\n{old}\n{copy}\n").into_bytes();
+        data.extend_from_slice(new.file_name().unwrap_or_default().as_encoded_bytes());
+        if !crate::atomic_file::write_new(&receipt, &data, crate::atomic_file::Mode::Usual).map_err(|error| why(&error))? {
+            return Err(why(&io::ErrorKind::AlreadyExists.into()));
+        }
+    }
+    let result = match (ops.exchange)(&new, app) {
         // The old app is where the new one was: it goes into `previous`, and where that fails it stays where it is, which is still a way back.
         Ok(()) => {
             let _ = empty();
-            Ok(Replaced { previous: if (ops.rename)(&new, &backup).is_ok() { backup } else { new } })
+            Ok(Replaced { previous: if (ops.rename)(&new, &backup).is_ok() { backup } else { new.clone() } })
         }
         Err(error) if cannot_exchange(&error) => {
-            empty()?;
-            two_renames(ops, &new, app, &backup)
+            empty().and_then(|()| two_renames(ops, &new, app, &backup))
         }
         Err(error) => Err(tr_f!("the new Cursio could not be put in place: {why}", why = why(&error))),
+    };
+    // Keep the receipt through confirmation, launch and undo. A successful
+    // acknowledgement retires it only after the rollback is out of the stage.
+    if result.is_err() || (!keeping && !matches!(&result, Ok(placed) if placed.previous == new)) {
+        let _ = std::fs::remove_file(receipt);
     }
+    result
+}
+
+/// A failed last rename (or a process killed just after exchange) can leave the
+/// only rollback at the cache name. Recover by identity, never by a path read
+/// from the receipt. An unexpected occupant stops cleanup.
+pub(super) fn recover_exchange(root: &Path, version: &str) -> io::Result<()> {
+    let folder = super::stage_dir(root).join(version);
+    let receipt = folder.join(".exchange");
+    match receipt.symlink_metadata() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Ok(meta) if meta.is_file() => {}
+        _ => return Err(io::ErrorKind::InvalidData.into()),
+    }
+    use std::io::Read as _;
+    let mut data = Vec::new();
+    std::fs::File::open(&receipt)?.take(4096).read_to_end(&mut data)?;
+    let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+    let mut parts = data.splitn(4, |byte| *byte == b'\n');
+    let (Some(first), Some(old), Some(new), Some(name)) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+        return Err(invalid());
+    };
+    if first != version.as_bytes() || old == new || name.is_empty() || data.len() == 4096 {
+        return Err(invalid());
+    }
+    let mut found = None;
+    for entry in std::fs::read_dir(&folder)? {
+        let entry = entry?;
+        if entry.path() == receipt || entry.file_name() == "older" {
+            continue;
+        }
+        if found.is_some() || entry.file_name().as_encoded_bytes() != name {
+            return Err(invalid());
+        }
+        found = Some(entry);
+    }
+    let previous = previous_dir(root);
+    if let Some(entry) = found {
+        let path = entry.path();
+        let id = super::relaunch::folder_id(&path)?;
+        if id.as_bytes() == old {
+            if !super::real_folder(&previous) {
+                std::fs::create_dir(&previous)?;
+            }
+            super::place::rename_free(&path, &previous.join(entry.file_name()))?;
+        } else if id.as_bytes() != new {
+            return Err(invalid());
+        }
+    } else {
+        // A crash between undo's exchange and restaging puts the failed
+        // candidate in previous. Do not lose the older backup on the next sweep.
+        if !super::real_folder(&previous) {
+            return Err(invalid());
+        }
+        let mut entries = std::fs::read_dir(previous)?;
+        let entry = entries.next().transpose()?.ok_or_else(invalid)?;
+        if entries.next().transpose()?.is_some() || entry.file_name().as_encoded_bytes() != name {
+            return Err(invalid());
+        }
+        let id = super::relaunch::folder_id(&entry.path())?;
+        if id.as_bytes() == new {
+            super::place::rename_free(&entry.path(), &folder.join(entry.file_name()))?;
+        } else if id.as_bytes() != old {
+            return Err(invalid());
+        }
+    }
+    std::fs::remove_file(receipt)
 }
 
 /// The renames: the app to `backup`, the new one to the app's place, and the app back when the second fails.
@@ -165,6 +265,11 @@ pub(super) fn undo_with(ops: &Ops, root: &Path, app: &Path, version: &str, repla
         }
         (ops.rename)(from, &new)
     };
+    if !super::real_folder(app) || !super::real_folder(&replaced.previous) || super::stage_dir(root).is_symlink()
+        || new.parent().is_some_and(Path::is_symlink) || previous_dir(root).is_symlink()
+    {
+        return Err(stuck(io::ErrorKind::InvalidInput.into()));
+    }
     match (ops.exchange)(app, &replaced.previous) {
         // The new app is now where the old one was kept: it goes back to its stage.
         Ok(()) => {

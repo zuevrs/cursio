@@ -62,9 +62,11 @@ impl Memory {
         if let Some(fault) = book.found().forbids_writing() {
             return Err(fault);
         }
+        let versions = super::topic_files::Versions::of(&book);
         let made = change(&mut book, (self.clock)())?;
         if book.dirty {
             let doc = book.to_doc(book.revision() + 1)?;
+            versions.invalidate(&self.file, &book).map_err(|error| Fault::Disk(crate::io_words::why(&error)))?;
             file::save(&self.file, &doc)?;
         }
         Ok(made)

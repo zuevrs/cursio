@@ -98,10 +98,35 @@ impl Milestone {
     }
 }
 
+/// Expiry can precede the store sweep while a UI callback waits.
+pub(crate) fn pending_request(open: bool, until: Option<u64>, now: u64) -> bool {
+    open && until.is_none_or(|deadline| now < deadline)
+}
+
 /// A live task can advance while a delivery callback is waiting for the UI.
 /// An old row may only resolve within its original attempt.
 pub(crate) fn same_delivery<T: Eq>(expected: &T, round: u32, current: Option<(&T, u32)>) -> bool {
     current == Some((expected, round))
+}
+
+/// The operation and attempt stay local to the app. A permission also
+/// identifies the particular question that was still open at posting time.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Delivery {
+    pub id: crate::assistant_tasks::id::OperationId,
+    pub round: u32,
+    pub event: Milestone,
+}
+
+impl Delivery {
+    pub(crate) fn matches(&self, id: &crate::assistant_tasks::id::OperationId, round: u32, active: bool,
+        outcome: Option<crate::assistant_tasks::phase::Outcome>, pending: impl FnOnce(u32) -> bool) -> bool {
+        same_delivery(&self.id, self.round, Some((id, round))) && match self.event {
+            Milestone::Assigned => active,
+            Milestone::Permission(seq) => active && pending(seq),
+            result => Milestone::reported(None, outcome) == Some(result),
+        }
+    }
 }
 
 /// A system banner may outlive both its pane and the binding that owned it.
@@ -110,11 +135,14 @@ pub(crate) fn same_delivery<T: Eq>(expected: &T, round: u32, current: Option<(&T
 pub(crate) struct Recipient {
     pub assistant: String,
     pub binding: String,
+    pub task: Option<Delivery>,
 }
 
 impl Recipient {
     pub(crate) fn accepts(&self, thread: Option<&str>, current: Option<(&Self, &str)>) -> bool {
-        thread.is_some_and(|id| !id.is_empty() && current == Some((self, id)))
+        let Some((recipient, session)) = current else { return false };
+        thread.is_some_and(|id| !id.is_empty() && id == session)
+            && self.assistant == recipient.assistant && self.binding == recipient.binding
     }
 }
 
@@ -245,10 +273,41 @@ mod tests {
     }
 
     #[test]
+    fn only_the_original_result_or_live_request_can_be_opened() {
+        use crate::assistant_tasks::{id::OperationId, phase::Outcome};
+        let id = OperationId::parse("task-5ef618da5124415cb124f30fbf8726fa").unwrap();
+        let other = OperationId::parse("task-917fd810191c902eefbca142ad93111b").unwrap();
+        let mut delivery = Delivery { id: id.clone(), round: 6, event: Milestone::Completed };
+        assert!(delivery.matches(&id, 6, false, Some(Outcome::Done), |_| false));
+        assert!(!delivery.matches(&other, 6, false, Some(Outcome::Done), |_| true));
+        assert!(!delivery.matches(&id, 7, false, Some(Outcome::Done), |_| true));
+        assert!(!delivery.matches(&id, 6, false, Some(Outcome::Failed), |_| true));
+        delivery.event = Milestone::Permission(17);
+        assert!(delivery.matches(&id, 6, true, None, |seq| seq == 17));
+        assert!(!delivery.matches(&id, 6, true, None, |seq| seq == 18));
+        assert!(!delivery.matches(&id, 6, false, Some(Outcome::Withdrawn), |_| true));
+    }
+
+    #[test]
+    fn closed_and_expired_requests_cannot_raise_attention() {
+        use crate::assistant_tasks::phase::Outcome;
+        for outcome in [Outcome::Stopped, Outcome::Withdrawn, Outcome::Dropped] {
+            assert_eq!(Milestone::reported(None, Some(outcome)), None);
+            assert_eq!(Milestone::reported(Some(9), Some(outcome)), None);
+        }
+        assert!(!pending_request(false, None, 117));
+        assert!(!pending_request(true, Some(116), 117));
+        assert!(!pending_request(true, Some(117), 117));
+        assert!(pending_request(true, Some(118), 117));
+        assert!(pending_request(true, None, 117));
+    }
+
+    #[test]
     fn activation_requires_the_same_assistant_binding_and_thread() {
         let route = |assistant: &str, binding: &str| Recipient {
             assistant: assistant.into(),
             binding: binding.into(),
+            task: None,
         };
         let a = route("a", "first");
         assert!(a.accepts(Some("thread"), Some((&a, "thread"))));

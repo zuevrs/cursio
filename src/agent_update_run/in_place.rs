@@ -32,6 +32,10 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
     let installer = INSTALLERS.lock().unwrap_or_else(|error| error.into_inner()).entry(vendor).or_default().clone();
     let _guard = installer.lock().unwrap_or_else(|error| error.into_inner());
     let spec = vendor.spec();
+    // Never pass another card's self-update arguments to this launcher.
+    if super::update_args(line).is_some() && spec.update_line != Some(line) {
+        return State::NeedsTerminal(Needs::Way);
+    }
     // A configured direct launcher is authoritative even when PATH has a
     // saved preference. Never fall back to another installation if it vanishes.
     let direct = spec.default_acp_command.and_then(|cmd| cmd.split_whitespace().next()) == Some(spec.tui_binary);
@@ -60,7 +64,7 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
     };
     // A package manager has its own target. An explicit path is only
     // actionable when the card supplies a self-update for this very binary.
-    if pinned && !super::self_update(&line) {
+    if pinned && super::update_args(&line).is_none() {
         return State::NeedsTerminal(Needs::Way);
     }
     let read = || match program.as_deref() {
@@ -82,13 +86,24 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
         Ok(version) => version,
         Err(why) => return unread(&why),
     };
+    // A shim can print the target once and then fail, including after an
+    // interrupted attempt. Check it before either skipping or running the card.
+    if vendor == VendorId::Omp
+        && let Err(why) = effective_omp(way, vendor, dirs, program.as_deref(), Some(&baseline))
+    {
+        return unread(&why);
+    }
     // Only skip a known offer for the launcher we actually measured.
     // A package managed CLI and its named adapter can differ.
     if named_before.is_none() && program.is_some() && super::verification::covered(before, target, &baseline) {
+        if vendor == VendorId::Omp {
+            return State::Done { now: baseline };
+        }
         return tied_to_thread(State::Done { now: baseline }, way, vendor, program.as_deref(), dirs);
     }
     let before = Some(baseline.as_str());
     let mut came = update_of(way, &line, program.as_deref(), spec.install, before, read);
+    let mut recovered = false;
     let stayed = match &came {
         State::Stayed { still, .. } => Some(still.clone()),
         _ => None,
@@ -102,6 +117,7 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
                 if !pinned && let Some(first) = program.as_deref()
                     && let Some(now) = thread_program::recover(vendor, dirs, way.line(), first, &still)
                 {
+                    recovered = true;
                     came = State::Done { now };
                 }
                 if let (Some(first), State::Stayed { elsewhere, .. }) = (program.as_deref(), &mut came) {
@@ -119,7 +135,9 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
     {
         return State::Failed { why: tr_f!("omp went from {} to {}. Check the CLI path before retrying.", baseline, now) };
     }
-    let result = tied_to_thread(came, way, vendor, program.as_deref(), dirs);
+    // Only recovery has verified a different launcher and committed a choice.
+    let expected = program.as_deref().filter(|_| !recovered);
+    let result = tied_to_thread(came, way, vendor, expected, dirs);
     if let (State::Done { now }, Some(previous)) = (&result, named_before) {
         match previous {
             Ok(still) if still == *now => return State::Stayed { still, elsewhere: None },
@@ -137,9 +155,8 @@ pub(crate) fn for_offer(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf
 pub(super) fn tied_to_thread(came: State, way: &Way, vendor: VendorId, program: Option<&Path>, dirs: &[PathBuf]) -> State {
     let State::Done { now } = &came else { return came };
     if vendor == VendorId::Omp {
-        return match effective_omp(way, vendor, dirs) {
-            Ok(actual) if actual == *now => came,
-            Ok(_) => unread(agents::OTHER_COPY),
+        return match effective_omp(way, vendor, dirs, program, Some(now)) {
+            Ok(_) => came,
             Err(why) => unread(&why),
         };
     }
@@ -167,7 +184,7 @@ fn newer_copy(vendor: VendorId, first: &Path, still: &str, dirs: &[PathBuf]) -> 
 
 /// Re-resolve after the installer, including a saved choice or an explicit
 /// launcher. A link can change targets even if its pathname stays the same.
-fn effective_omp(way: &Way, vendor: VendorId, dirs: &[PathBuf]) -> Result<String, String> {
+fn effective_omp(way: &Way, vendor: VendorId, dirs: &[PathBuf], expected: Option<&Path>, version: Option<&str>) -> Result<String, String> {
     let dirs = crate::agents::with_shell_dirs(dirs);
     let resolve = || {
         thread_program::next_thread(vendor, &dirs, way.line(), &|name| way.says(name), crate::codex_bridge::is_cursio_itself())
@@ -176,8 +193,17 @@ fn effective_omp(way: &Way, vendor: VendorId, dirs: &[PathBuf]) -> Result<String
         Next::Named(path) | Next::Found(path) if path.is_absolute() => path,
         _ => return Err(agents::OTHER_COPY.into()),
     };
+    if expected.is_some_and(|selected| selected != path.as_path()) {
+        return Err(agents::OTHER_COPY.into());
+    }
     crate::catalogue::forget_version_of(&path);
     let now = agents::read_exactly(vendor, &path)?;
+    // A terminal following an explicit path has no prior PATH reading.
+    // Require a second successful launch of the pin in that case too.
+    let second = version.is_none().then(|| agents::read_exactly(vendor, &path)).transpose()?;
+    if version.or(second.as_deref()) != Some(now.as_str()) {
+        return Err(agents::OTHER_COPY.into());
+    }
     match resolve() {
         Next::Named(next) | Next::Found(next) if next == path => Ok(now),
         _ => Err(agents::OTHER_COPY.into()),
@@ -189,9 +215,10 @@ pub(crate) fn terminal_version(vendor: VendorId, dirs: &[PathBuf], before: Optio
         return agents::read_after_update(vendor, dirs, before, line);
     }
     // A pinned Thread must never be measured against the PATH shadow.
+    let way = Way::system().with_line(line.to_vec());
     let observed = line.is_empty().then(|| agents::read_after_update(vendor, dirs, before, line)).transpose()?;
-    let now = effective_omp(&Way::system().with_line(line.to_vec()), vendor, dirs)?;
-    if observed.is_some_and(|version| version != now) || before.is_some_and(|old| crate::update_version::is_newer(&now, old)) {
+    let now = effective_omp(&way, vendor, dirs, None, observed.as_deref())?;
+    if before.is_some_and(|old| crate::update_version::is_newer(&now, old)) {
         return Err(agents::OTHER_COPY.into());
     }
     Ok(now)

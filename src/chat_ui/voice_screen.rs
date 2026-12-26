@@ -191,9 +191,9 @@ impl ChatView {
     }
 
     /// Whether a spoken conversation is tied to this Thread: the middle of the screen stands only then.
-    fn in_conversation(&self) -> bool {
+    pub(super) fn in_conversation(&self) -> bool {
         match self.call.as_ref().map(|model| &model.what) {
-            Some(What::Call { .. }) => true,
+            Some(What::Call { .. }) => self.screen_call().is_some(),
             #[cfg(target_os = "macos")]
             Some(What::Direct { stage, .. }) => {
                 use crate::codex_bridge::subscription::Stage;
@@ -246,8 +246,8 @@ impl ChatView {
 
     /// A Thread without a call may hand over its own window. During a call only the window
     /// chosen for that exact call may be handed over, even if an older menu is still open.
-    fn can_hand_over_share(&self, call: Option<u64>) -> bool {
-        call == self.screen_call() && (call.is_some() || !self.in_conversation())
+    pub(super) fn can_hand_over_share(&self, call: Option<u64>) -> bool {
+        screen_share::authority::eligible(call, self.screen_call(), self.in_conversation())
     }
 
     /// A press of the person on the screen's controls, which is the same as a conversation's word for it: the command goes to the share, and the screen follows how it stands.
@@ -297,12 +297,12 @@ impl ChatView {
             theme.text,
             cx,
         );
-        let agent = voice.agent.clone();
+        let picker = self.screen_picker(voice.agent.clone(), cx);
         let owner = self.share_owner(cx);
         let call = share::with(|ui| ui.call_of(&owner));
         let list = {
             let view = view.clone();
-            move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| screen_choose::rows(menu, &view, &agent, call, theme, window, cx).min_w(px(LIST_LEAST))
+            move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| screen_choose::rows(menu, &view, picker.clone(), theme, window, cx).min_w(px(LIST_LEAST))
         };
         let tip = widgets::tip_of(tr_f!("Show another window to {agent}", agent = voice.agent), None, theme);
         let target = named(widgets::list_button("voice-target-list", target, Anchor::TopLeft, list, tip), || "voice-target".to_string());

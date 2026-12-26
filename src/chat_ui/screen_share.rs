@@ -6,6 +6,8 @@
 //! What a share is lives in `screen::attended_ui` as plain data. This file is the part of it that is the Thread's: which Thread holds the share (`share_owner`), what a press asks of it
 //! (`press_share`), and the button in its three states: free (the list of windows opens), the Thread's own (lit, and a press takes the share back) and another Thread's (a list that says so).
 
+pub(super) mod authority;
+
 use super::slots::{Entry, Slot};
 use super::*;
 use crate::screen::attended_ui as share;
@@ -88,6 +90,21 @@ impl ChatView {
         Some(crate::vendors::by_name(&who).map_or(who, |id| id.spec().display_name.to_string()))
     }
 
+    pub(super) fn share_generation(&self, cx: &App) -> u64 {
+        let terminal = self.terminal.read(cx);
+        let session = terminal.chat().and_then(|log| log.session.as_deref());
+        crate::vendors::session_actions::Target::generation_of(terminal.restarts(), session)
+    }
+
+    pub(super) fn screen_picker(&self, agent: String, cx: &App) -> screen_choose::Picker {
+        screen_choose::Picker {
+            agent,
+            session: self.share_generation(cx),
+            call: self.screen_call(),
+            generation: share::with(|ui| ui.control_stamp().0),
+        }
+    }
+
     /// The key of the card of the agent that runs in this Thread, as window control knows agents by. None for a Thread that is not on this computer, one whose agent has not said it is up,
     /// has ended or is not chosen yet, and one whose agent has no card: window control is lent to an agent that is running, and never to one that is on its way or gone.
     pub(crate) fn attended_agent(&self, cx: &App) -> Option<&'static str> {
@@ -123,8 +140,8 @@ impl ChatView {
         let view = cx.entity().downgrade();
         let (stand, asking) = share::with(|ui| (stand(ui, &owner), matches!(ui.step(), share::Step::Preview(_))));
         // Both forms of the picker belong to the call that offered them. Never adopt an earlier share.
-        let call = self.screen_call();
-        let rows = screen_choose::listed(view.clone(), agent.clone(), theme, stand, asking, call);
+        let picker = self.screen_picker(agent.clone(), cx);
+        let rows = screen_choose::listed(view.clone(), picker.clone(), theme, stand, asking);
         let name = || "chat-screen".to_string();
         let button = if stand == Stand::Mine {
             let words = if asking { tr!("Cancel").to_string() } else { tr!("Stop showing").to_string() };
@@ -139,7 +156,7 @@ impl ChatView {
             let none = gpui_kit::transparent_black();
             let look = ButtonCustomVariant::new(cx).color(none).foreground(ink).hover(design::hover(&theme, Tone::Raised)).active(design::pressed(&theme, Tone::Raised));
             let tip = widgets::tip_of(tr_f!("Show a window to {agent}", agent = agent), None, theme);
-            let list = screen_choose::list(view, agent, theme, stand, call);
+            let list = screen_choose::list(view, picker, theme, stand);
             named(widgets::list_button("chat-screen-list", screen_base().custom(look), Anchor::BottomRight, list, tip), name).into_any_element()
         };
         Some(Entry::new(Slot::Screen, button).listed(rows))
@@ -147,10 +164,21 @@ impl ChatView {
 
     /// A press of the person on this Thread's controls of the share (`press`), and the screen follows how this Thread looks from now on.
     pub(super) fn press_share(&mut self, intent: share::Intent, window: &mut Window, cx: &mut Context<Self>) {
+        let owner = self.share_owner(cx);
+        if !share::with(|ui| ui.is_of(&owner)) {
+            return;
+        }
         super::screen_strip::follow(self.theme, cx);
         press(intent, cx);
         self.share_keyboard_back(window, cx);
         cx.notify();
+    }
+
+    pub(super) fn withdraw_screen_authority(&self, cx: &mut Context<Self>) {
+        let owner = self.share_owner(cx);
+        if share::with(|ui| authority::withdraw(ui, &owner)) {
+            changed(cx);
+        }
     }
 
     /// The person has read how a share ended: the card goes, and the button is free again.
@@ -179,7 +207,10 @@ impl ChatView {
     /// control did or said is told as a plain note, as any thing that happened is: none of it is a failure.
     pub(super) fn screen_needs(&mut self, needs: share::Needs, cx: &mut Context<Self>) {
         let owner = self.share_owner(cx);
-        let (asked, shown) = share::with(|ui| (ui.is_of(&owner) && ui.needs(needs), ui.shows_window(&owner)));
+        let (asked, shown) = share::with(|ui| {
+            let eligible = self.can_hand_over_share(ui.call_of(&owner));
+            (authority::request(ui, &owner, eligible, needs), ui.shows_window(&owner))
+        });
         if needs.authority && !asked && !shown {
             self.terminal.update(cx, |terminal, cx| terminal.note_plainly(tr!("Show a window first, with the screen button beside the microphone: then it can work in it."), cx));
         }
@@ -243,14 +274,21 @@ impl ChatView {
     /// The person chose what to show: the card that says who gets what comes next, and nothing is given until they say yes there. Where the share cannot begin the Thread says why in a line. A window
     /// that is chosen is told to the controller as it is at that moment, with the program that the list showed behind it and when it began, as the list noted them when it was made (`listed`),
     /// so that the yes is to that window and to none that has come to have its number, or its pid, by then.
-    pub(super) fn pick_to_show(&mut self, scope: share::Scope, listed: Option<crate::screen::Program>, call: Option<u64>, cx: &mut Context<Self>) {
-        // A picker can outlive its call, including while the system is still listing windows.
-        if call.is_some() && self.screen_call() != call {
+    pub(super) fn pick_to_show(&mut self, scope: share::Scope, listed: Option<crate::screen::Program>, picker: screen_choose::Picker, cx: &mut Context<Self>) {
+        let generation = share::with(|ui| ui.control_stamp().0);
+        if self.attended_agent(cx).is_none() {
+            self.terminal.update(cx, |terminal, cx| terminal.note(&cannot_words(&share::Cannot::NoAgent), cx));
             return;
         }
-        let Some(agent) = self.share_agent(cx) else { return };
-        super::screen_strip::follow(self.theme, cx);
+        if !picker.current(self.share_agent(cx).as_deref(), self.share_generation(cx), self.screen_call(), generation) {
+            return;
+        }
+        // Switching targets keeps the original lifetime. A conversation that
+        // began during an independent share cannot acquire it through the list.
         let owner = self.share_owner(cx);
+        let call = share::with(|ui| if ui.is_of(&owner) && ui.live().is_some() { ui.call_of(&owner) } else { picker.call });
+        let agent = picker.agent;
+        super::screen_strip::follow(self.theme, cx);
         // A share of this Thread that goes on is ended first and the card of the new choice takes its place (`Command::Select`): nothing of the old lease is lent to the new window.
         if let Err(why) = share::command(&owner, share::Command::Select { agent, scope, listed, call }) {
             self.terminal.update(cx, |terminal, cx| terminal.note(&cannot_words(&why), cx));

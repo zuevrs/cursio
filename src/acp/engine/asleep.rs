@@ -250,11 +250,9 @@ impl Engine {
     }
 
     pub(super) fn wrong_return(&self, result: &Value) -> bool {
-        if self.opts.omp_rpc || self.opts.fork.is_some() {
-            return false;
-        }
-        let expected = if self.waking { self.session.as_deref() } else { self.opts.resume.as_deref() };
-        expected.zip(text(result, "sessionId")).is_some_and(|(asked, made)| asked != made)
+        let expected = if self.waking { self.session.as_deref() } else { self.opts.resume.as_deref().or(self.forked.as_deref()) };
+        let returned = result.get("sessionId").map(Value::as_str);
+        !result.is_object() || !crate::agents::recovery::login::accepts_session(expected, returned)
     }
 }
 
@@ -288,6 +286,24 @@ mod login_tests {
         talk.says(chat::Input::Answer { ask, choice: Some(0) });
         assert_eq!(talk.logins.len(), 1);
         talk
+    }
+
+    #[test]
+    fn a_confirmed_session_can_expire_again_without_automatically_repeating_login() {
+        let mut talk = expired();
+        talk.ev(Ev::LoginDone(Ok(())));
+        hello(&mut talk);
+        let id = last_id(&talk);
+        talk.hears(json!({"jsonrpc":"2.0", "id":id, "result":{}}));
+        assert!(talk.engine.phase == Phase::Idle);
+        talk.heard();
+        talk.engine.waking = true;
+        talk.engine.new_session(&mut Vec::new());
+        let Phase::Session(load) = talk.engine.phase else { panic!("expected a load") };
+        talk.hears(wants_signing_in(load));
+        assert!(talk.engine.phase == Phase::Auth(0));
+        assert_eq!(talk.logins.len(), 1);
+        let _ = ask_of(&talk.heard());
     }
 
     #[test]

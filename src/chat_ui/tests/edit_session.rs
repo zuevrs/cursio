@@ -7,7 +7,7 @@ use crate::chat_ui::edit_session::{Session, Subject, moves_back};
 use strip::GoalWords;
 
 fn message(place: usize, held: Option<usize>) -> Session {
-    Session { subject: Subject::Message { place, held, words: "fix the build".into(), files: Vec::new(), was: 0 }, draft: String::new(), draft_files: Vec::new(), apart: None }
+    Session { subject: Subject::Message { owner: Default::default(), place, held, words: "fix the build".into(), files: Vec::new(), was: 0 }, draft: String::new(), draft_files: Vec::new(), apart: None }
 }
 
 fn goal_session() -> Session {

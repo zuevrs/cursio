@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 mod age;
 mod batch;
 mod daily;
+mod retire;
 mod settings;
 mod sweep;
 mod view;
@@ -136,6 +137,7 @@ pub(super) struct Review {
     path: PathBuf,
     prefs: Preferences,
     rows: Vec<Candidate>,
+    retired: Vec<Decision>,
     batch: batch::Batch,
     all: bool,
     selected: Option<usize>,
@@ -150,6 +152,10 @@ enum Action {
     Check(usize),
     Preview,
     Mark,
+    PreviewRetire,
+    Retire,
+    AskRestore(usize),
+    Restore(usize),
     Toggle,
     Daily,
     Weekly,
@@ -174,6 +180,9 @@ impl Workspace {
         }
         let anchor = Anchor::check(&snapshot, &tie.assistant, &tie.project).ok()?;
         let owner = snapshot.get(&tie.assistant)?;
+        if owner.other.get("paused").is_some_and(|value| value.as_bool() != Some(false)) {
+            return None;
+        }
         let place = owner.allowed.iter().find(|item| item.project == tie.project)?;
         Some((anchor, format!("{} · {}", owner.name, place.root), owner.revision))
     }
@@ -203,6 +212,7 @@ impl Workspace {
         } else {
             classify(book.of(at.assistant(), at.project()).collect(), &at, &prefs, now, true)
         };
+        let retired = if unreadable { Vec::new() } else { retire::retired(&book, &at) };
         let mut next = prefs.clone();
         next.record(&at, &book, now, &rows);
         let failed = unreadable || (next != prefs && prefs.replace(&path, &next).is_err());
@@ -212,7 +222,7 @@ impl Workspace {
         }
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.review = Some(Review { pane, tie, revision, focus, name, path, prefs, rows, batch: Default::default(), all: false, selected: None, asking: None, now, failed });
+        self.review = Some(Review { pane, tie, revision, focus, name, path, prefs, rows, retired, batch: Default::default(), all: false, selected: None, asking: None, now, failed });
         cx.notify();
     }
 
@@ -272,6 +282,36 @@ impl Workspace {
                 cx.notify();
                 return;
             }
+            Action::PreviewRetire if card.batch.confirming && !card.batch.retiring && card.batch.count() > 0 => {
+                card.batch.retiring = true;
+                self.review = Some(card);
+                cx.notify();
+                return;
+            }
+            Action::AskRestore(i) if card.retired.get(i).is_some() && card.selected.is_none() && !card.batch.confirming => {
+                card.asking = Some(Action::Restore(i));
+                self.review = Some(card);
+                cx.notify();
+                return;
+            }
+            Action::Retire | Action::Restore(_) => {
+                memory.change(|book, now| {
+                    use crate::assistant_memory::Fault;
+                    let stale = || Fault::Stale { revision: card.revision };
+                    let (fresh, _, _) = self.review_anchor(card.pane, &card.tie, cx)
+                        .filter(|(_, _, revision)| *revision == card.revision).ok_or_else(stale)?;
+                    if Preferences::read(&card.path).ok().as_ref() != Some(&card.prefs) {
+                        return Err(stale());
+                    }
+                    match action {
+                        Action::Retire => retire::apply(&card.batch, &card.rows, book, &fresh, &card.prefs, now),
+                        Action::Restore(i) if matches!(card.asking, Some(Action::Restore(j)) if i == j) => {
+                            retire::restore(book, &fresh, card.retired.get(i).ok_or_else(stale)?, true, now)
+                        }
+                        _ => Err(stale()),
+                    }
+                }).map_err(|_| ())
+            }
             Action::Mark => {
                 memory.change(|book, now| {
                     let stale = crate::assistant_memory::Fault::Stale { revision: card.revision };
@@ -287,7 +327,9 @@ impl Workspace {
                 return;
             }
             Action::Back => {
-                if card.batch.confirming {
+                if card.batch.retiring {
+                    card.batch.retiring = false;
+                } else if card.batch.confirming {
                     card.batch.confirming = false;
                 } else if card.asking.is_some() {
                     card.asking = None;
@@ -358,12 +400,13 @@ impl Workspace {
             card.batch = Default::default();
             card.asking = None;
             card.rows.clear();
+            card.retired.clear();
             card.selected = None;
             self.review = Some(card);
             cx.notify();
             return;
         }
-        if matches!(action, Action::Forget) {
+        if matches!(action, Action::Forget | Action::Retire | Action::Restore(_)) {
             self.assistants.forget_decisions();
             self.notes_reload();
             self.mend_waiting_hand_offs();

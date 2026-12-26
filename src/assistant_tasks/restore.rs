@@ -73,31 +73,43 @@ impl Dispatcher<'_> {
         }
         let mut done = Restored::default();
         for op in book.all() {
-            if op.follows.iter().any(|have| have.state == FollowState::Claimed && have.run != self.run) {
-                match self.tasks.change(|book, now| book.follows_cut_short(&op.id, self.run, now)) {
-                    Ok(0) | Err(Fault::Phase { .. }) => {}
-                    Ok(_) => done.unsent.push(op.id.clone()),
-                    Err(fault) => return Err(fault),
+            // Resolve abandoned sends under one lock. Use the resulting snapshot
+            // for the lookup so that our own repairs don't invalidate its answer.
+            let pending = op.follows.iter().any(|have| have.state == FollowState::Claimed && have.run != self.run)
+                || op.asks.iter().any(|ask| matches!(&ask.state, AskState::Sending { run, .. } if *run != self.run));
+            let repaired;
+            let op = if pending {
+                let Some((unsent, unanswered, current)) = self.tasks.change(|book, now| {
+                    if book.get(&op.id) != Some(op) {
+                        return Ok(None);
+                    }
+                    let unsent = book.follows_cut_short(&op.id, self.run, now)?;
+                    let unanswered = book.answers_cut_short(&op.id, self.run, now)?;
+                    Ok(Some((unsent, unanswered, book.get(&op.id).cloned())))
+                })? else { continue };
+                if unsent > 0 {
+                    done.unsent.push(op.id.clone());
                 }
-            }
-            if op.asks.iter().any(|ask| matches!(&ask.state, AskState::Sending { run, .. } if *run != self.run)) {
-                match self.tasks.change(|book, now| book.answers_cut_short(&op.id, self.run, now)) {
-                    Ok(0) | Err(Fault::Phase { .. }) => {}
-                    Ok(_) => done.unanswered.push(op.id.clone()),
-                    Err(fault) => return Err(fault),
+                if unanswered > 0 {
+                    done.unanswered.push(op.id.clone());
                 }
-            }
+                let Some(current) = current else { continue };
+                repaired = current;
+                &repaired
+            } else {
+                op
+            };
             match (op.phase, &op.start) {
-                (Phase::Waiting, Some(start)) if start.run != self.run => {
+                (Phase::Waiting, Some(start)) if start.run != self.run && op.has_start_claim() => {
                     let found = self.finder.find(&self.lookup(op, Some(&start.key), None));
                     self.settle(op, found, &mut done)?;
                 }
-                (Phase::Uncertain, Some(start)) if op.reason == Some(Reason::StartUnproven) => {
+                (Phase::Uncertain, Some(start)) if op.reason == Some(Reason::StartUnproven) && op.has_start_claim() => {
                     let found = self.finder.find(&self.lookup(op, Some(&start.key), None));
                     self.settle(op, found, &mut done)?;
                 }
-                (Phase::Uncertain, _) if op.reason == Some(Reason::StopUnproven) => self.settle_stop(op, &mut done)?,
-                (Phase::Running | Phase::NeedsAnswer, _) => self.look_at_running(op, &mut done)?,
+                (Phase::Uncertain, _) if op.reason == Some(Reason::StopUnproven) => self.settle_stop(op, &mut done, window)?,
+                (Phase::Running | Phase::NeedsAnswer, _) => self.look_at_running(op, &mut done, window)?,
                 _ => {}
             }
         }
@@ -128,9 +140,7 @@ impl Dispatcher<'_> {
                 }
                 self.tasks.change(|book, now| {
                     let Some(current) = book.get(&op.id) else { return Ok(()) };
-                    if current.phase == Phase::Ended && current.round == op.round && current.delivery == op.delivery
-                        && current.caller == op.caller && current.owner == op.owner && current.project == op.project && current.report == op.report
-                    {
+                    if current == op {
                         book.delivery_refused(&op.id, "The window closed before confirming the result", now)?;
                     }
                     Ok(())
@@ -142,7 +152,7 @@ impl Dispatcher<'_> {
             if op.phase == Phase::Ended && matches!(&op.delivery, Delivery::Sending { run, .. } if *run != self.run) {
                 match self.tasks.change(|book, now| {
                     let Some(current) = book.get(&op.id) else { return Ok(false) };
-                    if current.round != op.round || current.delivery != op.delivery {
+                    if current != op {
                         return Ok(false);
                     }
                     book.delivery_cut_short(&op.id, self.run, now)
@@ -160,7 +170,7 @@ impl Dispatcher<'_> {
                 #[cfg(any(test, not(feature = "gui")))]
                 Shown::Has { receipt } => match self.tasks.change(|book, now| {
                     let current = &book.operations[book.slot(&op.id)?];
-                    if current.round != op.round || current.delivery != op.delivery || current.caller != op.caller || current.owner != op.owner {
+                    if current != op {
                         return Ok(false);
                     }
                     book.delivered(&op.id, &receipt, now)?;
@@ -179,12 +189,22 @@ impl Dispatcher<'_> {
         Ok(())
     }
 
+    // A window can see a quiet transcript during replay or while a question
+    // waits. Only the executor lookup can attest to an actual stop.
+    fn child_status(&self, op: &Operation, child: &Child, window: bool) -> Found {
+        let found = self.finder.find(&self.lookup(op, None, Some(&child.native)));
+        if window && matches!(found, Found::Resting { .. }) {
+            return Found::Unknown;
+        }
+        found
+    }
+
     /// A task that runs: its Thread is looked for. A Thread that is not there makes it interrupted; a stop that a run that is over was making is settled where the Thread shows it: at rest is
     /// stopped, and still working is not proven stopped.
-    fn look_at_running(&self, op: &Operation, done: &mut Restored) -> Result<(), Fault> {
+    fn look_at_running(&self, op: &Operation, done: &mut Restored, window: bool) -> Result<(), Fault> {
         let Some(child) = &op.child else { return Ok(()) };
         let cut = op.stopping.as_ref().is_some_and(|mark| mark.run != self.run);
-        match self.finder.find(&self.lookup(op, None, Some(&child.native))) {
+        match self.child_status(op, child, window) {
             #[cfg(any(test, not(feature = "gui")))]
             Found::Gone => self.change_once(op, &mut done.gone, |book, id, now| book.lost(id, now))?,
             Found::Resting { native, .. } if cut && native == child.native => self.change_once(op, &mut done.stopped, |book, id, now| book.stopped(id, now))?,
@@ -197,9 +217,9 @@ impl Dispatcher<'_> {
     }
 
     /// A task whose stop could not be proven: a Thread at rest is stopped, one that is not there is gone, and one that is working or cannot be asked is still not sure.
-    fn settle_stop(&self, op: &Operation, done: &mut Restored) -> Result<(), Fault> {
+    fn settle_stop(&self, op: &Operation, done: &mut Restored, window: bool) -> Result<(), Fault> {
         let Some(child) = &op.child else { return Ok(()) };
-        match self.finder.find(&self.lookup(op, None, Some(&child.native))) {
+        match self.child_status(op, child, window) {
             Found::Resting { native, .. } if native == child.native => self.change_once(op, &mut done.stopped, |book, id, now| book.stopped(id, now)),
             #[cfg(any(test, not(feature = "gui")))]
             Found::Gone => self.change_once(op, &mut done.gone, |book, id, now| book.lost(id, now)),
@@ -215,18 +235,7 @@ impl Dispatcher<'_> {
         match self.tasks.change(|book, now| {
             let Some(current) = book.get(&op.id) else { return Ok(false) };
             // The lookup ran outside the file lock. A retry can have the same phase and timestamp.
-            if current.start != op.start
-                || current.place != op.place
-                || current.tree != op.tree
-                || current.digest != op.digest
-                || current.follows != op.follows
-                || current.stops != op.stops
-                || current.phase != op.phase
-                || current.reason != op.reason
-                || current.stopping != op.stopping
-                || current.child != op.child
-                || current.round != op.round
-            {
+            if current != op {
                 return Ok(false);
             }
             change(book, &op.id, now)?;

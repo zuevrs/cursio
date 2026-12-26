@@ -1,6 +1,7 @@
 //! Mac voice call on a dedicated, ephemeral Codex thread. Never forward a
 //! start from an adapter. Both the credentials and the media stay with Codex.
 use serde_json::{Value, json};
+use super::presets;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -706,7 +707,7 @@ fn verify_devices(host: &mut Pipe, stop: &AtomicBool, microphone: &str, speaker:
     Ok(())
 }
 
-fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, items: Vec<Value>, stop: &AtomicBool, ui: Option<CallUi<'_>>, mut press: Option<WindowPress>) -> Result<()> {
+fn connect(v3: Vec<String>, choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, items: Vec<Value>, stop: &AtomicBool, ui: Option<CallUi<'_>>, mut press: Option<WindowPress>) -> Result<()> {
     current(stop)?;
     let end = Instant::now() + SECOND * 45;
     // A multi-action trial needs time for the agent's own approval review.
@@ -768,6 +769,7 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
     let mut muted = input.requested.load(Ordering::Acquire);
     host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
     input.applied.store(muted, Ordering::Release);
+    let mut catalog = ui.map(|_| presets::Connection::new(v3));
     if let Some((tx, _, _, _)) = ui { tx.send(Stage::Listening).map_err(|_| "Cancelled")?; }
     println!("Listening");
     let mut heard = false;
@@ -800,6 +802,20 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
             current(stop)?;
             match server.output.try_recv() {
                 Ok(v) => {
+                    if let Some(id) = v["id"].as_i64() && v.get("method").is_none()
+                        && let Some(connection) = &mut catalog
+                        && connection.receive(id, Instant::now(), || {
+                            let owner = &v["result"];
+                            v.get("error").is_none() && owner["account"]["type"] == "chatgpt"
+                                && identity(owner).is_ok_and(|fields| {
+                                    choice.route.try_lock().is_ok_and(|mut route| route.account(fields).is_ok())
+                                })
+                        }, |live| {
+                            if v.get("error").is_some() { return None }
+                            account_catalog(live, &v["result"])
+                        }) {
+                        continue
+                    }
                     if v["id"].as_u64().is_some_and(|id| id >= 100 && id % 2 == 0 && id <= speech_id) && v.get("method").is_none() {
                         if speech_ack_for(&v, &mut waiting, speech_id)? && probe.is_some() {
                             println!("Window result accepted");
@@ -848,11 +864,18 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
             }
         }
         current(stop)?;
+        if let Some(connection) = &mut catalog && let Some((id, step)) = connection.poll(Instant::now()) {
+            let params = match step {
+                presets::Read::Voices => json!({}),
+                _ => json!({"refreshToken":false}),
+            };
+            server.send(json!({"id":id,"method":step.method(),"params":params}))?;
+        }
         // Under sustained traffic yield to audio inspection and Stop, but never
-        // advance a grant or a second click ahead of a queued interruption.
+        // advance a grant or another click ahead of a queued interruption.
         if drained && next.as_ref().is_some_and(sequence::Next::ready) && !waiting && interrupt.outstanding.is_empty()
             && deadline.is_none_or(|limit| Instant::now() < limit)
-            && let Some(result) = next.take().and_then(|step| step.finish(&mut press, stop)) {
+            && let Some(result) = sequence::Next::advance(&mut next, &mut press, stop) {
             current(stop)?;
             waiting = true;
             speech_id += 2;
@@ -941,20 +964,27 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
 
 const VOICE_MISSING: &str = "Saved voice unavailable";
 
-fn prepare_server(saved: &Choice, folder: &Path, home: &Path, stop: &AtomicBool) -> Result<Pipe> {
+fn account_catalog(live: &[String], reply: &Value) -> Option<presets::Catalog> {
+    presets::Catalog::read(live, reply["selected"].as_str()?,
+        reply["voices"].as_array()?.iter().map(|option| option["voice"].as_str()))
+}
+
+fn prepare_server(saved: &Choice, folder: &Path, home: &Path, stop: &AtomicBool) -> Result<(Pipe, Vec<String>)> {
     let mut pipe = Pipe::open(false,folder,home)?;
     let mut server = Startup { pipe: &mut pipe, stop };
     server.rpc(1,"initialize",json!({"clientInfo":{"name":"cursio","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}))?;
     server.request(json!({"method":"initialized","params":{}}))?;
     let (voices, owner) = initial_check(&mut server)?;
     saved.route.lock().map_err(|_| ACCOUNT_CHANGED)?.account(identity(&owner)?).map_err(|_| ACCOUNT_CHANGED)?;
-    let n = voices["voices"]["v3"].as_array().filter(|v| !v.is_empty()).ok_or("Missing V3 voices")?.len();
-    println!("ChatGPT plan available. {n} V3 voices.");
-    let live = voices["voices"]["v3"].as_array().ok_or("Missing voices")?;
-    if !saved.available(live.iter().filter_map(Value::as_str)) {
-        return Err(VOICE_MISSING)
+    let ids = voices["voices"]["v3"].as_array().ok_or(VOICE_MISSING)?;
+    let live = presets::supported(ids.iter().map(Value::as_str)).ok_or(VOICE_MISSING)?;
+    if !saved.voice.is_empty() {
+        let reply = server.rpc(14, "account/voiceSettings/read", json!({}))?;
+        let catalog = account_catalog(&live, &reply).ok_or(VOICE_MISSING)?;
+        if !saved.accepts(&catalog) { return Err(VOICE_MISSING) }
     }
-    Ok(pipe)
+    println!("ChatGPT plan available. {} V3 voices.", live.len());
+    Ok((pipe, live))
 }
 
 // No device opens during negotiation. Prepare the local offer while checking
@@ -975,7 +1005,7 @@ fn prepare_media(folder: &Path, home: &Path) -> Result<(Pipe, String)> {
 
 fn start(saved: &Choice, folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Result<()> {
     current(stop)?;
-    let (mut server, (mut host, sdp)) = std::thread::scope(|scope| -> Result<_> {
+    let ((mut server, v3), (mut host, sdp)) = std::thread::scope(|scope| -> Result<_> {
         let media = std::thread::Builder::new().name("Voice offer".into())
             .spawn_scoped(scope, || prepare_media(folder, home)).map_err(|_| "Voice worker")?;
         let server = prepare_server(saved, folder, home, stop);
@@ -994,10 +1024,8 @@ fn start(saved: &Choice, folder: &Path, home: &Path, call: bool, stop: &AtomicBo
     let items = history(&mut startup, source)?;
     current(stop)?;
     if !items.is_empty() { println!("Thread history prepared: {} messages",items.len()); }
-    let mut params = voice_thread(folder);
-    if !saved.voice.is_empty() {
-        params["config"]["realtime"] = json!({"voice": saved.voice});
-    }
+    // V3 uses the service preference. The legacy realtime.voice key is ignored.
+    let params = voice_thread(folder);
     let thread = startup.rpc(5,"thread/start",params)?;
     if thread["thread"]["ephemeral"] != true { return Err("Missing temporary thread") }
     if thread["modelProvider"] != "openai" { return Err("Wrong provider") }
@@ -1006,7 +1034,7 @@ fn start(saved: &Choice, folder: &Path, home: &Path, call: bool, stop: &AtomicBo
     saved.route.lock().map_err(|_| ACCOUNT_CHANGED)?.account(identity(&owner)?).map_err(|_| ACCOUNT_CHANGED)?;
     allowance(startup.rpc(7, "account/rateLimits/read", json!({}))?)?;
     let session = session_id()?;
-    let result = connect(saved, &mut server,&mut host,id,&session,&sdp,items,stop,ui,press);
+    let result = connect(v3, saved, &mut server,&mut host,id,&session,&sdp,items,stop,ui,press);
     host.until = Instant::now()+SECOND;
     let _ = host.host(json!({"type":"setAudioControls","controls":{"microphoneMuted":true,"speakerSuppressed":true}}),"audioControlsApplied");
     server.until = Instant::now()+SECOND*2;

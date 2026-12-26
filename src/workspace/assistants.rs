@@ -219,6 +219,7 @@ pub(super) struct Here {
     /// The sheet that makes or changes one, while it is open (`assistant_sheet.rs`).
     pub(super) sheet: Option<super::assistant_sheet::Sheet>,
     pub(super) persona: Option<super::assistant_persona::Persona>,
+    pub(super) previous_persona: Option<super::assistant_persona::Previous>,
     /// The card that asks which Project an assistant that has none may work in, while it is open (`assistant_allow.rs`).
     pub(super) allow: Option<super::assistant_allow::Card>,
     /// Where the press on a line of the sidebar was, for as long as what it asked is being decided: a card that the press opens stands over it.
@@ -257,6 +258,7 @@ impl Here {
             rereads: Cell::new(0),
             sheet: None,
             persona: None,
+            previous_persona: None,
             allow: None,
             asked_at: None,
             handing: None,
@@ -787,7 +789,10 @@ impl Workspace {
             self.assistant_cannot(tr_f!("{name} cannot be started as a Thread here", name = one.name), cx);
             return;
         };
-        let line = self.assistant_launch_line(&entry, &one.talks);
+        let Some(line) = super::assistant_toolbox::access::launch(id.as_str(), self.assistant_launch_line(&entry, &one.talks)) else {
+            self.assistant_cannot(tr!("The assistant tool restrictions did not take effect").to_string(), cx);
+            return;
+        };
         let cleared = permit.cleared;
         self.assistants.scope_next = Some(format!("{}:{}", id.as_str(), cleared.project.as_str()));
         let started = self.start_thread_tab(Some(cleared.folder.clone()), &entry, line, window, cx);
@@ -994,6 +999,9 @@ impl Workspace {
             Act::Refuse(words) => self.assistant_cannot(words, cx),
             Act::Resume { id, binding, name, past, line } => {
                 let blank = self.blank_tab_in_front(cx);
+                let Some(line) = super::assistant_toolbox::access::resume(id.as_str(), &past, line) else {
+                    return self.assistant_cannot(tr!("The assistant tool restrictions did not take effect").to_string(), cx);
+                };
                 match self.resume_found_with(&past, line, true, false, window, cx) {
                     Some(pane) => {
                         self.assistant_visited(&id, &binding, cx);
@@ -1008,6 +1016,9 @@ impl Workspace {
                 let blank = self.blank_tab_in_front(cx);
                 // The Thread reads its saved words as it is made, which is before the tie below says whose it is: the pane is told whose work it is as it is started, so that it never reads or writes
                 // under the bare number of its pane (`Terminal::draft_scope`).
+                let Some(line) = super::assistant_toolbox::access::launch(id.as_str(), line) else {
+                    return self.assistant_cannot(tr!("The assistant tool restrictions did not take effect").to_string(), cx);
+                };
                 self.assistants.scope_next = Some(format!("{}:{}", id.as_str(), cleared.project.as_str()));
                 let started = self.start_thread_tab(Some(cleared.folder.clone()), &entry, line, window, cx);
                 self.assistants.scope_next = None;
@@ -1128,7 +1139,7 @@ impl Workspace {
             return None;
         }
         let entry = self.assistant_entry(&talks.agent)?;
-        Some((self.assistant_launch_line(&entry, talks), cleared.folder))
+        Some((super::assistant_toolbox::access::launch(one.id.as_str(), self.assistant_launch_line(&entry, talks))?, cleared.folder))
     }
 
     /// Only the explicit new conversation with the same agent inherits a pending attachment.

@@ -87,6 +87,10 @@ impl Book {
         self.revision
     }
 
+    pub(crate) fn has_unread_rows(&self) -> bool {
+        !self.unread.is_empty()
+    }
+
     /// Rows of the file that nothing could be made of, as they were found: nothing in them is used, and nothing in them is lost.
     #[cfg(test)]
     pub fn unread(&self) -> &[Value] {
@@ -135,6 +139,9 @@ impl Book {
         let mine = |one: &Decision| &one.owner == at.assistant() && &one.project == at.project();
         if let Some(place) = self.decisions.iter().position(|one| mine(one) && words::key(&one.text) == key) {
             let have = &mut self.decisions[place];
+            if have.state == State::Retired {
+                return Err(Fault::Scope("restore the decision in memory review first"));
+            }
             let id = have.id.clone();
             if have.state == State::Proposed && state == State::Accepted {
                 have.state = State::Accepted;
@@ -187,10 +194,30 @@ impl Book {
         if &one.owner != at.assistant() || &one.project != at.project() {
             return Err(Fault::Scope("that decision is of another assistant or another Project"));
         }
+        if one.state == State::Retired {
+            return Err(Fault::Scope("restore the decision in memory review first"));
+        }
         if one.revision != seen {
             return Err(Fault::Stale { revision: one.revision });
         }
         Ok(one)
+    }
+
+    /// Keep identity, provenance, scope, edit history and delivery marks together.
+    pub(crate) fn set_retired(&mut self, at: &Anchor, shown: &Decision, retire: bool, now: u64) -> Result<(), Fault> {
+        let one = self.decisions.iter_mut().find(|item| item.id == shown.id).ok_or_else(|| Fault::Unknown(shown.id.clone()))?;
+        let expected = if retire { State::Accepted } else { State::Retired };
+        if one != shown || one.state != expected || &one.owner != at.assistant() || &one.project != at.project()
+            || one.required || one.other.get("pinned").is_some_and(|flag| flag.as_bool() != Some(false))
+            || one.revision >= u64::MAX - 1 || self.revision == u64::MAX
+        {
+            return Err(Fault::Stale { revision: one.revision });
+        }
+        one.state = if retire { State::Retired } else { State::Accepted };
+        one.revision += 1;
+        one.changed = now;
+        self.dirty = true;
+        Ok(())
     }
 
     /// Recompute on opening the card, including after a restart. Only the

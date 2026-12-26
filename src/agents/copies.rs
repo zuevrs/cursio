@@ -11,9 +11,7 @@
 //! A PC keeps its order (its PATH is the person's own and nothing there says a copy by a way from the root).
 
 use super::ShellHas;
-#[cfg(test)]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(not(test))]
 use std::sync::Mutex;
@@ -51,7 +49,8 @@ fn is_card_program(binary: &str) -> bool {
 pub(super) fn said_after(said: &mut Vec<(String, PathBuf)>, asked: &[String], has: &ShellHas) -> bool {
     let before = said.clone();
     for name in asked.iter().filter(|name| is_card_program(name)) {
-        match (has.ways.get(name), has.complete()) {
+        let answer = has.ways.get(name).filter(|path| names_program(path, name));
+        match (answer, has.complete()) {
             (Some(way), _) => match said.iter_mut().find(|(kept, _)| kept == name) {
                 Some(entry) => entry.1 = way.clone(),
                 None => said.push((name.clone(), way.clone())),
@@ -85,13 +84,26 @@ pub(crate) fn same_file(one: &std::path::Path, other: &std::path::Path) -> bool 
     one == other || crate::os_fs::same_place(one, other) || matches!((std::fs::canonicalize(one), std::fs::canonicalize(other)), (Ok(one), Ok(other)) if one == other)
 }
 
-/// The copy of the card's program `binary` that the shell runs, where `dirs` have it: `said` (what the shell gave for the name) when it is the program of that name in one of `dirs`, and none where the shell said
-/// nothing, said a program that is no more there, or said one in a folder that the caller did not give.
-fn shells_copy(binary: &str, dirs: &[PathBuf], said: Option<PathBuf>) -> Option<PathBuf> {
-    let said = said?;
-    let folder = said.parent()?;
-    let among = dirs.iter().any(|dir| dir.is_absolute() && dir == folder);
-    (among && crate::os_exec::program_in(folder, binary).as_deref() == Some(said.as_path())).then_some(said)
+fn names_program(path: &Path, binary: &str) -> bool {
+    path.is_absolute() && path.file_name().is_some_and(|name| name == binary)
+}
+
+/// A shell answer can select a folder only for the exact bare program asked for.
+pub(super) fn shell_folder(binary: &str) -> Option<PathBuf> {
+    let path = said(binary).filter(|path| names_program(path, binary))?;
+    path.parent().map(PathBuf::from)
+}
+
+/// Resolve the directory alias without accepting another launcher from outside the search.
+fn alias_in(folder: &Path, dirs: &[PathBuf]) -> Option<PathBuf> {
+    // A caller can have the physical folder while the shell names a version-manager
+    // link. Compare parents only. A shared executable target in another folder
+    // does not grant that folder a place in this search. Launch via the caller's path.
+    let physical = folder.canonicalize().ok()?;
+    dirs.iter()
+        .filter(|dir| dir.is_absolute())
+        .find(|dir| dir.canonicalize().is_ok_and(|path| path == physical))
+        .cloned()
 }
 
 /// THE rule: the copy of the program `binary` among the folders `dirs` that the shell runs, for the program of a card; none for any other name, on a PC, and where the shell has not said (the caller goes on
@@ -103,22 +115,41 @@ pub(super) fn pick(binary: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     if cfg!(not(unix)) || !is_card_program(binary) {
         return None;
     }
-    shells_copy(binary, dirs, said(binary))
+    let folder = shell_folder(binary)?;
+    let dir = if dirs.contains(&folder) {
+        folder
+    } else {
+        alias_in(&folder, dirs)?
+    };
+    crate::os_exec::program_in(&dir, binary)
 }
 
-/// THE rule over what the folders have already answered (`kept_programs`, which asks each folder what it has and takes the first answer): of the copies `found`, in the order of the folders, the one that the shell runs
-/// where it is one of them, else the first. None where no folder had one.
-pub(super) fn prefer(binary: &str, found: &[PathBuf]) -> Option<PathBuf> {
+/// Keep the table's choice among the actual answers. A saved Windows launcher
+/// may have a different ending from the first program in that same folder.
+pub(super) fn prefer(binary: &str, found: &[PathBuf], within: std::time::Duration) -> Option<PathBuf> {
     let dirs: Vec<_> = found.iter().filter_map(|path| path.parent().map(PathBuf::from)).collect();
     if let Some(path) = crate::update_check::thread_program::preferred(binary, &dirs) {
         return Some(path);
     }
     if cfg!(unix)
         && is_card_program(binary)
-        && let Some(runs) = said(binary)
-        && found.contains(&runs)
+        && let Some(folder) = shell_folder(binary)
     {
-        return Some(runs);
+        let runs = folder.join(binary);
+        if found.contains(&runs) {
+            return Some(runs);
+        }
+        // Resolving an alias may itself touch an unavailable share.
+        if found.len() > 1 {
+            if within.is_zero() {
+                return None;
+            }
+            let answers = crate::os_exec::asked_of_dirs(&[folder], within, move |dir| alias_in(dir, &dirs));
+            let answered = answers.into_iter().next().flatten()?;
+            if let Some(dir) = answered {
+                return found.iter().find(|path| path.parent() == Some(dir.as_path())).cloned();
+            }
+        }
     }
     found.first().cloned()
 }

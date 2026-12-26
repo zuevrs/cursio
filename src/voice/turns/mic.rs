@@ -90,11 +90,11 @@ struct Duplex {
 }
 
 impl Duplex {
-    fn drain(&mut self, now: Instant, events: &mut Vec<MicEvent>) {
+    fn drain(&mut self, now: Instant, events: &mut Vec<MicEvent>) -> Option<MicEvent> {
         let input = &mut self.input;
-        // The driver can adopt synchronously on any level. Resolve terminal
-        // events in this batch before offering it a microphone.
-        let first = events.len();
+        // A correction can withdraw the offer. Resolve the whole poll
+        // before signaling once for a new independent hypothesis.
+        let offered = self.latest.is_some();
         input.take_in(now);
         while let Some(heard) = input.queue.pop_front() {
             match &heard {
@@ -110,15 +110,15 @@ impl Duplex {
             }
         }
         if let Some(why) = input.ear.lost() {
-            events.truncate(first);
-            self.latest = None;
-            events.push(MicEvent::Lost(input.id, why));
-        } else if self.latest.is_some() {
-            events.push(MicEvent::Interruption(input.id));
-        } else if input.over {
-            events.truncate(first);
-            events.push(MicEvent::Heard(input.id, Heard::Failed(String::new())));
+            return Some(MicEvent::Lost(input.id, why));
         }
+        if input.ear.voice_processing() != Some(true) || (input.over && self.latest.is_none()) {
+            return Some(MicEvent::Heard(input.id, Heard::Failed(String::new())));
+        }
+        if self.latest.is_some() && !offered {
+            events.push(MicEvent::Interruption(input.id));
+        }
+        None
     }
 }
 
@@ -324,7 +324,7 @@ impl Microphone for SenseMic {
             return Ok(());
         }
         // One watch at a time: a second microphone is never opened beside it.
-        if !self.eyes.is_empty() {
+        if self.busy() {
             return Err(String::new());
         }
         let (sink, heard) = unbounded();
@@ -334,14 +334,22 @@ impl Microphone for SenseMic {
     }
 
     fn watch_reply(&mut self, id: CaptureId, language: &str, reply: &str) -> Result<(), String> {
-        let Some(listen) = self.processed else { return self.watch(id) };
         if self.busy() { return Err(String::new()) }
+        // Only a watch without reference words can use a level-only
+        // fallback. A known reply needs the local recognizer to verify it.
         let (sink, heard) = unbounded();
-        let Ok(ear) = listen(&settings(language, true), sink) else { return self.watch(id) };
-        if ear.voice_processing() != Some(true) {
-            ear.cancel();
-            return self.watch(id);
-        }
+        let opened = self.processed.ok_or_else(String::new)
+            .and_then(|listen| listen(&settings(language, true), sink))
+            .and_then(|ear| {
+                if ear.voice_processing() == Some(true) { return Ok(ear) }
+                ear.cancel();
+                Err(String::new())
+            });
+        let ear = match opened {
+            Ok(ear) => ear,
+            Err(_) if reply.trim().is_empty() => return self.watch(id),
+            Err(why) => return Err(why),
+        };
         self.duplex = Some(Duplex { input: Open::new(id, ear, heard), reply: reply.into(), latest: None, frames: 0, peak: 0.0 });
         Ok(())
     }
@@ -359,9 +367,21 @@ impl Microphone for SenseMic {
 
     fn adopt(&mut self, watch: CaptureId, id: CaptureId, preroll: Duration, language: &str, on_device: bool) -> Result<(), String> {
         if self.duplex.as_ref().is_some_and(|d| d.input.id == watch) && let Some(mut d) = self.duplex.take() {
-            if !on_device || d.input.ear.voice_processing() != Some(true) {
+            // The recognizer can finalize or correct the offered partial
+            // while the speaker stops. Only hand over its current words.
+            let now = (self.clock)();
+            let mut pending = Vec::new();
+            if !on_device
+                || d.drain(now, &mut pending).is_some()
+                || (!d.reply.trim().is_empty() && d.latest.is_none())
+            {
                 d.input.ear.cancel();
                 return Err(String::new());
+            }
+            for event in pending {
+                if let MicEvent::Heard(_, level @ Heard::Level(_)) = event {
+                    d.input.queue.push_back(level);
+                }
             }
             info!("voice duplex: adopted frames={} speech={}", d.frames, d.latest.is_some());
             d.input.id = id;
@@ -370,7 +390,7 @@ impl Microphone for SenseMic {
             d.input.shown = None;
             if let Some(words) = d.latest {
                 if let Heard::Words(text) = &words {
-                    d.input.shown = Some((text.clone(), (self.clock)()));
+                    d.input.shown = Some((text.clone(), now));
                 }
                 d.input.queue.push_back(words);
             }
@@ -404,7 +424,16 @@ impl Microphone for SenseMic {
     fn poll(&mut self) -> Vec<MicEvent> {
         let mut events = Vec::new();
         let now = (self.clock)();
-        if let Some(duplex) = &mut self.duplex { duplex.drain(now, &mut events) }
+        if let Some(duplex) = &mut self.duplex
+            && let Some(terminal) = duplex.drain(now, &mut events)
+        {
+            // No level in this poll can hand over a dead watch. Release
+            // the channel now, even if the driver already changed calls.
+            let id = duplex.input.id;
+            self.unwatch(id);
+            events.clear();
+            events.push(terminal);
+        }
         // What has come is read first, so that the end of a talk is told from the sound that is heard now and not from the sound of a beat ago.
         for open in &mut self.open {
             open.take_in(now);
@@ -506,6 +535,9 @@ fn settings(language: &str, on_device: bool) -> Settings {
         keep: None,
     }
 }
+
+#[cfg(test)]
+mod interruptions;
 
 #[cfg(test)]
 mod tests {

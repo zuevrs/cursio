@@ -88,6 +88,7 @@ pub struct Stepped {
     pub trouble: Vec<String>,
 }
 
+mod clock;
 mod scan;
 use scan::Mind;
 
@@ -215,7 +216,7 @@ impl<'a> Driver<'a> {
         for one in book.all().iter().filter(|one| one.is_enabled() && !crate::assistant_availability::paused(one.assistant.as_str())) {
             match Source::parse(&one.when) {
                 Ok(Source::Time(spec)) => self.time(one, &spec, now, &mut out),
-                Ok(Source::Files { glob, debounce }) => self.files(one, &glob, debounce, book.is_busy(&one.id), now, &mut out),
+                Ok(Source::Files { glob, debounce }) => self.files(one, &glob, debounce, &book, now, &mut out),
                 Ok(Source::Github(_)) | Err(_) => {}
             }
         }
@@ -226,9 +227,9 @@ impl<'a> Driver<'a> {
     fn time(&self, one: &Trigger, spec: &Spec, now: i64, out: &mut Stepped) {
         let Ok(zone) = zone_of(one.tz.as_deref()) else { return };
         let State::Enabled { since } = one.state else { return };
-        let handled = one.cursor.handled.unwrap_or(since);
+        let handled = clock::boundary(since, one.cursor.handled);
         let once = matches!(spec, Spec::Once { .. });
-        let Some(moment) = event::moment(spec, &zone, handled, now) else {
+        let Some(moment) = clock::due(spec, &zone, handled, now) else {
             if once && let Some(at) = schedule::instant_of(spec, &zone).filter(|at| *at <= handled.min(now)) {
                 self.write(out, |book| {
                     if book.get(&one.id) == Some(one) {
@@ -268,7 +269,7 @@ impl<'a> Driver<'a> {
     }
 
     /// Files: a look, at most every `LOOK_EVERY` seconds, and an event only when the fingerprint differs from what was last handled and has stayed so for `debounce`.
-    fn files(&self, one: &Trigger, glob: &str, debounce: i64, busy: bool, now: i64, out: &mut Stepped) {
+    fn files(&self, one: &Trigger, glob: &str, debounce: i64, book: &Book, now: i64, out: &mut Stepped) {
         let mut cache = {
             let mut memory = self.lock();
             let mind = memory.mind(&one.id);
@@ -285,7 +286,8 @@ impl<'a> Driver<'a> {
             Err(barred) => Err(Trouble::Unreadable(barred.words().to_string())),
         };
         let baseline = one.cursor.baseline.as_deref();
-        let (fingerprint, news, absorb, ready) = {
+        let absorb = one.access == Access::Edit && book.is_busy(&one.id);
+        let (fingerprint, news, ready) = {
             let mut memory = self.lock();
             let mind = memory.mind(&one.id);
             if !mind.complete(one.revision, now, seen.is_ok()) {
@@ -303,16 +305,19 @@ impl<'a> Driver<'a> {
             mind.looked.looks = mind.looked.looks.saturating_add(1);
             mind.looked.at = now;
             mind.looked.news = news;
-            let absorb = busy && one.access == Access::Edit;
-            if !news || absorb {
+            let ready = if !news || absorb {
+                // A run that edits files must not wake itself.
                 mind.looked.quiet = mind.looked.quiet.saturating_add(1);
                 mind.pending = None;
-            }
-            // What a run does to the files is not what starts the next one: where a run that may change them is going, or has just ended, the files are taken as they are.
-            let ready = news
-                && !absorb
-                && event::stable_change(&mut mind.pending, &fingerprint, now, debounce);
-            (fingerprint, news, absorb, ready)
+                false
+            } else {
+                // A quota hold leaves the change pending. A run in another window consumes it.
+                let last_run = book.receipts().iter().rev().find(|line| {
+                    line.trigger == one.id && line.cause == Cause::Files && line.stage != Stage::Skipped
+                });
+                mind.stable(&fingerprint, now, debounce, baseline, last_run.map(|line| line.n))
+            };
+            (fingerprint, news, ready)
         };
         if baseline.is_none() || (news && absorb) {
             self.write(out, |book| {

@@ -162,6 +162,8 @@ pub struct Row {
     /// What it was about: the trigger's name, or the task's title.
     pub what: String,
     pub outcome: Outcome,
+    /// The recorded cause and stage, independent of the current rule. Absent for on-demand tasks.
+    pub wake: Option<(crate::assistant_triggers::record::Cause, crate::assistant_triggers::record::Stage)>,
     /// The record's own line of why, where it has one: one line, as it was kept.
     pub because: String,
     /// How many times the same event came again and was left.

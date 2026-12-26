@@ -7,7 +7,7 @@
 //! why (`Notice::mac_why`).
 
 use super::*;
-use crate::mac_install::{self, Replaced};
+use crate::mac_install::{self, Restart};
 
 impl Notice {
     /// Looks at where this build stands, for the folder of its record: the app that the update would replace (none where it cannot be replaced from where it stands), the sentence that says why not (a
@@ -66,9 +66,13 @@ impl Workspace {
             if this.update(cx, |this, cx| this.update_inside_step(Phase::Check, cx)).is_err() {
                 return;
             }
-            let checked = cx.background_executor().spawn(async move { mac_install::check(&root, &app, &version, crate::wire::VERSION, says::ask) }).await;
+            let checked = cx.background_executor().spawn(async move { mac_install::check_restart(&root, &app, &version, crate::wire::VERSION, says::ask) }).await;
             let _ = this.update(cx, |this, cx| match checked {
-                Ok(checked) => this.update_inside_ready(&checked, cx),
+                Ok((checked, verified)) => {
+                    let Some(inside) = this.update.inside.as_mut().filter(|inside| inside.version == checked.version) else { return };
+                    inside.verified_mac = Some(verified);
+                    this.update_inside_ready(&checked, cx);
+                }
                 Err(words) => this.update_inside_failed(words, cx),
             });
         });
@@ -82,6 +86,7 @@ impl Workspace {
     pub(super) fn update_inside_leave_mac(&mut self, end_panes: bool, cx: &mut Context<Self>) {
         let Some(app) = self.update.mac.clone() else { return };
         let Some(inside) = self.update.inside.as_mut().filter(|inside| matches!(inside.phase, Phase::Ready(_))) else { return };
+        let Some(verified) = inside.verified_mac.clone() else { return };
         let version = inside.version.clone();
         inside.phase = Phase::Leaving;
         cx.notify();
@@ -93,7 +98,7 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     mac_install::still_stands(&place, &installed)?;
-                    mac_install::replace_keeping(&staging, &place, &wanted)
+                    verified.replace(&staging, &place, &wanted)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| match replaced {
@@ -106,14 +111,18 @@ impl Workspace {
 
     /// The new app is in place: the panes end first where the language differs (the new build must not meet the old server), or the layout is saved so that the new window reads what this one leaves; then the helper
     /// is started, and this window quits as `Quit` does (the standalone server stays and holds the panes). A step that fails puts the old app back, and the card says why.
-    fn update_inside_go_mac(&mut self, app: &Path, version: &str, replaced: Replaced, end_panes: bool, cx: &mut Context<Self>) {
+    fn update_inside_go_mac(&mut self, app: &Path, version: &str, replaced: Restart, end_panes: bool, cx: &mut Context<Self>) {
         let root = self.update.root();
         // The last look before anything is ended or started: what the restart would end now is all that the person was shown, or the old app is put back and the card asks again.
         if !self.update_boundary_holds(end_panes, cx) {
-            match mac_install::undo(&root, app, version, &replaced) {
+            match replaced.undo(&root, app, version) {
                 Ok(()) => self.update_asks_again(end_panes, cx),
                 Err(stuck) => self.update_inside_failed(stuck, cx),
             }
+            return;
+        }
+        if let Err(words) = self.save_for_update(end_panes, cx) {
+            self.update_mac_put_back(&root, app, version, &replaced, words, cx);
             return;
         }
         if end_panes {
@@ -122,12 +131,10 @@ impl Workspace {
                 self.update_mac_put_back(&root, app, version, &replaced, words, cx);
                 return;
             }
-        } else {
-            self.save_now(cx);
         }
         // The version is written down before the new app is opened, and taken out again where it does not start (`update_tried`).
         self.update.tried_mark(version);
-        match mac_install::start(&self.update.programs, &root, app, version, &replaced) {
+        match replaced.start(&self.update.programs, &root, app, version) {
             Ok(()) => cx.emit(WorkspaceEvent::Quit),
             Err(words) => {
                 self.update.tried_clear();
@@ -137,8 +144,8 @@ impl Workspace {
     }
 
     /// The step after the replacement failed: the old app is put back, and the card says why the update stopped. Where the old app cannot be put back, the card says that, and where it is.
-    fn update_mac_put_back(&mut self, root: &Path, app: &Path, version: &str, replaced: &Replaced, why: String, cx: &mut Context<Self>) {
-        let words = match mac_install::undo(root, app, version, replaced) {
+    fn update_mac_put_back(&mut self, root: &Path, app: &Path, version: &str, replaced: &Restart, why: String, cx: &mut Context<Self>) {
+        let words = match replaced.undo(root, app, version) {
             Ok(()) => why,
             Err(stuck) => stuck,
         };

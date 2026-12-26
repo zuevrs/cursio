@@ -93,7 +93,13 @@ impl Book {
         if known.is_none() && one.follows.len() >= MOST_FOLLOWS && room.is_none() {
             return Err(Fault::Full { what: "follow-ups of a task", most: MOST_FOLLOWS });
         }
-        let entry = Follow { press, digest, seq, key: key.clone(), run: run.to_string(), at: now, text: Some(text.to_string()), state: FollowState::Claimed };
+        // Only a message claimed after the previous turn settled may reopen it.
+        // Timestamps can tie or move backwards across a restart.
+        let resume_round = matches!(one.phase, Phase::Interrupted | Phase::Ended).then_some(one.round);
+        let entry = Follow {
+            resume_round, press, digest, seq, key: key.clone(), run: run.to_string(), at: now,
+            text: Some(text.to_string()), state: FollowState::Claimed,
+        };
         let one = self.op_mut(at);
         match known {
             Some(slot) => one.follows[slot] = entry,
@@ -130,12 +136,8 @@ impl Book {
         let phase = one.phase;
         // A stop or result may have won while the message was in flight. Record
         // its acknowledgement without reopening that task or losing its report.
-        let sent_at = one.follows[slot].at;
-        let resume = match phase {
-            Phase::Interrupted => sent_at >= one.changed,
-            Phase::Ended => !one.owes_delivery() && one.report.as_ref().is_some_and(|report| sent_at >= report.at),
-            _ => false,
-        };
+        let resume = one.follows[slot].resume_round == Some(one.round)
+            && (phase == Phase::Interrupted || (phase == Phase::Ended && !one.owes_delivery() && one.report.is_some()));
         if resume {
             self.go(at, Phase::Running, "followed up", now)?;
         }

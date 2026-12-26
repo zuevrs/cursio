@@ -258,7 +258,7 @@ fn a_thread_that_cannot_take_a_reply_now_says_why_and_a_reply_is_not_kept_for_la
     }
     // Words of the person's own wait in it for the agent: a reply does not go before them. (A window of its own: one window is open at a time.)
     let (_guard, _handle, _terminal, waiting) = chat_window(cx, true, vec![hello("Claude Code", "reply-held")]);
-    waiting.update(cx, |view, _| view.held.push(held::Held { words: "first".into(), files: Vec::new() }));
+    waiting.update(cx, |view, cx| view.hold("first".into(), Vec::new(), cx));
     assert_eq!(stands(cx, &waiting), Stand::Blocked(Block::Waiting));
     forget_told();
     assert_eq!(reply(cx, &waiting, WORDS).map(|_| ()), Err(Why::Block(Block::Waiting)));

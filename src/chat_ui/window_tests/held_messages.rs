@@ -240,7 +240,7 @@ fn what_the_old_view_gives_up_goes_to_the_view_of_the_pane_that_takes_its_place_
     })
     .unwrap();
     let given = cx.update(|cx| view.update(cx, |view, _| view.give_up_held()));
-    assert_eq!(given, [("keep me".to_string(), Vec::<String>::new()), ("and me".to_string(), Vec::new())], "the words and the files of each, in order");
+    assert_eq!(given.iter().map(|row| (row.words.as_str(), &row.files)).collect::<Vec<_>>(), [("keep me", &Vec::<String>::new()), ("and me", &Vec::new())], "the words and the files of each, in order");
     assert!(cx.update(|cx| view.read(cx).held_words().is_empty()), "the old view holds nothing: its draft is the field's words only");
     // A start that gave no new pane puts them back, before what was said since.
     cx.update(|cx| view.update(cx, |view, cx| view.take_back_held(given.clone(), cx)));

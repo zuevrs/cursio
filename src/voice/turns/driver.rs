@@ -102,17 +102,14 @@ impl Turns {
         }
     }
 
-    #[cfg(target_os = "macos")]
-    pub(crate) fn realtime(&mut self, voice: &crate::config::VoiceConfig) {
-        if let Some(machine) = &mut self.machine {
-            self.speaker.call_voice(voice);
-            machine.audio.endpoint = super::realtime::Endpoint::new(voice.realtime_port, &voice.realtime_model, &voice.realtime_voice);
-        }
-    }
-
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     pub(crate) fn reply_voice(&mut self, voice: &crate::config::VoiceConfig) {
         self.speaker.call_voice(voice);
+        #[cfg(target_os = "macos")]
+        if let Some(machine) = &mut self.machine {
+            machine.audio_target(voice);
+            if self.playing.as_ref().is_some_and(|p| machine.audio.stopping(p.id)) { self.playing = None; }
+        }
     }
 
     pub fn with_routes(mut self, routes: Box<dyn Routes>) -> Turns {
@@ -299,6 +296,11 @@ impl Turns {
     /// The language used by the speaker for the next answer.
     pub(crate) fn reply_language(&self) -> &str {
         &self.language
+    }
+
+    /// Use the active route when deciding whether a sample is available.
+    pub(crate) fn local_service(&self) -> bool {
+        self.speaker.local_service()
     }
 
     /// Whether the voice may be heard now without taking anything from the person (`Machine::can_sample`).
@@ -656,6 +658,9 @@ impl Turns {
                             if let Err(why) = start {
                                 queue.push_back(Input::OpenFailed { capture: id, why });
                             } else if self.machine.as_ref().is_some_and(|m| m.measuring_speakers()) {
+                                if reply.is_some_and(|text| !text.trim().is_empty()) && let Some(m) = self.machine.as_mut() {
+                                    m.require_watch_words(id);
+                                }
                                 #[cfg(target_os = "macos")]
                                 if self.on_device && let Some(m) = self.machine.as_mut() && m.audio.endpoint.is_some() {
                                     let tap = super::realtime::Tap::default();

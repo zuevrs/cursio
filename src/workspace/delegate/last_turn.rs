@@ -41,14 +41,19 @@ pub(super) fn last_turn(items: &[Item], history: usize) -> LastTurn {
     }
     match after.checked_sub(1).map(|at| (at, &items[at])) {
         // No message was taken after the last footer: it ends the last turn, which began after the footer before it.
-        Some((at, Item::Footer { how, .. })) => {
-            let from = items[..at].iter().rposition(is_footer).map_or(0, |before| before + 1).max(history.min(at));
+        Some((at, Item::Footer { how, .. })) if at >= history => {
+            let from = items[..at].iter().rposition(is_footer).map_or(0, |before| before + 1).max(history);
             // Session replay can omit a footer between two accepted messages.
             let from = items[from..at].iter().rposition(is_taken).map_or(from, |index| from + index);
             LastTurn { from, how: Some(*how) }
         }
-        // No turn was lived here: what a session told again is the Thread, and its last turn begins at the last message of the person's in it.
-        _ => LastTurn { from: items[..history].iter().rposition(is_taken).unwrap_or(0), how: None },
+        // A restored footer is not a live result. If the Thread closes now,
+        // delegate_look_after must not report the words above it as a new failure.
+        _ => {
+            let from = items[..history].iter().rposition(is_footer).map_or(0, |at| at + 1);
+            let from = items[from..history].iter().rposition(is_taken).map_or(from, |index| from + index);
+            LastTurn { from, how: None }
+        }
     }
 }
 

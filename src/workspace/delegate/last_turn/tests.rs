@@ -174,3 +174,16 @@ fn an_error_overrides_a_clean_footer_only_in_its_own_turn() {
     rows.extend([user("retry"), incident(false), said("result"), footer(How::Fine)]);
     assert_eq!(last_turn(&rows, 0).outcome(&rows), (Some(How::Fine), words("result")));
 }
+
+#[test]
+fn restored_footers_cannot_finish_a_live_operation() {
+    for how in [How::Stopped, How::Failed, How::Fine] {
+        let mut rows = vec![user("inspect"), said("cached"), footer(how)];
+        let history = rows.len();
+        assert_eq!(last_turn(&rows, history).outcome(&rows), (None, None));
+        rows.extend([waiting("later"), note()]);
+        assert_eq!(last_turn(&rows, history).outcome(&rows), (None, None));
+        rows.extend([user("resume"), said("verified"), footer(How::Fine)]);
+        assert_eq!(last_turn(&rows, history).outcome(&rows), (Some(How::Fine), words("verified")));
+    }
+}

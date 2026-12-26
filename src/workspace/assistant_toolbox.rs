@@ -14,6 +14,7 @@ enum Door {
     Refresh,
     Search,
     Reset,
+    Launch,
     Change(String, bool),
 }
 
@@ -182,9 +183,8 @@ impl Workspace {
                     (Vec::new(), Vec::new())
                 };
                 let chat = this.panes[&pane].chat.as_ref().filter(|_| live).map(|chat| chat.read(cx));
-                let tools = chat.filter(|_| listed).and_then(|chat| chat.assistant_tools(cx)).map(|tools| {
-                    tools.into_iter().map(|name| format!("{name} · {}", tr!("Enabled at launch"))).collect::<Vec<_>>()
-                });
+                let configured = chat.filter(|_| listed).and_then(|chat| chat.assistant_tools(cx));
+
                 let called = chat.filter(|_| listed).map(|chat| names::unique(chat.assistant_called_servers()));
                 let commands = names::unique(log.commands.iter().filter(|_| listed).map(|command| command.name.clone()));
                 let (shortcuts, local_skills, local_commands) = match skills {
@@ -205,15 +205,30 @@ impl Workspace {
                     let owner = (tie.assistant.as_str(), tie.project.as_str(), Some(binding.as_str()));
                     bound_owner(terminal, Some(owner)).is_some()
                 });
+                let advertised = std::rc::Rc::new((
+                    commands.clone(),
+                    log.mounts.toolbox_wire_names().filter_map(access::tool).collect::<std::collections::BTreeSet<_>>(),
+                ));
+                let mut launch_action = None;
                 let mut choices = Vec::new();
                 let mut reset_action = None;
                 if let Ok(blocked) = restrictions {
                     // A denial stays reachable after a server disappears or the agent goes offline.
                     let mut keys = blocked.keys.clone();
+                    let off = keys.remove(access::NO_LAUNCH_TOOLS);
+                    let label = if off {
+                        tr!("Next launch · Cursio tools off · Restore inheritance")
+                    } else {
+                        tr!("Next launch · Cursio tools inherited · Turn off")
+                    };
+                    launch_action = Some((label.to_string(), "launch".to_owned(), editable.then_some(Door::Launch)));
                     // Mounts are grouped heuristically. Only offer the exact names
                     // that the permission consumer can match.
                     if listed {
-                        keys.extend(log.mounts.toolbox_wire_names().filter_map(access::tool));
+                        if let Some(tools) = &configured {
+                            keys.extend(tools.iter().filter_map(|name| access::named_tool(crate::mcp_setup::NAME, name)));
+                        }
+                        keys.extend(advertised.1.iter().cloned());
                         keys.extend(log.items.iter().rev().take_while(|row| !matches!(row, crate::chat::Item::Footer { .. }))
                             .filter_map(|row| match row {
                                 crate::chat::Item::Ask(ask) if ask.what == crate::chat::AskKind::Permission => access::tool(&ask.title),
@@ -262,12 +277,12 @@ impl Workspace {
                 } else {
                     rows.push(Row(tr!("Assistant permissions are unavailable. Reopen to retry.").to_string(), "access-error", None));
                 }
-                rows.push(Row(tr!("Launch tools are read-only here. Skills share their slash command.").to_string(), "read-only", None));
+                rows.push(Row(tr!("Running Threads keep their launch tools. Skill blocks apply to slash commands.").to_string(), "read-only", None));
                 let sections = [
                     (tr!("MCP servers reported by this Thread"), listed.then_some(servers)),
                     (tr!("MCP servers used in this Thread"), called),
                     (tr!("Reported MCP tools"), listed.then_some(mounted)),
-                    (tr!("Cursio tools at launch"), tools),
+                    (tr!("Cursio tools configured for this Thread · Connection unverified"), configured),
                     (tr!("Agent commands"), listed.then_some(commands)),
                     (tr!("Local skill files"), local_skills),
                     (tr!("Local command files"), local_commands),
@@ -284,6 +299,7 @@ impl Workspace {
                     if confirm {
                         actions.push((tr!("Back to assistant").to_string(), "cancel".to_owned(), Some(Door::Back)));
                     }
+                    actions.extend(launch_action);
                     actions.extend(reset_action);
                     if !choices.is_empty() {
                         actions.push((tr!("This assistant · Slash commands and MCP permission requests").to_string(), "limits".to_owned(), None));
@@ -321,6 +337,7 @@ impl Workspace {
                         let expected_root = expected_root.clone();
                         let session = session.clone();
                         let snapshot = snapshot.clone();
+                        let advertised = advertised.clone();
                         let query = query.clone();
                         let who = who_at_open.clone();
                         menu = menu.item(item.on_click(move |_, window, cx| {
@@ -356,7 +373,7 @@ impl Workspace {
                                             }
                                         }).detach();
                                     }
-                                    Door::Change(..) | Door::Reset => {
+                                    Door::Launch | Door::Change(..) | Door::Reset => {
                                         let Some(policy) = snapshot.as_deref() else { return };
                                         let id = expected.assistant.as_str();
                                         let current = || {
@@ -366,6 +383,9 @@ impl Workspace {
                                                     bound_owner(terminal, Some((id, expected.project.as_str(), Some(binding.as_str())))).is_some()
                                                 })
                                                 && terminal.chat().is_some_and(|log| log.who == who
+                                                    && (!listed || (names::unique(log.commands.iter().map(|command| command.name.clone())) == advertised.0
+                                                        && log.mounts.toolbox_wire_names().filter_map(access::tool)
+                                                            .collect::<std::collections::BTreeSet<_>>() == advertised.1))
                                                     && (log.ready && !log.over && !log.asleep && !log.waking && !log.agentless) == live
                                                     && names::reported(live,
                                                         !log.voices.is_empty(), log.carried_by_fork, log.brief_rows.max(log.history)) == listed)
@@ -377,12 +397,14 @@ impl Workspace {
                                             return this.say_here(tr!("Access changed. Reopen to review and retry.").to_string(), true, cx);
                                         }
                                         let key = match &door {
+                                            Door::Launch => Some(access::NO_LAUNCH_TOOLS),
                                             Door::Change(key, _) => Some(key.as_str()),
                                             _ => None,
                                         };
                                         let result = access::apply(id, policy, key, current);
                                         let message = match result {
                                             Err(_) => tr!("Access conflict or save failure. Reopen to retry."),
+                                            Ok(()) if matches!(door, Door::Launch) => tr!("Saved for the next assistant launch"),
                                             Ok(()) if matches!(door, Door::Change(_, false)) => tr!("Blocked for this assistant"),
                                             Ok(()) => tr!("Block removed. Existing permissions still apply."),
                                         };

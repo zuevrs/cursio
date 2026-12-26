@@ -32,12 +32,8 @@
 
 use super::*;
 
-/// One message that waits for the agent: what was written, and the files that went along with it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Held {
-    pub(crate) words: String,
-    pub(crate) files: Vec<String>,
-}
+mod queue;
+pub(crate) use queue::{Held, matches_owner};
 
 /// The one thing that a command of the window's own says before the agent is up (`chat_offer::said` says it for the commands it knows).
 pub(super) const NOT_READY: &str = tr_const!("The Thread is not ready yet.");
@@ -48,6 +44,21 @@ pub(super) const WAITS_FOR_THE_AGENT: &str = tr_const!("Waits for the agent, the
 /// How many messages wait in the engine's own queue: the places that the messages held here come after.
 pub(super) fn engine_waiting(log: &chat::ChatLog) -> usize {
     log.items.queued_users()
+}
+
+pub(super) fn queue_change(owner: &crate::send_policy::Who, now: &crate::send_policy::Who) -> Option<&'static str> {
+    use crate::send_policy::Moved;
+    if matches_owner(owner, now) {
+        return None;
+    }
+    let reason = match owner.moved_to(now).unwrap_or(Moved::Account) {
+        Moved::Computer => tr!("This Thread runs on another computer now."),
+        Moved::Folder => tr!("This Thread works in another folder now."),
+        Moved::Agent => tr!("This Thread has another agent now."),
+        Moved::Account => tr!("This Thread is signed in to another account now."),
+        Moved::Conversation => tr!("This Thread has begun again, with a new session."),
+    };
+    Some(reason)
 }
 
 impl ChatView {
@@ -65,8 +76,13 @@ impl ChatView {
     }
 
     /// A message is put on the list of those that wait for the agent.
-    pub(super) fn hold(&mut self, words: String, files: Vec<String>) {
-        self.held.push(Held { words, files });
+    pub(super) fn hold(&mut self, words: String, files: Vec<String>, cx: &mut Context<Self>) {
+        let owner = self.who_now(cx);
+        if let Some(at) = self.edit_session.as_ref().and_then(edit_session::Session::held_place) {
+            self.hold_again(at, Held { words, files, owner }, cx);
+        } else {
+            self.held.push(Held { words, files, owner });
+        }
     }
 
     /// The first message that was said before the agent was up stands in the conversation at once, as a row with the quiet mark of a message that waits
@@ -75,7 +91,8 @@ impl ChatView {
     /// begins anew keep the strip, for what the agent tells of them stands above or below such a row. Whether the row was made.
     pub(super) fn show_first_words(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(first) = self.held.first().cloned() else { return false };
-        let begins = !self.restarting
+        let begins = matches_owner(&first.owner, &self.who_now(cx))
+            && !self.restarting
             && self.terminal.read(cx).resumed_from().is_none()
             && !self.terminal.read(cx).pointer_waits
             && !self.terminal.read(cx).picks_wait
@@ -101,8 +118,11 @@ impl ChatView {
 
     /// How many of the messages that wait here stand in the conversation as a row and not in the strip: the first, once its row was made (and while it
     /// is still there: a conversation that was told again from its beginning has none, and the strip lists the message again).
-    fn rows_among_held(&self, cx: &App) -> usize {
+    pub(super) fn rows_among_held(&self, cx: &App) -> usize {
         let Some(first) = self.held.first() else { return 0 };
+        if !matches_owner(&first.owner, &self.who_now(cx)) {
+            return 0;
+        }
         usize::from(self.terminal.read(cx).chat().is_some_and(|log| log.early_words.as_deref() == Some(first.words.as_str()) && log.early_row().is_some()))
     }
 
@@ -114,16 +134,14 @@ impl ChatView {
     /// What waits here is given up to go on to the Thread that is begun in this one's place (`Try again`, `Resume Thread`, `Continue in a copy`:
     /// `Workspace::begin_again_keeping_held`), so that the draft that this view saves as it is let go of holds the words of the field only and
     /// the new Thread is not given them twice.
-    pub(crate) fn give_up_held(&mut self) -> Vec<(String, Vec<String>)> {
-        std::mem::take(&mut self.held).into_iter().map(|held| (held.words, held.files)).collect()
+    pub(crate) fn give_up_held(&mut self) -> Vec<Held> {
+        std::mem::take(&mut self.held)
     }
 
     /// What was given up and had no new Thread to go to is put back, before what was said since.
-    pub(crate) fn take_back_held(&mut self, mut given: Vec<(String, Vec<String>)>, cx: &mut Context<Self>) {
-        given.reverse();
-        for (words, files) in given {
-            self.held.insert(0, Held { words, files });
-        }
+    pub(crate) fn take_back_held(&mut self, mut given: Vec<Held>, cx: &mut Context<Self>) {
+        given.append(&mut self.held);
+        self.held = given;
         self.draft_save_now(cx);
         cx.notify();
     }
@@ -134,7 +152,7 @@ impl ChatView {
             return;
         }
         let given = self.terminal.update(cx, |terminal, _| std::mem::take(&mut terminal.pending_words));
-        self.held.extend(given.into_iter().map(|(words, files)| Held { words, files }));
+        self.held.extend(given);
         // The first of what was given has its row as the first of what is said here has it.
         self.show_first_words(cx);
         self.draft_save_now(cx);
@@ -166,28 +184,33 @@ impl ChatView {
         (words.join("\n\n"), all)
     }
 
+    pub(super) fn can_flush_held(&self, cx: &App) -> bool {
+        let terminal = self.terminal.read(cx);
+        !self.words_wait() && !terminal.pointer_waits && !terminal.picks_wait
+            && terminal.chat().is_some_and(|log| log.ready && !log.over && !log.login && !log.asleep && !log.waking)
+    }
+
     /// Whether the agent is up and what waited here can go: told to the engine in order, each one once. One that cannot be told (the link to the
     /// session server is down or being mended) stays, and so do the ones after it, and the next change of the Thread tells them again.
     pub(super) fn flush_held(&mut self, cx: &mut Context<Self>) {
-        if self.held.is_empty() || self.words_wait() {
+        if self.held.is_empty() {
             return;
         }
-        if !self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over) {
+        let owner = self.who_now(cx);
+        if !self.can_flush_held(cx) {
+            // The account and session may arrive while settings or the
+            // budget still block delivery. Remember them across a switch.
+            if self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over && !log.login && !log.waking) {
+                queue::bind(&mut self.held, &owner);
+            }
             return;
         }
-        // A switch of agent says its own first message, the pointer to the brief, as soon as the agent is up (`Workspace::say_files_when_up`): what
-        // a person said while the agent started goes after it, so that the agent reads where the work came from before it reads the words that follow.
-        if self.terminal.read(cx).pointer_waits {
-            return;
-        }
-        // The options that the person picked are still to be asked of the agent (a fork, a Thread that came back from the agent's own screen): the words go after them.
-        if self.terminal.read(cx).picks_wait {
-            return;
-        }
-        let waiting = std::mem::take(&mut self.held);
+        let mut waiting = std::mem::take(&mut self.held);
         let mut went = 0;
-        self.take_up_the_pointer(cx);
-        for held in &waiting {
+        queue::deliver(&mut waiting, &owner, |held| {
+            if went == 0 {
+                self.take_up_the_pointer(cx);
+            }
             // The brief of a restart goes with the first message that is told after it, as it does for a message said in a Thread that is up.
             let saved = self.restart_prelude.clone();
             let text = crate::chat_restart::take_prelude(&mut self.restart_prelude, &held.words);
@@ -198,22 +221,24 @@ impl ChatView {
                 self.restart_prelude = saved.clone();
                 say = chat::Input::Say { text: held.words.clone(), files: held.files.clone() };
             }
-            #[cfg(all(test, feature = "offscreen"))]
-            window_tests::told(&say);
             // What waited is a message of the person's as any other: the pane's book follows it from the hand-over, and its file has it before the line is asked (`unsent.rs`).
             let attempt = crate::session::Attempt::next();
             self.keep_request(crate::send_policy::Origin::Typed, attempt, held.words.clone(), Vec::new(), held.files.clone(), 0, cx);
-            if !self.terminal.read(cx).send_chat_marked(&say, attempt) {
+            if !self.tell_followed(&say, attempt, cx) {
                 self.let_go_of_request(attempt, cx);
                 self.restart_prelude = saved;
-                break;
+                return false;
             }
             if went == 0 {
                 self.assistant_prompt(&say, cx);
             }
             went += 1;
+            true
+        });
+        self.held = waiting;
+        if went == 0 {
+            return;
         }
-        self.held = waiting.into_iter().skip(went).collect();
         self.restarting = false;
         self.draft_save_now(cx);
         cx.notify();
@@ -222,7 +247,7 @@ impl ChatView {
     /// A message that waits here is taken back: it is not told to the agent. Whether it was there (`words` is the one that was meant, for
     /// the case that the list has moved since). `at` is its place among the lines of the strip, which the message that stands as a row is not in.
     pub(super) fn unhold(&mut self, at: usize, words: &str, cx: &mut Context<Self>) -> bool {
-        let at = at + self.rows_among_held(cx);
+        let Some(at) = at.checked_add(self.rows_among_held(cx)) else { return false };
         if self.held.get(at).is_none_or(|held| held.words != words) {
             return false;
         }
@@ -233,9 +258,9 @@ impl ChatView {
     }
 
     /// A message that was taken back to be changed and is not (`edit_session`, Cancel) waits here again where it stood: `at` is its place among the lines of the strip, as `unhold` was given it.
-    pub(super) fn hold_again(&mut self, at: usize, words: String, files: Vec<String>, cx: &mut Context<Self>) {
-        let at = (at + self.rows_among_held(cx)).min(self.held.len());
-        self.held.insert(at, Held { words, files });
+    pub(super) fn hold_again(&mut self, at: usize, message: Held, cx: &mut Context<Self>) {
+        let at = at.saturating_add(self.rows_among_held(cx)).min(self.held.len());
+        self.held.insert(at, message);
         self.draft_save_now(cx);
         cx.notify();
     }
@@ -246,12 +271,10 @@ impl ChatView {
         let (Some(from), Some(to)) = (from.checked_sub(first), to.checked_sub(first)) else { return };
         // The places are those of the lines of the strip: the message that stands as a row is before all of them and never moves.
         let rows = self.rows_among_held(cx);
-        let (from, to) = (from + rows, to + rows);
-        if from >= self.held.len() || to >= self.held.len() || from == to {
+        let (Some(from), Some(to)) = (from.checked_add(rows), to.checked_add(rows)) else { return };
+        if !queue::reposition(&mut self.held, from, to) {
             return;
         }
-        let moved = self.held.remove(from);
-        self.held.insert(to, moved);
         self.draft_save_now(cx);
         cx.notify();
     }

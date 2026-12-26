@@ -74,7 +74,7 @@ impl ChatView {
             return;
         }
         let session = self.terminal.read(cx).session().map(str::to_string);
-        self.hold(text.clone(), files.clone());
+        self.hold(text.clone(), files.clone(), cx);
         self.files.clear();
         self.path_offers.clear();
         self.recall.push(&text, &files);

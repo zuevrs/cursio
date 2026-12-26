@@ -158,9 +158,7 @@ impl Workspace {
         } else {
             rows.push(Row(tr!("Project access changed").into(), "missing".into(), None));
         }
-        if details.as_ref().is_none_or(|info| info.folders.iter().any(|(_, valid)| !valid)) {
-            rows.insert(1, Row(tr!("Projects").into(), "projects".into(), Some(Action::Projects)));
-        }
+        rows.insert(1, Row(tr!("Projects").into(), "projects".into(), Some(Action::Projects)));
         let owner = cx.entity().downgrade();
         let theme = self.theme;
         let tie = tie.clone();

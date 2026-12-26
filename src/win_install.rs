@@ -64,6 +64,8 @@ mod synthetic_tree_tests;
 mod way_back_cut_tests;
 #[cfg(test)]
 mod retry_tests;
+#[cfg(test)]
+mod restart_tests;
 
 /// Where the folders of the builds are, below `%LOCALAPPDATA%`: the place that Windows names for a program that one person installs.
 #[cfg(test)]
@@ -218,8 +220,15 @@ pub fn version_that_runs(root: &Path, exe: &Path) -> Option<String> {
 /// Says that a build is put there or chosen now: the time of `STAMP` is the order of the builds, and what is written is that time, so that a file
 /// that is written again is changed, whatever a system does with a write of nothing over nothing.
 fn keep(folder: &Path) -> io::Result<()> {
+    let stamp = folder.join(STAMP);
+    match stamp.symlink_metadata() {
+        Ok(meta) if meta.is_file() => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Ok(_) => return Err(io::Error::from(io::ErrorKind::InvalidInput)),
+        Err(error) => return Err(error),
+    }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
-    crate::atomic_file::write(&folder.join(STAMP), now.to_string().as_bytes(), crate::atomic_file::Mode::Usual)
+    crate::atomic_file::write(&stamp, now.to_string().as_bytes(), crate::atomic_file::Mode::Usual)
 }
 
 fn invalid(words: String) -> io::Error {
@@ -238,6 +247,10 @@ pub struct Applied {
 #[derive(Clone, Debug)]
 pub struct Install {
     root: PathBuf,
+}
+
+fn plain_file(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|meta| meta.is_file())
 }
 
 /// Leave release trees with extra files or links intact. A cut can
@@ -364,8 +377,7 @@ impl Install {
     fn local_program(&self, version: &str) -> Option<PathBuf> {
         let path = self.exe(version)?;
         let folder = path.parent()?.symlink_metadata().ok()?;
-        let program = path.symlink_metadata().ok()?;
-        (folder.is_dir() && program.is_file()).then_some(path)
+        (folder.is_dir() && plain_file(&path)).then_some(path)
     }
 
     /// The program of a build, when `version` can be a folder's name.
@@ -380,7 +392,7 @@ impl Install {
         for entry in std::fs::read_dir(&self.root).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             let folder = entry.path();
-            if !is_version(&name) || !folder.join(EXE).is_file() {
+            if self.local_program(&name).is_none() {
                 continue;
             }
             let kept = [folder.join(STAMP), folder.join(EXE)].iter().find_map(|file| std::fs::metadata(file).and_then(|meta| meta.modified()).ok());
@@ -392,8 +404,9 @@ impl Install {
 
     /// The build that a pointer names, when its program is there: a pointer to a build that has gone names none.
     fn named_by(&self, pointer: &str) -> Option<String> {
-        let version = read_pointer(&std::fs::read(self.root.join(pointer)).ok()?)?;
-        self.exe(&version).filter(|exe| exe.is_file()).map(|_| version)
+        let bytes = self.read_record(pointer).ok()??;
+        let version = read_pointer(&bytes)?;
+        self.local_program(&version).map(|_| version)
     }
 
     /// The build that is run: what `CURRENT` names, and none when it names none that is there (the launcher does not guess either).
@@ -405,16 +418,20 @@ impl Install {
     /// wrote the pointer), the build that its second line keeps (`way_back_text`), when that build is there. The way back that was kept before the cut is the way back after it, and no
     /// build that no pointer ever named is offered.
     pub fn previous(&self) -> Option<String> {
-        let bytes = std::fs::read(self.root.join(PREVIOUS)).ok()?;
-        let named = read_pointer(&bytes)?;
-        let is_cut = self.current().is_some_and(|current| current.eq_ignore_ascii_case(&named));
+        let bytes = self.read_record(PREVIOUS).ok()??;
+        self.previous_from(&bytes, self.current().as_deref())
+    }
+
+    fn previous_from(&self, bytes: &[u8], current: Option<&str>) -> Option<String> {
+        let named = read_pointer(bytes)?;
+        let is_cut = current.is_some_and(|current| current.eq_ignore_ascii_case(&named));
         if is_cut
-            && let Some(older) = read_older(&bytes).filter(|older| !older.eq_ignore_ascii_case(&named))
-            && self.exe(&older).is_some_and(|exe| exe.is_file())
+            && let Some(older) = read_older(bytes).filter(|older| !older.eq_ignore_ascii_case(&named))
+            && self.local_program(&older).is_some()
         {
             return Some(older);
         }
-        self.exe(&named).filter(|exe| exe.is_file()).map(|_| named)
+        self.local_program(&named).map(|_| named)
     }
 
     /// Whether the program at `exe` is the build that is current: the one that is run by what asks for the launcher. None for a program that is no
@@ -490,10 +507,7 @@ impl Install {
         // A killed extraction may share a name with someone's folder.
         // Preserve unrecognised contents outside the automatic sweep.
         if stage.try_exists()? && !known_files(&stage, true) {
-            let saved = self.root.join(format!(".recovered-stage-{version}"));
-            if saved.try_exists()? {
-                return Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty));
-            }
+            let saved = self.recovery_path(&format!("stage-{version}"))?;
             crate::os_fs::rename_over(&stage, saved)?;
         }
         match std::fs::remove_dir_all(&stage) {
@@ -515,6 +529,21 @@ impl Install {
         done.map(|()| exe)
     }
 
+    /// Repeated cuts may leave more than one unrecognised tree. Even a
+    /// dangling link reserves its name. Never replace an earlier recovery.
+    fn recovery_path(&self, name: &str) -> io::Result<PathBuf> {
+        let base = format!(".recovered-{name}");
+        for index in 0..=u32::MAX {
+            let path = if index == 0 { self.root.join(&base) } else { self.root.join(format!("{base}.{index}")) };
+            match path.symlink_metadata() {
+                Ok(_) => continue,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(path),
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::Error::from(io::ErrorKind::AlreadyExists))
+    }
+
     /// Finish all fallible writes before publication. A version-shaped folder
     /// may contain someone's files. Set it aside intact and restore it on failure.
     fn publish(&self, built: &Path, folder: &Path) -> io::Result<()> {
@@ -523,24 +552,19 @@ impl Install {
     }
 
     fn place(&self, built: &Path, folder: &Path, publish: impl FnOnce(&Path, &Path) -> io::Result<()>) -> io::Result<()> {
-        let parked = self.root.join(format!(".recovered-{}", folder.file_name().unwrap_or_default().to_string_lossy()));
-        let occupied = folder.try_exists()?;
-        if occupied {
-            if !folder.symlink_metadata()?.is_dir() || folder.join(EXE).try_exists()? {
-                return Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty));
-            }
-            if parked.try_exists()? {
-                return Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty));
-            }
-            crate::os_fs::rename_over(folder, &parked)?;
+        if !folder.try_exists()? {
+            return publish(built, folder);
         }
+        let parked = self.recovery_path(&folder.file_name().unwrap_or_default().to_string_lossy())?;
+        if !folder.symlink_metadata()?.is_dir() || folder.join(EXE).try_exists()? {
+            return Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty));
+        }
+        crate::os_fs::rename_over(folder, &parked)?;
         if let Err(error) = publish(built, folder) {
-            if occupied {
-                crate::os_fs::rename_over(&parked, folder)?;
-            }
+            crate::os_fs::rename_over(&parked, folder)?;
             return Err(error);
         }
-        if occupied && release_files_only(&parked) {
+        if release_files_only(&parked) {
             let _ = std::fs::remove_dir_all(parked);
         }
         Ok(())
@@ -558,12 +582,13 @@ impl Install {
     fn apply_locked(&self, plan: &Plan, _writer: &Writer) -> io::Result<Applied> {
         let version = build_of(&plan.file).filter(|name| is_version(name)).ok_or_else(|| invalid(format!("{:?} is no build's file", plan.file)))?;
         let exe = self.local_program(version).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("build {version} is not kept here")))?;
-        let active = self.current();
+        let record = self.read_record(CURRENT)?;
+        let active = record.as_deref().and_then(read_pointer).filter(|name| self.local_program(name).is_some());
         if active.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(version)) {
             return Ok(Applied::default());
         }
-        let expected = plan.previous.as_deref().and_then(build_of);
-        if active.as_deref() != expected && (active.is_some() || self.root.join(CURRENT).try_exists()?) {
+        let previous = plan.previous.as_deref().and_then(build_of);
+        if active.as_deref() != previous && record.is_some() {
             return Err(io::Error::from(io::ErrorKind::WouldBlock));
         }
         if plan.renew {
@@ -576,13 +601,14 @@ impl Install {
         // `previous` is written first and `current`, which decides the next start, after it: a cut between the two leaves the build that ran current. A `current` that cannot be written (a program
         // holds the file) leaves `previous` as it was as well: a change that did not happen does not take the way back away. A cut takes none away either: the way back that stands (the one that a
         // cut of an earlier try left on the second line included) is kept on the second line of the text that is written (`way_back_text`), and `previous` reads it there until the pointer has moved.
-        let previous = plan.previous.as_deref().and_then(build_of);
         // A cancelled restart needs both old pointers, including line two
         // after a cut. Read under the same lock as the switch and pruning.
-        let earlier = self.previous();
-        let way_back = previous.map(|name| self.keep_way_back(name)).transpose()?;
+        let (was, earlier) = match previous {
+            Some(name) => self.keep_way_back(name)?,
+            None => (None, self.previous()),
+        };
         if let Err(error) = point(CURRENT, version) {
-            if let Some(was) = way_back {
+            if previous.is_some() {
                 self.put_back(PREVIOUS, was);
             }
             return Err(error);
@@ -606,26 +632,38 @@ impl Install {
     }
 
     /// The first write of a switch: `previous` names `previous` (what is current now) and keeps on a second line the way back that stands (`way_back_text`), so that a cut before the pointer is written leaves
-    /// that way back. What `previous` said before is given back, for a switch that fails after this.
-    fn keep_way_back(&self, previous: &str) -> io::Result<io::Result<Vec<u8>>> {
-        let was = std::fs::read(self.root.join(PREVIOUS));
-        let text = way_back_text(previous, self.previous().as_deref()).ok_or_else(|| invalid(format!("{previous:?} cannot be the name of a build's folder")))?;
+    /// that way back.
+    fn keep_way_back(&self, previous: &str) -> io::Result<(Option<Vec<u8>>, Option<String>)> {
+        let was = self.read_record(PREVIOUS)?;
+        let older = was.as_deref().and_then(|bytes| self.previous_from(bytes, Some(previous)));
+        let text = way_back_text(previous, older.as_deref()).ok_or_else(|| invalid(format!("{previous:?} cannot be the name of a build's folder")))?;
         crate::atomic_file::write(&self.root.join(PREVIOUS), text.as_bytes(), crate::atomic_file::Mode::Usual)?;
-        Ok(was)
+        Ok((was, older))
+    }
+
+    /// A sharing violation is not an absent pointer. Atomic writes resolve
+    /// links, so reject redirected records before writing either one.
+    fn read_record(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
+        let path = self.root.join(name);
+        match path.symlink_metadata() {
+            Ok(meta) if meta.is_file() => std::fs::read(path).map(Some),
+            Ok(_) => Err(io::Error::from(io::ErrorKind::InvalidInput)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// Puts the pointer `name` back as it was (`was`: what it said, or that it was not there). What cannot be written back stays as the change that did not go on left it, and the press that comes again
     /// makes it right: the planner takes what is current as the way back.
-    fn put_back(&self, name: &str, was: io::Result<Vec<u8>>) {
+    fn put_back(&self, name: &str, was: Option<Vec<u8>>) {
         let file = self.root.join(name);
         match was {
-            Ok(bytes) => {
+            Some(bytes) => {
                 let _ = crate::atomic_file::write(&file, &bytes, crate::atomic_file::Mode::Usual);
             }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            None => {
                 let _ = std::fs::remove_file(&file);
             }
-            Err(_) => {}
         }
     }
 

@@ -90,8 +90,12 @@ impl SettingsView {
         if !on {
             let languages = self.choices("voice-language", language_options(&voice.language), voice.language.clone(), Pick::DictationLanguage, cx);
             items.push(self.calm_row(calm::Row::new(LANGUAGE_TITLE).hint(LANGUAGE_DETAIL).words(LANGUAGE_WORDS), languages));
-            items.push(self.reply_engine_row(cx));
-            if cfg!(target_os = "macos") { items.push(self.piper_files_row(cx)); }
+            if cfg!(any(target_os = "macos", windows)) { items.push(self.speech_service_row(cx)); }
+            if !cfg!(any(target_os = "macos", windows)) || !self.config.voice.speech_service_enabled {
+                items.push(self.reply_engine_row(cx));
+                #[cfg(target_os = "macos")]
+                items.push(self.piper_files_row(cx));
+            }
             items.extend(self.speech_rows(cx));
             if cfg!(target_os = "macos") { items.push(self.subscription_voice_row(cx)); }
         }
@@ -134,8 +138,12 @@ impl SettingsView {
         rows.push(self.calm_row(calm::Row::new(LANGUAGE_TITLE).hint(LANGUAGE_DETAIL).words(LANGUAGE_WORDS), languages));
         rows.push(self.calm_row(calm::Row::new(MICROPHONE_TITLE).hint(INPUT_DETAIL).words(INPUT_WORDS), input_door));
         // The voice that reads a reply and its pace stand with the language and the microphone: one place for what a spoken conversation is set by.
-        rows.push(self.reply_engine_row(cx));
-        if cfg!(target_os = "macos") { rows.push(self.piper_files_row(cx)); }
+        if cfg!(any(target_os = "macos", windows)) { rows.push(self.speech_service_row(cx)); }
+        if !cfg!(any(target_os = "macos", windows)) || !self.config.voice.speech_service_enabled {
+            rows.push(self.reply_engine_row(cx));
+            #[cfg(target_os = "macos")]
+            rows.push(self.piper_files_row(cx));
+        }
         rows.extend(self.speech_rows(cx));
         if cfg!(target_os = "macos") { rows.push(self.subscription_voice_row(cx)); }
         rows

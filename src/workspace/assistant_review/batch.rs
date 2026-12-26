@@ -5,11 +5,16 @@ use super::*;
 pub(super) struct Batch {
     checked: std::collections::BTreeSet<usize>,
     pub(super) confirming: bool,
+    pub(super) retiring: bool,
 }
 
 impl Batch {
     pub(super) fn contains(&self, index: usize) -> bool {
         self.checked.contains(&index)
+    }
+
+    pub(super) fn indices(&self) -> impl Iterator<Item = usize> + '_ {
+        self.checked.iter().copied()
     }
 
     pub(super) fn count(&self) -> usize {
@@ -26,7 +31,7 @@ impl Batch {
 
     pub(super) fn submit(&self, rows: &[Candidate], book: &Book, at: &Anchor, prefs: &Preferences,
                          path: &Path, now: u64) -> Result<(), ()> {
-        if !self.confirming || self.checked.is_empty() {
+        if self.retiring || !self.confirming || self.checked.is_empty() {
             return Err(());
         }
         let current = candidates(book, at, prefs, now);

@@ -279,10 +279,26 @@ pub(crate) fn reply_engine(voice: &config::VoiceConfig) -> engine::Engine {
     engine::engine(cfg!(target_os = "macos"), voice.piper_disabled, &voice.piper_binary, &voice.piper_model)
 }
 
+pub(super) const SERVICE_TITLE: &str = tr_const!("Local speech service");
 pub(super) const ENGINE_TITLE: &str = tr_const!("Call reply engine");
 pub(super) const ENGINE_WORDS: &str = "call reply speech voice engine synthesis tts system local piper subscription";
 
 impl SettingsView {
+    pub(super) fn speech_service_row(&self, cx: &mut Context<Self>) -> Item {
+        let voice = &self.config.voice;
+        let hint = if voice.speech_service_port == 0 || voice.speech_service_model.trim().is_empty() || voice.speech_service_voice.trim().is_empty() {
+            tr!("Set speech_service_port, speech_service_model and speech_service_voice in [voice] before enabling").to_string()
+        } else {
+            #[cfg(windows)]
+            let message = tr_f!("Send replies in new calls to 127.0.0.1:{port} for speech. Turning off stops speech and restores System", port = voice.speech_service_port);
+            #[cfg(not(windows))]
+            let message = tr_f!("Send replies in new calls to 127.0.0.1:{port} for speech. Turning off stops speech and restores Piper or System", port = voice.speech_service_port);
+            message
+        };
+        let told = Some((SharedString::from(hint), self.theme.text_dim));
+        self.row_told(tr!(SERVICE_TITLE), told, ENGINE_WORDS, self.switch("voice-speech-service", voice.speech_service_enabled, Pick::SpeechService, cx))
+    }
+
     pub(super) fn reply_engine_row(&self, cx: &mut Context<Self>) -> Item {
         use engine::Engine;
         let voice = &self.config.voice;
@@ -311,24 +327,56 @@ pub(super) const PLAN_TITLE: &str = tr_const!("Codex subscription voice");
 
 impl SettingsView {
     pub(super) fn subscription_voice_row(&self, cx: &mut Context<Self>) -> Item {
-        let saved = self.config.voice.subscription_voice.clone();
-        let mut options = vec![(SharedString::from(tr!("Service default")), String::new())];
-        for &name in engine::PRESETS {
-            let mut label = name.to_string();
-            label[..1].make_ascii_uppercase();
-            options.push((SharedString::from(label), name.to_string()));
-        }
-        let stale = !engine::offered(&saved, engine::PRESETS.iter().copied());
-        if stale {
-            options.push((SharedString::from(tr!("Unavailable")), saved.clone()));
-        }
-        let hint = if stale {
-            tr!("Saved voice unavailable. Select another before calling")
-        } else {
-            tr!("Applies to Codex calls. Plan limits apply. Try plays local audio only")
+        use crate::codex_bridge::presets::{self, State};
+        let shown = presets::view();
+        self.subscription_watch.get_or_init(|| {
+            let mut last = shown.clone();
+            cx.spawn(async move |this, cx| loop {
+                cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
+                let next = presets::view();
+                if next != last {
+                    last = next;
+                    if this.update(cx, |_, cx| cx.notify()).is_err() { break }
+                }
+            })
+        });
+        let saved = &self.config.voice.subscription_voice;
+        let status = match &shown.state {
+            State::Offline => tr!("Start a Codex call to check the ChatGPT voice"),
+            State::Connected => tr!("Refresh to check the ChatGPT voice during this call"),
+            State::Loading => tr!("Checking Codex voices…"),
+            State::Failed => tr!("Voice check failed. Retry during the call"),
+            State::Ready(list) if list.selected.is_empty() => tr!("Service default"),
+            State::Ready(list) if list.voices.contains(&list.selected) => list.selected.as_str(),
+            State::Ready(_) => tr!("Account voice unavailable for this call"),
         };
-        let control = self.choices("voice-subscription", options, saved, Pick::SubscriptionVoice, cx);
-        self.calm_told(PLAN_TITLE, Some((hint.to_string(), if stale { self.theme.warn } else { self.theme.text_dim })), ENGINE_WORDS, control)
+        let mut hint = format!("{} · {}", status, tr!("Change the account voice in ChatGPT for the next call"));
+        let mut control = div().flex().flex_wrap().gap(px(controls::SM));
+        if !saved.is_empty() {
+            hint.push_str(" · ");
+            hint.push_str(&tr!("A saved voice can block calls. Clear the requirement to follow ChatGPT"));
+            let expected = saved.clone();
+            let clear = widgets::button("voice-subscription", tr!("Clear"), Kind::Secondary, self.theme)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    if this.config.voice.subscription_voice == expected {
+                        this.pick(Pick::SubscriptionVoice(String::new()), cx);
+                    }
+                }));
+            control = control.child(named(clear, || "voice-subscription".to_owned()));
+        } else {
+            control = control.child(named(div().child(tr!("Read only")), || "voice-subscription".to_owned()));
+        }
+        let color = if !saved.is_empty() || shown.state == State::Failed { self.theme.warn } else { self.theme.text_dim };
+        if !matches!(&shown.state, State::Loading | State::Offline) {
+            let label = if shown.state == State::Failed { tr!("Retry") } else { tr!("Refresh") };
+            let refresh = widgets::button("voice-subscription-refresh", label, Kind::Secondary, self.theme)
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    presets::refresh(&shown);
+                    cx.notify();
+                }));
+            control = control.child(named(refresh, || "voice-subscription-refresh".to_owned()));
+        }
+        self.calm_told(PLAN_TITLE, Some((hint, color)), ENGINE_WORDS, control)
     }
 }
 
@@ -336,6 +384,19 @@ impl SettingsView {
 mod call_preferences_tests {
     use crate::config::Config;
     use crate::config_edit::{Pick, apply};
+
+    #[test]
+    fn speech_consent_round_trips_independently_of_the_endpoint_and_piper() {
+        let original = "[voice]\nspeech_service_port = 6133\nspeech_service_model = 'desktop'\nspeech_service_voice = 'low'\npiper_disabled = true\n";
+        let before = Config::parse(original).unwrap().voice;
+        assert!(!before.speech_service_enabled);
+        let saved = apply(original, &Pick::SpeechService(true).changes()).unwrap();
+        let mut enabled = before.clone();
+        enabled.speech_service_enabled = true;
+        assert_eq!(Config::parse(&saved).unwrap().voice, enabled);
+        let disabled = apply(&saved, &Pick::SpeechService(false).changes()).unwrap();
+        assert_eq!(Config::parse(&disabled).unwrap().voice, before);
+    }
 
     #[test]
     fn changing_the_call_engine_preserves_the_model_and_the_two_voice_identities() {
@@ -356,6 +417,7 @@ mod call_preferences_tests {
 
 pub(super) const PIPER_TITLE: &str = tr_const!("Local Piper files");
 
+#[cfg(target_os = "macos")]
 impl SettingsView {
     pub(super) fn piper_files_row(&self, cx: &mut Context<Self>) -> Item {
         let choose = |id: &'static str, label: &'static str, model: bool, cx: &mut Context<Self>| {
@@ -367,9 +429,11 @@ impl SettingsView {
         };
         let buttons = div().flex().flex_wrap().gap(px(controls::SM))
             .child(choose("voice-piper-program", tr!("Program"), false, cx))
-            .child(choose("voice-piper-model", tr!("Model file"), true, cx));
+            .child(choose("voice-piper-model", tr!("Model file"), true, cx))
+            .child(self.pack_toggle(cx));
         let hint = tr!("Choose a trusted executable and .onnx model with its .onnx.json file. Then select Piper");
-        self.calm_told(PIPER_TITLE, Some((hint.to_string(), self.theme.text_dim)), ENGINE_WORDS, buttons)
+        let row = self.calm_told(PIPER_TITLE, Some((hint.to_string(), self.theme.text_dim)), ENGINE_WORDS, buttons);
+        self.pack_panel(row, cx)
     }
 
     fn choose_piper_file(&mut self, model: bool, cx: &mut Context<Self>) {

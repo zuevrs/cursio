@@ -91,12 +91,14 @@ pub fn clear_in(state: &Path, keys: &[String]) {
 /// that names a conversation still finds its message under the key of its session, which no number moves (`sweep` lets the pieces go once they are old).
 ///
 /// A carry that went through is not made again: what stood under a key was moved on, and the same words asked a second time would move it once more.
+#[cfg(test)]
 pub fn carry(state: &Path, moved: &[(String, String)]) -> std::io::Result<()> {
     carry_by(state, moved, |from, to| crate::os_fs::rename_over_quick(from, to))
 }
 
 /// `carry` with the rename that moves a file given, so that a test can have the system refuse any step of it, a step that takes the carry back included.
-fn carry_by(state: &Path, moved: &[(String, String)], mut rename: impl FnMut(&Path, &Path) -> std::io::Result<()>) -> std::io::Result<()> {
+#[cfg(test)]
+fn carry_by(state: &Path, moved: &[(String, String)], rename: impl FnMut(&Path, &Path) -> std::io::Result<()>) -> std::io::Result<()> {
     use std::io::{Error, ErrorKind};
     // Each pair once, and no key in two places on either side: where two panes are given one number, or one pane two, nobody can say whose a file is.
     let mut pairs: Vec<(&str, &str)> = Vec::new();
@@ -111,33 +113,48 @@ fn carry_by(state: &Path, moved: &[(String, String)], mut rename: impl FnMut(&Pa
     }
     // A pane that kept its number moves nothing.
     pairs.retain(|(old, new)| old != new);
-    let mut keys: Vec<&str> = Vec::new();
-    for &(old, new) in &pairs {
-        for key in [old, new] {
-            if !keys.contains(&key) {
-                keys.push(key);
-            }
+    let files = pairs.into_iter().map(|(old, new)| (path(state, old), path(state, new))).collect::<Vec<_>>();
+    carry_files(&files, &[], rename)
+}
+
+/// A restart has to roll the composer, uncertain sends and timers back together.
+/// Retired slots have no incoming file but must participate in the same rollback.
+pub(crate) fn carry_files(
+    pairs: &[(PathBuf, PathBuf)],
+    retired: &[PathBuf],
+    mut rename: impl FnMut(&Path, &Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    let mut origins = std::collections::BTreeSet::new();
+    let mut destinations = std::collections::BTreeSet::new();
+    for (from, to) in pairs {
+        if !origins.insert(from) || !destinations.insert(to) {
+            return Err(Error::from(ErrorKind::InvalidInput));
         }
     }
+    let mut files = std::collections::BTreeSet::new();
+    files.extend(origins.iter().copied());
+    files.extend(destinations);
+    files.extend(retired);
     // What stands in the way is found before any file moves: a folder where a file should be refuses the whole carry.
     let mut present: Vec<PathBuf> = Vec::new();
-    for key in keys {
-        let file = path(state, key);
+    for file in files {
         match fs::symlink_metadata(&file) {
+            Ok(meta) if meta.is_symlink() => return Err(Error::from(ErrorKind::InvalidData)),
             Ok(meta) if meta.is_dir() => return Err(Error::new(ErrorKind::IsADirectory, "a folder stands where the file of a message should be")),
-            Ok(_) => present.push(file),
+            Ok(_) => present.push(file.clone()),
             Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
     }
     let (mut aside, mut placed) = (Vec::new(), Vec::new());
-    if let Err(error) = set_aside_and_put(state, &pairs, &present, &mut aside, &mut placed, &mut rename) {
+    if let Err(error) = set_aside_and_put(pairs, &present, &mut aside, &mut placed, &mut rename) {
         take_back(&placed, &aside, &mut rename);
         return Err(error);
     }
     // What is still set aside is the file of a number that now holds another message, or none: it is let go of. A piece that cannot be is old soon enough for `sweep`.
     for (here, there) in &aside {
-        if !pairs.iter().any(|&(old, _)| path(state, old) == *here) {
+        if !origins.contains(here) {
             let _ = fs::remove_file(there);
         }
     }
@@ -147,8 +164,7 @@ fn carry_by(state: &Path, moved: &[(String, String)], mut rename: impl FnMut(&Pa
 /// The two steps of a carry. Every file in `present` is set aside under a name of its own, so that every number that is to be given a file is free; then the file of each `pairs` old key is put under its new one.
 /// What was done is told as it is done, `aside` as (where it stood, where it is) and `placed` as (where it was set aside, where it stands), so that a step that fails can be taken back (`take_back`).
 fn set_aside_and_put(
-    state: &Path,
-    pairs: &[(&str, &str)],
+    pairs: &[(PathBuf, PathBuf)],
     present: &[PathBuf],
     aside: &mut Vec<(PathBuf, PathBuf)>,
     placed: &mut Vec<(PathBuf, PathBuf)>,
@@ -161,15 +177,13 @@ fn set_aside_and_put(
         let _ = touch(&there);
         aside.push((here.clone(), there));
     }
-    for &(old, new) in pairs {
-        let from = path(state, old);
-        let Some((_, there)) = aside.iter().find(|(here, _)| *here == from) else { continue };
-        let to = path(state, new);
-        if fs::symlink_metadata(&to).is_ok() {
+    for (from, to) in pairs {
+        let Some((_, there)) = aside.iter().find(|(here, _)| here == from) else { continue };
+        if fs::symlink_metadata(to).is_ok() {
             return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "a file stands where a message is to be put"));
         }
-        rename(there, &to)?;
-        placed.push((there.clone(), to));
+        rename(there, to)?;
+        placed.push((there.clone(), to.clone()));
     }
     Ok(())
 }

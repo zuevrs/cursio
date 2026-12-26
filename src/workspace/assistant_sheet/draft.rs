@@ -50,6 +50,17 @@ pub(super) fn local_folder(path: &std::path::Path) -> Option<std::path::PathBuf>
     })?
 }
 
+/// The draft owns its selection. A single pick replaces it, a tick changes only that grant.
+pub(super) fn pick(selected: &mut Vec<std::path::PathBuf>, folder: std::path::PathBuf, single: bool) {
+    if single {
+        *selected = vec![folder];
+    } else if selected.contains(&folder) {
+        selected.retain(|have| *have != folder);
+    } else {
+        selected.push(folder);
+    }
+}
+
 pub(super) fn project_rows(
     mut folders: Vec<std::path::PathBuf>,
     allowed: &[std::path::PathBuf],
@@ -96,6 +107,20 @@ pub(super) fn ordinary_project(path: &std::path::Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changing_one_grant_keeps_its_namesake_and_other_drafts() {
+        let east = std::path::PathBuf::from("east/shared");
+        let west = std::path::PathBuf::from("west/shared");
+        let mut selected = vec![east.clone()];
+        let other = selected.clone();
+        pick(&mut selected, west.clone(), false);
+        assert_eq!(selected, [east.clone(), west.clone()]);
+        pick(&mut selected, east.clone(), false);
+        assert_eq!(selected, [west]);
+        pick(&mut selected, east, true);
+        assert_eq!(selected, other);
+    }
 
     #[test]
     fn only_the_current_dialog_can_finish_a_folder_choice() {

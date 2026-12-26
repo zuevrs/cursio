@@ -11,7 +11,7 @@
 //! written by an update from a window (they are not in what `put_beside` opens), so a release that has to change them says to run the setup again.
 
 use super::says::{self, Language, Said};
-use super::{Applied, CURRENT, Install, PREVIOUS, STUB, version_that_runs, way_back_text};
+use super::{Applied, CURRENT, EXE, Install, PREVIOUS, STUB, Writer, version_that_runs, way_back_text};
 use crate::io_words;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -21,7 +21,7 @@ use std::process::{Command, Stdio};
 pub fn install_around(exe: &Path) -> Option<Install> {
     let root = exe.parent()?.parent()?;
     version_that_runs(root, exe)?;
-    (root.join(STUB).is_file() && root.join(CURRENT).is_file()).then(|| Install::at(root))
+    [STUB, CURRENT].into_iter().all(|name| super::plain_file(&root.join(name))).then(|| Install::at(root))
 }
 
 /// The install of the program that runs now, on Windows (`install_around` of its own file); no other system has one.
@@ -52,9 +52,9 @@ pub fn put_beside(install: &Install, version: &str, zip: &Path) -> Result<(), St
 
 /// Takes away the folder of a build that did not pass its check, so that the next try opens the zip again and does not meet the same folder. The build that is current or
 /// was before it is never taken away, and a program that runs cannot be (its folder is then left as it was, as `Install::apply` leaves one).
-fn discard(install: &Install, version: &str) {
-    let Ok(_writer) = install.writer() else { return };
-    if [install.current(), install.previous()].into_iter().flatten().any(|name| name.eq_ignore_ascii_case(version)) {
+fn discard(install: &Install, version: &str, _writer: &Writer) {
+    let Ok(snapshot) = checked_pointers(install) else { return };
+    if [snapshot.ran, snapshot.way_back].into_iter().flatten().any(|name| name.eq_ignore_ascii_case(version)) {
         return;
     }
     if super::is_version(version) {
@@ -65,6 +65,8 @@ fn discard(install: &Install, version: &str) {
 /// Asks the program in the folder of `version` who it is (`ask`: `says::ask`, or a test's own answer), and compares the language it speaks with `ours`. A build that is not
 /// there, that cannot say, or that names another version than the one that was meant is no build to start: it is taken away, and the words say why.
 pub fn check(install: &Install, version: &str, ours: u32, ask: impl FnOnce(&Path) -> Result<Said, String>) -> Result<Checked, String> {
+    // A delayed failed probe must never discard a replacement from another try.
+    let writer = install.writer().map_err(|error| io_words::why(&error))?;
     let exe = install.local_program(version).ok_or_else(|| tr_f!("the new build {version} is not in its folder", version = version))?;
     let said = ask(&exe).and_then(|said| {
         if said.version == version { Ok(said) } else { Err(tr_f!("the program in the folder of {version} says it is {said}", version = version, said = said.version)) }
@@ -72,7 +74,7 @@ pub fn check(install: &Install, version: &str, ours: u32, ask: impl FnOnce(&Path
     match said {
         Ok(said) => Ok(Checked { version: version.to_string(), language: says::compare(said.wire, ours) }),
         Err(words) => {
-            discard(install, version);
+            discard(install, version, &writer);
             Err(words)
         }
     }
@@ -83,19 +85,60 @@ pub fn switch(install: &Install, version: &str) -> Result<Applied, String> {
     switch_for_restart(install, version).map(|(_, applied)| applied)
 }
 
+#[cfg(test)]
+pub fn switch_for_restart(install: &Install, version: &str) -> Result<(Pointers, Applied), String> {
+    begin_restart(install, version).map(|(restart, applied)| (restart.before, applied))
+}
+
+/// Keep the same writer across the background switch, the window's last
+/// check and the result of the launcher. Dropping the handoff releases it.
+pub struct Restart {
+    install: Install,
+    version: String,
+    before: Pointers,
+    _writer: Writer,
+}
+
+impl Restart {
+    pub fn give_back(&self) -> Result<(), String> {
+        restore(&self.install, &self.before, &self.version)
+    }
+
+    /// The stub exits after spawning the selected program. Keep the writer
+    /// until it has read current and reported whether that spawn succeeded.
+    pub fn launch(self) -> Result<(), String> {
+        self.launch_with(Command::status)
+    }
+
+    pub(super) fn launch_with(self, run: impl FnOnce(&mut Command) -> std::io::Result<std::process::ExitStatus>) -> Result<(), String> {
+        start_with(&self.install, run).map_err(|reason| self.failed_restart(reason))
+    }
+
+    pub fn failed_restart(&self, reason: String) -> String {
+        match self.give_back() {
+            Ok(()) => reason,
+            Err(stuck) => format!("{reason}\n{stuck}"),
+        }
+    }
+}
+
 /// Makes the build of `version` current: `previous` names the one that was, and the builds that the planner of a Computer's update takes away are removed, but not one
 /// that runs. The pointer is written whole, so that it names the old build or the new one and never half of either. It is not written at all where the small program that starts the
 /// build is not beside the builds: the restart that follows is that program's start, the pointer decides what every later start is (a double-click, the Start menu, a link), and a card that says the
 /// restart could not be made, over a pointer that already names the new build, leaves a person on a build that nothing was said of.
-pub fn switch_for_restart(install: &Install, version: &str) -> Result<(Pointers, Applied), String> {
-    if !install.stub().is_file() {
+pub fn begin_restart(install: &Install, version: &str) -> Result<(Restart, Applied), String> {
+    let writer = install.writer().map_err(|error| io_words::why(&error))?;
+    if !super::plain_file(&install.stub()) {
         return Err(no_small_program());
     }
-    let writer = install.writer().map_err(|error| io_words::why(&error))?;
-    let was = pointers(install);
+    let before = checked_pointers(install).map_err(|error| io_words::why(&error))?;
+    // A restart from the window always has a running build to restore.
+    if before.ran.as_deref().and_then(|name| install.local_program(name)).is_none() {
+        return Err(io_words::why(&std::io::Error::from(std::io::ErrorKind::NotFound)));
+    }
     let plan = install.plan(version)?;
     let applied = install.apply_locked(&plan, &writer).map_err(|error| io_words::why(&error))?;
-    Ok((was, applied))
+    Ok((Restart { install: install.clone(), version: version.to_owned(), before, _writer: writer }, applied))
 }
 
 /// What the two pointers said before `switch`: the bytes that were in them (none where a pointer was not there) and the builds that they read as (`Install::current`, and
@@ -111,8 +154,30 @@ pub struct Pointers {
 /// The two pointers of `install` as they stand now: asked for before `switch`, to be given back (`give_back`) where the restart that the switch was for does not go
 /// on.
 pub fn pointers(install: &Install) -> Pointers {
-    let read = |name: &str| std::fs::read(install.root().join(name)).ok();
+    let read = |name: &str| install.read_record(name).ok().flatten();
     Pointers { current: read(CURRENT), previous: read(PREVIOUS), ran: install.current(), way_back: install.previous() }
+}
+
+// A sharing violation is not an absent pointer. Never discard a build or
+// overwrite the only rollback record if either pointer could not be read.
+fn checked_pointers(install: &Install) -> std::io::Result<Pointers> {
+    let current = install.read_record(CURRENT)?;
+    let previous = install.read_record(PREVIOUS)?;
+    let ran = current.as_deref().map(|bytes| super::read_pointer(bytes).ok_or(std::io::ErrorKind::InvalidData)).transpose()?;
+    let way_back = previous.as_deref().and_then(|bytes| {
+        let first = super::read_pointer(bytes)?;
+        if ran.as_ref().is_some_and(|active| active.eq_ignore_ascii_case(&first)) {
+            return super::read_older(bytes).or(Some(first));
+        }
+        Some(first)
+    });
+    Ok(Pointers { current, previous, ran, way_back })
+}
+
+#[cfg(test)]
+pub fn give_back(install: &Install, was: &Pointers, version: &str) -> Result<(), String> {
+    let _writer = install.writer().map_err(|error| io_words::why(&error))?;
+    restore(install, was, version)
 }
 
 /// Gives the pointers back as `was` had them, where the restart that `switch` made `version` current for does not go on (the last look before anything is ended or started
@@ -123,9 +188,14 @@ pub fn pointers(install: &Install) -> Pointers {
 /// (`way_back_text`, which `Install::previous` reads where `current` names the build that `previous` names), then `current`, then `previous` as it was. A write that a program
 /// refuses ends it where it stands, with `current` whole, and says why. A `previous` that cannot be written as it was, at the end, is left as the first write made it: it names the
 /// build that runs and keeps the way back that it had, which reads the same. The folders of the builds are not touched (what the switch took away is not brought back).
-pub fn give_back(install: &Install, was: &Pointers, version: &str) -> Result<(), String> {
-    let _writer = install.writer().map_err(|error| io_words::why(&error))?;
-    if install.current().as_deref() != Some(version) || install.previous().is_some_and(|name| Some(name) != was.ran) {
+fn restore(install: &Install, was: &Pointers, version: &str) -> Result<(), String> {
+    // A retry into the already active build made no switch to undo.
+    if was.ran.as_deref().is_some_and(|ran| ran.eq_ignore_ascii_case(version)) {
+        return Ok(());
+    }
+    let words = |error: &std::io::Error| tr_f!("the earlier version could not be made current: {why}", why = io_words::why(error));
+    let now = checked_pointers(install).map_err(|error| words(&error))?;
+    if now.ran.as_deref() != Some(version) || now.way_back.is_some_and(|name| Some(name) != was.ran) {
         return Ok(());
     }
     let (Some(ran), Some(current)) = (was.ran.as_deref(), was.current.as_deref()) else { return Ok(()) };
@@ -133,7 +203,6 @@ pub fn give_back(install: &Install, was: &Pointers, version: &str) -> Result<(),
         return Err(tr_f!("the new build {version} is not in its folder", version = ran));
     }
     let Some(kept) = way_back_text(ran, was.way_back.as_deref()) else { return Ok(()) };
-    let words = |error: &std::io::Error| tr_f!("the earlier version could not be made current: {why}", why = io_words::why(error));
     let write = |name: &str, bytes: &[u8]| crate::atomic_file::write(&install.root().join(name), bytes, crate::atomic_file::Mode::Usual).map_err(|error| words(&error));
     write(PREVIOUS, kept.as_bytes())?;
     write(CURRENT, current)?;
@@ -144,6 +213,7 @@ pub fn give_back(install: &Install, was: &Pointers, version: &str) -> Result<(),
     Ok(())
 }
 
+#[cfg(test)]
 /// A failed handoff leaves the window running. Show both failures if the pointer is locked too.
 pub fn failed_restart(install: &Install, was: &Pointers, version: &str, reason: String) -> String {
     match give_back(install, was, version) {
@@ -164,13 +234,24 @@ pub fn start_command(install: &Install) -> Command {
     command
 }
 
-/// Starts it, and does not wait for it: it starts the window and ends. A small program that is not there is said in words: it is the one file that an update from a window does
-/// not bring, and the setup brings it again.
+/// Wait only for the launcher, never for the window. A successful CreateProcess
+/// for the launcher can still be followed by a refusal to run the selected build.
 pub fn start(install: &Install) -> Result<(), String> {
-    if !install.stub().is_file() {
+    start_with(install, Command::status)
+}
+
+fn start_with(install: &Install, run: impl FnOnce(&mut Command) -> std::io::Result<std::process::ExitStatus>) -> Result<(), String> {
+    if !super::plain_file(&install.stub()) {
         return Err(no_small_program());
     }
-    start_command(install).spawn().map(drop).map_err(|error| io_words::not_started(STUB, &error))
+    if install.current().is_none() {
+        return Err(io_words::not_started(EXE, &std::io::Error::from(std::io::ErrorKind::NotFound)));
+    }
+    let status = run(&mut start_command(install)).map_err(|error| io_words::not_started(STUB, &error))?;
+    if !status.success() {
+        return Err(io_words::not_started(EXE, &std::io::Error::other(status.to_string())));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

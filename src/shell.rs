@@ -741,7 +741,7 @@ impl Shell {
         crate::macos::set_rail_everywhere(config.rail_everywhere());
         widgets::set_agent_icons(config.agent_icons);
         // The voice that reads a reply is the one that the file names, from the first reply this window says (`voice::sample::chosen_in`).
-        crate::voice::turns::set_preferences(crate::voice::sample::chosen_in(&config.voice));
+        crate::voice::reader::floor::configure(&config.voice);
         crate::mark::set_shell_icons(config.shell_icons);
         crate::mark::set_tab_icon_tint(config.tab_icon_tint);
         crate::mark::stack::set_count(config.tab_icon_count.cards());
@@ -2286,7 +2286,7 @@ impl Shell {
         crate::app::show_secure_keyboard_entry_checked(new.secure_keyboard_entry, cx);
         // Every mark that is drawn from now on, in any window, follows it.
         widgets::set_agent_icons(new.agent_icons);
-        crate::voice::turns::set_preferences(crate::voice::sample::chosen_in(&new.voice));
+        crate::voice::reader::floor::configure(&new.voice);
         crate::mark::set_shell_icons(new.shell_icons);
         // What the libraries say is kept in the window's log from the level that the file names now (`log_level`, b3638).
         crate::logging::keep(new.log_level);
@@ -2439,6 +2439,14 @@ impl Shell {
             self.refresh_attention(window, cx);
         }
         if new.voice != old.voice {
+            #[cfg(any(target_os = "macos", windows))]
+            if old.voice.speech_service_enabled
+                && (!new.voice.speech_service_enabled || old.voice.speech_service_port != new.voice.speech_service_port
+                    || old.voice.speech_service_model != new.voice.speech_service_model
+                    || old.voice.speech_service_voice != new.voice.speech_service_voice)
+            {
+                self.revoke_speech_service(window, cx);
+            }
             self.voice.reconfigure(new.voice.clone());
         }
         if new.machines != old.machines || new.computers_disconnected != old.computers_disconnected {

@@ -1,11 +1,19 @@
 use super::*;
 
-// Validate both names before touching the window. Only the original user
-// transcript is eligible. A model's paraphrase never selects a button.
+// A local shortcut is possible only when the complete utterance spells out
+// each target. Anything needing interpretation stays with the Thread. Never
+// execute a prefix or use a label inferred by the realtime model.
 #[derive(Debug, PartialEq)]
 pub(super) enum Feedback { Status, Names }
 
-pub(super) fn pair(line: &str, parse: fn(&str) -> Option<String>) -> Option<(String, String, bool, Feedback)> {
+#[derive(Debug, PartialEq)]
+pub(super) struct Plan {
+    labels: Vec<String>,
+    ru: bool,
+    feedback: Feedback,
+}
+
+pub(super) fn plan(line: &str, parse: fn(&str) -> Option<String>) -> Option<Plan> {
     if line.len() > 512 || line.contains(char::is_control) { return None }
     let line = line.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
     let line = line.trim_end_matches(['.', '!']);
@@ -15,24 +23,38 @@ pub(super) fn pair(line: &str, parse: fn(&str) -> Option<String>) -> Option<(Str
     } else {
         ("press ", "first ", "button ", [" and then ", " then ", " and next ", " next "])
     };
-    let (a, b) = separators.iter().find_map(|s| line.split_once(*s))?;
-    let a = a.strip_prefix(first).unwrap_or(a).strip_prefix(lead)?;
-    let a = a.strip_prefix(first).unwrap_or(a);
-    let b = b.strip_prefix(lead).unwrap_or(b);
-    let (b, feedback) = confirmation(b, ru);
-    let name = |s: &str| {
-        let s = if ru { s } else { s.strip_prefix("the button ").unwrap_or(s) };
-        let s = s.strip_prefix(button).unwrap_or(s);
-        let s = s.strip_prefix('«').and_then(|t| t.strip_suffix('»'))
-            .or_else(|| s.strip_prefix('"').and_then(|t| t.strip_suffix('"')))
-            .or_else(|| s.strip_prefix('“').and_then(|t| t.strip_suffix('”'))).unwrap_or(s);
-        if matches!(s.split_whitespace().next()?, "не" | "нет" | "ни" | "никогда" | "not" | "no" | "never" | "don't" |
+    let body = line.strip_prefix(first).unwrap_or(line).strip_prefix(lead)?;
+    let (mut rest, feedback) = confirmation(body.strip_prefix(first).unwrap_or(body), ru);
+    let mut labels = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut explicit = true;
+    loop {
+        // Split in spoken order. Trying each conjunction in turn can join
+        // earlier steps into a title, especially with mixed conjunctions.
+        let boundary = separators.iter().filter_map(|s| rest.find(s).map(|pos| (pos, s.len()))).min();
+        let raw = match boundary {
+            Some((pos, _)) => rest[..pos].strip_suffix(',').unwrap_or(&rest[..pos]),
+            None => rest,
+        };
+        let raw = if labels.is_empty() { raw } else { raw.strip_prefix(lead).unwrap_or(raw) };
+        explicit &= raw.starts_with(button) || (!ru && raw.starts_with("the button "));
+        let raw = if ru { raw } else { raw.strip_prefix("the button ").unwrap_or(raw) };
+        let raw = raw.strip_prefix(button).unwrap_or(raw);
+        let title = raw.strip_prefix('«').and_then(|t| t.strip_suffix('»'))
+            .or_else(|| raw.strip_prefix('"').and_then(|t| t.strip_suffix('"')))
+            .or_else(|| raw.strip_prefix('“').and_then(|t| t.strip_suffix('”'))).unwrap_or(raw);
+        if matches!(title.split_whitespace().next()?, "не" | "нет" | "ни" | "никогда" | "not" | "no" | "never" | "don't" |
             "don’t" | "dont" | "skip" | "cancel" | "отмена" | "нажми" | "press") { return None }
-        parse(&format!("{lead}{button}{s}"))
-    };
-    let first = name(a.strip_suffix(',').unwrap_or(a))?;
-    let second = name(b)?;
-    (key(&first) != key(&second)).then_some((first, second, ru, feedback))
+        let name = parse(&format!("{lead}{button}{title}"))?;
+        if !seen.insert(key(&name)) { return None }
+        labels.push(name);
+        let Some((pos, len)) = boundary else { break };
+        rest = &rest[pos + len..];
+    }
+    // Longer lists must explicitly name the control on every step. Leave
+    // conversational continuations and omitted objects to the agent.
+    if labels.len() > 2 && !explicit { return None }
+    (labels.len() > 1).then_some(Plan { labels, ru, feedback })
 }
 
 // A request to hear the outcome is already fulfilled by Next::finish.
@@ -65,47 +87,65 @@ fn key(name: &str) -> String { name.to_lowercase().replace('ё', "е") }
 
 pub(super) struct Next {
     at: Instant,
-    second: String,
-    ru: bool,
-    repeat_first: Option<String>,
+    plan: Plan,
+    completed: usize,
 }
 
 impl Next {
     pub(super) fn ready(&self) -> bool { self.at.elapsed() >= Duration::from_millis(350) }
 
-    pub(super) fn finish(self, press: &mut Option<WindowPress>, stop: &AtomicBool) -> Option<String> {
+    // One operation per trip through the event loop. Every invocation of
+    // apply must re-resolve the current control and revalidate the lease.
+    pub(super) fn advance(slot: &mut Option<Self>, press: &mut Option<WindowPress>, stop: &AtomicBool) -> Option<String> {
+        let mut step = slot.take()?;
         if stop.load(Ordering::Acquire) { return None }
-        let Self { at, second, ru, repeat_first } = self;
-        let result = if at.elapsed() < SECOND * 2 { (press.as_mut()?.apply)(&second, stop) } else { Some(false) };
-        if result != Some(true) { *press = None; }
-        // Speak only the two validated names from this turn, never text read from the window.
-        if result == Some(true) && let Some(first) = repeat_first {
-            return Some(if ru { format!("Нажаты «{first}» и «{second}».") } else { format!("Pressed {first} and {second}.") });
+        let name = &step.plan.labels[step.completed];
+        let result = if step.at.elapsed() < SECOND * 2 { (press.as_mut()?.apply)(name, stop) } else { Some(false) };
+        let ru = step.plan.ru;
+        let total = step.plan.labels.len();
+        if result != Some(true) {
+            *press = None;
+            let count = step.completed;
+            return Some(match (result, ru) {
+                (Some(_), true) => format!("Нажато кнопок: {count} из {total}. Дальше остановился."),
+                (Some(_), false) => format!("Stopped after {count} of {total} presses."),
+                (None, true) => format!("Подтверждено нажатий: {count}. Следующее проверить не удалось."),
+                (None, false) => format!("Confirmed {count} presses. Could not verify the next one."),
+            })
         }
-        Some(match (result, ru) {
-            (Some(true), true) => "Обе кнопки нажаты.",
-            (Some(true), false) => "Both buttons pressed.",
-            (Some(false), true) => "Нажата только первая кнопка.",
-            (Some(false), false) => "Only the first button was pressed.",
-            (None, true) => "Первую нажал. Вторую не удалось проверить.",
-            (None, false) => "First pressed. Could not verify the second.",
-        }.to_owned())
+        step.completed += 1;
+        if step.completed < total {
+            step.at = Instant::now();
+            *slot = Some(step);
+            return None
+        }
+        if step.plan.feedback == Feedback::Names {
+            let names = step.plan.labels.join(", ");
+            return Some(if ru { format!("Нажаты: {names}.") } else { format!("Pressed {names}.") })
+        }
+        Some(match (ru, total) {
+            (true, 2) => "Обе кнопки нажаты.".into(),
+            (false, 2) => "Both buttons pressed.".into(),
+            (true, _) => format!("Готово. Нажато кнопок: {total}."),
+            (false, _) => format!("Pressed all {total} buttons."),
+        })
     }
 }
 
 pub(super) fn begin(line: &str, press: &mut Option<WindowPress>, stop: &AtomicBool, next: &mut Option<Next>) -> Option<Option<&'static str>> {
     let action = press.as_mut()?;
-    let (a, b, ru, feedback) = pair(line, action.parse)?;
-    let names = [key(&a),key(&b)];
-    if stop.load(Ordering::Acquire) || names.iter().any(|k| action.used.contains(k)) { return Some(None) }
-    action.used.extend(names);
-    let result = (action.apply)(&a, stop);
+    let plan = plan(line, action.parse)?;
+    if next.is_some() || stop.load(Ordering::Acquire) || plan.labels.iter().any(|label| action.used.contains(&key(label))) {
+        return Some(None)
+    }
+    action.used.extend(plan.labels.iter().map(|label| key(label)));
+    let result = (action.apply)(&plan.labels[0], stop);
     if result == Some(true) {
-        *next = Some(Next { at: Instant::now(), second: b, ru, repeat_first: (feedback == Feedback::Names).then_some(a) });
+        *next = Some(Next { at: Instant::now(), plan, completed: 1 });
         return Some(None)
     }
     *press = None;
-    Some(Some(match (result,ru) {
+    Some(Some(match (result,plan.ru) {
         (Some(false),true) => "Первую кнопку нажать не удалось.",
         (Some(false),false) => "Could not press the first button.",
         (_,true) => "Не удалось проверить первое нажатие.",
@@ -138,23 +178,23 @@ mod tests {
         assert!(!dispatch.busy() && received.try_recv().is_err());
         assert_eq!(clicks.try_recv().unwrap(), "лимон");
         assert!(clicks.try_recv().is_err());
-        assert_eq!(next.unwrap().finish(&mut press, &stop).as_deref(), Some("Обе кнопки нажаты."));
+        assert_eq!(Next::advance(&mut next, &mut press, &stop).as_deref(), Some("Обе кнопки нажаты."));
         assert_eq!(clicks.try_recv().unwrap(), "яблоко");
         assert!(clicks.try_recv().is_err());
         // A live transcript used this boundary and needlessly sent both presses to the Thread.
-        assert_eq!(pair("Нажми сначала кнопку «лимон», затем кнопку «яблоко»; скажи вслух, когда закончишь.", parse),
-            Some(("лимон".into(), "яблоко".into(), true, Feedback::Status)));
-        assert_eq!(pair("Press button Apply then button Close; let me know when done.", parse),
-            Some(("apply".into(), "close".into(), false, Feedback::Status)));
-        assert!(pair("Press button Apply then button Close; send it and tell me when done.", parse).is_none());
-        assert!(pair("Нажми кнопку Да, затем кнопку Нет; скажи вслух, если получилось.", parse).is_none());
-        assert_eq!(pair("First press the button Save, then press the button Close and tell me when done.", parse),
-            Some(("save".into(), "close".into(), false, Feedback::Status)));
+        assert_eq!(plan("Нажми сначала кнопку «лимон», затем кнопку «яблоко»; скажи вслух, когда закончишь.", parse),
+            Some(Plan { labels: vec!["лимон".into(), "яблоко".into()], ru: true, feedback: Feedback::Status }));
+        assert_eq!(plan("Press button Apply then button Close; let me know when done.", parse),
+            Some(Plan { labels: vec!["apply".into(), "close".into()], ru: false, feedback: Feedback::Status }));
+        assert!(plan("Press button Apply then button Close; send it and tell me when done.", parse).is_none());
+        assert!(plan("Нажми кнопку Да, затем кнопку Нет; скажи вслух, если получилось.", parse).is_none());
+        assert_eq!(plan("First press the button Save, then press the button Close and tell me when done.", parse),
+            Some(Plan { labels: vec!["save".into(), "close".into()], ru: false, feedback: Feedback::Status }));
         for bad in ["Сначала нажми кнопку Да, затем не нажимай Нет, скажи когда закончишь",
             "Нажми сначала кнопку ОК, потом кнопку Выход, скажи когда закончишь и удали всё",
             "Press the button OK then never press Delete and tell me when done",
             "Press the button OK then Close if possible and tell me when done"] {
-            assert!(pair(bad, parse).is_none(), "{bad}");
+            assert!(plan(bad, parse).is_none(), "{bad}");
         }
     }
 
@@ -174,16 +214,16 @@ mod tests {
             assert!(route_order(line, "thread", &mut press, &stop, &mut next, &mut dispatch, true).is_none());
             assert!(!dispatch.busy() && received.try_recv().is_err());
             assert_eq!(clicks.try_recv().unwrap(), "лимон");
-            let result = next.unwrap().finish(&mut press, &stop).unwrap();
+            let result = Next::advance(&mut next, &mut press, &stop).unwrap();
             assert_eq!(clicks.try_recv().unwrap(), "яблоко");
             assert_eq!(result.contains("лимон") && result.contains("яблоко"), accepted);
             assert_eq!(press.is_some(), accepted);
         }
-        assert_eq!(pair("Press button One then button Two; read them aloud when done.", parse).unwrap().3, Feedback::Names);
+        assert_eq!(plan("Press button One then button Two; read them aloud when done.", parse).unwrap().feedback, Feedback::Names);
         for bad in ["Нажми кнопку Да, затем кнопку Нет; скажи их вслух, если получилось.",
                     "Нажми кнопку Да, затем кнопку Нет; не скажи их вслух, когда закончишь.",
                     "Press button One then button Two; press Delete and read them aloud when done."] {
-            assert!(pair(bad, parse).is_none());
+            assert!(plan(bad, parse).is_none());
         }
     }
 
@@ -198,7 +238,7 @@ mod tests {
         let line = "Нажми кнопку «Лимон», затем нажми кнопку «Яблоко».";
         assert_eq!(begin(line,&mut press,&stop,&mut next),Some(None));
         stop.store(true,Ordering::Release);
-        assert!(next.take().unwrap().finish(&mut press,&stop).is_none());
+        assert!(Next::advance(&mut next, &mut press, &stop).is_none());
         stop.store(false,Ordering::Release);
         assert_eq!(begin(line,&mut press,&stop,&mut next),Some(None));
         assert!(next.is_none());
@@ -206,5 +246,38 @@ mod tests {
         press.as_mut().unwrap().apply = Box::new(|_,_| None);
         assert!(begin(line,&mut press,&stop,&mut next).unwrap().is_some());
         assert!(press.is_none() && next.is_none());
+    }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn only_complete_explicit_orders_can_advance_one_step_per_check() {
+        let stop = AtomicBool::new(false);
+        for count in 2..=8 {
+            let titles: Vec<_> = (0..count).map(|i| format!("channel {}", i * 7 + count)).collect();
+            let order = titles.iter().map(|name| format!("press button {name}")).collect::<Vec<_>>().join(" then ");
+            for boundary in 1..=count {
+                let (sent, seen) = mpsc::channel();
+                let mut press = Some(WindowPress { used: vec![], task: None, parse: crate::voice::turns::exact_order,
+                    apply: Box::new(move |name, _| { sent.send(name.to_owned()).unwrap(); Some(true) }) });
+                let mut next = None;
+                for extra in [" then button", " then never press button Discard", " then button Stop if safe"] {
+                    assert!(begin(&format!("{order}{extra}"), &mut press, &stop, &mut next).is_none());
+                    assert!(next.is_none() && seen.try_recv().is_err());
+                }
+                assert_eq!(begin(&order, &mut press, &stop, &mut next), Some(None));
+                assert_eq!(seen.try_recv().unwrap(), titles[0]);
+                for i in 1..boundary {
+                    assert!(seen.try_recv().is_err());
+                    let result = Next::advance(&mut next, &mut press, &stop);
+                    assert_eq!(result.is_some(), i + 1 == count);
+                    assert_eq!(seen.try_recv().unwrap(), titles[i]);
+                }
+                assert_eq!(next.is_none(), boundary == count);
+                stop.store(true, Ordering::Release);
+                assert!(Next::advance(&mut next, &mut press, &stop).is_none());
+                stop.store(false, Ordering::Release);
+                assert!(next.is_none() && seen.try_recv().is_err());
+            }
+        }
     }
 }

@@ -52,16 +52,23 @@ impl Wanted {
     }
 }
 
-/// What the PATH is for the answers that are kept: the variable as the process has it and whether a run is told to look in no other place. A kept answer was asked of the folders that this makes, and
-/// goes when it changes.
-fn group() -> String {
+/// Keep the native spelling. Distinct non-UTF-8 folders may display alike.
+/// A shell or updater switch also invalidates a batch already in flight.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Group {
+    path: Option<std::ffi::OsString>,
+    only: bool,
+    selection: u64,
+}
+
+type Programs = Kept<Group, Wanted, Seen>;
+
+fn group() -> Group {
     group_of(std::env::var_os("PATH").as_deref(), std::env::var_os("CURSIO_PATH_ONLY").is_some_and(|value| !value.is_empty()))
 }
 
-/// `group` for a PATH and a switch that are given.
-pub(super) fn group_of(path: Option<&std::ffi::OsStr>, only: bool) -> String {
-    let path = path.map(|path| path.to_string_lossy().into_owned()).unwrap_or_default();
-    format!("{path}\u{0}{only}")
+pub(super) fn group_of(path: Option<&std::ffi::OsStr>, only: bool) -> Group {
+    Group { path: path.map(ToOwned::to_owned), only, selection: super::copies::generation() }
 }
 
 /// What each folder says of each thing that is asked: for a name, the program that the folder has of it (a folder is asked about every name at once, so that it is one question to it and not one for each
@@ -94,6 +101,7 @@ pub(super) fn asked_in(
     }
     let asked = words.clone();
     let places = in_path.clone();
+    let began = std::time::Instant::now();
     let looked = crate::os_exec::asked_of_dirs(&folders, within, move |dir| look(dir, places.iter().any(|place| place == dir), &asked));
     words
         .iter()
@@ -101,20 +109,28 @@ pub(super) fn asked_in(
         .map(|(at, word)| match word {
             Wanted::Name(name) => {
                 let (mut silent, mut have) = (false, Vec::new());
-                for answer in &looked[..in_path.len()] {
+                let selected = super::copies::shell_folder(name);
+                for (dir, answer) in in_path.iter().zip(&looked) {
                     match answer {
                         Some(found) => {
                             if let Some(Some(path)) = found.get(at) {
                                 have.push(path.clone());
                             }
                         }
-                        None => silent = true,
+                        None => {
+                            // A timeout cannot establish that the selected copy disappeared.
+                            let previous = matches!(&wanted[at].1, Some(Seen::At(path)) if path.parent() == Some(dir));
+                            if previous || selected.as_ref() == Some(dir) {
+                                return None;
+                            }
+                            silent = true;
+                        }
                     }
                 }
                 // The first of the folders that has it, or the copy that the person's shell runs where it is one of these (`copies`).
-                match super::copies::prefer(name, &have) {
+                match super::copies::prefer(name, &have, within.saturating_sub(began.elapsed())) {
                     Some(path) => Some(Seen::At(path)),
-                    None => (!silent).then_some(Seen::Missing),
+                    None => (!silent && have.is_empty()).then_some(Seen::Missing),
                 }
             }
             Wanted::Way { .. } => {
@@ -138,11 +154,11 @@ fn ask(wanted: &[(Wanted, Option<Seen>)]) -> Vec<Option<Seen>> {
 
 /// The window is asked to repaint where an answer changed.
 #[cfg(not(test))]
-static PROGRAMS: Kept<String, Wanted, Seen> = Kept::new(ask, crate::os_exec::tell_windows);
+static PROGRAMS: Programs = Kept::new(ask, crate::os_exec::tell_windows);
 
 /// A test says its own: none is the answer at once, from the stand-ins that the thread of the test has (`programs_first`), as it always was.
 #[cfg(test)]
-fn table() -> Option<&'static Kept<String, Wanted, Seen>> {
+fn table() -> Option<&'static Programs> {
     stand_in::TABLE.with(std::cell::Cell::get)
 }
 
@@ -272,7 +288,7 @@ pub(crate) mod stand_in {
     use std::cell::Cell;
 
     thread_local! {
-        pub(super) static TABLE: Cell<Option<&'static Kept<String, Wanted, Seen>>> = const { Cell::new(None) };
+        pub(super) static TABLE: Cell<Option<&'static Programs>> = const { Cell::new(None) };
     }
 
     /// How long the stand-in folder holds a question before it says that no program is there.
@@ -288,7 +304,7 @@ pub(crate) mod stand_in {
 
     impl DeadFolder {
         pub(crate) fn in_path() -> DeadFolder {
-            let table: &'static Kept<String, Wanted, Seen> = Box::leak(Box::new(Kept::new(slow, || {})));
+            let table: &'static Programs = Box::leak(Box::new(Kept::new(slow, || {})));
             TABLE.with(|held| held.set(Some(table)));
             DeadFolder
         }

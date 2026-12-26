@@ -76,7 +76,7 @@ pub(super) struct Card {
     /// Tab and Shift-Tab, asked for before the window root's binding of them is, for as long as the card is open (`handover_tab`).
     source_folder: Option<std::path::PathBuf>,
     check_source: bool,
-    memory: Vec<Option<(String, String)>>,
+    memory: Vec<Option<(String, super::assistant_told::Reviewed)>>,
     _tab: Subscription,
 }
 
@@ -93,6 +93,7 @@ struct ToShow {
 
 /// Where one message goes, and what the field that named its assistant does afterwards.
 struct Delivery {
+    review: super::at_assistants::HandoverReview,
     /// What a press on the assistant's line comes to (`Workspace::assistant_act`), decided before either of two is done.
     act: Act,
     /// The Thread that the words came from.
@@ -178,7 +179,7 @@ impl Workspace {
 
     /// Reads what a hand-over to `id` from the Thread in `pane` depends on, NOW (the record as the file has it this moment, the folder the Thread works in, how the agent stands), and asks `then`
     /// with it. What is refused comes back with the refusal and its words.
-    fn handover_now<T>(
+    pub(super) fn handover_now<T>(
         &self,
         pane: PaneId,
         id: &AssistantId,
@@ -323,9 +324,10 @@ impl Workspace {
             return;
         }
         let id = card.preview.cover.id.clone();
+        let current = self.handover_memory(&card.preview, cx);
         match self.handover_now(card.pane, &id, cx, |snapshot, folder, facts| handover::confirm(snapshot, &card.preview, "", folder, facts)) {
-            Ok(_) if card.beside.is_some() && self.handover_memory(&card.preview, cx) != card.memory[0] => {
-                card.memory[0] = self.handover_memory(&card.preview, cx);
+            Ok(_) if current != card.memory[0] => {
+                card.memory[0] = current;
                 card.changed = true;
                 window.focus(&card.focus, cx);
                 self.assistants.handing = Some(card);
@@ -366,12 +368,15 @@ impl Workspace {
             return;
         }
         let quoted = !card.preview.parcel.selection.is_empty();
-        self.put_handed_message(Delivery { act, source: card.pane, quoted, handing: card.handing, beside: card.beside, send: false, sendable }, window, cx);
+        let review = super::at_assistants::HandoverReview {
+            folder: card.source_folder, memory: card.memory.into_iter().next().flatten(), preview: card.preview, check_source: card.check_source,
+        };
+        self.put_handed_message(Delivery { review, act, source: card.pane, quoted, handing: card.handing, beside: card.beside, send: false, sendable }, window, cx);
     }
 
     /// One message goes to the Thread of its assistant, which `delivery.act` opens, and is put on the line of that Thread once the Thread is up.
     fn put_handed_message(&mut self, delivery: Delivery, window: &mut Window, cx: &mut Context<Self>) {
-        let Delivery { act, source, quoted, handing, beside, send, sendable } = delivery;
+        let Delivery { review, act, source, quoted, handing, beside, send, sendable } = delivery;
         if matches!(self.assistant_do(act, window, cx), Said::Refused(_)) {
             return;
         }
@@ -387,7 +392,10 @@ impl Workspace {
                 // field takes it.
                 let keyboard_here = this.panes.get(&target).is_some_and(|found| found.holds_keyboard(window, cx));
                 let snapshot = this.assistants.store.read();
-                if this.assistant_of_pane(target, &snapshot, cx).as_ref() != Some(&sendable.to) {
+                if this.assistant_of_pane(target, &snapshot, cx).as_ref() != Some(&sendable.to)
+                    || (send && this.handover_memory(&review.preview, cx) != review.memory)
+                    || !this.still_approved(source, &review, &handing, beside.as_ref().map(|done| done.borrow().clone()).as_deref().unwrap_or_default(), cx)
+                {
                     this.say_for(target, tr!("Review the updated draft and attachments before sending.").to_string(), true, SETTLED, cx);
                     return;
                 }
@@ -447,10 +455,11 @@ impl Workspace {
         for ((handing, shown), reviewed) in recipients.into_iter().zip(card.memory) {
             match self.handover_now(pane, &shown.cover.id, cx, |snapshot, folder, facts| handover::confirm(snapshot, &shown, "", folder, facts)) {
                 Ok(_) if self.handover_memory(&shown, cx) != reviewed => again.push((handing, shown)),
+                Ok(_) if reviewed.is_none() => said.push(spoken(&shown.cover.name, tr!("Memory preview unavailable"))),
                 Ok(sendable) => {
                     let act = self.assistant_act(sendable.to.as_str(), cx);
                     match deliverable(&act) {
-                        Ok(()) => ready.push((handing, act, sendable)),
+                        Ok(()) => ready.push((handing, act, sendable, shown, reviewed)),
                         Err(words) => said.push(spoken(&shown.cover.name, &words)),
                     }
                 }
@@ -462,8 +471,11 @@ impl Workspace {
         // For a pair reduced to one, keep the established draft review. Larger groups deliver independently.
         let send = group_size > 2 || delivered == 2;
         // The Threads are begun or brought forward from the last to the first, so that the Thread of the one named first is the one in front.
-        for (handing, act, sendable) in ready.into_iter().rev() {
-            let delivery = Delivery { act, source: pane, quoted, send, handing, beside: Some(removed.clone()), sendable };
+        for (handing, act, sendable, preview, memory) in ready.into_iter().rev() {
+            let review = super::at_assistants::HandoverReview {
+                folder: card.source_folder.clone(), memory, preview, check_source: card.check_source,
+            };
+            let delivery = Delivery { review, act, source: pane, quoted, send, handing, beside: Some(removed.clone()), sendable };
             self.put_handed_message(delivery, window, cx);
         }
         // What changed is looked at again, and the card opens again for it as it is now, alone where the other went its own way.
@@ -524,11 +536,10 @@ impl Workspace {
     }
 
     /// Resolve the destination without opening it. Only the first send can mark decisions as given.
-    fn handover_memory(&self, preview: &Preview, cx: &gpui_kit::App) -> Option<(String, String)> {
-        use crate::assistant_memory::context::Use;
+    pub(super) fn handover_memory(&self, preview: &Preview, cx: &gpui_kit::App) -> Option<(String, super::assistant_told::Reviewed)> {
         let cover = &preview.cover;
-        let look = self.assistants_seen();
-        let snapshot = &look.snapshot;
+        let current = self.assistants.store.read();
+        let snapshot = &current;
         let one = snapshot.get(&cover.id)?;
         if one.revision != cover.revision {
             return None;
@@ -561,17 +572,8 @@ impl Workspace {
         {
             return None;
         }
-        let who = Use {
-            assistant: &of.assistant,
-            project: &of.project,
-            host: &of.host,
-            agent: &of.agent,
-            account: &of.account,
-            key: of.binding.as_ref().map_or("", |id| id.as_str()),
-            binding: of.binding.as_ref(),
-        };
-        let memory = self.assistants.notes.memory.read().context(snapshot, &who);
-        memory.held_back.is_none().then(|| (one.conversation_rules.clone(), memory.text))
+        let book = self.assistants.notes.memory.read();
+        Some((one.conversation_rules.clone(), of.review(snapshot, &book)?))
     }
 
 
@@ -635,6 +637,9 @@ impl Workspace {
                     shown(&id, memory)
                 };
                 facts.push(fact(tr!("Memory"), body));
+                if !memory.sources.is_empty() {
+                    facts.push(fact(tr!("Source"), shown(&format!("handover-sources-{index}"), &memory.sources)));
+                }
             } else {
                 facts.push(line(tr!("Memory preview unavailable").to_string(), theme.warn));
             }

@@ -1,3 +1,4 @@
+pub(crate) mod login;
 mod steps;
 
 pub(crate) use steps::{Run, active, begin, recorded};

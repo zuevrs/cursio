@@ -2421,6 +2421,11 @@ pub struct VoiceConfig {
     pub realtime_port: u16,
     pub realtime_model: String,
     pub realtime_voice: String,
+    /// Explicit choice for synthesized call replies on macOS and Windows, independent of Realtime.
+    pub speech_service_enabled: bool,
+    pub speech_service_port: u16,
+    pub speech_service_model: String,
+    pub speech_service_voice: String,
     pub conversation_model: String,
     pub enabled: bool,
     /// Modifiers and a key, joined by dashes, as for the window.
@@ -2468,6 +2473,10 @@ impl Default for VoiceConfig {
         VoiceConfig {
             conversation_port: 0,
             realtime_port: 0,
+            speech_service_enabled: false,
+            speech_service_port: 0,
+            speech_service_model: String::new(),
+            speech_service_voice: String::new(),
             realtime_model: String::new(),
             realtime_voice: String::new(),
             conversation_model: String::new(),
@@ -7908,6 +7917,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # A missing or failed voice leaves the reply silent. Clear both paths for the system voice.
 # piper_binary = ""
 # piper_model = ""
+# Optional on Mac and Windows. Set the three values below for a trusted local server and opt in
+# under Dictation. Sends each call reply to 127.0.0.1/v1/audio/speech on that port.
+# Requires raw mono PCM16 LE at 24000 Hz. Overrides Piper and System for calls.
+# On failure the reply stays silent. Turn off to restore the previous engine.
+# speech_service_enabled = false
+# speech_service_port = 0
+# speech_service_model = ""
+# speech_service_voice = ""
 # How fast replies are read aloud: "slow", "normal" (the system's own pace) or "fast".
 # speech_rate = "normal"
 # How the wave button of a Thread begins a spoken conversation: "hands-free" (it listens as soon as you press Start, and after each reply) or "hold" (you hold the key or the button of the

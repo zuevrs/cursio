@@ -733,6 +733,12 @@ impl ChatView {
                 keys.remove(0);
             }
         }
+        if term.draft_scope().is_none()
+            && let Some(state) = crate::scrollsave::draft_state_dir()
+            && draft_owner::blocked(&state, &pane_draft_key(machine, term.pane_id()))
+        {
+            keys.retain(|key| !key.starts_with("chat-pane:"));
+        }
         keys
     }
 
@@ -763,53 +769,8 @@ impl ChatView {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
             return;
         };
-        let moved: Vec<_> = made.iter().filter(|(old, new)| old != new).flat_map(|(old, new)| {
-            draft_owner::moves(&state_dir, pane_draft_key(machine, *old), &pane_draft_key(machine, *new))
-        }).collect();
-        let words: Vec<Option<crate::scrollsave::ChatDraft>> =
-            moved.iter().map(|(old, _)| crate::scrollsave::read_chat_draft_in(&state_dir, std::slice::from_ref(old))).collect();
-        let mut stays: Vec<&String> = Vec::new();
-        for ((old, new), draft) in moved.iter().zip(words) {
-            let keys = std::slice::from_ref(new);
-            match draft {
-                // The Thread is the same one, so what belongs to its conversation (the edits of its messages) comes with the words.
-                Some(draft) => {
-                    if crate::scrollsave::write_chat_draft_in(&state_dir, keys, &draft).is_err() {
-                        crate::scrollsave::clear_draft_in(&state_dir, keys);
-                        stays.push(old);
-                    }
-                }
-                None => crate::scrollsave::clear_draft_in(&state_dir, keys),
-            }
-        }
-        let now_held: Vec<&String> = moved.iter().map(|(_, new)| new).collect();
-        for (old, _) in &moved {
-            if !now_held.contains(&old) && !stays.contains(&old) {
-                crate::scrollsave::clear_draft_in(&state_dir, std::slice::from_ref(old));
-            }
-        }
-        Self::carry_sends_of_a_restart(&state_dir, &moved);
-        let _ = crate::later_kept::carry(&state_dir, &moved);
-    }
-
-    /// The messages that the agent may not have go the way of the words (`carry_drafts_of_a_restart`): to the number that the pane has now, never over a file that holds some, and the file of a number
-    /// that no pane has now is let go of. A file that could not be written stays where it was. Every number is read before any is written.
-    fn carry_sends_of_a_restart(state_dir: &std::path::Path, moved: &[(String, String)]) {
-        let records: Vec<Vec<crate::sends_kept::Kept>> =
-            moved.iter().map(|(old, _)| crate::sends_kept::read_in(state_dir, std::slice::from_ref(old))).collect();
-        let mut stays: Vec<&String> = Vec::new();
-        for ((old, new), kept) in moved.iter().zip(records) {
-            // A number that holds the records of a pane that is gone is written over, and let go of where the pane that came from `old` had none, as the words are.
-            if crate::sends_kept::write_in(state_dir, std::slice::from_ref(new), &kept).is_err() {
-                stays.push(old);
-            }
-        }
-        let now_held: Vec<&String> = moved.iter().map(|(_, new)| new).collect();
-        for (old, _) in moved {
-            if !now_held.contains(&old) && !stays.contains(&old) {
-                crate::sends_kept::clear_in(state_dir, std::slice::from_ref(old));
-            }
-        }
+        let panes = made.iter().map(|&(old, new)| (pane_draft_key(machine, old), pane_draft_key(machine, new)));
+        let _ = draft_owner::restart(&state_dir, panes);
     }
 
     /// The words and the files that were in the field of the pane `from` go on to the pane `to`, which takes its place when its agent is switched
@@ -1073,6 +1034,18 @@ impl ChatView {
         keys
     }
 
+    /// A pending remote slot is only a crash copy. It cannot restore a field until its owner is known.
+    pub(crate) fn restart_field(&self, cx: &App) -> Option<(Vec<String>, crate::scrollsave::ChatDraft)> {
+        if self.draft_kept_for_switch {
+            return None;
+        }
+        let draft = self.draft_now(cx);
+        if draft.is_empty() && self.draft_task.is_none() {
+            return None;
+        }
+        Some((self.draft_keys_all(cx), draft))
+    }
+
     pub(crate) fn draft_save_now(&self, cx: &App) {
         if self.draft_kept_for_switch {
             return;
@@ -1329,17 +1302,25 @@ impl ChatView {
     /// Keep a retry in the composer. Never promote it to a held message or
     /// bring edits indexed by rows of the earlier conversation.
     pub(crate) fn field_for_resume(&self, cx: &App) -> Option<crate::scrollsave::ChatDraft> {
-        if self.editing.is_some() || !self.held.is_empty() || self.stash.is_some() || !self.has_draft(cx) {
+        if self.editing.is_some() || self.stash.is_some() || !self.has_draft(cx) {
             return None;
         }
-        let mut saved = self.draft_now(cx);
-        saved.edits.clear();
-        saved.open_edit = None;
-        Some(saved)
+        // begin_again_keeping_held transfers the queue exactly once. Snapshot
+        // just the live input, with chip positions relative to its own bytes.
+        let input = self.composer.read(cx);
+        Some(crate::scrollsave::ChatDraft {
+            text: input.value().to_string(),
+            files: self.files.iter().map(|file| file.path.clone()).collect(),
+            chips: prompt_chips::kept(input.tokens(), 0),
+            ..Default::default()
+        })
     }
 
     pub(crate) fn restore_resume_field(&mut self, saved: crate::scrollsave::ChatDraft, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_restore_assistant_draft(cx) || !self.terminal.read(cx).pending_words.is_empty() {
+        // The replacement can already hold the independent queue. Only the
+        // untouched field is available, even if a newer reply was typed and erased.
+        if self.draft_edited || !self.composer.read(cx).value().is_empty() || !self.files.is_empty()
+            || self.editing.is_some() || self.stash.is_some() || !self.edit_drafts.is_empty() || self.pending_open_edit.is_some() {
             return;
         }
         self.restore_saved_field(saved, window, cx);
@@ -1837,6 +1818,13 @@ impl ChatView {
         if self.words_wait() {
             return;
         }
+        if let Some(edit_session::Subject::Message { owner, .. }) = self.edit_session.as_ref().map(|session| &session.subject) {
+            let now = self.who_now(cx);
+            if let Some(reason) = held::queue_change(owner, &now) {
+                self.quiet_once(reason, cx);
+                return;
+            }
+        }
         if !reviewed && self.review_mentions(window, cx) {
             return;
         }
@@ -2005,7 +1993,7 @@ impl ChatView {
                     // The brief of a restart is not taken into the message yet: it goes with whichever message is told first (`flush_held`),
                     // and a message that is taken back or moved leaves it where it was.
                     self.restart_prelude = saved_prelude.clone();
-                    self.hold(text.clone(), files);
+                    self.hold(text.clone(), files, cx);
                     // The first message said before the agent is up stands in the conversation as a row and not in the strip.
                     self.show_first_words(cx);
                     true
@@ -2262,7 +2250,7 @@ impl ChatView {
             self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Blocked in assistant settings"), cx));
             return false;
         }
-        if self.words_wait() && matches!(input, chat::Input::Say { .. } | chat::Input::SayAgain { .. } | chat::Input::SendNow { .. }) {
+        if self.words_wait() && matches!(input, chat::Input::Say { .. } | chat::Input::SayAgain { .. } | chat::Input::SendNow { .. } | chat::Input::SendNowStopping { .. }) {
             return false;
         }
         #[cfg(all(test, feature = "offscreen"))]

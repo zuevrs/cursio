@@ -1,7 +1,7 @@
 //! Resolve patterns inside one HWND. COM interfaces live only in the calling apartment.
 //! No fallback to a global focus, cursor, or input queue.
 
-use super::backend::{Backend, Do, DoError, Element, Found, Hwnd, Patterns, Rect, Snapshot, TreeError};
+use super::backend::{Ancestor, Backend, Do, DoError, Element, Found, Hwnd, Patterns, Rect, Snapshot, TreeError};
 use super::system::System;
 use crate::screen::tree::{MOST_TREE_DEPTH, MOST_TREE_ELEMENTS};
 use windows::Win32::Foundation::HWND;
@@ -92,23 +92,20 @@ impl Walk {
         }
     }
 
-    /// A virtual child may have no HWND. Its current parent chain must still terminate at our native root.
-    fn attached(&self, node: &IUIAutomationElement) -> bool {
+    /// Re-read the selected proxy's control-view path after pattern resolution.
+    fn attached(&mut self, node: &IUIAutomationElement, target: &Found) -> bool {
         let mut current = node.clone();
-        for _ in 0..=MOST_TREE_DEPTH {
-            if !self.owns(&current, false) {
+        for expected in target.ancestors.iter().rev() {
+            // SAFETY: this walker and every parent remain in the dispatch apartment.
+            let Ok(parent) = (unsafe { self.walker.GetParentElement(&current) }) else { return false };
+            self.left = 1;
+            let Ok(Some(item)) = self.visit(&parent, 0, false) else { return false };
+            if Ancestor::from(&item) != *expected {
                 return false;
             }
-            // SAFETY: proxies stay on this apartment and are queried only within the bounded chain.
-            unsafe {
-                if current.CurrentNativeWindowHandle().ok() == Some(self.owner) {
-                    return true;
-                }
-                let Ok(parent) = self.walker.GetParentElement(&current) else { return false };
-                current = parent;
-            }
+            current = parent;
         }
-        false
+        self.owns(&current, true)
     }
 
     #[allow(non_upper_case_globals)]
@@ -222,11 +219,14 @@ pub(super) fn dispatch(hwnd: Hwnd, target: &Found, what: &Do, current: impl FnOn
         } else {
             None
         };
-        walk.left = 1;
         walk.wanted = None;
+        if !walk.attached(&node, target) {
+            return Err(DoError::Changed);
+        }
+        walk.left = 1;
         let item = walk.visit(&node, 0, false).map_err(|_| DoError::Changed)?.ok_or(DoError::Changed)?;
         if !target.still_matches(&item)
-            || (pattern.is_some() && !item.patterns.invoke) || (pattern.is_none() && !item.focusable) || !walk.attached(&node) || !current(&snapshot) {
+            || (pattern.is_some() && !item.patterns.invoke) || (pattern.is_none() && !item.focusable) || !current(&snapshot) {
             return Err(DoError::Changed);
         }
         match pattern {

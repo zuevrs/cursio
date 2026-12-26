@@ -86,7 +86,7 @@ impl Book {
         let link = Link { host: one.host.clone(), agent: one.executor.agent.clone(), thread: child.native.clone() };
         let (how, text, cut) = bounded(how, words);
         let how = match how {
-            Ending::Done if invalid || one.phase == Phase::NeedsAnswer => Ending::Blocked,
+            Ending::Done if invalid || one.phase == Phase::NeedsAnswer || one.asks.iter().any(|ask| ask.is_live()) => Ending::Blocked,
             other => other,
         };
         let (kind, outcome) = match how {

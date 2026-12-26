@@ -21,5 +21,3 @@ mod tests {
         }
     }
 }
-
-pub(crate) use crate::codex_bridge::presets::{PRESETS, offered};

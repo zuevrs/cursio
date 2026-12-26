@@ -130,3 +130,63 @@ fn profile_key(parts: [&str; 8]) -> String {
     }
     crate::sha256::hex(&bytes)
 }
+
+/// Only the context selected for this binding, in delivery order. Keep the
+/// recipient and revisions even when two reviews have identical visible text.
+#[derive(PartialEq, Eq)]
+pub(super) struct Reviewed {
+    recipient: Of,
+    words: Words,
+    pub(super) sources: String,
+}
+
+impl std::ops::Deref for Reviewed {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.words.text
+    }
+}
+
+impl Of {
+    pub(super) fn review(&self, snapshot: &crate::assistants::snapshot::Snapshot, book: &Book) -> Option<Reviewed> {
+        use crate::assistant_memory::source::{Way, way};
+        use super::assistant_proposal::provenance::public_title;
+
+        let key = self.binding.as_ref().map_or("", BindingId::as_str);
+        let words = book.context(snapshot, &self.using(key));
+        if words.held_back.is_some() || book.found().forbids_writing().is_some() {
+            return None;
+        }
+        let mut sources = Vec::new();
+        for (index, item) in words.items.iter().enumerate() {
+            let one = book.get(&item.decision)?;
+            if one.owner != self.assistant || one.project != self.project || one.revision != item.revision {
+                return None;
+            }
+            let origin = match way(snapshot, one, &self.host) {
+                Way::Nowhere => tr!("Written here").to_string(),
+                Way::Open { message, .. } => {
+                    let title = one.source.as_ref().and_then(|source| public_title(&source.title)).unwrap_or(tr!("a Thread"));
+                    let mut label = tr_f!("From {title}", title = title);
+                    if let Some(number) = message {
+                        label.push_str(&format!(" #{number}"));
+                    }
+                    label
+                }
+                Way::Earlier(_) | Way::Elsewhere { .. } | Way::NotYours => tr!("a Thread").to_string(),
+            };
+            let policy = if one.required { tr!("Required") } else { tr!("Optional") };
+            let reach = match &one.reach {
+                crate::assistant_memory::record::Reach::Project => tr!("All agents in this Project").to_string(),
+                crate::assistant_memory::record::Reach::Agent { agent } => tr_f!("Only for {agent}", agent = agent),
+            };
+            sources.push(format!("{}. {policy} · {origin} · {reach}", index + 1));
+        }
+        Some(Reviewed { recipient: self.clone(), words, sources: sources.join("\n") })
+    }
+}
+
+#[cfg(test)]
+#[path = "assistant_told_tests/review.rs"]
+mod review_tests;

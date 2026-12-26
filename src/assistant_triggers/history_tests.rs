@@ -369,6 +369,7 @@ fn the_list_is_the_newest_rows_in_a_fixed_order_and_no_more_than_it_may_be() {
         spend: Spend::NoRequest,
         source: None,
         trigger: None,
+        wake: None,
     };
     let many: Vec<Row> = (0..(MOST_ROWS as i64 + 50)).map(|k| row(k, format!("x{k}"))).collect();
     let kept = newest(many, MOST_ROWS);

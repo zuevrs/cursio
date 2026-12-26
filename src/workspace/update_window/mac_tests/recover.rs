@@ -454,3 +454,27 @@ fn the_app_that_is_replaced_is_the_one_of_the_window_and_a_copy_in_another_folde
     assert!(helper_words(&kit, true).iter().any(|word| word == &kit.app.display().to_string()), "the helper opens the app of the window");
     assert!(!helper_words(&kit, true).iter().any(|word| word.contains("Other Apps")), "and names no other");
 }
+
+#[gpui_kit::test]
+fn a_blocked_draft_rolls_back_before_launch_and_retry_keeps_the_edit(cx: &mut TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("restart-rollback");
+    let (kit, _guard, handle, view, quits) = ready(cx, "mac-window-draft-retry");
+    let events = crate::workspace::agent_window_move_tests::a_session("rollback-session");
+    let (chat, _) = handle.update(cx, |_, window, cx| {
+        view.update(cx, |ws, cx| ws.fields_for_test(71, 72, &events, window, cx))
+    }).unwrap();
+    let keys = cx.update(|cx| chat.read(cx).draft_keys_all(cx));
+    let blocked = crate::scrollsave::draft_path(drafts.path(), &keys[0]);
+    std::fs::create_dir_all(&blocked).unwrap();
+    handle.update(cx, |_, window, cx| chat.update(cx, |chat, cx| chat.typed_apart("unfinished work", window, cx))).unwrap();
+    press(cx, handle, &view);
+    assert!(matches!(phase(cx, &view), Some(Phase::Failed(_))));
+    assert_eq!(kit.version_of(&kit.app), INSTALLED);
+    left_as_it_was(&kit, &quits);
+    std::fs::remove_dir(blocked).unwrap();
+    press(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)));
+    press(cx, handle, &view);
+    assert_eq!(quits.get(), 1);
+    assert_eq!(crate::scrollsave::read_chat_draft_in(drafts.path(), &keys).unwrap().text, "unfinished work");
+}

@@ -85,14 +85,15 @@ impl ChatView {
     /// The list of what to show opens at the way, over the strip where the strip stands in the lower half of the window and under it where it stands in the upper, as the gear's menu does. The keyboard is
     /// where it was before the press and comes back there when the list goes (`open_popup_with`).
     fn call_screen_open(&mut self, agent: String, how: Stand, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(call) = self.screen_call() else { return };
+        let picker = self.screen_picker(agent, cx);
+        if picker.call.is_none() { return }
         let high = f32::from(window.viewport_size().height);
         let (corner, at) = if f32::from(at.y) > high / 2.0 {
             (gpui_kit::Anchor::BottomRight, gpui_kit::point(at.x + px(GAP), at.y - px(GAP)))
         } else {
             (gpui_kit::Anchor::TopRight, gpui_kit::point(at.x + px(GAP), at.y + px(GAP)))
         };
-        self.open_popup_with(MENU, at, corner, move |menu, view, theme, window, cx| screen_choose::list(view, agent, theme, how, Some(call))(menu, window, cx), window, cx);
+        self.open_popup_with(MENU, at, corner, move |menu, view, theme, window, cx| screen_choose::list(view, picker, theme, how)(menu, window, cx), window, cx);
     }
 }
 

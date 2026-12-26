@@ -127,7 +127,7 @@ fn what_needs_the_person_is_drawn_and_not_folded_behind_a_chip_at_300_410_and_72
         cx.update_window(handle, |_, window, cx| {
             let told = listen(&view, cx);
             if need.kind == "a message that waits" {
-                view.update(cx, |view, _| view.hold("do the rest after".into(), Vec::new()));
+                view.update(cx, |view, cx| view.hold("do the rest after".into(), Vec::new(), cx));
             }
             view.update(cx, |view, cx| view.ask_sync(window, cx));
             for width in [300.0, 410.0, 720.0] {

@@ -257,6 +257,10 @@ pub struct Follow {
     /// The message, kept until the Thread has it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Only a message claimed against a settled round can resume it. Old records
+    /// without this proof can acknowledge a send but cannot reopen work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_round: Option<u32>,
     pub state: FollowState,
 }
 

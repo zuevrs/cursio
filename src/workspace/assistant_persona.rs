@@ -9,7 +9,10 @@ use crate::design::{self, card};
 use crate::field::Field;
 use crate::keymap::modes;
 
+pub(super) type Previous = recovery::Previous<AssistantId>;
+
 pub(super) struct Persona {
+    project_only: bool,
     id: AssistantId,
     original: Original,
     seen: u64,
@@ -25,6 +28,14 @@ pub(super) struct Persona {
 impl From<&crate::assistants::record::Assistant> for Original {
     fn from(one: &crate::assistants::record::Assistant) -> Self {
         Self { name: one.name.clone(), role: one.role.clone(), rules: one.conversation_rules.clone() }
+    }
+}
+
+impl Persona {
+    fn can_restore(&self, previous: &Previous, cx: &gpui_kit::App) -> bool {
+        self.preview.is_none() && self.undo.is_none() && previous.available(&self.id, self.seen)
+            && self.role.read(cx).text() == self.original.role.as_str()
+            && self.rules.read(cx).text() == self.original.rules.as_str()
     }
 }
 
@@ -64,6 +75,7 @@ impl Workspace {
         window.focus(&role.read(cx).focus.clone(), cx);
         probe::forget_named("assistant-notes");
         self.assistants.persona = Some(Persona {
+            project_only: one.scope.project().is_some(),
             id, original: Original::from(one), seen: one.revision, role, rules,
             focus: cx.focus_handle(), preview: None, conflict: false, undo: None, error: None,
         });
@@ -114,7 +126,14 @@ impl Workspace {
         let Some(mut draft) = form.preview.take() else { return };
         let result = crate::assistants::persona_save::save(&self.assistants.store, &form.id, form.seen, draft.role.clone(), &draft.rules);
         match result {
-            Ok(()) => {
+            Ok(revision) => {
+                if revision != form.seen {
+                    self.assistants.previous_persona = Some(Previous {
+                        id: form.id.clone(),
+                        revision,
+                        values: form.original.clone(),
+                    });
+                }
                 self.assistants.forget();
                 self.mend_waiting_hand_offs();
                 self.close_persona(window, cx);
@@ -159,11 +178,30 @@ impl Workspace {
         let width = (size.0 - 24.0).clamp(0.0, 480.0);
         let top = self.bar_height() + design::LG;
         let mut body = div().id("persona-body").min_h_0().flex().flex_col().gap(px(controls::MD)).overflow_y_scroll()
-            .child(card::head(&theme, form.original.name.clone(), [card::sub(theme.text_dim).child(if form.preview.is_some() {
-                tr!("Applies on the next message in each Thread across all allowed Projects. This grants no access.")
+            .child(card::head(&theme, form.original.name.clone(), [card::sub(theme.text_dim).child(if form.project_only {
+                tr!("Applies on the next message in each Thread of this Project only. Access stays the same.")
             } else {
-                tr!("The agent receives these instructions with your next message. Keep passwords and keys out.")
+                tr!("Applies on the next message in each Thread across all allowed Projects. This grants no access.")
             })]));
+        if form.preview.is_none() {
+            body = body.child(card::sub(theme.text_dim).child(tr!("Use Decisions for Project instructions. Keep passwords and keys out.")));
+        }
+        if self.assistants.previous_persona.as_ref().is_some_and(|previous| form.can_restore(previous, cx)) {
+            let owner = form.id.clone();
+            let seen = form.seen;
+            let previous = widgets::button("persona-previous", tr!("Review previous version"), widgets::Kind::Secondary, theme)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    let Some(form) = this.assistants.persona.as_ref() else { return };
+                    let Some(previous) = this.assistants.previous_persona.as_ref() else { return };
+                    if owner != form.id || seen != form.seen || !form.can_restore(previous, cx) {
+                        return;
+                    }
+                    form.role.update(cx, |field, cx| field.preset(&previous.values.role, window, cx));
+                    form.rules.update(cx, |field, cx| field.preset(&previous.values.rules, window, cx));
+                    this.persona_review(true, window, cx);
+                }));
+            body = body.child(probe::named(previous, || "persona-previous".into()));
+        }
         for (label, field, id) in [(tr!("Role"), &form.role, "persona-role"), (tr!("Instructions for replies"), &form.rules, "persona-rules")] {
             body = body.child(card::label(&theme, label));
             let saved = if id == "persona-role" { &form.original.role } else { &form.original.rules };
@@ -269,5 +307,73 @@ impl Workspace {
                 cx.stop_propagation();
             }))
             .child(controls::mount(probe::named(panel, || "persona-sheet".into()), "persona-sheet")).into_any_element())
+    }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+mod tests {
+    use crate::testkit::assistants::personal;
+    use crate::workspace::assistants_tests::{changed, scene, with};
+    use crate::workspace::popover_kit::click;
+    use crate::workspace::profile_tab::NoProgramsOnPath;
+    use gpui_kit::TestAppContext;
+
+    #[gpui_kit::test]
+    fn previous_version_requires_confirmation_and_cannot_overwrite_a_concurrent_edit(cx: &mut TestAppContext) {
+        let _guard = NoProgramsOnPath::new();
+        let ((_window, handle, ws, _clock), store) = scene(cx, "persona-previous", &[(8913, "one")]);
+        let id = store.create(personal("Pipit")).unwrap();
+        let other = store.create(personal("Swift")).unwrap();
+        changed(cx, &ws);
+        let before = store.read();
+        let original = before.get(&id).unwrap();
+        let press = |cx: &mut TestAppContext, probe: &str| {
+            click(cx, handle, "persona-", probe);
+            cx.run_until_parked();
+        };
+        let open = |cx: &mut TestAppContext, owner: &crate::assistants::id::AssistantId| {
+            with(cx, handle, &ws, |ws, window, cx| ws.open_persona(owner.clone(), window, cx));
+            cx.run_until_parked();
+        };
+        open(cx, &id);
+        press(cx, "persona-rules");
+        with(cx, handle, &ws, |ws, window, cx| ws.persona_type("Include distances", window, cx));
+        cx.run_until_parked();
+        press(cx, "persona-review");
+        press(cx, "persona-save");
+        let applied = store.read();
+        let saved = applied.get(&id).unwrap();
+        assert_eq!(saved.role, original.role);
+        assert_ne!(saved.conversation_rules, original.conversation_rules);
+        open(cx, &other);
+        with(cx, handle, &ws, |ws, _, cx| {
+            let form = ws.assistants.persona.as_ref().unwrap();
+            assert!(!form.can_restore(ws.assistants.previous_persona.as_ref().unwrap(), cx));
+        });
+        press(cx, "persona-cancel");
+        open(cx, &id);
+        press(cx, "persona-previous");
+        press(cx, "persona-cancel");
+        assert_eq!(store.read().get(&id), Some(saved));
+        open(cx, &id);
+        press(cx, "persona-previous");
+        press(cx, "persona-save");
+        let restored = store.read();
+        let one = restored.get(&id).unwrap();
+        assert_eq!(one.role, original.role);
+        assert_eq!(one.conversation_rules, original.conversation_rules);
+        open(cx, &id);
+        press(cx, "persona-previous");
+        crate::assistants::persona_save::save(&store, &id, one.revision, "Surveyor".into(), "Report altitude").unwrap();
+        let concurrent = store.read();
+        press(cx, "persona-save");
+        assert_eq!(store.read().get(&id), concurrent.get(&id));
+        press(cx, "persona-review");
+        press(cx, "persona-save");
+        let retried = store.read();
+        let latest = retried.get(&id).unwrap();
+        assert_eq!(latest.role, concurrent.get(&id).unwrap().role);
+        assert_eq!(latest.conversation_rules, saved.conversation_rules);
+        assert_eq!(retried.get(&other), before.get(&other));
     }
 }

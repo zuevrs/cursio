@@ -117,7 +117,7 @@ mod range_copy;
 // `Make an automation…` in the menu of the person's own message (`automate.rs`).
 mod automate;
 mod heads;
-mod held;
+pub(crate) mod held;
 mod mermaid;
 // The list of agents that a Thread is switched with: one list, three ways in (the row `Agent` of the model's menu, the name in the pane's head, the
 // row over the field of an empty Thread), `build77_thread_first`.

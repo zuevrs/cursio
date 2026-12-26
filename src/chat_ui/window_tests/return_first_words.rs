@@ -154,7 +154,7 @@ fn words_that_are_too_long_to_go_with_the_brief_go_without_it_and_the_brief_wait
     let words = "a".repeat(room - 8);
     assert!(!chat::too_long_to_say(&Input::Say { text: words.clone(), files: Vec::new() }), "the words alone are said");
     assert!(chat::too_long_to_say(&Input::Say { text: format!("{prelude}\n\n{words}"), files: Vec::new() }), "the words behind the brief are not");
-    cx.update(|cx| view.update(cx, |view, _| view.hold(words.clone(), Vec::new())));
+    cx.update(|cx| view.update(cx, |view, cx| view.hold(words.clone(), Vec::new(), cx)));
     decided(cx, handle, &terminal, &view, Some(prelude.clone()));
     assert_eq!(said_words(), [(words, Vec::new())], "the words that fit go as they are: nothing the program would drop is said");
     assert!(held(cx, &view).is_empty());
@@ -183,7 +183,7 @@ fn a_message_the_link_refuses_stays_with_the_brief_and_goes_with_it_once_when_th
     let (_guard, handle, terminal, view) = chat_window(cx, false, Vec::new());
     let file = a_file("return-first-words-d.txt");
     let paths = vec![file.to_str().unwrap().to_string()];
-    cx.update(|cx| view.update(cx, |view, _| view.hold("continue".to_string(), paths.clone())));
+    cx.update(|cx| view.update(cx, |view, cx| view.hold("continue".to_string(), paths.clone(), cx)));
     undecided(cx, &terminal);
     let prelude = prelude();
     decided(cx, handle, &terminal, &view, Some(prelude.clone()));

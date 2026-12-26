@@ -226,9 +226,31 @@ pub(super) enum DoError {
     Failed(String),
 }
 
-/// The element that a selector named, as far as it is needed after the tree is let go.
+/// Stable context of a control, excluding transient focus and values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Ancestor {
+    pub runtime_id: Vec<i32>,
+    role: String,
+    name: String,
+    automation_id: String,
+    rect: Option<Rect>,
+}
+
+impl From<&Element> for Ancestor {
+    fn from(item: &Element) -> Self {
+        Self {
+            runtime_id: item.runtime_id.clone(),
+            role: item.role.clone(),
+            name: item.name.clone(),
+            automation_id: item.automation_id.clone(),
+            rect: item.rect,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct Found {
+    pub ancestors: Vec<Ancestor>,
     pub focused: bool,
     pub runtime_id: Vec<i32>,
     pub owner_pid: u32,
@@ -399,7 +421,7 @@ mod coverage {
 
     #[test]
     fn provider_replacement_and_motion_in_physical_pixels_reject_the_same_name() {
-        let target = Found { focused: false, owner_pid: 45, runtime_id: vec![1, 23], role: "Button".into(), name: "Run".into(), id: "run".into(), rect: Rect::new(-115, 49, 75, 30) };
+        let target = Found { ancestors: Vec::new(), focused: false, owner_pid: 45, runtime_id: vec![1, 23], role: "Button".into(), name: "Run".into(), id: "run".into(), rect: Rect::new(-115, 49, 75, 30) };
         let mut item = Element {
             pid: target.owner_pid, runtime_id: target.runtime_id.clone(), role: target.role.clone(), name: target.name.clone(),
             automation_id: target.id.clone(), rect: Some(target.rect), enabled: true, ..Default::default()

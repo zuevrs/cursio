@@ -106,6 +106,10 @@ impl Link {
         None
     }
 
+    pub(super) fn deadline(&mut self, until: Instant) {
+        self.0.get_mut().until = until;
+    }
+
     pub(super) fn socket(&self) -> Option<TcpStream> {
         self.0.get_ref().stream.try_clone().ok()
     }

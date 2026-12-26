@@ -18,6 +18,7 @@ use crate::vendors::{FailureCause, VendorId};
 mod spread;
 mod boundary;
 mod receipt;
+mod delivery;
 #[cfg(test)]
 mod pipe;
 use boundary::{has, says_any};
@@ -64,10 +65,11 @@ fn response_lost(failure: &Failure) -> bool {
     {
         return true;
     }
-    // Wire events use snake_case, while the ACP bridge uses camelCase.
+    // Match the same enum spellings as the vendor classifier. Inspect
+    // every key: an earlier transport hint can hide a second, terminal tag.
     ["codexErrorInfo", "codex_error_info"].iter().filter_map(|key| data.get(*key)).any(|info| {
-        ["responseStreamDisconnected", "response_stream_disconnected"].iter()
-            .any(|tag| info.as_str() == Some(*tag) || info.get(*tag).is_some())
+        info.as_str().is_some_and(boundary::disconnected)
+            || info.as_object().is_some_and(|fields| fields.keys().any(|key| boundary::disconnected(key)))
     })
 }
 
@@ -638,6 +640,7 @@ pub(super) struct Again {
     pace: Pace,
     /// The message of the turn that is at work, to be sent as it was.
     saying: Option<Saying>,
+    delivery: Option<delivery::Delivery>,
     /// How many times it was sent again.
     tried: u32,
     /// How many times it was sent again after the agent refused it for being busy (`BUSY_TRIES`).
@@ -800,12 +803,23 @@ impl Engine {
     /// What the agent answered to the turn. The answer is given back where the turn is over, and kept where the turn is to be sent
     /// again: a wait begins, which the window is told, and nothing of the turn ends (no footer, no card, no next message).
     pub(super) fn try_again(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) -> Option<Result<Value, Failure>> {
-        // The request id stays current during backoff. A duplicate reply cannot
-        // replace the first outcome or restart its timer.
-        if self.again.waiting.is_some() {
+        // A second reply for the same id cannot authorize another charge.
+        // Ignore repeated refusals, but a conflicting acknowledgement or
+        // evidence of delivery invalidates the scheduled resend. Do not treat
+        // the conflict as success either: that would release the next draft.
+        if let Some(wait) = &self.again.waiting {
+            let duplicate = result.as_ref().is_err_and(|failure| {
+                failure.code == wait.failure.code && failure.message == wait.failure.message && failure.data == wait.failure.data
+            });
+            if !duplicate {
+                self.warn_uncertain(out);
+                self.end_wait(out);
+            }
             return None;
         }
-        if self.cancelling.is_none() && result.as_ref().is_err_and(|failure| self.again.provider_waited || response_lost(failure)) {
+        if self.cancelling.is_none() && result.as_ref().is_err_and(|failure| {
+            self.again.provider_waited || self.again.receipt.visible() || response_lost(failure)
+        }) {
             self.warn_uncertain(out);
             self.again.finish();
             return Some(result);
@@ -916,16 +930,18 @@ impl Engine {
         if !busy && (self.again.did || !self.again.by.is_some_and(|on| on())) {
             return self.end_wait(out);
         }
+        // Keep the original refusal until we know the destination still matches.
+        // Ending the turn through the normal failure path also holds its follow-ups.
+        let Some((session, content)) = self.retry_prompt() else {
+            return self.end_wait(out);
+        };
         self.again.waiting = None;
-        self.send_again(attempt, busy, out);
+        self.send_again(attempt, busy, session, content, out);
     }
 
     /// Sends the message of the turn once more, as it was, as a new request of the same turn: no row is added, `Started` is not told (it
     /// would take the next message out of the queue), and the files were kept at the start of the turn (`keep_start`) and are not kept again.
-    fn send_again(&mut self, attempt: u32, busy: bool, out: &mut Vec<Out>) {
-        let (Some(session), Some(saying)) = (self.session.clone(), self.again.saying.clone()) else {
-            return self.again.finish();
-        };
+    fn send_again(&mut self, attempt: u32, busy: bool, session: String, content: Value, out: &mut Vec<Out>) {
         // The tries of the table are `tried`; the pauses of a busy agent are `busy_tried` (counted at the refusal) and tell no window anything.
         if !busy {
             self.again.tried = attempt;
@@ -939,7 +955,6 @@ impl Engine {
         if !busy {
             self.window(out, chat::Event::Retrying { attempt, of: TRIES, left: None });
         }
-        let content = self.prompt_of(&saying);
         self.own_log_sent();
         out.push(Out::Agent(request(id, "session/prompt", json!({"sessionId": session, "prompt": content}))));
     }

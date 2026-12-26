@@ -37,6 +37,7 @@ impl Shell {
                 }
             }
             CallChoice::Voice(id) => {
+                if self.talk.turns.as_ref().is_some_and(|turns| turns.local_service()) { return; }
                 let voice = &self.config.voice;
                 let local = crate::settings_ui::reply_engine(voice) != ReplyEngine::System;
                 // Recheck after the popup has been open. Changing engines cuts the
@@ -145,6 +146,10 @@ impl Shell {
             ReplyEngine::Piper => selected = PIPER.into(),
             ReplyEngine::Incomplete | ReplyEngine::Unsupported => selected = BROKEN.into(),
         }
+        if turns.local_service() {
+            selected = "local-speech-service".into();
+            voices = vec![(tr!("Local speech service").to_string(), selected.clone())];
+        }
         let available = voices.iter().any(|(_, id)| id == &selected);
         Some(Gear {
             language: voice.language.clone(),
@@ -152,7 +157,7 @@ impl Shell {
             voice: selected,
             voices,
             speed: voice.speech_rate,
-            can_hear: selection::preview(available, snapshot.saying.is_some(), snapshot.kept.is_some(), turns.can_sample()),
+            can_hear: !turns.local_service() && selection::preview(available, snapshot.saying.is_some(), snapshot.kept.is_some(), turns.can_sample()),
         })
     }
 

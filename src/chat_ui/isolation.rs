@@ -609,7 +609,7 @@ impl ChatView {
     pub(crate) fn first_message_goes_on(&mut self, words: String, files: Vec<String>, kept: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.recall.push(&words, &files);
         self.files.retain(|file| !files.contains(&file.path));
-        self.hold(words, files);
+        self.hold(words, files, cx);
         self.path_offers.clear();
         self.clear_field(window, cx);
         if let Some(kept) = kept {

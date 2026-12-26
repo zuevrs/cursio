@@ -234,7 +234,7 @@ impl SettingsView {
                 named(chip, move || format!("agents-count-{word}")).into_any_element()
             })
             .collect();
-        let under_way = self.catalogue.shell_busy || self.catalogue.status_busy || self.catalogue.runs_busy || !self.catalogue.checking.is_empty();
+        let under_way = self.catalogue.shell_busy || !matches!(self.catalogue.status_read, crate::agents::recovery::login::StatusRead::Idle) || self.catalogue.runs_busy || !self.catalogue.checking.is_empty();
         let began_ago = self.catalogue.looked_at.map(|at| std::time::Instant::now().saturating_duration_since(at).as_secs());
         let look = agent_card::look_of(under_way, began_ago);
         let (said, ink) = match look {

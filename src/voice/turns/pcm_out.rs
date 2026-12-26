@@ -16,6 +16,7 @@ pub(super) struct Output {
     buffers: Vec<*mut Buffer>,
     free: Box<[AtomicBool]>,
     low: Option<u8>,
+    spans: Vec<(f64, f64)>,
     end_sample: Option<f64>,
     expected: Option<Instant>,
     stalled: Cell<bool>,
@@ -41,7 +42,7 @@ impl Output {
             return None;
         }
         let free = (0..LIMIT).map(|_| AtomicBool::new(true)).collect();
-        Some(Self { rate, queue, buffers: Vec::new(), free, low: None, end_sample: None, expected: None, stalled: Cell::new(false) })
+        Some(Self { rate, queue, buffers: Vec::new(), free, low: None, spans: Vec::new(), end_sample: None, expected: None, stalled: Cell::new(false) })
     }
 
     fn take(&mut self) -> Option<*mut Buffer> {
@@ -86,12 +87,28 @@ impl Output {
             }
             let samples = (size / 2) as f64;
             self.end_sample = stamp.sample().map(|start| start + samples);
+            if self.rate == RATE && let Some(end) = self.end_sample {
+                self.spans.push((end - samples, end));
+            }
             let now = Instant::now();
             self.expected = Some(self.expected.unwrap_or(now).max(now) + Duration::from_secs_f64(samples / self.rate as f64));
             true
         });
         self.low = low;
         ok
+    }
+
+    // An underrun advances the device clock without playing any of the reply.
+    // Count only scheduled samples, never wall time or returned buffers.
+    pub(super) fn played_ms(&self) -> usize {
+        let mut stamp = Stamp::default();
+        let mut discontinuity = 0;
+        // SAFETY: the queue is live until disposal and both pointers are writable.
+        let status = unsafe { AudioQueueGetCurrentTime(self.queue, null(), &mut stamp, &mut discontinuity) };
+        if status != 0 || discontinuity != 0 { return 0 }
+        let Some(now) = stamp.sample() else { return 0 };
+        let frames: f64 = self.spans.iter().map(|&(start, end)| (now.min(end) - start).max(0.)).sum();
+        (frames * 1000. / self.rate as f64) as usize
     }
 
     pub(super) fn busy(&self) -> bool {

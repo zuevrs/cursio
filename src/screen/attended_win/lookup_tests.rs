@@ -477,3 +477,27 @@ fn a_failed_refresh_drops_the_highlight_and_cannot_reuse_the_old_tree() {
     assert!(is_ok(&rig.act(&generation, &fresh, 2, "invoke")));
     assert_eq!(rig.fake().done.len(), 1);
 }
+
+#[test]
+fn moving_a_group_at_dispatch_requires_a_fresh_look_and_approval() {
+    let mut rig = Rig::new();
+    let root = rig.fake().element_mut(1);
+    let mut group = element(71, "Group", "", "", SAVE_AT);
+    group.children.push(root.children.remove(0));
+    let mut container = element(72, "Pane", "", "", SAVE_AT);
+    container.children.push(group);
+    root.children.insert(0, container);
+    let (generation, frame) = rig.open();
+    assert!(is_ok(&rig.show(&generation, &frame, 4, "invoke")));
+    rig.fake().before_perform = Some(Box::new(|fake| {
+        fake.element_mut(72).runtime_id.push(17);
+    }));
+    assert_eq!(code(&rig.act(&generation, &frame, 4, "invoke")), "element_changed");
+    assert!(rig.fake().done.is_empty());
+    assert!(!is_ok(&rig.act(&generation, &frame, 4, "invoke")));
+    assert!(!is_ok(&rig.show(&generation, &frame, 4, "invoke")));
+    let (generation, frame) = rig.open();
+    assert!(is_ok(&rig.show(&generation, &frame, 4, "invoke")));
+    assert!(is_ok(&rig.act(&generation, &frame, 4, "invoke")));
+    assert_eq!(rig.fake().done.len(), 1);
+}

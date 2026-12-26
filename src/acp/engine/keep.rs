@@ -391,7 +391,7 @@ impl Engine {
 
     /// The prompt of the turn goes to the agent.
     fn prompt_goes(&mut self, id: u64, session: &str, prompt: &Saying, out: &mut Vec<Out>) {
-        let content = self.prompt_of(prompt);
+        let content = self.bind_prompt(session, prompt);
         // Whether it carries a picture as a picture is kept for the end of the turn (a model that reads text only answers one with a failure).
         self.text_only_sent(prompt, &content);
         self.own_log_sent();

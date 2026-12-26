@@ -290,6 +290,7 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
         ("SubscriptionVoice", vec![Pick::SubscriptionVoice("cove".into()), Pick::SubscriptionVoice("".into())]),
         ("PiperFile", vec![Pick::PiperFile(true, "/a.onnx".into()), Pick::PiperFile(true, "/b.onnx".into())]),
         ("PiperDisabled", vec![Pick::PiperDisabled(true), Pick::PiperDisabled(false)]),
+        ("SpeechService", vec![Pick::SpeechService(true), Pick::SpeechService(false)]),
         ("SpeechRate", vec![Pick::SpeechRate(config::SpeechRate::Slow), Pick::SpeechRate(config::SpeechRate::Normal), Pick::SpeechRate(config::SpeechRate::Fast)]),
         ("CallMode", vec![Pick::CallMode(config::CallMode::HandsFree), Pick::CallMode(config::CallMode::Hold)]),
         ("DictationRecognizer", vec![Pick::DictationRecognizer(config::VoiceRecognizer::System), Pick::DictationRecognizer(config::VoiceRecognizer::Local)]),

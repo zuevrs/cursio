@@ -277,7 +277,9 @@ fn a_window_that_cannot_be_seen_replaces_its_app_starts_the_helper_and_quits_onc
     assert_eq!(words[5], kit.app.display().to_string());
     assert_eq!(words[7], way_back.display().to_string());
     assert_eq!(words[9], NEWEST);
-    assert_eq!(std::fs::read_to_string(mac_install::pending_file(&kit.root)).unwrap(), format!("{NEWEST}\n"));
+    let pending = std::fs::read_to_string(mac_install::pending_file(&kit.root)).unwrap();
+    assert_eq!(pending.lines().next(), Some(NEWEST));
+    assert_eq!(pending, format!("{}\n", words[13]));
     // Looked at again, a window that has gone does not start anything twice.
     cx.update(|cx| view.update(cx, |ws, cx| ws.update_auto(cx)));
     settle(cx, handle);

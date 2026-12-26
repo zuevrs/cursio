@@ -1,0 +1,54 @@
+[
+  {
+    "id": "voice-pack-kathleen",
+    "name": "Kathleen · en-US",
+    "path": "en/en_US/kathleen/medium/en_US-kathleen-medium.onnx",
+    "hashes": [
+      "173115e17ff8efb7aa895a4957fb0bccf7c6d9048d82f8c5821902a68f959cc3",
+      "9cb87b28715abfe6d73a70df52283fe29849950ecce74d2c36556db91d93c124"
+    ],
+    "sizes": [
+      63221984,
+      6285
+    ]
+  },
+  {
+    "id": "voice-pack-ljspeech",
+    "name": "LJSpeech · en-US",
+    "path": "en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx",
+    "hashes": [
+      "6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22",
+      "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860"
+    ],
+    "sizes": [
+      63531379,
+      4972
+    ]
+  },
+  {
+    "id": "voice-pack-dmitri",
+    "name": "Dmitri · ru-RU",
+    "path": "ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx",
+    "hashes": [
+      "9ed9941bac7373f2ec1be36627e0e71a349a59ca5522d4363fd50701db05193a",
+      "c3741c9c1558fc38e902fd80d39155c32a7d019d7d17e3a43eac66b7bd3fbe09"
+    ],
+    "sizes": [
+      63221984,
+      6197
+    ]
+  },
+  {
+    "id": "voice-pack-thorsten",
+    "name": "Thorsten · de-DE",
+    "path": "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx",
+    "hashes": [
+      "fd270eb3d1ebf91d763f8a0f949b1b1bebdfefaea18c3aaf8577dd34536e064f",
+      "e5bb7410dcbbcc0be6f4544f6bc66612b315ab5cb3099ec44bb46d860bc7cca9"
+    ],
+    "sizes": [
+      63221984,
+      6455
+    ]
+  }
+]

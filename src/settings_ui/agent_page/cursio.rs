@@ -557,6 +557,7 @@ impl SettingsView {
             Err(_) => account_row::Said::Refused(tr!("The default account stayed the same. Check folder access and try again.").to_string()),
         };
         self.catalogue.accounts.said = Some((product, outcome));
+        self.catalogue_ask_status(true, cx);
         // The accounts are read again at once: the one in use is another, and so is the order of the rotation. A read that is under way began before the switch and is not shown.
         self.accounts_read_again(cx);
         cx.notify();

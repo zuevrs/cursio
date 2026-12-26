@@ -1,9 +1,29 @@
 //! Validate the source again when a review is reopened for a subset of recipients.
 use super::*;
 
+/// Keep the approval tied to its source while a destination Thread starts.
+pub(super) struct HandoverReview {
+    pub(super) folder: Option<std::path::PathBuf>,
+    pub(super) preview: crate::assistants::handover::Preview,
+    pub(super) check_source: bool,
+    pub(super) memory: Option<(String, super::assistant_told::Reviewed)>,
+}
+
 impl Workspace {
     pub(super) fn mention_folder(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<std::path::PathBuf> {
         self.panes.get(&pane)?.terminal.read(cx).cwd.clone()
+    }
+
+    pub(super) fn still_approved(&self, source: PaneId, review: &HandoverReview, handing: &crate::chat_ui::Handing,
+        removed: &[std::ops::Range<usize>], cx: &gpui_kit::App) -> bool {
+        use crate::assistants::handover;
+        let preview = &review.preview;
+        let id = &preview.cover.id;
+        self.mention_folder(source, cx) == review.folder
+            && (!review.check_source || self.pending_handover(source, handing, removed, cx))
+            && self.handover_now(source, id, cx, |snapshot, folder, facts| {
+                handover::confirm(snapshot, preview, "", folder, facts)
+            }).is_ok()
     }
 
     pub(super) fn pending_handover(&self, pane: PaneId, handing: &crate::chat_ui::Handing, removed: &[std::ops::Range<usize>], cx: &gpui_kit::App) -> bool {

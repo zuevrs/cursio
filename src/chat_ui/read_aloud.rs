@@ -275,8 +275,12 @@ impl ChatView {
 
     /// Pause, while it reads; Continue, while it is paused. A pause keeps the place, and a continue goes on from the sentence that was cut, not from the top of the answer.
     pub(super) fn read_aloud_pause_or_continue(&mut self, cx: &mut Context<Self>) {
+        let Some(ReadAloud { mode: Mode::On(going), .. }) = self.read_aloud.as_ref() else { return };
+        // A session can change between the last beat and Continue.
+        let stale = going.reading.stage() == &Stage::Paused && !self.read_aloud_source_stands(going, cx);
         let Some(ReadAloud { mode: Mode::On(going), .. }) = self.read_aloud.as_mut() else { return };
         floor::with(|floor| match floor.voice(going.ticket) {
+            Some(voice) if stale => going.reading.end(End::Closed, voice),
             Some(voice) => match going.reading.stage() {
                 Stage::Reading => going.reading.pause(voice),
                 Stage::Paused => going.reading.resume(voice),

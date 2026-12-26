@@ -416,3 +416,50 @@ fn a_run_that_a_rule_of_a_person_gave_its_yes_to_is_told_as_such_and_the_clock_b
     let rules = rig.stores.grants.read().rules().to_vec();
     assert_eq!((rules[0].uses, rules[0].used), (5, 1), "the rule was used once");
 }
+
+#[test]
+fn reopening_an_uncertain_trial_recovers_the_existing_preview_once() {
+    use crate::assistant_triggers::settle::Update;
+
+    let rig = rig("late-preview");
+    let id = rig.make();
+    rig.engine.act(&id, Do::Try, NOW + 1).expect("offer");
+    let task = rig.task();
+    let line = rig.triggers.read().receipts()[0].clone();
+    // Simulate the receipt being committed before the task store became readable.
+    let uncertain = Update {
+        trigger: id.clone(), n: line.n, stage: Stage::Unproven, task: None,
+        native: None, why: String::new(), spent: None,
+    };
+    assert!(rig.triggers.change(|book| book.apply(&uncertain, NOW + 2)).expect("receipt"));
+    let later = Engine::at(rig.stores.clone(), rig.triggers.clone(), Rc::new(Look::default()));
+    let clock = later.clock().expect("clock");
+    let empty = Tasks::at(rig.root.join("unavailable-tasks.json"));
+    assert!(!recovery::pending(&rig.triggers.read(), || empty.read()));
+    let saved = rig.triggers.read();
+    let claim = saved.receipt(&id, line.n).expect("uncertain run");
+    let mut other = task.clone();
+    other.owner = AssistantId::fresh(|candidate| candidate == &rig.mira).expect("another owner");
+    assert!(!recovery::can_settle(claim, &[other]));
+    let mut unrelated = task.clone();
+    unrelated.origin = Origin::OnDemand;
+    assert!(!recovery::can_settle(claim, &[unrelated]));
+    let mut wrong_thread = claim.clone();
+    wrong_thread.native = Some("unrelated-session".into());
+    assert!(!recovery::can_settle(&wrong_thread, std::slice::from_ref(&task)));
+    assert!(clock.needs_step());
+    let (fresh, changed) = clock.advance(NOW + 3, &rig.wheres());
+    assert!(changed && fresh.is_empty());
+    let book = rig.triggers.read();
+    let restored = book.receipt(&id, line.n).expect("same run");
+    assert_eq!(restored.stage, Stage::Waiting);
+    assert_eq!(restored.task.as_ref(), Some(&task.id));
+    let rows = later.rows(&rig.mira);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].trigger, Some(id.to_string()));
+    assert!(rows[0].source.is_none(), "a proposal does not own a child Thread");
+    assert_eq!(later.act(&id, Do::Try, NOW + 4), Err(WakeFault::Busy));
+    assert!(clock.advance(NOW + 5, &rig.wheres()).0.is_empty());
+    assert_eq!(rig.stores.tasks.read().all().len(), 1);
+    assert!(rig.agents.begun().is_empty());
+}

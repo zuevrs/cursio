@@ -172,11 +172,12 @@ enum Turn {
 
 /// Takes the lock of the stage, waiting up to `wait` for the window that holds it. A copy that stands whole under its name is the end of the wait whoever holds the lock.
 fn its_turn(root: &Path, copy: &Path, wait: Duration) -> Turn {
+    let ready = || super::real_folder(&stage_dir(root)) && copy.parent().is_some_and(super::real_folder) && super::real_folder(copy);
     let until = Instant::now() + wait;
     loop {
         match crate::update_check::download::take(&install_dir(root)) {
-            Ok(Some(lock)) => return if copy.is_dir() { Turn::Done } else { Turn::Mine(lock) },
-            Ok(None) if copy.is_dir() => return Turn::Done,
+            Ok(Some(lock)) => return if ready() { Turn::Done } else { Turn::Mine(lock) },
+            Ok(None) if ready() => return Turn::Done,
             Ok(None) if Instant::now() >= until => return Turn::Busy,
             Ok(None) => std::thread::sleep(STAGE_LOOK.min(until.saturating_duration_since(Instant::now()).max(Duration::from_millis(1)))),
             Err(error) => return Turn::Failed(error),
@@ -188,7 +189,11 @@ fn its_turn(root: &Path, copy: &Path, wait: Duration) -> Turn {
 /// still attached there is let go first, and a folder that is still not empty after that is left).
 pub(super) fn sweep(programs: &Programs, root: &Path) -> Result<(), String> {
     super::prepare_sweep(root)?;
-    let _ = std::fs::remove_dir_all(stage_dir(root));
+    match std::fs::remove_dir_all(stage_dir(root)) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(io_words::why(&error)),
+    }
     let Ok(entries) = std::fs::read_dir(install_dir(root)) else { return Ok(()) };
     for entry in entries.flatten() {
         if entry.file_name().to_string_lossy().starts_with("mount-") && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
@@ -215,11 +220,21 @@ pub fn stage(programs: &Programs, root: &Path, app: &Path, version: &str, dmg: &
 
 /// `stage` with how long to wait for another window given.
 pub(super) fn stage_waiting(programs: &Programs, root: &Path, app: &Path, version: &str, dmg: &Path, wait: Duration) -> Result<PathBuf, String> {
+    if install_dir(root).is_symlink() {
+        return Err(io_words::why(&std::io::ErrorKind::InvalidInput.into()));
+    }
     let copy = staged(root, app, version).ok_or_else(|| tr!("the version of the new Cursio is not one that can be put in a folder").to_string())?;
-    if copy.is_dir() {
+    // The same version may still hold the old bundle after an interrupted exchange.
+    // Reconcile it before the cache hit so this retry can copy the requested build.
+    let made = |error: std::io::Error| io_words::why(&error);
+    if super::real_folder(&stage_dir(root)) && copy.parent().is_some_and(super::real_folder) && copy.with_file_name(".exchange").try_exists().map_err(made)? {
+        let _turn = super::restart::turn(root)?;
+        super::available(root)?;
+        super::restore_backup(root, version).map_err(|error| io_words::why(&error))?;
+    }
+    if super::whole_copy(root, app, version).is_some() {
         return Ok(copy);
     }
-    let made = |error: std::io::Error| io_words::why(&error);
     std::fs::create_dir_all(install_dir(root)).map_err(made)?;
     // One window at a time: the lock is let go when this function ends, whatever way it does.
     let _turn = match its_turn(root, &copy, wait) {
@@ -249,13 +264,13 @@ pub(super) fn stage_waiting(programs: &Programs, root: &Path, app: &Path, versio
     let whole = copied.and_then(|()| {
         let folder = copy.parent().ok_or_else(|| tr!("the new Cursio has no folder to be put in").to_string())?;
         std::fs::create_dir_all(folder).map_err(made)?;
-        crate::os_fs::rename_over(&inside, &copy).map_err(made)
+        super::place::rename_free(&inside, &copy).map_err(made)
     });
     let _ = std::fs::remove_dir_all(&incoming);
     match whole {
         Ok(()) => Ok(copy),
         Err(words) => {
-            let _ = std::fs::remove_dir_all(copy.parent().unwrap_or(&incoming));
+            let _ = std::fs::remove_dir(copy.parent().unwrap_or(&incoming));
             Err(words)
         }
     }

@@ -621,6 +621,15 @@ impl Machine {
         if matches!(self.phase, Phase::Paused(_) | Phase::Ended(_)) {
             self.cancel_answer();
         }
+        #[cfg(target_os = "macos")]
+        if self.audio.endpoint.is_some() && !self.is_conversation() {
+            self.audio.revoke();
+            if let Some((_, tap)) = self.conversation.completed.take() { tap.discard(); }
+        }
+        #[cfg(target_os = "macos")]
+        if self.audio.stop_speech(self.talk.as_ref().map(|talk| talk.id)) {
+            self.silence(now, &mut fx);
+        }
         self.settle(now, &mut fx);
         self.sync_watch(now, &mut fx);
         #[cfg(target_os = "macos")]
@@ -1448,14 +1457,24 @@ impl Machine {
         let moved = look.binding.as_ref() != Some(&self.binding);
         let gone = !look.facts.link_up || look.facts.over;
         let awaits_tool = look.facts.awaits_tool;
+        let reviewing = self.ask_waits || look.facts.ask_waits;
         self.ask_waits = look.facts.ask_waits;
         let (sequence, label) = look.facts.changed_button.clone();
         let grant_changed = self.look.as_ref().is_some_and(|old| old.facts.lent_under != look.facts.lent_under);
+        if grant_changed && self.guarding_work() {
+            self.conversation.interrupted = self.sent.as_ref().map(|sent| sent.id);
+        }
         if moved || gone || grant_changed {
             if let Some(sent) = &mut self.sent {
                 sent.progress.interrupt();
             }
             self.forget_answers();
+        }
+        // Consume snapshots through dismissal so an old click cannot
+        // be announced when the review closes.
+        if reviewing && let Some(sent) = &mut self.sent {
+            sent.progress.review(now);
+            sent.progress.observe(sequence, None, &sent.text, now);
         }
         if awaits_tool || self.ask_waits {
             self.cancel_answer();
@@ -1494,7 +1513,7 @@ impl Machine {
             }
             // The window is lent and the client has not the tool: a phrase that waits is held now, and goes by itself only when the client has the tool under this yes (`hold_what_waits_for_the_tool`).
             self.hold_what_waits_for_the_tool(now, fx);
-        } else if !self.ask_waits && self.guarding_work() {
+        } else if !reviewing && self.guarding_work() {
             if let Some(sent) = &mut self.sent
                 && sent.progress.observe(sequence, label.as_deref(), &sent.text, now)
                 && let Some(title) = label
@@ -1619,6 +1638,9 @@ impl Machine {
             Seen::Took { .. } => self.took(true, now),
             Seen::Asks { open, .. } => {
                 self.ask_waits = open;
+                if let Some(sent) = &mut self.sent {
+                    sent.progress.review(now);
+                }
                 if open {
                     self.cancel_answer();
                     self.take_floor(now, fx);
@@ -1685,6 +1707,7 @@ impl Machine {
                 self.early = None;
             }
             Seen::Early { ref text, .. } if self.conversation.interrupted == Some(turn) || self.already_reported(turn, text) => {}
+            Seen::Early { .. } if self.ask_waits || self.sent.as_ref().is_some_and(|s| s.progress.defer_stream()) => {}
             Seen::Early { text, .. } => {
                 self.take_floor(now, fx);
                 self.say_first_phrase(turn, text, now, fx);

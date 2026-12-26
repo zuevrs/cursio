@@ -222,7 +222,17 @@ impl Workspace {
     /// that came forward; and where nothing of it is left only the line is said. A banner that kept nothing goes to the pane it names, as it always did. Whether a pane was brought in front.
     pub(crate) fn reveal_banner(&mut self, told: PaneId, anchor: Option<&Anchor>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match self.banner_arrival(told, anchor, cx) {
-            Arrival::Pane(id) => self.reveal_or_say(id, window, cx),
+            Arrival::Pane(id) => {
+                let route = anchor.and_then(|place| place.recipient.as_ref()).and_then(|recipient| recipient.task.as_ref());
+                let Some(route) = route else { return self.reveal_or_say(id, window, cx) };
+                let Some((_, task)) = self.routed_task(route, cx).filter(|(pane, _)| *pane == id) else {
+                    self.say_here(tr!("The original Thread is not open").to_string(), true, cx);
+                    return false;
+                };
+                if !self.reveal_or_say(id, window, cx) { return false }
+                self.reveal_task_report(id, task, cx);
+                true
+            }
             Arrival::Project(root) => {
                 let closed = tr!(crate::update_check::follow::CLOSED).to_string();
                 if let Some(pane) = self.front_of_project(&root) {

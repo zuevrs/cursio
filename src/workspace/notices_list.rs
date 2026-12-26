@@ -7,7 +7,7 @@
 //! Opening it sees every problem in it, so the dot on the `...` and the count in the menu's row go.
 
 use super::*;
-use crate::assistant_notifications::{self, Milestone};
+use crate::assistant_notifications::{self, Delivery, Milestone};
 use crate::assistant_tasks::record::Operation;
 use crate::chat::asides::{Aside, Told};
 use crate::design::{self, Lit, Surface as _, Tone, card as anatomy};
@@ -40,7 +40,7 @@ const NOTHING: &str = tr_const!("No notices");
 pub(super) struct State {
     pub(super) list: Notices,
     receipts: assistant_notifications::Receipts,
-    task_routes: HashMap<u64, (crate::assistant_tasks::id::OperationId, u32)>,
+    task_routes: HashMap<u64, Delivery>,
     pub(super) open: bool,
     pub(super) focus: Option<FocusHandle>,
     pub(super) details: HashSet<u64>,
@@ -89,6 +89,32 @@ impl Workspace {
         Some((pane, people.snapshot.get(&task.owner)?.name.clone()))
     }
 
+    fn request_pending(&self, task: &Operation, seq: u32) -> bool {
+        let now = self.delegate.stores.tasks.now();
+        task.asks.iter().any(|ask| ask.seq == seq && assistant_notifications::pending_request(
+            matches!(ask.state, crate::assistant_tasks::record::AskState::Open), ask.until, now))
+    }
+
+    /// The binding and permissions may have changed since the banner was posted.
+    pub(super) fn routed_task(&self, route: &Delivery, cx: &gpui_kit::App) -> Option<(PaneId, Operation)> {
+        let tasks = self.notice_tasks();
+        let task = tasks.get(&route.id)?;
+        if !route.matches(&task.id, task.round, task.is_active(), task.outcome, |seq| self.request_pending(task, seq)) {
+            return None;
+        }
+        let (pane, _) = self.task_destination(task, cx)?;
+        Some((pane, task.clone()))
+    }
+
+    pub(super) fn reveal_task_report(&mut self, pane: PaneId, task: Operation, cx: &mut Context<Self>) {
+        if task.report.is_none() { return }
+        let key = task.id.report_key(task.round);
+        let chat = self.panes.get(&pane).and_then(|held| held.chat.clone());
+        if let Some(chat) = chat && chat.update(cx, |chat, cx| chat.show_report(&key, cx)).is_none() {
+            self.delegate_saved_result(pane, task, cx);
+        }
+    }
+
     pub(super) fn task_notice(&mut self, task: &Operation, event: Milestone, window: &Window, cx: &mut Context<Self>) {
         use crate::notify::Kind as Event;
         if event == Milestone::Assigned && !task.is_active() { return }
@@ -96,7 +122,7 @@ impl Workspace {
         let (kind, label) = match event {
             Milestone::Assigned => (Event::Told, tr!("Task assigned")),
             Milestone::Permission(seq) => {
-                if !task.is_active() || !task.asks.iter().any(|ask| ask.seq == seq && matches!(ask.state, crate::assistant_tasks::record::AskState::Open)) { return }
+                if !task.is_active() || !self.request_pending(task, seq) { return }
                 (Event::Waiting, tr!("Permission needed"))
             }
             Milestone::Completed => (Event::Finished, tr!("Task completed")),
@@ -109,7 +135,7 @@ impl Workspace {
         // A terminal result supersedes any unanswered request for this round.
         if matches!(event, Milestone::Completed | Milestone::Blocked | Milestone::Failed) {
             let stale: Vec<_> = self.notices_list.task_routes.iter()
-                .filter(|(_, (op, round))| op == &task.id && *round == task.round)
+                .filter(|(_, route)| route.id == task.id && route.round == task.round)
                 .map(|(id, _)| *id).collect();
             for id in stale {
                 self.notices_list.list.dismiss(id);
@@ -125,7 +151,8 @@ impl Workspace {
         };
         let row = row.about(pane, self.pane_name(pane, cx), sender.clone()).keyed(key);
         let id = self.tell_notice(row, cx);
-        self.notices_list.task_routes.insert(id, (task.id.clone(), task.round));
+        let route = Delivery { id: task.id.clone(), round: task.round, event };
+        self.notices_list.task_routes.insert(id, route.clone());
         let State { task_routes, list, .. } = &mut self.notices_list;
         task_routes.retain(|id, _| list.get(*id).is_some());
         let watched = self.watched(pane, window);
@@ -138,9 +165,13 @@ impl Workspace {
             return;
         }
         let (banner, tone) = self.told_by_grid(kind, &self.settings_of_pane(pane, cx).notifications);
-        let Some(anchor) = self.banner_anchor(pane, cx) else { return };
-        if anchor.recipient.is_none() || anchor.thread.as_deref() != Some(task.caller.thread.as_str()) { return }
         let mut note = self.note(pane, kind, None, None, cx);
+        let Some(anchor) = note.anchor.as_mut() else { return };
+        let Some(recipient) = anchor.recipient.as_mut() else { return };
+        if anchor.thread.as_deref() != Some(task.caller.thread.as_str())
+            || recipient.assistant != task.owner.as_str()
+            || task.caller.binding.as_ref().map(|id| id.as_str()) != Some(recipient.binding.as_str()) { return }
+        recipient.task = Some(route);
         note.title = tr!("Cursio").to_string();
         note.body = label.to_string();
         if banner { cx.emit(WorkspaceEvent::Notify(note.clone())); }
@@ -174,6 +205,7 @@ impl Workspace {
         Some(assistant_notifications::Recipient {
             assistant: tie.assistant.as_str().to_owned(),
             binding: tie.binding?.as_str().to_owned(),
+            task: None,
         })
     }
 
@@ -297,12 +329,13 @@ impl Workspace {
 
     /// A row is pressed: the list is shut and the pane it is about comes to the front, if it is still there.
     fn notice_go(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let pane = if let Some((op, round)) = self.notices_list.task_routes.get(&id) {
+        let mut report = None;
+        let pane = if let Some(route) = self.notices_list.task_routes.get(&id) {
             if self.notices_list.list.get(id).is_none() { return }
-            let tasks = self.notice_tasks();
-            let task = tasks.get(op);
-            let task = task.filter(|one| assistant_notifications::same_delivery(op, *round, Some((&one.id, one.round))));
-            task.and_then(|task| self.task_destination(task, cx)).map(|(pane, _)| pane)
+            self.routed_task(route, cx).map(|(pane, task)| {
+                report = Some(task);
+                pane
+            })
         } else {
             self.notices_list.list.get(id).and_then(|notice| notice.pane).filter(|pane| self.panes.contains_key(pane))
         };
@@ -313,6 +346,7 @@ impl Workspace {
         self.close_notices(window, cx);
         if let Some(pane) = pane {
             self.focus_pane(pane, window, cx);
+            if let Some(task) = report { self.reveal_task_report(pane, task, cx); }
         }
     }
 

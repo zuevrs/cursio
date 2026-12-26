@@ -24,6 +24,8 @@
 //! setup is started, or a helper opens the app once this window has ended) are in `win_install::beside` and `mac_install`; the card, the phases and the language of the panes are one.
 
 mod drafts;
+mod checkpoint;
+mod storage;
 #[cfg(all(test, feature = "offscreen"))]
 mod drafts_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -223,11 +225,12 @@ pub(super) struct Inside {
     waited: Option<Quiet>,
     /// The language of the new build, once it is there: where a restart that was stopped at its last look goes back to.
     readied: Option<Language>,
+    verified_mac: Option<crate::mac_install::Verified>,
 }
 
 impl Inside {
     pub(super) fn new(version: &str, phase: Phase) -> Inside {
-        Inside { version: version.to_string(), phase, task: None, look: None, by_hand: false, asked: None, shown: None, confirmed: None, comments_yes: None, waited: None, readied: None }
+        Inside { version: version.to_string(), phase, task: None, look: None, by_hand: false, asked: None, shown: None, confirmed: None, comments_yes: None, waited: None, readied: None, verified_mac: None }
     }
 
     /// Whether the card offers the page of the release as a second way: the update has stopped, and on a failure that a download by hand can help.
@@ -588,13 +591,32 @@ impl Workspace {
         let task = cx.spawn(async move |this, cx| {
             let (put, wanted) = (install.clone(), version.clone());
             // The pointers are read before they are moved: where the last look before the restart refuses it, they are given back as they were (`update_inside_go`).
-            let switched = cx.background_executor().spawn(async move { beside::switch_for_restart(&put, &wanted) }).await;
-            let _ = this.update(cx, |this, cx| match switched {
-                Ok((was, applied)) => {
-                    log::info!("the update is current: builds removed {:?}, builds kept because they run {:?}", applied.removed, applied.kept_in_use);
-                    this.update_inside_go(&install, &was, &version, end_panes, cx);
+            let switched = cx.background_executor().spawn(async move { beside::begin_restart(&put, &wanted) }).await;
+            let (restart, applied) = match switched {
+                Ok(pair) => pair,
+                Err(words) => {
+                    let _ = this.update(cx, |this, cx| this.update_inside_failed(words, cx));
+                    return;
                 }
-                Err(words) => this.update_inside_failed(words, cx),
+            };
+            log::info!("the update is current: builds removed {:?}, builds kept because they run {:?}", applied.removed, applied.kept_in_use);
+            let ready = this.update(cx, |this, cx| this.update_inside_go(&install, &restart, end_panes, cx));
+            let Ok(ready) = ready else {
+                let _ = restart.give_back();
+                return;
+            };
+            if !ready {
+                return;
+            }
+            // The launcher may display a Windows error before it exits. Keep the window responsive.
+            let started = cx.background_executor().spawn(async move { restart.launch() }).await;
+            let _ = this.update(cx, |this, cx| match started {
+                Ok(()) => cx.emit(WorkspaceEvent::Quit),
+                Err(words) => {
+                    this.update.tried_clear();
+                    crate::open_door::leaving(false);
+                    this.update_inside_failed(words, cx);
+                }
             });
         });
         self.update_inside_keep(task);
@@ -602,30 +624,32 @@ impl Workspace {
 
     /// The build is current: the new one is started, and this window quits, as `Quit` does (the standalone server stays and holds the panes). A small program that is not there is
     /// found out before anything is ended.
-    fn update_inside_go(&mut self, install: &crate::win_install::Install, was: &beside::Pointers, version: &str, end_panes: bool, cx: &mut Context<Self>) {
-        let failed = |words| beside::failed_restart(install, was, version, words);
-        if !install.stub().is_file() {
+    fn update_inside_go(&mut self, install: &crate::win_install::Install, restart: &beside::Restart, end_panes: bool, cx: &mut Context<Self>) -> bool {
+        let failed = |words| restart.failed_restart(words);
+        if !install.stub().symlink_metadata().is_ok_and(|meta| meta.is_file()) {
             let words = tr_f!("{stub} is not beside the builds, so run the setup again", stub = crate::win_install::STUB);
             self.update_inside_failed(failed(words), cx);
-            return;
+            return false;
         }
         // The last look before anything is ended or started: what the restart would end now is all that the person was shown, or the pointers are given back as they were
-        // (the next start is the build that ran, with the way back that it had: `beside::give_back`) and the card asks again.
+        // (the next start is the build that ran, with the way back that it had: `Restart::give_back`) and the card asks again.
         if !self.update_boundary_holds(end_panes, cx) {
-            match beside::give_back(install, was, version) {
+            match restart.give_back() {
                 Ok(()) => self.update_asks_again(end_panes, cx),
                 Err(stuck) => self.update_inside_failed(stuck, cx),
             }
-            return;
+            return false;
+        }
+        if let Err(words) = self.save_for_update(end_panes, cx) {
+            self.update_inside_failed(failed(words), cx);
+            return false;
         }
         if end_panes {
             // The new build must not meet the old server: where that does not end, the update stops here and says so, and nothing is started.
             if let Err(words) = self.end_panes() {
                 self.update_inside_failed(failed(tr_f!("{words}, so the new build was not started", words = words)), cx);
-                return;
+                return false;
             }
-        } else {
-            self.save_now(cx);
         }
         // The new build asks the window that runs to come forward before it opens its own (Windows, b1929): this one, going, says no (`open_door::leaving`).
         crate::open_door::leaving(true);
@@ -633,14 +657,7 @@ impl Workspace {
         if let Some(version) = self.update.inside.as_ref().map(|inside| inside.version.clone()) {
             self.update.tried_mark(&version);
         }
-        match beside::start(install) {
-            Ok(()) => cx.emit(WorkspaceEvent::Quit),
-            Err(words) => {
-                self.update.tried_clear();
-                crate::open_door::leaving(false);
-                self.update_inside_failed(failed(words), cx);
-            }
-        }
+        true
     }
 }
 

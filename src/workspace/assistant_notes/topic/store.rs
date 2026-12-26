@@ -195,6 +195,9 @@ impl Index {
         if turn.gave_up() || Self::read(path)? != *self || !allowed() {
             return Err(Error::Changed);
         }
+        if let Some(owner) = path.file_stem().and_then(|stem| stem.to_str()).and_then(AssistantId::parse) {
+            crate::assistant_memory::topic_files::discard(path, &owner, None).map_err(|_| Error::Disk)?;
+        }
         crate::atomic_file::write(path, data.as_bytes(), crate::atomic_file::PRIVATE).map_err(|_| Error::Disk)
     }
 }

@@ -96,7 +96,7 @@ pub fn tag(machine: Option<&str>, pane: u32) -> String {
 pub fn untag(tag: &str) -> Option<(Option<String>, u32)> {
     // A notification has a number after the tag of its pane, `#`, and digits.
     let tag = match tag.rsplit_once('#') {
-        Some((tag, number)) if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) => tag,
+        Some((tag, number)) if crate::notify::assistant::serial(number) => tag,
         _ => tag,
     };
     let rest = tag.strip_prefix("cursio:")?;
@@ -604,9 +604,9 @@ impl Ledger {
 
     /// The name of a new notification about the pane, and that of the one it
     /// takes the place of.
-    fn post(&mut self, tag: &str) -> (String, Option<String>) {
+    fn post(&mut self, tag: &str, bound: bool) -> (String, Option<String>) {
         self.serial += 1;
-        let name = format!("{tag}#{}", self.serial);
+        let name = crate::notify::assistant::banner_name(tag, self.serial, bound);
         let before = self.on_show.insert(tag.to_string(), name.clone());
         if let Some(before) = &before {
             self.offers.remove(before);
@@ -907,7 +907,9 @@ impl Notifier {
         match action {
             Action::Open => {
                 let anchor = self.anchors.iter().find(|(kept, _)| kept == name).map(|(_, anchor)| anchor.clone());
-                if anchor.as_ref().is_some_and(|place| place.recipient.is_some()) {
+                let bound = anchor.as_ref().is_some_and(|place| place.recipient.is_some());
+                if !crate::notify::assistant::can_open(name, bound) { return None }
+                if bound {
                     let (machine, pane) = untag(name)?;
                     if !self.ledger.shows_ask(&tag(machine.as_deref(), pane), name) {
                         return None;
@@ -1041,7 +1043,8 @@ impl Notifier {
         // buttons is on it only while the system shows it.
         let tracked = !actions.list().is_empty() || thread.is_some();
         if self.system || tracked {
-            let (name, before) = self.ledger.post(&tag);
+            let bound = note.anchor.as_ref().is_some_and(|place| place.recipient.is_some());
+            let (name, before) = self.ledger.post(&tag, bound);
             self.keep_anchor(&name, note.anchor.as_ref());
             if let Some(before) = before
                 && self.system
@@ -1228,7 +1231,9 @@ impl Notifier {
     pub fn ask(&mut self, id: &str, note: Note, fresh: bool, allows: Option<&str>, cx: &mut dyn Poster) -> bool {
         // The words are masked before the line that a yes would allow is looked for in them: a line with an address in it is not said whole, and so it has no yes.
         let note = self.masked(note);
-        let (tag, name) = (note.tag(), format!("cursio:{id}"));
+        let tag = note.tag();
+        let bound = note.anchor.as_ref().is_some_and(|place| place.recipient.is_some());
+        let name = crate::notify::assistant::ask_name(id, bound);
         if !crate::notify::assistant::accept_ask(fresh, self.ledger.shows_ask(&tag, &name)) { return false }
         self.keep_anchor(&name, note.anchor.as_ref());
         let look = self.take_dress(&tag);
@@ -1276,9 +1281,10 @@ impl Notifier {
 
     /// An ask is not asked any more (it was answered, or the agent gave it up): what told of it is taken away.
     pub fn withdraw_ask(&mut self, id: &str, cx: &mut dyn Poster) {
-        let name = format!("cursio:{id}");
+        let mut name = crate::notify::assistant::ask_name(id, false);
         if !self.ledger.lower_ask(&name) {
-            return;
+            name = crate::notify::assistant::ask_name(id, true);
+            if !self.ledger.lower_ask(&name) { return }
         }
         self.withdrawn += 1;
         if let Some((machine, pane)) = untag(&name) {
@@ -1391,12 +1397,12 @@ mod tests {
     fn every_notification_has_a_name_of_its_own() {
         let mut ledger = Ledger::starting_at(100);
         let pane = tag(None, 1);
-        let (first, before) = ledger.post(&pane);
+        let (first, before) = ledger.post(&pane, false);
         assert_eq!(first, "cursio::1#101");
         assert_eq!(before, None);
         // The next one for the pane is named otherwise, and takes the first's
         // place.
-        let (second, before) = ledger.post(&pane);
+        let (second, before) = ledger.post(&pane, false);
         assert_ne!(second, first);
         assert_eq!(before.as_deref(), Some(first.as_str()));
         // Both are still about the pane.
@@ -1407,10 +1413,10 @@ mod tests {
     #[test]
     fn a_pane_has_one_on_show_and_the_user_coming_back_takes_them_all() {
         let mut ledger = Ledger::starting_at(0);
-        let (a, _) = ledger.post(&tag(None, 1));
-        let (_, before) = ledger.post(&tag(Some("devbox"), 1));
+        let (a, _) = ledger.post(&tag(None, 1), false);
+        let (_, before) = ledger.post(&tag(Some("devbox"), 1), false);
         assert_eq!(before, None, "another machine's pane 1 is another pane");
-        let (b, before) = ledger.post(&tag(None, 1));
+        let (b, before) = ledger.post(&tag(None, 1), false);
         assert_eq!(before.as_deref(), Some(a.as_str()));
         let mut on_show = ledger.clear();
         on_show.sort();

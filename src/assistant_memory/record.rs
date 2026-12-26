@@ -16,6 +16,8 @@ pub enum State {
     Proposed,
     /// The person said yes to these words. Only these are given to new work.
     Accepted,
+    /// Inactive until the person restores it in memory review.
+    Retired,
 }
 
 /// Who put the words forward.

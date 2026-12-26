@@ -1,6 +1,7 @@
 //! Search only the conversations and tasks that this assistant's page is already allowed to show.
 mod collection;
 mod transfer;
+mod context;
 pub use transfer::Transfer;
 pub(crate) use transfer::excerpt as transfer_excerpt;
 mod pages;
@@ -152,6 +153,7 @@ impl ChatView {
     pub(in crate::chat_ui) fn prepare_history_search(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !shown || self.assistant_page.tab != PageTab::History {
             self.assistant_page.saved_search.borrow_mut().take();
+            self.assistant_page.history_keys.get_mut().context = None;
             if self.assistant_page.search.take().is_some() {
                 self.assistant_page.history_keys.get_mut().reset();
                 self.assistant_page.history_scroll.set_offset(gpui_kit::Point::default());
@@ -196,7 +198,7 @@ impl ChatView {
         cx.notify();
     }
 
-    pub(super) fn history_bar(&self, field: &Entity<Field>, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn history_bar(&self, field: &Entity<Field>, space: &Space, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let clear = field.clone();
         let button = crate::controls::small_button("assistant-history-clear", assets::CLOSE, theme)
@@ -233,6 +235,7 @@ impl ChatView {
                 cx.stop_propagation();
                 this.change_history_scope(scope.next(), window, cx);
             }));
+        let picking = self.assistant_page.history_keys.borrow().context.is_some();
         let input = field.clone();
         let row = div()
             .id("assistant-history-search")
@@ -241,7 +244,7 @@ impl ChatView {
             .child(glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint))
             .child(div().flex_1().min_w_0().overflow_hidden().child(field.clone()))
             .when(!field.read(cx).text().is_empty(), |row| row.child(named(button, || "assistant-history-clear".to_string())))
-            .child(named(filter, || "assistant-history-scope".to_string()))
+            .when(!picking, |row| row.child(named(filter, || "assistant-history-scope".to_string())))
             .child(named(direction, || "assistant-history-order".to_string()))
             .on_click({
                 let focus = field.read(cx).focus.clone();
@@ -249,6 +252,8 @@ impl ChatView {
             })
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
+                    "escape" if picking => this.cancel_context(cx),
+                    "enter" | "up" | "down" if picking => {},
                     "escape" if input.read(cx).text().is_empty() && scope != Scope::All => {
                         this.change_history_scope(Scope::All, window, cx);
                     }
@@ -265,7 +270,11 @@ impl ChatView {
                 }
                 cx.stop_propagation();
             }));
-        named(row, || "assistant-history-search".to_string()).into_any_element()
+        let search = named(row, || "assistant-history-search".to_string());
+        if !picking && space.transfers.is_empty() {
+            return search.into_any_element();
+        }
+        div().w_full().flex().flex_col().child(search).child(self.context_bar(space, cx)).into_any_element()
     }
 
     /// The bounded activity feed is not the inventory of readable Threads.
@@ -631,7 +640,7 @@ impl ChatView {
             }
         }
         let line = self.result_line(format!("assistant-history-task-{at}"), task.title.clone(), status, colour(task.ink(), self.theme), task.go.clone(), cx);
-        let Some(row) = space.transfers.get(&task.key).cloned() else { return line };
+        let Some(row) = space.transfers.get(&task.key).filter(|row| row.source_project == row.project).cloned() else { return line };
         let owner = self.assistant_page.target.clone();
         let name = format!("assistant-history-draft-{at}");
         let button = crate::controls::chip(SharedString::from(name.clone()), tr!("Add to draft"), self.theme)
@@ -641,7 +650,7 @@ impl ChatView {
                 if this.space_is_up() && this.space_view().tab == PageTab::History
                     && settings::same_owner(&owner, &this.assistant_page.target)
                     && this.space_given(false, cx).is_some_and(|given| settings::same_owner(&owner, &given.target)) {
-                    cx.emit(ChatEvent::AssistantSpace(Act::DraftResult(row.clone())));
+                    cx.emit(ChatEvent::AssistantSpace(Act::DraftResult(vec![row.clone()])));
                 }
             }));
         div().w_full().flex().items_center().gap(px(S2))
@@ -651,13 +660,6 @@ impl ChatView {
 
     pub(crate) fn transfer_editing(&self) -> bool {
         self.edit_session.is_some() || self.editing.is_some()
-    }
-
-    pub(crate) fn append_transfer(&mut self, row: &Transfer, window: &mut Window, cx: &mut Context<Self>) {
-        let source = tr_f!("From Thread {number}", number = row.number);
-        let words = row.draft(&source, tr!("Result"));
-        self.open_space_thread(window, cx);
-        self.add_text(&words, window, cx);
     }
 }
 

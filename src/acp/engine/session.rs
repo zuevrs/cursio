@@ -1092,12 +1092,17 @@ impl Engine {
     }
 
     pub(super) fn session_ready(&mut self, result: Value, out: &mut Vec<Out>) {
-        if (self.waking || self.recovery.reviewing || self.switching.is_some() || self.opts.resume.is_some()) && self.profile_blocked(out) {
+        if (self.signed_in || self.waking || self.recovery.reviewing || self.switching.is_some() || self.opts.resume.is_some()) && self.profile_blocked(out) {
             return;
         }
         if self.recovery.reviewing && self.wrong_return(&result) {
             self.return_pending(out);
             return self.fatal_offering(tr!("The original session did not open. Resume this Thread again.").to_string(), None, false, out);
+        }
+        // The anti-loop flag belongs to the opening attempt. A later wake
+        // can require another user-approved sign-in after this one expires.
+        if self.opts.auth.is_none() {
+            self.signed_in = false;
         }
         self.recovered_login(out);
         // A session is up: whoever came back from the agent's own screen is signed in (`still_signed_out`).
@@ -1356,8 +1361,11 @@ impl Engine {
 
     pub(super) fn session_failed(&mut self, mut failure: Failure, out: &mut Vec<Out>) {
         self.forget_unread_lines();
+        if (self.signed_in || self.recovery.reviewing || self.waking) && self.profile_blocked(out) {
+            return;
+        }
         // The fork was made and only going back to it failed: the chat is up in it all the same, with nothing of what was said shown.
-        if let Some(made) = self.forked.clone().filter(|_| self.opts.fork.is_some()) {
+        if let Some(made) = self.forked.clone().filter(|_| self.opts.fork.is_some() && !self.expired_login(&failure)) {
             self.replaying = false;
             let words = tr_f!("Forked, but the agent would not show what was said in the new session: {}", failure.said());
             let shown = self.look.dim(&words);

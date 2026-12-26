@@ -500,7 +500,7 @@ pub struct Terminal {
     /// and its files), until this pane's Thread is made: the view takes them when it has been made (`ChatView::adopt_pending_words`) and they go when
     /// its agent is up. They are set where a Thread is begun again in the place of one: `Try again`, `Resume Thread` and `Continue in a copy`
     /// (build81_thread_ready_start, `b7`). Nothing else sets it.
-    pub pending_words: Vec<(String, Vec<String>)>,
+    pub pending_words: Vec<crate::chat_ui::held::Held>,
     /// This pane's Thread is the Thread of an agent whose turn was cut: an omp that died in the middle of one and was opened again with `Resume Thread`, or any agent whose
     /// Thread was in a turn when a restart cut it and was carried on (`restart_cut`, `SavedAgent::in_turn`). The Thread offers `Continue where it stopped`
     /// (`chat_ui/continue_where.rs`) until something is said in it, and the press sends plain words (omp: `Continue where you stopped.`, `build156_when_things_go_away`, D5; not

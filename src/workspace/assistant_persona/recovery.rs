@@ -6,6 +6,19 @@ pub(super) struct Original {
     pub rules: String,
 }
 
+// One local undo per window. Never persist history or offer it on a newer revision.
+pub(crate) struct Previous<T> {
+    pub(super) id: T,
+    pub(super) revision: u64,
+    pub(super) values: Original,
+}
+
+impl<T: Eq> Previous<T> {
+    pub(super) fn available(&self, id: &T, revision: u64) -> bool {
+        self.id == *id && self.revision == revision
+    }
+}
+
 impl Original {
     pub(super) fn still_reviewed<T: Eq>(&self, owner: &T, revision: u64, current: &T, seen: u64, preview: Option<&Self>) -> bool {
         owner == current && revision == seen && preview == Some(self)

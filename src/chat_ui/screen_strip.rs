@@ -173,9 +173,9 @@ pub(super) fn head_words(live: &share::Live) -> String {
     let what = scope_words(&live.scope);
     match (&live.paused, live.reach) {
         (Some(why), _) => tr_f!("Paused: {why}", why = pause_words(*why, &live.agent)),
-        (None, share::Reach::Work) => tr_f!("{agent} is working in {what}", agent = live.agent, what = what),
-        (None, share::Reach::Look) if live.scope.is_display() => tr_f!("{agent} sees the whole screen", agent = live.agent),
-        (None, share::Reach::Look) => tr_f!("{agent} sees {what}", agent = live.agent, what = what),
+        (None, share::Reach::Work) => tr_f!("{agent} can control {what}", agent = live.agent, what = what),
+        (None, share::Reach::Look) if live.scope.is_display() => tr_f!("{agent} can view the whole screen", agent = live.agent),
+        (None, share::Reach::Look) => tr_f!("{agent} can view {what}", agent = live.agent, what = what),
     }
 }
 
@@ -200,7 +200,7 @@ fn press(intent: share::Intent, cx: &mut App) {
 impl Render for Strip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let Some((live, stamp, access)) = share::with(|ui| Some((ui.live()?.clone(), ui.access_stamp(), ui.owner().and_then(|owner| ui.work_and_front(owner))))) else {
+        let Some((live, stamp, access)) = share::with(|ui| Some((ui.live()?.clone(), ui.control_stamp(), ui.owner().and_then(|owner| ui.work_and_front(owner))))) else {
             // The share is over and the window is about to go.
             return div().into_any_element();
         };
@@ -241,13 +241,17 @@ impl Render for Strip {
             round_button("screen-strip-mic", assets::MIC, Theme { text_dim: if listening { theme.text } else { theme.text_dim }, ..theme }, 28.0)
                 .bg(if listening { theme.pill_hover } else { gpui_kit::transparent_black() })
                 .tooltip(move |window, cx| widgets::tip_of(mic_words.clone(), None, theme)(window, cx))
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| press(share::Intent::Listen(!listening), cx))),
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    if share::with(|ui| ui.control_stamp() == stamp && ui.live().is_some_and(|now| now.listening == listening)) {
+                        press(share::Intent::Listen(!listening), cx);
+                    }
+                })),
             || "screen-strip-mic".to_string(),
         );
         let pause = named(
             widgets::button_of("screen-strip-pause", &[tr!("Pause"), tr!("Resume")], usize::from(paused), widgets::Kind::Quiet, theme).on_click(cx.listener(
                 move |_, _: &ClickEvent, _, cx| {
-                    if !paused || share::with(|ui| ui.access_stamp() == stamp) {
+                    if share::with(|ui| if paused { ui.control_stamp() == stamp } else { ui.control_stamp().0 == stamp.0 }) {
                         press(if paused { share::Intent::Resume } else { share::Intent::Pause }, cx);
                     }
                 },

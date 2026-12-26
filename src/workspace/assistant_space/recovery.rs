@@ -23,6 +23,93 @@ fn ended_source(people: &Snapshot, owner: &AssistantId, project: &ProjectId, cal
 }
 
 impl Workspace {
+    // Recovery records an observation. It never calls the starter or sends a cancel.
+    pub(super) fn task_review(&mut self, pane: PaneId, task: &Operation, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        use crate::assistant_tasks::recover::Decision;
+        let rows = if Decision::Review.available(task) {
+            vec![
+                (Decision::Review, "task-review-start", tr!("I verified it never started. Review again")),
+                (Decision::Abandon, "task-drop-start", tr!("Stop tracking without cancelling work")),
+            ]
+        } else if Decision::Stopped.available(task) {
+            let mut replies = vec![(Decision::Observe, "task-observe", tr!("It is still running. Keep watching"))];
+            if self.helper_quiet(task, cx) {
+                replies.push((Decision::Stopped, "task-confirm-stop", tr!("I verified that it stopped")));
+            }
+            replies
+        } else if Decision::Missing.available(task) && self.helper_absent(task, cx) {
+            vec![(Decision::Missing, "task-confirm-missing", tr!("I verified that the worker is gone"))]
+        } else {
+            return false;
+        };
+        if !self.delegate_may_read(&task.id)
+            || task.start.as_ref().is_some_and(|mark| self.delegate_knows_start(&task.id, &mark.key))
+        {
+            return false;
+        }
+        let theme = self.theme;
+        let here = cx.entity().downgrade();
+        let at = window.mouse_position();
+        let task = task.clone();
+        let popup = controls::build_menu(window, cx, Some(360.0), move |menu, _, _| {
+            let mut menu = menu;
+            for (decision, name, label) in rows {
+                let label = label.to_string();
+                let here = here.clone();
+                let seen = task.clone();
+                menu = menu.item(controls::menu_item(move |_, _| {
+                    probe::named(controls::menu_line(label.clone(), Default::default(), true, theme), move || name.to_string())
+                }).on_click(move |_, window, cx| {
+                    here.update(cx, |this, cx| {
+                        this.close_tab_menu(window, cx);
+                        let people = this.assistants.store.read();
+                        let tie = this.tie_of_pane(pane, &people, cx);
+                        let valid = this.machine.is_none() && this.delegate_parent_of(&seen.caller, cx) == Some(pane)
+                            && source_is_current(&people, &seen.owner, &seen.project, &seen.caller)
+                            && this.delegate_may_read(&seen.id)
+                            && seen.start.as_ref().is_none_or(|mark| !this.delegate_knows_start(&seen.id, &mark.key))
+                            && (decision != Decision::Missing || this.helper_absent(&seen, cx))
+                            && (decision != Decision::Stopped || this.helper_quiet(&seen, cx));
+                        if let Some(tie) = tie.filter(|tie| valid && tie.binding == seen.caller.binding)
+                            && this.delegate.stores.tasks.change(|book, now| {
+                                book.confirm_recovery(&seen, &tie.assistant, &tie.project, decision, now)
+                            }).is_ok()
+                        {
+                            this.delegate.forget();
+                            if decision == Decision::Review {
+                                this.space_leave(pane, cx);
+                            }
+                            if decision == Decision::Observe {
+                                let tasks = this.delegate.stores.tasks.read();
+                                if this.delegate_relink(&tasks, &seen.caller.thread, pane, cx) {
+                                    this.delegate_watch(window, cx);
+                                }
+                            }
+                            cx.notify();
+                        } else {
+                            this.space_says(tr!("Reopen the task to check its current state and access").to_string(), cx);
+                        }
+                    }).ok();
+                }));
+            }
+            menu
+        });
+        self.show_tab_menu("assistant-task-review", None, at, popup, window, cx);
+        true
+    }
+
+    fn helper_quiet(&self, task: &Operation, cx: &gpui_kit::App) -> bool {
+        let Some(child) = &task.child else { return false };
+        let Some(id) = self.delegate_pane_of(&child.native, &task.executor.agent, cx) else { return true };
+        self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).chat().is_some_and(|log| {
+            log.working.is_none() && log.asked().is_none() && (log.ready || log.over)
+        }))
+    }
+
+    fn helper_absent(&self, task: &Operation, cx: &gpui_kit::App) -> bool {
+        task.child.as_ref().is_some_and(|child| self.delegate_pane_of(&child.native, &task.executor.agent, cx).is_none())
+    }
+
     pub(super) fn recover_proposal(&mut self, pane: PaneId, tie: &super::super::assistants::Of, task: &Operation, window: &mut Window, cx: &mut Context<Self>) {
         let people = self.assistants.store.read();
         let Some(id) = task.caller.binding.as_ref() else { return };

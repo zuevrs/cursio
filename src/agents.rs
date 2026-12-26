@@ -325,7 +325,7 @@ fn this_program() -> Option<&'static Path> {
 /// path has a blank in it: `handoff::shell_word` writes it in single quotes and `catalogue::shell_word_on` writes a path of Windows in double quotes), and the quotes are no part of it; a
 /// backslash in it is a letter, as in the path of Windows. Any other word ends at white space. None where there is no word, where a quote is not shut, and where letters follow the closing
 /// quote with no blank between (a shell would make one word of the two, and this reads no more of a line than it was written for).
-fn first_word(text: &str) -> Option<(&str, bool, &str)> {
+pub(crate) fn first_word(text: &str) -> Option<(&str, bool, &str)> {
     let text = text.trim_start();
     let Some(quote) = text.chars().next().filter(|first| matches!(first, '"' | '\'')) else {
         let end = text.find(char::is_whitespace).unwrap_or(text.len());

@@ -43,6 +43,7 @@ pub mod record;
 pub mod scope;
 pub mod source;
 pub mod store;
+pub(crate) mod topic_files;
 pub mod words;
 
 #[cfg(test)]
@@ -55,6 +56,8 @@ mod context_rules_tests;
 mod file_tests;
 #[cfg(test)]
 mod fixtures;
+#[cfg(test)]
+mod topic_roundtrip;
 #[cfg(test)]
 mod history_way_tests;
 #[cfg(test)]

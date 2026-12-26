@@ -133,6 +133,7 @@ pub(super) struct Card {
     pub(super) inspected_rule: Option<crate::assistant_triggers::record::Trigger>,
     /// What it did, newest first, as `Wake` said at the last look.
     pub(super) history: Vec<Row>,
+    history_zone: crate::zone::Zone,
     /// The line that a new decision is typed in.
     pub(super) draft: Entity<Field>,
     /// The two lines that new background work is typed in: when it wakes, and what it should do (`assistant_notes_background.rs`).
@@ -207,6 +208,7 @@ impl Card {
             Some(project) => self.book.of(&self.id, project).collect(),
             None => self.out_of_reach(),
         };
+        rows.retain(|one| one.state != State::Retired);
         rows.sort_by(|a, b| (a.state == State::Accepted).cmp(&(b.state == State::Accepted)).then(b.changed.cmp(&a.changed)).then(a.id.as_str().cmp(b.id.as_str())));
         rows
     }
@@ -511,6 +513,7 @@ impl Workspace {
             inspected_rule: target.as_ref().and_then(|id| wake.original(id)),
             expanded_wake: target,
             history,
+            history_zone: crate::zone::Zone::local(),
             draft,
             when,
             what,
@@ -580,6 +583,7 @@ impl Workspace {
         card.removing = None;
         card.clearing = None;
         card.choosing = None;
+        self.open_markdown(false);
     }
 
     /// Makes `change` to the decisions as the file and the assistants are NOW, under the turn that two windows take, and reads everything again after it, whatever came of it. What it was refused
@@ -685,7 +689,7 @@ impl Workspace {
         if let Ok(removed) = self.notes_change(|book, _, _, _, _| book.remove(&id, seen), cx) {
             let words = match (removed.was, removed.given) {
                 (State::Proposed, _) => tr!("Dismissed").to_string(),
-                (State::Accepted, 0) => tr!("Removed").to_string(),
+                (State::Retired, _) | (State::Accepted, 0) => tr!("Removed").to_string(),
                 (State::Accepted, given) => tr_n!(
                     given,
                     "Removed. {n} earlier Thread was told it, and what an agent was told stays in its own history",
@@ -766,6 +770,16 @@ impl Workspace {
             return;
         }
         let Some((seen, text)) = card.book.get(&id).map(|one| (one.revision, one.text.clone())) else { return };
+        let text = if card.topics.document.is_some() && card.topics.file.is_some() {
+            let Some(words) = self.document_words(card, &id) else {
+                self.reload_topic_rows();
+                cx.notify();
+                return;
+            };
+            words
+        } else {
+            text
+        };
         let theme = self.theme;
         let field = cx.new(|cx| Field::new(tr!("What to keep"), theme, 13.0, window, cx));
         field.update(cx, |field, cx| field.preset(&text, window, cx));
@@ -784,6 +798,10 @@ impl Workspace {
     /// The correction is saved from the revision that the person was looking at. Where it is refused as stale or unknown the correction ends (the list is read again, and what was changed in the
     /// meantime is what stands); another refusal keeps what was typed.
     pub(super) fn notes_save_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.assistants.notes.card.as_ref().is_some_and(|card| card.topics.document.is_some()) {
+            self.save_document_edit(window, cx);
+            return;
+        }
         let Some((id, seen, words)) =
             self.assistants.notes.card.as_ref().and_then(|card| card.edit.as_ref()).map(|edit| (edit.id.clone(), edit.seen, edit.field.read(cx).text().to_string()))
         else {
@@ -808,6 +826,7 @@ impl Workspace {
     pub(super) fn notes_end_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         card.edit = None;
+        card.topics.review = None;
         if card.fault.as_deref() == Some(tr!("Save or cancel your edit before switching Projects.")) {
             card.fault = None;
         }
@@ -824,6 +843,11 @@ impl Workspace {
         card.topics.close();
         card.topics.document = None;
         card.view = view;
+        if view == View::History {
+            // Another window may have recorded or removed a wake since this card opened.
+            card.history = self.assistants.notes.wake.rows(&card.id);
+            card.history_zone = crate::zone::Zone::local();
+        }
         card.removing = None;
         card.choosing = None;
         card.clearing = None;
@@ -1191,7 +1215,10 @@ impl Workspace {
         let mut acts: Vec<gpui_kit::AnyElement> = Vec::new();
         let can_limit = in_reach && one.is_accepted() && one.reach == Reach::Project && card.agents.len() > 1;
         if editing.is_some() {
-            acts.push(self.notes_button(format!("assistant-notes-edit-save-{at}"), tr!("Save"), widgets::Kind::Primary, cx, |this, window, cx| this.notes_save_edit(window, cx)));
+            let save = if card.topics.document.is_none() { tr!("Save") }
+                else if card.topics.review.is_some() { tr!("Confirm edit") }
+                else { tr!("Review edit") };
+            acts.push(self.notes_button(format!("assistant-notes-edit-save-{at}"), save, widgets::Kind::Primary, cx, |this, window, cx| this.notes_save_edit(window, cx)));
             acts.push(self.notes_button(format!("assistant-notes-edit-cancel-{at}"), tr!("Cancel"), widgets::Kind::Quiet, cx, |this, window, cx| this.notes_end_edit(window, cx)));
         } else if card.edit.is_some() {
             // The open editor owns this revision until Save or Escape.
@@ -1491,6 +1518,7 @@ impl Workspace {
         if card.history.is_empty() {
             return vec![Self::notes_line(tr!("Nothing has run in the background yet").to_string(), theme.text_dim)];
         }
+        let zone = &card.history_zone;
         let mut out = vec![Self::notes_line(tr!("A look that finds nothing new asks no model and costs nothing. Spend is only what the agent reported").to_string(), theme.text_dim)];
         let rows: Vec<gpui_kit::AnyElement> = card
             .history
@@ -1521,10 +1549,13 @@ impl Workspace {
                         .items_center()
                         .gap(px(design::SM))
                         .child(title)
-                        .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(crate::elapsed::ago((moment - row.at).max(0)))))
+                        .child(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(crate::elapsed::ago(moment.saturating_sub(row.at).max(0)))))
                         .into_any_element(),
-                    Self::notes_line(outcome_words(row.outcome), ink),
                 ];
+                if let Some(detail) = super::assistant_space::run_history::timing(row, zone) {
+                    lines.push(Self::notes_line(detail, theme.text_dim));
+                }
+                lines.push(Self::notes_line(super::assistant_space::run_history::outcome(row), ink));
                 if !row.because.is_empty() {
                     lines.push(Self::notes_line(row.because.clone(), theme.text_dim));
                 }
@@ -1533,16 +1564,18 @@ impl Workspace {
                 }
                 lines.push(Self::notes_line(spend_words(row.spend), theme.text_faint));
                 // The way back to the Thread of the work, only where it is one of this assistant's, on this Computer.
-                if let Way::Open { agent, session, message } = way_of(&card.base, &card.id, row.source.as_ref(), "") {
-                    let task = row.source.as_ref().and_then(|source| source.task.clone());
+                if let Way::Open { message, .. } = way_of(&card.base, &card.id, row.source.as_ref(), "") {
+                    let owner = card.id.clone();
+                    let seen = row.clone();
                     lines.push(self.notes_button(
                         format!("assistant-notes-history-thread-{at}"),
                         message.map_or_else(|| tr!("Open its Thread").to_string(), |number| tr_f!("Open message {n}", n = number)),
                         widgets::Kind::Quiet,
                         cx,
-                        move |this, window, cx| this.notes_open_place(task.clone(), agent.clone(), session.clone(), message, window, cx),
+                        move |this, window, cx| this.history_result(&owner, &seen, window, cx),
                     ));
                 }
+                lines.extend(self.history_rule(card, row, at, cx));
                 let boxed = div()
                     .id(SharedString::from(format!("assistant-notes-history-{at}")))
                     .w_full()
@@ -1622,7 +1655,12 @@ impl Workspace {
         // The list is what scrolls. The head, the line of a new decision and the foot keep their places, and the list gives way to them: the cap is a little under what is left, and the frame is
         // bounded by the window as well, so that the card is inside it however the lines of the head wrap.
         let scroll = div()
-            .id(if card.topics.document.is_some() { "assistant-notes-document-body" } else { "assistant-notes-body" })
+            .id(match card.view {
+                View::History => "assistant-notes-history-body",
+                View::Background => "assistant-notes-background-body",
+                View::Decisions if card.topics.document.is_some() => "assistant-notes-document-body",
+                View::Decisions => "assistant-notes-body",
+            })
             .flex()
             .flex_col()
             .min_h_0()

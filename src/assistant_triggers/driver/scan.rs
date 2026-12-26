@@ -1,4 +1,4 @@
-use super::{Cache, LOOK_EVERY, Looked, TROUBLE_BACKOFF};
+use super::{Cache, LOOK_EVERY, Looked, STEP_GAP, TROUBLE_BACKOFF, event};
 
 #[derive(Default)]
 pub(super) struct Mind {
@@ -10,6 +10,8 @@ pub(super) struct Mind {
     pub(super) cache: Cache,
     /// A fingerprint that differs from the baseline, and since when it has been seen: a change counts once it stays as it is for `debounce`.
     pub(super) pending: Option<(String, i64)>,
+    baseline: Option<String>,
+    last_run: Option<u64>,
     pub(super) looked: Looked,
 }
 
@@ -22,6 +24,10 @@ impl Mind {
             self.next_look = now;
             self.pending = None;
         }
+        // A sleep or a jump forward is not evidence of quiet. Allow the scheduled backoff itself.
+        if now.saturating_sub(self.next_look) > STEP_GAP {
+            self.pending = None;
+        }
         self.stepped = now;
         if now < self.next_look {
             return false;
@@ -29,6 +35,17 @@ impl Mind {
         self.scanning = Some(now);
         self.next_look = now.saturating_add(LOOK_EVERY);
         true
+    }
+
+    // A different worker can consume a change and even return to the original baseline
+    // between our scans. Never lend that earlier quiet period to a new change.
+    pub(super) fn stable(&mut self, fingerprint: &str, now: i64, debounce: i64, baseline: Option<&str>, run: Option<u64>) -> bool {
+        if self.last_run != run || self.baseline.as_deref() != baseline {
+            self.pending = None;
+            self.last_run = run;
+            self.baseline = baseline.map(str::to_owned);
+        }
+        event::stable_change(&mut self.pending, fingerprint, now, debounce)
     }
 
     // A slow scan may finish after another scan or a resume.
@@ -49,6 +66,24 @@ impl Mind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_observed_quiet_on_the_same_run_counts() {
+        let mut watch = Mind::default();
+        let mut ready = |now, run| {
+            assert!(watch.begin(3, now));
+            assert!(watch.complete(3, now, true));
+            watch.stable("new", now, STEP_GAP, Some("base"), run)
+        };
+        let start = 100;
+        assert!(!ready(start, None));
+        let wake = start + 7 * STEP_GAP;
+        assert!(!ready(wake, None));
+        assert!(!ready(wake + STEP_GAP, Some(12)));
+        assert!(ready(wake + 2 * STEP_GAP, Some(12)));
+        assert!(!ready(start, Some(12)));
+        assert!(ready(start + STEP_GAP, Some(12)));
+    }
 
     #[test]
     fn unreadable_files_break_debounce_only_for_the_affected_watch() {

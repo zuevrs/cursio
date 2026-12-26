@@ -8,6 +8,9 @@ use crate::{atomic_file, later_kept, scrollsave, sends_kept};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
+mod restart;
+pub(super) use restart::{blocked, restart};
+
 fn marker(state: &Path, key: &str) -> PathBuf {
     scrollsave::draft_path(state, key).with_extension("owner")
 }
@@ -19,7 +22,8 @@ fn has_data(state: &Path, key: &str) -> bool {
 
 fn owner(state: &Path, key: &str) -> Option<u64> {
     let path = marker(state, key);
-    if std::fs::symlink_metadata(&path).ok()?.len() != 8 {
+    let meta = std::fs::symlink_metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() != 8 {
         return None;
     }
     Some(u64::from_le_bytes(std::fs::read(path).ok()?.try_into().ok()?))
@@ -67,21 +71,21 @@ pub(super) fn destination(state: &Path, from: &str, to: &str) -> Option<String> 
 /// Move every occupied slot of this pane with its own owner. In particular,
 /// do not mistake the empty original for the words in a suffixed slot.
 pub(super) fn moves(state: &Path, from: String, to: &str) -> Vec<(String, String)> {
+    indexed_moves(state, from, to).unwrap_or_default()
+}
+
+fn indexed_moves(state: &Path, from: String, to: &str) -> std::io::Result<Vec<(String, String)>> {
     let mut keys = Vec::new();
-    if let Ok(files) = std::fs::read_dir(marker(state, &from).with_extension("owners")) {
-        for entry in files.flatten() {
-            let Ok(hex) = entry.file_name().into_string() else { continue };
-            let Ok(id) = u64::from_str_radix(&hex, 16) else { continue };
-            let other = format!("{from}:owner:{id:016x}");
-            if hex.len() == 16 && has_data(state, &other) {
-                keys.push((other, scoped(state, to, id)));
-            }
+    for id in restart::slots(state, &from)? {
+        let other = format!("{from}:owner:{id:016x}");
+        if has_data(state, &other) {
+            keys.push((other, scoped(state, to, id)));
         }
     }
     if (keys.is_empty() || has_data(state, &from)) && let Some(target) = destination(state, &from, to) {
         keys.push((from, target));
     }
-    keys
+    Ok(keys)
 }
 
 #[cfg(test)]
@@ -225,7 +229,7 @@ impl ChatView {
                 if key.starts_with("chat-pane:") {
                     for staged in pending_keys(key) {
                         if self.draft_owner.pending.borrow().as_ref() == Some(&staged) || !has_data(&state, &staged) {
-                            break;
+                            continue;
                         }
                         bound.earlier.push(scrollsave::checksum(staged.as_bytes()));
                     }
@@ -241,7 +245,7 @@ impl ChatView {
     /// aliases to the keys used to save, clear, schedule or replay messages.
     pub(super) fn legacy_resume_text(&self, state: &Path, read: &[String], cx: &App) -> Option<scrollsave::ChatDraft> {
         let term = self.terminal.read(cx);
-        let session = term.resumed_from().filter(|id| !id.is_empty())?;
+        let session = term.resumed_from().filter(|id| crate::sessions::valid_session_id(id))?;
         if term.session() != Some(session) || term.draft_scope().is_some() || !self.local {
             return None;
         }
@@ -250,9 +254,13 @@ impl ChatView {
         if !bound.machine.is_empty() || bound.session != session || bound.earlier.is_empty() {
             return None;
         }
+        let requested = format!("chat-session::{session}");
         for resolved in read {
             let Some((base, _)) = bound.keys.iter().find(|(base, name)| name == resolved && base != name) else { continue };
-            if !bound.earlier.contains(&scrollsave::checksum(base.as_bytes()))
+            // The session was explicitly requested. A recycled pane number
+            // has no such proof, even if its file contains just text.
+            if base != &requested
+                || !bound.earlier.contains(&scrollsave::checksum(base.as_bytes()))
                 || marker(state, base).try_exists().unwrap_or(true)
                 || sends_kept::path(state, base).try_exists().unwrap_or(true)
                 || later_kept::path(state, base).try_exists().unwrap_or(true) {
@@ -447,4 +455,37 @@ mod tests {
         }
         assert!(scrollsave::read_chat_draft_in(state, &[key("main", "b")]).is_none());
     }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+#[gpui_kit::test]
+fn retry_moves_the_field_beside_the_queue_without_resubmitting_either(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::test::TestWindowExt as _;
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("retry-field-and-queue");
+    let (_guard, handle, terminal, view) = super::window_tests::chat_window(cx, false, Vec::new());
+    let file = drafts.path().join("notes with spaces.txt");
+    std::fs::write(&file, b"synthetic attachment").unwrap();
+    let words = "  input\n\n  pending change\n";
+    cx.update_window(handle, |_, window, cx| {
+        let replacement = cx.new(|cx| ChatView::new(terminal.clone(), Theme::new(Appearance::Dark), "Menlo".into(), true, window, cx));
+        let (saved, waiting) = view.update(cx, |chat, cx| {
+            chat.hold("already queued".into(), vec!["queued.dat".into()], cx);
+            chat.attach(std::slice::from_ref(&file), cx);
+            chat.type_text(words, window, cx);
+            (chat.field_for_resume(cx).unwrap(), chat.give_up_held())
+        });
+        assert_eq!(saved.text, words);
+        assert_eq!(saved.files, [file.to_string_lossy().into_owned()]);
+        replacement.update(cx, |chat, cx| {
+            chat.take_back_held(waiting, cx);
+            chat.restore_resume_field(saved, window, cx);
+            assert_eq!(chat.held_words(), ["already queued"]);
+            assert_eq!(chat.draft(cx), words);
+            assert_eq!(chat.attached(), [file.to_string_lossy().into_owned()]);
+            assert!(terminal.read(cx).pending_words.is_empty());
+            let back = chat.draft_now(cx);
+            assert_eq!(back.text, format!("already queued\n\n{words}"));
+            assert_eq!(back.files, ["queued.dat".to_owned(), file.to_string_lossy().into_owned()]);
+        });
+    }).unwrap();
 }

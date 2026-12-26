@@ -385,11 +385,17 @@ impl ChatView {
                 let picked = fact.as_ref().is_some_and(|fact| picked_ids.contains(&fact.id));
                 let join = fact.as_ref().map(|fact| queue_join::MenuJoin { id: fact.id, parts: fact.parts, edited: fact.edited, picked });
                 let combined = fact.as_ref().filter(|fact| fact.parts >= 2).map(|fact| queue_join::combined_figure(fact.parts, roomy));
-                let menu = queue_menu(n, place, total, first_held, text.clone(), files.clone(), side_ok, join, &view);
+                let target = std::rc::Rc::new(super::cards::QueueTarget {
+                    owner: self.who_now(cx),
+                    id: fact.as_ref().map(|fact| fact.id),
+                    local: place >= first_held,
+                    files: files.clone(),
+                });
+                let menu = queue_menu(n, place, total, first_held, text.clone(), target.clone(), side_ok, join, &view);
                 // What the hand takes: the line as the Thread has it, and the words that the card at the pointer says.
                 let (drag_text, drag_words) = (text.clone(), summary.clone());
                 // The one next thing is said at rest, in the quiet words; a menu for the rest and the way back show when the pointer is on the row or the keyboard is among them.
-                let shown: Vec<AnyElement> = (place < first_held).then(|| send_now_button(("queue-send-now", n), place, text.clone(), send_now_tip, theme, &view)).into_iter().collect();
+                let shown: Vec<AnyElement> = (place < first_held).then(|| send_now_button(("queue-send-now", n), place, text.clone(), target.clone(), send_now_tip, theme, &view)).into_iter().collect();
                 let ways: Vec<AnyElement> = [
                     Some(
                         named(
@@ -404,7 +410,7 @@ impl ChatView {
                         )
                         .into_any_element(),
                     ),
-                    Some(take_back_button(n, place, text, theme, &view, cx)),
+                    Some(take_back_button(n, place, text, target, theme, &view, cx)),
                 ]
                 .into_iter()
                 .flatten()
@@ -441,7 +447,7 @@ impl ChatView {
             )
         });
         // A message that waits for room says what it waits for, in the quiet words over the first line (`room_words`).
-        let room = self.room_words(cx).map(|words| {
+        let room = self.held.first().and_then(|row| held::queue_change(&row.owner, &self.who_now(cx))).map(str::to_string).or_else(|| self.room_words(cx)).map(|words| {
             let line = div().w_full().px(px(thread_card::SIDE)).pb(px(S1)).text_size(px(thread_card::FIGURE)).line_height(px(thread_card::LINE)).text_color(dim(theme));
             named(line.child(SharedString::from(words)), || "chat-queue-room".to_string())
         });

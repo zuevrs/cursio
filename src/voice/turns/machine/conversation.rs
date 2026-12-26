@@ -54,6 +54,14 @@ impl Machine {
         self.conversation.model = companion::Model::new(port, model);
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn audio_target(&mut self, voice: &crate::config::VoiceConfig) {
+        if self.audio.configure(voice.realtime_port, &voice.realtime_model, &voice.realtime_voice) {
+            self.forget_answers();
+            if let Some((_, tap)) = self.conversation.completed.take() { tap.discard(); }
+        }
+    }
+
     pub(super) fn is_conversation(&self) -> bool {
         self.conversation.enabled && self.mode == Mode::HandsFree && self.armed && self.focus && !self.muted
             && !self.mic_taken && !self.ask_waits && self.edit.is_none() && self.kept.is_none()
@@ -125,7 +133,7 @@ impl Machine {
                     // A missing recording must never turn a voice-only question into
                     // a Thread submission, even when only the audio backend is set.
                     #[cfg(target_os = "macos")]
-                    if self.audio.endpoint.is_some() {
+                    if self.audio.selected {
                         self.keep_a_phrase(text.to_owned(), Refusal::Command, now);
                         self.armed = false;
                         self.rest(now, Duration::ZERO);
@@ -164,7 +172,7 @@ impl Machine {
                 self.say(String::new(), Saying::Announce, now, fx);
                 if let Some(talk) = self.talk.as_mut() {
                     talk.until = now + Duration::from_secs(32);
-                    self.audio.ready = Some((talk.id, q));
+                    self.audio.schedule(talk.id, q);
                 }
             } else {
                 let reason = i18n::text_for(language(&q.question), tr_const!("The voice model didn't reply. Nothing was sent to the Thread."));
@@ -216,6 +224,11 @@ impl Machine {
         }) {
             return;
         }
+        if answer.is_empty() {
+            self.conversation.previous = None;
+            self.conversation.last_answer = None;
+            return;
+        }
         if let Some(spoken) = &mut self.spoken && spoken.text.is_empty() {
             spoken.text = answer.clone();
         }
@@ -225,7 +238,7 @@ impl Machine {
 
     fn has_voice_backend(&self) -> bool {
         #[cfg(target_os = "macos")]
-        if self.audio.endpoint.is_some() { return true }
+        if self.audio.selected { return true }
         self.conversation.model.is_some()
     }
 
@@ -238,8 +251,7 @@ impl Machine {
     pub(super) fn cancel_answer(&mut self) {
         #[cfg(target_os = "macos")]
         {
-            self.audio.pending = None;
-            self.audio.ready = None;
+            self.audio.cancel();
         }
         self.conversation.pending = None;
     }

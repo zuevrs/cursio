@@ -658,13 +658,18 @@ impl ChatView {
             self.hold_move(from, to, first, cx);
             return;
         }
-        if from == to {
+        // The optimistic swap below has twelve bits per position. A
+        // truncated move would reorder a different pair on this pane.
+        if from == to || from.max(to) >= 0x1000 {
             return;
         }
         // The words of the line that moves go with the places (b4841): the queue may move on the way, and the program finds the line by them.
         let text = self.terminal.read(cx).chat().and_then(|log| {
             log.items.iter().filter_map(|item| if let Item::User { text, queued: true, .. } = item { Some(text.clone()) } else { None }).nth(from)
         });
+        if text.is_none() || to >= self.terminal.read(cx).chat().map_or(0, super::held::engine_waiting) {
+            return;
+        }
         if !self.tell(&chat::Input::QueueMove { from, to, text }, cx) {
             return;
         }
@@ -685,6 +690,11 @@ impl ChatView {
         }
         // What stands in the field and where the message stood are read before it is taken out: the queue is shorter after, and the field is the message's.
         let held_at = self.first_held(cx).and_then(|first| place.checked_sub(first));
+        if held_at.is_some() && !self.still_waits_at(place, &text, &files, cx) {
+            return;
+        }
+        let owner = held_at.and_then(|at| self.held.get(at + self.rows_among_held(cx)))
+            .map_or_else(|| self.who_now(cx), |row| row.owner.clone());
         // A combination of messages is taken back with the name that the program gave it, so that it comes back as what it was made of if its words are not changed (`edit_session::Subject`).
         let was = if held_at.is_some() { 0 } else { self.queue_names(cx).get(place).cloned().flatten().filter(|fact| fact.parts >= 2).map_or(0, |fact| fact.id) };
         let (draft, draft_files) = (self.composer.read(cx).value().to_string(), self.attached());
@@ -695,7 +705,7 @@ impl ChatView {
         // is what is told when the message is sent, and the draft is in the field again afterwards.
         let apart = self.take_apart(cx);
         self.edit_session = Some(edit_session::Session {
-            subject: edit_session::Subject::Message { place, held: held_at, words: text.clone(), files: files.clone(), was },
+            subject: edit_session::Subject::Message { owner, place, held: held_at, words: text.clone(), files: files.clone(), was },
             draft,
             draft_files,
             apart: Some(apart),
@@ -717,6 +727,15 @@ impl ChatView {
     /// says this message first (`Engine::send_now`), or, where the choice `queue_send_now` is `steer`, puts it into the turn where the agent takes a message in; the others stay
     /// queued, in their order. The window moves nothing itself: it is told of each move, as of everything else that goes on in the program.
     pub(crate) fn queue_send_now(&mut self, place: usize, text: String, cx: &mut Context<Self>) {
+        if !self.terminal.read(cx).chat().is_some_and(|log| {
+            log.items.iter().filter_map(|item| match item {
+                Item::User { queued: true, text, .. } => Some(text),
+                _ => None,
+            }).nth(place) == Some(&text)
+        }) {
+            return;
+        }
+        self.budget_look_again(cx);
         if !self.tell(&send_ways::queue_send_input(self.queue_send, place, text), cx) {
             return;
         }

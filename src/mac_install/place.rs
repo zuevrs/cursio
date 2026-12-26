@@ -15,7 +15,7 @@
 use super::image::{COPY_WITHIN, MOST_SAID, NEXT, Programs, last_line, sweep, with_said};
 use super::offer::{Places, Plan};
 use super::standing::{self, Occupant};
-use super::{IDENTIFIER, check, discard, install_dir, replace, stage_dir, staged};
+use super::{IDENTIFIER, discard, install_dir, replace, stage_dir, staged};
 use crate::command_link::shown;
 use crate::io_words;
 use crate::update_check::download;
@@ -205,7 +205,7 @@ fn copy_app(out: &Outside, source: &Path, to: &Path) -> Result<(), Stop> {
 
 /// Puts `from` at `to`, a name that is free: it fails with `AlreadyExists` where anything stands there, whatever it is, because the check and the rename are one step of the system. Where the system has no such
 /// step it is a look and a rename, which is only ever the answer of a system that is not a Mac.
-fn rename_free(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(super) fn rename_free(from: &Path, to: &Path) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
     {
         use std::os::unix::ffi::OsStrExt as _;
@@ -238,21 +238,21 @@ fn make_copy(out: &Outside, plan: &Plan, version: &str) -> Result<PathBuf, Stop>
     let whole = copy_app(out, &plan.source.app, &inside).and_then(|()| {
         let folder = copy.parent().ok_or_else(|| Stop::Failed(tr!("the new Cursio has no folder to be put in").to_string()))?;
         std::fs::create_dir_all(folder).map_err(|error| Stop::Failed(why(&error)))?;
-        crate::os_fs::rename_over(&inside, &copy).map_err(|error| Stop::Failed(why(&error)))
+        rename_free(&inside, &copy).map_err(|error| Stop::Failed(why(&error)))
     });
     let _ = std::fs::remove_dir_all(&incoming);
-    match whole {
-        Ok(()) => Ok(copy),
-        Err(stop) => {
-            discard(out.root, version);
-            Err(stop)
-        }
+    if whole.is_err() {
+        let _ = std::fs::remove_dir(stage_dir(out.root).join(version));
     }
+    whole.map(|()| copy)
 }
 
 /// Takes the lock of the stage, waiting up to `Outside::wait` for the window that holds it and looking at the cancel while it waits.
 fn take_stage(out: &Outside) -> Result<download::Lock, Stop> {
     let dir = install_dir(out.root);
+    if dir.is_symlink() {
+        return Err(Stop::Failed(why(&std::io::ErrorKind::InvalidInput.into())));
+    }
     std::fs::create_dir_all(&dir).map_err(|error| Stop::Failed(why(&error)))?;
     let until = Instant::now() + out.wait;
     loop {
@@ -281,15 +281,15 @@ pub fn carry_out(out: &Outside, plan: &Plan, agreed: Agreed) -> Result<Placed, S
     sweep(out.programs, out.root).map_err(Stop::Failed)?;
     make_copy(out, plan, &version)?;
     let after = |stop: Stop| {
-        discard(out.root, &version);
+        discard(out.root, &plan.target, &version);
         stop
     };
-    let checked = check(out.root, &plan.source.app, &version, out.ours, |program| (out.ask)(program)).map_err(Stop::Failed)?;
+    let checked = super::check_locked(out.root, &plan.source.app, &version, out.ours, |program| (out.ask)(program)).map_err(Stop::Failed)?;
     cancelled(out).map_err(after)?;
     recheck(out, plan).map_err(after)?;
     let kept = commit(out, plan, &version).map_err(after)?;
     if !kept.as_deref().is_some_and(|kept| kept.starts_with(stage_dir(out.root).join(&version))) {
-        discard(out.root, &version);
+        discard(out.root, &plan.target, &version);
     }
     Ok(Placed { app: plan.target.clone(), kept, checked })
 }

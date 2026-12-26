@@ -286,6 +286,9 @@ fn node_at_path<'a>(roots: &'a [AxNode], path: &[usize]) -> Option<&'a AxNode> {
 }
 
 #[cfg(target_os = "macos")]
+mod receiver;
+
+#[cfg(target_os = "macos")]
 pub mod mac {
     use super::*;
     use core_foundation::array::{CFArray, CFArrayRef};
@@ -621,15 +624,24 @@ pub mod mac {
         // The fresh target_pair above bound this same element to the server's number.
         // Never turn a missing or ambiguous match into a successful press.
         let window_number = focused.then_some(i64::from(window.id));
-        if !focused || !meant(&Found { window_number, window_frame, element: identity }) {
+        if !focused {
             return Ok(Pressed::Another);
         }
-        let action = CFString::from_static_string("AXPress");
-        let err = unsafe { AXUIElementPerformAction(element, action.as_concrete_TypeRef()) };
-        if err == K_AX_ERROR_SUCCESS {
-            Ok(Pressed::Done)
-        } else {
-            Err(format!("AXPress failed on window {} (AXError {err})", window.id))
+        let owner = copy_attr(element, "AXWindow");
+        let sent = receiver::press(
+            &ax_win,
+            owner.as_ref(),
+            attr_bool(element, "AXEnabled"),
+            || meant(&Found { window_number, window_frame, element: identity }),
+            || {
+                let action = CFString::from_static_string("AXPress");
+                unsafe { AXUIElementPerformAction(element, action.as_concrete_TypeRef()) }
+            },
+        );
+        match sent {
+            None => Ok(Pressed::Another),
+            Some(K_AX_ERROR_SUCCESS) => Ok(Pressed::Done),
+            Some(err) => Err(format!("AXPress failed on window {} (AXError {err})", window.id)),
         }
     }
 

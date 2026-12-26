@@ -3205,6 +3205,24 @@ pub(super) fn icon_button(id: (&'static str, usize), icon: &'static str, theme: 
         .child(glyph(icon, crate::controls::ICON_SMALL, theme.text_faint))
 }
 
+/// A press can arrive after a new conversation or another row has taken this place.
+pub(super) struct QueueTarget {
+    pub(super) owner: crate::send_policy::Who,
+    pub(super) id: Option<u64>,
+    pub(super) local: bool,
+    pub(super) files: Vec<String>,
+}
+
+impl QueueTarget {
+    fn current(&self, view: &ChatView, place: usize, text: &str, cx: &App) -> bool {
+        if self.owner != view.who_now(cx) || !view.still_waits_at(place, text, &self.files, cx) {
+            return false;
+        }
+        let local = view.first_held(cx).is_some_and(|first| place >= first);
+        self.local == local && (local || self.id == view.queue_names(cx).get(place).and_then(|fact| fact.as_ref()).map(|fact| fact.id))
+    }
+}
+
 /// The one thing that a message that waits offers: to be said now. The agent is asked to stop what it is doing, and this goes first;
 /// the other messages stay where they are. A quiet word of the card (`thread_card::action`) that stands at the right of the line, not a button with an outline.
 /// Where the agent takes the message into the turn that is at work (`tip` is `None`) the word is `Steer`, which is what it does; where the turn is stopped and the message
@@ -3213,13 +3231,18 @@ pub(super) fn send_now_button(
     id: (&'static str, usize),
     place: usize,
     text: String,
+    target: std::rc::Rc<QueueTarget>,
     tip: Option<&'static str>,
     theme: Theme,
     view: &WeakEntity<ChatView>,
 ) -> AnyElement {
     let (view, n) = (view.clone(), id.1);
     let mut btn = thread_card::action(id, format!("{}-{n}", id.0), if tip.is_none() { tr!("Steer") } else { tr!("Send now") }, dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
-        view.update(cx, |this, cx| this.queue_send_now(place, text.clone(), cx)).ok();
+        view.update(cx, |this, cx| {
+            if target.current(this, place, &text, cx) {
+                this.queue_send_now(place, text.clone(), cx);
+            }
+        }).ok();
     });
     if let Some(tip) = tip {
         btn.interactivity().tooltip(widgets::tip(tip, None, None, theme));
@@ -3228,11 +3251,13 @@ pub(super) fn send_now_button(
 }
 
 /// The quiet cross of a message that waits: it is taken back out of the queue and not told to the agent (`ChatView::unqueue`, what `Take it back` in the menu of the row does).
-pub(super) fn take_back_button(n: usize, place: usize, text: String, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+pub(super) fn take_back_button(n: usize, place: usize, text: String, target: std::rc::Rc<QueueTarget>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let view = view.clone();
     let mut btn = icon_button(("queue-take-back", n), assets::CLOSE, theme, cx).on_click(move |_: &ClickEvent, _, cx| {
         view.update(cx, |this, cx| {
-            this.unqueue(place, text.clone(), cx);
+            if target.current(this, place, &text, cx) {
+                this.unqueue(place, text.clone(), cx);
+            }
         })
         .ok();
     });
@@ -3251,13 +3276,14 @@ pub(super) fn queue_menu(
     total: usize,
     first_held: usize,
     text: String,
-    files: Vec<String>,
+    target: std::rc::Rc<QueueTarget>,
     side: bool,
     join: Option<super::view_strips::queue_join::MenuJoin>,
     view: &WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let view = view.clone();
     move |mut menu, _, _| {
+        let files = &target.files;
         let mut rows = vec![(tr!("Edit"), "queue-edit")];
         // The group of a row: the engine's queue ends where the messages that wait for the agent begin (the keys of the lines, Shift-Up and Shift-Down, go by the same rule).
         if super::view_strips::queue_walk::moved_to(place, false, total, first_held).is_some() {
@@ -3278,7 +3304,7 @@ pub(super) fn queue_menu(
         }
         rows.push((tr!("Take it back"), "queue-remove"));
         for (label, name) in rows {
-            let (view, text, files) = (view.clone(), text.clone(), files.clone());
+            let (view, text, files, target) = (view.clone(), text.clone(), files.clone(), target.clone());
             menu = menu.item(
                 crate::controls::menu_item(move |_, _| {
                     named(div().w_full().min_h(px(crate::controls::MENU_ROW)).flex().items_center().text_size(px(12.5)).child(label), move || format!("{name}-{n}"))
@@ -3286,7 +3312,7 @@ pub(super) fn queue_menu(
                     .on_click(move |_, window, cx| {
                         view.update(cx, |this, cx| {
                             // The menu stays open for as long as it is read, and the queue goes on under it: a line that is not at its place any more is left alone.
-                            if !this.still_waits_at(place, &text, &files, cx) {
+                            if !target.current(this, place, &text, cx) {
                                 return;
                             }
                             match name {

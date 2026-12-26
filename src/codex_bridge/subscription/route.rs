@@ -13,9 +13,11 @@ pub(crate) struct Choice {
 impl From<String> for Choice {
     fn from(voice: String) -> Self { Self { voice, ..Self::default() } }
 }
+// Legacy local preferences cannot override a V3 account. A named
+// preference is a constraint only, never permission to edit the account.
 impl Choice {
-    pub(super) fn available<'a>(&self, live: impl Iterator<Item = &'a str>) -> bool {
-        super::super::presets::offered(&self.voice, live)
+    pub(super) fn accepts(&self, account: &super::super::presets::Catalog) -> bool {
+        self.voice.is_empty() || (account.selected == self.voice && account.voices.contains(&self.voice))
     }
 }
 
@@ -63,6 +65,17 @@ mod tests {
         for bad in [vec![], vec![other], vec![mic, mic], vec![mic, (mic.0, Some(false))],
                     vec![mic, (other.0, Some(true))], vec![(None, Some(true))]] {
             assert!(selected(bad.into_iter()).is_err());
+        }
+    }
+
+    #[test]
+    fn only_a_verified_match_or_the_default_can_proceed() {
+        let v3 = vec!["alto".into(), "mist".into()];
+        let list = super::super::super::presets::Catalog::read(&v3, "mist", v3.iter().map(|id| Some(id.as_str()))).unwrap();
+        assert!(Choice::default().accepts(&list));
+        assert!(Choice::from(String::from("mist")).accepts(&list));
+        for other in ["alto", "Mist", "mist ", "retired"] {
+            assert!(!Choice::from(other.to_owned()).accepts(&list));
         }
     }
 

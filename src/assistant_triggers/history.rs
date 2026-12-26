@@ -85,12 +85,13 @@ fn thread_of(task: &Operation, assistant: &AssistantId, title: &str, people: &Sn
 /// The row of one wake of a trigger. `trigger` is the trigger where it is still kept (its receipts stay when it is deleted, and the row says nothing of what it was called then), and `task` the task
 /// that the wake made, where there is one.
 pub fn row_of_receipt(receipt: &Receipt, trigger: Option<&Trigger>, task: Option<&Operation>, people: &Snapshot) -> Row {
-    let name = trigger.map(|one| one.name.as_str()).unwrap_or_default();
+    let name = trigger.filter(|one| one.assistant == receipt.assistant && one.id == receipt.trigger).map(|one| one.name.as_str()).unwrap_or_default();
     Row {
         id: format!("run:{}:{}", receipt.trigger, receipt.n),
         at: receipt.at,
         what: name.to_string(),
         outcome: outcome_of(receipt.stage, receipt.skip),
+        wake: Some((receipt.cause.clone(), receipt.stage)),
         because: receipt.why.clone(),
         repeats: receipt.repeats,
         spend: Spend::of(receipt.invoked(), receipt.spent.and_then(|spent| spent.tokens), receipt.spent.and_then(|spent| spent.micro_usd)),
@@ -107,6 +108,7 @@ pub fn row_of_task(task: &Operation, people: &Snapshot) -> Row {
         at: i64::try_from(task.made).unwrap_or(i64::MAX),
         what: task.title.clone(),
         outcome: outcome_of_task(task.phase, task.outcome),
+        wake: None,
         because: task.note.clone().unwrap_or_default(),
         repeats: 0,
         spend: Spend::of(asked, None, None),

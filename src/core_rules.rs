@@ -174,7 +174,7 @@ const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     ("src/assistant_tasks/phase.rs",   Kind::Gate,       2, TASK_DOORS), // lowered to the new fact: the words of a reason are built into the app now
     ("src/assistant_tasks/ports.rs",   Kind::Gate,       7, TASK_DOORS),
     ("src/assistant_tasks/record.rs",  Kind::Gate,       1, TASK_DOORS),
-    ("src/assistant_tasks/recover.rs", Kind::Gate,       5, TASK_DOORS),
+    ("src/assistant_tasks/recover.rs", Kind::Gate,       4, TASK_DOORS),
     ("src/assistant_tasks/refusal.rs", Kind::Gate,      12, TASK_DOORS),
     ("src/assistant_tasks/report.rs",  Kind::Gate,       4, TASK_DOORS),
     ("src/assistant_tasks/restore.rs", Kind::Gate,       6, TASK_DOORS),

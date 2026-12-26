@@ -458,3 +458,113 @@ fn an_unusable_backup_destination_stops_before_exchange_and_can_be_repaired() {
     replace_keeping_with(&ops, &world.root, &world.app, VERSION).unwrap();
     assert_eq!(who(&world.backup()), "old");
 }
+
+#[cfg(unix)]
+#[test]
+fn interrupted_exchange_recovers_the_last_running_bundle_before_cache_validation_or_sweep() {
+    let ops = Ops { exchange: swapped, rename: refused };
+    for same_version in [true, false] {
+        let world = world_with_a_way_back(if same_version { "mac-orphan-cache" } else { "mac-orphan-sweep" });
+        let seal = world.app.join("Contents/_CodeSignature/CodeResources");
+        std::fs::create_dir_all(seal.parent().unwrap()).unwrap();
+        std::fs::write(&seal, b"old resources").unwrap();
+        let kept = replace_keeping_with(&ops, &world.root, &world.app, VERSION).unwrap();
+        assert_eq!(kept.previous, world.stage());
+        if same_version {
+            assert!(super::check(&world.root, &world.app, VERSION, 1, |_| panic!("never probe the backup")).is_err());
+        } else {
+            super::prepare_sweep(&world.root).unwrap();
+            std::fs::remove_dir_all(super::stage_dir(&world.root)).unwrap();
+        }
+        assert_eq!(who(&world.app), "new");
+        assert_eq!(who(&world.backup()), "old");
+        assert_eq!(std::fs::read(world.backup().join("Contents/_CodeSignature/CodeResources")).unwrap(), b"old resources");
+        super::prepare_sweep(&world.root).unwrap();
+        assert_eq!(who(&world.backup()), "old");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unknown_occupant_blocks_recovery_until_the_original_is_returned() {
+    let world = world("mac-orphan-changed");
+    let ops = Ops { exchange: swapped, rename: refused };
+    replace_keeping_with(&ops, &world.root, &world.app, VERSION).unwrap();
+    let moved = world.root.join("moved.app");
+    std::fs::rename(world.stage(), &moved).unwrap();
+    std::fs::create_dir_all(world.stage().join("Contents")).unwrap();
+    std::fs::write(world.stage().join("Contents/who"), "another").unwrap();
+    assert!(super::prepare_sweep(&world.root).is_err());
+    assert!(super::check(&world.root, &world.app, VERSION, 1, |_| panic!()).is_err());
+    assert_eq!(who(&world.stage()), "another");
+    assert_eq!(who(&moved), "old");
+    std::fs::rename(world.stage(), world.root.join("another.app")).unwrap();
+    std::fs::rename(&moved, world.stage()).unwrap();
+    super::prepare_sweep(&world.root).unwrap();
+    assert_eq!(who(&world.backup()), "old");
+    assert_eq!(who(&world.root.join("another.app")), "another");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_busy_backup_is_never_replaced_by_crash_recovery() {
+    let world = world("mac-exchange-conflict");
+    let ops = Ops { exchange: swapped, rename: refused };
+    replace_keeping_with(&ops, &world.root, &world.app, VERSION).unwrap();
+    let other = world.backup();
+    std::fs::create_dir_all(other.join("Contents")).unwrap();
+    std::fs::write(other.join("Contents/who"), b"occupied").unwrap();
+    assert!(super::prepare_sweep(&world.root).is_err());
+    assert_eq!(who(&other), "occupied");
+    assert_eq!(who(&world.stage()), "old");
+    std::fs::rename(&other, world.root.join("unrelated.app")).unwrap();
+    super::prepare_sweep(&world.root).unwrap();
+    assert_eq!(who(&world.backup()), "old");
+    assert_eq!(who(&world.root.join("unrelated.app")), "occupied");
+}
+
+#[test]
+fn interrupted_third_move_blocks_cleanup_even_for_a_different_release() {
+    let world = world("mac-restart-moving");
+    let moving = world.stage().with_extension("app.moving");
+    std::fs::rename(world.stage(), &moving).unwrap();
+    assert!(super::prepare_sweep(&world.root).is_err());
+    assert_eq!(who(&moving), "new");
+    assert_eq!(who(&world.app), "old");
+    std::fs::rename(&moving, world.stage()).unwrap();
+    super::prepare_sweep(&world.root).unwrap();
+    assert_eq!(who(&world.stage()), "new");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_interrupted_undo_restages_the_known_update_before_returning_the_earlier_backup() {
+    let world = world_with_a_way_back("mac-undo-interrupted");
+    let ops = Ops { exchange: swapped, rename: renamed };
+    let kept = replace_keeping_with(&ops, &world.root, &world.app, VERSION).unwrap();
+    swapped(&world.app, &kept.previous).unwrap();
+    assert_eq!(who(&world.app), "old");
+    super::prepare_sweep(&world.root).unwrap();
+    assert_eq!(who(&world.backup()), "older");
+    assert_eq!(who(&world.stage()), "new");
+    let retry = replace_keeping_with(&ops, &world.root, &world.app, VERSION).unwrap();
+    undo_with(&ops, &world.root, &world.app, VERSION, &retry).unwrap();
+    assert_eq!(who(&world.app), "old");
+    assert_eq!(who(&world.backup()), "older");
+}
+
+#[test]
+fn an_unrelated_previous_entry_cannot_authorize_sweeping_the_only_backup() {
+    let world = world_with_a_way_back("mac-backup-sibling");
+    assert!(super::put_aside(&world.root, VERSION).unwrap());
+    let other = previous_dir(&world.root).join("Elsewhere.app");
+    std::fs::create_dir_all(&other).unwrap();
+    let held = held_of(&world.root, VERSION).unwrap().join(world.app.file_name().unwrap());
+    assert!(super::prepare_sweep(&world.root).is_err());
+    assert_eq!(who(&held), "older");
+    assert!(other.is_dir());
+    std::fs::rename(&other, world.root.join("separate.app")).unwrap();
+    super::prepare_sweep(&world.root).unwrap();
+    assert_eq!(who(&world.backup()), "older");
+    assert!(world.root.join("separate.app").is_dir());
+}

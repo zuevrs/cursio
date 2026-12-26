@@ -61,6 +61,28 @@ impl Directory {
         self.checked(|| listing(&self.0, folder, filter))
     }
 
+    /// Search names in this folder only. An explicit nested path uses the
+    /// same component checks as preview, even outside the listing budget.
+    pub(crate) fn find(&self, folder: &Path, query: &str) -> Option<Listing> {
+        self.checked(|| {
+            if query.len() > 4096 || query.chars().any(char::is_control) { return None }
+            let mut list = listing(&self.0, folder, "")?;
+            let needle = query.to_lowercase();
+            list.entries.retain(|(_, name)| name.to_lowercase().contains(&needle));
+            let relative = Path::new(query);
+            if !query.is_empty() && relative.components().all(|part| matches!(part, Component::Normal(_)))
+                && relative.file_name().is_some() && !query.ends_with('/')
+                && !list.entries.iter().any(|(_, name)| name == query)
+                && let Some(found) = locate(&self.0, &folder.join(relative))
+                && let Some(meta) = metadata(&found)
+            {
+                list.entries.insert(0, (meta.is_dir(), query.to_owned()));
+            }
+            locate(&self.0, folder)?;
+            Some(list)
+        })
+    }
+
     pub(crate) fn inspect(&self, name: &str) -> Option<Preview> {
         self.checked(|| preview(&self.0, name))
     }
@@ -79,7 +101,10 @@ fn visible_leaf(name: &str) -> bool {
 }
 
 fn visible(name: &str) -> bool {
-    !name.is_empty() && !name.starts_with('.') && !name.contains([':', '/', '\\'])
+    if name.is_empty() || name.starts_with('.') || name.contains([':', '/', '\\']) { return false }
+    let lower = name.to_ascii_lowercase();
+    let stem = lower.split('.').next().unwrap_or_default();
+    !matches!(stem, "credentials" | "secrets" | "id_rsa" | "id_ed25519" | "id_ecdsa" | "id_dsa" | "memory")
         && !name.chars().any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
         && !["assistant-homes", "Library", "AppData", "Desktop", "Documents", "Downloads"].iter().any(|skip| name.eq_ignore_ascii_case(skip))
         && !matches!(Path::new(name).extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_ascii_lowercase().as_str(),
@@ -230,7 +255,7 @@ fn preview(root: &Path, name: &str) -> Option<Preview> {
     if bytes.len() as u64 > LIMIT { return Some(Preview::Large) }
     unchanged()?;
     Some(match String::from_utf8(bytes) {
-        Ok(words) if !words.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n')) => Preview::Text(words),
+        Ok(words) if !words.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n')) => Preview::Text(crate::report::redact(&words)),
         _ => Preview::Binary,
     })
 }
@@ -245,6 +270,41 @@ mod tests {
 
     fn inspect(root: &Path, file: &str) -> Option<Preview> {
         Directory::project(root)?.inspect(file)
+    }
+
+    #[test]
+    fn direct_lookup_rechecks_hidden_components_links_and_replaced_roots() {
+        let Fixture(ref base) = Fixture::new("lookup");
+        let project = base.join("project");
+        let outside = base.join("neighbor");
+        fs::create_dir_all(project.join("data")).unwrap();
+        fs::create_dir_all(project.join(".private")).unwrap();
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("log"), "other").unwrap();
+        let dir = Directory::project(&project).unwrap();
+        let find = |name| dir.find(Path::new(""), name).unwrap().entries;
+        for name in [".private/log", "data/session.key", "data/credentials.json", "data/MEMORY.md"] {
+            fs::write(project.join(name), "restricted").unwrap();
+            assert!(find(name).is_empty());
+            assert!(dir.inspect(name).is_none());
+        }
+        fs::hard_link(outside.join("log"), project.join("data/link")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, project.join("jump")).unwrap();
+        let absolute = outside.join("log");
+        for name in ["data/link", "jump/log", "../neighbor/log", "data/../../neighbor/log", absolute.to_str().unwrap()] {
+            assert!(find(name).is_empty());
+            assert!(dir.inspect(name).is_none());
+        }
+        fs::write(project.join("data/log"), "api_key=synthetic_value").unwrap();
+        assert!(matches!(dir.inspect("data/log"), Some(Preview::Text(words)) if !words.contains("synthetic_value")));
+        let away = base.join("away");
+        fs::rename(&project, &away).unwrap();
+        fs::rename(&outside, &project).unwrap();
+        assert!(dir.find(Path::new(""), "log").is_none());
+        fs::rename(&project, &outside).unwrap();
+        fs::rename(&away, &project).unwrap();
+        assert_eq!(find("data/log"), [(false, "data/log".into())]);
     }
 
     #[test]

@@ -447,3 +447,41 @@ fn a_file_that_was_taken_away_or_replaced_after_the_look_is_not_opened_for_the_r
     std::fs::remove_dir_all(&trees[0]).expect("the Worktree goes");
     assert_eq!(opened(cx, &world, CHILD, &first, "kept.txt"), None, "a Worktree that is not there holds no file");
 }
+
+#[gpui_kit::test]
+fn a_review_survives_reload_but_cannot_be_replayed_after_an_edit(cx: &mut TestAppContext) {
+    let (world, _file) = lab(cx, "review-reload");
+    if repo(&world).is_none() {
+        return println!("SKIPPED: git is not here");
+    }
+    let op = begin_edit(cx, &world, "Check the parser");
+    let tree = tree_of(&world, &op);
+    change_line(&tree, "src/lib.rs", 4, "revised");
+    edit_session(cx, &world, CHILD, &op);
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.delegate_ended_for_test(&op, "Finished", window, cx));
+    for _ in 0..8 {
+        settle(cx, world.handle);
+    }
+    use crate::assistant_tasks::evidence::saved::Proof;
+    use super::super::super::evidence::record_review;
+    let ended = task_of(&world, &op);
+    let proof = Proof::read(&ended).unwrap();
+    assert_eq!(proof.reviewed(&ended), None);
+    let before = git(&world.root, &["rev-parse", "HEAD"]).unwrap();
+    let contents = std::fs::read(world.root.join("src/lib.rs")).unwrap();
+    assert!(record_review(&world.stores, &ended, false));
+    let declined = task_of(&world, &op);
+    assert_eq!(Proof::read(&declined).unwrap().reviewed(&declined), Some(false));
+    assert!(!record_review(&world.stores, &ended, true));
+    let mut foreign = declined.clone();
+    foreign.account = "different-account".into();
+    assert!(!record_review(&world.stores, &foreign, true));
+    assert!(record_review(&world.stores, &declined, true));
+    let approved = task_of(&world, &op);
+    assert_eq!(Proof::read(&approved).unwrap().reviewed(&approved), Some(true));
+    change_line(&tree, "src/lib.rs", 4, "another revision");
+    assert!(!record_review(&world.stores, &approved, false));
+    assert_eq!(task_of(&world, &op), approved);
+    assert_eq!(git(&world.root, &["rev-parse", "HEAD"]).unwrap(), before);
+    assert_eq!(std::fs::read(world.root.join("src/lib.rs")).unwrap(), contents);
+}

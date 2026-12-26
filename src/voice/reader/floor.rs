@@ -10,6 +10,7 @@
 //! has a floor of its own and puts its own voice in it (`Floor::use_voice`).
 
 use super::output;
+use crate::voice::sample::{Selection, chosen_in, selection_for};
 use crate::voice::turns::{NoVoice, Speaker, SpeechId, Spoke};
 use std::cell::RefCell;
 
@@ -80,6 +81,7 @@ impl Speaker for Tracked {
 
 pub(crate) struct Floor {
     voice: Option<Tracked>,
+    selection: Option<Selection>,
     make: fn() -> Box<dyn Speaker>,
     holder: Option<Ticket>,
     given: u64,
@@ -89,12 +91,22 @@ pub(crate) struct Floor {
 
 impl Floor {
     fn new(make: fn() -> Box<dyn Speaker>) -> Floor {
-        Floor { voice: None, make, holder: None, given: 0, call: 0 }
+        Floor { selection: None, voice: None, make, holder: None, given: 0, call: 0 }
     }
 
     /// A reading asks for the voice. A conversation that is on keeps it. Otherwise whoever has it is silenced at once and the voice is the asker's, until it
     /// lets go or another asks.
     pub(crate) fn claim(&mut self) -> Result<Ticket, Refused> {
+        let ticket = self.claim_clean()?;
+        #[cfg(target_os = "macos")]
+        if let (Some(choice), Some(voice)) = (&self.selection, &mut self.voice) {
+            choice.apply_model(voice);
+        }
+        Ok(ticket)
+    }
+
+    /// A preview brings its own unsaved choice. Start with a clean driver.
+    pub(crate) fn claim_clean(&mut self) -> Result<Ticket, Refused> {
         if self.call > 0 {
             return Err(Refused::Call);
         }
@@ -160,6 +172,21 @@ impl Floor {
 
 thread_local! {
     static FLOOR: RefCell<Floor> = RefCell::new(Floor::new(output::system));
+}
+
+/// Apply the same effective output as Settings. A paused passage also loses
+/// its ticket so it cannot resume in a different profile.
+pub(crate) fn configure(config: &crate::config::VoiceConfig) {
+    let next = selection_for(config, cfg!(target_os = "macos"));
+    with(|floor| {
+        if floor.selection.as_ref() != Some(&next) {
+            if let Some(ticket) = floor.holder {
+                floor.release(ticket);
+            }
+            floor.selection = Some(next);
+        }
+    });
+    crate::voice::turns::set_preferences(chosen_in(config));
 }
 
 /// The floor of this thread, for the length of `act`. `act` does not ask for the floor again.

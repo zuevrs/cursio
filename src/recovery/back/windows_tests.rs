@@ -9,7 +9,7 @@ use super::*;
 use crate::launch_record::{self, Begin, Offer};
 use crate::testkit::scratch::Scratch;
 use crate::update_tried;
-use crate::win_install::beside::switch_for_restart;
+use crate::win_install::beside::begin_restart;
 use std::cell::Cell;
 use std::os::windows::fs::OpenOptionsExt as _;
 
@@ -170,7 +170,7 @@ fn where_a_pointer_cannot_be_written_going_back_changes_nothing_or_leaves_the_ea
     let found = find_folders(&w.install, &w.install.exe(OLD).unwrap(), &Facts { ours: Formats { version: OLD.to_string(), wire: 7, layout: Some(1) }, layout: Layout::Absent, held: Held::Nothing }, &ask);
     assert!(found.err().is_some_and(|why| why.contains("no earlier build")));
     drop(held_previous);
-    switch_for_restart(&w.install, NEW).unwrap();
+    begin_restart(&w.install, NEW).unwrap();
     assert_eq!(both(&w), named(NEW, OLD));
 }
 
@@ -182,7 +182,7 @@ fn a_blocked_update_a_way_back_that_was_made_and_a_retry_are_told_apart_by_what_
 
     // An update that is blocked at its pointer: the build that runs stays current, no way back is written for a change that did not happen, and nothing says that a restart was begun or that a start was counted.
     let hold = held(&w.install.root().join(win_install::CURRENT));
-    assert!(switch_for_restart(&w.install, NEW).is_err());
+    assert!(begin_restart(&w.install, NEW).is_err());
     drop(hold);
     assert_eq!(on_disk(&w), before);
     assert_eq!(update_tried::read_at(&tried), None);
@@ -190,7 +190,7 @@ fn a_blocked_update_a_way_back_that_was_made_and_a_retry_are_told_apart_by_what_
 
     // The same update, not blocked: the new build is current and the old one is what going back goes to. The window notes the version that it begins, and the new build never gets to a window that works: its
     // starts are counted, and the third offers the way out.
-    switch_for_restart(&w.install, NEW).unwrap();
+    begin_restart(&w.install, NEW).unwrap();
     assert_eq!(both(&w), named(NEW, OLD));
     update_tried::mark_at(&tried, NEW);
     for pid in [101, 102] {
@@ -214,7 +214,7 @@ fn a_blocked_update_a_way_back_that_was_made_and_a_retry_are_told_apart_by_what_
     assert_eq!(launch_record::read_at(&launches).healthy.as_deref(), Some(launch_record::token(OLD).as_str()));
 
     // The person presses the update again: the same version is made current once more, and what going back goes to is the build that worked, not a build that was never started.
-    switch_for_restart(&w.install, NEW).unwrap();
+    begin_restart(&w.install, NEW).unwrap();
     assert_eq!(both(&w), named(NEW, OLD));
     update_tried::mark_at(&tried, NEW);
     assert!(matches!(launch_record::begin_at(&launches, NEW, 301, |_| false), Begin::Normal));

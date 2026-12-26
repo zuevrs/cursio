@@ -225,7 +225,11 @@ fn the_words_given_to_a_pane_that_begins_are_a_row_in_its_thread_too(cx: &mut Te
     let (_guard, handle, terminal, view) = chat_window(cx, true, on_its_way());
     drawn(cx, handle, &view, 860.0, 900.0);
     cx.update(|cx| {
-        terminal.update(cx, |terminal, _| terminal.pending_words = vec![("kept words".into(), Vec::new()), ("and these".into(), Vec::new())]);
+        let owner = view.read(cx).who_now(cx);
+        terminal.update(cx, |terminal, _| {
+            terminal.pending_words = ["kept words", "and these"].into_iter()
+                .map(|words| held::Held { owner: owner.clone(), words: words.into(), files: Vec::new() }).collect();
+        });
         view.update(cx, |view, cx| view.sync(cx));
         assert_eq!(rows(&terminal, cx), ["kept words"], "the first is the row");
         assert_eq!(view.read(cx).held_words(), ["kept words", "and these"]);

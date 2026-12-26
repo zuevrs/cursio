@@ -1,8 +1,7 @@
 //! Project handoffs. Opening this menu neither refreshes policy nor starts a task.
 use super::*;
 use crate::assistant_grants::{
-    book::Book,
-    record::{By, Grant, Rule, RuleState, State, Why},
+    record::{By, Grant, RuleState, State, Why},
     refusal::Refused,
     rule,
     scope::{Action, Actions, Class, Material},
@@ -12,34 +11,10 @@ use crate::assistants::id::ProjectId;
 use std::rc::Rc;
 
 mod policy;
-
-#[derive(Clone, PartialEq)]
-enum Target {
-    Standing(Rule),
-    Once(Grant),
-}
-
-// A rule can spend its final use before the approved task starts.
-fn remaining(book: &Book, r: &Rule, now: u64) -> Option<u32> {
-    policy::revocable(r.is_active(), matches!(r.state, RuleState::Spent { .. }), r.used, r.uses, now, r.until, || {
-        book.grants().iter().any(|g| g.owner == r.owner && g.project == r.project && g.state == State::Given
-            && g.until > now && matches!(&g.by, Some(By::Rule { rule }) if rule == &r.id))
-    })
-}
-
-impl Target {
-    fn revoke(&self, book: &mut Book, revision: u64, now: u64) -> Result<(), Refused> {
-        match self {
-            Self::Standing(r) if remaining(book, r, now).is_some() && policy::current(r, book.rule(&r.id), revision, book.revision(), now, r.until) => {
-                book.revoke_rule(&r.id, now)
-            }
-            Self::Once(g) if g.state == State::Given && policy::current(g, book.grant(&g.id), revision, book.revision(), now, g.until) => {
-                book.revoke(&g.id, Why::Person, now)
-            }
-            _ => Err(Refused::Changed("permission")),
-        }
-    }
-}
+mod target;
+#[cfg(test)]
+mod tests;
+use target::{Target, outstanding, remaining};
 
 #[derive(Clone)]
 enum Press {
@@ -161,22 +136,35 @@ impl Workspace {
             || !matches!(tasks.found(), Found::Read | Found::Nothing) || !tasks.unread().is_empty() {
             rows.push(Row(tr!("Permission records incomplete. Refresh to retry.").into(), "error".into(), None));
         } else {
-            if review.is_none() {
-                rows.push(Row(tr!("Rules for this Project").into(), "rules".into(), None));
-            }
-
+            let mut past_rules = Vec::new();
+            let header = rows.len();
             let mut count = 0;
             for r in book.rules().iter().filter(|r| r.owner == tie.assistant && r.project == project) {
-                let Some(left) = remaining(&book, r, now) else { continue };
+                let Some(left) = remaining(&book, r, now) else {
+                    if review.is_none() {
+                        // Reads do not sweep the ledger. Treat the deadline exactly like a persisted lapse.
+                        let reason = match r.state {
+                            RuleState::Revoked { .. } => tr!("Rule revoked").to_string(),
+                            RuleState::Invalid { why, .. } => reason_for(why),
+                            RuleState::Lapsed { .. } => tr!("Rule expired").to_string(),
+                            RuleState::Active | RuleState::Spent { .. } if now >= r.until => tr!("Rule expired").to_string(),
+                            RuleState::Spent { .. } => tr!("Rule used up").to_string(),
+                            RuleState::Active => continue,
+                        };
+                        let [source, _, _] = scope(&r.class, r.actions, r.material, title);
+                        past_rules.push(Row(format!("{reason} · {source} · {}", r.id), format!("past-rule-{}", past_rules.len()), None));
+                    }
+                    continue;
+                };
                 let target = Target::Standing(r.clone());
                 if review.as_ref().is_some_and(|seen| seen != &target) { continue }
                 let status = if rule::health(&people, r).is_err() || r.folder.is_empty()
                     || !here_project || r.folder != one.root || r.host != tie.host || r.account != tie.account {
                     tr!("Unavailable here").to_string()
                 } else if left == 0 {
-                    tr!("Last approval pending").to_string()
+                    tr!("No uses left · approval pending").to_string()
                 } else {
-                    tr_f!("{left} uses left", left = left).to_string()
+                    tr_n!(left, "{n} use left", "{n} uses left").to_string()
                 };
                 let agent = crate::vendors::by_key(&r.executor.agent).map(|id| id.spec().display_name).unwrap_or(&r.executor.agent);
                 let label = if review.is_some() {
@@ -198,14 +186,17 @@ impl Workspace {
                     }
                     rows.push(Row(r.id.to_string(), "rule-id".into(), None));
                     rows.push(Row(tr_f!("Expires in {time}", time = crate::elapsed::span(r.until - now)).to_string(), "expires".into(), None));
-                    rows.push(Row(tr!("Also withdraws unused approvals from this rule.").into(), "effect".into(), None));
+                    rows.push(Row(tr_f!("Uses spent: {used} of {total}", used = r.used, total = r.uses).to_string(), "usage".into(), None));
+                    let affected = outstanding(&book, r, now);
+                    rows.push(Row(tr_f!("Pending approvals to withdraw: {count}", count = affected).to_string(), "effect".into(), None));
                 }
                 count += 1;
             }
-            if count == 0 && review.is_none() {
-                rows.push(Row(tr!("No standing rules").into(), "empty".into(), None));
-            }
             if review.is_none() {
+                rows.insert(header, Row(tr_f!("Rules for this Project · {count}", count = count).to_string(), "rules".into(), None));
+                if count == 0 {
+                    rows.push(Row(tr!("No standing rules").into(), "empty".into(), None));
+                }
                 rows.push(Row(tr!("Tasks in this Project").into(), "tasks".into(), None));
             }
             let mut shown = 0;
@@ -215,61 +206,70 @@ impl Workspace {
                 .collect();
             active.sort_by_key(|g| (g.state != State::Offered || now >= g.until, g.made));
             for g in active {
-                let Some(task) = tasks.get(&g.operation) else { continue };
-                if task.owner != tie.assistant || task.project != project || task.phase.is_ended() { continue }
+                let record = tasks.get(&g.operation);
+                if record.is_some_and(|t| t.owner != tie.assistant || t.project != project) { continue }
+                let task = record.filter(|t| !t.phase.is_ended());
+                // An unused approval can outlive its task record. Keep it withdrawable by id only.
+                let withdraw = g.state == State::Given && now < g.until && record.is_none_or(|t| t.start.is_none());
+                if task.is_none() && !withdraw { continue }
                 let target = Target::Once(g.clone());
                 if review.as_ref().is_some_and(|seen| seen != &target) { continue }
-                if book.live_of(&task.id) != Some(g) { continue }
-                let local = here_project && g.host == tie.host && g.account == tie.account
-                    && !g.folder.is_empty() && g.folder == one.root && task.folder == one.root;
-                let held = rule::held_since(&people, &g.owner, &g.project, &g.standing, task.made);
-                let covered = local && held.is_ok() && g.covers(task, now).is_ok();
-                let unchanged = g.task == task.digest && (g.state != State::Offered
-                    || g.shown.as_ref().is_some_and(|preview| preview.is_the_task(task).is_ok()
-                        && preview.actions() == g.actions && preview.material() == g.material
-                        && preview.digest() == g.preview.as_str() && preview.brief_digest() == g.brief.as_str())
-                        && g.class == Class::of(&task.origin));
-                let status = match g.state {
-                    State::Offered if now >= g.until => tr!("Request expired"),
-                    State::Offered if !unchanged => tr!("Preview changed"),
-                    State::Offered if !local || held.is_err() => tr!("Request unavailable"),
-                    State::Offered => tr!("Review request"),
-                    State::Given if covered && matches!(g.by, Some(By::Rule { .. })) => tr!("Approved by rule"),
-                    State::Given if covered => tr!("Approved once"),
-                    State::Given if now >= g.until => tr!("Approval expired"),
-                    State::Given => tr!("Approval unavailable"),
-                    State::Starting { .. } => tr!("Starting"),
-                    State::Uncertain { .. } => tr!("Check start"),
-                    State::Started { .. } if covered => tr!("Existing Thread only"),
-                    State::Started { .. } => tr!("Thread access unavailable"),
-                    _ => continue,
+                if book.live_of(&g.operation) != Some(g) { continue }
+                let (label, open, verified, held) = if let Some(task) = task {
+                    let local = here_project && g.host == tie.host && g.account == tie.account
+                        && !g.folder.is_empty() && g.folder == one.root && task.folder == one.root;
+                    let held = rule::held_since(&people, &g.owner, &g.project, &g.standing, task.made);
+                    let covered = local && held.is_ok() && g.covers(task, now).is_ok();
+                    let unchanged = g.task == task.digest && (g.state != State::Offered
+                        || g.shown.as_ref().is_some_and(|preview| preview.is_the_task(task).is_ok()
+                            && preview.actions() == g.actions && preview.material() == g.material
+                            && preview.digest() == g.preview.as_str() && preview.brief_digest() == g.brief.as_str())
+                            && g.class == Class::of(&task.origin));
+                    let status = match g.state {
+                        State::Offered if now >= g.until => tr!("Request expired"),
+                        State::Offered if !unchanged => tr!("Preview changed"),
+                        State::Offered if !local || held.is_err() => tr!("Request unavailable"),
+                        State::Offered => tr!("Review request"),
+                        State::Given if covered && matches!(g.by, Some(By::Rule { .. })) => tr!("Approved by rule"),
+                        State::Given if covered => tr!("Approved once"),
+                        State::Given if now >= g.until => tr!("Approval expired"),
+                        State::Given => tr!("Approval unavailable"),
+                        State::Starting { .. } => tr!("Starting"),
+                        State::Uncertain { .. } => tr!("Check start"),
+                        State::Started { .. } if covered => tr!("Existing Thread only"),
+                        State::Started { .. } => tr!("Thread access unavailable"),
+                        _ => continue,
+                    };
+                    if review.is_none() && g.state == State::Offered && now < g.until {
+                        pending += 1;
+                    }
+                    let name = if unchanged { crate::report::redact(&task.title) } else { task.id.to_string() };
+                    let label = format!("{status} · {name}");
+                    let open = here_project && unchanged && (!matches!(g.state, State::Offered | State::Given) || now < g.until);
+                    (label, open, local && unchanged, held)
+                } else {
+                    (format!("{} · {}", tr!("Approval unavailable"), g.operation), false, false, Err(Why::Task))
                 };
-                if review.is_none() && g.state == State::Offered && now < g.until {
-                    pending += 1;
-                }
-                let name = if unchanged { crate::report::redact(&task.title) } else { task.id.to_string() };
-                let label = format!("{status} · {name}");
-                let open = here_project && unchanged && (!matches!(g.state, State::Offered | State::Given) || now < g.until);
                 rows.push(Row(label, format!("task-{shown}"), open.then(|| Press::Open(g.clone()))));
                 let agent = crate::vendors::by_key(&g.executor.agent).map(|id| id.spec().display_name).unwrap_or(&g.executor.agent);
                 let [source, rights, content] = scope(&g.class, g.actions, g.material, title);
                 rows.push(Row(format!("{agent} · {source}"), format!("agent-{shown}"), None));
                 rows.push(Row(format!("{rights} · {content}"), format!("task-scope-{shown}-1"), None));
-                if g.state == State::Offered {
+                if let Some(task) = task.filter(|_| g.state == State::Offered) {
                     let bound = super::assistant_space::source_is_current(&people, &task.owner, &task.project, &task.caller);
-                    let caller = if bound && unchanged && local { tr!("Linked local Thread") } else { tr!("Unverified source") };
+                    let caller = if bound && verified { tr!("Linked local Thread") } else { tr!("Unverified source") };
                     rows.push(Row(format!("{} · {}", caller, g.operation), format!("caller-{shown}"), None));
                     if let Some(model) = g.executor.model.as_deref().filter(|m| !m.is_empty()) {
                         rows.push(Row(crate::report::redact(model), format!("model-{shown}"), None));
                     }
-                    if now < g.until {
-                        rows.push(Row(tr_f!("Expires in {time}", time = crate::elapsed::span(g.until - now)).to_string(), format!("until-{shown}"), None));
-                    }
+                }
+                if matches!(g.state, State::Offered | State::Given) && now < g.until {
+                    rows.push(Row(tr_f!("Expires in {time}", time = crate::elapsed::span(g.until - now)).to_string(), format!("until-{shown}"), None));
                 }
                 if let Err(why) = held {
                     rows.push(Row(reason_for(why), format!("reason-{shown}"), None));
                 }
-                if g.state == State::Given && now < g.until && task.start.is_none() {
+                if withdraw {
                     found = true;
                     if review.is_some() {
                         if let Class::Automation { automation } = &g.class {
@@ -305,6 +305,9 @@ impl Workspace {
                         && policy::historical(*g, book.of_operation(&g.operation), g.state.is_live())
                 }).collect();
                 ended.sort_by_key(|g| std::cmp::Reverse(g.changed));
+                if !ended.is_empty() || !past_rules.is_empty() {
+                    rows.push(Row(tr!("Past decisions").into(), "history".into(), None));
+                }
                 for (i, g) in ended.into_iter().enumerate() {
                     let reason = match g.state {
                         State::Declined { .. } => tr!("Request declined").to_string(),
@@ -312,14 +315,12 @@ impl Workspace {
                         State::Lapsed { .. } => tr!("Approval expired").to_string(),
                         _ => continue,
                     };
-                    if i == 0 {
-                        rows.push(Row(tr!("Past decisions").into(), "history".into(), None));
-                    }
                     let name = tasks.get(&g.operation)
                         .filter(|t| t.owner == tie.assistant && t.project == project && t.digest == g.task)
                         .map(|t| crate::report::redact(&t.title)).unwrap_or_else(|| g.operation.to_string());
                     rows.push(Row(format!("{reason} · {name}"), format!("decision-{i}"), None));
                 }
+                rows.extend(past_rules);
             }
         }
         // A request must be reachable before a long list of standing rules.
@@ -340,6 +341,9 @@ impl Workspace {
                 row.2 = None;
             }
             if let Target::Once(g) = &target {
+                if matches!(&g.by, Some(By::Rule { .. })) {
+                    rows.push(Row(tr!("This leaves the rule unchanged.").into(), "rule-effect".into(), None));
+                }
                 rows.push(Row(tr_f!("Revoke approval for task {id}?", id = g.operation), "selected".into(), None));
             }
             rows.push(Row(tr!("Running tasks will continue.").into(), "running".into(), None));

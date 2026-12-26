@@ -107,8 +107,10 @@ pub trait Routes {
 
 /// What says a reply aloud.
 pub trait Speaker {
-    /// Called only on the voice for this conversation, never on a passage reader or a Settings sample.
-    #[cfg(target_os = "macos")]
+    /// The choice captured for this call can differ from Settings until the next call.
+    fn local_service(&self) -> bool { false }
+    /// Configure the voice for this conversation.
+    #[cfg(any(target_os = "macos", windows))]
     fn call_voice(&mut self, _voice: &crate::config::VoiceConfig) {}
     /// A conversation begins: what the voice has to set up before its first reply is set up now, off the way of that reply.
     fn prepare(&mut self) {}

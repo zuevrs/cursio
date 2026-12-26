@@ -129,6 +129,32 @@ fn a_message_that_waited_for_the_agent_to_come_up_goes_back_among_those_that_wai
 }
 
 #[gpui_kit::test]
+fn an_edit_before_ready_keeps_its_slot_and_waits_for_the_original_folder(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, on_its_way());
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        for words in ["lead", "tail", "source", "obsolete"] {
+            say(&view, words, window, cx);
+        }
+        view.update(cx, |view, cx| {
+            view.queue_move(1, 0, cx);
+            assert!(view.unqueue(2, "obsolete".into(), cx));
+            view.queue_edit(0, "source".into(), Vec::new(), window, cx);
+        });
+        say(&view, "revision", window, cx);
+        assert_eq!(view.read(cx).held_words(), ["lead", "revision", "tail"]);
+    }).unwrap();
+    hear(cx, handle, &terminal, vec![Event::Reset, Event::Hello {
+        who: "Codex".into(), cwd: "/different".into(), ready: true, session: Some("other".into()),
+    }]);
+    assert!(super::held_messages::told_words().is_empty());
+    assert_eq!(cx.update(|cx| view.read(cx).held_words()), ["lead", "revision", "tail"]);
+    hear(cx, handle, &terminal, vec![Event::Reset, up()]);
+    assert_eq!(super::held_messages::told_words(), ["lead", "revision", "tail"]);
+}
+
+#[gpui_kit::test]
 fn a_second_edit_while_one_lasts_changes_nothing_and_only_gives_the_field_the_keyboard(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, three_wait());
     cx.update_window(handle, |_, window, cx| {

@@ -137,6 +137,7 @@ pub struct Onset {
     last: Option<Instant>,
     stretch: Option<Stretch>,
     leaking_since: Option<Instant>,
+    require_words: bool,
 }
 
 /// How quickly the floor follows: slowly once it is settled, so that speech does not become the room.
@@ -146,7 +147,7 @@ const SETTLING_PACE: Duration = Duration::from_millis(150);
 
 impl Onset {
     pub fn new(tuning: Tuning, now: Instant) -> Onset {
-        Onset { tuning, opened: now, floor: 0.0, last: None, stretch: None, leaking_since: None }
+        Onset { tuning, opened: now, floor: 0.0, last: None, stretch: None, leaking_since: None, require_words: false }
     }
 
     pub fn tuning(&self) -> &Tuning {
@@ -178,6 +179,12 @@ impl Onset {
             }
         }
         Sight::Nothing
+    }
+
+    /// When a local recognizer has the playback transcript, let it confirm
+    /// the interruption. Levels still detect a leak or a stalled input.
+    pub(super) fn require_words(&mut self) {
+        self.require_words = true;
     }
 
     /// Takes the next level.
@@ -214,6 +221,7 @@ impl Onset {
             }
         }
         self.settle_a_steady_stretch(now);
+        if self.require_words { return Sight::Nothing }
         match &self.stretch {
             Some(stretch)
                 if stretch.frames >= self.tuning.frames
@@ -559,6 +567,14 @@ mod tests {
         let seen = feed.levels(&[0.0, 0.0, 0.5, 0.6, 0.2, 0.0]);
         assert!(feed.since_open() < feed.onset.tuning().settle + FRAME);
         assert!(!matches!(seen, Sight::Person { .. }), "{seen:?}");
+    }
+
+    #[test]
+    fn word_confirmation_still_detects_a_leaking_or_stalled_watch() {
+        let mut feed = Feeder::new();
+        feed.onset.require_words();
+        assert_eq!(feed.levels(&[0.39; 25]), Sight::Leak);
+        assert!(feed.onset.starved(feed.at + feed.onset.tuning().blind));
     }
 
     #[test]

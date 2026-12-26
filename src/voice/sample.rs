@@ -98,7 +98,7 @@ pub(crate) fn play_config(config: &crate::config::VoiceConfig, language: &str, v
         )));
     }
     let local = selection.model.is_some();
-    let mut sample = start(&selection.prefs, language, voice_language.filter(|_| !local), local.then_some(config))?;
+    let mut sample = start(&selection.prefs, language, voice_language.filter(|_| !local), local.then_some(&selection))?;
     sample.selection = Some(selection);
     Ok(sample)
 }
@@ -106,14 +106,30 @@ pub(crate) fn play_config(config: &crate::config::VoiceConfig, language: &str, v
 // Track the effective narrator, not unrelated settings. A saved Mac model
 // on Windows is dormant, as is the device token during a local preview.
 #[derive(PartialEq, Eq)]
-struct Selection {
+pub(crate) struct Selection {
     engine: engine::Engine,
     prefs: Prefs,
     model: Option<(String, String)>,
     language: String,
 }
 
-fn selection_for(config: &crate::config::VoiceConfig, mac: bool) -> Selection {
+#[cfg(target_os = "macos")]
+impl Selection {
+    /// Pass only synthesis paths to the shared driver. Even a partial choice
+    /// stays local so the driver reports a missing file instead of switching.
+    pub(crate) fn apply_model(&self, voice: &mut dyn crate::voice::turns::Speaker) {
+        if let Some((binary, model)) = &self.model {
+            voice.call_voice(&crate::config::VoiceConfig {
+                piper_binary: binary.clone(),
+                piper_model: model.clone(),
+                piper_disabled: false,
+                ..Default::default()
+            });
+        }
+    }
+}
+
+pub(crate) fn selection_for(config: &crate::config::VoiceConfig, mac: bool) -> Selection {
     let engine = engine::engine(mac, config.piper_disabled, &config.piper_binary, &config.piper_model);
     let local = matches!(engine, engine::Engine::Piper | engine::Engine::Incomplete);
     Selection {
@@ -128,7 +144,7 @@ fn preview_for(chosen: &Prefs, local: bool) -> Prefs {
     if local { Prefs { pace: chosen.pace, ..Prefs::default() } } else { chosen.clone() }
 }
 
-fn start(chosen: &Prefs, language: &str, voice_language: Option<&str>, local: Option<&crate::config::VoiceConfig>) -> Result<Sample, Wrong> {
+fn start(chosen: &Prefs, language: &str, voice_language: Option<&str>, local: Option<&Selection>) -> Result<Sample, Wrong> {
     // A named preview must never borrow another narrator, even if the
     // inventory changes between opening the menu and pressing Try.
     if local.is_none() && !chosen.voice.is_empty() && voice_language.is_none() {
@@ -136,16 +152,16 @@ fn start(chosen: &Prefs, language: &str, voice_language: Option<&str>, local: Op
     }
     let voice_language = voice_language.filter(|tag| !tag.trim().is_empty());
     let words = words_for(chosen, language, voice_language);
-    let ticket = floor::with(|floor| floor.claim()).map_err(|_| Wrong::Busy)?;
+    let ticket = floor::with(|floor| floor.claim_clean()).map_err(|_| Wrong::Busy)?;
     let id = SpeechId::in_reading(Call::next(), 0);
     let said = floor::with(|floor| {
         // The sample is said with this choice and no other, and what the process was set to is put back as it was.
         let before = preferences();
         set_preferences(Prefs { anywhere: true, ..chosen.clone() });
         let said = floor.voice(ticket).map(|voice| {
-            if let Some(_config) = local {
+            if let Some(_selection) = local {
                 #[cfg(target_os = "macos")]
-                voice.call_voice(_config);
+                _selection.apply_model(voice);
                 voice.speak(id, words, language)
             } else {
                 voice.prepare();

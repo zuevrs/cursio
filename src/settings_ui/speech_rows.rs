@@ -112,6 +112,9 @@ impl SettingsView {
             Pick::SpeechRate,
             cx,
         );
+        if cfg!(any(target_os = "macos", windows)) && voice.speech_service_enabled {
+            return vec![self.calm_row(calm::Row::new(SPEED_TITLE).hint(SPEED_ABOUT).words(SPEED_WORDS), speed)];
+        }
         vec![
             self.calm_told(VOICE_TITLE, hint, VOICE_WORDS, control),
             self.calm_row(calm::Row::new(SPEED_TITLE).hint(SPEED_ABOUT).words(SPEED_WORDS), speed),
@@ -175,6 +178,7 @@ impl SettingsView {
 
     /// `Try`: a short sample is said with the voice and the pace that are chosen, where a conversation is not using the voice.
     pub(super) fn speech_try(&mut self, cx: &mut Context<Self>) {
+        if cfg!(any(target_os = "macos", windows)) && self.config.voice.speech_service_enabled { return; }
         let engine = reply_engine(&self.config.voice);
         if matches!(engine, ReplyEngine::System | ReplyEngine::Unsupported) && self.speech.voices.borrow().is_some() {
             self.speech.asked.set(false);
@@ -230,7 +234,7 @@ impl SettingsView {
     pub(super) fn speech_ticked(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(sample) = &self.speech.sample else { return false };
         let config = &self.config.voice;
-        if !sample.matches_config(config) {
+        if (cfg!(any(target_os = "macos", windows)) && config.speech_service_enabled) || !sample.matches_config(config) {
             self.speech_stop(cx);
             return false;
         }

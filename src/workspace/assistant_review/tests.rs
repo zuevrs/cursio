@@ -233,3 +233,96 @@ fn same_words_for_another_recipient_do_not_trigger_a_check() {
     memory.change(|book, _| book.narrow(&at, &key, before.get(&key).unwrap().revision, agent, 2)).unwrap();
     assert!(candidates(&memory.inspect(), &at, &prefs, 2).iter().all(|row| !row.due && row.peer.is_none()));
 }
+
+#[test]
+fn retirement_is_atomic_scoped_and_reversible_after_reopening_the_book() {
+    let mut snapshot = fixtures::empty();
+    let draft = fixtures::of_project("Rowan", "/work/review");
+    let project = draft.allowed[0].project.clone();
+    let id = snapshot.create(draft, 1).unwrap();
+    let at = Anchor::check(&snapshot, &id, &project).unwrap();
+    let neighbour = snapshot.create(fixtures::of_project("Kai", "/work/review"), 1).unwrap();
+    let other = Anchor::check(&snapshot, &neighbour, &project).unwrap();
+    let path = fixtures::place("retirement-restart");
+    let memory = Memory::at(path.clone());
+    let now = 15 * age::DAY;
+    let prefs = Preferences::read(&fixtures::place("retirement-settings")).unwrap();
+    let (old, copy, obsolete, protected, outside) = memory.change(|book, _| {
+        let origin = crate::assistant_memory::record::Source {
+            host: String::new(), agent: "local-test".into(), thread: "work-item".into(), message: Some(4),
+            task: None, title: "Export review".into(), at: 1,
+        };
+        let old = book.save(&at, "Preserve output paths.", Some(origin), 1)?;
+        let copy = book.save(&at, "Preserve output paths", None, 2)?;
+        let obsolete = book.save(&at, "Cache intermediate exports", None, 3)?;
+        let protected = book.save(&at, "Validate references", None, 4)?;
+        book.require(&at, &protected, 1, true, 5)?;
+        let outside = book.save(&other, "Preserve output paths.", None, 1)?;
+        Ok((old, copy, obsolete, protected, outside))
+    }).unwrap();
+    let preview = |book: &Book| classify(book.of(at.assistant(), at.project()).collect(), &at, &prefs, now, true);
+    let initial = memory.inspect();
+    let rows = preview(&initial);
+    let index = |id: &_| rows.iter().position(|row| &row.note.id == id).unwrap();
+    let mut checked = batch::Batch::default();
+    for key in [&old, &copy, &obsolete, &protected] { checked.toggle(&rows, index(key)); }
+    assert!(!checked.contains(index(&protected)));
+    checked.confirming = true;
+    checked.retiring = true;
+    assert!(retire::conflict(&checked, &rows));
+    assert!(memory.change(|book, _| retire::apply(&checked, &rows, book, &at, &prefs, now)).is_err());
+    checked.retiring = false;
+    checked.confirming = false;
+    checked.toggle(&rows, index(&copy));
+    checked.retiring = true;
+    checked.confirming = true;
+    assert!(!retire::conflict(&checked, &rows));
+    assert!(memory.change(|book, _| retire::apply(&checked, &rows, book, &other, &prefs, now)).is_err());
+    let apply = |book: &mut Book| retire::apply(&checked, &rows, book, &at, &prefs, now);
+    assert!(memory.change(|book, _| {
+        apply(book)?;
+        Err::<(), _>(crate::assistant_memory::Fault::Disk("interrupted".into()))
+    }).is_err());
+    assert_eq!(Memory::at(path.clone()).inspect().all(), initial.all());
+    memory.change(|book, _| book.edit(&at, &copy, 1, "Preserve relative paths", now)).unwrap();
+    assert!(memory.change(|book, _| apply(book)).is_err());
+    let latest = memory.inspect();
+    assert_eq!(latest.get(&old), initial.get(&old));
+    assert_eq!(latest.get(&obsolete), initial.get(&obsolete));
+    let fresh = preview(&latest);
+    let mut retry = batch::Batch::default();
+    for (i, row) in fresh.iter().enumerate() {
+        if row.note.id == old || row.note.id == obsolete { retry.toggle(&fresh, i); }
+    }
+    retry.confirming = true;
+    assert!(memory.change(|book, _| retire::apply(&retry, &fresh, book, &at, &prefs, now)).is_err());
+    retry.retiring = true;
+    memory.change(|book, _| retire::apply(&retry, &fresh, book, &at, &prefs, now)).unwrap();
+    let reopened = Memory::at(path.clone());
+    let inactive = reopened.inspect();
+    assert_eq!(inactive.revision(), latest.revision() + 1);
+    assert_eq!(retire::retired(&inactive, &at).len(), 2);
+    assert!(retire::retired(&inactive, &other).is_empty());
+    assert_eq!(inactive.get(&outside), initial.get(&outside));
+    assert_eq!(inactive.get(&copy), latest.get(&copy));
+    assert_eq!(inactive.get(&protected), initial.get(&protected));
+    let saved = inactive.get(&old).unwrap();
+    assert!(saved.source.is_some());
+    let mut altered = saved.clone();
+    altered.reach = Reach::Agent { agent: "local-test".into() };
+    assert!(reopened.change(|book, _| retire::restore(book, &at, &altered, true, now)).is_err());
+    let mut pinned = saved.clone();
+    pinned.other.insert("pinned".into(), serde_json::Value::String("no".into()));
+    assert!(reopened.change(|book, _| retire::restore(book, &at, &pinned, true, now)).is_err());
+    assert!(!saved.is_accepted());
+    assert!(reopened.change(|book, _| retire::restore(book, &other, saved, true, now)).is_err());
+    assert!(reopened.change(|book, _| retire::restore(book, &at, saved, false, now)).is_err());
+    reopened.change(|book, _| retire::restore(book, &at, saved, true, now)).unwrap();
+    assert!(reopened.change(|book, _| retire::restore(book, &at, saved, true, now)).is_err());
+    let restored = Memory::at(path).inspect();
+    let mut expected = initial.get(&old).unwrap().clone();
+    expected.revision += 2;
+    expected.changed = now;
+    assert_eq!(restored.get(&old), Some(&expected));
+    assert_eq!(retire::retired(&restored, &at), [inactive.get(&obsolete).unwrap().clone()]);
+}

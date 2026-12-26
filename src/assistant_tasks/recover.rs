@@ -6,16 +6,15 @@
 use super::Fault;
 use super::book::Book;
 use super::id::OperationId;
-#[cfg(any(test, not(feature = "gui")))]
 use super::phase::{Outcome, Phase, Reason};
 #[cfg(any(test, not(feature = "gui")))]
 use super::record::Child;
 
 /// What a person says became of something that was sent and that could not be proven.
-#[cfg(any(test, not(feature = "gui")))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
     /// The Thread was started, and this is it.
+    #[cfg(any(test, not(feature = "gui")))]
     Adopt { native: String },
     /// Nothing was started: the task goes back to waiting, and the next try has a key of its own.
     NotStarted,
@@ -25,6 +24,35 @@ pub enum Choice {
     Stopped,
     /// The stop did not work: the Thread is still working.
     StillRunning,
+}
+
+/// Only explicit observations are available to the window. No action starts a
+/// worker or takes a session identifier from the caller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Decision {
+    Missing,
+    Review,
+    Abandon,
+    Stopped,
+    Observe,
+}
+
+impl Decision {
+    pub(crate) fn available(self, op: &super::record::Operation) -> bool {
+        if !matches!(op.origin, super::record::Origin::OnDemand) || !op.host.is_empty() || !op.account.is_empty()
+            || op.caller.binding.is_none() || !op.caller.host.is_empty()
+        {
+            return false;
+        }
+        match self {
+            Self::Missing => matches!(op.phase, Phase::Running | Phase::NeedsAnswer) && op.child.is_some() && op.stopping.is_none() && op.start.is_none(),
+            Self::Review | Self::Abandon => op.phase == Phase::Uncertain && op.reason == Some(Reason::StartUnproven)
+                && op.child.is_none() && op.has_start_claim() && op.stopping.is_none(),
+            Self::Stopped | Self::Observe => op.phase == Phase::Uncertain && op.reason == Some(Reason::StopUnproven)
+                && op.child.is_some() && op.start.is_none()
+                && op.stopping.as_ref().is_some_and(|mark| op.stops > 0 && mark.attempt == op.stops && mark.key == op.id.stop_key(op.stops)),
+        }
+    }
 }
 
 impl Book {
@@ -46,11 +74,11 @@ impl Book {
 
 
     /// Settles a task whose start or stop could not be proven, as a person said. The same choice again changes nothing; a choice that is not one that can be made of a task in this place is refused.
-    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn reconcile(&mut self, id: &OperationId, choice: Choice, now: u64) -> Result<(), Fault> {
         let at = self.slot(id)?;
         let one = &self.operations[at];
         match &choice {
+            #[cfg(any(test, not(feature = "gui")))]
             Choice::Adopt { native } if one.phase == Phase::Running && one.child.as_ref().is_some_and(|have| &have.native == native) => return Ok(()),
             Choice::NotStarted if one.phase == Phase::Waiting && one.start.is_none() => return Ok(()),
             Choice::Drop if one.phase == Phase::Ended && one.outcome == Some(Outcome::Dropped) => return Ok(()),
@@ -60,6 +88,7 @@ impl Book {
         }
         let not_sure = (one.phase == Phase::Uncertain).then_some(one.reason).flatten();
         match (choice, not_sure) {
+            #[cfg(any(test, not(feature = "gui")))]
             (Choice::Adopt { native }, Some(Reason::StartUnproven)) => self.started(id, Child { native, started: now }, now),
             (Choice::NotStarted, Some(Reason::StartUnproven)) => {
                 let one = self.go(at, Phase::Waiting, "settled", now)?;
@@ -94,8 +123,29 @@ impl Book {
         }
     }
 
+    /// A menu may stay open across another window's reply or a new attempt.
+    /// Bind the answer to the complete record shown when the menu opened.
+    pub(crate) fn confirm_recovery(
+        &mut self,
+        seen: &super::record::Operation,
+        owner: &crate::assistants::id::AssistantId,
+        project: &crate::assistants::id::ProjectId,
+        decision: Decision,
+        now: u64,
+    ) -> Result<(), Fault> {
+        if &seen.owner != owner || &seen.project != project || self.get(&seen.id) != Some(seen) || !decision.available(seen) {
+            return Err(Fault::NotClaimed(seen.id.clone()));
+        }
+        match decision {
+            Decision::Missing => self.lost(&seen.id, now),
+            Decision::Review => self.reconcile(&seen.id, Choice::NotStarted, now),
+            Decision::Abandon => self.reconcile(&seen.id, Choice::Drop, now),
+            Decision::Stopped => self.reconcile(&seen.id, Choice::Stopped, now),
+            Decision::Observe => self.reconcile(&seen.id, Choice::StillRunning, now),
+        }
+    }
+
     /// The Thread of a task that was running is not there any more, on a look that could ask: the task is interrupted, and what it had done stays where it was. The same news again changes nothing.
-    #[cfg(any(test, not(feature = "gui")))]
     pub(super) fn lost(&mut self, id: &OperationId, now: u64) -> Result<(), Fault> {
         let at = self.slot(id)?;
         let one = &self.operations[at];
@@ -130,3 +180,7 @@ impl Book {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "recover/storage.rs"]
+mod storage;

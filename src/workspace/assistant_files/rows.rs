@@ -58,7 +58,11 @@ fn title(folder: &Path) -> String {
 }
 
 pub(super) fn browse(root: &path::Directory, folder: Folder) -> Option<Vec<Row>> {
-    let list = root.list(&folder.relative, &folder.extension)?;
+    let list = if folder.query.is_empty() {
+        root.list(&folder.relative, &folder.extension)?
+    } else {
+        root.find(&folder.relative, &folder.query)?
+    };
     let mut out = Vec::new();
     if let Some(parent) = folder.relative.parent() {
         let up = Folder { relative: parent.to_owned(), offset: 0, ..folder.clone() };
@@ -67,6 +71,11 @@ pub(super) fn browse(root: &path::Directory, folder: Folder) -> Option<Vec<Row>>
     let here = if folder.relative.as_os_str().is_empty() { root.path().file_name()? } else { folder.relative.as_os_str() };
     out.push(button(&format!("{} · {}", tr!("Files"), title(Path::new(here))), "folder", Page::Browse(Folder::default())));
 
+    let find = if folder.query.is_empty() { tr!("Find a file").to_string() } else { crate::graphemes::middle(&folder.query, 44) };
+    out.push(button(&find, "find", Page::Find(folder.clone())));
+    if !folder.query.is_empty() {
+        out.push(button(tr!("All files"), "clear", Page::Browse(Folder { query: String::new(), offset: 0, ..folder.clone() })));
+    }
     let filter = if folder.extension.is_empty() { tr!("Filter").to_string() } else { format!("*.{}", folder.extension) };
     out.push(button(&filter, "filter", Page::Filter(folder.clone())));
     out.push(button(tr!("Refresh"), "refresh", Page::Browse(folder.clone())));
@@ -77,7 +86,7 @@ pub(super) fn browse(root: &path::Directory, folder: Folder) -> Option<Vec<Row>>
     for (index, (directory, name)) in list.entries.into_iter().skip(offset).take(PAGE).enumerate() {
         let short = crate::graphemes::middle(&name, 48);
         if directory {
-            let child = Folder { relative: folder.relative.join(name), offset: 0, ..folder.clone() };
+            let child = Folder { relative: folder.relative.join(name), query: String::new(), offset: 0, ..folder.clone() };
             out.push(button(&format!("{short}/"), &format!("dir-{index}"), Page::Browse(child)));
         } else {
             out.push(button(&short, &format!("file-{index}"), Page::File(folder.clone(), name, 0)));
@@ -91,7 +100,7 @@ pub(super) fn filters(root: &path::Directory, folder: Folder) -> Option<Vec<Row>
     let list = root.list(&folder.relative, "")?;
     let mut out = vec![
         button(tr!("Back"), "back", Page::Browse(folder.clone())),
-        button(tr!("All files"), "all", Page::Browse(Folder { extension: String::new(), offset: 0, ..folder.clone() })),
+        button(tr!("All files"), "all", Page::Browse(Folder { query: String::new(), extension: String::new(), offset: 0, ..folder.clone() })),
     ];
     let mut extensions = std::collections::BTreeSet::new();
     for (dir, name) in list.entries {
@@ -101,7 +110,7 @@ pub(super) fn filters(root: &path::Directory, folder: Folder) -> Option<Vec<Row>
     }
     for (index, extension) in extensions.into_iter().enumerate() {
         let label = format!("*.{}", crate::graphemes::middle(&extension, 44));
-        out.push(button(&label, &format!("extension-{index}"), Page::Browse(Folder { extension, offset: 0, ..folder.clone() })));
+        out.push(button(&label, &format!("extension-{index}"), Page::Browse(Folder { query: String::new(), extension, offset: 0, ..folder.clone() })));
     }
     Some(out)
 }
@@ -175,6 +184,35 @@ mod tests {
 
     fn pick(rows: Vec<Row>, key: &str) -> Page {
         rows.into_iter().find(|row| row.1 == key).unwrap().2.unwrap()
+    }
+
+    #[test]
+    fn search_reopens_only_in_the_selected_directory_and_keeps_the_query() {
+        let temp = std::env::temp_dir().join(format!("files-search-{}", std::process::id()));
+        std::fs::create_dir(&temp).unwrap();
+        let base = crate::os_fs::canonical(&temp).unwrap();
+        for project in ["amber", "indigo"] {
+            std::fs::create_dir_all(base.join(project).join("draft")).unwrap();
+            std::fs::write(base.join(project).join("draft/Δelta.txt"), project).unwrap();
+        }
+        for project in ["indigo", "amber", "indigo"] {
+            let root = path::Directory::project(&base.join(project)).unwrap();
+            let Page::Find(mut folder) = pick(browse(&root, Folder::default()).unwrap(), "find") else { panic!() };
+            folder.query = "draft/Δelta.txt".into();
+            let Page::File(folder, file, _) = pick(browse(&root, folder).unwrap(), "file-0") else { panic!() };
+            assert_eq!(folder.query, file);
+            let Preview::Text(words) = root.inspect(&file).unwrap() else { panic!() };
+            assert_eq!(words, project);
+            let Page::Browse(back) = pick(preview(&file, Preview::Text(words), 0, Page::Browse(folder), |_| Page::Retry), "back")
+                else { panic!() };
+            assert_eq!(back.query, file);
+            let Page::Browse(clear) = pick(browse(&root, back).unwrap(), "clear") else { panic!() };
+            assert!(clear.query.is_empty());
+            let Page::Browse(mut child) = pick(browse(&root, clear).unwrap(), "dir-0") else { panic!() };
+            child.query = "δEL".into();
+            assert!(matches!(pick(browse(&root, child).unwrap(), "file-0"), Page::File(_, name, _) if name == "Δelta.txt"));
+        }
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

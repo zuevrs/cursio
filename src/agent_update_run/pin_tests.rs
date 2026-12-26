@@ -55,3 +55,40 @@ fn a_shell_of_the_posix_kind_has_the_line_as_it_was_written_whatever_the_folder_
         assert_eq!(spelt_in(Path::new(shell), "claude update", found, holds_both), Ok("claude update".to_string()), "{shell}");
     }
 }
+
+#[test]
+fn the_selected_batch_shim_has_no_name_lookup_or_expansion() {
+    let path = Path::new(r"C:\Tools & SDK!\bin\omp.CMD");
+    assert_eq!(batch_line(path, "update").unwrap(), r#"""C:\Tools & SDK!\bin\omp.CMD" update""#);
+    for unsafe_path in [r"omp.cmd", r"C:\%PATH%\omp.cmd", "C:\\bad\nname.cmd", r#"C:\bad" & run.cmd"#] {
+        assert!(batch_line(Path::new(unsafe_path), "update").is_err());
+    }
+    assert!(update_args("omp update & exit").is_none());
+    assert!(update_args("pi update --self").is_some());
+    assert!(update_args("opencode upgrade").is_some());
+}
+
+#[cfg(windows)]
+#[test]
+fn the_chosen_cmd_runs_even_with_a_shadow_in_the_start_folder() {
+    let scratch = crate::testkit::scratch::Scratch::new("batch-launch");
+    scratch.create();
+    let dir = scratch.path().join("chosen & tools!");
+    std::fs::create_dir(&dir).unwrap();
+    let selected = dir.join("omp.cmd");
+    std::fs::write(&selected, b"@echo off\r\nif not \"%1\"==\"update\" exit /b 4\r\nexit /b 0\r\n").unwrap();
+    std::fs::write(scratch.path().join("omp.cmd"), b"@exit /b 8\r\n").unwrap();
+    let status = selected_command(Path::new(CMD), &selected, "update").unwrap().current_dir(scratch.path())
+        .env("PATH", scratch.path()).stdin(Stdio::null()).status().unwrap();
+    assert!(status.success());
+}
+
+#[cfg(windows)]
+#[test]
+fn powershell_receives_the_chosen_script_as_one_file_argument() {
+    let path = Path::new(r"C:\Tools & $build\omp.ps1");
+    let command = selected_command(Path::new(PWSH), path, "update").unwrap();
+    let args: Vec<_> = command.get_args().collect();
+    assert!(args.windows(2).any(|pair| pair[0] == "-File" && pair[1] == path.as_os_str()));
+    assert!(selected_command(Path::new(CMD), path, "update").is_err());
+}

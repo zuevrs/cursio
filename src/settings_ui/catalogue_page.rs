@@ -28,6 +28,8 @@ pub(super) mod more;
 pub(super) mod profiles_card;
 pub(super) mod rows;
 
+use crate::agents::recovery::login::{StatusRead, current_status};
+
 const MOST_CONCURRENT_CHECKS: usize = 4;
 
 /// What the frame of the page that says how Cursio stands in the agent is called: the block that the palette's Teach My Agents About Cursio goes to.
@@ -81,7 +83,8 @@ pub(super) struct CataloguePage {
     /// and when a command ends in a pane; never twice at once (`catalogue_ask_status`).
     statuses: HashMap<String, Option<bool>>,
     status_at: Option<std::time::Instant>,
-    status_busy: bool,
+    status_read: StatusRead,
+    login_epoch: std::rc::Rc<()>,
     _status: Option<Task<()>>,
     /// Whether the program of each agent that is here runs, by id: `Ok` it ran when it was asked its version (nothing else is asked of it), `Err` why it did not (it could not be run, or it did
     /// not answer in time). An agent that was not asked has no entry. Asked when the page is shown and again, for the ones that did not run, when it looks again; never twice at once
@@ -165,7 +168,8 @@ impl CataloguePage {
             _shell: None,
             statuses: HashMap::new(),
             status_at: None,
-            status_busy: false,
+            status_read: StatusRead::Idle,
+            login_epoch: std::rc::Rc::new(()),
             _status: None,
             ran: HashMap::new(),
             runs_busy: false,
@@ -209,11 +213,13 @@ impl CataloguePage {
                 self.bad.remove(&entry.id);
             }
         }
+        self.statuses.retain(|id, _| merged.entries.iter().any(|entry| &entry.id == id && !entry.own));
         self.merged = merged;
         let dirs = agents::search_dirs_within();
         self.seen = self.merged.entries.iter().map(|entry| (entry.id.clone(), catalogue::probe(entry, &dirs, &self.by_shell))).collect();
         // A program that is not here has no answer kept for it: the file that is put there next is asked afresh, and not taken for the one that ran.
         rows::forget_what_is_gone(&mut self.ran, &self.seen);
+        self.statuses.retain(|id, _| self.seen.get(id).is_some_and(|state| *state != State::NotFound));
         self.checked = self
             .merged
             .entries
@@ -338,7 +344,7 @@ impl SettingsView {
         page._shell = None;
         page.shell_busy = false;
         page._status = None;
-        page.status_busy = false;
+        page.status_read = StatusRead::Idle;
         page.status_at = None;
         page.statuses.clear();
         page._runs = None;
@@ -452,11 +458,17 @@ impl SettingsView {
     }
 
     fn catalogue_spawn_status(&mut self, now: bool, cx: &mut Context<Self>) {
-        if self.catalogue.status_busy || !(now || shell_due(self.catalogue.status_at, std::time::Instant::now())) {
+        if now {
+            // A terminal command may have expired or replaced the login
+            // while the preceding status command was still running.
+            self.catalogue.login_epoch = std::rc::Rc::new(());
+            self.catalogue.statuses.clear();
+        }
+        if !self.catalogue.status_read.request(now) || !(now || shell_due(self.catalogue.status_at, std::time::Instant::now())) {
             return;
         }
         let dirs = agents::search_dirs_within();
-        let asks: Vec<(String, welcome::Agent, std::path::PathBuf)> = self
+        let asks: Vec<_> = self
             .catalogue
             .merged
             .entries
@@ -469,24 +481,44 @@ impl SettingsView {
                 }
                 let check = spec.first_screen.signed_in;
                 let program = agents::find(spec.tui_binary, &dirs)?;
-                (check.command.is_some() && check.reads != crate::vendors::first_hour::Reads::ExitCode).then(|| (entry.id.clone(), welcome::Agent::from(spec.id), program))
+                (check.command.is_some() && check.reads != crate::vendors::first_hour::Reads::ExitCode).then(|| (entry.id.clone(), welcome::Agent::from(spec.id), program, account_row::product_of(entry)))
             })
             .collect();
+        self.catalogue.statuses.retain(|id, _| asks.iter().any(|(asked, ..)| asked == id));
         if asks.is_empty() {
             return;
         }
-        self.catalogue.status_busy = true;
+        self.catalogue.status_read = StatusRead::Running;
+        let base = self.accounts_base();
         let home = crate::procinfo::home();
         self.catalogue._status = Some(cx.spawn(async move |this, cx| {
             // A few at a time: an agent whose command hangs holds its own place for its time and not the commands of the agents behind it.
             let said = cx
                 .background_executor()
                 .spawn(async move {
-                    crate::firstrun::asked_a_few_at_a_time(asks, |(id, agent, program)| (id, crate::firstrun::ask_signed_in_of(agent, &program, home.as_deref())))
+                    crate::firstrun::asked_a_few_at_a_time(asks, |(id, agent, program, product)| {
+                        // This command inherits the default environment. It cannot
+                        // report on a profile selected for a different launch.
+                        let managed = || product.is_some_and(|of| !crate::accounts::profile_matches(&base, of, None, None));
+                        let answer = if managed() { None } else { crate::firstrun::ask_signed_in_of(agent, &program, home.as_deref()) };
+                        (id, program, managed(), answer)
+                    })
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.catalogue.status_busy = false;
+                if !this.catalogue.status_read.complete() {
+                    this.catalogue_spawn_status(true, cx);
+                    return;
+                }
+                let dirs = agents::search_dirs_within();
+                let said = said.into_iter().map(|(id, program, managed, answer)| {
+                    let present = this.catalogue.entry(&id)
+                        .filter(|entry| !entry.own && this.catalogue.seen.get(&entry.id).is_some_and(|state| *state != State::NotFound))
+                        .and_then(|entry| crate::vendors::by_name(&entry.name))
+                        .filter(|card| !this.config.program_of(card.spec().key).is_some_and(|line| catalogue::program_words(line).is_ok()))
+                        .and_then(|card| agents::find(card.spec().tui_binary, &dirs));
+                    (id, current_status(&program, present.as_deref(), managed, answer))
+                }).collect();
                 this.catalogue.status_at = Some(std::time::Instant::now());
                 this.catalogue_status_told(said, cx);
             });
@@ -643,6 +675,7 @@ impl SettingsView {
         // The agent's own command having said so, and the person's home: what the window knows without a look at a disk.
         let (said_so, home) = (self.catalogue.statuses.get(&id).copied().flatten() == Some(true), crate::procinfo::home());
         let own = id.clone();
+        let started = self.catalogue.login_epoch.clone();
         let task = cx.spawn(async move |this, cx| {
             let checked = cx
                 .background_executor()
@@ -666,7 +699,10 @@ impl SettingsView {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.catalogue.checking.remove(&own);
-                if this.catalogue.entry(&own).is_some_and(|current| current.command == entry.command) {
+                if this.catalogue.entry(&own) == Some(&entry)
+                    && this.catalogue.seen.get(&own).is_some_and(|seen| *seen != State::NotFound)
+                    && std::rc::Rc::ptr_eq(&started, &this.catalogue.login_epoch)
+                {
                     catalogue::remember(&entry, &checked);
                     this.catalogue.checked.insert(own.clone(), checked);
                 }
@@ -688,7 +724,7 @@ impl SettingsView {
 
     /// Start chat: a tab, in the folder of the one that is open, which runs the chat with the agent.
     fn catalogue_start(&mut self, id: &str, cx: &mut Context<Self>) {
-        if let Some(entry) = self.catalogue.entry(id) {
+        if self.catalogue_state(id) != State::NotFound && let Some(entry) = self.catalogue.entry(id) {
             cx.emit(SettingsEvent::StartChat(entry.start_line_with_starts(&self.config)));
         }
     }
@@ -696,6 +732,9 @@ impl SettingsView {
     /// Sign in: the chat is started with the way that is gone through at a terminal, which is the same route as the chat's own
     /// question (the agent's program runs there, interactively, and the chat goes on when it ends well).
     fn catalogue_sign_in(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.catalogue_state(id) == State::NotFound {
+            return;
+        }
         let ways = self.catalogue.checked.get(id).map(|checked| checked.ways.clone()).unwrap_or_default();
         let Some(line) = self.catalogue.entry(id).map(|entry| entry.sign_in_line(&ways)) else { return };
         if let Ok(mut signing) = SIGNING.lock()

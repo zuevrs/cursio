@@ -1,6 +1,6 @@
-//! The Mac's own voices reading a reply aloud: the synthesizer that the system has (`AVSpeechSynthesizer`) with a voice that is installed on this Mac. The
-//! text is spoken here and goes nowhere: no voice is fetched, no service is asked, and a voice that is not installed is not downloaded for the person.
-//! Where no installed voice speaks the language of the reply, or the build has no synthesizer, the reply is shown and not read (`NoVoice`).
+//! Installed voices read aloud on device. Calls on Mac and Windows can use an explicitly
+//! enabled loopback service. Mac calls can also use Piper. A selected local engine owns the whole utterance,
+//! including failure. Only disabling it restores the prior voice.
 //!
 //! Two things are decided by plain functions that run anywhere (`language_of`, `choose`): what language the reply is in, from its own letters first
 //! and the person's dictation language as the tiebreak for what the letters cannot tell; and which of the installed voices says it, the best one of that
@@ -488,7 +488,7 @@ pub fn system() -> Box<dyn Speaker> {
     }
     #[cfg(windows)]
     {
-        Box::new(windows::WindowsVoice::system())
+        Box::new(service::pc::Pc::new(Box::new(windows::WindowsVoice::system())))
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
@@ -501,6 +501,8 @@ pub fn system() -> Box<dyn Speaker> {
 mod windows;
 #[cfg(target_os = "macos")]
 mod piper;
+#[cfg(any(target_os = "macos", windows))]
+mod service;
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use windows::WindowsStandIn;
 
@@ -701,11 +703,13 @@ mod mac {
         utterance: Option<Retained<AVSpeechUtterance>>,
         local: Option<super::piper::Source>,
         reading: Option<super::piper::Reply>,
+        service: Option<super::service::Source>,
+        synthesis: Option<super::service::Reply>,
     }
 
     impl MacVoice {
         pub fn new() -> MacVoice {
-            MacVoice { parts: OnceCell::new(), relay: Arc::new(Relay::default()), voices: Arc::new(Voices::default()), utterance: None, local: None, reading: None }
+            MacVoice { parts: OnceCell::new(), relay: Arc::new(Relay::default()), voices: Arc::new(Voices::default()), utterance: None, local: None, reading: None, service: None, synthesis: None }
         }
 
         fn parts(&self) -> &Parts {
@@ -725,6 +729,7 @@ mod mac {
 
         /// Stops what is said, at once, and forgets it: what the system says of it after this is nothing.
         fn cut(&mut self) {
+            self.synthesis = None;
             self.reading = None;
             self.relay.forget();
             if self.utterance.take().is_some()
@@ -737,16 +742,22 @@ mod mac {
     }
 
     impl Speaker for MacVoice {
+        fn local_service(&self) -> bool {
+            self.service.is_some()
+        }
+
         fn call_voice(&mut self, config: &crate::config::VoiceConfig) {
-            let next = if config.piper_disabled { None } else { super::piper::Source::from_paths(&config.piper_binary, &config.piper_model) };
-            if self.local != next {
+            let service = super::service::Source::selected(config);
+            let next = if service.is_some() || config.piper_disabled { None } else { super::piper::Source::from_paths(&config.piper_binary, &config.piper_model) };
+            if self.local != next || self.service != service {
+                self.service = service;
                 self.cut();
                 self.local = next;
             }
         }
 
         fn prepare(&mut self) {
-            if self.local.is_none() {
+            if self.local.is_none() && self.service.is_none() {
                 self.parts();
                 self.voices.refresh();
             }
@@ -755,6 +766,12 @@ mod mac {
         fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice> {
             let prefs = preferences();
             self.cut();
+            if let Some(service) = self.service.clone() {
+                // Settings and the call gear mark their preview sentences separately.
+                if prefs.anywhere { return Err(NoVoice::Unavailable); }
+                self.synthesis = Some(service.start(id, text, prefs.pace)?);
+                return Ok(());
+            }
             if let Some(local) = self.local.clone() {
                 self.reading = Some(local.start(id, text, prefs.pace)?);
                 return Ok(());
@@ -785,7 +802,9 @@ mod mac {
         }
 
         fn stop(&mut self, id: SpeechId) {
-            if self.relay.is_live(id) || self.reading.as_ref().is_some_and(|r| r.id == id) {
+            if self.relay.is_live(id) || self.reading.as_ref().is_some_and(|r| r.id == id)
+                || self.synthesis.as_ref().is_some_and(|r| r.id == id)
+            {
                 self.cut();
             }
         }
@@ -795,6 +814,10 @@ mod mac {
             if let Some(reply) = &mut self.reading && let Some(how) = reply.poll() {
                 ended.push((reply.id, how));
                 self.reading = None;
+            }
+            if let Some(reply) = &mut self.synthesis && let Some(how) = reply.poll() {
+                ended.push((reply.id, how));
+                self.synthesis = None;
             }
             if !ended.is_empty() && self.relay.is_quiet() {
                 self.utterance = None;
@@ -807,15 +830,18 @@ mod mac {
             if let Some(reply) = &mut self.reading && let Some(at) = reply.began.take() {
                 began.push((reply.id, at));
             }
+            if let Some(reply) = &mut self.synthesis && let Some(at) = reply.began.take() {
+                began.push((reply.id, at));
+            }
             began
         }
 
         fn busy(&self) -> bool {
-            self.reading.is_some() || self.relay.busy()
+            self.synthesis.is_some() || self.reading.is_some() || self.relay.busy()
         }
 
         fn audible(&self) -> bool {
-            self.reading.is_some()
+            self.synthesis.is_some() || self.reading.is_some()
         }
     }
 

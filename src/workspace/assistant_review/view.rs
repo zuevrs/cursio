@@ -2,6 +2,34 @@ use super::*;
 use crate::controls;
 use crate::design;
 
+fn scope_of(one: &Decision) -> String {
+    match &one.reach {
+        Reach::Agent { agent } => tr_f!("Only for {agent}", agent = agent),
+        Reach::Project => tr!("All agents in this Project").to_string(),
+    }
+}
+
+fn decision_text(one: &Decision) -> gpui_kit::AnyElement {
+    div().flex().flex_col().flex_none().min_w_0()
+        .children(one.text.split('\n').map(|line| div().child(SharedString::from(line.to_string())))).into_any_element()
+}
+
+fn origin_of(one: &Decision) -> String {
+    let mut facts = vec![scope_of(one)];
+    facts.push(match &one.source {
+        None => tr!("Written here").to_string(),
+        Some(source) => {
+            let origin = if source.title.is_empty() { tr!("Thread") } else { source.title.as_str() };
+            let mut label = format!("{} · {} · {}", tr!("Source"), source.agent, origin);
+            if let Some(message) = source.message {
+                label.push_str(&format!(" #{message}"));
+            }
+            label
+        }
+    });
+    facts.join(" · ")
+}
+
 fn facts_of(row: &Candidate, now: u64) -> String {
     let one = &row.note;
     let mut facts = vec![
@@ -17,23 +45,7 @@ fn facts_of(row: &Candidate, now: u64) -> String {
     if row.on_overview { facts.push(tr!("On overview").to_string()); }
     if pinned(one) { facts.push(tr!("Pinned").to_string()); }
     if one.required { facts.push(tr!("Required").to_string()); }
-    if let Reach::Agent { agent } = &one.reach {
-        facts.push(tr_f!("Only for {agent}", agent = agent));
-    }
-    if matches!(&one.reach, Reach::Project) {
-        facts.push(tr!("All agents in this Project").to_string());
-    }
-    facts.push(match &one.source {
-        None => tr!("Written here").to_string(),
-        Some(source) => {
-            let origin = if source.title.is_empty() { tr!("Thread") } else { source.title.as_str() };
-            let mut label = format!("{} · {} · {}", tr!("Source"), source.agent, origin);
-            if let Some(message) = source.message {
-                label.push_str(&format!(" #{message}"));
-            }
-            label
-        }
-    });
+    facts.push(origin_of(one));
     facts.join(" · ")
 }
 
@@ -68,19 +80,52 @@ impl Workspace {
         if card.failed {
             body.push(Self::notes_line(tr!("Memory changed or couldn’t be saved. Reload to review it again.").to_string(), theme.text));
             foot.push(button("reload", tr!("Reload"), true, Action::Reload));
+        } else if let Some(Action::Restore(i)) = card.asking {
+            let one = card.retired.get(i)?;
+            body.push(Self::notes_line(tr!("Restore this decision for future work in its original scope?").to_string(), theme.text));
+            body.push(Self::notes_line(origin_of(one), theme.text_dim));
+            body.push(decision_text(one));
+            foot.push(button("back", tr!("Back"), false, Action::Back));
+            foot.push(button("confirm-restore", tr!("Restore"), true, Action::Restore(i)));
         } else if card.batch.confirming {
             let count = card.batch.count();
-            body.push(Self::notes_line(tr_f!("Keep {count} checked versions until they change?", count = count), theme.text));
+            let conflict = retire::conflict(&card.batch, &card.rows);
+            if card.batch.retiring {
+                body.push(Self::notes_line(tr_f!("Retire {count} checked decisions from future work?", count = count), theme.text));
+                body.push(Self::notes_line(tr!("Earlier Threads keep their history. Restore retired decisions here at any time.").to_string(), theme.text_dim));
+            } else {
+                body.push(Self::notes_line(tr_f!("Keep {count} checked versions until they change?", count = count), theme.text));
+            }
+            if conflict {
+                body.push(Self::notes_line(tr!("Uncheck the matching copy you want to keep before retiring the others.").to_string(), theme.warn));
+            }
             for (i, row) in card.rows.iter().enumerate().filter(|(i, _)| card.batch.contains(*i)) {
-                body.push(Self::notes_line(facts_of(row, card.now), theme.text_dim));
-                if let Some((_, text)) = &row.peer {
-                    body.push(Self::notes_line(tr_f!("Matches {text}", text = text), theme.text_dim));
+                if card.batch.retiring {
+                    body.push(Self::notes_line(tr!("Retire").to_string(), theme.text));
                 }
-                body.push(probe::named(div().flex_none().child(SharedString::from(row.note.text.clone())),
+                body.push(Self::notes_line(facts_of(row, card.now), theme.text_dim));
+                body.push(probe::named(div().flex_none().child(decision_text(&row.note)),
                     move || format!("assistant-review-preview-{i}")).into_any_element());
+                if let Some((key, _)) = &row.peer {
+                    if let Some(copy) = card.rows.iter().find(|other| receipt(&other.note) == *key) {
+                        let heading = if card.batch.retiring { tr!("Stays active") } else { tr!("Repeated wording") };
+                        body.push(Self::notes_line(heading.to_string(), theme.text));
+                        body.push(Self::notes_line(facts_of(copy, card.now), theme.text_dim));
+                        body.push(decision_text(&copy.note));
+                    }
+                }
             }
             foot.push(button("back", tr!("Back"), false, Action::Back));
-            foot.push(button("mark", tr!("Mark reviewed"), true, Action::Mark));
+            if card.batch.retiring {
+                if !conflict {
+                    foot.push(button("confirm-retire", tr!("Retire selection"), true, Action::Retire));
+                }
+            } else {
+                if !conflict {
+                    foot.push(button("retire", tr!("Retire…"), false, Action::PreviewRetire));
+                }
+                foot.push(button("mark", tr!("Mark reviewed"), true, Action::Mark));
+            }
         } else if let Some(i) = card.selected {
             let one = &card.rows[i].note;
             body.push(Self::notes_line(facts_of(&card.rows[i], card.now), theme.text_dim));
@@ -147,6 +192,14 @@ impl Workspace {
                 }
                 body.push(row.child(actions.child(button(&format!("open-{i}"), tr!("Review"), false, Action::Open(i)))).into_any_element());
             }
+            if !card.retired.is_empty() {
+                body.push(Self::notes_line(tr!("Retired decisions").to_string(), theme.text));
+                for (i, one) in card.retired.iter().enumerate() {
+                    body.push(Self::notes_line(origin_of(one), theme.text_dim));
+                    body.push(decision_text(one));
+                    body.push(button(&format!("restore-{i}"), tr!("Restore"), false, Action::AskRestore(i)));
+                }
+            }
             let label = if daily { tr!("Automatic review on") } else { tr!("Automatic review off") };
             let mut schedule = div().flex().flex_wrap().gap(px(controls::MD))
                 .child(button("daily", label, daily, Action::Daily));
@@ -181,7 +234,15 @@ impl Workspace {
         }));
         let wide = (width - 24.0).clamp(1.0, 480.0);
         let room = (height - 24.0).max(1.0);
-        let scroll = div().id(if card.batch.confirming { "assistant-review-preview" } else { "assistant-review-list" }).flex().flex_col().min_h_0().gap(px(controls::MD))
+        let scroll = div().id(if card.batch.retiring {
+            "assistant-review-retire-list"
+        } else if card.batch.confirming {
+            "assistant-review-preview"
+        } else if card.asking.is_some() || card.selected.is_some() {
+            "assistant-review-detail"
+        } else {
+            "assistant-review-list"
+        }).flex().flex_col().min_h_0().gap(px(controls::MD))
             .overflow_y_scroll().max_h(px((room - 140.0).clamp(64.0, 440.0))).children(body);
         let frame = anatomy::sheet_frame(&theme).absolute().top(px(((height - 580.0) / 2.0).max(12.0)))
             .left(px((width - wide) / 2.0)).w(px(wide)).max_h(px(room)).min_h_0()
@@ -195,7 +256,7 @@ impl Workspace {
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 cx.stop_propagation();
                 if event.keystroke.key == "escape" && !event.is_held {
-                    if this.review.as_ref().is_some_and(|card| card.batch.confirming || card.selected.is_some()) {
+                    if this.review.as_ref().is_some_and(|card| card.batch.confirming || card.selected.is_some() || card.asking.is_some()) {
                         this.review_act(Action::Back, window, cx);
                     } else {
                         this.close_review(window, cx);

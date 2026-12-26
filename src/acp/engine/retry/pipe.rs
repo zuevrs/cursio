@@ -28,6 +28,10 @@ fn retry_pipe_peer() {
                 assert_eq!(params["sessionId"], "pipe-session");
                 match params["prompt"][0]["text"].as_str().unwrap() {
                     "uncertain" => return,
+                    "accepted" => {
+                        println!("{}", json!({"jsonrpc":"2.0","id":id,"result":{"stopReason":"end_turn"}}));
+                        return;
+                    }
                     "partial" => {
                         for update in [
                             json!({"sessionUpdate":"usage_update","used":12,"size":1000}),
@@ -61,6 +65,48 @@ fn retry_pipe_peer() {
     }
 }
 
+struct Peer {
+    child: std::process::Child,
+    input: std::process::ChildStdin,
+    lines: std::io::Lines<BufReader<std::process::ChildStdout>>,
+}
+
+impl Peer {
+    fn start() -> Self {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["retry::pipe::retry_pipe_peer", "--ignored", "--nocapture", "--test-threads=1"])
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let input = child.stdin.take().unwrap();
+        let lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        Self { child, input, lines }
+    }
+
+    fn exchange(&mut self, talk: &mut Talk) {
+        let frame = talk.sent.last().unwrap().clone();
+        writeln!(self.input, "{frame}").unwrap();
+        for line in self.lines.by_ref() {
+            // libtest can prefix the first reply with its test name.
+            let line = line.unwrap();
+            if let Some(start) = line.find('{') {
+                let reply: Value = serde_json::from_str(&line[start..]).unwrap();
+                if reply["method"] == "session/update" {
+                    talk.hears(reply);
+                    continue;
+                }
+                assert_eq!(frame["id"], reply["id"]);
+                talk.hears(reply);
+                return;
+            }
+        }
+        talk.ev(Ev::Gone(Some(0)));
+    }
+
+    fn finish(mut self) {
+        drop(self.input);
+        assert!(self.child.wait().unwrap().success());
+    }
+}
+
 fn say(talk: &mut Talk, text: &str) {
     talk.says(chat::Input::Say { text: text.into(), files: Vec::new() });
     talk.settle();
@@ -80,41 +126,23 @@ fn disconnect_resume_and_refusal(prompt: &str, expected: receipt::Loss) {
     let mut other = Talk::new(chatty());
     other.up();
     for resume in [false, true] {
-        let mut child = Command::new(std::env::current_exe().unwrap())
-            .args(["retry::pipe::retry_pipe_peer", "--ignored", "--nocapture", "--test-threads=1"])
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        let mut input = child.stdin.take().unwrap();
-        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        let mut exchange = |talk: &mut Talk| {
-            let frame = talk.sent.last().unwrap().clone();
-            writeln!(input, "{frame}").unwrap();
-            for line in lines.by_ref() {
-                // libtest can prefix the first reply with its test name.
-                let line = line.unwrap();
-                if let Some(start) = line.find('{') {
-                    let reply: Value = serde_json::from_str(&line[start..]).unwrap();
-                    if reply["method"] == "session/update" {
-                        talk.hears(reply);
-                        continue;
-                    }
-                    assert_eq!(frame["id"], reply["id"]);
-                    talk.hears(reply);
-                    return;
-                }
-            }
-            talk.ev(Ev::Gone(Some(0)));
-        };
+        let mut peer = Peer::start();
         talk.ev(Ev::Start);
-        exchange(&mut talk);
+        peer.exchange(&mut talk);
         assert_eq!(talk.sent.last().unwrap()["method"], if resume { "session/load" } else { "session/new" });
-        exchange(&mut talk);
+        peer.exchange(&mut talk);
         assert!(talk.engine.is_at_rest());
         if !resume {
             say(&mut talk, prompt);
-            say(&mut talk, "pending");
-            say(&mut talk, "second");
+            queues.create();
+            for (text, name) in [("pending", "alpha.md"), ("second", "beta.txt")] {
+                let file = queues.path().join(name);
+                std::fs::write(&file, text).unwrap();
+                talk.says(chat::Input::Say { text: text.into(), files: vec![file.to_string_lossy().into_owned()] });
+                talk.settle();
+            }
             say(&mut other, "independent");
-            exchange(&mut talk);
+            peer.exchange(&mut talk);
             assert!(talk.exit.is_some());
             let events = talk.heard();
             assert_eq!(events.iter().any(|event| matches!(event, chat::Event::Said { text, .. } if text == "62")),
@@ -128,42 +156,53 @@ fn disconnect_resume_and_refusal(prompt: &str, expected: receipt::Loss) {
         } else {
             assert_eq!(talk.engine.queued_words(), ["pending", "second"]);
             assert!(prompts_sent(&talk).is_empty());
+            let restored: Vec<_> = talk.engine.queue.iter().map(|draft| draft.files.clone()).collect();
+            let files = ["alpha.md", "beta.txt"].map(|name| vec![queues.path().join(name).to_string_lossy().into_owned()]);
+            assert_eq!(restored, files);
             // A stale click after restoration cannot release the queue.
             talk.says(chat::Input::SendNow { at: 0, text: "obsolete".into() });
             assert!(prompts_sent(&talk).is_empty());
             say(&mut talk, "ambiguous");
             assert_eq!(prompts_sent(&talk), ["pending"]);
-            exchange(&mut talk);
+            let first = talk.sent.last().unwrap().clone();
+            assert!(first["params"]["prompt"].to_string().contains("alpha.md"));
+            assert!(!first["params"]["prompt"].to_string().contains("beta.txt"));
+            peer.exchange(&mut talk);
+            // An old terminal result must not settle the following request.
+            talk.hears(json!({"jsonrpc":"2.0","id":first["id"],"result":{"stopReason":"end_turn"}}));
+            let second = talk.sent.last().unwrap();
+            assert!(second["params"]["prompt"].to_string().contains("beta.txt"));
+            assert!(!second["params"]["prompt"].to_string().contains("alpha.md"));
             assert_eq!(prompts_sent(&talk), ["pending", "second"]);
-            exchange(&mut talk);
+            peer.exchange(&mut talk);
             assert_eq!(prompts_sent(&talk), ["pending", "second", "ambiguous"]);
             talk.heard();
-            exchange(&mut talk);
+            peer.exchange(&mut talk);
             assert!(!talk.engine.waits_to_retry());
             assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Note { bad: true, .. })));
             // The person elects to send the same message once more.
             say(&mut talk, "ambiguous");
-            exchange(&mut talk);
+            peer.exchange(&mut talk);
             assert!(!talk.engine.waits_to_retry());
             say(&mut talk, "refused");
             let refused_id = talk.sent.last().unwrap()["id"].clone();
-            exchange(&mut talk);
+            peer.exchange(&mut talk);
             assert!(talk.engine.waits_to_retry());
-            talk.hears(json!({"jsonrpc":"2.0","id":refused_id,"result":{"stopReason":"end_turn"}}));
-            assert!(talk.engine.waits_to_retry());
-            talk.hears(json!({"jsonrpc":"2.0","id":refused_id,"error":{"code":-32000,"message":"Authentication required"}}));
+            // A repeated refusal does not consume another attempt.
+            talk.hears(json!({"jsonrpc":"2.0","id":refused_id,"error":{
+                "code":-32003,"message":"Session busy","data":{"reason":"session_busy"}
+            }}));
             assert!(talk.engine.waits_to_retry());
             talk.later(Duration::from_secs(2));
             talk.ev(Ev::Tick);
             talk.ev(Ev::Tick);
             assert!(!talk.engine.waits_to_retry());
-            exchange(&mut talk);
+            peer.exchange(&mut talk);
             assert!(talk.engine.is_at_rest());
             assert!(talk.engine.queued_words().is_empty());
             assert_eq!(prompts_sent(&talk), ["pending", "second", "ambiguous", "ambiguous", "refused", "refused"]);
         }
-        drop(input);
-        assert!(child.wait().unwrap().success());
+        peer.finish();
         if !resume {
             // The same server id is not a queue key across agents.
             let mut foreign = Talk::new(Options {
@@ -277,5 +316,92 @@ fn retry_pipe_lost_result_after_words() {
             if text == &receipt::Loss::Partial.warning())).count(), 1);
         assert!(!talk.engine.waits_to_retry());
         assert_eq!(prompts_sent(&talk), ["calculate"]);
+    }
+}
+
+#[test]
+fn retry_pipe_terminal_ack_then_eof() {
+    let mut talk = Talk::new(chatty());
+    let mut peer = Peer::start();
+    talk.ev(Ev::Start);
+    peer.exchange(&mut talk);
+    peer.exchange(&mut talk);
+    say(&mut talk, "accepted");
+    say(&mut talk, "next");
+    say(&mut talk, "later");
+    talk.heard();
+    peer.exchange(&mut talk);
+    peer.finish();
+    assert_eq!(prompts_sent(&talk), ["accepted", "next"]);
+    assert!(!unknown(&talk.heard()));
+    talk.ev(Ev::Gone(Some(0)));
+    assert!(unknown(&talk.heard()));
+    assert_eq!(talk.engine.queued_words(), ["later"]);
+    assert!(!talk.engine.waits_to_retry());
+}
+
+#[test]
+fn retry_preserves_embedded_bytes_and_checks_the_destination_at_dispatch() {
+    use crate::acp::tests::{last_prompt, up_with};
+    let dir = crate::testkit::scratch::Scratch::new("retry-image");
+    let path = dir.create().join("draft.png");
+    for change in ["file", "session", "run", "project", "agent"] {
+        let mut talk = Talk::new(chatty());
+        up_with(&mut talk, json!({"promptCapabilities":{"image":true}}));
+        talk.hears(json!({"jsonrpc":"2.0","id":2,"result":{"sessionId":"origin"}}));
+        std::fs::write(&path, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
+        talk.says(chat::Input::Say { text: "review".into(), files: vec![path.to_string_lossy().into_owned()] });
+        talk.settle();
+        let id = last_prompt(&talk);
+        let original = talk.sent.iter().find(|frame| frame["id"] == id).unwrap()["params"].clone();
+        assert!(original["prompt"].as_array().unwrap().iter().any(|block| block["type"] == "image"));
+        say(&mut talk, "waiting");
+        talk.hears(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32003,"message":"busy","data":{"reason":"session_busy"}}}));
+        assert!(talk.engine.waits_to_retry());
+        match change {
+            "session" => talk.engine.session = Some("unrelated".into()),
+            "run" => talk.engine.runs += 1,
+            "agent" => talk.engine.who.push_str("-other"),
+            "project" => talk.engine.opts.cwd.push("different"),
+            _ => std::fs::write(&path, b"replacement").unwrap(),
+        }
+        talk.later(Duration::from_secs(2));
+        talk.ev(Ev::Tick);
+        talk.ev(Ev::Tick);
+        let frames: Vec<_> = talk.sent.iter().filter(|frame| frame["method"] == "session/prompt").collect();
+        assert_eq!(frames.len(), if change == "file" { 2 } else { 1 }, "{change}");
+        assert_eq!(frames.last().unwrap()["params"], original);
+        assert_eq!(talk.engine.queued_words(), ["waiting"]);
+        assert!(!talk.engine.waits_to_retry());
+    }
+}
+
+#[test]
+fn conflicting_terminal_frames_during_backoff_require_review() {
+    for late in [
+        json!({"result":{"stopReason":"end_turn"}}),
+        json!({"error":{"code":-32000,"message":"Authentication required"}}),
+        json!({"error":{"code":-32603,"message":"transport","data":{"codexErrorInfo":{"Response-Stream-Disconnected":{}}}}}),
+    ] {
+        let mut talk = Talk::new(chatty());
+        talk.up();
+        say(&mut talk, "submitted");
+        say(&mut talk, "queued");
+        let id = crate::acp::tests::last_prompt(&talk);
+        talk.hears(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32003,"message":"busy","data":{"reason":"session_busy"}}}));
+        assert!(talk.engine.waits_to_retry());
+        talk.heard();
+        let mut reply = late;
+        reply["jsonrpc"] = json!("2.0");
+        reply["id"] = json!(id);
+        talk.hears(reply.clone());
+        talk.hears(reply);
+        talk.later(Duration::from_secs(60));
+        talk.ev(Ev::Tick);
+        assert!(unknown(&talk.heard()));
+        assert!(!talk.engine.waits_to_retry());
+        assert_eq!(prompts_sent(&talk), ["submitted"]);
+        assert_eq!(talk.engine.queued_words(), ["queued"]);
+        assert!(talk.engine.is_at_rest());
     }
 }

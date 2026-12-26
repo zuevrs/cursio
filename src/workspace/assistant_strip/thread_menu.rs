@@ -20,6 +20,43 @@ impl Target {
 }
 
 impl Workspace {
+    /// Native rows handle secondary presses inside the tab before the outer
+    /// Thread sees them. Keep tab operations and share the saved Thread menu.
+    pub(in crate::workspace) fn assistant_tab_actions(
+        &self, pane: PaneId, cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::component::menu::PopupMenuItem> {
+        let snapshot = self.assistants_seen().snapshot;
+        let tie = self.tie_of_pane(pane, &snapshot, cx)?;
+        let one = snapshot.get(&tie.assistant)?;
+        let key = tie.binding?;
+        let binding = one.bindings.iter().find(|b| b.id == key)?;
+        let session = binding.conversation.as_deref()?;
+        let past = self.assistant_session_row(&binding.who.agent, session);
+        let (mark, archived) = self.thread_marks(&binding.who.agent, session, past.map(|p| p.at));
+        let title = self.session_given(&mark).or_else(|| {
+            self.panes.get(&pane)?.terminal.read(cx).chat()?.title.clone()
+        }).or_else(|| past.map(|p| p.title.clone())).unwrap_or_default();
+        let target = Target {
+            owner: tie.assistant, revision: one.revision, binding: binding.clone(), title, archived,
+        };
+        let theme = self.theme;
+        let owner = cx.entity().downgrade();
+        Some(controls::menu_item(move |_, _| {
+            probe::named(controls::menu_line(tr!("Thread actions"), Default::default(), true, theme),
+                || "tab-menu-assistant-thread".to_string())
+        }).on_click(move |_, window, cx| {
+            owner.update(cx, |this, cx| {
+                this.close_tab_menu(window, cx);
+                let at = window.mouse_position();
+                if this.checked_mark(&target, cx).is_some() {
+                    this.thread_menu(target.clone(), at, window, cx);
+                } else {
+                    this.notice_error(tr!("Search assistants again"), cx);
+                }
+            }).ok();
+        }))
+    }
+
     pub(super) fn thread_controls(&self, row: Stateful<gpui_kit::Div>, line: &Line, key: &str, title: &str, cx: &mut Context<Self>) -> Stateful<gpui_kit::Div> {
         let snapshot = self.assistants_seen().snapshot;
         let Some(binding) = snapshot.get(&line.id).and_then(|one| one.bindings.iter().find(|b| b.id.as_str() == key)) else { return row };
@@ -39,7 +76,7 @@ impl Workspace {
         }))
     }
 
-    pub(super) fn checked_mark(&self, target: &Target) -> Option<String> {
+    pub(super) fn checked_mark(&self, target: &Target, cx: &gpui_kit::App) -> Option<String> {
         let snapshot = self.assistants.store.read();
         let one = snapshot.get(&target.owner)?;
         let binding = &target.binding;
@@ -54,12 +91,16 @@ impl Workspace {
         if past.is_some_and(|p| p.archived || p.cwd != std::path::Path::new(&folder.root)) {
             return None;
         }
+        let local = self.strip_holder(binding, session, &folder.root, cx).ok()?;
+        if self.assistant_holder(session, &binding.who.agent, cx) != Ok(local) {
+            return None;
+        }
         let (key, archived) = self.thread_marks(&binding.who.agent, session, past.map(|p| p.at));
         (archived == target.archived).then_some(key)
     }
 
     pub(super) fn thread_menu(&mut self, target: Target, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let pin = self.checked_mark(&target).map(|key| self.thread_pinned(&key));
+        let pin = self.checked_mark(&target, cx).map(|key| self.thread_pinned(&key));
         let theme = self.theme;
         let owner = cx.entity().downgrade();
         let popup = controls::build_menu(window, cx, Some(220.0), move |mut menu, _, _| {
@@ -73,7 +114,7 @@ impl Workspace {
                 }).on_click(move |_, window, cx| {
                     owner.update(cx, |this, cx| {
                         this.close_tab_menu(window, cx);
-                        let Some(key) = this.checked_mark(&target).filter(|key| this.thread_pinned(key) == pinned) else {
+                        let Some(key) = this.checked_mark(&target, cx).filter(|key| this.thread_pinned(key) == pinned) else {
                             return this.notice_error(tr!("Search assistants again"), cx);
                         };
                         this.toggle_session_pin(&key, cx);
@@ -92,7 +133,7 @@ impl Workspace {
                 }).on_click(move |_, window, cx| {
                     owner.update(cx, |this, cx| {
                         this.close_tab_menu(window, cx);
-                        let Some(key) = this.checked_mark(&target) else {
+                        let Some(key) = this.checked_mark(&target, cx) else {
                             return this.notice_error(tr!("Search assistants again"), cx);
                         };
                         if rename {
@@ -117,7 +158,7 @@ impl Workspace {
     pub(in crate::workspace) fn assistant_thread_answered(&mut self, what: &str, state: &str, text: &str, cx: &mut Context<Self>) -> bool {
         if what != RENAME { return false }
         let key = self.assistant_destinations(cx).into_iter().filter_map(|row| row.target())
-            .find(|target| target.state().as_deref() == Some(state)).and_then(|target| self.checked_mark(&target));
+            .find(|target| target.state().as_deref() == Some(state)).and_then(|target| self.checked_mark(&target, cx));
         if let Some(key) = key {
             self.edit_thread_marks(&key, Some(text), false, cx);
             cx.notify();

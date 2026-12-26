@@ -78,7 +78,7 @@ impl Dialogue {
         let line = self.final_line.as_ref()?;
         let delegated = self.delegation.as_ref().is_some_and(|text| !text.is_empty() && *text == comparable(line));
         let local = press.as_ref().is_some_and(|window| spoken_title(line.trim(), press).is_some()
-            || sequence::pair(line, window.parse).is_some());
+            || sequence::plan(line, window.parse).is_some());
         if !local && (!delegated || !assignment::eligible(line)) { return None }
         self.consumed = true;
         Some((self.final_line.take()?, delegated))

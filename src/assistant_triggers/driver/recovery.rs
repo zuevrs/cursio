@@ -84,3 +84,56 @@ fn an_old_conversations_report_cannot_become_the_result_of_a_new_run() {
         assert!(rig.receipt(&id, 2).why.is_empty());
     });
 }
+
+#[test]
+fn another_window_handles_a_change_and_revert_before_the_first_window_checks_again() {
+    let rig = Rig::new("watch-reverted");
+    let id = rig.trigger(r#"on file_changed "assets/*.toml" debounce 15s"#);
+    rig.run(|process| {
+        rig.arm(process, &id, T0);
+        rig.sight.files("original");
+        let first = &process.driver;
+        first.step(T0 + 5);
+        rig.sight.files("delta");
+        assert!(first.step(T0 + 10).woke.is_empty());
+        rig.run(|other| {
+            for (at, content) in [(11, "delta"), (28, "original")] {
+                rig.sight.files(content);
+                assert!(other.driver.step(T0 + at).woke.is_empty());
+                assert!(matches!(other.driver.step(T0 + at + 15).woke.as_slice(), [(_, Woke::Started { .. })]));
+                rig.end(&rig.task_of(&id, rig.last(&id).n), How::Done("checked"));
+            }
+            other.driver.settle(T0 + 44);
+        });
+        let asked = rig.agents.asked();
+        rig.sight.files("delta");
+        assert!(first.step(T0 + 45).woke.is_empty());
+        rig.sight.files("intermediate");
+        assert!(first.step(T0 + 51).woke.is_empty());
+        assert_eq!(rig.agents.asked(), asked);
+        assert!(matches!(first.step(T0 + 66).woke.as_slice(), [(_, Woke::Started { .. })]));
+    });
+    rig.run(|process| assert!(process.driver.step(T0 + 91).woke.is_empty()));
+}
+
+#[test]
+fn an_older_saved_cursor_cannot_start_a_run_before_the_first_enabled_interval() {
+    let rig = Rig::new("activation-boundary");
+    let id = rig.trigger("every 37m");
+    rig.run(|process| rig.arm(process, &id, T0));
+    rig.world.triggers.change(|book| {
+        let slot = book.slot(&id)?;
+        book.trigger_mut(slot).cursor.handled = Some(T0 - 120);
+        Ok(())
+    }).unwrap();
+    let asked = rig.agents.asked();
+    let due = T0 + 37 * 60;
+    rig.run(|process| assert!(process.driver.step(due - 120).woke.is_empty()));
+    assert_eq!(rig.agents.asked(), asked);
+    rig.run(|process| assert_eq!(process.driver.step(due).woke, vec![(id.clone(), Woke::Started { n: 2 })]));
+    rig.run(|process| {
+        assert!(process.driver.step(T0).woke.is_empty());
+        assert!(process.driver.step(due).woke.is_empty());
+    });
+    assert_eq!(rig.agents.asked(), asked + 1);
+}

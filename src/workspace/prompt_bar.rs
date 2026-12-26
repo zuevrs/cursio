@@ -360,6 +360,23 @@ impl PromptBar {
         term.revive.filter(|old| *old != term.pane_id()).map(|old| pane_key(term.computer().as_deref(), old))
     }
 
+    /// The folder key is shared by other bars. Check this pane's own record before leaving.
+    pub(super) fn save_for_update(&self, state: &std::path::Path, cx: &App) -> std::io::Result<()> {
+        let words = self.editor.read(cx).value().to_string();
+        if words.trim().is_empty() && self.draft_task.is_none() {
+            return Ok(());
+        }
+        let keys = self.draft_keys(cx);
+        if words.len() > crate::scrollsave::DRAFT_MAX_BYTES {
+            return Err(std::io::ErrorKind::FileTooLarge.into());
+        }
+        crate::scrollsave::write_draft_in(state, &keys, &words)?;
+        if crate::scrollsave::read_draft_in(state, &keys[..1]).as_deref() != Some(words.as_str()).filter(|s| !s.trim().is_empty()) {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        Ok(())
+    }
+
     fn draft_save_now(&mut self, cx: &App) {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
             return;

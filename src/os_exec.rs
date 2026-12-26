@@ -319,6 +319,34 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     command
 }
 
+/// Keep the system proxy, but never inherit curl configuration or debug sinks.
+/// A caller validates each redirect before requesting another resource.
+#[cfg(target_os = "macos")]
+pub(crate) fn download_https() -> Command {
+    let mut command = command("/usr/bin/curl");
+    command.args([
+        "-q",
+        "--silent",
+        "--globoff",
+        "--proto",
+        "=https",
+        "--max-redirs",
+        "0",
+        "--connect-timeout",
+        "15",
+        "--speed-limit",
+        "1024",
+        "--speed-time",
+        "30",
+        "--user-agent",
+        "Cursio",
+        "--suppress-connect-headers",
+    ]);
+    // Do not emit TLS session keys to an inherited debugging sink.
+    command.env_remove("SSLKEYLOGFILE");
+    command
+}
+
 /// Starts no console window for the program. A Unix has no window to start for one, so nothing is asked there.
 pub fn quiet(command: &mut Command) -> &mut Command {
     #[cfg(windows)]

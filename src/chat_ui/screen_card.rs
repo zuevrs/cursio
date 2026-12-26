@@ -120,7 +120,7 @@ pub(super) fn asking_card(theme: Theme, ask: share::Ask, agent: &str, cx: &mut C
 
 /// What this Thread's card is about: a share that is asked about, one that starts, a question that a share that goes on puts to the person, or a share that is over.
 enum Shown {
-    Preview(share::Preview),
+    Preview(share::Preview, u64),
     Starting(share::Preview),
     Asking(share::Ask, String),
     Over(share::Ended),
@@ -144,14 +144,14 @@ impl ChatView {
                 return (None, ui.owner().is_none());
             }
             let shown = match ui.step() {
-                share::Step::Preview(preview) => Some(Shown::Preview(preview.clone())),
+                share::Step::Preview(preview) => Some(Shown::Preview(preview.clone(), ui.access_stamp())),
                 share::Step::Starting(preview) => Some(Shown::Starting(preview.clone())),
                 share::Step::Live(live) => live.asking.clone().filter(|_| !voiced).map(|ask| Shown::Asking(ask, live.agent.clone())),
                 share::Step::Ended(ended) => Some(Shown::Over(ended.clone())),
                 share::Step::Idle => None,
             };
             // The picture is kept only while this card is the one that shows it: a share that starts, goes on without a question or is over holds none.
-            let let_go = !matches!(&shown, Some(Shown::Preview(preview)) if preview.picture.is_some());
+            let let_go = !matches!(&shown, Some(Shown::Preview(preview, _)) if preview.picture.is_some());
             (shown, let_go)
         });
         if let_go {
@@ -160,15 +160,19 @@ impl ChatView {
         let shown = shown?;
         let theme = self.theme;
         let card = match shown {
-            Shown::Preview(preview) => {
+            Shown::Preview(preview, stamp) => {
                 let agent = preview.recipient.agent.clone();
                 let cancel = Way::new("chat-screen-cancel", tr!("Cancel"), cx.listener(|this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Cancel, window, cx)));
                 // The press that follows the picture is the yes to it, and says so: the first press only asked for the picture.
                 let go_words = if preview.picture.is_some() { tr!("Show this screen") } else { tr!("Start showing") };
-                let stamp = share::with(|ui| ui.access_stamp());
+                let session = self.share_generation(cx);
+                let recipient = agent.clone();
                 let go = Way::new("chat-screen-go", go_words, cx.listener(move |this, _: &ClickEvent, window, cx| {
                     let owner = this.share_owner(cx);
-                    if share::with(|ui| ui.is_of(&owner) && ui.access_stamp() == stamp) {
+                    let current = share::with(|ui| {
+                        ui.is_of(&owner) && ui.access_stamp() == stamp && ui.call_of(&owner).is_none_or(|id| Some(id) == this.screen_call())
+                    });
+                    if current && this.attended_agent(cx).is_some() && this.share_generation(cx) == session && this.share_agent(cx).as_ref() == Some(&recipient) {
                         this.press_share(share::Intent::Share, window, cx);
                     }
                 })).main();

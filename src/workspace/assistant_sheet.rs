@@ -161,6 +161,7 @@ pub(super) struct Sheet {
     scroll: ScrollHandle,
     folder_scroll: ScrollHandle,
     other_folder: bool,
+    multiple: bool,
     folder_request: draft::FolderRequest,
     // Arrow keys preview a choice. Escape restores the choice from before the list opened.
     before_list: Option<Preview>,
@@ -385,6 +386,7 @@ impl Sheet {
         self.fields.reach = reach;
         // A Project's assistant has one Project.
         if reach == Reach::Project {
+            self.multiple = false;
             self.fields.folders.truncate(1);
         }
         self.fault = None;
@@ -395,9 +397,9 @@ impl Sheet {
         self.folders.get(at).is_some_and(|folder| self.fields.folders.contains(folder))
     }
 
-    /// Whether the Project is ONE choice (a new assistant works in the one that is named, and a Project's own has its one) or a set of ticks (the Projects a changed personal one is allowed in).
+    // Keep quick single picks until the creator explicitly asks for a set.
     fn one_project(&self) -> bool {
-        matches!(self.form, Which::New) || self.fields.reach == Reach::Project
+        self.fields.reach == Reach::Project || (matches!(self.form, Which::New) && !self.multiple)
     }
 
     /// Chooses the Project at `at`, or ticks it or unticks it where the Projects are a set; where there is one choice the pick is the choice, and the list goes away with it.
@@ -405,13 +407,10 @@ impl Sheet {
         let Some(folder) = self.folders.get(at).cloned() else { return };
         self.folder_request.invalidate();
         self.at = at;
-        if self.one_project() {
-            self.fields.folders = vec![folder];
+        let single = self.one_project();
+        draft::pick(&mut self.fields.folders, folder, single);
+        if single {
             self.open = None;
-        } else if self.fields.folders.contains(&folder) {
-            self.fields.folders.retain(|have| *have != folder);
-        } else {
-            self.fields.folders.push(folder);
         }
         self.fault = None;
         self.refused = None;
@@ -508,7 +507,7 @@ impl Sheet {
 
 /// What a change does, in words.
 fn consequence_words(consequence: &Consequence) -> String {
-    let folder = |root: &str| Path::new(root).file_name().map_or_else(|| root.to_string(), |name| name.to_string_lossy().into_owned());
+    let folder = |root: &str| crate::report::redact(root).replace(char::is_control, " ");
     match consequence {
         Consequence::Renamed { was } => tr_f!("The name \"{was}\" stays taken by it, so no other assistant gets it by chance", was = was),
         Consequence::NewAgent { part: Part::Talks, was, now, conversations: 0 } => tr_f!("{now} talks in its Thread in place of {was}", now = now, was = was),
@@ -778,6 +777,7 @@ impl Workspace {
             scroll: ScrollHandle::new(),
             folder_scroll: ScrollHandle::new(),
             other_folder: false,
+            multiple: false,
             folder_request: draft::FolderRequest::default(),
             before_list: None,
             body_scroll: ScrollHandle::new(),
@@ -935,7 +935,15 @@ impl Workspace {
                     // `Create & open`: its Thread opens with the keyboard in the message field, and nothing is sent. Where its agent cannot be started the assistant is made all the same and
                     // the window says what is the matter, so that what was typed is not lost.
                     Which::New => {
-                        self.talk_to_assistant(id.as_str(), window, cx);
+                        // A new set has no previous conversation. Start in the first
+                        // explicit pick even when the window is in an unrelated folder.
+                        if fields.folders.len() > 1 {
+                            let first = crate::assistants::id::ProjectId::of(&host, &fields.folders[0]);
+                            let action = self.assistant_act_in(id.as_str(), Some(&first), cx);
+                            self.assistant_do(action, window, cx);
+                        } else {
+                            self.talk_to_assistant(id.as_str(), window, cx);
+                        }
                         self.focus_current(window, cx);
                     }
                     Which::Edit { .. } => {
@@ -1573,7 +1581,24 @@ impl Workspace {
                     }
                     this.assistant_sheet_go(Stop::Projects, window, cx);
                 }));
-                probe::named(button, || id.to_string()).into_any_element()
+                let done = probe::named(button, || id.to_string());
+                if none_allowed && sheet.one_project() {
+                    let add = "assistant-sheet-multiple";
+                    let multiple = widgets::button(add, tr!("Select multiple"), widgets::Kind::Secondary, theme)
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            if let Some(sheet) = this.assistants.sheet.as_mut()
+                                && sheet.open == Some(Stop::Projects) && sheet.fields.reach == Reach::Personal
+                            {
+                                sheet.cancel_list();
+                                sheet.multiple = true;
+                                this.assistant_sheet_open_list(Stop::Projects, window, cx);
+                            }
+                        }));
+                    div().flex().gap(px(design::SM)).child(probe::named(multiple, || add.to_string())).child(done).into_any_element()
+                } else {
+                    done.into_any_element()
+                }
             });
             self.assistant_pick_card_of("assistant-sheet-folders", line_width, None, Some(&sheet.folder_scroll), folder_limit, rows, done)
         });
@@ -1738,9 +1763,10 @@ impl Workspace {
         };
 
         // What saving would do to what it already has.
-        let changes: Vec<gpui_kit::AnyElement> = logic::consequences(&sheet.base, &sheet.form, &sheet.fields)
-            .iter()
-            .map(|consequence| note(consequence_words(consequence), theme.text_dim))
+        let consequences = logic::consequences(&sheet.base, &sheet.form, &sheet.fields);
+        let removes_access = consequences.iter().any(|change| matches!(change, Consequence::TakenBack { .. }));
+        let changes: Vec<gpui_kit::AnyElement> = consequences.iter()
+            .map(|change| note(consequence_words(change), if matches!(change, Consequence::TakenBack { .. }) { theme.warn } else { theme.text_dim }))
             .collect();
         // What is wrong is said ONCE: the refusal of the last press of the button, and not a second line about the same thing under it.
         let fault = sheet.fault.clone().map(|words| note(words, theme.danger));
@@ -1840,7 +1866,9 @@ impl Workspace {
         .child(head)
         .child(body)
         .child(anatomy::foot([
-            div().flex_1().min_w_0().children(fault).into_any_element(),
+            div().flex_1().min_w_0().children(fault).when(removes_access, |foot| {
+                foot.child(probe::named(anatomy::sub(theme.warn).child(tr!("Running tasks will continue.")), || "assistant-sheet-running".to_string()))
+            }).into_any_element(),
             save.into_any_element(),
         ]));
         Some(
@@ -2020,9 +2048,10 @@ impl Workspace {
                     return;
                 }
                 match result {
-                    Ok(Ok(answer)) => match answer.and_then(|paths| paths.into_iter().next()) {
-                        Some(folder) => this.assistant_sheet_take_folder(owner, folder, window, cx),
-                        None => this.assistant_sheet_go(Stop::Projects, window, cx),
+                    Ok(Ok(answer)) => match answer.as_deref() {
+                        Some([folder]) => this.assistant_sheet_take_folder(owner, folder.clone(), window, cx),
+                        None | Some([]) => this.assistant_sheet_go(Stop::Projects, window, cx),
+                        _ => this.assistant_folder_error(window, cx),
                     },
                     _ => this.assistant_folder_error(window, cx),
                 }

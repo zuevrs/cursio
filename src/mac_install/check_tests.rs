@@ -220,3 +220,94 @@ fn a_redirected_program_or_version_folder_never_runs_or_removes_the_other_copy()
     assert!(check(&world.root, &world.app, VERSION, 1, never).is_err());
     assert!(other.join("Cursio.app").is_dir());
 }
+
+#[cfg(unix)]
+#[test]
+fn the_copy_at_confirmation_is_the_one_checked_even_across_a_cancel_and_retry() {
+    let world = world("mac-restart-verified", "North Star.app", IDENTIFIER);
+    let copy = world.copy(VERSION, &info(IDENTIFIER, "pilot", VERSION), Some("pilot"));
+    let seal = copy.join("Contents/_CodeSignature/CodeResources");
+    std::fs::create_dir_all(seal.parent().unwrap()).unwrap();
+    std::fs::write(&seal, b"resource manifest").unwrap();
+    let verify = || super::check_restart(&world.root, &world.app, VERSION, 12, says(VERSION, 12)).unwrap().1;
+    let verified = verify();
+    let other = world.root.join("second copy.app");
+    std::fs::rename(&copy, &other).unwrap();
+    world.copy(VERSION, &info(IDENTIFIER, "pilot", VERSION), Some("pilot"));
+    assert!(verified.replace(&world.root, &world.app, VERSION).is_err());
+    assert!(!super::previous_dir(&world.root).exists());
+    std::fs::rename(&copy, world.root.join("unverified.app")).unwrap();
+    std::fs::rename(&other, &copy).unwrap();
+    std::fs::write(&seal, b"different manifest").unwrap();
+    assert!(verified.replace(&world.root, &world.app, VERSION).is_err());
+    let verified = verify();
+    let next = verified.replace(&world.root, &world.app, VERSION).unwrap();
+    assert!(check(&world.root, &world.app, VERSION, 12, never).is_err());
+    next.undo(&world.root, &world.app, VERSION).unwrap();
+    drop(next);
+    let retry = verified.replace(&world.root, &world.app, VERSION).unwrap();
+    assert_eq!(std::fs::read(world.app.join("Contents/_CodeSignature/CodeResources")).unwrap(), b"different manifest");
+    let moved = world.root.join("moved.app");
+    std::fs::rename(&world.app, &moved).unwrap();
+    std::fs::create_dir(&world.app).unwrap();
+    assert!(retry.undo(&world.root, &world.app, VERSION).is_err());
+    assert!(world.app.read_dir().unwrap().next().is_none());
+    assert!(super::previous_of(&world.root, &world.app).unwrap().is_dir());
+    assert!(moved.join("Contents/MacOS/pilot").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn replacing_a_program_during_the_probe_invalidates_even_a_matching_reply() {
+    let world = world("mac-restart-mid-check", "Orchid.app", IDENTIFIER);
+    let copy = world.copy(VERSION, &info(IDENTIFIER, "petal", VERSION), Some("petal"));
+    let result = super::check_restart(&world.root, &world.app, VERSION, 9, |program| {
+        std::fs::rename(program, world.root.join("asked")).unwrap();
+        std::fs::write(program, b"another program").unwrap();
+        Ok(Said { version: VERSION.into(), wire: 9 })
+    });
+    assert!(result.is_err());
+    assert_eq!(std::fs::read(copy.join("Contents/MacOS/petal")).unwrap(), b"another program");
+    assert!(!super::previous_dir(&world.root).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_probe_cannot_discard_the_next_windows_copy_or_its_siblings() {
+    let world = world("mac-probe-lost", "Pine.app", IDENTIFIER);
+    let copy = world.copy(VERSION, &info(IDENTIFIER, "leaf", VERSION), Some("leaf"));
+    let sibling = copy.with_file_name("Another.app");
+    std::fs::create_dir(&sibling).unwrap();
+    let result = check(&world.root, &world.app, VERSION, 23, |_| {
+        std::fs::rename(&copy, world.root.join("first.app")).unwrap();
+        world.copy(VERSION, &info(IDENTIFIER, "branch", VERSION), Some("branch"));
+        Err("probe cancelled".into())
+    });
+    assert!(result.is_err());
+    assert!(copy.join("Contents/MacOS/branch").is_file());
+    assert!(check(&world.root, &world.app, VERSION, 23, |_| Err("refused".into())).is_err());
+    assert!(!copy.exists());
+    assert!(sibling.is_dir());
+}
+
+#[cfg(unix)]
+#[test]
+fn only_the_placed_bundle_can_finish_the_retry_and_release_the_backup() {
+    let world = world("mac-restart-handshake", "Sunrise.app", IDENTIFIER);
+    world.copy(VERSION, &info(IDENTIFIER, "dawn", VERSION), Some("dawn"));
+    let sibling = world.root.join("Other/Sunrise.app");
+    std::fs::create_dir_all(&sibling).unwrap();
+    let (_, verified) = super::check_restart(&world.root, &world.app, VERSION, 5, says(VERSION, 5)).unwrap();
+    let restart = verified.replace(&world.root, &world.app, VERSION).unwrap();
+    let pending = super::pending_file(&world.root);
+    let marker = super::relaunch::marker_for(&world.app, VERSION).unwrap();
+    std::fs::write(&pending, &marker).unwrap();
+    drop(restart);
+    assert!(!super::relaunch::acknowledge(&world.root, VERSION, || Some(sibling.clone())));
+    assert!(super::prepare_sweep(&world.root).is_err());
+    assert_eq!(std::fs::read_to_string(&pending).unwrap(), marker);
+    assert!(super::relaunch::acknowledge(&world.root, VERSION, || Some(world.app.clone())));
+    assert!(!super::relaunch::acknowledge(&world.root, VERSION, || Some(world.app.clone())));
+    assert!(super::previous_of(&world.root, &world.app).unwrap().join("Contents/Info.plist").is_file());
+    assert!(sibling.is_dir());
+}

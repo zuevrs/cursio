@@ -528,6 +528,8 @@ impl Shell {
         let mut turns = turns;
         // What was said yes to for hearing online (Windows) is the engine's too, for as long as this window is; a language that needs it is refused, in words, where it was not.
         turns.allow_online(self.talk.online_ok);
+        #[cfg(windows)]
+        turns.reply_voice(&self.config.voice);
         match turns.start(target.binding.clone(), config.for_system_call(), target.look(), now) {
             Ok(_) => {}
             Err(_) => {
@@ -539,7 +541,7 @@ impl Shell {
         // What is said is heard by the screen control of the Thread first, where the host has one (`ears.rs`).
         turns.conversation(self.config.voice.conversation_port, &self.config.voice.conversation_model);
         #[cfg(target_os = "macos")]
-        turns.realtime(&self.config.voice);
+        turns.reply_voice(&self.config.voice);
         // The first sound can arrive before the first periodic look. Give the controller this Thread's actual state before opening the microphone.
         self.call_works(&workspace, pane, &target.look(), cx);
         turns.overhear(self.call_ears(&workspace, pane, cx));
@@ -597,6 +599,23 @@ impl Shell {
     /// keyboard, where it was on a button of the strip, is the Thread's again (`ChatView::call_pressed`).
     pub(super) fn end_call(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.finish_call(self.call_clock(), cx);
+    }
+
+    // A live call captured the old port and voice. Drop the current reply without replaying it.
+    #[cfg(any(target_os = "macos", windows))]
+    pub(super) fn revoke_speech_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if let Some(direct) = self.talk.direct.as_mut() {
+            direct.stop_synthesis();
+            return;
+        }
+        let voice = self.config.voice.clone();
+        self.call_do(window, cx, move |turns, now| {
+            if !turns.local_service() { return None; }
+            let action = if turns.snapshot(now).is_some_and(|s| s.saying.is_some()) { turns.interrupt(now) } else { None };
+            turns.reply_voice(&voice);
+            action
+        });
     }
 
     fn finish_call(&mut self, now: Instant, cx: &mut Context<Self>) {

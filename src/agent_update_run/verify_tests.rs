@@ -464,3 +464,74 @@ esac
     });
     assert!(dirs[0].join("once").is_dir());
 }
+
+#[test]
+fn an_interrupted_shim_must_verify_again_before_a_stale_offer_can_clear() {
+    let computer = Computer::new("shim-restart");
+    let dirs = [computer.root().join("shadow"), computer.root().join("selected & $tools")];
+    for dir in &dirs {
+        std::fs::create_dir(dir).unwrap();
+    }
+    let chosen = dirs[1].join("omp");
+    crate::testkit::stage::executable(&dirs[0].join("omp"), r#"#!/bin/sh
+cd "${0%/*}" || exit 1
+echo unexpected > touched
+echo 41.5.6
+"#.to_string());
+    crate::testkit::stage::executable(&chosen, r#"#!/bin/sh
+cd "${0%/*}" || exit 1
+case "$1" in
+--version)
+    if [ -f partial ]; then
+        if [ -f probed ]; then exit 6; fi
+        echo seen > probed
+    fi
+    read version < current && echo "$version" ;;
+update)
+    echo attempt >> calls
+    echo 27.3.8 > staged
+    if [ -f interrupt ]; then exit 7; fi
+    mv staged current || exit 3
+    echo pending > partial ;;
+*) exit 2 ;;
+esac
+"#.to_string());
+    let file = |name: &str| dirs[1].join(name);
+    std::fs::write(file("current"), "26.0.5\n").unwrap();
+    std::fs::write(file("interrupt"), []).unwrap();
+    let line = vec![chosen.display().to_string(), "--mode".into(), "rpc".into()];
+    let way = fake_update::way(&[&dirs[0], &dirs[1]], AMPLE).with_line(line.clone());
+    let wrong = super::in_place::for_offer(&way, VendorId::Omp, "claude update", &dirs, None, None);
+    assert_eq!(wrong, State::NeedsTerminal(Needs::Way));
+    assert!(!file("calls").exists());
+    let press = || {
+        let way = fake_update::way(&[&dirs[0], &dirs[1]], AMPLE).with_line(line.clone());
+        super::in_place::for_offer(&way, VendorId::Omp, "omp update", &dirs, Some("26.0.5"), Some("27.3.8"))
+    };
+    assert!(matches!(press(), State::Failed { .. }));
+    assert_eq!(std::fs::read(file("current")).unwrap(), b"26.0.5\n");
+    std::fs::remove_file(file("interrupt")).unwrap();
+    assert!(matches!(press(), State::Failed { .. }));
+    // A fresh attempt also gets one good reading before the shim fails.
+    std::fs::remove_file(file("probed")).unwrap();
+    assert!(matches!(press(), State::Failed { .. }));
+    std::fs::remove_file(file("probed")).unwrap();
+    assert!(super::in_place::terminal_version(VendorId::Omp, &dirs, None, &line).is_err());
+    std::fs::remove_file(file("partial")).unwrap();
+    assert_eq!(press(), State::Done { now: "27.3.8".into() });
+    assert_eq!(runs(&file("calls")), 2);
+    assert!(!dirs[0].join("touched").exists());
+}
+
+#[test]
+fn a_new_path_winner_with_an_identical_version_cannot_verify_the_selected_copy() {
+    let computer = Computer::new("same-version-shadow");
+    let dirs = [computer.root().join("selected"), computer.root().join("other")];
+    for dir in &dirs {
+        std::fs::create_dir(dir).unwrap();
+        crate::testkit::stage::executable(&dir.join("omp"), "#!/bin/sh\necho 32.7.4\n".to_string());
+    }
+    let state = super::in_place::tied_to_thread(State::Done { now: "32.7.4".into() }, &fake_update::way(&[&dirs[0]], AMPLE),
+        VendorId::Omp, Some(&dirs[1].join("omp")), &dirs);
+    assert!(matches!(state, State::Failed { .. }));
+}

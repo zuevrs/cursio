@@ -202,3 +202,39 @@ fn the_unit_and_the_place_tell_where_a_reading_is() {
     assert_eq!(reading.unit(), Some(1));
     assert_eq!(reading.progress(), (1, 3));
 }
+
+#[test]
+fn a_pending_failure_or_external_cut_wins_over_pause_and_resume() {
+    for (event, end) in [
+        (Spoke::Cut, End::Taken),
+        (Spoke::Failed(NoVoice::Unavailable), End::Failed(Why::Voice(NoVoice::Unavailable))),
+    ] {
+        let script = Script::default();
+        let mut voice = script.voice();
+        let mut passage = reading(THREE);
+        passage.begin(&mut voice);
+        script.tell_late(script.live().unwrap(), event);
+        passage.pause(&mut voice);
+        passage.resume(&mut voice);
+        assert_eq!(passage.stage(), &Stage::Over(end));
+        assert_eq!(script.said().len(), 1);
+    }
+}
+
+#[test]
+fn an_accepted_piece_that_never_sounded_is_not_a_success() {
+    for pause in [false, true] {
+        let script = Script::default();
+        let mut voice = script.voice();
+        let mut passage = reading("Will the device speak?");
+        passage.begin(&mut voice);
+        let missing = NoVoice::Language("fr-CA".into());
+        script.tell_late(script.live().unwrap(), Spoke::Failed(missing.clone()));
+        if pause {
+            passage.pause(&mut voice);
+        } else {
+            assert!(passage.tick(&mut voice));
+        }
+        assert_eq!(passage.stage(), &Stage::Over(End::Failed(Why::Voice(missing))));
+    }
+}

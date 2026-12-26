@@ -360,10 +360,7 @@ pub fn can_write_into(dir: &Path, enter: bool) -> bool {
 
 /// Whether the two names are one file: on a Unix the same device and the same inode, so that a hard link to a file is that file, and on
 /// Windows the same place once the links on the way are followed (a hard link there is not told from another file: the system's
-/// own number for one is not in the standard library yet). A name that is not there is no file. No code of the product asks yet (the two
-/// places that tell folders apart want a number to keep in a set, which is `file_identity`), so only the tests do; the first place that
-/// asks takes the `cfg(test)` off.
-#[cfg(test)]
+/// own number for one is not in the standard library yet). A name that is not there is no file.
 pub fn same_file(a: &Path, b: &Path) -> bool {
     #[cfg(unix)]
     {

@@ -175,3 +175,35 @@ fn replacing_a_missing_agent_focuses_the_list_and_preserves_the_role(cx: &mut Te
     press(cx, handle, "escape");
     assert!(store.read().active().next().is_none());
 }
+
+#[gpui_kit::test]
+fn create_with_several_projects_retries_a_bad_picker_and_discards_the_set_on_cancel(cx: &mut TestAppContext) {
+    let _no_programs = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "sheet-set", &[(3875, "draft")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["codex"]);
+    let first = project_folder("amber");
+    let second = project_folder("indigo");
+    cx.update(|cx| ws.update(cx, |ws, _| ws.projects.recents = Recents::new(std::slice::from_ref(&first))));
+    arrived(cx, handle, "side-assistants-new");
+    click(cx, handle, "side-assistants", "side-assistants-new");
+    arrived(cx, handle, "assistant-sheet");
+    let folders = |cx: &mut TestAppContext| ws.read_with(cx, |ws, _| ws.assistants.sheet.as_ref().unwrap().fields.folders.clone());
+    click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-multiple");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-folder-0");
+    let answer = |cx: &mut TestAppContext, paths: Vec<PathBuf>| {
+        press(cx, handle, "end");
+        press(cx, handle, "enter");
+        assert!(cx.did_prompt_for_paths());
+        cx.simulate_path_prompt_response(move |_| Some(paths.clone()));
+        cx.run_until_parked();
+    };
+    answer(cx, vec![first.clone(), second.clone()]);
+    assert_eq!(folders(cx), [first.clone()]);
+    click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
+    answer(cx, vec![second.clone()]);
+    assert_eq!(folders(cx), [first, second]);
+    click(cx, handle, "assistant-sheet", "assistant-sheet-cancel");
+    assert!(store.read().active().next().is_none());
+}

@@ -969,6 +969,7 @@ fn history_row(at: i64, outcome: Outcome, spend: Spend, repeats: u32, thread: Op
         spend,
         source: thread.map(|thread| Source { host: String::new(), agent: "claude".into(), thread: thread.into(), message: None, task: None, title: "A run".into(), at: at as u64 }),
         trigger: None,
+        wake: None,
     }
 }
 

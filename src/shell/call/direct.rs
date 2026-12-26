@@ -205,6 +205,13 @@ pub(super) struct Direct {
 }
 
 impl Direct {
+    #[cfg(target_os = "macos")]
+    pub(super) fn stop_synthesis(&mut self) {
+        if let Some(job) = &mut self.tasks.running && job.reading.take().is_some() {
+            job.pending = Some(Status::Replied);
+        }
+    }
+
     pub(super) fn offer(target: &call::Target) -> Option<Self> {
         let b = &target.binding;
         if b.agent != Agent::Codex || !b.host.is_empty() || !b.account.is_empty()

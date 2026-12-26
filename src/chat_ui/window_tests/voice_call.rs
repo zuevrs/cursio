@@ -106,7 +106,7 @@ fn words_that_wait_for_the_agent_stand_before_a_spoken_message_which_does_not_ju
     let _link = crate::terminal::pretend_link_up();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Claude Code")]);
     a_draft(cx, handle, &view);
-    cx.update(|cx| view.update(cx, |view, _| view.held.push(held::Held { words: "first".into(), files: Vec::new() })));
+    cx.update(|cx| view.update(cx, |view, cx| view.hold("first".into(), Vec::new(), cx)));
     forget_told();
     assert_eq!(said_by_voice(cx, &view, WORDS), Err(Refusal::QueueWaits), "a line waits");
     assert!(said_so().is_empty(), "{:?}", said_so());

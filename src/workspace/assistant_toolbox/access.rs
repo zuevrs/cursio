@@ -19,11 +19,21 @@ pub(crate) fn tool(title: &str) -> Option<String> {
             .then(|| title.to_owned());
     }
     let (server, name) = crate::chat_tools::server_and_tool(title)?;
+    named_tool(server, name)
+}
+
+pub(super) fn named_tool(server: &str, name: &str) -> Option<String> {
     let clean = |part: &str| super::names::identifier(part).filter(|id| id == part);
     Some(format!("{} · {}", clean(server)?, clean(name)?))
 }
 
+// Outside both wire namespaces. Reset clears this restriction alongside live blocks.
+pub(super) const NO_LAUNCH_TOOLS: &str = "launch:none";
+
 fn valid(key: &str) -> bool {
+    if key == NO_LAUNCH_TOOLS {
+        return true;
+    }
     if key.starts_with("mcp__") && !key.contains(" · ") {
         return tool(key).as_deref() == Some(key);
     }
@@ -92,6 +102,37 @@ pub(super) fn blocked(id: &str) -> Result<Policy, ()> {
     load(&folder(), id)
 }
 
+// Apply the ceiling after resolving the assistant, before normal project defaults.
+// The last Cursio scope wins. Never edit adapter arguments or a quoted separator.
+fn restrict_line(policy: Result<Policy, ()>, mut line: String) -> Option<String> {
+    if policy.is_ok_and(|policy| !policy.keys.contains(NO_LAUNCH_TOOLS)) {
+        return Some(line);
+    }
+    crate::agents::acp_command_of(&line)?;
+    let mut rest = line.as_str();
+    loop {
+        let (word, quoted, tail) = crate::agents::first_word(rest)?;
+        if !quoted && word == "--" {
+            let at = line.len() - rest.len();
+            line.insert_str(at, " --tools none");
+            return Some(line);
+        }
+        rest = tail;
+    }
+}
+
+pub(crate) fn launch(id: &str, line: String) -> Option<String> {
+    restrict_line(blocked(id), line)
+}
+
+pub(crate) fn resume(id: &str, past: &crate::sessions::Past, line: Option<String>) -> Option<Option<String>> {
+    let policy = blocked(id);
+    if policy.as_ref().is_ok_and(|policy| !policy.keys.contains(NO_LAUNCH_TOOLS)) {
+        return Some(line);
+    }
+    restrict_line(policy, line.or_else(|| past.product.resume_as_chat(&past.id))?).map(Some)
+}
+
 pub(crate) fn permits(id: &str, key: &str) -> bool {
     valid(key) && blocked(id).is_ok_and(|policy| !policy.keys.contains(key))
 }
@@ -143,6 +184,26 @@ pub(super) fn apply(id: &str, expected: &Policy, key: Option<&str>, current: imp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_cap_survives_reload_and_reset_restores_the_original_adapter() {
+        let root = std::env::temp_dir().join(format!("toolbox-launch-{}", std::process::id()));
+        let line = r#"cursio acp --name "Label -- extra" --tools read -- adapter --tools all"#;
+        let run = |id| restrict_line(load(&root, id), line.to_owned()).unwrap();
+        change(&root, "alpha", NO_LAUNCH_TOOLS, false).unwrap();
+        let capped = run("alpha");
+        assert_eq!(capped, run("alpha"));
+        assert_eq!(capped, line.replace(" -- adapter", " --tools none -- adapter"));
+        assert_eq!(run("beta"), line);
+        assert!(restrict_line(Err(()), "other -- adapter".into()).is_none());
+        assert_eq!(restrict_line(Err(()), line.into()).unwrap(), capped);
+        let before = load(&root, "alpha").unwrap();
+        assert!(super::change(&root, "alpha", &before, None, || false).is_err());
+        assert_eq!(run("alpha"), capped);
+        super::change(&root, "alpha", &before, None, || true).unwrap();
+        assert_eq!(run("alpha"), line);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     fn change(root: &Path, id: &str, key: &str, denied: bool) -> Result<(), ()> {
         let snapshot = load(root, id)?;

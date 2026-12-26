@@ -34,9 +34,19 @@ mod scope;
 use crate::assistant_tasks::evidence::{Found as Observation, Look, Witness, Why, look};
 use crate::assistant_tasks::record::{AskState, FollowState, Operation, Place};
 
+// Delivery changes the phase and the report. Bind the observation to the
+// launch fields that must survive that transition, including the caller's grant.
+fn launch_key(task: &Operation) -> Option<String> {
+    let child = task.child.as_ref()?;
+    let fields = (
+        (&task.id, &task.owner, &task.project, &task.folder, &task.host, &task.account, &task.caller, &task.executor),
+        (&task.place, child, task.round, task.attempt, &task.digest, task.made, &task.access, &task.grant),
+    );
+    Some(crate::sha256::hex(&serde_json::to_vec(&fields).ok()?))
+}
+
 pub(super) struct Capture {
-    task: OperationId,
-    round: u32,
+    launch: String,
     cwd: String,
     calls: Vec<chat::Item>,
 }
@@ -44,8 +54,7 @@ pub(super) struct Capture {
 /// Keep the observation made before delivery. A parent can open the report
 /// while the dispatcher is returning, or edit the tree immediately afterwards.
 pub(super) struct Snapshot {
-    task: OperationId,
-    round: u32,
+    launch: String,
     folder: WorktreeId,
     found: Observation,
 }
@@ -68,14 +77,14 @@ fn inspect(stores: &Stores, task: &Operation) -> Option<Snapshot> {
     let place = task.place.as_ref()?;
     let folder = WorktreeId::of_task(task)?;
     let Look::Seen(seen) = look(task, stores.tasks.now(), &stores.people, &ProjectTree(task)) else { return None };
-    let allowed = |name: &str| scope::contains(Path::new(&place.path), Path::new(&place.cwd), name);
+    let allowed = |name: &str| scope::attributable(Path::new(&place.path), Path::new(&place.cwd), name);
     if seen.changes.partly || seen.changes.totals.odd > 0 || seen.anchor.dirty.partly || !seen.patch.whole
         || seen.changes.files.iter().any(|file| !allowed(&file.path) || file.was.as_deref().is_some_and(|old| !allowed(old)))
         || WorktreeId::of_task(task) != Some(folder)
     {
         return None;
     }
-    Some(Snapshot { task: task.id.clone(), round: task.round, folder, found: Observation {
+    Some(Snapshot { launch: launch_key(task)?, folder, found: Observation {
         anchor: seen.anchor, changes: seen.changes, patch: seen.patch,
     } })
 }
@@ -107,7 +116,7 @@ pub(super) fn handoff(stores: &Stores, link: &Link, how: Ending, words: String, 
         return (Ending::Blocked, tr!("The assistant needs an answer before work can continue").to_string(), None);
     }
     let folder = task.place.as_ref().map_or(task.folder.as_str(), |place| place.cwd.as_str());
-    let here = captured.is_some_and(|seen| seen.task == task.id && seen.round == task.round
+    let here = captured.is_some_and(|seen| launch_key(task).as_ref() == Some(&seen.launch)
         && scope::same_folder(Path::new(folder), Path::new(&seen.cwd)));
     if !here {
         return (Ending::Blocked, tr!("The helper finished in a different folder. Check its Thread and try again").to_string(), None);
@@ -325,9 +334,7 @@ fn check_counts(checks: Tally) -> String {
     parts.join(" · ")
 }
 
-use crate::assistant_tasks::evidence::saved::{Proof, identity};
-#[cfg(test)]
-use crate::assistant_tasks::evidence::saved::saved_paths;
+use crate::assistant_tasks::evidence::saved::{Proof, identity, saved_paths};
 
 /// A later round may reuse the same session and command names.
 /// Without its user turn the previous calls cannot prove anything about it.
@@ -360,6 +367,57 @@ fn permitted_for(people: &People, task: &crate::assistant_tasks::record::Operati
             && binding.who.agent == task.caller.agent && binding.who.account == task.account
             && binding.conversation.as_deref() == Some(task.caller.thread.as_str())
     }))
+}
+
+/// Rebuild the manifest from the scoped Git observation. A saved path can
+/// describe an older round even when the file count has stayed the same.
+fn review_paths(task: &Operation, result: &Assessment) -> Vec<String> {
+    let Some(place) = task.place.as_ref() else { return Vec::new() };
+    let root = Path::new(&place.path);
+    let cwd = Path::new(&place.cwd);
+    let agreed = crate::assistant_tasks::evidence::Agreed::of(place);
+    let safe = |name: &str| {
+        scope::attributable(root, cwd, name) && crate::report::redact(name) == name
+            && !saved_paths(&place.path, agreed.as_ref(), std::iter::once(name)).is_empty()
+    };
+    result.details.files.rows.iter().filter_map(|row| {
+        let change = &row.change;
+        if !safe(&change.path) {
+            return None;
+        }
+        let name = match &change.was {
+            Some(old) if safe(old) => format!("{old} → {}", change.path),
+            Some(_) => return None,
+            None => change.path.clone(),
+        };
+        Some(match (change.added, change.removed) {
+            (Some(added), Some(removed)) => format!("+{added} −{removed}  {name}"),
+            _ => name,
+        })
+    }).collect()
+}
+
+// A review is local feedback on one completed edit. It grants no permission
+// to run another turn or apply a patch. Reobserve on the worker at the press.
+fn reviewable(task: &Operation, proof: &Proof, result: &Assessment, shown: usize) -> bool {
+    task.access == Access::Edit && task.outcome == Some(crate::assistant_tasks::phase::Outcome::Done)
+        && task.is_settled() && task.stopping.is_none() && task.tree.is_some()
+        && task.tree == WorktreeId::of_task(task) && proof.files > 0 && shown == proof.files
+        && proof.paths.len() == shown && proof.matches(result) && result.summary.files.odd == 0
+        && result.details.files.rows.iter().all(|row| row.change.form == crate::assistant_tasks::evidence::Form::Text)
+        && result.details.files.rows.iter().map(|row| &row.change.path).eq(proof.paths.iter())
+}
+
+pub(super) fn record_review(stores: &Stores, task: &Operation, approve: bool) -> bool {
+    if !permitted_for(&stores.people, task, true) || stores.tasks.read().get(&task.id) != Some(task) {
+        return false;
+    }
+    let Some(proof) = Proof::read(task) else { return false };
+    let facts = Told { folder: task.tree, ..Told::default() };
+    let result = assess(task, stores.tasks.now(), &stores.people, &ProjectTree(task), &facts);
+    reviewable(task, &proof, &result, review_paths(task, &result).len())
+        && permitted_for(&stores.people, task, true)
+        && proof.record_review(&stores.tasks, task, &stores.people, approve)
 }
 
 /// A stored count describes the completed round. The detailed view checks
@@ -425,12 +483,15 @@ impl Workspace {
         }
         let pane = self.delegate_pane_of(&link.thread, &link.agent, cx)?;
         let terminal = self.panes.get(&pane)?.terminal.read(cx);
+        if self.assistant_waits_for_tie(pane) || !Self::assistant_agent_matches(terminal, &task.executor.agent) {
+            return None;
+        }
         let log = terminal.chat()?;
         if log.working.is_some() || log.asked().is_some() || terminal.session()? != task.child.as_ref()?.native.as_str() {
             return None;
         }
         let calls = result_calls(log, task.round)?;
-        Some(Capture { task: task.id.clone(), round: task.round, cwd: log.cwd.clone(), calls })
+        Some(Capture { launch: launch_key(task)?, cwd: log.cwd.clone(), calls })
     }
 
     pub(super) fn delegate_collect(stores: &Stores, link: &Link, captured: Option<Capture>, snapshot: Option<Snapshot>) {
@@ -441,7 +502,7 @@ impl Workspace {
         {
             return;
         }
-        if captured.as_ref().is_some_and(|seen| seen.task != task.id || !same_round(Some(seen.round), task.round)) {
+        if captured.as_ref().is_some_and(|seen| launch_key(task).as_ref() != Some(&seen.launch)) {
             return;
         }
         let thread = captured.as_ref()
@@ -449,7 +510,7 @@ impl Workspace {
         let facts = Told { thread, folder: task.tree, ..Told::default() };
         let git = ProjectTree(task);
         let witness: &dyn Witness = match snapshot.as_ref() {
-            Some(saved) if saved.task == task.id && saved.round == task.round && Some(saved.folder) == task.tree => saved,
+            Some(saved) if launch_key(task).as_ref() == Some(&saved.launch) && Some(saved.folder) == task.tree => saved,
             Some(_) => return,
             None => &git,
         };
@@ -476,14 +537,15 @@ impl Workspace {
                 let Some(proof) = Proof::read(&task) else {
                     let report = task.report.as_ref()?;
                     let (_, said) = row_words(report.kind, &report.text, report.cut);
-                    return Some(vec![saved_checks(Tally::default(), false), tr!("Changes unverified").to_string(), said]);
+                    return Some((vec![saved_checks(Tally::default(), false), tr!("Changes unverified").to_string(), said], false));
                 };
                 let facts = Told { folder: task.tree, ..Told::default() };
                 let result = assess(&task, stores.tasks.now(), &stores.people, &ProjectTree(&task), &facts);
                 if result.summary.gaps.contains(&Gap::Withheld) {
                     return None;
                 }
-                let same = proof.matches(&result) && task.tree.is_some() && WorktreeId::of_task(&task) == task.tree;
+                let original_tree = task.tree.is_some() && WorktreeId::of_task(&task) == task.tree;
+                let same = original_tree && proof.matches(&result);
                 let files = proof.files;
                 let changed = match &result.summary.standing {
                     Standing::Unavailable { .. } => tr!("Changed files unavailable").to_string(),
@@ -495,26 +557,50 @@ impl Workspace {
                 let report = task.report.as_ref()?;
                 let (_, said) = row_words(report.kind, &report.text, report.cut);
                 let mut lines = vec![saved_checks(proof.checks, same), changed, said];
-                if files != proof.paths.len() || proof.partial {
+                let paths = review_paths(&task, &result);
+                if files != proof.paths.len() || proof.partial || paths.len() != result.summary.files.files
+                    || result.summary.gaps.contains(&Gap::Partly) {
                     lines.push(tr!("Changes unverified").to_string());
                 }
+                let can_review = same && reviewable(&task, &proof, &result, paths.len());
                 if same {
-                    lines.extend(proof.paths.iter().cloned());
+                    lines.extend(paths);
+                } else if original_tree && proof.has_snapshot() && !proof.partial
+                    && let Standing::Stale { causes } = &result.summary.standing
+                    && !causes.iter().any(|cause| matches!(cause, crate::assistant_tasks::evidence::Cause::Other { .. }))
+                {
+                    lines.push(tr!("Current Worktree changes").to_string());
+                    lines.extend(paths);
                 }
-                Some(lines)
+                if original_tree && let Some(revision) = result.summary.revision.as_deref()
+                    && matches!(revision.len(), 40 | 64) && revision.bytes().all(|byte| byte.is_ascii_hexdigit())
+                {
+                    lines.push(tr_f!("Worktree HEAD · {revision}", revision = revision));
+                }
+                if (can_review || !same) && let Some(approved) = proof.reviewed(&task) {
+                    let decision = if approved { tr!("Review approved").to_string() } else { tr!("Review declined").to_string() };
+                    lines.push(if can_review { decision } else { format!("{} · {decision}", tr!("Earlier result")) });
+                }
+                if can_review {
+                    lines.push(tr!("Your decision is saved with the task. Files stay in the Worktree.").to_string());
+                }
+                Some((lines, can_review))
             }).await;
             let _ = this.update(cx, |this, cx| {
                 let here = this.tabs.get(this.active).is_some_and(|tab| tab.focused == pane)
                     && this.space_tie(pane, cx).is_some_and(|tie| tie.assistant == original.owner && tie.project == original.project
                         && tie.host == original.host && tie.agent == original.caller.agent && tie.account == original.account);
                 let tasks = this.delegate.stores.tasks.read();
-                let valid = here && identity(&original).is_some() && tasks.get(&original.id).is_some_and(|now| identity(now) == identity(&original)
+                let valid = here && identity(&original).is_some() && tasks.get(&original.id).is_some_and(|now| now == &original
                     && permitted_for(&this.delegate.stores.people, now, true));
-                let lines = details.filter(|_| valid).unwrap_or_else(|| vec![tr!("That task is not there any more").to_string()]);
+                let (lines, can_review) = details.filter(|_| valid)
+                    .unwrap_or_else(|| (vec![tr!("That task is not there any more").to_string()], false));
                 let key = original.id.as_str().to_string();
                 let title = if valid { crate::report::redact(&original.title) } else { String::new() };
                 let rereads = this.assistants.rereads();
                 let revision = this.delegate.task_revision.get();
+                let review_window = workspace.clone();
+                let shown = original.clone();
                 let allowed = std::rc::Rc::new(move |cx: &gpui_kit::App| {
                     workspace.upgrade().is_some_and(|handle| {
                         let this = handle.read(cx);
@@ -523,7 +609,45 @@ impl Workspace {
                                 && tie.host == original.host && tie.agent == original.caller.agent && tie.account == original.account)
                     })
                 });
-                chat.update(cx, |chat, cx| chat.finish_proof(ticket, key, title, lines, allowed, cx));
+                let review = can_review.then(|| {
+                    let allowed = allowed.clone();
+                    std::rc::Rc::new(move |approve: bool, cx: &mut gpui_kit::App| {
+                        if !allowed(cx) {
+                            return;
+                        }
+                        let Some(handle) = review_window.upgrade() else { return };
+                        handle.update(cx, |view, cx| {
+                            if !view.tabs.get(view.active).is_some_and(|tab| tab.focused == pane) {
+                                return;
+                            }
+                            let stores = view.delegate.stores.clone();
+                            let task = shown.clone();
+                            let receipt = shown.clone();
+                            cx.spawn(async move |this, cx| {
+                                let saved = cx.background_executor().spawn(async move {
+                                    record_review(&stores, &task, approve)
+                                }).await;
+                                let _ = this.update(cx, |view, cx| {
+                                    if !view.tabs.get(view.active).is_some_and(|tab| tab.focused == pane) {
+                                        return;
+                                    }
+                                    if !saved {
+                                        view.say_here(tr!("Review could not be saved. Refresh the result and try again.").to_string(), true, cx);
+                                        return;
+                                    }
+                                    let task = view.delegate.stores.tasks.read().get(&receipt.id).cloned();
+                                    if let Some(task) = task.filter(|now| identity(now) == identity(&receipt))
+                                        && view.space_tie(pane, cx).is_some_and(|tie| tie.assistant == task.owner && tie.project == task.project
+                                            && tie.host == task.host && tie.agent == task.caller.agent && tie.account == task.account)
+                                    {
+                                        view.delegate_saved_result(pane, task, cx);
+                                    }
+                                });
+                            }).detach();
+                        });
+                    }) as std::rc::Rc<dyn Fn(bool, &mut gpui_kit::App)>
+                });
+                chat.update(cx, |chat, cx| chat.finish_proof(ticket, key, title, lines, allowed, review, cx));
             });
         }).detach();
     }

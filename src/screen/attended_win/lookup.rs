@@ -8,7 +8,7 @@
 //! is what it can pick, and what is deeper or past the count is not pickable. An element is found again by its runtime id in a tree read anew, and a number is only
 //! believed while the element still has the role and the name that it was listed with.
 
-use super::backend::{Element, Rect, Snapshot};
+use super::backend::{Ancestor, Element, Rect, Snapshot};
 use super::geometry::Geometry;
 use super::identity::{Identity, Live};
 use super::wire::{Action, Refusal, Selector, tidy};
@@ -24,7 +24,7 @@ pub(super) struct Listed {
     pub name: String,
     pub automation_id: String,
     pub rect: Option<Rect>,
-    pub parent: Option<Vec<i32>>,
+    pub ancestors: Vec<Ancestor>,
     pub depth: usize,
     pub focused: bool,
     pub actions: Vec<&'static str>,
@@ -43,7 +43,7 @@ pub(super) use super::backend::Found;
 
 struct Flat<'a> {
     depth: usize,
-    parent: Option<&'a Element>,
+    ancestors: Vec<&'a Element>,
     element: &'a Element,
 }
 
@@ -73,13 +73,13 @@ fn count(element: &Element) -> usize {
 fn flatten<'a>(identity: &Identity, roots: &'a [Element]) -> Flattened<'a> {
     let mut out = Flattened { items: Vec::new(), foreign: 0, omitted: 0 };
     for root in roots {
-        walk(identity, root, None, 0, &mut out);
+        walk(identity, root, &mut Vec::new(), 0, &mut out);
     }
     out
 }
 
 /// The depth that this goes to is the bound `MOST_TREE_DEPTH`, so the calls are as few as that.
-fn walk<'a>(identity: &Identity, element: &'a Element, parent: Option<&'a Element>, depth: usize, out: &mut Flattened<'a>) {
+fn walk<'a>(identity: &Identity, element: &'a Element, ancestors: &mut Vec<&'a Element>, depth: usize, out: &mut Flattened<'a>) {
     if !in_target(identity, element) {
         out.foreign += count(element);
         return;
@@ -88,15 +88,17 @@ fn walk<'a>(identity: &Identity, element: &'a Element, parent: Option<&'a Elemen
         out.omitted += count(element);
         return;
     }
-    out.items.push(Flat { depth, element, parent });
+    out.items.push(Flat { depth, element, ancestors: ancestors.clone() });
     out.omitted += element.cut;
     if depth + 1 >= MOST_TREE_DEPTH {
         out.omitted += element.children.iter().map(count).sum::<usize>();
         return;
     }
+    ancestors.push(element);
     for child in &element.children {
-        walk(identity, child, Some(element), depth + 1, out);
+        walk(identity, child, ancestors, depth + 1, out);
     }
+    ancestors.pop();
 }
 
 /// A text of the target, to say to the agent: safe, on one line, short.
@@ -175,7 +177,7 @@ fn describe(number: usize, depth: usize, element: &Element, geometry: &Geometry,
 fn observed(item: &Flat<'_>) -> Listed {
     let element = item.element;
     Listed {
-        parent: item.parent.map(|parent| parent.runtime_id.clone()),
+        ancestors: item.ancestors.iter().copied().map(Ancestor::from).collect(),
         depth: item.depth,
         focused: element.focused,
         runtime_id: element.runtime_id.clone(),
@@ -193,6 +195,12 @@ pub(super) fn current(frame: &Frame, snapshot: &Snapshot, identity: &Identity, t
     let flat = flatten(identity, &snapshot.roots);
     if flat.items.iter().filter(|item| item.element.runtime_id == target.runtime_id).count() != 1 {
         return false;
+    }
+    // A provider can move an entire group, preserving the immediate parent and the leaf.
+    for ancestor in &target.ancestors {
+        if ancestor.runtime_id.is_empty() || flat.items.iter().filter(|item| item.element.runtime_id == ancestor.runtime_id).count() != 1 {
+            return false;
+        }
     }
     let label = said(&target.name);
     let same_label = |role: &str, name: &str| role.eq_ignore_ascii_case(&target.role) && said(name) == label;
@@ -288,6 +296,7 @@ pub(super) fn resolve<'a>(selector: &Selector, frame: &'a Frame, snapshot: &Snap
         return Err(Refusal::new("offscreen_element", "that element has no place on the screen"));
     };
     let found = Found {
+        ancestors: entry.ancestors.clone(),
         focused: element.focused,
         owner_pid: identity.pid,
         runtime_id: element.runtime_id.clone(),

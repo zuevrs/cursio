@@ -14,6 +14,7 @@ use super::*;
 use crate::glimpse::Glimpse;
 use crate::screen::attended_ui as share;
 use crate::screen::{Program, Window as Seen};
+pub(super) use target::Picker;
 
 /// How wide the list is at the least: its rows are short, and a list that is no wider than they are looks cut.
 const LIST_LEAST: f32 = 220.0;
@@ -46,7 +47,7 @@ fn scope_of(seen: &Seen) -> share::Scope {
 /// One row of the list: the words, the name that a script presses it by, what it chooses (nothing for a row that is only there, dimmed; for a window, the program that the list showed behind it and
 /// when it began, as the list noted them when it was made, so that the choice is of that window and of none that has the number, or the same pid, by the time it is pressed) and what it says when
 /// it is pointed at.
-fn row(view: &WeakEntity<ChatView>, words: String, name: String, pick: Option<(share::Scope, Option<Program>, Option<u64>)>, tip: Option<(String, Theme)>) -> PopupMenuItem {
+fn row(view: &WeakEntity<ChatView>, words: String, name: String, pick: Option<(share::Scope, Option<Program>, Picker)>, tip: Option<(String, Theme)>) -> PopupMenuItem {
     let pickable = pick.is_some();
     let (shown, view) = (SharedString::from(words), view.clone());
     crate::controls::menu_item(move |_, _| {
@@ -61,8 +62,8 @@ fn row(view: &WeakEntity<ChatView>, words: String, name: String, pick: Option<(s
         named(words, move || name)
     })
     .on_click(move |_, _, cx| {
-        if let Some((scope, listed, call)) = pick.clone() {
-            view.update(cx, |this, cx| this.pick_to_show(scope, listed, call, cx)).ok();
+        if let Some((scope, listed, picker)) = pick.clone() {
+            view.update(cx, |this, cx| this.pick_to_show(scope, listed, picker, cx)).ok();
         }
     })
 }
@@ -92,23 +93,23 @@ fn line_row(view: &WeakEntity<ChatView>, line: Line, theme: Theme) -> PopupMenuI
 ///
 /// The list is made at once, from what the window's thread can read without waiting. Where macOS said no and what stands behind it is not known yet, the first line says that it is checking, and a
 /// program that is started for the purpose tells it off the window's thread (`refreshed`): the list is made again in the place where it stands when it has, with the same windows.
-pub(super) fn rows(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str, call: Option<u64>, theme: Theme, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
+pub(super) fn rows(menu: PopupMenu, view: &WeakEntity<ChatView>, picker: Picker, theme: Theme, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
     let here = screen_offer::here();
     if here.why == Some(screen_offer::Why::Looking) {
-        refreshed(view, agent, call, theme, here.clone(), window, cx);
+        refreshed(view, picker.clone(), theme, here.clone(), window, cx);
     }
-    filled(menu, view, agent, call, theme, here, window, cx)
+    filled(menu, view, picker, theme, here, window, cx)
 }
 
 /// What the list is made again with when the program that tells what stands behind the no of macOS has told it: the list is rebuilt in the place where it stands (`PopupMenu::rebuild`), from the
 /// windows that were listed when it opened, with the lines that the answer gives. A list that was shut by then is not there to be made again, and the answer is let go.
-fn refreshed(view: &WeakEntity<ChatView>, agent: &str, call: Option<u64>, theme: Theme, here: Here, window: &mut Window, cx: &mut Context<PopupMenu>) {
-    let (view, agent) = (view.clone(), agent.to_string());
+fn refreshed(view: &WeakEntity<ChatView>, picker: Picker, theme: Theme, here: Here, window: &mut Window, cx: &mut Context<PopupMenu>) {
+    let view = view.clone();
     cx.spawn_in(window, async move |menu, cx| {
         let why = cx.background_executor().spawn(async { screen_offer::told() }).await;
         menu.update_in(cx, move |menu, window, cx| {
             let here = Here { why: Some(why), ..here };
-            menu.rebuild(window, cx, move |menu, window, cx| filled(menu, &view, &agent, call, theme, here, window, cx));
+            menu.rebuild(window, cx, move |menu, window, cx| filled(menu, &view, picker, theme, here, window, cx));
         })
         .ok();
     })
@@ -116,7 +117,8 @@ fn refreshed(view: &WeakEntity<ChatView>, agent: &str, call: Option<u64>, theme:
 }
 
 /// The rows of the list for what the system said (`rows` says it, `refreshed` says it again).
-fn filled(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str, call: Option<u64>, theme: Theme, here: Here, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
+fn filled(menu: PopupMenu, view: &WeakEntity<ChatView>, picker: Picker, theme: Theme, here: Here, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
+    let agent = picker.agent.as_str();
     let lines = screen_offer::lines(&here);
     let (said, unlisted, windows) = (!lines.is_empty(), here.unlisted.is_some(), here.windows);
     let displays = share::displays();
@@ -133,13 +135,13 @@ fn filled(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str, call: Optio
     }
     if let Some((first, rest)) = windows.split_first() {
         let words = show_words(&first.window, agent);
-        menu = menu.item(row(view, words, "chat-screen-window".to_string(), Some((scope_of(&first.window), Some(first.program), call)), Some((choice_words(&first.window), theme))));
+        menu = menu.item(row(view, words, "chat-screen-window".to_string(), Some((scope_of(&first.window), Some(first.program), picker.clone())), Some((choice_words(&first.window), theme))));
         if !rest.is_empty() {
-            let (rest, view) = (rest.to_vec(), view.clone());
+            let (rest, view, picker) = (rest.to_vec(), view.clone(), picker.clone());
             menu = menu.submenu(tr!("Choose another window"), window, cx, move |sub, _, _| {
                 rest.iter().fold(sub, |sub, offered| {
                     let (seen, name) = (&offered.window, format!("chat-screen-window-{}", offered.window.id));
-                    sub.item(row(&view, choice_words(seen), name, Some((scope_of(seen), Some(offered.program), call)), Some((choice_words(seen), theme))))
+                    sub.item(row(&view, choice_words(seen), name, Some((scope_of(seen), Some(offered.program), picker.clone())), Some((choice_words(seen), theme))))
                 })
             });
         }
@@ -154,17 +156,17 @@ fn filled(menu: PopupMenu, view: &WeakEntity<ChatView>, agent: &str, call: Optio
             share::Scope::Window { .. } => continue,
         };
         let warning = (tr!("Shows everything on that screen, not one window").to_string(), theme);
-        menu = menu.item(row(view, display_words(&display, agent), name, Some((display, None, call)), Some(warning)));
+        menu = menu.item(row(view, display_words(&display, agent), name, Some((display, None, picker.clone())), Some(warning)));
     }
     menu
 }
 
 /// What the button opens, as the list of its own state: the choice of what to show where nothing is shared, and the line that says so where another Thread holds the share. (A Thread that
 /// holds the share has no list: its button takes the share back.)
-pub(super) fn list(view: WeakEntity<ChatView>, agent: String, theme: Theme, stand: Stand, call: Option<u64>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+pub(super) fn list(view: WeakEntity<ChatView>, picker: Picker, theme: Theme, stand: Stand) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, window, cx| {
         let menu = match stand {
-            Stand::Free => rows(menu, &view, &agent, call, theme, window, cx),
+            Stand::Free => rows(menu, &view, picker.clone(), theme, window, cx),
             Stand::Taken => menu.item(taken_row(&view, "chat-screen-taken")),
             Stand::Mine => menu,
         };
@@ -173,9 +175,9 @@ pub(super) fn list(view: WeakEntity<ChatView>, agent: String, theme: Theme, stan
 }
 
 /// The button as rows of the overflow's list, for a bar that has no room for it: the same rows, or the one thing to do where this Thread holds the share.
-pub(super) fn listed(view: WeakEntity<ChatView>, agent: String, theme: Theme, stand: Stand, asking: bool, call: Option<u64>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+pub(super) fn listed(view: WeakEntity<ChatView>, picker: Picker, theme: Theme, stand: Stand, asking: bool) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, window, cx| match stand {
-        Stand::Free => rows(menu, &view, &agent, call, theme, window, cx),
+        Stand::Free => rows(menu, &view, picker.clone(), theme, window, cx),
         Stand::Taken => menu.item(taken_row(&view, "chat-more-screen")),
         Stand::Mine => {
             let (words, intent) = if asking { (tr!("Cancel").to_string(), share::Intent::Cancel) } else { (tr!("Stop showing").to_string(), share::Intent::Stop) };

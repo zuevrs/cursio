@@ -142,6 +142,26 @@ impl Proof {
             self.partial || result.summary.gaps.contains(&Gap::Partly), matches!(result.summary.standing, Standing::Current))
     }
 
+    // A person's review is a receipt only. Never change launch or delivery authority.
+    pub(crate) fn record_review(&self, tasks: &Tasks, shown: &Operation, reach: &dyn Reach, approved: bool) -> bool {
+        tasks.change(|book, _| {
+            let at = book.slot(&shown.id)?;
+            let Some(now) = book.get(&shown.id) else { return Ok(false) };
+            if now != shown || reach.still(now).is_err() || !self.has_snapshot() || self.partial
+                || Self::read(now).is_none_or(|current| current.seal != self.seal)
+            {
+                return Ok(false);
+            }
+            book.op_mut(at).other.insert("worktree_review_v1".into(), serde_json::json!([self.seal, approved]));
+            Ok(true)
+        }).unwrap_or(false)
+    }
+
+    pub(crate) fn reviewed(&self, task: &Operation) -> Option<bool> {
+        let row = task.other.get("worktree_review_v1")?.as_array()?;
+        (row.len() == 2 && row.first()?.as_str()? == self.seal).then(|| row[1].as_bool()).flatten()
+    }
+
     fn put(self, task: &mut Operation) {
         if let Ok(value) = serde_json::to_value(self) {
             task.other.insert(FIELD.into(), value);

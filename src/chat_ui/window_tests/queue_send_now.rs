@@ -37,6 +37,17 @@ fn where_the_settings_say_steer_it_is_the_plain_send_now_and_a_thread_that_is_op
     assert_eq!(pressed_now(cx, &view, 0, "one"), [chat::Input::SendNowStopping { at: 0, text: "one".into() }], "and back, with no restart");
 }
 
+#[gpui_kit::test]
+fn a_delayed_press_cannot_interrupt_a_turn_for_the_replacement_row(cx: &mut TestAppContext) {
+    let (_guard, _handle, _terminal, view) = chat_window(cx, true, at_work("Claude", true, &["first", "next"]));
+    for way in [QueueSendNow::Steer, QueueSendNow::Interrupt] {
+        choose(cx, &view, way);
+        assert!(pressed_now(cx, &view, 0, "next").is_empty());
+        assert!(pressed_now(cx, &view, usize::MAX, "first").is_empty());
+        assert_eq!(pressed_now(cx, &view, 1, "next").len(), 1);
+    }
+}
+
 #[test]
 fn the_tip_of_the_line_says_that_the_turn_is_stopped_whichever_agent_under_interrupt_and_leaves_the_agents_own_under_steer() {
     use crate::chat_ui::send_ways::queue_send_tip;

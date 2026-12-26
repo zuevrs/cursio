@@ -7999,9 +7999,6 @@ you are in another window	вы в другом окне
 the window changed	окно изменилось
 {agent} paused it	{agent} поставил на паузу
 Paused: {why}	Пауза: {why}
-{agent} is working in {what}	{agent} работает в {what}
-{agent} sees the whole screen	{agent} видит весь экран
-{agent} sees {what}	{agent} видит {what}
 Turn the microphone off	Выключить микрофон
 Speak to the agent	Говорить с агентом
 Switch to {app}: {why}	Переключение на {app}: {why}
@@ -12823,9 +12820,7 @@ Agent and model	Агент и модель
 All agents in this Project	Все агенты этого Проекта
 Allow control of this window?	Разрешить управление этим окном?
 Also allowed · {folder}	Также разрешён · {folder}
-Also withdraws unused approvals from this rule.	Неиспользованные разрешения по правилу тоже будут отозваны.
 App notifications	Уведомления приложения
-Applies to Codex calls. Plan limits apply. Try plays local audio only	Для звонков Codex действуют лимиты плана. Проба звучит локально
 Approval unavailable	Одобрение недоступно
 Approved by rule	Одобрено по правилу
 Approved once	Одобрено один раз
@@ -12929,10 +12924,8 @@ Review the updated draft and attachments before sending.	Проверьте из
 Revoke approval for task {id}?	Отозвать разрешение для задачи {id}?
 Revoke this approval…	Отозвать это разрешение…
 Robot	Робот
-Rules for this Project	Правила этого проекта
 Running tasks will continue.	Запущенные задачи продолжат работу.
 Save your draft first.	Сначала сохраните черновик.
-Saved voice unavailable. Select another before calling	Сохранённый голос недоступен. Выберите другой перед звонком
 Search Threads, tasks and messages	Поиск по Тредам, задачам и сообщениям
 Search decisions	Поиск решений
 Select the original Project and talk to the assistant there first.	Выберите исходный Проект и сначала поговорите там с ассистентом.
@@ -12966,7 +12959,6 @@ Wait for references to finish loading.	Дождитесь загрузки сс�
 Watch for changes in {pattern}	Следить за изменениями в {pattern}
 Which item? Say its role and name or position, for example the second button.	Какой элемент? Назовите его тип и название или позицию, например «вторая кнопка».
 Your unsaved edit	Ваша несохранённая правка
-{left} uses left	Осталось применений: {left}
 {project} follows the default account ({account}).	Проект {project} использует аккаунт по умолчанию ({account}).
 {project} uses {account} even at a limit. Default for new Threads: {other}.	При достижении лимита проект {project} сохраняет аккаунт {account}. Для новых Тредов по умолчанию используется {other}.
 
@@ -13057,7 +13049,6 @@ Skill settings unavailable for this agent	Настройки навыков дл
 None seen	Не обнаружено
 Local skill files	Файлы навыков на диске
 Local command files	Файлы команд на диске
-Cursio tools at launch	Инструменты Cursio при запуске
 Check account connectors with your provider. Cursio cannot verify access.	Проверьте коннекторы аккаунта у провайдера. Cursio не может подтвердить доступ.
 Unsupported	Не поддерживается
 Not readable	Чтение недоступно
@@ -13199,7 +13190,6 @@ Thread or account changed	Тред или аккаунт изменились
 Task changed or removed	Задача изменилась или удалена
 Rule ended or revoked	Правило истекло или отозвано
 Preview replaced	Предпросмотр заменён
-Last approval pending	Последнее одобрение ожидает запуска
 Request expired	Срок запроса истёк
 Preview changed	Предпросмотр изменился
 Request unavailable	Запрос недоступен
@@ -13242,7 +13232,6 @@ Move to topic	Переместить в тему
 When the task ended	На момент завершения задачи
 Reply instructions (optional)	Инструкции для ответов (необязательно)
 Applies on the next message in each Thread across all allowed Projects. This grants no access.	Изменения вступят в силу со следующим сообщением в каждом Треде всех доступных Проектов. Права доступа не изменятся.
-The agent receives these instructions with your next message. Keep passwords and keys out.	Агент получит инструкции вместе со следующим сообщением. Не указывайте пароли и ключи.
 Assistant personality	Личность ассистента
 Repeated wording	Повтор формулировки
 Matches {text}	Совпадает с «{text}»
@@ -13271,11 +13260,120 @@ Inherited	Наследуется
 No matching shortcuts or requests	Подходящих команд и запросов нет
 Confirm removing all assistant blocks	Подтвердить снятие всех запретов ассистента
 Reset to inherited access…	Вернуть наследуемые права…
-Launch tools are read-only here. Skills share their slash command.	Инструменты запуска доступны только для просмотра. Для одноимённых навыков действует общая команда.
 Search tools and shortcuts…	Поиск инструментов и команд…
 Inherited access follows agent rules and approvals	При наследовании действуют правила и подтверждения агента
 Filter by name or server	Фильтр по имени или серверу
 Access conflict or save failure. Reopen to retry.	Конфликт прав или ошибка сохранения. Откройте список заново.
-Enabled at launch	Включено при запуске
 {when} UTC	{when} UTC
 The reply may be incomplete. Check this Thread before sending again.	Ответ мог прийти не полностью. Проверьте этот Тред перед повторной отправкой.
+Applies on the next message in each Thread of this Project only. Access stays the same.	Правила действуют со следующего сообщения в каждом Треде только этого Проекта. Доступ остаётся прежним.
+Use Decisions for Project instructions. Keep passwords and keys out.	Указания для проекта храните в решениях. Не вводите пароли и ключи.
+Review previous version	Посмотреть предыдущую версию
+Select multiple	Выбрать несколько
+Next launch · Cursio tools off · Restore inheritance	Инструменты Cursio отключены при следующем запуске · Вернуть наследование
+Next launch · Cursio tools inherited · Turn off	Следующий запуск · Наследовать инструменты Cursio · Отключить
+Running Threads keep their launch tools. Skill blocks apply to slash commands.	Открытые Треды сохраняют набор инструментов. Блокировка навыков действует на команды через косую черту.
+Cursio tools configured for this Thread · Connection unverified	Инструменты Cursio в настройках Треда · Подключение не подтверждено
+Saved for the next assistant launch	Сохранено для следующего запуска ассистента
+The assistant tool restrictions did not take effect	Не удалось применить ограничения инструментов ассистента
+Checking Codex voices…	Проверяем голоса Codex…
+Voice check failed. Retry during the call	Не удалось проверить голоса. Повторите во время звонка
+Private Markdown unavailable or changed on disk.	Приватный файл Markdown недоступен или изменён на диске.
+Rebuild from Memory	Восстановить из памяти
+Private Markdown	Приватный файл Markdown
+Current decision	Текущее решение
+Proposed replacement	Предлагаемая замена
+Confirm edit	Подтвердить правку
+Review edit	Проверить правку
+Retire	Отложить
+Retire…	Отложить…
+Retire selection	Отложить выбранные
+Retire {count} checked decisions from future work?	Исключить выбранные решения ({count}) из будущей работы?
+Earlier Threads keep their history. Restore retired decisions here at any time.	История прежних Тредов сохранится. Здесь можно в любой момент восстановить отложенные решения.
+Restore this decision for future work in its original scope?	Восстановить решение для будущей работы в прежней области действия?
+Uncheck the matching copy you want to keep before retiring the others.	Снимите отметку с той копии, которую хотите оставить.
+Stays active	Останется в работе
+Retired decisions	Отложенные решения
+Choose results	Выбрать результаты
+Other Projects	Другие проекты
+Draft in	Черновик в проекте
+Results changed. Check your selection again.	Результаты изменились. Проверьте выбор ещё раз.
+The draft did not save. Check the Thread and try again.	Не удалось сохранить черновик. Проверьте Тред и повторите попытку.
+Thread {number}	Тред {number}
+Project {number}	Проект {number}
+Default Thread	Тред по умолчанию
+File name or relative path in this folder	Имя файла или относительный путь в этой папке
+Rule revoked	Правило отозвано
+Rule expired	Срок правила истёк
+Rule used up	Лимит правила исчерпан
+No uses left · approval pending	Лимит исчерпан · одобрено, ожидает запуска
+{n} use left	Осталось {n} применение	Осталось {n} применения	Осталось {n} применений
+Uses spent: {used} of {total}	Использовано {used} из {total}
+Pending approvals to withdraw: {count}	Будет отозвано одобрений: {count}
+Rules for this Project · {count}	Правила проекта · {count}
+This leaves the rule unchanged.	Правило останется без изменений.
+Local speech service	Локальный синтез речи
+Set speech_service_port, speech_service_model and speech_service_voice in [voice] before enabling	Перед включением задайте speech_service_port, speech_service_model и speech_service_voice в [voice]
+Send replies in new calls to 127.0.0.1:{port} for speech. Turning off stops speech and restores Piper or System	Отправлять ответы новых звонков на 127.0.0.1:{port} для озвучивания. Выключение остановит речь и вернёт Piper или системный голос
+Check the local speech service and audio output, then try again	Проверьте локальный синтез речи и вывод звука, затем повторите попытку
+Current Worktree changes	Текущие изменения в Рабочем дереве
+Review approved	Изменения одобрены
+Review declined	Изменения отклонены
+Your decision is saved with the task. Files stay in the Worktree.	Решение сохраняется в задаче. Файлы остаются в Рабочем дереве.
+Review could not be saved. Refresh the result and try again.	Не удалось сохранить решение. Обновите результат и повторите попытку.
+Approve Worktree changes	Одобрить изменения в Рабочем дереве
+Decline Worktree changes	Отклонить изменения в Рабочем дереве
+Earlier result	Предыдущий результат
+Direct HTTPS URL ending in .onnx	Прямая HTTPS-ссылка на файл .onnx
+Model SHA-256	SHA-256 модели
+Config SHA-256	SHA-256 конфигурации
+Verified. Choose Use to set the model, then select Piper	Файлы проверены. Нажмите «Использовать» для выбора модели, затем выберите Piper
+Enter a direct HTTPS .onnx URL and two trusted SHA-256 hashes	Введите прямую HTTPS-ссылку на .onnx и две суммы SHA-256 из надёжного источника
+Check both direct links and retry. Redirects are blocked	Проверьте обе прямые ссылки и повторите попытку. Переадресации заблокированы
+Check file sizes and Content-Length. Limit 512 MiB for ONNX and 1 MiB for JSON	Проверьте размеры и Content-Length. Максимум 512 МиБ для ONNX и 1 МиБ для JSON
+Verification failed. Check both hashes and the Piper configuration	Проверка не пройдена. Сверьте обе суммы и конфигурацию Piper
+A voice pack is in use. Try again shortly	Голосовой пакет занят. Повторите попытку позже
+Check available space and private voice pack storage	Проверьте свободное место и доступ к личной папке голосовых пакетов
+Choose another model before removing this one	Перед удалением выберите другую модель
+Cancelled. Retry to resume where supported	Загрузка отменена. При повторной попытке она продолжится, если сервер поддерживает докачку
+Checking file sizes	Проверяем размеры файлов
+Checking local files	Проверяем локальные файлы
+Voice packs	Голосовые пакеты
+Use a trusted source. Check size contacts the model URL and that URL with .json appended	Используйте надёжный источник. Проверка размера обращается к ссылке на модель и к той же ссылке с добавлением .json
+Check size	Узнать размер
+Incomplete	Не завершено
+Confirm removal	Подтвердить удаление
+{agent} can control {what}	{agent} может управлять окном «{what}»
+{agent} can view the whole screen	{agent} может видеть весь экран
+{agent} can view {what}	{agent} может видеть окно «{what}»
+Start a Codex call to check the ChatGPT voice	Начните звонок Codex, чтобы проверить голос ChatGPT
+Refresh to check the ChatGPT voice during this call	Обновите данные во время звонка, чтобы проверить голос ChatGPT
+Account voice unavailable for this call	Голос аккаунта недоступен для этого звонка
+Change the account voice in ChatGPT for the next call	Смените голос аккаунта в ChatGPT до следующего звонка
+A saved voice can block calls. Clear the requirement to follow ChatGPT	Сохранённый голос может блокировать звонки. Снимите ограничение, чтобы использовать голос ChatGPT
+Worktree HEAD · {revision}	HEAD Рабочего дерева · {revision}
+SHA-256  {}… / {}…	SHA-256  {}… / {}…
+The Thread could not receive the stop request	Не удалось передать запрос на остановку в Тред
+I verified it never started. Review again	Подтверждаю, что запуска не было. К проверке
+Stop tracking without cancelling work	Прекратить отслеживание без отмены работы
+It is still running. Keep watching	Работа продолжается. Следить дальше
+I verified that it stopped	Подтверждаю остановку
+I verified that the worker is gone	Подтверждаю, что исполнитель больше не работает
+Reopen the task to check its current state and access	Откройте задачу снова, чтобы проверить её состояние и доступ
+Manual install	Установить вручную
+Browse voices	Выбрать голос
+Hugging Face · rhasspy/piper-voices · Models only. Choose the Piper program separately	Hugging Face · rhasspy/piper-voices · Только модели. Программу Piper выберите отдельно
+{voice} · Medium · 22.05 kHz · 1 speaker · ONNX + JSON · Revision {revision}	{voice} · Среднее качество · 22,05 кГц · Один диктор · ONNX + JSON · Версия {revision}
+Voice download failed. Check your connection and retry	Не удалось загрузить голос. Проверьте подключение и повторите попытку
+Cursio could not save your work before restarting: {why}	Cursio не удалось сохранить вашу работу перед перезапуском: {why}
+Wait for the Thread to reconnect so Cursio can save your messages before restarting	Дождитесь восстановления связи в Треде, чтобы Cursio мог сохранить ваши сообщения перед перезапуском
+A draft is too large to restore. Keep a copy and shorten it before restarting	Черновик слишком большой для восстановления. Сохраните копию и сократите его перед перезапуском
+Send replies in new calls to 127.0.0.1:{port} for speech. Turning off stops speech and restores System	Отправлять ответы в новых звонках на 127.0.0.1:{port} для озвучивания. При отключении речь остановится и вернётся системный голос
+Unknown time	Время неизвестно
+Scheduled for {due} · Recorded at {at}	По расписанию в {due} · Записано в {at}
+Scheduled run	Запуск по расписанию
+File change	Изменение файла
+Manual trial	Пробный запуск вручную
+Manual check	Проверка вручную
+View Automation	Открыть автоматизацию
+This record changed or is unavailable. Review the refreshed history.	Запись изменилась или недоступна. Проверьте обновлённую историю.

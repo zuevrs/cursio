@@ -23,50 +23,81 @@ const UP_WITHIN_SECONDS: u64 = 60;
 /// new build has, the sentence of the note and the expected marker. The old app is kept at the very place where the new one goes back to when the exchange could not move it into `previous` (`swap::replace`): `mv` of one folder
 /// onto another that is there puts it INSIDE, so then the two change places through a name that is free.
 ///
-/// What it finds when it comes to put the old app back is not always what it left. It writes down which folder the new app is (`placed`: the number of its folder, taken as the helper begins, while the app in
-/// the place is the one that `replace` put there), and a place that holds another folder at the end is not the new build's any more (the person moved the app, or put another copy in its place, newer or not):
-/// that is theirs, and the helper moves nothing and tells nothing of it. The folder that the new app is to go back to (`aside`) is made again where an update that began another try has swept the stage.
+/// The window supplies both directory identities before it quits. Check them
+/// again after waiting and before rolling back, even for another copy of the same version.
 const SCRIPT: &str = r#"pid=$1; open=$2; app=$3; pending=$4; backup=$5; note=$6; version=$7; aside=$8; up=$9; why=${10}; marker=${11}
-folder() {
-  [ -d "$1" ] && [ ! -L "$1" ] && ls -di "$1" 2>/dev/null | awk '{print $1}'
+placed=${marker#*'
+'}
+kept=${12}
+attempt=${13}
+identity() {
+  case "$(uname -s)" in
+    Darwin) stat -f '%d:%i' "$1" ;;
+    *) stat -c '%d:%i' "$1" ;;
+  esac
 }
-placed=$(folder "$app")
-kept=$(folder "$backup")
-[ -n "$placed" ] && [ -n "$kept" ] || exit 1
+folder() {
+  [ -d "$1" ] && [ ! -L "$1" ] && identity "$1"
+}
+ours() {
+  [ -f "$pending" ] && [ ! -L "$pending" ] && [ "$(identity "$pending")" = "$attempt" ] && [ "$(cat "$pending")" = "$marker" ]
+}
+release() {
+  if ours; then rm -f "$pending"; fi
+}
 n=0
 while kill -0 "$pid" 2>/dev/null; do
   n=$((n + 1))
-  if [ "$n" -gt 600 ]; then exit 0; fi
+  if [ "$n" -gt 600 ]; then release; exit 0; fi
   sleep 0.2
 done
-[ "$(cat "$pending")" = "$marker" ] || exit 0
+ours || exit 0
+[ "$(folder "$app")" = "$placed" ] || { release; exit 0; }
 if "$open" -n "$app" >/dev/null 2>&1; then
   n=0
   while [ -e "$pending" ]; do
-    [ "$(cat "$pending")" = "$marker" ] || exit 0
+    ours || exit 0
     n=$((n + 1))
     if [ "$n" -gt "$up" ]; then break; fi
     sleep 1
   done
   if [ ! -e "$pending" ]; then exit 0; fi
 fi
-[ "$(cat "$pending")" = "$marker" ] || exit 0
-rm -f "$pending" || exit 1
+ours || exit 0
+# Keep the stage reserved through the last move. Claim the failed start
+# only if the new build has not already acknowledged it.
+lock="${pending%/*}/.lock"
+( set -C; echo "$$" > "$lock" ) 2>/dev/null || exit 0
+owner=$(identity "$lock") || exit 1
+unlock() {
+  [ ! -L "$lock" ] && [ "$(identity "$lock")" = "$owner" ] && rm -f "$lock"
+}
+trap 'release; unlock' EXIT
+ours || exit 0
 [ "$(folder "$app")" = "$placed" ] || exit 0
 [ "$(folder "$backup")" = "$kept" ] || exit 0
-mkdir -p "${aside%/*}" || exit 1
-if [ "$backup" = "$aside" ]; then
-  moving="$aside.moving"
-  [ ! -e "$moving" ] && [ ! -L "$moving" ] || exit 1
-  mv "$app" "$moving" || exit 1
-  if ! mv "$backup" "$app"; then mv "$moving" "$app"; exit 1; fi
-  mv "$moving" "$aside"
-else
-  [ ! -e "$aside" ] && [ ! -L "$aside" ] || exit 1
-  mv "$app" "$aside" || exit 1
-  if ! mv "$backup" "$app"; then mv "$aside" "$app"; exit 1; fi
+stage=${aside%/*}
+[ ! -L "$stage" ] && [ ! -L "${stage%/*}" ] && [ ! -L "${backup%/*}" ] || exit 1
+mkdir -p "$stage" || exit 1
+move_free() {
+  [ ! -e "$2" ] && [ ! -L "$2" ] && [ "$(folder "$1")" = "$3" ] &&
+    mv -n "$1" "$2" && [ "$(folder "$2")" = "$3" ]
+}
+destination=$aside
+if [ "$backup" = "$aside" ]; then destination="$aside.moving"; fi
+move_free "$app" "$destination" || exit 1
+if ! move_free "$backup" "$app" "$kept"; then
+  move_free "$destination" "$app" "$placed"
+  exit 1
 fi
-printf '%s\n%s\n' "$version" "$why" > "$note"
+if [ "$destination" != "$aside" ]; then move_free "$destination" "$aside"; fi
+[ "$(folder "$app")" = "$kept" ] || exit 1
+release
+unlock || exit 1
+trap - EXIT
+[ "$(folder "$app")" = "$kept" ] || exit 1
+set -C
+[ ! -L "$note" ] && [ ! -e "$note" ] && printf '%s\n%s\n' "$version" "$why" > "$note"
 "$open" -n "$app" >/dev/null 2>&1
 exit 0
 "#;
@@ -81,12 +112,25 @@ pub fn start(programs: &Programs, root: &Path, app: &Path, version: &str, replac
 pub(super) fn spawn(programs: &Programs, pid: u32, root: &Path, app: &Path, version: &str, replaced: &Replaced, up_within: u64) -> Result<(), String> {
     let (pending, note) = (pending_file(root), note_file(root));
     let aside = staged(root, app, version).ok_or_else(|| tr!("the version of the new Cursio is not one that can be put in a folder").to_string())?;
+    if super::install_dir(root).is_symlink() || super::stage_dir(root).is_symlink() || aside.parent().is_some_and(Path::is_symlink) {
+        return Err(io_words::why(&std::io::ErrorKind::InvalidInput.into()));
+    }
     if let Some(folder) = aside.parent() {
         std::fs::create_dir_all(folder).map_err(|error| io_words::why(&error))?;
     }
+    if replaced.previous.parent().is_some_and(Path::is_symlink) {
+        return Err(io_words::why(&std::io::ErrorKind::InvalidInput.into()));
+    }
     let marker = marker_for(app, version).map_err(|error| io_words::why(&error))?;
-    let _ = std::fs::remove_file(&note);
-    atomic_file::write(&pending, marker.as_bytes(), Mode::Usual).map_err(|error| io_words::why(&error))?;
+    let kept = folder_id(&replaced.previous).map_err(|error| io_words::why(&error))?;
+    super::available(root)?;
+    if note.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+        let _ = std::fs::remove_file(&note);
+    }
+    if !atomic_file::write_new(&pending, marker.as_bytes(), Mode::Usual).map_err(|error| io_words::why(&error))? {
+        return Err(io_words::why(&std::io::ErrorKind::AlreadyExists.into()));
+    }
+    let attempt = super::standing::identity_of(&pending).ok_or_else(|| io_words::why(&std::io::ErrorKind::NotFound.into()))?;
     let mut command = crate::os_exec::command(&programs.sh);
     command
         .arg("-c")
@@ -103,6 +147,8 @@ pub(super) fn spawn(programs: &Programs, pid: u32, root: &Path, app: &Path, vers
         .arg(up_within.to_string())
         .arg(tr!("the new build did not start, so the old one was put back"))
         .arg(marker.trim_end())
+        .arg(kept)
+        .arg(format!("{}:{}", attempt.0, attempt.1))
         .env("PATH", "/usr/bin:/bin")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -114,7 +160,9 @@ pub(super) fn spawn(programs: &Programs, pid: u32, root: &Path, app: &Path, vers
         command.process_group(0);
     }
     command.spawn().map(drop).map_err(|error| {
-        let _ = std::fs::remove_file(&pending);
+        if super::standing::identity_of(&pending) == Some(attempt) {
+            let _ = std::fs::remove_file(&pending);
+        }
         io_words::not_started("sh", &error)
     })
 }
@@ -128,6 +176,12 @@ while kill -0 "$pid" 2>/dev/null; do
   if [ "$n" -gt 600 ]; then exit 0; fi
   sleep 0.2
 done
+[ -d "$app" ] && [ ! -L "$app" ] || exit 0
+case "$(uname -s)" in
+  Darwin) current=$(stat -f '%d:%i' "$app") ;;
+  *) current=$(stat -c '%d:%i' "$app") ;;
+esac
+[ "$current" = "$5" ] || exit 0
 if [ "$how" = forward ]; then
   "$open" "$app" >/dev/null 2>&1
 else
@@ -160,13 +214,12 @@ pub(super) fn reopen_running(programs: &Programs, pid: u32, app: &Path) -> Resul
     start_reopen(programs, pid, app, true)
 }
 
-/// The helper of the two, started detached. `forward` is said to it as its fourth parameter and left out where it is not, so that what a helper that opens a new copy is given is what it always was.
+/// Pin the selected copy while waiting for this window to end.
 fn start_reopen(programs: &Programs, pid: u32, app: &Path, forward: bool) -> Result<(), String> {
+    let identity = folder_id(app).map_err(|error| io_words::why(&error))?;
     let mut command = crate::os_exec::command(&programs.sh);
     command.arg("-c").arg(REOPEN_SCRIPT).arg("cursio-reopen").arg(pid.to_string()).arg(&programs.open).arg(app);
-    if forward {
-        command.arg("forward");
-    }
+    command.arg(if forward { "forward" } else { "again" }).arg(identity);
     command
         .env("PATH", "/usr/bin:/bin")
         .stdin(Stdio::null())
@@ -183,17 +236,15 @@ fn start_reopen(programs: &Programs, pid: u32, app: &Path, forward: bool) -> Res
 
 /// A second copy of the same release can share the data folder. Only the bundle we placed may acknowledge this restart.
 pub(super) fn marker_for(app: &Path, version: &str) -> std::io::Result<String> {
-    let meta = std::fs::symlink_metadata(app)?;
-    if !meta.is_dir() {
+    Ok(format!("{version}\n{}\n", folder_id(app)?))
+}
+
+pub(super) fn folder_id(app: &Path) -> std::io::Result<String> {
+    if !super::real_folder(app) {
         return Err(std::io::ErrorKind::InvalidInput.into());
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt as _;
-        Ok(format!("{version}\n{}:{}\n", meta.dev(), meta.ino()))
-    }
-    #[cfg(windows)]
-    Err(std::io::ErrorKind::Unsupported.into())
+    let (device, inode) = super::standing::identity_of(app).ok_or(std::io::ErrorKind::Unsupported)?;
+    Ok(format!("{device}:{inode}"))
 }
 
 pub fn came_up(root: &Path, own: &str) -> bool {
@@ -202,17 +253,28 @@ pub fn came_up(root: &Path, own: &str) -> bool {
 
 pub(super) fn acknowledge(root: &Path, own: &str, running: impl FnOnce() -> Option<std::path::PathBuf>) -> bool {
     let pending = pending_file(root);
+    if !pending.symlink_metadata().is_ok_and(|meta| meta.is_file() && meta.len() < 256) {
+        return false;
+    }
+    let Ok(_turn) = super::restart::turn(root) else { return false };
+    let Some(attempt) = super::standing::identity_of(&pending) else { return false };
     let Some(text) = crate::os_fs::read_text_up_to(&pending, 256) else { return false };
     let mut lines = text.lines();
-    if own.is_empty() || lines.next().map(str::trim) != Some(own) {
+    if !super::valid_version(own) || lines.next().map(str::trim) != Some(own) {
         return false;
     }
     // Older helpers wrote only the version. A partial or malformed identity must never match.
     if lines.next().is_some() && running().and_then(|app| marker_for(&app, own).ok()).as_ref() != Some(&text) {
         return false;
     }
+    if super::standing::identity_of(&pending) != Some(attempt) || crate::os_fs::read_text_up_to(&pending, 256).as_ref() != Some(&text) {
+        return false;
+    }
+    // A stranded backup must be safe before we retire the one before it.
+    // The app did start even if the backup disk is temporarily unavailable.
+    let recovered = super::restore_backup(root, own).is_ok();
     let said = std::fs::remove_file(&pending).is_ok();
-    if said {
+    if said && recovered {
         let_go(root, own);
     }
     said
@@ -222,6 +284,11 @@ pub(super) fn acknowledge(root: &Path, own: &str, running: impl FnOnce() -> Opti
 /// that left it put the old build back, so the way back that the update had put aside (`replace_keeping`) goes back with it.
 pub fn take_note(root: &Path) -> Option<(String, String)> {
     let path = note_file(root);
+    if !path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+        return None;
+    }
+    let _turn = super::restart::turn(root).ok()?;
+    super::available(root).ok()?;
     let text = crate::os_fs::read_text_up_to(&path, 2048)?;
     let _ = std::fs::remove_file(&path);
     let mut lines = text.lines();

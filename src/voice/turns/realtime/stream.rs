@@ -1,0 +1,276 @@
+//! One authorized question per socket. No audio from another item can join this stream.
+use super::{Packet, RATE};
+use serde_json::{Value, json};
+use std::sync::mpsc::SyncSender;
+
+#[derive(Default)]
+pub(super) struct Stream {
+    response: Option<String>,
+    seen: std::collections::HashSet<String>,
+    declared: Option<String>,
+    item: Option<String>,
+    content: u64,
+    bytes: usize,
+    audio_done: bool,
+    transcript: Option<String>,
+    complete: bool,
+    interrupted: bool,
+}
+
+fn identifier(value: &Value) -> Option<&str> {
+    value.as_str().filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
+}
+
+impl Stream {
+    pub(super) fn audio_bytes(&self) -> usize {
+        self.bytes
+    }
+
+    fn match_part(&mut self, event: &Value) -> Option<()> {
+        if identifier(&event["response_id"])? != self.response.as_deref()? { return None }
+        let item = identifier(&event["item_id"])?;
+        if self.declared.as_deref().is_some_and(|id| id != item) { return None }
+        let content = event["content_index"].as_u64()?;
+        if self.item.is_none() {
+            self.item = Some(item.to_owned());
+            self.content = content;
+        }
+        (self.item.as_deref() == Some(item) && content == self.content).then_some(())
+    }
+
+    // Only PCM and the matching final transcript can cross the worker boundary.
+    pub(super) fn receive(&mut self, event: &Value, send: &SyncSender<Packet>) -> Option<bool> {
+        if self.interrupted || self.complete && self.audio_done { return None }
+        let kind = event["type"].as_str()?;
+        // An event may be replayed by a local relay. Equal PCM from two
+        // different events is legitimate and must not be deduplicated.
+        if kind.starts_with("response.") && let Some(id) = event.get("event_id")
+            && !self.seen.insert(identifier(id)?.into()) { return Some(false) }
+        match kind {
+            "response.created" if self.response.is_none() => {
+                if event["response"].get("status").is_some_and(|s| s != "in_progress") { return None }
+                self.response = Some(identifier(&event["response"]["id"])?.into());
+            }
+            "response.output_audio.delta" | "response.audio.delta" => {
+                self.match_part(event)?;
+                if self.audio_done { return None }
+                let encoded = event["delta"].as_str()?;
+                if encoded.len() > (RATE * 30 - self.bytes).div_ceil(3) * 4 { return None }
+                let data = crate::browser::unbase64(encoded)?;
+                if data.is_empty() || crate::mcp::base64(&data) != encoded { return None }
+                self.bytes += data.len();
+                if self.bytes > RATE * 30 { return None }
+                send.send(Packet::Audio(data)).ok()?;
+            }
+            "response.output_audio.done" | "response.audio.done" => {
+                self.match_part(event)?;
+                if self.bytes == 0 || self.bytes % 2 != 0 { return None }
+                self.audio_done = true;
+                return Some(self.complete)
+            }
+            "response.output_audio_transcript.delta" | "response.audio_transcript.delta" => {
+                self.match_part(event)?;
+                // A partial transcript is not evidence that these words were heard.
+                if event["delta"].as_str()?.len() > 16384 { return None }
+            }
+            "response.output_audio_transcript.done" | "response.audio_transcript.done" => {
+                self.match_part(event)?;
+                let words = event["transcript"].as_str()?;
+                if words.len() > 16384 || self.transcript.as_deref().is_some_and(|s| s != words) { return None }
+                self.transcript = Some(words.into());
+            }
+            "response.done" => {
+                let r = &event["response"];
+                if self.complete || self.bytes == 0 || identifier(&r["id"])? != self.response.as_deref()?
+                    || r["status"] != "completed" { return None }
+                // Some bridges send the complete transcript only with the final item.
+                if let Some(output) = r.get("output") {
+                    let items = output.as_array()?;
+                    if items.len() != 1 || items[0]["id"].as_str()? != self.item.as_deref()?
+                        || items[0]["type"] != "message" || items[0]["role"] != "assistant" { return None }
+                    let part = items[0]["content"].as_array()?.get(usize::try_from(self.content).ok()?)?;
+                    if !matches!(part["type"].as_str()?, "audio" | "output_audio") { return None }
+                    if let Some(words) = part["transcript"].as_str() {
+                        if words.len() > 16384 || self.transcript.as_deref().is_some_and(|s| s != words) { return None }
+                        self.transcript = Some(words.into());
+                    }
+                }
+                // Metadata and the PCM producer may drain on different queues.
+                // Neither terminal alone proves the other queue has ended.
+                self.complete = true;
+                return Some(self.audio_done)
+            }
+            "response.output_item.added" | "response.output_item.done" => {
+                if identifier(&event["response_id"])? != self.response.as_deref()?
+                    || event["item"]["type"] != "message" || event["item"]["role"] != "assistant" { return None }
+                let id = identifier(&event["item"]["id"])?;
+                if self.item.as_deref().is_some_and(|known| known != id)
+                    || self.declared.as_deref().is_some_and(|known| known != id) { return None }
+                self.declared = Some(id.into());
+            }
+            "session.updated" | "session.created" | "response.created" | "error" | "response.cancelled" | "response.canceled"
+                | "response.failed" | "input_audio_buffer.speech_started" => return None,
+            _ if kind.starts_with("response.function_call") => return None,
+            _ => {}
+        }
+        Some(false)
+    }
+
+    pub(super) fn answer(&self) -> String {
+        super::super::clean::speakable(self.transcript.as_deref().unwrap_or_default(), 360).text
+    }
+
+    pub(super) fn interrupt(&mut self, played_ms: usize, mut send: impl FnMut(Value)) {
+        if self.interrupted { return }
+        self.interrupted = true;
+        if !self.complete {
+            // A cancellation can beat response.created. This socket owns
+            // exactly one generation, so the unqualified cancel is local.
+            let mut cancel = json!({"type":"response.cancel"});
+            if let Some(id) = &self.response { cancel["response_id"] = json!(id); }
+            send(cancel);
+        }
+        if let Some(item) = &self.item && self.bytes > 0 {
+            send(json!({"type":"conversation.item.truncate","item_id":item,"content_index":self.content,
+                "audio_end_ms":played_ms.min(self.bytes * 500 / RATE)}));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    fn parse(raw: &str) -> Value {
+        serde_json::from_str(raw).unwrap()
+    }
+
+    #[test]
+    fn completion_metadata_can_arrive_before_the_last_pcm_packet() {
+        let (tx, rx) = mpsc::sync_channel(2);
+        let mut state = Stream::default();
+        for raw in [
+            r#"{"type":"response.created","response":{"id":"a1"}}"#,
+            r#"{"type":"response.audio.delta","response_id":"a1","item_id":"part","content_index":0,"delta":"Ag=="}"#,
+            r#"{"type":"response.done","response":{"id":"a1","status":"completed"}}"#,
+            r#"{"type":"rate_limits.updated"}"#,
+            r#"{"type":"response.audio.delta","response_id":"a1","item_id":"part","content_index":0,"delta":"QA=="}"#,
+        ] {
+            assert_eq!(state.receive(&parse(raw), &tx), Some(false));
+        }
+        let end = parse(r#"{"type":"response.audio.done","response_id":"a1","item_id":"part","content_index":0}"#);
+        assert_eq!(state.receive(&end, &tx), Some(true));
+        assert_eq!(rx.try_iter().count(), 2);
+    }
+
+    #[test]
+    fn replay_is_distinct_from_repeated_sound_and_only_a_final_transcript_is_remembered() {
+        let (tx, rx) = mpsc::sync_channel(3);
+        let mut s = Stream::default();
+        for raw in [
+            r#"{"type":"response.created","response":{"id":"a"}}"#,
+            r#"{"type":"response.output_item.added","response_id":"a","item":{"role":"assistant","type":"message","id":"j"}}"#,
+            r#"{"type":"response.output_audio.delta","event_id":"e1","response_id":"a","item_id":"j","content_index":0,"delta":"AwQ="}"#,
+            r#"{"type":"response.output_audio_transcript.delta","response_id":"a","item_id":"j","content_index":0,"delta":"partial"}"#,
+            r#"{"type":"response.output_audio.delta","event_id":"e1","response_id":"a","item_id":"j","content_index":0,"delta":"AwQ="}"#,
+            r#"{"type":"response.output_audio.delta","event_id":"e2","response_id":"a","item_id":"j","content_index":0,"delta":"AwQ="}"#,
+            r#"{"type":"response.output_audio.done","response_id":"a","item_id":"j","content_index":0}"#,
+        ] {
+            assert_eq!(s.receive(&parse(raw), &tx), Some(false));
+        }
+        assert!(s.answer().is_empty());
+        assert_eq!(rx.try_iter().count(), 2);
+        let final_event = parse(r#"{"type":"response.done","response":{"id":"a","status":"completed","output":[
+            {"id":"j","type":"message","role":"assistant","content":[{"type":"audio","transcript":"Late final."}]}]}}"#);
+        assert_eq!(s.receive(&final_event, &tx), Some(true));
+        assert_eq!(s.answer(), final_event["response"]["output"][0]["content"][0]["transcript"]);
+    }
+
+    #[test]
+    fn cancel_while_waiting_for_created_is_scoped_to_the_current_socket() {
+        let mut sent = Vec::new();
+        Stream::default().interrupt(0, |event| sent.push(event));
+        assert_eq!(sent, [json!({"type":"response.cancel"})]);
+    }
+
+    #[test]
+    fn intermediate_messages_and_delayed_delivery_are_not_completion() {
+        let (tx, rx) = mpsc::sync_channel(4);
+        let mut state = Stream::default();
+        for raw in [
+            r#"{"type":"response.created","response":{"id":"a7"}}"#,
+            r#"{"type":"rate_limits.updated","rate_limits":[]}"#,
+            r#"{"type":"response.output_audio_transcript.delta","response_id":"a7","item_id":"i3","content_index":0,"delta":"Morning"}"#,
+            r#"{"type":"response.output_audio.delta","item_id":"i3","content_index":0,"response_id":"a7","delta":"Dw=="}"#,
+            r#"{"type":"conversation.item.done","item":{"id":"other"}}"#,
+            r#"{"type":"response.output_audio.delta","item_id":"i3","content_index":0,"response_id":"a7","delta":"BAMH"}"#,
+            r#"{"type":"response.output_audio.done","response_id":"a7","item_id":"i3","content_index":0}"#,
+            r#"{"type":"response.output_audio_transcript.done","response_id":"a7","item_id":"i3","content_index":0,"transcript":"Morning mist."}"#,
+        ] {
+            assert_eq!(state.receive(&parse(raw), &tx), Some(false));
+        }
+        let done = parse(r#"{"type":"response.done","response":{"status":"completed","id":"a7"}}"#);
+        assert_eq!(state.receive(&done, &tx), Some(true));
+        assert_eq!(state.answer(), "Morning mist.");
+        assert_eq!(state.receive(&done, &tx), None);
+        let mut heard = Vec::new();
+        for packet in rx.try_iter() {
+            if let Packet::Audio(bytes) = packet { heard.extend(bytes) }
+        }
+        assert_eq!(heard, [15, 4, 3, 7]);
+    }
+
+    #[test]
+    fn events_from_a_different_answer_or_after_a_terminal_boundary_cannot_be_played() {
+        let created = parse(r#"{"type":"response.created","response":{"id":"g"}}"#);
+        let pcm = parse(r#"{"type":"response.output_audio.delta","item_id":"p","content_index":1,"response_id":"g","delta":"AQI="}"#);
+        let (tx, rx) = mpsc::sync_channel(2);
+        assert!(Stream::default().receive(&pcm, &tx).is_none());
+        for raw in [
+            r#"{"type":"response.output_audio.delta","response_id":"other","item_id":"p","content_index":1,"delta":"AQI="}"#,
+            r#"{"type":"response.output_audio.delta","response_id":"g","item_id":"z","content_index":1,"delta":"AQI="}"#,
+            r#"{"type":"response.output_audio.delta","response_id":"g","item_id":"p","content_index":0,"delta":"AQI="}"#,
+            r#"{"type":"response.output_audio.delta","response_id":"g","item_id":"p","content_index":1,"delta":"A=QI"}"#,
+            r#"{"type":"response.done","response":{"id":"g","status":"incomplete"}}"#,
+            r#"{"type":"response.done","response":{"id":"other","status":"completed"}}"#,
+            r#"{"type":"response.cancelled","response_id":"g"}"#,
+            r#"{"type":"response.output_item.added","response_id":"g","item":{"type":"function_call"}}"#,
+            r#"{"type":"error","error":{"code":"server_error"}}"#,
+        ] {
+            let mut s = Stream::default();
+            assert_eq!(s.receive(&created, &tx), Some(false));
+            assert_eq!(s.receive(&pcm, &tx), Some(false));
+            assert!(matches!(rx.try_recv(), Ok(Packet::Audio(_))));
+            assert_eq!(s.receive(&parse(raw), &tx), None);
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
+    #[test]
+    fn generation_and_local_playback_have_independent_endpoints() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let mut s = Stream::default();
+        s.receive(&parse(r#"{"type":"response.created","response":{"id":"r8"}}"#), &tx).unwrap();
+        let delta = crate::mcp::base64(&vec![128; RATE]);
+        s.receive(&json!({"type":"response.audio.delta","response_id":"r8","item_id":"it","content_index":2,"delta":delta}), &tx).unwrap();
+        assert!(rx.try_recv().is_ok());
+        let mut sent = Vec::new();
+        s.interrupt(137, |event| sent.push(event));
+        assert_eq!(sent[0], json!({"type":"response.cancel","response_id":"r8"}));
+        assert_eq!(sent[1], json!({"type":"conversation.item.truncate","item_id":"it","content_index":2,"audio_end_ms":137}));
+        let end = parse(r#"{"type":"response.audio.done","response_id":"r8","item_id":"it","content_index":2}"#);
+        assert_eq!(s.receive(&end, &tx), None);
+        s.interrupt(400, |event| sent.push(event));
+        assert_eq!(sent.len(), 2);
+        assert!(s.receive(&json!({"type":"response.audio.delta","response_id":"r8","item_id":"it","content_index":2,"delta":"AQI="}), &tx).is_none());
+        let mut drained = Stream::default();
+        drained.receive(&parse(r#"{"type":"response.created","response":{"id":"r9"}}"#), &tx).unwrap();
+        drained.receive(&parse(r#"{"type":"response.audio.delta","response_id":"r9","item_id":"other","content_index":0,"delta":"AAE="}"#), &tx).unwrap();
+        drained.receive(&parse(r#"{"type":"response.audio.done","response_id":"r9","item_id":"other","content_index":0}"#), &tx).unwrap();
+        assert_eq!(drained.receive(&parse(r#"{"type":"response.done","response":{"id":"r9","status":"completed"}}"#), &tx), Some(true));
+        sent.clear();
+        drained.interrupt(900, |event| sent.push(event));
+        assert_eq!(sent, [json!({"type":"conversation.item.truncate","item_id":"other","content_index":0,"audio_end_ms":0})]);
+    }
+}

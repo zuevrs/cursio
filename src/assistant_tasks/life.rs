@@ -59,6 +59,14 @@ fn same_tree(one: &str, other: &str) -> bool {
     one == other || (cfg!(windows) && crate::os_fs::same_place(Path::new(one), Path::new(other)))
 }
 
+impl Operation {
+    pub(crate) fn has_start_claim(&self) -> bool {
+        self.start.as_ref().is_some_and(|mark| {
+            self.attempt != 0 && mark.attempt == self.attempt && mark.key == self.id.key(self.attempt) && !mark.run.trim().is_empty()
+        })
+    }
+}
+
 impl Book {
     /// Writes the task `draft` down, in the place `Proposed`. A press that made a task already finds it again (a press that comes with another task under the same key is refused, and nothing is
     /// added); the caps of what may wait and how deep a task may be are looked at here, and a book that is full lets go of its oldest task that nothing more is owed for.
@@ -136,6 +144,13 @@ impl Book {
             return Err(Fault::Phase { id, phase: from, doing });
         }
         let one = self.op_mut(at);
+        // Once the task moves on, even a later interruption in the same round
+        // belongs to different work than a pending message could resume.
+        if matches!(from, Phase::Interrupted | Phase::Ended) {
+            for follow in &mut one.follows {
+                follow.resume_round = None;
+            }
+        }
         one.phase = to;
         one.changed = now;
         Ok(one)
@@ -254,7 +269,12 @@ impl Book {
         if one.phase == Phase::Running && one.child.as_ref().is_some_and(|have| have.native == native) {
             return Ok(());
         }
-        if one.phase == Phase::Waiting && one.start.is_none() {
+        // A stop can also be uncertain. Only a start of this exact
+        // attempt may introduce a child, even when the row came from disk.
+        if matches!(one.phase, Phase::Waiting | Phase::Uncertain)
+            && (one.child.is_some() || one.stopping.is_some() || !one.has_start_claim()
+                || (one.phase == Phase::Uncertain && one.reason != Some(Reason::StartUnproven)))
+        {
             return Err(Fault::NotClaimed(id.clone()));
         }
         if !matches!(one.phase, Phase::Waiting | Phase::Uncertain) {

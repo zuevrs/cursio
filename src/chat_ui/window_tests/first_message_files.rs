@@ -33,7 +33,7 @@ fn a_file_that_was_dropped_on_the_field_after_the_press_stays_on_it_when_the_thr
         let view = view.read(cx);
         assert_eq!(view.draft(cx), "", "the words that were pressed are the message and are not left in the field");
         assert_eq!(view.attached(), [named(&late)], "the file that was pressed went with the message; the one that was dropped after is the person's and stays on the field");
-        assert_eq!(view.held, [crate::chat_ui::held::Held { words: "fix the build".into(), files: vec![named(&pressed)] }], "and only the pressed file is the message's");
+        assert_eq!(view.held, [crate::chat_ui::held::Held { owner: view.who_now(cx), words: "fix the build".into(), files: vec![named(&pressed)] }], "and only the pressed file is the message's");
     });
 }
 
