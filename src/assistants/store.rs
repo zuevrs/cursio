@@ -85,6 +85,10 @@ impl Store {
         Snapshot::from_loaded(file::load(&self.file))
     }
 
+    pub(crate) fn inspect(&self) -> Snapshot {
+        Snapshot::from_loaded(file::inspect(&self.file))
+    }
+
     /// Makes `change` to the newest copy of the assistants and writes the result whole, or writes nothing when `change` says no or the file may not be written over. `change` is given the
     /// copy and the moment now (seconds since 1970).
     pub fn change<T>(&self, change: impl FnOnce(&mut Snapshot, u64) -> Result<T, Fault>) -> Result<T, Fault> {
