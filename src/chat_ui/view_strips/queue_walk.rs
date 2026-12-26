@@ -22,6 +22,8 @@ use crate::chat_ui::foot_row::{Kind, Slot};
 pub(in crate::chat_ui) struct On {
     row: usize,
     text: String,
+    files: Vec<String>,
+    owner: crate::send_policy::Who,
 }
 
 /// The keys of the lines, as the actions that the keymap binds to them (`app::queue_keys`).
@@ -69,19 +71,32 @@ pub(in crate::chat_ui) fn moved_to(place: usize, down: bool, total: usize, first
     if down { (place + 1 < to).then_some(place + 1) } else { (place > from).then(|| place - 1) }
 }
 
-/// The row of the line that the keyboard is on among `words` (the words of each row, in order): the row with the same words that is nearest to where the keyboard was, or, where no row has them any
-/// more (the line was taken out or said), the row that took its place, or the last. None where nothing waits.
-pub(super) fn find(on: &On, words: &[&str]) -> Option<usize> {
-    let last = words.len().checked_sub(1)?;
-    words.iter().enumerate().filter(|(_, text)| **text == on.text).map(|(row, _)| row).min_by_key(|row| row.abs_diff(on.row)).or(Some(on.row.min(last)))
+impl On {
+    fn at(row: usize, rows: &[(usize, String, Vec<String>)], owner: crate::send_policy::Who) -> Self {
+        Self { row, text: rows[row].1.clone(), files: rows[row].2.clone(), owner }
+    }
+
+    /// The highlight can fall back to a neighbour after a drain. Only an
+    /// actual match can receive a command from the previous frame.
+    fn locate(&self, rows: &[(usize, String, Vec<String>)]) -> Option<usize> {
+        rows.iter().enumerate().filter(|(_, (_, text, files))| text == &self.text && files == &self.files)
+            .map(|(row, _)| row).min_by_key(|row| row.abs_diff(self.row))
+    }
+
+    fn current(&self, owner: &crate::send_policy::Who, rows: &[(usize, String, Vec<String>)]) -> bool {
+        &self.owner == owner && self.locate(rows).is_some()
+    }
+
+    fn find(&self, rows: &[(usize, String, Vec<String>)]) -> Option<usize> {
+        self.locate(rows).or_else(|| rows.len().checked_sub(1).map(|last| self.row.min(last)))
+    }
 }
 
 impl ChatView {
     /// The row that is lit in this frame among `rows` (the lines that wait, as `queued_lines` gives them): none where the keyboard is not among the lines.
     pub(in crate::chat_ui) fn queue_lit(&self, rows: &[(usize, String, Vec<String>)]) -> Option<usize> {
         let on = self.queue_walk.as_ref()?;
-        let words: Vec<&str> = rows.iter().map(|(_, text, _)| text.as_str()).collect();
-        find(on, &words)
+        on.find(rows)
     }
 
     /// The card of the queue as the keys of the lines find it: the handle that holds the keyboard while they are walked, the key context that the keys are bound in (`app::queue_keys`), and the action of each key.
@@ -121,7 +136,7 @@ impl ChatView {
         if !self.pills.foot.hold.is_open(Kind::Queue) {
             self.foot_toggle(Slot::Chip(Kind::Queue), cx);
         }
-        self.queue_walk = Some(On { row, text: rows[row].1.clone() });
+        self.queue_walk = Some(On::at(row, &rows, self.who_now(cx)));
         window.focus(&self.queue_focus, cx);
         cx.notify();
         true
@@ -149,10 +164,15 @@ impl ChatView {
             self.queue_walk_ends(window, cx);
             return;
         };
+        let Some(on) = &self.queue_walk else { return };
+        if !matches!(key, Key::Up | Key::Down | Key::Exit) && !on.current(&self.who_now(cx), &rows) {
+            self.queue_walk_ends(window, cx);
+            return;
+        }
         let (place, text, files) = rows[row].clone();
         match key {
             Key::Up | Key::Down => match go(row, key == Key::Down, rows.len()) {
-                Goes::To(next) => self.queue_walk = Some(On { row: next, text: rows[next].1.clone() }),
+                Goes::To(next) => self.queue_walk = Some(On::at(next, &rows, self.who_now(cx))),
                 Goes::Field => self.queue_walk_ends(window, cx),
             },
             Key::Exit => {
@@ -173,7 +193,7 @@ impl ChatView {
                 // The keyboard stays among the lines that are left, on the one that came up into this row or, where it was the last, on the one above; with none left it is the field's.
                 let (left, _) = self.queued_lines(cx);
                 match left.len().checked_sub(1) {
-                    Some(last) => self.queue_walk = Some(On { row: row.min(last), text: left[row.min(last)].1.clone() }),
+                    Some(last) => self.queue_walk = Some(On::at(row.min(last), &left, self.who_now(cx))),
                     None => self.queue_walk_ends(window, cx),
                 }
             }
@@ -189,7 +209,7 @@ impl ChatView {
                 // The line goes where its menu would take it, and the keyboard goes with it: the walk knows a line by its words. At the end of its group the key does nothing.
                 if let Some(to) = moved_to(place, key == Key::MoveDown, rows.len(), first_held) {
                     self.queue_move(place, to, cx);
-                    self.queue_walk = Some(On { row: to, text });
+                    self.queue_walk = Some(On { row: to, text, files, owner: self.who_now(cx) });
                 }
             }
             // Only the lines that the program holds and has named are combined or split: a line that waits for the agent to come up says nothing and the key leaves it as it is.
@@ -206,8 +226,27 @@ impl ChatView {
 mod tests {
     use super::*;
 
+    fn find(on: &On, words: &[&str]) -> Option<usize> {
+        let rows: Vec<_> = words.iter().enumerate().map(|(i, word)| (i, word.to_string(), vec![])).collect();
+        on.find(&rows)
+    }
+
+    #[test]
+    fn equal_captions_follow_the_complete_attachment_list() {
+        let mut rows = vec![(0, String::new(), vec!["a".into(), "b".into()]), (1, String::new(), vec!["b".into()])];
+        let selected = On::at(0, &rows, Default::default());
+        let mut other = selected.owner.clone();
+        other.agent.push('x');
+        assert!(!selected.current(&other, &rows));
+        assert!(selected.current(&selected.owner, &rows));
+        rows.swap(0, 1);
+        assert_eq!(selected.locate(&rows), Some(1));
+        rows.pop();
+        assert_eq!(selected.locate(&rows), None);
+    }
+
     fn on(row: usize, text: &str) -> On {
-        On { row, text: text.to_string() }
+        On { row, text: text.to_string(), files: vec![], owner: Default::default() }
     }
 
     #[test]

@@ -18,11 +18,15 @@ const DOT_GAP: f32 = 2.0;
 /// The line that is carried.
 #[derive(Clone)]
 pub(in crate::chat_ui) struct Carried {
+    pane: gpui_kit::EntityId,
+    owner: crate::send_policy::Who,
+    files: Vec<String>,
+    name: Option<u64>,
     /// Its place among all that wait.
     place: usize,
     /// The places that it moves among, from the first to one past the last (`group`).
     group: (usize, usize),
-    /// Its words as the Thread has them: the one place where a line is known again after it was moved.
+    /// Compare the full payload after each acknowledged step.
     text: String,
     /// What the card that follows the pointer says: the line as the queue shows it, in one cut line.
     shown: SharedString,
@@ -140,9 +144,9 @@ impl ChatView {
     /// `name` is the name that the program gave the line, where it gave one (`queue_join`): a press on the line with Shift, or with Command (Control on a PC), picks it to be combined with the lines next to it,
     /// and a line that is `picked` has a wash under it.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn queue_line(&self, n: usize, place: usize, group: (usize, usize), text: &str, shown: &str, name: Option<u64>, picked: bool, row: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn queue_line(&self, n: usize, place: usize, group: (usize, usize), text: &str, files: Vec<String>, shown: &str, name: Option<u64>, picked: bool, row: AnyElement, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let carried = Carried { place, group, text: text.to_string(), shown: SharedString::from(shown.to_string()) };
+        let carried = Carried { pane: cx.entity_id(), owner: self.who_now(cx), files, name, place, group, text: text.to_string(), shown: SharedString::from(shown.to_string()) };
         // Lit only while something is carried: a line that was let go outside every row leaves nothing lit behind.
         let landing = self.queue_over.filter(|landing| landing.place == place && cx.has_active_drag());
         let line = div()
@@ -181,11 +185,24 @@ impl ChatView {
         line.into_any_element()
     }
 
+    fn queue_source_matches(&self, carried: &Carried, cx: &Context<Self>) -> bool {
+        if carried.pane != cx.entity_id() || carried.owner != self.who_now(cx) {
+            return false;
+        }
+        let (rows, first) = self.queued_lines(cx);
+        let at = carried.place;
+        if group(at, first, rows.len()) != carried.group {
+            return false;
+        }
+        let id = if at < first { self.queue_names(cx).get(at).and_then(|fact| fact.as_ref().map(|fact| fact.id)) } else { None };
+        id == carried.name && rows.get(at).is_some_and(|(_, text, files)| text == &carried.text && files == &carried.files)
+    }
+
     /// The pointer moved while the line `carried` is carried, and `inside` says whether it is on the line at `place`: that line has the blue line, and the one that had it
     /// has not. A line is never lit over itself or over a line of the other group.
     fn queue_over_moved(&mut self, place: usize, carried: &Carried, inside: bool, cx: &mut Context<Self>) {
         // A line that is not at the place the hand took it from any more (the program moved it, the agent took it to run) is let go nowhere (`queue_dropped`), so no blue line promises it a move.
-        let here = inside.then(|| landing(carried.place, carried.group, place)).flatten().filter(|_| self.still_waits_at(carried.place, &carried.text, cx));
+        let here = inside.then(|| landing(carried.place, carried.group, place)).flatten().filter(|_| self.queue_source_matches(carried, cx));
         match here {
             Some(here) if self.queue_over != Some(here) => {
                 self.queue_over = Some(here);
@@ -203,28 +220,30 @@ impl ChatView {
     /// queue goes on while the line is carried: a line that is not at that place any more is not moved, for a move told from it would carry the line that stands there, or none.
     fn queue_dropped(&mut self, carried: &Carried, onto: usize, cx: &mut Context<Self>) {
         self.queue_over = None;
-        if landing(carried.place, carried.group, onto).is_some() && self.still_waits_at(carried.place, &carried.text, cx) {
-            self.queue_carry(carried.place, onto, &carried.text, cx);
+        if landing(carried.place, carried.group, onto).is_some() && self.queue_source_matches(carried, cx) {
+            self.queue_carry(carried.place, onto, carried, cx);
         }
         cx.notify();
     }
 
     /// The line at `from` is put at `to`. The lines that wait for the agent are moved whole; the engine's are moved one place at a time, and the moves stop at the first that
     /// did not take (the link to the program is down), so that no line is put out of its order: the words of the line are looked for at each place it should have come to.
-    fn queue_carry(&mut self, from: usize, to: usize, words: &str, cx: &mut Context<Self>) {
+    fn queue_carry(&mut self, from: usize, to: usize, carried: &Carried, cx: &mut Context<Self>) {
         if self.first_held(cx).is_some_and(|first| from >= first) {
             self.queue_move(from, to, cx);
             return;
         }
         for (at, next) in steps(from, to) {
             self.queue_move(at, next, cx);
-            let came = self.terminal.read(cx).chat().is_some_and(|log| {
+            // A refused swap can leave another message with the same
+            // caption at next. Never continue the drag with its attachments.
+            let arrived = self.terminal.read(cx).chat().is_some_and(|log| {
                 log.items.iter().filter_map(|item| match item {
-                    Item::User { text, queued: true, .. } => Some(text.as_str()),
+                    Item::User { text, files, queued: true } => Some((text, files)),
                     _ => None,
-                }).nth(next) == Some(words)
+                }).nth(next) == Some((&carried.text, &carried.files))
             });
-            if !came {
+            if !arrived {
                 break;
             }
         }

@@ -28,17 +28,22 @@ pub(super) fn put_first(saved: ChatDraft, words: &str, chips: Vec<SavedChip>, fi
         return None;
     }
     let mut draft = saved;
-    draft.files = all;
+    // Check ownership before deduplication. A repeated attachment can
+    // move into the new prefix and disappear from the old suffix.
+    let previous = std::mem::replace(&mut draft.files, all);
     if words.is_empty() {
         // Keep a file-only retry with the stash when the combined files overflow.
         // Otherwise the active reply can take the queued files instead of its own.
         if let Some(front) = &mut draft.front {
-            let previous = std::mem::take(&mut front.files);
-            for path in files.iter().chain(&previous) {
+            let older = std::mem::take(&mut front.files);
+            for path in files.iter().chain(&older) {
                 if !front.files.contains(path) {
                     front.files.push(path.clone());
                 }
             }
+        } else if !previous.is_empty() && draft.files.iter().any(|path| !files.contains(path)) {
+            let paths = draft.files.iter().take_while(|path| files.contains(path)).cloned().collect();
+            draft.front = Some(crate::scrollsave::Front { text: String::new(), files: paths });
         }
         return Some(draft);
     }
@@ -64,13 +69,17 @@ pub(super) fn put_first(saved: ChatDraft, words: &str, chips: Vec<SavedChip>, fi
         if let Some(old) = draft.front.take()
             && (old.text.is_empty() || own == old.text
                 || own.strip_prefix(&old.text).is_some_and(|tail| tail.starts_with("\n\n")))
-            && draft.files[front.files.len()..].starts_with(&old.files)
+            && previous.starts_with(&old.files)
         {
             if !old.text.is_empty() {
                 front.text.push_str("\n\n");
                 front.text.push_str(&old.text);
             }
-            front.files.extend(old.files);
+            for path in old.files {
+                if !front.files.contains(&path) {
+                    front.files.push(path);
+                }
+            }
         }
         Some(front)
     };
@@ -188,6 +197,28 @@ mod tests {
         assert_eq!(after.front, None);
         assert_eq!(after.text, "first\n\naside\n\nown");
         assert_eq!(after.files, ["/w/a.txt", "/w/b.txt"], "no file is let go of with it");
+    }
+
+    #[test]
+    fn overlapping_retries_leave_the_reply_files_in_the_field() {
+        let rules = super::super::draft_front::Rules {
+            most: 2, is_pick: &|_| false, room_for_pick: &|_| false, here: &|_| true,
+        };
+        let reply = draft("reply", &["mine", "other"]);
+        let once = put_first(reply.clone(), "β", vec![chip(0, 2, "b")], &names(&["b", "shared"])).unwrap();
+        let twice = put_first(once, "a", vec![], &names(&["shared", "a"])).unwrap();
+        let (field, aside) = super::super::draft_front::place(twice, &rules);
+        assert_eq!(field, reply);
+        let aside = aside.unwrap();
+        assert_eq!(aside.files, ["shared", "a", "b"]);
+        assert_eq!(aside.chips, [chip(3, 5, "b")]);
+
+        let retry = names(&["x", "y"]);
+        let restored = put_first(reply.clone(), "", vec![], &retry).unwrap();
+        assert!(put_first(restored.clone(), "", vec![], &retry).is_none());
+        let (field, aside) = super::super::draft_front::place(restored, &rules);
+        assert_eq!(field, reply);
+        assert_eq!(aside.unwrap().files, retry);
     }
 
     #[test]
