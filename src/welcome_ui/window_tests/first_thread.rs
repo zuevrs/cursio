@@ -474,3 +474,22 @@ fn the_card_that_the_menu_opens_again_keeps_its_switch_for_every_agent_and_asks_
     }
     finish(&home);
 }
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn changing_agent_after_a_refusal_discards_the_old_apply_and_starts_only_the_new_thread(cx: &mut TestAppContext) {
+    let _history = History;
+    let Some((home, _places, _guard, handle, view, heard, _listening)) = after_a_refusal(cx, "first-refused-change") else { return };
+    click(cx, handle, &view, "welcome-review-agent-change");
+    choose(cx, handle, &view, Agent::Codex);
+    go_on(cx, handle, &view, "welcome-next");
+    go_on(cx, handle, &view, "welcome-folders-start");
+    cx.update(|cx| {
+        let card = view.read(cx);
+        assert!(card.partial.is_none() && card.failed.is_empty() && !card.tried);
+    });
+    assert!(heard_so_far(&heard).is_empty() && fetched().is_empty());
+    go_on(cx, handle, &view, "welcome-review-open");
+    assert!(matches!(heard_so_far(&heard).as_slice(), [Heard::Started { agent: Some(Agent::Codex), folder, .. }] if *folder == home.join("work/alpha")));
+    finish(&home);
+}

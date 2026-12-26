@@ -877,6 +877,7 @@ impl WelcomeView {
             self.on = on;
             if !on {
                 self.failed.clear();
+                self.partial = None;
                 self.tried = false;
             }
             self.refresh_plan();

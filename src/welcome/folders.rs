@@ -136,7 +136,7 @@ pub fn rows(
     let real_home = home.map(&real);
     let mut out = Vec::new();
     for one in newest_first {
-        if !tried.insert(one.cwd.as_path()) {
+        if !tried.insert(one.cwd.as_path()) || trial_scratch(&one.cwd) {
             continue;
         }
         let path = project_of(&one.cwd).unwrap_or_else(|| one.cwd.clone());
@@ -147,7 +147,7 @@ pub fn rows(
             continue;
         }
         let spelled = real(&path);
-        if real_home.as_ref() == Some(&spelled) || !listed.insert(spelled) {
+        if trial_scratch(&spelled) || real_home.as_ref() == Some(&spelled) || !listed.insert(spelled) {
             continue;
         }
         out.push(Folder {
@@ -182,7 +182,7 @@ pub(crate) fn real_spelling(dir: &Path) -> PathBuf {
 /// a mark is written (`fold::lower`) and the disk has them as one folder. A Mac's disk takes `Work` and `work` for one name, and `й` written whole and written as `и` and a mark; the history of an agent
 /// has the spelling that a shell typed, and the dialog gives the one that the disk keeps. The disk is asked, once for each, only of two paths that spell alike, so that a disk that tells the case
 /// apart (two folders, `Work` and `work`) is not made one, and nothing is asked of a folder that cannot be the one.
-fn same_folder(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_folder(a: &Path, b: &Path) -> bool {
     crate::os_fs::same_place(a, b)
         || (cfg!(unix) && crate::fold::lower(&a.to_string_lossy()) == crate::fold::lower(&b.to_string_lossy()) && real_spelling(a) == real_spelling(b))
 }
@@ -291,6 +291,10 @@ impl Pick {
     }
 }
 
+#[path = "folders/trial.rs"]
+mod trial;
+pub(crate) use trial::trial_scratch;
+
 #[cfg(test)]
 #[path = "folders/text_folding_tests.rs"]
 mod text_folding_tests;
@@ -344,6 +348,22 @@ mod tests {
 
     fn names(list: &[Folder]) -> Vec<&str> {
         list.iter().map(|row| row.name.as_str()).collect()
+    }
+
+    #[test]
+    fn trial_sessions_and_links_to_scratch_do_not_use_a_recent_slot() {
+        let now = SystemTime::now();
+        let scratch = "/Users/me/.cursio-trial-window/home/scratch";
+        let list = [
+            past(Product::Claude, scratch, 1, "", now),
+            past(Product::Codex, "/Users/me/link", 2, "", now),
+            past(Product::Codex, "/Users/me/scratch", 3, "", now),
+        ];
+        let found = rows(&list, now, Some(&home()), |_| true, |_| None, |dir| {
+            if dir.ends_with("link") { PathBuf::from(whole(scratch)) } else { dir.to_owned() }
+        });
+        assert_eq!(names(&found), ["scratch"]);
+        assert_eq!(found[0].path, list[2].cwd);
     }
 
     #[test]

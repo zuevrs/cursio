@@ -187,6 +187,7 @@ impl WelcomeView {
         if self.choice != choice {
             self.choice = choice;
             self.failed.clear();
+            self.partial = None;
             self.tried = false;
             // A Continue that waited for the other agent to be here is not for this one.
             self.continue_when_heard = false;

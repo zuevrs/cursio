@@ -226,3 +226,26 @@ fn the_row_and_its_answer_are_in_the_language_of_the_window(cx: &mut TestAppCont
     assert_eq!(editors_line(&describe(cx, &view)), "В ваших редакторах нет недавних папок.");
     finish(&home);
 }
+
+#[gpui_kit::test]
+fn late_history_keeps_the_reviewed_editor_folder_even_when_history_lists_it_too(cx: &mut TestAppContext) {
+    let (home, places) = home_of("editors-late-history");
+    folder_of(&home, Agent::Claude);
+    let _history = History;
+    stand_in_folders(Vec::new());
+    let chosen = listed(&home, "delta", "Cursor");
+    stand_in_editors(vec![listed(&home, "gamma", "Cursor"), chosen.clone()]);
+    let _editors = Editors;
+    let (_guard, handle, view) = first_run_card(cx, vec![ready(Agent::Claude)], Some(places));
+    let (heard, _listening) = listen(cx, &view);
+    click(cx, handle, &view, "welcome-next");
+    click(cx, handle, &view, "welcome-folders-editors");
+    click(cx, handle, &view, "welcome-folder-1");
+    go_on(cx, handle, &view, "welcome-folders-start");
+    let recent = Folder { agent: Some(crate::sessions::Product::Claude), editor: None, ..chosen.clone() };
+    let history = vec![offered(&home, "alpha"), recent];
+    cx.update(|cx| view.update(cx, |view, cx| view.folders_read(history, cx)));
+    cx.update(|cx| assert_eq!(view.read(cx).selected_folder(), Some(chosen.path.clone())));
+    assert!(heard_so_far(&heard).is_empty());
+    finish(&home);
+}

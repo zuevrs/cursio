@@ -404,3 +404,14 @@ fn read_under_listing(fixture: &Fixture, folders: &[&Path]) -> Vec<String> {
     put(&fixture.support.join("Code").join("User").join("globalStorage").join("storage.json"), &format!(r#"{{ "backupWorkspaces": {{ "folders": [{}] }} }}"#, entries.join(",")));
     read_under(&fixture.support, &fixture.home).into_iter().map(|row| row.name).collect()
 }
+
+#[cfg(unix)]
+#[test]
+fn trial_scratch_does_not_displace_a_project_from_an_editor() {
+    let scratch = "/Users/me/.cursio-trial-window/home/scratch";
+    let project = "/Users/me/work/scratch";
+    let list = [listed(Editor::Cursor, &format!("{scratch}-link")), listed(Editor::Cursor, project)];
+    let found = rows(&list, None, |_| true, real, 1);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].path, Path::new(project));
+}

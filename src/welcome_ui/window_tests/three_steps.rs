@@ -413,3 +413,34 @@ fn continue_is_off_with_nobody_chosen_also_while_the_programs_are_still_asked_an
     assert!(heard_so_far(&heard).is_empty() && nothing_written(&home, &places) && fetched().is_empty(), "{:?}", files_under(&home, &places));
     finish(&home);
 }
+
+#[gpui_kit::test]
+fn escape_then_reopen_starts_only_the_agent_confirmed_on_the_second_card(cx: &mut TestAppContext) {
+    let (home, places) = home_of("steps-cancel-return");
+    folder_of(&home, Agent::Codex);
+    let _history = History;
+    let folder = offered(&home, "alpha");
+    let before = files_under(&home, &places);
+    for returning in [false, true] {
+        stand_in_folders(vec![folder.clone()]);
+        let (_guard, handle, view) = first_run_card(cx, vec![ready(Agent::Claude), ready(Agent::Codex)], Some(places.clone()));
+        if returning {
+            cx.update(|cx| view.update(cx, |view, _| view.reopen()));
+        }
+        let (heard, _listening) = listen(cx, &view);
+        choose(cx, handle, &view, if returning { Agent::Codex } else { Agent::Claude });
+        go_on(cx, handle, &view, "welcome-next");
+        go_on(cx, handle, &view, "welcome-folders-start");
+        assert!(heard_so_far(&heard).is_empty() && fetched().is_empty());
+        if returning {
+            go_on(cx, handle, &view, "welcome-review-open");
+            assert!(matches!(heard_so_far(&heard).as_slice(), [Heard::Started { agent: Some(Agent::Codex), folder, .. }] if *folder == home.join("work/alpha")));
+        } else {
+            cx.simulate_keystrokes(handle, "escape");
+            assert!(matches!(heard_so_far(&heard).as_slice(), [Heard::Continued { note: false, .. }]));
+            assert!(fetched().is_empty());
+            assert_eq!(files_under(&home, &places), before);
+        }
+    }
+    finish(&home);
+}

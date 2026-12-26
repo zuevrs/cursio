@@ -250,6 +250,7 @@ impl WelcomeView {
     pub(super) fn folders_read(&mut self, found: Vec<Folder>, cx: &mut Context<Self>) {
         self.folders.read_ended = true;
         // A folder that the person gave with the dialog while the read was still going stays, ticked, at the top of what the read found.
+        let selected = self.selected_folder();
         let held = self.folders.pick.as_ref().and_then(|page| page.rows().first().filter(|row| row.agent.is_none() && row.editor.is_none()).cloned());
         // The folders that the editors gave stay too, if the person asked for them before the history came.
         let from_editors: Vec<Folder> = self.folders.pick.as_ref().map(|page| page.rows().iter().filter(|row| row.editor.is_some()).cloned().collect()).unwrap_or_default();
@@ -257,7 +258,13 @@ impl WelcomeView {
             Some(held) => Some(Pick::with_chosen(Pick::new(found), held)),
             None => Pick::new(found),
         };
-        let page = if from_editors.is_empty() { page } else { Pick::with_more(page, from_editors).0 };
+        let mut page = if from_editors.is_empty() { page } else { Pick::with_more(page, from_editors).0 };
+        // The wait may have expired and the person may already be reviewing a folder from an editor.
+        if let (Some(page), Some(selected)) = (&mut page, selected) {
+            if let Some(ix) = page.rows().iter().position(|row| folders::same_folder(&row.path, &selected)) {
+                page.tick(ix);
+            }
+        }
         self.put_folders(page, cx);
         if std::mem::take(&mut self.folders.waiting) {
             self.folders._waiting = None;
