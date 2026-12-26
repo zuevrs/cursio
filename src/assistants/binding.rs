@@ -15,6 +15,8 @@
 //! either. A Project that is taken back ends its bindings, and an account that is gone ends the bindings that were made on it. Machine calls here do not change the assistant's revision: what a
 //! form was opened at is what a person edits, and a conversation that is attached in between is no reason to refuse the form.
 
+mod session_name;
+
 use super::agent::Part;
 use super::id::{AssistantId, BindingId, ProjectId};
 use super::names;
@@ -25,7 +27,7 @@ use super::{Fault, MOST_ALLOWED};
 use crate::vendors::session_actions::Target;
 use serde::{Deserialize, Serialize};
 
-/// The most bindings that one assistant keeps: one in use for each part of each Project it may be used in, and a few that ended. When there is no room the oldest that ended is let go of; none that is in use is.
+/// The shared limit covers selected chats, additional chats and retired bindings. When there is no room the oldest that ended is let go of; none that is in use is.
 pub const MOST_BINDINGS: usize = 2 * MOST_ALLOWED + 8;
 /// The most tasks that a binding remembers: the newest. The tasks themselves are kept by whoever hands them out.
 pub const MOST_TASKS: usize = 12;
@@ -203,8 +205,7 @@ impl Assistant {
 /// longer than `most` bytes.
 fn plain(raw: &str, what: &'static str, most: usize) -> Result<String, Fault> {
     let text = raw.trim();
-    let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '@' | '+' | '=');
-    if text.is_empty() || text.len() > most || text.starts_with(['-', '.']) || !text.chars().all(allowed) {
+    if !session_name::valid(text, most) {
         return Err(Fault::Text(format!("the {what} is not a name that can be kept: letters, digits and - _ . : @ + = only, up to {most} long, none empty")));
     }
     Ok(text.to_string())
@@ -232,7 +233,7 @@ impl Snapshot {
 
     /// The binding in use of the assistant `id` for `part` in `project`, if it has one.
     pub fn binding_of(&self, id: &AssistantId, part: Part, project: &ProjectId) -> Option<&Binding> {
-        self.get(id)?.bindings.iter().find(|one| one.is_active() && one.part == part && &one.project == project)
+        self.get(id)?.bindings.iter().rev().find(|one| one.is_active() && one.part == part && &one.project == project)
     }
 
     /// The binding `binding` of the assistant `id`, for a use by `who` in `project` now: the assistant is in use, the binding is its own and in use, and it was made for exactly this identity.
@@ -257,7 +258,7 @@ impl Snapshot {
             if !one.is_active() {
                 return Err(Fault::Archived(id.clone()));
             }
-            if names::line(&who.host, "Computer's name", true)? != one.host {
+            if who.host != one.host {
                 return Err(Fault::Scope("the binding is for another Computer than the assistant's"));
             }
             if who.agent != one.seat_for(part).agent {
@@ -267,16 +268,35 @@ impl Snapshot {
                 return Err(Fault::Scope("the assistant is not allowed in that Project"));
             }
             let same = |have: &&Binding| have.is_active() && have.part == part && &have.project == project;
-            if let Some(have) = one.bindings.iter().find(same)
+            if let Some(have) = one.bindings.iter().rev().find(same)
                 && have.who == who
             {
                 return Ok(have.id.clone());
             }
         }
+        self.allocate_binding(at, part, project, who, now, true)
+    }
+
+    /// Only an explicit new chat can add another live conversation. Its parent
+    /// must still belong to this seat when the agent finally returns a session.
+    pub(super) fn sibling(&mut self, id: &AssistantId, parent: &BindingId, project: &ProjectId, who: &Identity, now: u64) -> Result<BindingId, Fault> {
+        let (at, slot) = self.slot_of(id, parent)?;
+        let one = &self.assistants[at];
+        let source = &one.bindings[slot];
+        source.holds_for(who, project).map_err(Fault::Binding)?;
+        if source.part != Part::Talks || source.conversation.is_none() || one.host != who.host
+            || one.seat_for(Part::Talks).agent != who.agent || !one.allowed.iter().any(|place| &place.project == project)
+        {
+            return Err(Fault::Scope("the original conversation is unavailable"));
+        }
+        self.allocate_binding(at, Part::Talks, project, identity_of(who)?, now, false)
+    }
+
+    fn allocate_binding(&mut self, at: usize, part: Part, project: &ProjectId, who: Identity, now: u64, replace: bool) -> Result<BindingId, Fault> {
         let fresh = BindingId::fresh(|taken| self.assistants.iter().any(|one| one.bindings.iter().any(|have| &have.id == taken))).ok_or(Fault::NoId)?;
         let one = &mut self.assistants[at];
-        let generation = one.bindings.iter().filter(|have| have.part == part && &have.project == project).map(|have| have.generation).max().unwrap_or(0) + 1;
-        for have in one.bindings.iter_mut().filter(|have| have.is_active() && have.part == part && &have.project == project) {
+        let generation = one.bindings.iter().filter(|have| have.part == part && &have.project == project).map(|have| have.generation).max().unwrap_or(0).checked_add(1).ok_or(Fault::NoId)?;
+        for have in one.bindings.iter_mut().filter(|have| replace && have.is_active() && have.part == part && &have.project == project) {
             have.retired = Some(Retired { at: now, why: Ended::Replaced });
         }
         if one.bindings.len() >= MOST_BINDINGS {
@@ -294,7 +314,10 @@ impl Snapshot {
     /// Records the agent's own name for the conversation of the binding `binding`. A binding has one conversation for as long as it lasts: the same name again changes nothing, another is refused
     /// (bind again for a new conversation), and a conversation that another binding has, one that has ended too, is never given to this one.
     pub fn attach_conversation(&mut self, id: &AssistantId, binding: &BindingId, conversation: &str) -> Result<(), Fault> {
-        let conversation = plain(conversation, "conversation", MOST_CONVERSATION)?;
+        if !session_name::valid(conversation, MOST_CONVERSATION) {
+            return Err(Fault::Text("invalid conversation identifier".into()));
+        }
+        let conversation = conversation.to_owned();
         let (at, slot) = self.slot_of(id, binding)?;
         let have = &self.assistants[at].bindings[slot];
         if let Some(retired) = have.retired {
@@ -373,8 +396,8 @@ impl Snapshot {
     /// agent to a conversation, but two agents can name one, and a file can say anything), nobody chose between them: it is the Thread of neither, and what asks (the standing words, a hand-over, the end of
     /// a tie) is told that there is none.
     pub fn sole_holder_of(&self, session: &str) -> Option<(&Assistant, &Binding)> {
-        let mut holders = self.active().filter_map(|one| {
-            one.bindings.iter().find(|have| have.is_active() && have.conversation.as_deref() == Some(session)).map(|have| (one, have))
+        let mut holders = self.active().flat_map(|one| {
+            one.bindings.iter().filter(move |have| have.is_active() && have.conversation.as_deref() == Some(session)).map(move |have| (one, have))
         });
         let first = holders.next()?;
         holders.next().is_none().then_some(first)

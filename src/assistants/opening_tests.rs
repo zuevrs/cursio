@@ -6,7 +6,7 @@ use super::binding::Identity;
 use super::boundary::Denied;
 use super::fixtures::{health, personal, place, seat, signed_in, store_at};
 use super::id::AssistantId;
-use super::opening::{Fresh, Opening, plan, remember, start_over};
+use super::opening::{Fresh, Opening, plan, plan_for, remember, start_over};
 use super::permit::Refused;
 use super::record::Draft;
 use super::store::Store;
@@ -46,12 +46,12 @@ fn the_first_opening_begins_a_conversation_and_after_the_agent_names_it_the_next
 
         // The Thread comes up, the agent says its conversation, and the assistant is tied to it.
         let binding = remember(&store, &id, &cleared, &who(key, "work"), "conv-1").unwrap();
-        let again = plan(&store.read(), &id, "", &one, &facts);
+        let again = plan_for(&store.read(), &id, "", "work", &one, &facts);
         assert!(matches!(&again, Opening::Resume { conversation, binding: b, .. } if conversation == "conv-1" && *b == binding), "{key}: {again:?}");
 
         // The app is closed and opened again: nothing is held in memory.
         let restarted = store_at(&path);
-        let after = plan(&restarted.read(), &id, "", &one, &facts);
+        let after = plan_for(&restarted.read(), &id, "", "work", &one, &facts);
         assert!(matches!(&after, Opening::Resume { conversation, .. } if conversation == "conv-1"), "{key}: {after:?}");
         // The same Thread saying its conversation again changes nothing.
         assert_eq!(remember(&restarted, &id, &cleared, &who(key, "work"), "conv-1").unwrap(), binding);
@@ -142,7 +142,9 @@ fn what_was_tied_on_one_account_is_not_used_on_another() {
     let home = remember(&store, &id, &cleared, &who("claude", "home"), "conv-home").unwrap();
     assert_ne!(work, home);
     let read = store.read();
-    let resumed = plan(&read, &id, "", &one, &Facts::default());
+    assert!(matches!(plan(&read, &id, "", &one, &Facts::default()), Opening::Stopped(Refused::Binding(_))));
+    assert!(matches!(plan_for(&read, &id, "", "work", &one, &Facts::default()), Opening::Stopped(Refused::Binding(_))));
+    let resumed = plan_for(&read, &id, "", "home", &one, &Facts::default());
     assert!(matches!(&resumed, Opening::Resume { conversation, binding, .. } if conversation == "conv-home" && *binding == home), "{resumed:?}");
 }
 
@@ -166,7 +168,7 @@ fn returning_to_an_older_project_survives_restart_and_a_failed_save_leaves_no_em
     let last = || {
         let saved = store_at(&path).read();
         let root = super::opening::last_folder(saved.get(&id).unwrap()).unwrap();
-        let Opening::Resume { conversation, .. } = plan(&saved, &id, "", root, &facts) else { panic!("resume") };
+        let Opening::Resume { conversation, .. } = plan_for(&saved, &id, "", "work", root, &facts) else { panic!("resume") };
         conversation
     };
     assert_eq!(last(), "second");
@@ -174,4 +176,39 @@ fn returning_to_an_older_project_survives_restart_and_a_failed_save_leaves_no_em
     assert_eq!(last(), "first");
     store.revoke_project(&id, store.read().get(&id).unwrap().revision, &first.project).unwrap();
     assert_eq!(last(), "second");
+}
+
+#[test]
+fn the_selected_home_chat_survives_rename_restart_and_failed_new_chats() {
+    use super::opening::{save_session, visited};
+    let path = place("siblings");
+    let store = store_at(&path);
+    let id = store.create(Draft { talks: seat("claude"), ..personal("Garden") }).unwrap();
+    let home = store.home_of(&id, "Garden");
+    std::fs::create_dir_all(&home).unwrap();
+    store.allow_folder(&id, 1, &home).unwrap();
+    let cleared = store.clear(&id, "", &home).unwrap();
+    let local = who("claude", "");
+    let first = remember(&store, &id, &cleared, &local, "garden-a").unwrap();
+    let add = |session| save_session(&store, &id, &cleared, &local, session, Some(&first));
+    assert!(add("garden-a").is_err());
+    assert!(add(" ").is_err());
+    let second = add("garden-b").unwrap();
+    assert_eq!(add("garden-b").unwrap(), second);
+    assert!(remember(&store, &id, &cleared, &local, "unexpected").is_err());
+    assert!(save_session(&store, &id, &cleared, &who("claude", "other"), "garden-c", Some(&first)).is_err());
+    store.rename(&id, "Orchard", store.read().get(&id).unwrap().revision).unwrap();
+    for selected in [&first, &second] {
+        visited(&store, &id, selected).unwrap();
+        let read = store_at(&path).read();
+        let one = read.get(&id).unwrap();
+        assert_eq!(one.bindings.len(), 2);
+        let root = super::opening::last_folder(one).unwrap();
+        assert_eq!(root, home);
+        assert!(matches!(plan(&read, &id, "", root, &Facts::default()), Opening::Resume { binding, .. } if &binding == selected));
+    }
+    store.revoke_project(&id, store.read().get(&id).unwrap().revision, &cleared.project).unwrap();
+    assert!(visited(&store, &id, &second).is_err());
+    assert!(add("garden-c").is_err());
+    assert!(super::opening::last_folder(store_at(&path).read().get(&id).unwrap()).is_none());
 }

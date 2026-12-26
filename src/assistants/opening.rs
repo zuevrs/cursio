@@ -1,6 +1,6 @@
-//! What happens when a person opens an assistant: the one Thread that it has in a Project, begun or gone back to, and what is said where it cannot be.
+//! What happens when a person opens an assistant: the selected Thread in a Project, begun or gone back to, and what is said where it cannot be.
 //!
-//! An assistant has one ordinary Thread in each Project it is allowed in, with the agent that it talks with. The first time a Thread is begun; after that the conversation that its binding names is gone
+//! An assistant can have several Threads in each Project it is allowed in, with the agent that it talks with. The first time a Thread is begun; after that the conversation that its binding names is gone
 //! back to (the agent's own way of resuming one), also after the app was closed and opened again. Whether the agent still has that conversation is the agent's to say when it is asked to go back to it,
 //! and the Thread says so in its own words: a conversation that the agent no longer has is not made up and not taken from another binding, and starting over is a step of its own (`start_over`) that
 //! ends the tie and nothing else. Only the agent that it talks with is asked about: the agent that does its work is not looked at, started or counted when an assistant is only opened, so that a
@@ -50,8 +50,13 @@ impl Opening {
 
 /// What opening the assistant `id` in `folder` of the Computer `host` comes to, from a read of the file and what is in hand about the agent now. Nothing is started, changed or asked of the agent here.
 pub fn plan(snapshot: &Snapshot, id: &AssistantId, host: &str, folder: &Path, facts: &Facts) -> Opening {
+    plan_for(snapshot, id, host, "", folder, facts)
+}
+
+/// A caller with a named account must supply it independently of the stored binding.
+pub fn plan_for(snapshot: &Snapshot, id: &AssistantId, host: &str, account: &str, folder: &Path, facts: &Facts) -> Opening {
     let Some(one) = snapshot.get(id) else { return Opening::Stopped(Refused::Assistant(Fault::Unknown(id.clone()))) };
-    let who = Identity { host: host.to_string(), agent: one.seat_for(Part::Talks).agent.clone(), account: String::new() };
+    let who = Identity { host: host.to_string(), agent: one.seat_for(Part::Talks).agent.clone(), account: account.to_string() };
     let permit = match snapshot.permit(&Ask { assistant: id, part: Part::Talks, folder, who: &who, binding: None, facts }) {
         Ok(permit) => permit,
         Err(refused) => return Opening::Stopped(refused),
@@ -61,11 +66,16 @@ pub fn plan(snapshot: &Snapshot, id: &AssistantId, host: &str, folder: &Path, fa
     let Some(binding) = snapshot.binding_of(id, Part::Talks, &cleared.project) else {
         return Opening::Begin { talks, cleared, why: Fresh::First };
     };
+    if binding.who != who || binding.who.agent != talks.agent {
+        return Opening::Stopped(Refused::Binding(Fault::Scope("the conversation is for another seat")));
+    }
     let Some(conversation) = binding.conversation.clone() else {
         return Opening::Begin { talks, cleared, why: Fresh::Unnamed };
     };
-    // The binding is asked again as the use that it is for: who it was made for is who is in front (`binding_for_use` refuses another account, agent or Computer).
-    let again = Ask { assistant: id, part: Part::Talks, folder, who: &binding.who, binding: Some(&binding.id), facts };
+    if snapshot.sole_holder_of(&conversation).is_none_or(|(owner, tie)| owner.id != *id || tie.id != binding.id) {
+        return Opening::Stopped(Refused::Binding(Fault::NoBinding(binding.id.clone())));
+    }
+    let again = Ask { assistant: id, part: Part::Talks, folder, who: &who, binding: Some(&binding.id), facts };
     if let Err(refused) = snapshot.permit(&again) {
         return Opening::Stopped(refused);
     }
@@ -81,8 +91,36 @@ pub fn start_over(store: &Store, id: &AssistantId, binding: &BindingId) -> Resul
 /// Ties the Thread that an assistant was opened as to the assistant, once the agent has said its conversation: who the Thread ran as (`who`) and the conversation it named. The same Thread again
 /// changes nothing. A Thread of another account than the one the assistant was bound to for here ends that binding and begins a new one with nothing of the old (`Snapshot::bind`).
 pub fn remember(store: &Store, id: &AssistantId, cleared: &Cleared, who: &Identity, conversation: &str) -> Result<BindingId, Fault> {
+    save_session(store, id, cleared, who, conversation, None)
+}
+
+/// A second chat is created only after its agent reports a distinct session.
+/// Retrying the same report reuses its binding without changing the selection.
+pub fn save_session(store: &Store, id: &AssistantId, cleared: &Cleared, who: &Identity, conversation: &str, parent: Option<&BindingId>) -> Result<BindingId, Fault> {
     store.change(|snapshot, now| {
-        let binding = snapshot.bind(id, Part::Talks, &cleared.project, who, now)?;
+        let current = snapshot.clear(id, &who.host, &cleared.folder).map_err(|_| Fault::Scope("the folder is unavailable"))?;
+        if &current != cleared {
+            return Err(Fault::Scope("the Project has changed"));
+        }
+        if let Some(source) = parent {
+            let original = snapshot.binding_for_use(id, source, who, &cleared.project)?;
+            if original.part != Part::Talks || original.conversation.is_none() {
+                return Err(Fault::Scope("the source is not a named chat"));
+            }
+        }
+        if let Some((owner, tie)) = snapshot.owner_of_conversation(&who.host, &who.agent, conversation) {
+            if &owner.id != id || tie.part != Part::Talks || tie.holds_for(who, &cleared.project).is_err()
+                || parent == Some(&tie.id) || owner.seat_for(Part::Talks).agent != who.agent
+                || snapshot.sole_holder_of(conversation).is_none_or(|(_, held)| held.id != tie.id)
+            {
+                return Err(Fault::Scope("that conversation belongs to another binding"));
+            }
+            return Ok(tie.id.clone());
+        }
+        let binding = match parent {
+            Some(source) => snapshot.sibling(id, source, &cleared.project, who, now)?,
+            None => snapshot.bind(id, Part::Talks, &cleared.project, who, now)?,
+        };
         snapshot.attach_conversation(id, &binding, conversation)?;
         Ok(binding)
     })
@@ -90,8 +128,9 @@ pub fn remember(store: &Store, id: &AssistantId, cleared: &Cleared, who: &Identi
 
 /// Only named conversations in Projects that are still allowed can be resumed outside a Project.
 pub fn last_folder(one: &super::record::Assistant) -> Option<&Path> {
+    if !one.is_active() { return None }
     one.bindings.iter().rev()
-        .filter(|tie| tie.is_active() && tie.part == Part::Talks && tie.conversation.is_some())
+        .filter(|tie| tie.is_active() && tie.part == Part::Talks && tie.conversation.is_some() && tie.who.host == one.host && tie.who.agent == one.talks.agent)
         .find_map(|tie| one.allowed.iter().find(|place| place.project == tie.project))
         .map(|place| Path::new(&place.root))
 }
@@ -100,10 +139,14 @@ pub fn last_folder(one: &super::record::Assistant) -> Option<&Path> {
 pub fn visited(store: &Store, id: &AssistantId, binding: &BindingId) -> Result<(), Fault> {
     store.change(|snapshot, _| {
         let Some(one) = snapshot.assistants.iter_mut().find(|one| &one.id == id && one.is_active()) else { return Err(Fault::Unknown(id.clone())) };
-        if let Some(at) = one.bindings.iter().position(|tie| &tie.id == binding && tie.is_active() && tie.part == Part::Talks) {
-            let recent = one.bindings.remove(at);
-            one.bindings.push(recent);
+        let at = one.bindings.iter().position(|tie| &tie.id == binding && tie.is_active() && tie.part == Part::Talks
+            && tie.conversation.is_some() && tie.who.host == one.host && tie.who.agent == one.talks.agent
+            && one.allowed.iter().any(|place| place.project == tie.project)).ok_or_else(|| Fault::NoBinding(binding.clone()))?;
+        if at + 1 == one.bindings.len() {
+            return Ok(());
         }
+        let recent = one.bindings.remove(at);
+        one.bindings.push(recent);
         Ok(())
     })
 }
