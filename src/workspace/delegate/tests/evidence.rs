@@ -164,6 +164,14 @@ fn asks(cx: &mut TestAppContext, world: &World, from: PaneId, act: EvidenceAct) 
     settle(cx, world.handle);
 }
 
+// Wires records the approved launch but leaves its stand-in pane in the
+// parent Project. Report the actual launch folder before emitting any calls.
+fn edit_session(cx: &mut TestAppContext, world: &World, pane: PaneId, op: &str) {
+    let place = task_of(world, op).place.expect("Edit launch");
+    let hello = Event::Hello { who: "Codex".into(), cwd: place.cwd, ready: true, session: Some(link_of(world, op).thread) };
+    hears(cx, world, pane, &[Event::Reset, hello]);
+}
+
 /// A task that changes files, asked for and said yes to as a person does it: the card is pressed, and the work is given the Worktree of its own that the dispatcher makes from the commit of the project.
 fn begin_edit(cx: &mut TestAppContext, world: &World, title: &str) -> String {
     let asked = Proposal { access: Access::Edit, ..proposal(title, &[]) };
@@ -609,6 +617,7 @@ fn a_worktree_that_is_closed_between_the_details_and_the_press_opens_nothing_and
     let op = begin_edit(cx, &world, "Fix the parser");
     let tree = tree_of(&world, &op);
     change_line(&tree, "src/lib.rs", 9, "changed");
+    edit_session(cx, &world, CHILD, &op);
     ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
     deliver(cx, &world, Some(&file), &op, "Fix the parser", "Three inputs fail.");
     let at = reports(cx, &world)[0];
@@ -943,6 +952,8 @@ fn a_command_leads_to_the_thread_that_ran_it_and_never_to_the_one_that_has_the_s
     change_line(&tree_of(&world, &first), "src/lib.rs", 3, "changed by the first");
     change_line(&tree_of(&world, &second), "src/lib.rs", 9, "changed by the second");
     // Both Threads ran a command with the same call id, which is all that a call is told by: the card is the one of the Thread that the row is of.
+    edit_session(cx, &world, CHILD, &first);
+    edit_session(cx, &world, SECOND, &second);
     ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
     ran(cx, &world, SECOND, "call-a", "cargo build --release", Some(1));
     deliver(cx, &world, Some(&file), &first, "Fix the first thing", "The first is done.");

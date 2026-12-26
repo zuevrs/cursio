@@ -227,12 +227,10 @@ fn a_worktree_made_again_at_its_path_in_the_second_of_the_result_is_gone_for_a_r
     let op = begin_edit(cx, &world, "Fix the parser");
     let tree = tree_of(&world, &op);
     let Some(first) = WorktreeId::of(&tree) else { return println!("SKIPPED: this disk does not tell one folder from another") };
-    assert_eq!(task_of(&world, &op).tree, None, "nothing of the folder is kept while the work goes on");
+    // Dispatch pins the folder before the first edit. Completion must keep that same identity.
+    assert_eq!(task_of(&world, &op).tree, Some(first), "the launch pins the original Worktree");
     change_line(&tree, "src/lib.rs", 9, "changed");
-    // The fake pane starts in the parent folder. Model the actual Edit launch.
-    hears(cx, &world, CHILD, &[Event::Hello {
-        who: "Codex".into(), cwd: tree.to_string_lossy().into_owned(), ready: true, session: Some(link_of(&world, &op).thread),
-    }]);
+    edit_session(cx, &world, CHILD, &op);
 
     // The Thread of the helper works, says what it found and rests, as its session would tell it: the window sees it rest, and the records keep the end, with the folder that the Worktree was.
     hears(cx, &world, CHILD, &[Event::User { text: "go".into(), queued: false, files: Vec::new() }, Event::Started]);
@@ -297,19 +295,27 @@ fn two_projects_that_name_the_same_file_call_and_round_keep_each_result_to_its_o
     let Some((base_a, trees)) = worktrees(&world, &["first"]) else { return println!("SKIPPED: git is not here") };
     let Some((base_b, tree_b, root_b)) = other_project(&world, "first") else { return println!("SKIPPED: git is not here") };
     let tree_a = trees[0].clone();
-    // Give the second checkout a genuine project grant. Reusing the first
-    // folder with a foreign Git link is now rejected before inspection.
-    let (owner, _) = mira_now(&world);
-    with(cx, world.handle, &world.ws, |ws, window, cx| ws.open_assistant_sheet(Some(owner.clone()), window, cx));
-    with(cx, world.handle, &world.ws, |ws, _, _| ws.assistants.sheet.as_mut().unwrap().fields.folders.push(root_b.clone()));
-    with(cx, world.handle, &world.ws, |ws, window, cx| ws.save_assistant_sheet(window, cx));
-    settle(cx, world.handle);
-    let one = begin_by_press(cx, &world, "First check");
+    // A Project assistant cannot gain another Project through its sheet.
+    // Keep both results live, each under its own approved caller and binding.
     let request = Proposal { folder: Some(root_b.clone()), ..proposal("Second check", &[]) };
-    propose(cx, &world, request).expect("a second project");
+    assert!(propose(cx, &world, request.clone()).is_err());
+    assert!(world.wires.begun().is_empty());
+    let one = begin_by_press(cx, &world, "First check");
+    let hello = Event::Hello {
+        who: "Claude Code".into(), cwd: root_b.to_string_lossy().into_owned(), ready: true, session: Some(format!("{}-other", world.tag)),
+    };
+    hears(cx, &world, OTHER, &[Event::Reset, hello]);
+    with(cx, world.handle, &world.ws, |ws, _, cx| ws.assistant_thread_for_test(OTHER, "Bo", &root_b, None, cx));
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.delegate_propose(OTHER, request, window, cx)).expect("a second project");
     settle(cx, world.handle);
-    let two = yes(cx, &world).op;
+    let offer = cx.update(|cx| world.ws.read(cx).delegation_of(OTHER, cx).offers.last().cloned()).expect("a second card");
+    let approval = DelegateAct::Approve { key: offer.key, op: offer.op.clone(), digest: offer.digest };
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.delegate_event(OTHER, approval, window, cx));
+    settle(cx, world.handle);
+    settle(cx, world.handle);
+    let two = offer.op;
     assert_eq!(Path::new(&task_of(&world, &two).folder), root_b.as_path());
+    assert_ne!(task_of(&world, &one).owner, task_of(&world, &two).owner);
     put_in(&file, &one, "first", &tree_a, &base_a);
     put_in(&file, &two, "first", &tree_b, &base_b);
     std::fs::write(tree_a.join("src/parser.rs"), "fn parse() {}\nfn one() {}\n").expect("a file");
@@ -325,7 +331,10 @@ fn two_projects_that_name_the_same_file_call_and_round_keep_each_result_to_its_o
     deliver(cx, &world, Some(&file), &one, "First check", "The first is done.");
     deliver(cx, &world, Some(&file), &two, "Second check", "The second is done.");
 
-    let (first, second) = (told_of(cx, &world, CHILD).expect("a line"), told_of(cx, &world, SECOND).expect("a line"));
+    let first = told_of(cx, &world, CHILD).expect("a line");
+    let second = cx.update(|cx| world.ws.read(cx).delegate_evidence_of(OTHER, SECOND)).expect("Bo's line");
+    assert!(told_of(cx, &world, SECOND).is_none());
+    assert!(cx.update(|cx| world.ws.read(cx).delegate_evidence_of(OTHER, CHILD).is_none()));
     assert_eq!((paths_of(&first), paths_of(&second)), (vec!["src/parser.rs".to_string()], vec!["src/parser.rs".to_string()]), "the same name in both");
     assert_eq!((Path::new(&first.result.binding.path), Path::new(&second.result.binding.path)), (tree_a.as_path(), tree_b.as_path()), "each result is of its own Worktree");
     assert_eq!((first.result.summary.files.added, second.result.summary.files.added), (1, 3), "and holds what that one holds");
@@ -334,7 +343,12 @@ fn two_projects_that_name_the_same_file_call_and_round_keep_each_result_to_its_o
 
     // The same place is named by both results, and the file that it leads to is the one of the row that it is pressed under.
     assert_eq!(opened(cx, &world, CHILD, &first, "src/parser.rs"), Some(tree_a.join("src/parser.rs")));
-    assert_eq!(opened(cx, &world, SECOND, &second, "src/parser.rs"), Some(tree_b.join("src/parser.rs")));
+    let file_b = second.result.details.files.rows[0].link.clone();
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.preview_close(window, cx));
+    asks(cx, &world, MINE, EvidenceAct::Go { pane: SECOND, spot: file_b.clone() });
+    assert_eq!(super::opened(cx, &world), None, "Mira cannot open Bo's file");
+    asks(cx, &world, OTHER, EvidenceAct::Go { pane: SECOND, spot: file_b });
+    assert_eq!(super::opened(cx, &world), Some(tree_b.join("src/parser.rs")));
 
     // A command is found by the Thread that ran it: a press that is for the other's, with the same name of the call, is not made.
     let output = |told: &Evidenced| told.result.details.checks.rows[0].output.clone().expect("the card of the command");
@@ -346,7 +360,9 @@ fn two_projects_that_name_the_same_file_call_and_round_keep_each_result_to_its_o
         asks(cx, &world, MINE, EvidenceAct::Go { pane, spot });
         assert_eq!(front(cx, &world), before, "a command of another Thread brings nothing forward");
     }
-    asks(cx, &world, MINE, EvidenceAct::Go { pane: SECOND, spot: out_b });
+    asks(cx, &world, MINE, EvidenceAct::Go { pane: SECOND, spot: out_b.clone() });
+    assert_eq!(front(cx, &world), before, "the right call under the wrong assistant is refused");
+    asks(cx, &world, OTHER, EvidenceAct::Go { pane: SECOND, spot: out_b });
     assert_eq!(front(cx, &world), SECOND, "and the command of the Thread that ran it comes forward");
 }
 

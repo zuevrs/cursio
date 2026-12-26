@@ -15,8 +15,17 @@ fn deferred_checks_survive_reopen_and_repeated_delivery(cx: &mut TestAppContext)
     let details = vec![Detail::Exit(1)];
     let began = Event::ToolBegan { id: "parser".into(), title: "cargo test".into(), kind: "execute".into(), parent: None, agent: None, args: None };
     let ended = Event::ToolEnded { id: "parser".into(), title: "cargo test".into(), ok: false, details, stopped: false };
-    hears(cx, &world, CHILD, &[began, ended]);
-    finishes(cx, &world, CHILD, "Reviewed");
+    // The receipt belongs to the final user turn. finishes() would start
+    // another turn after the check and correctly exclude it.
+    hears(cx, &world, CHILD, &[
+        Event::User { text: "Check the parser".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        began,
+        ended,
+        Event::Said { text: "Reviewed".into(), fresh: true },
+        Event::Done { how: How::Fine, words: String::new(), secs: 1 },
+    ]);
+    later(cx, &world);
     let stored = task_of(&world, &op);
     assert_eq!(stored.delivery, Delivery::Owed);
     let original = Proof::read(&stored).expect("the reporting worker saved the observation");

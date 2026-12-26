@@ -398,7 +398,13 @@ impl Workspace {
             return None;
         }
         let log = terminal.chat()?;
-        if log.working.is_some() || log.asked().is_some() || terminal.session()? != task.child.as_ref()?.native.as_str()
+        let session = terminal.session()?;
+        if session != task.child.as_ref()?.native.as_str() {
+            // Assessment distinguishes a recycled pane from a missing one.
+            // Supply only its identity. Never copy foreign calls or resolve a link.
+            return output.is_none().then(|| (session.to_owned(), Vec::new()));
+        }
+        if log.working.is_some() || log.asked().is_some()
             || task.tree.is_some() && task.place.as_ref().is_none_or(|place| Path::new(&log.cwd) != Path::new(&place.cwd))
         {
             return None;
@@ -406,7 +412,7 @@ impl Workspace {
         if let Some(call) = output && !unique_call(&log.items, call) {
             return None;
         }
-        Some((terminal.session()?.to_string(), result_calls(log, task.round)?))
+        Some((session.to_owned(), result_calls(log, task.round)?))
     }
 
     /// Capture the last turn even if the caller has already been closed.
