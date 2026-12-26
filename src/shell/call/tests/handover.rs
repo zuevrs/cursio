@@ -107,6 +107,10 @@ pub(super) fn waits(task: &Operation) -> bool {
 /// A press on the middle of the control of this name of the card that the Thread in front draws, down and up through the window's own input path, and what the window does about it. The frame is drawn
 /// again a few times before it is said that the control is not there: another test that clears the registry between two frames can take a name away.
 pub(super) fn press_card(s: &Scene, cx: &mut TestAppContext, name: &str) {
+    // A CLI request may arrive between frames. Deliver pending view notifications
+    // before looking for a control in the resulting frame.
+    cx.run_until_parked();
+    settle(cx, &s.o);
     let mut at = None;
     for _ in 0..6 {
         s.o.handle

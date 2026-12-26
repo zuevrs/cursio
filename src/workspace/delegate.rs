@@ -962,15 +962,19 @@ impl Workspace {
         };
         let made = self.delegate_offer(&extra).map_err(|refused| refused_words(&refused))?;
         let op = made.operation.clone();
+        // An offer can arrive through the CLI between frames, with no change to
+        // the transcript. Invalidate the receiving view as well as the window.
+        self.delegate.forget();
+        if let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.as_ref()) {
+            chat.update(cx, |_, cx| cx.notify());
+        }
         if !made.fresh {
             // The same request again (a repeated press or event): the card that stands is its card, with what the person left out of it, and nothing is begun twice.
-            self.delegate.forget();
             cx.notify();
             let waiting = OperationId::try_from(op.clone()).ok().and_then(|id| self.delegate.stores.tasks.read().get(&id).map(|task| matches!(task.phase, Phase::Proposed | Phase::Waiting))).unwrap_or(true);
             return Ok(if waiting { Proposed::Asked { op } } else { Proposed::Begun { op } });
         }
         self.delegate.extras.insert(op.clone(), extra);
-        self.delegate.forget();
         cx.notify();
         if made.by_rule && !proposal.spoken {
             self.delegate_begin(&op, window, cx);

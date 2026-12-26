@@ -401,7 +401,12 @@ impl Workspace {
         let Some(row) = self.delegate.evidence.rows.get(&(parent, child)) else { return };
         let task_id = row.task.clone();
         let Some(task) = self.delegate.stores.tasks.read().get(&task_id).cloned() else { return };
-        if task.round != row.round || self.delegate.evidence.reported.get(task_id.as_str()) != task.report.as_ref() {
+        let Some(sent) = self.delegate.evidence.reported.get(task_id.as_str()) else { return };
+        let Some(report) = task.report.as_ref() else { return };
+        // A corrected timestamp is a reason to check the original Worktree again.
+        // Never reuse the previous verdict merely because the timestamp changed.
+        if task.round != row.round || sent.link != report.link || sent.kind != report.kind
+            || sent.text != report.text || sent.cut != report.cut {
             return;
         }
         let Some(origin) = identity(&task) else { return };
