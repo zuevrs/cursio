@@ -7,6 +7,18 @@ pub(super) fn remaining(active: bool, used: u32, uses: u32, now: u64, until: u64
     (active && now < until && used < uses).then(|| uses - used)
 }
 
+pub(super) fn revocable(active: bool, spent: bool, used: u32, uses: u32, now: u64, until: u64, pending: impl FnOnce() -> bool) -> Option<u32> {
+    if spent && used == uses && uses > 0 && now < until && pending() {
+        return Some(0);
+    }
+    remaining(active, used, uses, now, until)
+}
+
+/// Only the latest decision for this operation belongs in history. A fresh preview supersedes it.
+pub(super) fn historical<T: PartialEq>(record: &T, latest: Option<&T>, live: bool) -> bool {
+    !live && latest == Some(record)
+}
+
 pub(super) fn trigger(key: &str) -> Option<crate::assistant_triggers::record::TriggerId> {
     let id = crate::assistant_triggers::record::TriggerId::parse(key.strip_prefix("trigger:")?)?;
     (key == id.automation()).then_some(id)
@@ -22,6 +34,22 @@ pub(super) fn same_origin<A: PartialEq, P: PartialEq, I: PartialEq>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn final_use_can_be_withdrawn_only_while_outstanding() {
+        assert_eq!(revocable(false, true, 1, 1, 8, 9, || true), Some(0));
+        assert_eq!(revocable(false, true, 1, 1, 8, 9, || false), None);
+        assert_eq!(revocable(false, true, 1, 1, 9, 9, || true), None);
+        assert_eq!(revocable(false, false, 1, 1, 8, 9, || true), None);
+    }
+
+    #[test]
+    fn a_fresh_request_supersedes_a_refusal() {
+        assert!(historical(&1, Some(&1), false));
+        assert!(!historical(&1, Some(&2), false));
+        assert!(!historical(&2, Some(&2), true));
+        assert!(historical(&2, Some(&2), false));
+    }
 
     #[test]
     fn switching_context_cannot_reuse_an_automation_name() {

@@ -232,15 +232,22 @@ impl Workspace {
         card.asking = true;
         card.on_another = true;
         let id = card.id.clone();
+        let focus = card.focus.clone();
         let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(tr!("Choose").into()) });
         cx.spawn_in(window, async move |this, cx| {
             let folder = match asked.await {
                 Ok(Ok(Some(paths))) => paths.into_iter().next(),
                 _ => None,
             };
-            let _ = this.update_in(cx, |this, window, cx| match folder {
-                Some(folder) => this.assistant_allow_take_folder(&id, folder, window, cx),
-                None => this.assistant_allow_dialog_closed(&id, window, cx),
+            let _ = this.update_in(cx, |this, window, cx| {
+                // Reopening the same assistant creates another card even when its id is identical.
+                if !this.assistants.allow.as_ref().is_some_and(|card| card.asking && card.focus == focus) {
+                    return;
+                }
+                match folder {
+                    Some(folder) => this.assistant_allow_take_folder(&id, folder, window, cx),
+                    None => this.assistant_allow_dialog_closed(&id, window, cx),
+                }
             });
         })
         .detach();
@@ -293,6 +300,7 @@ impl Workspace {
     /// Without a pick the card says so and stays, and so it does where the folder or the Project cannot be had.
     pub(super) fn assistant_allow_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.allow.as_ref() else { return };
+        if card.asking { return; }
         let (id, own, folder) = (card.id.clone(), card.own_picked, card.picked_folder().cloned());
         let origin = card.origin;
         let allowed = if let Some((pane, seen, _)) = origin {

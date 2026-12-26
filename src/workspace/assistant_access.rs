@@ -2,7 +2,7 @@
 use super::*;
 use crate::assistant_grants::{
     book::Book,
-    record::{By, Grant, Rule, State, Why},
+    record::{By, Grant, Rule, RuleState, State, Why},
     refusal::Refused,
     rule,
     scope::{Action, Actions, Class, Material},
@@ -19,10 +19,18 @@ enum Target {
     Once(Grant),
 }
 
+// A rule can spend its final use before the approved task starts.
+fn remaining(book: &Book, r: &Rule, now: u64) -> Option<u32> {
+    policy::revocable(r.is_active(), matches!(r.state, RuleState::Spent { .. }), r.used, r.uses, now, r.until, || {
+        book.grants().iter().any(|g| g.owner == r.owner && g.project == r.project && g.state == State::Given
+            && g.until > now && matches!(&g.by, Some(By::Rule { rule }) if rule == &r.id))
+    })
+}
+
 impl Target {
     fn revoke(&self, book: &mut Book, revision: u64, now: u64) -> Result<(), Refused> {
         match self {
-            Self::Standing(r) if r.is_active() && policy::current(r, book.rule(&r.id), revision, book.revision(), now, r.until) => {
+            Self::Standing(r) if remaining(book, r, now).is_some() && policy::current(r, book.rule(&r.id), revision, book.revision(), now, r.until) => {
                 book.revoke_rule(&r.id, now)
             }
             Self::Once(g) if g.state == State::Given && policy::current(g, book.grant(&g.id), revision, book.revision(), now, g.until) => {
@@ -39,19 +47,32 @@ enum Press {
     Allow,
     Automations,
     Project(ProjectId),
-    Open(String),
+    Open(Grant),
     Review(Target),
     Confirm(Target),
 }
 
 struct Row(String, String, Option<Press>);
 
+fn reason_for(why: Why) -> String {
+    match why {
+        Why::Person => tr!("Approval withdrawn"),
+        Why::Owner => tr!("Assistant settings changed"),
+        Why::Scope => tr!("Allowed Projects changed"),
+        Why::Project => tr!("Project access lost"),
+        Why::Binding => tr!("Thread or account changed"),
+        Why::Task => tr!("Task changed or removed"),
+        Why::Rule => tr!("Rule ended or revoked"),
+        Why::Replaced => tr!("Preview replaced"),
+    }.to_string()
+}
+
 fn scope(class: &Class, actions: Actions, material: Material, title: impl FnOnce(&str) -> Option<String>) -> [String; 3] {
     let source = match class {
         Class::Asked => tr!("On request").to_string(),
         Class::Automation { automation } => title(automation)
             .map(|name| format!("{} · {}", tr!("Automation"), name))
-            .unwrap_or_else(|| tr_f!("Automation {id}", id = automation).to_string()),
+            .unwrap_or_else(|| tr_f!("Automation {id}", id = crate::report::redact(automation)).to_string()),
     };
     let rights = if actions.list().contains(&Action::EditInWorktree) {
         tr!("Edit in a separate Worktree")
@@ -146,12 +167,14 @@ impl Workspace {
 
             let mut count = 0;
             for r in book.rules().iter().filter(|r| r.owner == tie.assistant && r.project == project) {
-                let Some(left) = policy::remaining(r.is_active(), r.used, r.uses, now, r.until) else { continue };
+                let Some(left) = remaining(&book, r, now) else { continue };
                 let target = Target::Standing(r.clone());
                 if review.as_ref().is_some_and(|seen| seen != &target) { continue }
                 let status = if rule::health(&people, r).is_err() || r.folder.is_empty()
-                    || r.folder != one.root || r.host != tie.host || r.account != tie.account {
+                    || !here_project || r.folder != one.root || r.host != tie.host || r.account != tie.account {
                     tr!("Unavailable here").to_string()
+                } else if left == 0 {
+                    tr!("Last approval pending").to_string()
                 } else {
                     tr_f!("{left} uses left", left = left).to_string()
                 };
@@ -186,37 +209,67 @@ impl Workspace {
                 rows.push(Row(tr!("Tasks in this Project").into(), "tasks".into(), None));
             }
             let mut shown = 0;
+            let mut pending = 0usize;
             let mut active: Vec<_> = book.grants().iter()
                 .filter(|g| g.owner == tie.assistant && g.project == project && g.state.is_live())
                 .collect();
-            active.sort_by_key(|g| g.state != State::Offered);
+            active.sort_by_key(|g| (g.state != State::Offered || now >= g.until, g.made));
             for g in active {
                 let Some(task) = tasks.get(&g.operation) else { continue };
                 if task.owner != tie.assistant || task.project != project || task.phase.is_ended() { continue }
                 let target = Target::Once(g.clone());
                 if review.as_ref().is_some_and(|seen| seen != &target) { continue }
                 if book.live_of(&task.id) != Some(g) { continue }
-                let covered = g.host == tie.host && g.account == tie.account
-                    && g.covers(task, now).is_ok()
-                    && rule::held_since(&people, &g.owner, &g.project, &g.standing, task.made).is_ok();
+                let local = here_project && g.host == tie.host && g.account == tie.account
+                    && !g.folder.is_empty() && g.folder == one.root && task.folder == one.root;
+                let held = rule::held_since(&people, &g.owner, &g.project, &g.standing, task.made);
+                let covered = local && held.is_ok() && g.covers(task, now).is_ok();
+                let unchanged = g.task == task.digest && (g.state != State::Offered
+                    || g.shown.as_ref().is_some_and(|preview| preview.is_the_task(task).is_ok()
+                        && preview.actions() == g.actions && preview.material() == g.material
+                        && preview.digest() == g.preview.as_str() && preview.brief_digest() == g.brief.as_str())
+                        && g.class == Class::of(&task.origin));
                 let status = match g.state {
-                    State::Offered if now < g.until => tr!("Review request"),
+                    State::Offered if now >= g.until => tr!("Request expired"),
+                    State::Offered if !unchanged => tr!("Preview changed"),
+                    State::Offered if !local || held.is_err() => tr!("Request unavailable"),
+                    State::Offered => tr!("Review request"),
                     State::Given if covered && matches!(g.by, Some(By::Rule { .. })) => tr!("Approved by rule"),
                     State::Given if covered => tr!("Approved once"),
-                    State::Given if now < g.until => tr!("Approval unavailable"),
+                    State::Given if now >= g.until => tr!("Approval expired"),
+                    State::Given => tr!("Approval unavailable"),
                     State::Starting { .. } => tr!("Starting"),
                     State::Uncertain { .. } => tr!("Check start"),
                     State::Started { .. } if covered => tr!("Existing Thread only"),
                     State::Started { .. } => tr!("Thread access unavailable"),
                     _ => continue,
                 };
-                let label = format!("{} · {}", status, crate::report::redact(&task.title));
-                rows.push(Row(label, format!("task-{shown}"), here_project.then(|| Press::Open(task.id.to_string()))));
+                if review.is_none() && g.state == State::Offered && now < g.until {
+                    pending += 1;
+                }
+                let name = if unchanged { crate::report::redact(&task.title) } else { task.id.to_string() };
+                let label = format!("{status} · {name}");
+                let open = here_project && unchanged && (!matches!(g.state, State::Offered | State::Given) || now < g.until);
+                rows.push(Row(label, format!("task-{shown}"), open.then(|| Press::Open(g.clone()))));
                 let agent = crate::vendors::by_key(&g.executor.agent).map(|id| id.spec().display_name).unwrap_or(&g.executor.agent);
                 let [source, rights, content] = scope(&g.class, g.actions, g.material, title);
                 rows.push(Row(format!("{agent} · {source}"), format!("agent-{shown}"), None));
                 rows.push(Row(format!("{rights} · {content}"), format!("task-scope-{shown}-1"), None));
-                if g.state == State::Given && task.start.is_none() {
+                if g.state == State::Offered {
+                    let bound = super::assistant_space::source_is_current(&people, &task.owner, &task.project, &task.caller);
+                    let caller = if bound && unchanged && local { tr!("Linked local Thread") } else { tr!("Unverified source") };
+                    rows.push(Row(format!("{} · {}", caller, g.operation), format!("caller-{shown}"), None));
+                    if let Some(model) = g.executor.model.as_deref().filter(|m| !m.is_empty()) {
+                        rows.push(Row(crate::report::redact(model), format!("model-{shown}"), None));
+                    }
+                    if now < g.until {
+                        rows.push(Row(tr_f!("Expires in {time}", time = crate::elapsed::span(g.until - now)).to_string(), format!("until-{shown}"), None));
+                    }
+                }
+                if let Err(why) = held {
+                    rows.push(Row(reason_for(why), format!("reason-{shown}"), None));
+                }
+                if g.state == State::Given && now < g.until && task.start.is_none() {
                     found = true;
                     if review.is_some() {
                         if let Class::Automation { automation } = &g.class {
@@ -236,8 +289,37 @@ impl Workspace {
                 }
                 shown += 1;
             }
+            if pending > 0 && let Some(group) = rows.iter_mut().find(|row| row.1 == "tasks") {
+                group.0 = tr_f!("Pending requests · {count}", count = pending).to_string();
+                let next = format!("task-{pending}");
+                if shown > pending && let Some(at) = rows.iter().position(|row| row.1 == next) {
+                    rows.insert(at, Row(tr!("Other handoffs").into(), "active".into(), None));
+                }
+            }
             if shown == 0 && review.is_none() {
                 rows.push(Row(tr!("No pending or active handoffs").into(), "no-tasks".into(), None));
+            }
+            if review.is_none() {
+                let mut ended: Vec<_> = book.grants().iter().filter(|g| {
+                    g.owner == tie.assistant && g.project == project
+                        && policy::historical(*g, book.of_operation(&g.operation), g.state.is_live())
+                }).collect();
+                ended.sort_by_key(|g| std::cmp::Reverse(g.changed));
+                for (i, g) in ended.into_iter().enumerate() {
+                    let reason = match g.state {
+                        State::Declined { .. } => tr!("Request declined").to_string(),
+                        State::Revoked { why, .. } => reason_for(why),
+                        State::Lapsed { .. } => tr!("Approval expired").to_string(),
+                        _ => continue,
+                    };
+                    if i == 0 {
+                        rows.push(Row(tr!("Past decisions").into(), "history".into(), None));
+                    }
+                    let name = tasks.get(&g.operation)
+                        .filter(|t| t.owner == tie.assistant && t.project == project && t.digest == g.task)
+                        .map(|t| crate::report::redact(&t.title)).unwrap_or_else(|| g.operation.to_string());
+                    rows.push(Row(format!("{reason} · {name}"), format!("decision-{i}"), None));
+                }
             }
         }
         // A request must be reachable before a long list of standing rules.
@@ -245,7 +327,8 @@ impl Workspace {
             && let Some(start) = rows.iter().position(|row| row.1 == "rules")
             && let Some(tasks) = rows.iter().position(|row| row.1 == "tasks")
             && rows.iter().any(|row| matches!(&row.2, Some(Press::Open(_)))) {
-            rows[start..].rotate_left(tasks - start);
+            let end = rows.iter().position(|row| row.1 == "history").unwrap_or(rows.len());
+            rows[start..end].rotate_left(tasks - start);
         }
         if let Some(target) = review {
             if !found {
@@ -307,7 +390,15 @@ impl Workspace {
                                 let people = stores.people.read();
                                 let tasks = stores.tasks.read();
                                 let grants = stores.grants.read();
-                                if people.revision() != people_revision || tasks.revision() != task_revision || grants.revision() != revision
+                                let stale_task = if let Press::Open(seen) = &press {
+                                    let until = if matches!(seen.state, State::Offered | State::Given) { seen.until } else { u64::MAX };
+                                    !policy::current(seen, grants.live_of(&seen.operation), revision, grants.revision(), stores.grants.now(), until)
+                                        || !tasks.get(&seen.operation).is_some_and(|task| task.owner == tie.assistant && task.project == project
+                                            && task.digest == seen.task && !task.phase.is_ended())
+                                } else {
+                                    false
+                                };
+                                if stale_task || people.revision() != people_revision || tasks.revision() != task_revision || grants.revision() != revision
                                     || people.found().forbids_writing().is_some() || !people.unread().is_empty()
                                     || !matches!(tasks.found(), Found::Read | Found::Nothing) || !tasks.unread().is_empty()
                                     || !matches!(grants.found(), Found::Read | Found::Nothing) || !grants.unread().is_empty() {
@@ -325,7 +416,7 @@ impl Workspace {
                                         this.access_list(pane, at, project, None, window, cx);
                                     }
                                 }
-                                Press::Open(key) => this.space_open_task(pane, &tie, key, window, cx),
+                                Press::Open(seen) => this.space_open_task(pane, &tie, &seen.operation.to_string(), window, cx),
                                 Press::Review(target) => {
                                     this.access_list(pane, at, project, Some(target.clone()), window, cx);
                                 }
