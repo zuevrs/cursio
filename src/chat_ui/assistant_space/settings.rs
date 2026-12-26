@@ -116,7 +116,7 @@ impl ChatView {
                 ("assistant-space-persona", assets::PENCIL, tr!("Personality"), Act::Persona),
                 ("assistant-space-decisions", assets::BOOK, tr!("Memory"), Act::Open(Go::Decisions)),
             ]),
-            (tr!("Schedule"), Group::Other, vec![
+            (tr!("Recurring tasks"), Group::Other, vec![
                 ("assistant-space-review-memory", assets::RELOAD, tr!("Review memory"), Act::ReviewMemory),
                 ("assistant-space-automations", assets::CALENDAR_CLOCK, tr!("Automations"), Act::Automations),
             ]),

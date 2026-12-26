@@ -6,6 +6,9 @@ use crate::assistant_tasks::record::Access;
 #[test]
 fn settling_before_exit_consumes_the_editors_last_write_on_restart() {
     let rig = Rig::new("edit-exit");
+    // Edit access now needs a base commit to open its own Worktree.
+    crate::testkit::small::git_ok(&rig.world.root, &["init", "-q"]);
+    crate::testkit::small::git_ok(&rig.world.root, &["commit", "--allow-empty", "-qm", "Start example"]);
     let id = rig.trigger_with(r#"on file_changed "src/**/*.rs" debounce 5s"#, Access::Edit, Quota::default());
     rig.run(|process| {
         rig.arm(process, &id, T0);

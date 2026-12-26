@@ -204,7 +204,8 @@ fn the_selected_home_chat_survives_rename_restart_and_failed_new_chats() {
         let one = read.get(&id).unwrap();
         assert_eq!(one.bindings.len(), 2);
         let root = super::opening::last_folder(one).unwrap();
-        assert_eq!(root, home);
+        // The saved root resolves aliases such as /var on macOS.
+        assert_eq!(root, home.canonicalize().unwrap());
         assert!(matches!(plan(&read, &id, "", root, &Facts::default()), Opening::Resume { binding, .. } if &binding == selected));
     }
     store.revoke_project(&id, store.read().get(&id).unwrap().revision, &cleared.project).unwrap();

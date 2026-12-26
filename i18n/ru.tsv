@@ -12809,7 +12809,6 @@ Draft a task	Подготовить задачу
 Work on this task and report the result here.	Выполни эту задачу и сообщи результат здесь.
 Wait until the assistant is idle and try again.	Дождитесь, пока ассистент освободится, и повторите попытку.
 Agent replied in this Thread	Агент ответил в этом Треде
-Shared agent settings	Общие настройки агента
 Examples	Примеры
 Clear example	Убрать пример
 Leaving this out affects only this task.	Исключение действует только для этой задачи.
@@ -13086,4 +13085,4 @@ Template copied	Шаблон скопирован
 This field is too long or contains controls	Поле слишком длинное или содержит управляющие символы
 Use a complete v1 or v2 template without secrets. Try again.	Используйте полный шаблон v1 или v2 без секретов и повторите попытку.
 
-Schedule	Расписание
+Recurring tasks	Регулярные задачи
