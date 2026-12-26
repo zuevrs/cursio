@@ -5,13 +5,14 @@ use crate::vendors::VendorId;
 
 mod state;
 use state::Account;
+pub(super) use state::activation;
 
 #[derive(Clone, Copy)]
-enum Door {
-    Inventory(Kind),
+pub(super) enum Door {
+    Toolbox,
+    Notifications,
     Account,
     Thread,
-    Defaults,
 }
 
 fn vendor(view: &ChatView, cx: &App) -> Option<VendorId> {
@@ -54,11 +55,26 @@ fn tools_status(row: &tools_list::Row) -> String {
 }
 
 impl ChatView {
-    fn connection_line(
+    fn follow_connection(&mut self, door: Door, expected: Option<VendorId>, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(door, Door::Notifications) && vendor(self, cx) != expected {
+            cx.notify();
+            return;
+        }
+        match door {
+            Door::Toolbox if self.local => cx.emit(ChatEvent::AssistantSpace(Act::Toolbox)),
+            Door::Toolbox => cx.notify(),
+            Door::Notifications => cx.emit(ChatEvent::AssistantSpace(Act::Notifications)),
+            Door::Account if expected.is_some() && self.settings_agent(cx) == expected => self.open_settings(window, cx),
+            Door::Account => cx.notify(),
+            Door::Thread => self.open_space_thread(window, cx),
+        }
+    }
+
+    pub(super) fn connection_line(
         &self,
         label: &'static str,
         detail: String,
-        action: Option<(&'static str, Door)>,
+        action: (&'static str, Door),
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme;
@@ -68,43 +84,33 @@ impl ChatView {
             .flex()
             .flex_col()
             .child(div().truncate().text_size(px(WORDS)).text_color(theme.text).child(label))
-            .child(div().w_full().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(detail)));
-        let row = div().w_full().flex().items_center().gap(px(S2)).py(px(S2)).child(body);
-        let Some((probe, door)) = action else {
-            return row.into_any_element();
-        };
+            .when(!detail.is_empty(), |body| body.child(div().w_full().text_size(px(THREAD_META))
+                .text_color(dim(theme)).child(SharedString::from(detail))));
+        let row = div().w_full().flex().items_center().gap(px(S2)).px(px(S2)).py(px(S2)).min_h(px(LINE_LEAST)).child(body);
+        let (probe, door) = action;
         let expected = vendor(self, cx);
         let button = row
             .id(probe)
+            .tab_index(0)
+            .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
+            .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
+                if activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
+                    cx.stop_propagation();
+                    view.follow_connection(door, expected, window, cx);
+                }
+            }))
             .cursor_pointer()
             .shaped(Form::Control)
             .map(|control| crate::controls::fade_fill(control, design::hover(&theme, Tone::Raised)))
             .child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, dim(theme)))
             .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
-                let current = vendor(view, cx);
-                if current != expected {
-                    cx.notify();
-                    return;
-                }
-                match door {
-                    Door::Inventory(kind) => {
-                        let readable = current.is_some_and(|id| id.spec().customize.cell(kind).standing() == Standing::Reads);
-                        if let Some(id) = state::scoped(expected, current, view.local, readable) {
-                            cx.emit(ChatEvent::Customize(Some(kind), Some(id)));
-                        }
-                    }
-                    Door::Account => view.open_settings(window, cx),
-                    Door::Thread => view.leave_space(cx),
-                    Door::Defaults if view.local => cx.emit(ChatEvent::ToolsSettings),
-                    Door::Defaults => {}
-                }
+                view.follow_connection(door, expected, window, cx);
             }));
         named(button, move || probe.to_string()).into_any_element()
     }
 
-    pub(super) fn space_connections(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme;
+    pub(super) fn space_connections(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let agent = vendor(self, cx);
         let log = self.terminal.read(cx).chat();
         let name = agent.map_or(tr!("Unknown"), |id| id.spec().display_name);
@@ -116,32 +122,46 @@ impl ChatView {
             Account::Unavailable => tr!("Unavailable"),
             Account::Responded => tr!("Agent replied in this Thread"),
         };
-        let settings = agent.is_some() && self.settings_agent(cx) == agent;
-        let (probe, door, label) = if settings && !matches!(account, Account::Required | Account::Signing) {
-            ("assistant-space-account", Door::Account, tr!("Agent settings"))
-        } else {
-            ("assistant-space-reconnect", Door::Thread, tr!("Open Thread"))
-        };
-        let mut rows = vec![self.connection_line(tr!("Account"), format!("{name} · {status} · {label}"), Some((probe, door)), cx)];
-        for (probe, label, kind) in [
-            ("assistant-space-skills", tr!("Skills"), Kind::Skills),
-            ("assistant-space-servers", tr!("MCP servers"), Kind::Servers),
-        ] {
-            let (standing, target) = inventory(agent, kind, self.local);
-            let detail = match standing {
-                Standing::HasNone => tr!("Not available"),
-                Standing::DoesNotRead => tr!("Unknown"),
-                Standing::Reads if !self.local => tr!("Remote"),
-                Standing::Reads => tr!("Shared agent settings"),
-            };
-            rows.push(self.connection_line(label, format!("{name} · {detail}"), target.map(|_| (probe, Door::Inventory(kind))), cx));
+        let mut rows = Vec::new();
+        // The local toolbox already owns the shared agent card, inventories and defaults.
+        // omp also has a Thread-local sheet that the workspace menu cannot open.
+        let settings = self.settings_agent(cx);
+        let sheet = agent == Some(VendorId::Omp) && settings == agent;
+        let reconnect = account.reconnect();
+        if self.local {
+            let mut summary = vec![name];
+            if !reconnect {
+                summary.push(status);
+            }
+            // Older probes follow the same menu as the visible row. Only advertise
+            // a customization entry when the agent card actually exposes that item.
+            let mut toolbox = div().w_full().flex_none();
+            for (probe, label, kind) in [
+                ("assistant-space-skills", tr!("Skills"), Kind::Skills),
+                ("assistant-space-servers", tr!("MCP servers"), Kind::Servers),
+                ("assistant-space-commands", tr!("Commands"), Kind::Commands),
+            ] {
+                if inventory(agent, kind, self.local).1.is_some() {
+                    summary.push(label);
+                    toolbox = named(toolbox, move || probe.to_string());
+                }
+            }
+            if !sheet && !reconnect && agent.is_some() && settings == agent {
+                toolbox = named(toolbox, || "assistant-space-account".to_string());
+            }
+            toolbox = named(toolbox, || "assistant-space-tools-settings".to_string());
+            rows.push(toolbox.child(self.connection_line(tr!("Tools and skills"), summary.join(" · "),
+                ("assistant-space-toolbox", Door::Toolbox), cx)).into_any_element());
+        }
+        if sheet && !reconnect {
+            rows.push(self.connection_line(tr!("Agent settings"), name.to_string(), ("assistant-space-account", Door::Account), cx));
         }
 
         let mut details = Vec::new();
-        if let Some(log) = self.terminal.read(cx).chat().filter(|log| !log.agentless && !log.over && !log.asleep && !log.waking && agent.is_some() && self.local) {
+        if let Some(log) = log.filter(|log| log.ready && !log.agentless && !log.over && !log.asleep && !log.waking && agent.is_some() && self.local) {
             let omitted = log.quiet_of(chat::QuietKey::Tools).map(|_| "");
             // Calls in carried history cannot establish a connection for the new agent.
-            let seen = if log.voices.is_empty() && !log.carried_by_fork && log.brief_rows == 0 {
+            let seen = if state::current_calls(log.voices.is_empty(), log.carried_by_fork, log.brief_rows, log.history) {
                 self.tool_calls.seen()
             } else {
                 &[]
@@ -156,22 +176,18 @@ impl ChatView {
             }
         }
         if details.is_empty() {
-            details.push(tr!("Unknown").to_string());
+            details.push(format!("{} · {}", tr!("Tools in this Thread"), tr!("Unknown")));
         }
-        let thread = Some(("assistant-space-thread-tools", Door::Thread));
-        rows.push(self.connection_line(tr!("Tools in this Thread"), details.join("\n"), thread, cx));
-        if self.local {
-            let defaults = Some(("assistant-space-tools-settings", Door::Defaults));
-            rows.push(self.connection_line(tr!("Tools in new Threads"), tr!("Change for new Threads").to_string(), defaults, cx));
+        let mut thread = div().w_full().flex_none();
+        if reconnect || !self.local || settings.is_none() {
+            thread = named(thread, || "assistant-space-reconnect".to_string());
         }
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .child(part_title(theme, tr!("Tools")))
-            .child(lines(theme, rows))
-            .into_any_element()
+        if !self.local || reconnect {
+            details.insert(0, format!("{name} · {status}"));
+        }
+        rows.push(thread.child(self.connection_line(tr!("Open Thread"), details.join("\n"),
+            ("assistant-space-thread-tools", Door::Thread), cx)).into_any_element());
+        rows
     }
 }
 

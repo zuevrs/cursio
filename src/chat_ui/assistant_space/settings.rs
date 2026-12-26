@@ -1,4 +1,5 @@
 use super::*;
+use super::connections::{Door, activation};
 use crate::notify::assistant_rows::Choices;
 use gpui_kit::component::{Sizable as _, switch::Switch};
 
@@ -8,6 +9,7 @@ pub(super) struct Preferences {
     notices: Choices,
     active: bool,
     error: Option<String>,
+    scroll: gpui_kit::ScrollHandle,
 }
 
 impl Preferences {
@@ -17,6 +19,7 @@ impl Preferences {
             active: !crate::assistant_availability::paused(id),
             id: id.to_owned(),
             error: None,
+            scroll: gpui_kit::ScrollHandle::default(),
         }
     }
 }
@@ -31,8 +34,19 @@ impl ChatView {
 
     pub(super) fn settings_button(&self, space: &Space, cx: &mut Context<Self>) -> AnyElement {
         let id = space.assistant.clone();
+        let theme = self.theme;
+        let key_id = id.clone();
         let gear = crate::controls::small_button("assistant-space-settings", assets::SETTINGS, self.theme)
+            .tab_index(0)
+            .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
             .on(Tone::Raised)
+            .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
+                if activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
+                    cx.stop_propagation();
+                    view.assistant_page.preferences = Some(Preferences::load(&key_id));
+                    view.settings_layer(true, window, cx);
+                }
+            }))
             .tip_said(tr!("Settings"), None)
             .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
@@ -45,7 +59,15 @@ impl ChatView {
     pub(super) fn space_settings(&self, space: &Space, margin: f32, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let back = crate::controls::small_button("assistant-space-back", assets::ARROW_LEFT, theme)
+            .tab_index(0)
+            .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
             .on(Tone::Raised)
+            .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+                if activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
+                    cx.stop_propagation();
+                    view.settings_layer(false, window, cx);
+                }
+            }))
             .tip_said(tr!("Back"), None)
             .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
@@ -59,9 +81,13 @@ impl ChatView {
         let preferences = self.assistant_page.preferences.as_ref().filter(|prefs| prefs.id == space.assistant);
         // Reuse the Thread's approval picker, including its confirmation and agent-specific options.
         let setup = self.setup(cx);
+        let mut agent = space.chats.iter().find(|chat| chat.here).map_or_else(String::new, |chat| chat.agent.clone());
+        if let Some(model) = &setup.footer.model && !model.chip.is_empty() && !agent.is_empty() {
+            agent = format!("{agent} · {}", model.chip);
+        }
         let mut permissions = setup.access.as_ref().map(|plan| {
             let view = cx.entity().downgrade();
-            let button = Button::new("assistant-space-access")
+            let button = Button::new("assistant-space-access").tab_stop(true)
                 .label(SharedString::from(plan.words.clone()))
                 .dropdown_caret(true)
                 .dropdown_framed(Anchor::TopLeft, access::menu(plan, self.card_theme.clone(), &view));
@@ -71,39 +97,56 @@ impl ChatView {
                 .child(named(div().min_w_0().max_w_full().child(button), || "assistant-space-access".to_string()))
                 .into_any_element()
         });
-        for (title, items) in [
-            (tr!("General"), vec![
+        enum Group {
+            General,
+            Access,
+            Other,
+        }
+        for (title, group, items) in [
+            (tr!("General"), Group::General, vec![
                 ("assistant-space-edit", assets::PENCIL, tr!("Name and role"), Act::Edit),
                 ("assistant-space-agent", assets::BOT, tr!("Agent and model"), Act::Agent),
                 ("assistant-space-computer", assets::DESKTOP, tr!("Computer"), Act::Computer),
+            ]),
+            (tr!("Project"), Group::Other, vec![
                 ("assistant-space-project", assets::FOLDER, tr!("Project"), Act::Project),
                 ("assistant-space-files", assets::FILE, tr!("Files and changes"), Act::Files),
             ]),
-            (tr!("Personality and memory"), vec![
+            (tr!("Personality and memory"), Group::Other, vec![
                 ("assistant-space-persona", assets::PENCIL, tr!("Personality"), Act::Persona),
                 ("assistant-space-decisions", assets::BOOK, tr!("Memory"), Act::Open(Go::Decisions)),
-
+            ]),
+            (tr!("Schedule"), Group::Other, vec![
                 ("assistant-space-review-memory", assets::RELOAD, tr!("Review memory"), Act::ReviewMemory),
                 ("assistant-space-automations", assets::CALENDAR_CLOCK, tr!("Automations"), Act::Automations),
             ]),
-            (tr!("Access"), vec![
+            (tr!("Access"), Group::Access, vec![
                 ("assistant-space-grants", assets::LOCK, tr!("Requests and permissions"), Act::Access),
-
-                ("assistant-space-toolbox", assets::WRENCH, tr!("Tools and skills"), Act::Toolbox),
                 ("assistant-space-share", assets::COPY, tr!("Share role template"), Act::ShareRole),
-                ("assistant-space-notifications", assets::BELL, tr!("App notifications"), Act::Notifications),
             ]),
         ] {
             let mut rows: Vec<AnyElement> = items.into_iter().map(|(id, icon, title, action)| {
                 let detail = match &action {
                     Act::ReviewMemory => space.review_status.as_str(),
+                    Act::Edit if space.role.is_empty() => space.name.as_str(),
                     Act::Edit => space.role.as_str(),
-                    Act::Agent => space.chats.iter().find(|chat| chat.here).map_or("", |chat| chat.agent.as_str()),
+                    Act::Computer if self.local => tr!("This computer"),
+                    Act::Computer => tr!("Remote"),
+                    Act::Agent => agent.as_str(),
                     Act::Project if space.project.is_empty() => tr!("No project"),
                     Act::Project => space.project.as_str(),
                     _ => "",
                 };
-                let row = div().id(id).w_full().min_h(px(LINE_LEAST)).flex().items_center().gap(px(S2))
+                let key_action = action.clone();
+                let row = div().id(id).tab_index(0)
+                    .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
+                    .on_key_down(cx.listener(move |_, event: &KeyDownEvent, _, cx| {
+                        if activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
+                            cx.stop_propagation();
+                            cx.emit(ChatEvent::AssistantSpace(key_action.clone()));
+                        }
+                    }))
+                    .w_full().min_h(px(LINE_LEAST)).flex().items_center().gap(px(S2))
                     .px(px(S2)).cursor_pointer().shaped(Form::Control)
                     .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Raised)))
                     .child(glyph(icon, crate::controls::ICON_SMALL, dim(theme)))
@@ -117,10 +160,10 @@ impl ChatView {
                     }));
                 named(row, move || id.to_string()).into_any_element()
             }).collect();
-            if let Some(row) = permissions.take() {
-                rows.push(row);
+            if matches!(group, Group::General) && let Some(row) = permissions.take() {
+                rows.insert(2, row);
             }
-            if title == tr!("General") && let Some(prefs) = preferences {
+            if matches!(group, Group::General) && let Some(prefs) = preferences {
                 let id = prefs.id.clone();
                 let active = Switch::new("assistant-active-switch").small().checked(prefs.active)
                     .accessibility_label(tr!("Active"))
@@ -136,7 +179,10 @@ impl ChatView {
                     .child(div().min_w_0().flex_1().text_size(px(WORDS)).child(tr!("Active")))
                     .child(named(div().child(active), || "assistant-active-switch".to_string())).into_any_element());
             }
-            sections.push(div().w_full().flex().flex_col().gap(px(S2))
+            if matches!(group, Group::Access) {
+                rows.extend(self.space_connections(cx));
+            }
+            sections.push(div().w_full().flex_none().flex().flex_col().gap(px(S2))
                 .child(part_title(theme, title)).child(lines(theme, rows)).into_any_element());
         }
         if let Some(prefs) = preferences {
@@ -147,26 +193,48 @@ impl ChatView {
                 }
                 cx.notify();
             }, cx);
-            sections.push(div().w_full().flex().flex_col().gap(px(S2))
+            sections.push(div().w_full().flex_none().flex().flex_col().gap(px(S2))
                 .child(part_title(theme, tr!("Notifications")))
-                .child(div().px(px(S2)).child(notices))
+                .child(lines(theme, vec![
+                    div().px(px(S2)).child(notices).into_any_element(),
+                    self.connection_line(tr!("App notifications"), String::new(),
+                        ("assistant-space-notifications", Door::Notifications), cx),
+                ]))
                 .into_any_element());
-            if let Some(error) = &prefs.error {
-                sections.push(div().text_size(px(WORDS)).text_color(theme.warn).child(error.clone()).into_any_element());
-            }
         }
-        sections.push(self.space_connections(cx));
-        let body = div().id("assistant-space-settings-body").flex_1().min_h_0().overflow_y_scroll()
-            .child(in_column(div().w_full().px(px(margin)).py(px(20.0)).flex().flex_col().gap(px(24.0)).children(sections)));
-        let page = div().flex_1().min_h_0().flex().flex_col().track_focus(&self.focus)
-            .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
-                if view.focus.is_focused(window) && event.keystroke.key == "escape" && event.keystroke.modifiers == Default::default() {
+        let scroll = preferences.map(|prefs| prefs.scroll.clone()).unwrap_or_default();
+        let body = div().id("assistant-space-settings-body").flex_1().min_h_0().overflow_y_scroll().track_scroll(&scroll)
+            .child(in_column(div().w_full().flex_none().px(px(margin)).py(px(20.0)).flex().flex_col().gap(px(24.0)).children(sections)));
+        let page = div().id("assistant-settings-page").tab_group().flex_1().min_h_0().flex().flex_col().track_focus(&self.focus)
+            .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
+                if !view.focus.contains_focused(window, cx) || event.keystroke.modifiers != Default::default() {
+                    return;
+                }
+                let key = event.keystroke.key.as_str();
+                if key == "escape" {
                     cx.stop_propagation();
                     view.settings_layer(false, window, cx);
+                    return;
                 }
+                let mut offset = scroll.offset();
+                let end = -scroll.max_offset().y.max(px(0.0));
+                let step = (scroll.bounds().size.height - px(LINE_LEAST)).max(px(LINE_LEAST));
+                offset.y = match key {
+                    "pageup" => offset.y + step,
+                    "pagedown" => offset.y - step,
+                    "home" => px(0.0),
+                    "end" => end,
+                    _ => return,
+                }.clamp(end, px(0.0));
+                cx.stop_propagation();
+                scroll.set_offset(offset);
+                cx.notify();
             }))
-            .child(in_column(div().w_full().px(px(margin)).child(head)))
-            .child(body);
+            .child(in_column(div().w_full().flex_none().px(px(margin)).child(head)))
+            .when_some(preferences.and_then(|prefs| prefs.error.clone()), |page, error| {
+                page.child(in_column(div().px(px(margin)).text_size(px(WORDS)).text_color(theme.warn).child(error)))
+            })
+            .child(named(body, || "assistant-space-settings-body".to_string()));
         named(page, || "assistant-space".to_string()).into_any_element()
     }
 }

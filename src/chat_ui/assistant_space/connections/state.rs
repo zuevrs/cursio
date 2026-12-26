@@ -23,9 +23,50 @@ pub(super) fn scoped<T: Eq>(expected: Option<T>, current: Option<T>, local: bool
     current.filter(|id| local && readable && expected.as_ref() == Some(id))
 }
 
+impl Account {
+    pub(super) fn reconnect(&self) -> bool {
+        matches!(self, Self::Required | Self::Signing)
+    }
+}
+
+pub(in super::super) fn activation(key: &str, plain: bool, held: bool) -> bool {
+    plain && !held && matches!(key, "enter" | "space")
+}
+
+pub(super) fn current_calls(first_voice: bool, fork: bool, brief: usize, history: usize) -> bool {
+    first_voice && !fork && brief == 0 && history == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_current_login_prompt_redirects_to_the_thread() {
+        assert!(account(false, true, false, 0).reconnect());
+        assert!(account(false, false, true, 1).reconnect());
+        assert!(!account(true, true, true, 1).reconnect());
+        assert!(!account(false, false, false, 0).reconnect());
+    }
+
+    #[test]
+    fn carried_calls_are_not_a_live_inventory() {
+        assert!(current_calls(true, false, 0, 0));
+        assert!(!current_calls(false, false, 0, 0));
+        assert!(!current_calls(true, true, 0, 0));
+        assert!(!current_calls(true, false, 1, 0));
+        assert!(!current_calls(true, false, 0, 1));
+    }
+
+    #[test]
+    fn a_shortcut_or_repeat_cannot_open_another_page() {
+        for key in ["enter", "space"] {
+            assert!(activation(key, true, false));
+            assert!(!activation(key, false, false));
+            assert!(!activation(key, true, true));
+        }
+        assert!(!activation("escape", true, false));
+    }
 
     #[test]
     fn reconnect_needs_new_evidence() {
