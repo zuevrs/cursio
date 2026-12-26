@@ -685,13 +685,27 @@ fn resume_keeps_an_unsent_file_in_the_replacement_field(cx: &mut TestAppContext)
             chat.draft_save_now(cx);
         });
     });
-    with(cx, handle, &workspace, |ws, _, cx| thread_ended(ws, 5825, &root, cx));
+    let original = with(cx, handle, &workspace, |ws, _, cx| {
+        thread_ended(ws, 5825, &root, cx);
+        let source = &ws.panes[&5825];
+        let terminal = source.terminal.read(cx);
+        let field = source.chat.as_ref().unwrap().read(cx).field_for_resume(cx).expect("draft of an ended Thread");
+        assert_eq!(field.text, words);
+        assert_eq!(field.files, [file.to_string_lossy().into_owned()]);
+        assert!(terminal.chat_command().is_some());
+        assert_eq!(terminal.session(), Some(session_of(product).as_str()));
+        assert!(Workspace::assistant_provider(terminal).is_some());
+        assert!(ws.plain_draft_session(&session_of(product)));
+        assert!(source.chat.as_ref().unwrap().read(cx).resume_draft_owner(cx).is_some());
+        ws.resume_origin(5825, cx).expect("owner of the original draft")
+    });
     popover_kit::click(cx, handle, "chat-ended", "chat-ended-resume");
     let next = focused(cx, &workspace);
     assert_ne!(next, 5825);
     with(cx, handle, &workspace, |ws, window, cx| {
         let term = ws.panes[&next].terminal.clone();
         assert!(term.read(cx).began_anew());
+        assert!(ws.panes[&next].resume_draft.is_some(), "unclaimed draft before the new session");
         term.update(cx, |terminal, cx| {
             terminal.started_as(&recorded);
             terminal.hears(&[
@@ -704,11 +718,15 @@ fn resume_keeps_an_unsent_file_in_the_replacement_field(cx: &mut TestAppContext)
         ws.chat_told(next, window, cx);
         ws.chat_told(next, window, cx);
         let view = ws.panes[&next].chat.as_ref().unwrap().read(cx);
+        assert!(term.read(cx).chat().unwrap().ready);
+        assert!(!term.read(cx).chat().unwrap().awaiting_declaration);
+        let destination = ws.resume_origin(next, cx).expect("owner of the replacement field");
+        assert!(original.accepts(&destination), "same provider, folder, and account");
+        assert!(ws.panes[&next].resume_draft.is_none(), "handled once");
         assert_eq!(view.draft(cx), words);
         assert_eq!(view.attached(), vec![file.to_string_lossy().into_owned()]);
         assert!(view.held_words().is_empty());
         assert!(term.read(cx).pending_words.is_empty());
-        assert!(ws.panes[&next].resume_draft.is_none());
         let keys = view.draft_keys_all(cx);
         let saved = crate::scrollsave::read_chat_draft_in(drafts.path(), &keys).unwrap();
         assert_eq!(saved.text, words);
