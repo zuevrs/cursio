@@ -28,6 +28,9 @@ impl Covering<'_> {
         }
         let grant = book.grant_for(&task.id)?;
         grant.covers(task, self.grants.now())?;
+        if task.child.is_none() {
+            super::guard::reviewed(grant, task)?;
+        }
         let people = self.people.read();
         if rule::held_since(&people, &grant.owner, &grant.project, &grant.standing, task.made).is_err() {
             return Err(Refused::Standing);

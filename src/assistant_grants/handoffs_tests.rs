@@ -463,3 +463,22 @@ fn the_file_of_the_yes_and_its_log_keep_no_words_of_the_task_once_it_was_used() 
     assert!(!tasks.contains("zebra") && !tasks.contains("pelican"), "and the brief is let go of by the task as well");
     assert!(!log(&rig).contains("zebra") && !log(&rig).contains("Reviewer"));
 }
+
+#[test]
+fn approval_on_another_account_does_not_leave_a_usable_grant_after_restart() {
+    let rig = Rig::new("account-before-approval");
+    let door = rig.door("run-a");
+    let offer = offered(&rig, &door, "press-1");
+    let mut elsewhere = rig.here();
+    elsewhere.account = "other";
+    assert!(door.approve(&offer.operation, &digest(&offer), &elsewhere).is_err());
+    let next = rig.door("run-b");
+    next.restore();
+    assert_eq!(next.grant_of(&offer.operation).unwrap().state, State::Offered);
+    assert!(next.start(&offer.operation, &rig.here()).is_err());
+    assert!(rig.agents.seen().is_empty());
+    say_yes(&rig, &next, &offer).unwrap();
+    thread_of(next.start(&offer.operation, &rig.here()));
+    assert!(matches!(next.start(&offer.operation, &rig.here()), Ok(Dispatched::Already { .. })));
+    assert_eq!(rig.agents.seen().len(), 1);
+}

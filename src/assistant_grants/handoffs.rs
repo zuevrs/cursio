@@ -275,6 +275,9 @@ impl Handoffs<'_> {
         if !matches!(task.phase, Phase::Proposed | Phase::Waiting) {
             return Err(Refused::NotWaiting(task.phase.words().to_string()));
         }
+        if self.starter.computer() != task.host || here.account != task.account {
+            return Err(Refused::Changed("the Computer or account"));
+        }
         let people = self.people.read();
         let given = self.grants.change(|book, now| {
             let grant = book.grant_for(operation)?.clone();

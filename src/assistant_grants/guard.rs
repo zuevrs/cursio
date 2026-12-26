@@ -39,14 +39,7 @@ pub fn bound(grant: &Grant, task: &Operation, people: &Snapshot, confinement: &d
     if grant.operation != task.id {
         return Err(Refused::Changed("the task"));
     }
-    let Some(preview) = grant.shown.as_ref() else { return Err(Refused::Changed("what you were shown: it is not kept any more")) };
-    if !preview.intact() || preview.digest() != grant.preview || preview.brief_digest() != grant.brief {
-        return Err(Refused::Changed("what you were shown"));
-    }
-    preview.is_the_task(task).map_err(Refused::Changed)?;
-    if grant.task != task.digest {
-        return Err(Refused::Changed("what the task would run as"));
-    }
+    let preview = reviewed(grant, task)?;
     rule::held_since(people, &grant.owner, &grant.project, &grant.standing, task.made).map_err(|_| Refused::Standing)?;
     preview.targets_hold().map_err(|(path, why)| Refused::Target { path, why })?;
     match confinement.hold(&preview.executor().agent, preview.access()) {
@@ -54,6 +47,19 @@ pub fn bound(grant: &Grant, task: &Operation, people: &Snapshot, confinement: &d
         Held::Yes { .. } => Err(Refused::Changed("how the agent is held")),
         Held::No { why } => Err(Refused::NotHeld(why)),
     }
+}
+
+/// Check the retained words as well as their stored digest before allocating a Worktree.
+pub(super) fn reviewed<'a>(grant: &'a Grant, task: &Operation) -> Result<&'a Preview, Refused> {
+    let Some(preview) = grant.shown.as_ref() else { return Err(Refused::Changed("what you were shown: it is not kept any more")) };
+    if !preview.intact() || preview.digest() != grant.preview || preview.brief_digest() != grant.brief {
+        return Err(Refused::Changed("what you were shown"));
+    }
+    preview.is_the_task(task).map_err(Refused::Changed)?;
+    if grant.task != task.digest || task.packet.text.as_deref() != Some(preview.brief()) {
+        return Err(Refused::Changed("what the task would run as"));
+    }
+    Ok(preview)
 }
 
 /// What the check of where a Thread works asks of the disk, so that a test can give it a disk of its own: where a path really is (every link followed) and whether a folder is there.
@@ -104,7 +110,7 @@ fn folder_ok(preview: &Preview, task: &Operation, folder: &Path) -> Result<(), R
 /// `folder_ok` for the facts that it is made of, over the disk that is given.
 pub(super) fn place_ok(access: Access, project: &Path, place: Option<&Place>, folder: &Path, ground: &dyn Ground) -> Result<(), Refused> {
     match access {
-        Access::Read if folder == project && ground.real(folder).is_ok_and(|real| real == project) => Ok(()),
+        Access::Read if place.is_none() && ground.is_folder(folder) && folder == project && ground.real(folder).is_ok_and(|real| real == project) => Ok(()),
         Access::Read => Err(Refused::Changed("the folder")),
         Access::Edit => {
             let Some(place) = place else {
@@ -112,7 +118,7 @@ pub(super) fn place_ok(access: Access, project: &Path, place: Option<&Place>, fo
             };
             let tree = Path::new(&place.path);
             let same = |one: &Path, other: &Path| matches!((ground.real(one), ground.real(other)), (Ok(one), Ok(other)) if one == other);
-            if folder != Path::new(&place.cwd) || !crate::os_fs::is_within(folder, tree) || !ground.is_folder(tree) || same(tree, project) || !really_apart(folder, tree, project, ground) {
+            if folder != Path::new(&place.cwd) || !crate::os_fs::is_within(folder, tree) || !ground.is_folder(tree) || !ground.is_folder(folder) || same(tree, project) || !really_apart(folder, tree, project, ground) {
                 return Err(Refused::Isolation { words: "work that changes files starts only in the Worktree that was made for it, and this is not that".to_string(), read_only: false });
             }
             Ok(())
@@ -154,6 +160,16 @@ fn is_what_was_shown(grant: &Grant, task: &Operation, people: &Snapshot, request
     Ok(())
 }
 
+fn claimed_here(task: &Operation, request: &StartRequest<'_>, run: &str, computer: &str) -> bool {
+    task.phase == crate::assistant_tasks::phase::Phase::Waiting
+        && task.host == computer
+        && request.host == computer
+        && request.id == &task.id
+        && task.start.as_ref().is_some_and(|claim| {
+            claim.run == run && claim.attempt == task.attempt && claim.key == task.id.key(task.attempt) && claim.key == request.key
+        })
+}
+
 pub struct GuardedStarter<'a> {
     /// The door that really begins Threads.
     pub inner: &'a dyn Starter,
@@ -174,9 +190,7 @@ impl Starter for GuardedStarter<'_> {
         let Some(task) = self.tasks.read().get(request.id).cloned() else {
             return Err(Failed::Nothing("there is no such task".to_string()));
         };
-        if task.phase != crate::assistant_tasks::phase::Phase::Waiting
-            || task.start.as_ref().is_some_and(|claim| claim.key != request.key || claim.run != self.run)
-        {
+        if !claimed_here(&task, request, self.run, self.inner.computer()) {
             return Err(Failed::Nothing(Refused::Changed("the start attempt").to_string()));
         }
         let begun = self.grants.change(|book, now| {
@@ -185,6 +199,18 @@ impl Starter for GuardedStarter<'_> {
             let people = self.people.read();
             bound(&grant, &task, &people, self.confinement)?;
             is_what_was_shown(&grant, &task, &people, request)?;
+            // Checking Git can take seconds. A restart may have settled this claim
+            // or another preview may have replaced the approval in the meantime.
+            let latest = self.tasks.read();
+            let current = latest.get(&task.id).ok_or(Refused::Changed("the task"))?;
+            if current != &task
+                || current.grant.as_deref() != Some(grant.id.as_str())
+                || self.inner.computer() != current.host
+            {
+                return Err(Refused::Changed("the start attempt"));
+            }
+            let now = now.max(self.grants.now());
+            grant.covers(current, now)?;
             book.begin(&task.id, request.key, self.run, now)
         });
         if let Err(refused) = begun {
@@ -256,7 +282,11 @@ fn a_link_cannot_redirect_a_read_or_an_edit_after_approval() {
     let read = || place_ok(Access::Read, &project, None, &project, &Disk);
     let edit = || place_ok(Access::Edit, &project, Some(&place), &cwd, &Disk);
     assert!(read().is_ok() && edit().is_ok());
+    assert!(place_ok(Access::Read, &project, Some(&place), &project, &Disk).is_err());
     remove_dir(&cwd).unwrap();
+    std::fs::write(&cwd, b"file").unwrap();
+    assert!(edit().is_err());
+    std::fs::remove_file(&cwd).unwrap();
     symlink(&other, &cwd).unwrap();
     assert!(edit().is_err());
     std::fs::remove_file(&cwd).unwrap();
