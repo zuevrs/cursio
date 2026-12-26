@@ -74,6 +74,30 @@ fn changes() -> [(&'static str, Change, Millis, Reason); 10] {
 }
 
 #[test]
+fn delivery_of_the_first_action_does_not_clear_the_second_after_a_change() {
+    for event in [HostEvent::Manual, HostEvent::Foreground] {
+        let mut guard = held();
+        let first = allowed(&mut guard, Op::Act, NOW);
+        let second = allowed(&mut guard, Op::Act, NOW);
+        let step = guard.execute(first, &facts(), NOW).unwrap();
+        guard.delivered(step);
+        guard.event(event, NOW + 1);
+        assert_eq!(denied_of(guard.execute(second, &facts(), NOW + 2)), Reason::Paused);
+        allowed(&mut guard, Op::Resume, NOW + 2 + RESUME_QUIET_MS);
+        allowed(&mut guard, Op::Act, NOW + 3 + RESUME_QUIET_MS);
+    }
+    for (what, change, at, reason) in changes() {
+        let mut guard = held();
+        let first = allowed(&mut guard, Op::Act, NOW);
+        let second = allowed(&mut guard, Op::Act, NOW);
+        let step = guard.execute(first, &facts(), NOW).expect("first action still current");
+        guard.delivered(step);
+        let host = change(&mut guard);
+        assert_eq!(denied_of(guard.execute(second, &host, NOW + at)), reason, "{what}");
+    }
+}
+
+#[test]
 fn every_event_between_the_answer_and_the_doing_voids_the_permit() {
     for event in EVERY_EVENT {
         let mut guard = held();
