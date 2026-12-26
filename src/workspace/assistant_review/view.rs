@@ -126,7 +126,7 @@ impl Workspace {
                     else { tr!("Age limit reached") };
                 if group != Some(heading) {
                     let title = if candidate.due && candidate.peer.is_none() {
-                        tr_f!("Unchanged for at least {days} days", days = threshold)
+                        tr_f!("Review after {days} full days", days = threshold)
                     } else {
                         heading.to_string()
                     };

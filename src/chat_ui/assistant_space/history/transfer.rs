@@ -32,7 +32,8 @@ pub(crate) fn excerpt(text: &str, limit: usize, head: fn(&str, usize) -> &str) -
     let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
     let lower = line.to_ascii_lowercase();
     if line.chars().any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
-        || ["$ ", "> ", "% ", "# ", "diff ", "tool:", "stdout:", "stderr:", "tool_call", "exit code", "command:", "output:"].iter().any(|prefix| lower.starts_with(*prefix))
+        || ["$ ", "> ", "% ", "# ", "diff ", "tool:", "stdout:", "stderr:", "tool_call", "command:", "output:"].iter().any(|prefix| lower.starts_with(*prefix))
+        || lower.strip_prefix("exit").is_some_and(|tail| tail.starts_with(char::is_whitespace) && tail.trim_start().starts_with("code"))
         || line.contains(['`', '{', '}', '[', ']', '/', '\\'])
         || line.split_whitespace().any(|word| word.starts_with('.') && word.len() > 1)
     {
@@ -88,7 +89,7 @@ mod tests {
         let short = |text| excerpt(text, 4, |s, n| s.get(..n).unwrap_or(s));
         assert_eq!(short("\nDone\n$ log"), Some("Done".into()));
         assert_eq!(short("abcde"), Some("abcd…".into()));
-        for unsafe_line in ["", "$ ls\nok", "Read .env", "src/.hidden", "{}", "a\u{202e}b", "```"] {
+        for unsafe_line in ["", "EXIT   CODE 0", "$ ls\nok", "Read .env", "src/.hidden", "{}", "a\u{202e}b", "```"] {
             assert!(short(unsafe_line).is_none());
         }
     }

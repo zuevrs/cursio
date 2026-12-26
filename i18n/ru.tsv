@@ -12994,7 +12994,6 @@ Review other decisions	Проверить остальные решения
 Shorten the side question and try again.	Сократите дополнительный вопрос и повторите попытку.
 Show flagged decisions	Показать отмеченные решения
 Similar decisions can still appear. Nothing is removed automatically.	Похожие решения могут появляться в списке. Удаление всегда требует подтверждения.
-Similar wording	Похожая формулировка
 Thread offline or starting	Тред отключён или запускается
 Tidy up memory	Разобрать память
 omp returned an unreadable side answer. Try again.	Не удалось прочитать ответ omp на дополнительный вопрос. Попробуйте ещё раз.
@@ -13192,8 +13191,6 @@ Instructions excluded	Инструкции исключены
 Review incoming fields	Проверка полей шаблона
 Same	Совпадает
 Unsupported template version. Ask for a compatible copy.	Версия шаблона не поддерживается. Запросите совместимую копию.
-Blocked · Unblock	Заблокировано · Разблокировать
-Reopen to check access and try again.	Откройте снова, проверьте доступ и повторите попытку.
 Approval withdrawn	Одобрение отозвано
 Assistant settings changed	Настройки ассистента изменились
 Allowed Projects changed	Список разрешённых проектов изменился
@@ -13249,22 +13246,22 @@ The agent receives these instructions with your next message. Keep passwords and
 Assistant personality	Личность ассистента
 Repeated wording	Повтор формулировки
 Matches {text}	Совпадает с «{text}»
-Keep {count} checked versions until they change?	Отметить выбранные версии как проверенные до следующего изменения? Выбрано {count}
+Keep {count} checked versions until they change?	Пометить выбранные записи ({count}) как проверенные до следующего изменения?
 Mark reviewed	Отметить проверенными
 Uncheck	Снять отметку
 Checked {count} of {total}	Выбрано {count} из {total}
 Review selection	Проверить выбранное
-Unchanged for at least {days} days	Без изменений не менее {days} дн.
+Review after {days} full days	Проверка через {days} полных дней
 Unchanged for {days} full days	Полных дней без изменений: {days}
 Other decisions	Другие решения
 Topic unavailable. Check Project access and reload.	Тема недоступна. Проверьте доступ к проекту и повторите попытку.
 No decisions in this topic for this Project.	В этом проекте у темы пока нет решений.
 Copy requires approved decisions without sensitive text.	Для копирования нужны подтверждённые решения без конфиденциальных данных.
 Add to draft	Добавить в черновик
-From Thread {number}	Из треда {number}
-Open History again to check the result and destination.	Снова откройте историю, чтобы проверить результат и текущий тред.
+From Thread {number}	Из Треда {number}
+Open History again to check the result and destination.	Снова откройте историю, чтобы проверить результат и текущий Тред.
 Access changed. Reopen to review and retry.	Доступ изменился. Откройте список заново и проверьте настройки.
-Reopen the saved Thread to verify the assistant and Project.	Откройте сохранённый тред заново для проверки ассистента и проекта.
+Reopen the saved Thread to verify the assistant and Project.	Откройте сохранённый Тред заново для проверки ассистента и проекта.
 MCP permission requests	Запросы разрешений MCP
 Skill shortcuts	Команды навыков
 Slash commands	Слеш-команды
@@ -13280,3 +13277,4 @@ Inherited access follows agent rules and approvals	При наследовани
 Filter by name or server	Фильтр по имени или серверу
 Access conflict or save failure. Reopen to retry.	Конфликт прав или ошибка сохранения. Откройте список заново.
 Enabled at launch	Включено при запуске
+{when} UTC	{when} UTC

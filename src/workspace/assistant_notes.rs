@@ -1115,7 +1115,7 @@ impl Workspace {
         let editing = card.edit.as_ref().filter(|edit| edit.id == one.id);
         let mut facts: Vec<String> = Vec::new();
         if card.topics.document.is_some() {
-            facts.push(format!("{} UTC", crate::manager_notes::stamp(one.changed.max(one.made), 0)));
+            facts.push(tr_f!("{when} UTC", when = crate::manager_notes::stamp(one.changed.max(one.made), 0)));
         }
         let review = card.book.review(one, crate::manager_notes::now());
         if in_reach && one.is_accepted() {
