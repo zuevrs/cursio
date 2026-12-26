@@ -52,6 +52,11 @@ impl Choice {
     }
 }
 
+pub(crate) fn picture_label(path: &str) -> &'static str {
+    Choice::ALL.into_iter().find(|choice| choice.icon() == Some(path))
+        .unwrap_or(Choice::Initials).label()
+}
+
 pub(crate) fn avatar(id: &str) -> Option<&'static str> {
     picked(id).icon()
 }
@@ -89,9 +94,12 @@ impl Workspace {
             self.say_here(tr!("The avatar was not saved").to_string(), true, cx);
             return;
         };
-        PICKS.with_borrow_mut(|cache| {
-            cache.insert(id.as_str().to_owned(), current);
-        });
+        // Another window may have saved a new picture even if this menu is cancelled.
+        let previous = PICKS.with_borrow_mut(|cache| cache.insert(id.as_str().to_owned(), current));
+        if previous != Some(current) {
+            self.assistants.pages.borrow_mut().clear();
+            cx.refresh_windows();
+        }
         let popup = controls::build_menu(window, cx, None, move |menu, _, _| {
             let mut menu = menu.min_w(px(174.0));
             for choice in Choice::ALL {

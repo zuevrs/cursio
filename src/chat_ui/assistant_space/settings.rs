@@ -28,6 +28,15 @@ pub(super) fn grouped(theme: Theme, rows: Vec<AnyElement>) -> Div {
     lines(theme, rows).bg(design::fill(&theme, Tone::Card)).shaped(Form::Card).p(px(2.0))
 }
 
+// Renaming updates the display name but keeps the same conversation and scroll.
+pub(super) fn same_owner(old: &Option<assistant_command::Target>, new: &Option<assistant_command::Target>) -> bool {
+    match (old, new) {
+        (Some(a), Some(b)) => a.assistant == b.assistant && a.project == b.project && a.binding == b.binding,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
 impl ChatView {
     pub(crate) fn assistant_settings_visible(&self, id: &str) -> bool {
         self.space_is_up() && self.assistant_page.settings
@@ -44,6 +53,20 @@ impl ChatView {
         cx.notify();
     }
 
+    pub(crate) fn refresh_assistant_notices(&mut self, saved: Choices, cx: &mut Context<Self>) {
+        if let Some(prefs) = self.assistant_page.preferences.as_mut() {
+            prefs.notices = saved;
+            cx.notify();
+        }
+    }
+
+    fn settings_owner(&self, id: &str, cx: &App) -> bool {
+        self.space_is_up() && self.space_given(true, cx).is_some_and(|page| {
+            same_owner(&self.assistant_page.target, &page.target)
+                && page.space.is_some_and(|space| space.assistant == id)
+        })
+    }
+
     pub(super) fn settings_button(&self, space: &Space, cx: &mut Context<Self>) -> AnyElement {
         let id = space.assistant.clone();
         let theme = self.theme;
@@ -55,6 +78,7 @@ impl ChatView {
             .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
                 if activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
                     cx.stop_propagation();
+                    if !view.settings_owner(&key_id, cx) { return; }
                     view.assistant_page.preferences = Some(Preferences::load(&key_id));
                     view.settings_layer(true, window, cx);
                 }
@@ -62,6 +86,7 @@ impl ChatView {
             .tip_said(tr!("Settings"), None)
             .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
+                if !view.settings_owner(&id, cx) { return; }
                 view.assistant_page.preferences = Some(Preferences::load(&id));
                 view.settings_layer(true, window, cx);
             }));
@@ -97,10 +122,10 @@ impl ChatView {
         // Reuse the Thread's approval picker, including its confirmation and agent-specific options.
         let setup = self.setup(cx);
         let current = self.settings_vendor(space, cx);
-        let mut agent = current.map_or_else(String::new, |id| id.spec().display_name.to_owned());
-        if let Some(model) = &setup.footer.model && !model.chip.is_empty() && !agent.is_empty() {
-            agent = format!("{agent} · {}", model.chip);
-        }
+        let model = space.talk_model.as_deref().map(super::super::model_search::route_of)
+            .map(|route| route.text()).filter(|name| !name.is_empty());
+        let agent = format!("{} · {}", space.talk_agent, model.as_deref().unwrap_or(tr!("Default")));
+        let memory = tr_n!(space.notes.len(), "{n} decision", "{n} decisions");
         let mut permissions = setup.access.as_ref().filter(|_| current.is_some()).map(|plan| {
             let view = cx.entity().downgrade();
             let button = Button::new("assistant-space-access").tab_stop(true)
@@ -121,6 +146,7 @@ impl ChatView {
         for (title, group, items) in [
             (tr!("General"), Group::General, vec![
                 ("assistant-space-edit", assets::PENCIL, tr!("Name and role"), Act::Edit),
+                ("assistant-space-avatar", assets::STAR, tr!("Change avatar"), Act::Avatar),
                 ("assistant-space-agent", assets::BOT, tr!("Agent and model"), Act::Agent),
                 ("assistant-space-computer", assets::DESKTOP, tr!("Computer"), Act::Computer),
             ]),
@@ -144,6 +170,10 @@ impl ChatView {
             let mut rows: Vec<AnyElement> = items.into_iter().map(|(id, icon, title, action)| {
                 let detail = match &action {
                     Act::ReviewMemory => space.review_status.as_str(),
+                    Act::Avatar => crate::workspace::assistant_identity::picture_label(space.avatar),
+                    Act::Open(Go::Decisions) => memory.as_str(),
+                    Act::Persona if space.has_rules => tr!("Custom"),
+                    Act::Persona => tr!("Default"),
                     Act::Edit if space.role.is_empty() => space.name.as_str(),
                     Act::Edit => space.role.as_str(),
                     Act::Computer if self.local => tr!("This computer"),
@@ -159,7 +189,9 @@ impl ChatView {
                 let row = div().id(id).tab_index(0)
                     .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
                     .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
-                        if view.assistant_settings_visible(&key_assistant) && view.focus.contains_focused(window, cx)
+                        if view.assistant_settings_visible(&key_assistant)
+                            && view.focus.contains_focused(window, cx)
+                            && view.settings_owner(&key_assistant, cx)
                             && activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
                             cx.stop_propagation();
                             cx.emit(ChatEvent::AssistantSpace(key_action.clone()));
@@ -175,14 +207,14 @@ impl ChatView {
                     .child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, dim(theme)))
                     .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
-                        if view.assistant_settings_visible(&assistant) {
+                        if view.assistant_settings_visible(&assistant) && view.settings_owner(&assistant, cx) {
                             cx.emit(ChatEvent::AssistantSpace(action.clone()));
                         }
                     }));
                 named(row, move || id.to_string()).into_any_element()
             }).collect();
             if matches!(group, Group::General) && let Some(row) = permissions.take() {
-                rows.insert(2, row);
+                rows.insert(3, row);
             }
             if matches!(group, Group::General) && let Some(prefs) = preferences {
                 let id = prefs.id.clone();
@@ -190,6 +222,7 @@ impl ChatView {
                     .accessibility_label(tr!("Active"))
                     .on_click(cx.listener(move |view, next: &bool, _, cx| {
                         cx.stop_propagation();
+                        if !view.assistant_settings_visible(&id) || !view.settings_owner(&id, cx) { return; }
                         let Some(prefs) = view.assistant_page.preferences.as_mut().filter(|p| p.id == id) else { return };
                         prefs.error = crate::assistant_availability::set_paused(&id, !*next).err();
                         prefs.active = !crate::assistant_availability::paused(&id);
@@ -207,8 +240,11 @@ impl ChatView {
             }
         }
         if let Some(prefs) = preferences {
-            let notices = prefs.notices.rows(&prefs.id, theme, |view: &mut Self, saved, result, cx| {
-                if let Some(prefs) = view.assistant_page.preferences.as_mut() {
+            let visible = |view: &Self, bot: &str, cx: &App| {
+                view.assistant_settings_visible(bot) && view.settings_owner(bot, cx)
+            };
+            let notices = prefs.notices.rows(&prefs.id, theme, visible, |view: &mut Self, bot, saved, result, cx| {
+                if let Some(prefs) = view.assistant_page.preferences.as_mut().filter(|prefs| prefs.id == bot) {
                     prefs.notices = saved;
                     prefs.error = result.err();
                 }
@@ -225,7 +261,8 @@ impl ChatView {
         }
         let scroll = preferences.map(|prefs| prefs.scroll.clone()).unwrap_or_default();
         let body = div().id("assistant-space-settings-body").flex_1().min_h_0().overflow_y_scroll().track_scroll(&scroll)
-            .child(in_column(div().w_full().flex_none().px(px(margin)).py(px(20.0)).flex().flex_col().gap(px(24.0)).children(sections)));
+            .child(in_column(div().w_full().flex_none().px(px(margin)).py(px(S2))
+                .flex().flex_col().gap(px(S2 * 2.0)).children(sections)));
         let page = div().id("assistant-settings-page").tab_group().flex_1().min_h_0().flex().flex_col().track_focus(&self.focus)
             .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
                 if !view.focus.contains_focused(window, cx) || event.keystroke.modifiers != Default::default() {
@@ -264,5 +301,26 @@ impl ChatView {
             })
             .child(named(body, || "assistant-space-settings-body".to_string()));
         named(page, || "assistant-space".to_string()).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{assistant_command::Target, same_owner};
+
+    #[test]
+    fn rename_keeps_the_layer_but_rebinding_closes_it() {
+        let page = |bot: &str, project: &str, binding: &str, name: &str| Some(Target {
+            assistant: bot.into(),
+            project: project.into(),
+            binding: Some(binding.into()),
+            name: name.into(),
+        });
+        let old = page("a", "p", "one", "before");
+        assert!(same_owner(&old, &page("a", "p", "one", "after")));
+        assert!(!same_owner(&old, &page("b", "p", "one", "before")));
+        assert!(!same_owner(&old, &page("a", "q", "one", "before")));
+        assert!(!same_owner(&old, &page("a", "p", "two", "before")));
+        assert!(!same_owner(&old, &None));
     }
 }

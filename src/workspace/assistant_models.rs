@@ -103,7 +103,7 @@ pub(super) fn offer(source: &Source<'_>, set: &str, query: &str) -> Offer {
     }
     let models = providers::grouped(models, source.name);
     // A long list draws its first rows and the model that is set (`model_search::capped`): the list says how many it left out, and what is typed finds them.
-    let (lines, left) = model_search::capped(model_search::plan_rows(&models, query), &|row| row.current);
+    let (lines, left) = model_search::capped(model_search::plan_rows(&models, query), &|row| row.current || row.value == typed);
     let mut rows: Vec<Row> = Vec::with_capacity(lines.len() + 2);
     if typed.is_empty() {
         rows.push(Row { heading: None, entry: Entry::Own, lit: set.is_empty() });
@@ -269,6 +269,19 @@ mod tests {
         let found = super::offer(&source("Codex", &models), "model-199", "model-150");
         assert_eq!(values(&found), ["model-150"]);
         assert!(found.notes.is_empty());
+    }
+
+    #[test]
+    fn exact_id_survives_a_broad_search_and_reopening_for_another_agent() {
+        let mut models: Vec<_> = (0..200).map(|i| (format!("base-{i}"), format!("Base {i}"))).collect();
+        models.push(("base".into(), "Base".into()));
+        let found = offer(&source("A", &models), "base-199", "base");
+        assert_eq!(values(&found).into_iter().filter(|id| *id == "base").count(), 1);
+        assert!(found.rows.iter().any(|row| matches!(&row.entry, Entry::Listed { value, .. } if value == "base")));
+        let other = offer(&source("B", &[]), "", "base");
+        assert!(matches!(&other.rows[0].entry, Entry::Typed { .. }));
+        let reopened = offer(&source("A", &models), "base", "");
+        assert_eq!(reopened.rows[reopened.lit_at().unwrap()].entry.value(), "base");
     }
 
     /// A list of an earlier run says when it was seen, once, under its rows: the agent may list other models now.
