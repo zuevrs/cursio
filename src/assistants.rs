@@ -62,6 +62,7 @@ pub mod naming;
 #[path = "workspace/assistant_persona/save.rs"]
 pub(crate) mod persona_save;
 pub mod opening;
+pub(crate) mod reopen;
 pub mod permit;
 pub mod record;
 pub mod sheet;

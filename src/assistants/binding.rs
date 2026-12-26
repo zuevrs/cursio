@@ -188,14 +188,14 @@ impl Binding {
 impl Assistant {
     /// Ends every binding in use for `project`, as the moment `now`.
     pub(super) fn end_bindings_in(&mut self, project: &ProjectId, why: Ended, now: u64) {
-        for one in self.bindings.iter_mut().filter(|one| one.is_active() && &one.project == project) {
+        for one in self.bindings.iter_mut().filter(|one| one.retired.is_none_or(|end| end.why == Ended::Closed) && &one.project == project) {
             one.retired = Some(Retired { at: now, why });
         }
     }
 
     /// Ends every binding in use for `part`, as the moment `now`.
     pub(super) fn end_bindings_of(&mut self, part: Part, why: Ended, now: u64) {
-        for one in self.bindings.iter_mut().filter(|one| one.is_active() && one.part == part) {
+        for one in self.bindings.iter_mut().filter(|one| one.retired.is_none_or(|end| end.why == Ended::Closed) && one.part == part) {
             one.retired = Some(Retired { at: now, why });
         }
     }
