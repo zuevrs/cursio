@@ -11497,9 +11497,7 @@ A chosen voice reads its own language, the Mac the rest	Выбранный го�
 Speaking speed	Скорость речи
 For voice calls and for Read aloud	Для голосовых звонков и чтения вслух
 A voice call has the voice now	Голос сейчас занят звонком
-No installed voice speaks {language}	Нет установленного голоса для языка {language}
 This Mac has no voice to speak with	На этом Mac нет голоса для речи
-That voice is not installed; the Mac's voice reads	Этого голоса нет на Mac, читает голос системы
 # src/settings_ui/dictation_page.rs (how the next call begins, the row `Call mode` under More)
 Call mode	Режим звонка
 How the next call listens: by itself, or while you hold the key or the button	Как слушает следующий звонок: сам или пока вы удерживаете клавишу или кнопку
@@ -11930,7 +11928,6 @@ Turned on, your voice never leaves this PC. Turned off, a language it cannot hea
 Talk to an agent in a Thread: hold the button of its call. Typing the words into a pane is not available on Windows	Говорите с агентом в Треде: удерживайте кнопку его разговора. Набирать слова голосом в панели в Windows нельзя
 A chosen voice reads its own language, Windows the rest	Выбранный голос читает свой язык, остальное читает Windows
 This PC has no voice to speak with	На этом ПК нет голоса для речи
-That voice is not installed; the voice of Windows reads	Этого голоса нет на ПК, читает голос Windows
 The voice is still speaking, so the microphone was not opened	Голос ещё говорит, поэтому микрофон не открыт
 Connect or turn on a microphone, then try again.	Подключите или включите микрофон и повторите попытку.
 To use it, turn off On this PC in Settings, Dictation, and allow it here.	Чтобы им воспользоваться, выключите «На этом ПК» в Настройках, Диктовка, и разрешите это здесь.
@@ -12762,18 +12759,14 @@ Earlier messages kept separately. Their agent or account is unknown.	Прежн�
 Earlier draft kept separately. Its agent or account is unknown.	Старый черновик сохранён отдельно. Неизвестно, какому агенту или аккаунту он принадлежит.
 The account changed during startup. No messages were sent.	При запуске сменился аккаунт. Сообщения не отправлены.
 Talk in Thread	Разговор в Треде
-Start Codex Voice	Начать звонок с Codex
 Connecting to Codex Voice…	Подключение к Codex Voice…
 Codex Voice	Codex Voice
 Codex Voice ended	Звонок с Codex завершён
 Codex Voice stopped	Звонок с Codex прерван
-Talk with agent sends tasks to this Thread. Codex receives audio. Replies are read locally.	Задачи передаются агенту в Тред. Codex получает звук. Ответы озвучиваются на устройстве.
 Check the Codex login, plan limit and microphone. You can still talk in this Thread.	Проверьте вход в Codex, лимит подписки и микрофон. Можно продолжить разговор в этом Треде.
 Talk with agent	Говорить с агентом
-Talk with agent sends tasks to this Thread. With history also shares up to 6 messages with Codex alongside audio.	Задачи передаются агенту в Тред. С историей Codex получает звук и до 6 сообщений.
 The ChatGPT account check failed. Check the Codex account and try again.	Не удалось подтвердить, что аккаунт ChatGPT остался прежним. Проверьте аккаунт в Codex и повторите попытку.
 Allow control and talk	Разрешить управление и начать разговор
-Allow this Thread to control the window. Codex receives audio and task status. Replies are read locally.	Разрешите Треду управлять окном. Codex получает звук и статус поручений. Ответы озвучиваются на устройстве.
 
 With history	С историей
 Changed files unavailable	Список изменений недоступен
@@ -13190,8 +13183,8 @@ Audio only	Только аудио
 Mute microphone	Выключить микрофон
 Unmute microphone	Включить микрофон
 Updating microphone…	Переключаем микрофон…
-Codex receives audio. Allow control also lets this Thread operate the selected window and share task status.	Codex получает звук. Если разрешить управление, этот тред сможет работать в выбранном окне и передавать статус задач.
-Codex receives audio. Talk with agent sends tasks to this Thread. With history also shares up to 6 messages.	Codex получает звук. Разговор с агентом передаёт задачи в этот тред. С историей Codex также получает до 6 сообщений.
-Codex receives audio. Talk with agent also sends tasks to this Thread.	Codex получает звук. Разговор с агентом также передаёт задачи в этот тред.
+Codex receives audio. Allow control also lets this Thread operate the selected window and share task status.	Codex получает звук. Если разрешить управление, этот Тред сможет работать в выбранном окне и передавать статус задач.
+Codex receives audio. Talk with agent sends tasks to this Thread. With history also shares up to 6 messages.	Codex получает звук. Разговор с агентом передаёт задачи в этот Тред. С историей Codex также получает до 6 сообщений.
+Codex receives audio. Talk with agent also sends tasks to this Thread.	Codex получает звук. Разговор с агентом также передаёт задачи в этот Тред.
 Window control ended. Choose the window again to allow control.	Управление окном завершено. Чтобы разрешить управление, выберите окно заново.
-The Thread or its settings changed. Choose the agent again.	Диалог или его настройки изменились. Выберите агента ещё раз.
+The Thread or its settings changed. Choose the agent again.	Тред или его настройки изменились. Выберите агента ещё раз.

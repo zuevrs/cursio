@@ -62,7 +62,6 @@ pub struct Sweep {
 
 /// A confirmed cancellation is durable in the task itself. Its row is local
 /// to the caller, with a different key from any later successful result.
-#[cfg(any(test, feature = "gui"))]
 pub(crate) fn stopped_row(task: &super::record::Operation) -> Option<(String, Link)> {
     if task.phase != Phase::Interrupted || task.reason != Some(super::phase::Reason::Stopped) || task.stopping.is_some() {
         return None;
@@ -104,7 +103,6 @@ impl Dispatcher<'_> {
 
     /// Tells the conversation that handed the task `id` out what became of it, once. A result that was told is answered as it was; one that is being told, or whose fate cannot be told, is
     /// not told again.
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn deliver(&self, id: &OperationId) -> Result<Told, Refused> {
         self.deliver_for(id, None)
     }
