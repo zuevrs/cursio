@@ -27,10 +27,10 @@ pub(super) fn can_go_back(line: &str, agent: &str) -> bool {
     super::asleep::card_of(Some(line), agent).comes_back() && !back::speaks_own_rpc(line)
 }
 
-/// Whether the file of `session` is there for the agent to open, where the agent keeps its sessions in files that Cursio knows of (`carry_on::session_exists_on_disk`: one that it cannot tell is there).
+/// Whether the file of `session` is there for the agent to open, where the agent keeps its sessions in files that Cursio knows of on the account of the destination folder.
 /// It reads the disk: it is asked off the window's thread.
-pub(super) fn file_is_there(agent: &str, session: &str) -> bool {
-    Product::named(crate::agents::plain(agent)).is_none_or(|product| super::carry_on::session_exists_on_disk(product, session))
+pub(super) fn file_is_there(agent: &str, session: &str, folder: Option<&std::path::Path>) -> bool {
+    Product::named(crate::agents::plain(agent)).is_none_or(|product| super::carry_on::session_exists_in(|| crate::sessions::Homes::here_kept_for(folder), product, session))
 }
 
 /// The line that begins `agent` in the session `session` that it had, holding what the Thread has (`--held`: the window has every row of that session already, so the agent does not tell them again, and

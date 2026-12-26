@@ -780,7 +780,7 @@ pub(crate) fn session_exists_for(saved: &SavedAgent, folder: Option<&Path>, prod
 }
 
 /// Whether `session` of `product` is among the files of the agent in the homes that `homes` gives, which are only asked for where the disk is to be looked at.
-fn session_exists_in(homes: impl FnOnce() -> Option<crate::sessions::Homes>, product: Product, session: &str) -> bool {
+pub(super) fn session_exists_in(homes: impl FnOnce() -> Option<crate::sessions::Homes>, product: Product, session: &str) -> bool {
     if !crate::sessions::valid_session_id(session) {
         return false;
     }
