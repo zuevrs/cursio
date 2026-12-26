@@ -1,0 +1,277 @@
+//! Manual review only. The memory book owns the decisions. The local preference
+//! file contains only the age and receipts for specific reviewed revisions.
+use super::*;
+use super::assistants::Of;
+use crate::assistant_memory::{book::Book, record::{Decision, Reach}, scope::Anchor, words};
+use crate::design::card as anatomy;
+use crate::keymap::modes;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+mod age;
+mod view;
+#[cfg(test)]
+mod tests;
+
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Preferences {
+    days: u32,
+    kept: BTreeMap<String, (u64, u64)>,
+}
+
+impl Preferences {
+    fn read(path: &Path) -> Result<Self, ()> {
+        match std::fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| ()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self { days: 5, kept: BTreeMap::new() }),
+            Err(_) => Err(()),
+        }
+    }
+
+    fn replace(&self, path: &Path, next: &Self) -> Result<(), ()> {
+        let folder = path.parent().ok_or(())?;
+        crate::atomic_file::make_private_folders(folder).map_err(|_| ())?;
+        let _turn = crate::install::hold(path);
+        if Self::read(path)? != *self {
+            return Err(());
+        }
+        let bytes = serde_json::to_vec(next).map_err(|_| ())?;
+        crate::atomic_file::write(path, &bytes, crate::atomic_file::PRIVATE).map_err(|_| ())
+    }
+}
+
+fn pinned(one: &Decision) -> bool {
+    one.other.get("pinned").is_some_and(|value| value.as_bool() != Some(false))
+}
+
+fn receipt(one: &Decision) -> String {
+    format!("{}/{}/{}", one.project.as_str(), one.id.as_str(), one.revision)
+}
+
+struct Candidate {
+    note: Decision,
+    duplicate: bool,
+    on_overview: bool,
+    due: bool,
+}
+
+fn candidates(book: &Book, at: &Anchor, prefs: &Preferences, now: u64) -> Vec<Candidate> {
+    let mut seen = std::collections::HashSet::new();
+    let mut rows = Vec::new();
+    // Prefer a protected copy, then the newest. Similar wording in another
+    // agent's scope is not a duplicate.
+    let mut notes: Vec<_> = book.of(at.assistant(), at.project()).filter(|one| one.is_accepted()).collect();
+    notes.sort_by_key(|one| (std::cmp::Reverse(one.changed.max(one.made)), one.id.as_str().to_string()));
+    let overview: Vec<_> = notes.iter().take(crate::assistant_space::MOST_PINNED).map(|one| one.id.clone()).collect();
+    notes.sort_by_key(|one| !(one.required || pinned(one)));
+    for one in notes {
+        let agent = match &one.reach {
+            Reach::Project => None,
+            Reach::Agent { agent } => Some(agent.as_str()),
+        };
+        // Book already rejects identical words. Also catch punctuation-only
+        // variations without conflating different paths or numeric values.
+        let key = words::key(&one.text);
+        let duplicate = !seen.insert((agent, age::wording(&key)));
+        let kept = prefs.kept.get(&receipt(one)).filter(|(made, _)| *made == one.made).map(|(_, time)| *time);
+        let changed = one.changed.max(one.made);
+        if kept.is_some_and(|time| time >= changed) {
+            continue;
+        }
+        let due = age::due(now, changed, kept, prefs.days, duplicate);
+        rows.push(Candidate { note: one.clone(), duplicate, on_overview: overview.contains(&one.id), due });
+    }
+    rows.sort_by_key(|row| (!row.due, row.note.required || pinned(&row.note), !row.duplicate, row.note.changed.max(row.note.made)));
+    rows
+}
+
+fn forget_confirmed(book: &mut Book, at: &Anchor, one: &Decision, confirmed: bool) -> Result<(), crate::assistant_memory::Fault> {
+    if !confirmed || one.required || pinned(one) || !verify(book, at, one) {
+        return Err(crate::assistant_memory::Fault::Stale { revision: one.revision });
+    }
+    book.remove(&one.id, one.revision).map(|_| ())
+}
+
+fn verify(book: &Book, at: &Anchor, one: &Decision) -> bool {
+    one.is_accepted() && &one.owner == at.assistant() && &one.project == at.project() && book.get(&one.id) == Some(one)
+}
+
+pub(super) struct Review {
+    pane: PaneId,
+    tie: Of,
+    revision: u64,
+    focus: FocusHandle,
+    name: String,
+    path: PathBuf,
+    prefs: Preferences,
+    rows: Vec<Candidate>,
+    all: bool,
+    selected: Option<usize>,
+    asking: Option<Action>,
+    now: u64,
+    failed: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Action {
+    Reload,
+    Toggle,
+    Days(u32),
+    Open(usize),
+    Back,
+    Ask,
+    AskKeep,
+    Keep,
+    Forget,
+}
+
+impl Workspace {
+    fn review_anchor(&self, pane: PaneId, tie: &Of, cx: &gpui_kit::App) -> Option<(Anchor, String, u64)> {
+        if self.machine.is_some() {
+            return None;
+        }
+        let snapshot = self.assistants.store.read();
+        if self.tie_of_pane(pane, &snapshot, cx).as_ref() != Some(tie) {
+            return None;
+        }
+        let anchor = Anchor::check(&snapshot, &tie.assistant, &tie.project).ok()?;
+        let owner = snapshot.get(&tie.assistant)?;
+        let place = owner.allowed.iter().find(|item| item.project == tie.project)?;
+        Some((anchor, format!("{} · {}", owner.name, place.root), owner.revision))
+    }
+
+    pub(super) fn assistant_review(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tie) = self.space_tie(pane, cx) else {
+            self.review_unavailable(window, cx);
+            return;
+        };
+        self.load_review(pane, tie, window, cx);
+    }
+
+    fn load_review(&mut self, pane: PaneId, tie: Of, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((at, name, revision)) = self.review_anchor(pane, &tie, cx) else {
+            self.review_unavailable(window, cx);
+            return;
+        };
+        let path = crate::config::data_dir().join("assistant-review").join(format!("{}.json", tie.assistant.as_str()));
+        let book = self.assistants.notes.memory.read();
+        let Ok(prefs) = Preferences::read(&path) else {
+            self.review_unavailable(window, cx);
+            return;
+        };
+        if !matches!(book.found(), crate::assistant_memory::file::Found::Read | crate::assistant_memory::file::Found::Nothing) {
+            self.review_unavailable(window, cx);
+            return;
+        }
+        let now = self.notes_now().max(0) as u64;
+        let rows = candidates(&book, &at, &prefs, now);
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        self.review = Some(Review { pane, tie, revision, focus, name, path, prefs, rows, all: false, selected: None, asking: None, now, failed: false });
+        cx.notify();
+    }
+
+    fn close_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.review = None;
+        self.focus_current(window, cx);
+        cx.notify();
+    }
+
+    fn review_unavailable(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_review(window, cx);
+        self.say_here(tr!("Can’t open memory. Check Project access and try again.").to_string(), true, cx);
+    }
+
+    fn review_act(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut card) = self.review.take() else { return };
+        let Some((at, _, _)) = self.review_anchor(card.pane, &card.tie, cx).filter(|(_, _, revision)| *revision == card.revision) else {
+            self.review_unavailable(window, cx);
+            return;
+        };
+        if matches!(action, Action::Reload) {
+            self.load_review(card.pane, card.tie, window, cx);
+            return;
+        }
+        let memory = self.assistants.notes.memory.clone();
+        let result = match action {
+            Action::Days(days) => {
+                let mut next = card.prefs.clone();
+                next.days = days;
+                card.prefs.replace(&card.path, &next)
+            }
+            Action::Toggle => {
+                card.all = !card.all;
+                self.review = Some(card);
+                cx.notify();
+                return;
+            }
+            Action::Back => {
+                if card.asking.is_some() {
+                    card.asking = None;
+                } else {
+                    card.selected = None;
+                }
+                self.review = Some(card);
+                cx.notify();
+                return;
+            }
+            _ => {
+                let index = if let Action::Open(i) = action { Some(i) } else { card.selected };
+                let Some(one) = index.and_then(|i| card.rows.get(i)).filter(|row| row.due || card.all).map(|row| &row.note) else {
+                    self.review_unavailable(window, cx);
+                    return;
+                };
+                if matches!(action, Action::Open(_) | Action::Ask | Action::AskKeep) && verify(&memory.read(), &at, one) {
+                    card.selected = index;
+                    card.asking = match action {
+                        Action::Ask if !one.required && !pinned(one) => Some(Action::Forget),
+                        Action::AskKeep => Some(Action::Keep),
+                        _ => None,
+                    };
+                    self.review = Some(card);
+                    cx.notify();
+                    return;
+                }
+                memory.change(|book, now| {
+                    use crate::assistant_memory::Fault;
+                    let (fresh, _, _) = self.review_anchor(card.pane, &card.tie, cx)
+                        .filter(|(_, _, revision)| *revision == card.revision)
+                        .ok_or(Fault::Stale { revision: one.revision })?;
+                    if !verify(book, &fresh, one) || Preferences::read(&card.path).ok().as_ref() != Some(&card.prefs) {
+                        return Err(Fault::Stale { revision: one.revision });
+                    }
+                    match action {
+                        Action::Keep if matches!(card.asking, Some(Action::Keep)) => {
+                            let mut next = card.prefs.clone();
+                            // Retain receipts only for live revisions of this assistant.
+                            let live: std::collections::HashSet<_> = book.all().iter()
+                                .filter(|item| item.owner == one.owner)
+                                .map(receipt)
+                                .collect();
+                            next.kept.retain(|key, _| live.contains(key));
+                            next.kept.insert(receipt(one), (one.made, now));
+                            card.prefs.replace(&card.path, &next).map_err(|_| Fault::Stale { revision: one.revision })
+                        }
+                        Action::Forget => forget_confirmed(book, &fresh, one, matches!(card.asking, Some(Action::Forget))),
+                        _ => Err(Fault::Stale { revision: one.revision }),
+                    }
+                }).map_err(|_| ())
+            }
+        };
+        if result.is_err() {
+            card.failed = true;
+            card.asking = None;
+            card.rows.clear();
+            card.selected = None;
+            self.review = Some(card);
+            cx.notify();
+            return;
+        }
+        if matches!(action, Action::Forget) {
+            self.assistants.forget_decisions();
+            self.notes_reload();
+            self.mend_waiting_hand_offs();
+        }
+        self.load_review(card.pane, card.tie, window, cx);
+    }
+}

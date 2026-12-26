@@ -1,0 +1,137 @@
+use super::*;
+use crate::controls;
+use crate::design;
+
+fn facts_of(row: &Candidate, now: u64) -> String {
+    let one = &row.note;
+    let mut facts = vec![
+        tr_n!(now.saturating_sub(one.changed.max(one.made)) / age::DAY, "{n} day ago", "{n} days ago")
+    ];
+    if row.duplicate { facts.push(tr!("Similar wording").to_string()); }
+    if row.on_overview || pinned(one) { facts.push(tr!("Pinned").to_string()); }
+    if one.required { facts.push(tr!("Required").to_string()); }
+    if let Reach::Agent { agent } = &one.reach {
+        facts.push(tr_f!("Only for {agent}", agent = agent));
+    }
+    facts.push(match &one.source {
+        None => tr!("Written here").to_string(),
+        Some(source) => {
+            let origin = if source.title.is_empty() { tr!("Thread") } else { source.title.as_str() };
+            let mut label = format!("{} · {} · {}", tr!("Source"), source.agent, origin);
+            if let Some(message) = source.message {
+                label.push_str(&format!(" #{message}"));
+            }
+            label
+        }
+    });
+    facts.join(" · ")
+}
+
+impl Workspace {
+    pub(in crate::workspace) fn render_assistant_review(
+        &mut self,
+        (width, height): (f32, f32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::AnyElement> {
+        let Some(card) = &self.review else {
+            probe::forget_named("assistant-review");
+            return None;
+        };
+        let owners = self.assistants_seen();
+        if self.space_tie(card.pane, cx).as_ref() != Some(&card.tie)
+            || owners.snapshot.get(&card.tie.assistant).is_none_or(|owner| owner.revision != card.revision)
+            || Anchor::check(&owners.snapshot, &card.tie.assistant, &card.tie.project).is_err()
+        {
+            self.review_unavailable(window, cx);
+            return None;
+        }
+        let theme = self.theme;
+        let mut button = |id: &str, label: &'static str, primary: bool, action: Action| {
+            let kind = if primary { widgets::Kind::Primary } else { widgets::Kind::Quiet };
+            self.notes_button(format!("assistant-review-{id}"), label, kind, cx, move |this, window, cx| {
+                this.review_act(action, window, cx);
+            })
+        };
+        let mut body = Vec::new();
+        let mut foot = Vec::new();
+        if card.failed {
+            body.push(Self::notes_line(tr!("Memory changed or couldn’t be saved. Reload to review it again.").to_string(), theme.text));
+            foot.push(button("reload", tr!("Reload"), true, Action::Reload));
+        } else if let Some(i) = card.selected {
+            let one = &card.rows[i].note;
+            body.push(Self::notes_line(facts_of(&card.rows[i], card.now), theme.text_dim));
+            body.push(div().flex().flex_col().flex_none().min_w_0().text_color(theme.text)
+                .children(one.text.lines().map(|line| div().child(SharedString::from(line.to_string())))).into_any_element());
+            if matches!(card.asking, Some(Action::Keep)) {
+                body.push(Self::notes_line(tr!("Keep marks this version as reviewed until it changes.").to_string(), theme.text_dim));
+                foot.push(button("cancel", tr!("Cancel"), false, Action::Back));
+                foot.push(button("confirm-keep", tr!("Keep"), true, Action::Keep));
+            } else if matches!(card.asking, Some(Action::Forget)) {
+                body.push(Self::notes_line(tr!("Forget this decision? Existing Threads keep their history.").to_string(), theme.text_dim));
+                foot.push(button("cancel", tr!("Cancel"), false, Action::Back));
+                foot.push(button("confirm", tr!("Forget"), true, Action::Forget));
+            } else {
+                foot.push(button("back", tr!("Back"), false, Action::Back));
+                if !one.required && !pinned(one) {
+                    foot.push(button("forget", tr!("Forget"), false, Action::Ask));
+                }
+                foot.push(button("keep", tr!("Keep"), true, Action::AskKeep));
+            }
+        } else {
+            body.push(Self::notes_line(tr!("Flag decisions by age for this assistant").to_string(), theme.text));
+            let mut ages = div().flex().flex_wrap().gap(px(controls::MD));
+            for (days, label) in [(3, tr!("3 days")), (5, tr!("5 days")), (7, tr!("7 days")), (14, tr!("14 days")), (0, tr!("Never"))] {
+                ages = ages.child(button(&format!("days-{days}"), label, days == card.prefs.days, Action::Days(days)));
+            }
+            body.push(ages.flex_none().into_any_element());
+            body.push(Self::notes_line(tr!("Similar decisions can still appear. Nothing is removed automatically.").to_string(), theme.text_dim));
+            if !card.all && card.rows.iter().any(|row| !row.due) {
+                body.push(button("all", tr!("Review other decisions"), false, Action::Toggle));
+            } else if card.all {
+                body.push(button("due", tr!("Show flagged decisions"), false, Action::Toggle));
+            }
+            if card.rows.is_empty() || (!card.all && !card.rows.iter().any(|row| row.due)) {
+                body.push(Self::notes_line(tr!("No decisions need review in this Project.").to_string(), theme.text));
+            }
+            for (i, candidate) in card.rows.iter().enumerate().filter(|(_, row)| row.due || card.all) {
+                let one = &candidate.note;
+                let row = div().flex().flex_col().flex_none().gap(px(design::XS)).p(px(design::SM)).bg(design::wash(&theme))
+                    .child(Self::notes_line(facts_of(candidate, card.now), theme.text_dim))
+                    .child(div().truncate().child(SharedString::from(one.text.clone())))
+                    .child(button(&format!("open-{i}"), tr!("Review"), false, Action::Open(i)));
+                body.push(row.into_any_element());
+            }
+            foot.push(button("reload", tr!("Refresh"), false, Action::Reload));
+        }
+        foot.push(self.notes_button("assistant-review-close".into(), tr!("Close"), widgets::Kind::Quiet, cx, |this, window, cx| {
+            this.close_review(window, cx);
+        }));
+        let wide = (width - 24.0).clamp(1.0, 480.0);
+        let room = (height - 24.0).max(1.0);
+        let scroll = div().id("assistant-review-list").flex().flex_col().min_h_0().gap(px(controls::MD))
+            .overflow_y_scroll().max_h(px((room - 140.0).clamp(64.0, 440.0))).children(body);
+        let frame = anatomy::sheet_frame(&theme).absolute().top(px(((height - 580.0) / 2.0).max(12.0)))
+            .left(px((width - wide) / 2.0)).w(px(wide)).max_h(px(room)).min_h_0()
+            .p(px(anatomy::SHEET_PAD)).gap(px(controls::MD)).occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(anatomy::head(&theme, tr!("Tidy up memory"), [anatomy::sub(theme.text_dim).truncate().child(SharedString::from(card.name.clone()))]))
+            .child(probe::named(scroll, || "assistant-review-list".to_string()))
+            .child(anatomy::foot(foot).flex_wrap().flex_none());
+        Some(div().id("assistant-review-layer").key_context(modes::ASSISTANT_NOTES).absolute().top_0().left_0().size_full()
+            .occlude().track_focus(&card.focus)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                cx.stop_propagation();
+                if event.keystroke.key == "escape" && !event.is_held {
+                    if this.review.as_ref().is_some_and(|card| card.selected.is_some()) {
+                        this.review_act(Action::Back, window, cx);
+                    } else {
+                        this.close_review(window, cx);
+                    }
+                }
+            }))
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_review(window, cx)))
+            .child(controls::mount(probe::named(frame, || "assistant-review".to_string()), "assistant-review"))
+            .into_any_element())
+    }
+}
