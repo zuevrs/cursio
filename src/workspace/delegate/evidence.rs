@@ -62,23 +62,7 @@ fn belongs(task: &Operation, place: &Place) -> bool {
     ).is_some()
 }
 
-/// Keep access revocation separate from a missing or retargeted checkout.
-/// A retry can recover when the original branch is checked out again.
-struct ProjectTree<'a>(&'a Operation);
-
-impl Witness for ProjectTree<'_> {
-    fn look(&self, place: &Place) -> Result<Observation, Why> {
-        if !belongs(self.0, place) {
-            return Err(Why::Gone);
-        }
-        let folder = WorktreeId::of_task(self.0).ok_or(Why::Gone)?;
-        let found = GitWitness::default().look(place)?;
-        if WorktreeId::of_task(self.0) != Some(folder) || !belongs(self.0, place) {
-            return Err(Why::Gone);
-        }
-        Ok(found)
-    }
-}
+use crate::assistant_tasks::evidence::saved::ProjectTree;
 
 fn inspect(stores: &Stores, task: &Operation) -> Option<Snapshot> {
     let place = task.place.as_ref()?;

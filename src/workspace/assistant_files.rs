@@ -2,7 +2,7 @@
 //! Files panel, which can follow a different Thread or widen to a repository.
 use super::*;
 use super::assistants::Of;
-use crate::assistant_tasks::evidence::{Facts, GitWitness, Reach, WorktreeId, assess, saved::{Proof, identity}};
+use crate::assistant_tasks::evidence::{Facts, Reach, WorktreeId, assess, saved::{ProjectTree, Proof, identity}};
 use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::record::Operation;
 use std::path::{Path, PathBuf};
@@ -142,7 +142,7 @@ impl Workspace {
                             return None;
                         }
                         let facts = Facts { folder: task.tree, ..Default::default() };
-                        let current = || proof.matches(&assess(task, stores.tasks.now(), &stores.people, &GitWitness::default(), &facts));
+                        let current = || proof.matches(&assess(task, stores.tasks.now(), &stores.people, &ProjectTree(task), &facts));
                         if proof.partial || !proof.has_snapshot() || !current() { return None }
                         let result = |file, at| Page::Result(offset, id.clone(), key.clone(), file, at);
                         let lines = if let Some(file) = name {
