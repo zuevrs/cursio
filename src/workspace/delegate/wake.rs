@@ -126,7 +126,15 @@ impl Clock {
     /// A one-time wake consumes its moment before dispatch. Keep following the task until it ends.
     fn needs_step(&self) -> bool {
         let book = self.triggers.read();
-        book.all().iter().any(Trigger::is_enabled) || book.receipts().iter().any(|line| line.stage.is_open())
+        if book.all().iter().any(Trigger::is_enabled) || book.receipts().iter().any(|line| line.stage.is_open()) {
+            return true;
+        }
+        let mut interrupted = book.receipts().iter().filter(|line| line.stage == Stage::Interrupted).peekable();
+        if interrupted.peek().is_none() {
+            return false;
+        }
+        let tasks = self.stores.tasks.read();
+        interrupted.any(|line| line.resumed(tasks.all()))
     }
 
     /// Tests of the offers alone do not need to redraw the card.
