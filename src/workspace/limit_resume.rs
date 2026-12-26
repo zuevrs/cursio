@@ -127,7 +127,7 @@ fn said_reset(words: &str, now: i64) -> Option<i64> {
 
 /// When the window of the agent's limits that it reported full resets, and how far off a reset of that window may be believed: the later one, if more than one is full. None
 /// when none is, or when what the agent said was over before `now` (it is a new window, of which nothing is known).
-fn full_window_resets(told: &Limits, now: i64) -> Option<(i64, i64)> {
+pub(super) fn full_window_resets(told: &Limits, now: i64) -> Option<(i64, i64)> {
     let live = told.live(now)?;
     [(live.five_hour, FARTHEST), (live.week, FARTHEST), (live.month, FARTHEST_MONTH)]
         .into_iter()
@@ -319,10 +319,16 @@ impl Waits {
         if wait.row.is_some() && self.table.iter().any(|held| held.thread == wait.thread && held.row == wait.row) {
             return false;
         }
+        // A new failure supersedes the old stop, including its one-shot consent. Replays
+        // returned above keep both the original deadline and the original Stop count.
+        self.go_on.disarm(&wait.thread);
+        self.go_on.take(&wait.thread);
         self.table.retain(|held| held.thread != wait.thread);
         if self.table.len() >= MOST_KEPT {
             let gone = self.table.remove(0);
             self.noted.remove(&gone.thread);
+            self.go_on.disarm(&gone.thread);
+            self.go_on.take(&gone.thread);
         }
         self.order += 1;
         self.noted.insert(wait.thread.clone(), self.order);
@@ -962,5 +968,35 @@ mod tests {
     fn a_row_is_a_fact_of_this_run_only() {
         let kept = vec![LimitWait { row: Some(9), ..wait("a", NOW + 100) }];
         assert_eq!(Waits::load(&kept, NOW).saved()[0].row, None);
+    }
+}
+
+#[cfg(test)]
+mod replacement_tests {
+    use super::*;
+
+    #[test]
+    fn replay_keeps_consent_but_a_new_stop_requires_a_new_press() {
+        let mut waits = Waits::default();
+        let stop = |thread: &str, row, resets_at| LimitWait {
+            thread: thread.into(), name: thread.into(), row: Some(row), resets_at,
+        };
+        for thread in ["a", "b"] {
+            assert!(waits.note(stop(thread, 3, 100), 1));
+            waits.go_on.arm(thread, 3, 100);
+        }
+        assert!(!waits.note(stop("a", 3, 120), 2));
+        assert!(waits.go_on.is_armed("a"));
+        assert!(waits.note(stop("a", 7, 150), 3));
+        assert!(!waits.go_on.is_armed("a"));
+        assert!(waits.go_on.is_armed("b"));
+        assert_eq!(waits.due(120)[0].thread, "b");
+        assert!(waits.due(120).is_empty());
+        waits.go_on.arm("a", 7, 150);
+        let reopened = Waits::load(&waits.saved(), 140);
+        assert!(!reopened.go_on.any_armed());
+        assert_eq!(reopened.waiting()[0].row, None);
+        assert_eq!(waits.due(200).len(), 1);
+        assert!(waits.due(200).is_empty());
     }
 }

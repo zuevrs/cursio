@@ -17,12 +17,12 @@ use crate::chat_ui::ResumeState;
 
 impl Goings {
     /// This Thread is asked for, at the stop in `row`, to go on at `resets_at`.
-    pub(super) fn arm(&mut self, thread: &str, row: usize, resets_at: i64) {
+    pub(in crate::workspace) fn arm(&mut self, thread: &str, row: usize, resets_at: i64) {
         self.armed.insert(thread.to_string(), (row, resets_at));
     }
 
     /// The ask of this Thread is let go of; whether there was one.
-    pub(super) fn disarm(&mut self, thread: &str) -> bool {
+    pub(in crate::workspace) fn disarm(&mut self, thread: &str) -> bool {
         self.armed.remove(thread).is_some()
     }
 
@@ -54,6 +54,10 @@ impl Workspace {
         if self.config.limit_go_on {
             return;
         }
+        if self.pane_of_thread(thread, cx) != Some(pane) {
+            return;
+        }
+        let Some(plan) = self.go_on_baseline(thread, row, cx) else { return };
         let now = crate::limits::now();
         let at = match self.limit_waits.waiting().iter().find(|wait| wait.thread == thread && wait.row == Some(row)) {
             Some(wait) => wait.resets_at,
@@ -65,7 +69,6 @@ impl Workspace {
                 resets_at
             }
         };
-        let Some(plan) = self.go_on_baseline(thread, row, cx) else { return };
         self.limit_waits.go_on.plan(thread, plan);
         self.limit_waits.go_on.arm(thread, row, at);
         self.touch(cx);
@@ -90,7 +93,7 @@ impl Workspace {
         }
         let terminal = held.terminal.read(cx);
         let Some(log) = terminal.chat() else { return ResumeState::Unavailable };
-        if !limit_resume::stands_at(log, Some(row)) {
+        if terminal.signing_in() || log.session.as_deref() != Some(thread) || !limit_resume::stands_at(log, Some(row)) {
             return ResumeState::Unavailable;
         }
         let folder = terminal.cwd.clone().or_else(|| log.folder());

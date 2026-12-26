@@ -76,7 +76,7 @@ impl Goings {
     }
 
     /// The plan of a Thread, which is used up by taking it: a reset is gone on at once or never.
-    fn take(&mut self, thread: &str) -> Option<Plan> {
+    pub(super) fn take(&mut self, thread: &str) -> Option<Plan> {
         self.plans.remove(thread)
     }
 
@@ -263,6 +263,9 @@ impl Workspace {
         if !limit_resume::stands_at(log, Some(row)) {
             return None;
         }
+        if terminal.signing_in() || Self::account_moved_for_send(terminal, true) {
+            return None;
+        }
         let level = level_of(terminal.chat_command(), Some(log));
         let folder = terminal.cwd.clone().or_else(|| log.folder());
         Some(Plan { row, stops: chat.read(cx).stops_pressed(), account: account_of(&log.who, folder.as_deref()), level })
@@ -275,21 +278,50 @@ impl Workspace {
         let plan = self.limit_waits.go_on.take(&wait.thread);
         // A Thread that the person asked for by hand goes on as the page's switch would have it go, and the ask is used up whether it went or was held.
         let by_hand = self.limit_waits.go_on.disarm(&wait.thread);
+        if !plan.as_ref().is_some_and(|plan| Some(plan.row) == wait.row) {
+            return false;
+        }
         let Some(id) = self.pane_of_thread(&wait.thread, cx) else { return false };
         let goings_today = self.limit_waits.go_on.goings_in_a_day(&wait.thread, now);
         let Some(pane) = self.panes.get(&id) else { return false };
         let (Some(chat), terminal) = (pane.chat.clone(), pane.terminal.clone()) else { return false };
         let facts = {
             let terminal = terminal.read(cx);
-            let log = terminal.chat();
+            let Some(log) = terminal.chat() else { return false };
+            if terminal.signing_in() || Self::account_moved_for_send(terminal, true) {
+                return false;
+            }
+            if self.machine.is_none() {
+                let refused = self.signed_out_here(&[], cx);
+                if refused.iter().any(|name| crate::agents::same_agent(name, &log.who))
+                    || self.agents_on().iter().any(|(name, out)| *out && crate::agents::same_agent(name, &log.who))
+                {
+                    return false;
+                }
+                // A later reading can extend the block beyond the time printed by the failed turn.
+                let told = crate::limits::shown_on(&log.who, log.account_told());
+                if told.as_ref().and_then(|limits| limit_resume::full_window_resets(limits, now)).is_some() {
+                    return false;
+                }
+            }
+            let folder = terminal.cwd.clone().or_else(|| log.folder());
+            let account_now = account_of(&log.who, folder.as_deref());
+            // Project profiles can have a separate stored block even when the global feed is clear.
+            if self.machine.is_none() && let Some(dir) = &account_now {
+                let Some(product) = crate::accounts::product_for_command(&[], &log.who) else { return false };
+                let profiles = crate::accounts::list_in(&crate::accounts::accounts_dir(), Some(product), now);
+                if !profiles.iter().any(|profile| profile.dir == *dir && !profile.status.is_exhausted(now)) {
+                    return false;
+                }
+            }
             Facts {
                 on: self.config.limit_go_on || by_hand,
                 plan,
-                standing: log.is_some_and(|log| limit_resume::stands_at(log, wait.row)),
+                standing: limit_resume::stands_at(log, wait.row),
                 stops_now: chat.read(cx).stops_pressed(),
-                account_now: log.and_then(|log| account_of(&log.who, terminal.cwd.clone().or_else(|| log.folder()).as_deref())),
-                drafting: !chat.read(cx).draft(cx).trim().is_empty(),
-                level: level_of(terminal.chat_command(), log),
+                account_now,
+                drafting: !chat.read(cx).draft(cx).is_empty(),
+                level: level_of(terminal.chat_command(), Some(log)),
                 goings_today,
             }
         };
