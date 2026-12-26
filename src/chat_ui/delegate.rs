@@ -192,6 +192,7 @@ pub(super) struct State {
     read: BTreeSet<String>,
     /// The cards that were put away with `Later`.
     later: BTreeSet<String>,
+    review_op: Option<String>,
     /// The cards that were pressed and whose answer is waited for, with the task that the press was on: a card that the window makes again for the same request (its part was left out, or what it showed
     /// had changed) keeps its key and has a task of its own, and it is not the card that was pressed.
     busy: BTreeMap<String, String>,
@@ -211,7 +212,25 @@ impl ChatView {
 
     /// What is offered now, as the window tells it.
     fn delegation(&self, cx: &App) -> Rc<Delegation> {
-        self.delegate.source.as_ref().map(|source| source(cx)).unwrap_or_default()
+        let mut view = self.delegate.source.as_ref().map(|source| source(cx)).unwrap_or_default();
+        if let Some(op) = &self.delegate.review_op
+            && let Some(at) = view.offers.iter().position(|offer| &offer.op == op)
+            && at > 0
+        {
+            Rc::make_mut(&mut view).offers[..=at].rotate_right(1);
+        }
+        view
+    }
+
+    /// Bring back just this request, including after Later. The normal decision
+    /// handlers still verify the key and operation of the visible preview.
+    pub(crate) fn review_operation(&mut self, op: &str, cx: &mut Context<Self>) {
+        self.delegate.review_op = Some(op.to_owned());
+        if let Some(offer) = self.delegation(cx).offers.first().filter(|offer| offer.op == op) {
+            self.delegate.later.remove(&offer.key);
+        }
+        self.foot_close(cx);
+        cx.notify();
     }
 
     /// Only a decision that would actually be drawn takes precedence over the assistant page.
