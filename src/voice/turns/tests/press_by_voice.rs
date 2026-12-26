@@ -70,6 +70,9 @@ fn voiced(fx: &[Effect]) -> Vec<String> {
 #[test]
 fn the_one_exact_order_to_press_a_button_goes_to_the_host_and_never_to_the_thread() {
     for (order, title) in [
+        ("А теперь нажми кнопку Яблоко.", "Яблоко"),
+        ("Теперь нажми кнопку Выбрать всё", "Выбрать всё"),
+        ("Now press the button Continue", "Continue"),
         ("Press button Save.", "Save"),
         ("press button Save", "Save"),
         ("Press button Send message!", "Send message"),

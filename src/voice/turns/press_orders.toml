@@ -1,6 +1,9 @@
 # What the one spoken order that presses a button of the lent window begins with, in English and in Russian: the words in order, lower case, one phrase to an entry. A phrase that begins with anything else
 # is no such order, whatever it says after it, and goes to the Thread as any words do.
-begins = ["press button", "нажми кнопку"]
+begins = [
+    "press button", "now press button", "now press the button", "and now press the button",
+    "нажми кнопку", "теперь нажми кнопку", "а теперь нажми кнопку",
+]
 
 # A word that, anywhere in the name of the button, says that what was said is more than the one order to press it: another order joined to it, a condition or a hedge, politeness that the name would
 # swallow, or a count. A button whose own name has one of them is pressed by the Thread, which has the time to read the window. Each is written as it is looked up: lower case, and "е" for "ё".

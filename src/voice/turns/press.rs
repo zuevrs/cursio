@@ -1,6 +1,6 @@
 //! The one spoken order that the screen's host carries out and the model is never asked about: press a button of the window that the Thread was lent, by its exact name.
 //!
-//! The words are `Press button <name>` or `Нажми кнопку <name>` and nothing else: one sentence, short, whose only mark is the one at its end, with no word in the name that joins another order to it,
+//! The words are `Press button <name>` or `Нажми кнопку <name>` with optional conversational leads from the vocabulary: one sentence, short, whose only mark is the one at its end, with no word in the name that joins another order to it,
 //! hedges it or counts it, and no negation after the first word of the name. Anything else, a polite lead-in, a second order, a doubt, a question, is no such order and is the Thread's, with its whole
 //! conversation, as before. What the order is told by is data (`press_orders.toml`) and never the language of the window.
 //!
@@ -117,6 +117,11 @@ mod tests {
     #[test]
     fn a_negated_compound_uncertain_or_other_phrase_is_no_order_to_press() {
         for text in [
+            "А теперь не нажимай кнопку Сохранить",
+            "А теперь нажми кнопку",
+            "А теперь нажми кнопку Далее и закрой окно",
+            "Now press the button Next?",
+            "And now press the button Save or Cancel",
             "Do not press button Save",
             "Don't press button Save",
             "Не нажимай кнопку Сохранить",
