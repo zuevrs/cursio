@@ -32,7 +32,13 @@ fn in_a_thread(cx: &mut TestAppContext, ws: &Entity<Workspace>, id: PaneId, sess
     cx.update(|cx| {
         let terminal = ws.read(cx).panes[&id].terminal.clone();
         terminal.update(cx, |terminal, cx| {
-            terminal.hears(&[chat::Event::Reset, chat::Event::Hello { who: "Claude".into(), cwd: "/tmp".into(), ready: true, session: Some(session.into()) }], cx);
+            // The remote agent must announce its account before a draft can be restored.
+            use crate::vendors::session_actions::{Route, Said};
+            terminal.hears(&[
+                chat::Event::Reset,
+                chat::Event::Hello { who: "Claude".into(), cwd: "/tmp".into(), ready: true, session: Some(session.into()) },
+                chat::Event::Declared { said: Said::starting(1, "claude", Route::Acp) },
+            ], cx);
         });
     });
     cx.run_until_parked();
