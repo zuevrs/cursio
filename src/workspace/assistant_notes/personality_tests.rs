@@ -1,7 +1,7 @@
 //! Exercise the Memory entry point with a real, temporary assistant and decision file.
 use super::*;
 use crate::testkit::assistants::of_project;
-use crate::workspace::assistants_tests::{changed, claude_thread, found_agents, project_folder, scene, tie, with};
+use crate::workspace::assistants_tests::{changed, claude_thread, found_agents, project_folder, scene, with};
 use crate::workspace::popover_kit::click;
 use crate::workspace::profile_tab::NoProgramsOnPath;
 use gpui_kit::TestAppContext;
@@ -18,8 +18,15 @@ fn personality_returns_to_the_same_unsaved_decision_after_cancel_and_save(cx: &m
     let id = store.create(of_project("Mira", &root.to_string_lossy())).unwrap();
     let other = store.create(of_project("Jay", &root.to_string_lossy())).unwrap();
     found_agents(cx, &ws, &["claude"]);
+    let identity = crate::assistants::binding::Identity { host: String::new(), agent: "claude".into(), account: String::new() };
+    let mut first_chat = None;
     for (pane, owner, session) in [(FIRST, &id, "profile-one"), (SECOND, &id, "profile-two"), (OTHER, &other, "profile-other")] {
-        tie(&store, owner, &root, "claude", session);
+        let cleared = store.read().get(owner).unwrap().check_use("", &root).unwrap();
+        let parent = if pane == SECOND { first_chat.as_ref() } else { None };
+        let binding = crate::assistants::opening::save_session(&store, owner, &cleared, &identity, session, parent).unwrap();
+        if pane == FIRST {
+            first_chat = Some(binding);
+        }
         claude_thread(cx, &ws, pane, &root, session, crate::wire::AgentState::Done);
         let terminal = cx.update(|cx| ws.read(cx).panes[&pane].terminal.clone());
         cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = Some(root.clone())));
@@ -27,6 +34,7 @@ fn personality_returns_to_the_same_unsaved_decision_after_cancel_and_save(cx: &m
     changed(cx, &ws);
     let note = |cx: &mut TestAppContext, pane| ws.read_with(cx, |ws, cx| ws.standing_of(pane, cx).unwrap().note);
     let previous = note(cx, FIRST);
+    let second_before = note(cx, SECOND);
     let separate = note(cx, OTHER);
     let before = store.read();
     let dir = crate::testkit::scratch::fresh("persona-decisions");
@@ -48,6 +56,7 @@ fn personality_returns_to_the_same_unsaved_decision_after_cancel_and_save(cx: &m
         cx.run_until_parked();
         assert_eq!(store.read().get(&id), before.get(&id));
         assert_eq!(note(cx, FIRST), previous);
+        assert_eq!(note(cx, SECOND), second_before);
         assert_eq!(note(cx, OTHER), separate);
         click(cx, handle, "persona-", finish);
         cx.run_until_parked();
@@ -58,6 +67,11 @@ fn personality_returns_to_the_same_unsaved_decision_after_cancel_and_save(cx: &m
             assert_eq!(card.project(), Some(&ProjectId::of("", &root)));
             assert_eq!(card.draft.read(cx).text(), "ProjectDraft");
         });
+        if finish == "persona-cancel" {
+            assert_eq!(store.read().get(&id), before.get(&id));
+            assert_eq!(note(cx, FIRST), previous);
+            assert_eq!(note(cx, SECOND), second_before);
+        }
         assert!(memory.read().all().is_empty());
     }
     assert_eq!(store.read().get(&other), before.get(&other));

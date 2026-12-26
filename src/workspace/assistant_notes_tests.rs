@@ -291,6 +291,41 @@ fn a_decision_can_be_required_and_released_without_accepting_a_proposal(cx: &mut
 }
 
 #[gpui_kit::test]
+fn returning_from_personality_keeps_each_projects_draft_until_its_own_save(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "notes-profile-switch", &[(MAIN, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let who = made_personal(cx, &ws, &store, "profile-switch");
+    let second = project_folder("notes-profile-switch-second");
+    let revision = store.read().get(&who.id).unwrap().revision;
+    let other = store.allow_folder(&who.id, revision, &second).unwrap();
+    open_card(cx, handle, &ws, &who.id, View::Decisions);
+    type_in(cx, handle, &ws, "FirstDraft");
+    press(cx, handle, "assistant-notes-place-1");
+    assert!(draft_text(cx, &ws).is_empty());
+    type_in(cx, handle, &ws, "SecondDraft");
+    for finish in ["persona-cancel", "persona-save"] {
+        press(cx, handle, "assistant-notes-personality");
+        click(cx, handle, "persona-", "persona-rules");
+        with(cx, handle, &ws, |ws, window, cx| ws.persona_type("ProfileOnly", window, cx));
+        cx.run_until_parked();
+        click(cx, handle, "persona-", "persona-review");
+        cx.run_until_parked();
+        click(cx, handle, "persona-", finish);
+        cx.run_until_parked();
+        assert_eq!(draft_text(cx, &ws), "SecondDraft");
+        assert!(who.memory.read().all().is_empty());
+    }
+    press(cx, handle, "assistant-notes-save");
+    assert_eq!(who.memory.read().of(&who.id, &other.project).next().unwrap().text, "SecondDraft");
+    press(cx, handle, "assistant-notes-place-0");
+    assert_eq!(draft_text(cx, &ws), "FirstDraft");
+    press(cx, handle, "assistant-notes-save");
+    let book = who.memory.read();
+    assert_eq!(book.all().len(), 2);
+    assert_eq!(book.of(&who.id, &who.project).next().unwrap().text, "FirstDraft");
+}
+
+#[gpui_kit::test]
 fn the_decisions_card_refuses_a_ninth_rule_and_allows_it_after_one_is_released(cx: &mut TestAppContext) {
     use crate::handoff::recall::MOST_RECORDS;
     let (opened, store) = scene(cx, "notes-rule-limit", &[(MAIN, "one")]);
@@ -301,6 +336,8 @@ fn the_decisions_card_refuses_a_ninth_rule_and_allows_it_after_one_is_released(c
         keep(&store, &who, &format!("Keep rule {n}"), None);
     }
     open_card(cx, handle, &ws, &who.id, View::Decisions);
+    // A changed row leaves this filter, keeping the next action inside the scroll viewport.
+    press(cx, handle, "assistant-notes-filter-optional");
     let press_rule = |cx: &mut TestAppContext, required: bool| {
         let rows = shown(cx, &ws);
         let at = rows.iter().position(|row| row.required == required).unwrap();
@@ -309,6 +346,7 @@ fn the_decisions_card_refuses_a_ninth_rule_and_allows_it_after_one_is_released(c
     };
     for _ in 0..MOST_RECORDS {
         press_rule(cx, false);
+        assert!(keyboard_on(cx, handle, &ws, "assistant-notes-filter-optional"));
         assert!(fault_of(cx, &ws).is_none());
     }
     let old = who.memory.read();
@@ -316,7 +354,11 @@ fn the_decisions_card_refuses_a_ninth_rule_and_allows_it_after_one_is_released(c
     assert!(fault_of(cx, &ws).is_some());
     assert_eq!(who.memory.read().revision(), old.revision());
     assert!(!who.memory.read().get(&refused).unwrap().required);
+    press(cx, handle, "assistant-notes-filter-required");
     let released = press_rule(cx, true);
+    assert!(keyboard_on(cx, handle, &ws, "assistant-notes-filter-required"));
+    assert!(!who.memory.read().get(&released).unwrap().required);
+    press(cx, handle, "assistant-notes-filter-optional");
     let at = shown(cx, &ws).iter().position(|row| row.id == refused).unwrap();
     press(cx, handle, &format!("assistant-notes-require-{at}"));
     assert!(fault_of(cx, &ws).is_none());

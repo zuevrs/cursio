@@ -658,14 +658,24 @@ impl Workspace {
     }
 
     /// Changing the rule keeps its text and source, and invalidates previews of the previous revision.
-    fn notes_require(&mut self, id: DecisionId, seen: u64, required: bool, cx: &mut Context<Self>) {
-        let _ = self.notes_change(
+    fn notes_require(&mut self, id: DecisionId, seen: u64, required: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let result = self.notes_change(
             |book, now, snapshot, who, project| {
                 let at = anchor_of(snapshot, who, project)?;
                 book.require(&at, &id, seen, required, now)
             },
             cx,
         );
+        // When the row leaves the list, keep keyboard navigation on the active filter.
+        if result.is_ok() {
+            let Some(card) = self.assistants.notes.card.as_ref() else { return };
+            let key = match card.filter {
+                Filter::Optional if required => "assistant-notes-filter-optional",
+                Filter::Required if !required => "assistant-notes-filter-required",
+                _ => return,
+            };
+            window.focus(&self.assistants.stop_of(key, cx), cx);
+        }
     }
 
     /// Takes a decision away (or dismisses a proposal), and says how many conversations had already been told it: what an agent was told stays in that agent's own history.
@@ -1196,8 +1206,8 @@ impl Workspace {
             if in_reach && one.is_accepted() && (one.reach == Reach::Project || one.required) {
                 let (rule, require) = (id.clone(), !one.required);
                 let words = if require { tr!("Make required") } else { tr!("Make optional") };
-                acts.push(self.notes_button(format!("assistant-notes-require-{at}"), words, widgets::Kind::Quiet, cx, move |this, _, cx| {
-                    this.notes_require(rule.clone(), seen, require, cx);
+                acts.push(self.notes_button(format!("assistant-notes-require-{at}"), words, widgets::Kind::Quiet, cx, move |this, window, cx| {
+                    this.notes_require(rule.clone(), seen, require, window, cx);
                 }));
             }
             if can_limit {
