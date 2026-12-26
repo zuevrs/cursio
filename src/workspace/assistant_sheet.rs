@@ -587,22 +587,7 @@ impl Workspace {
 
     /// Keep explicit choices on an existing assistant, even if they are no longer in the list of Projects.
     fn assistant_folders_offered(&self, allowed: &[PathBuf]) -> Vec<PathBuf> {
-        let mut folders = self.known_projects();
-        let temporary = std::env::temp_dir();
-        folders.retain(|folder| {
-            if Self::private_assistant_folder(folder) {
-                return false;
-            }
-            #[cfg(all(test, feature = "offscreen"))]
-            let folder = &recovery_tests::project_path(folder);
-            draft::suggest(folder, &temporary)
-        });
-        for folder in allowed {
-            if !folders.contains(folder) {
-                folders.push(folder.clone());
-            }
-        }
-        folders
+        draft::project_rows(self.known_projects(), allowed, Self::private_assistant_folder)
     }
 
     /// Opens the sheet that makes an assistant (`id` none), or changes the one that `id` names. The keyboard goes to the name. The palette's row and the tile `New assistant…` of the new tab's page come here;
@@ -735,8 +720,11 @@ impl Workspace {
             && fields.reach == Reach::Project
             && let Some(one) = base.get(id)
         {
-            let suggested = self.assistant_sheet_folder(&folders, cx).or_else(|| match folders.as_slice() {
-                [only] if !self.current_directory(cx).as_deref().is_some_and(Self::private_assistant_folder) => Some(only.clone()),
+            // The active listed Project is the context of Make another like it. Only infer
+            // a destination from history when the sole candidate is not scratch space.
+            let suggested = self.assistant_sheet_folder(&folders, cx).filter(|root| draft::ordinary_project(root)).or_else(|| match folders.as_slice() {
+                [only] if draft::suggest(only, &std::env::temp_dir())
+                    && !self.current_directory(cx).as_deref().is_some_and(Self::private_assistant_folder) => Some(only.clone()),
                 _ => None,
             });
             fields.folders = suggested.filter(|folder| !derive::is_project_of(one, folder)).into_iter().collect();

@@ -5,20 +5,9 @@ use super::super::profile_tab::NoProgramsOnPath;
 use crate::projects::Recents;
 use gpui_kit::{AnyWindowHandle, Keystroke, TestAppContext};
 
-// Mock ordinary listed Projects on the test platform. Keep their real disk paths for grants.
-thread_local! {
-    static PROJECTS: std::cell::RefCell<std::collections::BTreeSet<PathBuf>> = const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
-}
-
+// Shared workspace fixtures call this after creating a real Project directory.
 pub(in crate::workspace) fn listed_project(path: &std::path::Path) {
-    PROJECTS.with(|projects| projects.borrow_mut().insert(path.to_owned()));
-}
-
-pub(super) fn project_path(path: &std::path::Path) -> PathBuf {
-    if PROJECTS.with(|projects| projects.borrow().contains(path)) {
-        return path.ancestors().last().unwrap().join("Projects").join(path.file_name().unwrap());
-    }
-    path.to_owned()
+    assert!(path.is_absolute() && path.is_dir());
 }
 
 fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &'static str) {

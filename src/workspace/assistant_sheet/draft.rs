@@ -30,6 +30,21 @@ pub(super) fn local_folder(path: &std::path::Path) -> Option<std::path::PathBuf>
     })?
 }
 
+pub(super) fn project_rows(
+    mut folders: Vec<std::path::PathBuf>,
+    allowed: &[std::path::PathBuf],
+    private: impl Fn(&std::path::Path) -> bool,
+) -> Vec<std::path::PathBuf> {
+    // A listed Project is selectable even on a temporary volume. Listing grants no access.
+    folders.retain(|folder| !private(folder));
+    for folder in allowed {
+        if !folders.contains(folder) {
+            folders.push(folder.clone());
+        }
+    }
+    folders
+}
+
 /// Only automatic suggestions use this filter. A person can still pick an arbitrary directory.
 pub(super) fn suggest(path: &std::path::Path, temporary: &std::path::Path) -> bool {
     if !path.is_absolute() || path.parent().is_none() {
@@ -44,6 +59,11 @@ pub(super) fn suggest(path: &std::path::Path, temporary: &std::path::Path) -> bo
     {
         return false;
     }
+    ordinary_project(path)
+}
+
+/// An active listed Project can live on a temporary volume, including a mounted workspace.
+pub(super) fn ordinary_project(path: &std::path::Path) -> bool {
     !path.ancestors().any(|dir| {
         let Some(name) = dir.file_name().and_then(|part| part.to_str()) else { return false };
         let name = name.to_ascii_lowercase();
@@ -56,6 +76,21 @@ pub(super) fn suggest(path: &std::path::Path, temporary: &std::path::Path) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn temporary_projects_keep_their_indices_and_grants_stay_local_to_the_form() {
+        let temp = std::env::temp_dir();
+        let known = [temp.join("scratch/repo"), temp.join("private"), temp.join("tests/example")];
+        let saved = temp.join("away");
+        let rows = || project_rows(known.to_vec(), &[], |path| path == known[1]);
+        assert_eq!(rows(), [known[0].clone(), known[2].clone()]);
+        assert!(!ordinary_project(&known[0]));
+        assert!(!ordinary_project(&known[2]));
+        assert!(rows().iter().all(|path| !suggest(path, &temp)));
+        let edit = project_rows(known.to_vec(), &[known[2].clone(), saved.clone()], |path| path == known[1]);
+        assert_eq!(edit, [known[0].clone(), known[2].clone(), saved.clone()]);
+        assert!(!rows().contains(&saved));
+    }
 
     #[test]
     fn scratch_roots_are_not_suggested_and_explicit_picks_are_independent() {
