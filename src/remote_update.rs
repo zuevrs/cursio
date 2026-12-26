@@ -43,6 +43,7 @@ pub(crate) const NOT_THE_BUILD: i32 = 42;
 pub(crate) const SHORT: i32 = 43;
 /// ... when the build that is to be switched to is not there.
 pub(crate) const MISSING: i32 = 44;
+pub(crate) const STALE: i32 = 45;
 
 /// A kind of computer, as `uname -sm` says it there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -271,18 +272,19 @@ pub fn send_script(dir: &str, build: &str, size: u64) -> String {
     if crate::remote_windows::is_dir(dir) {
         return crate::remote_windows::send_script(dir, build, size);
     }
-    send_script_taking(dir, build, size, "cat")
+    send_checked(dir, build, size, "cat", "")
 }
 
 /// `send_script` for a program that is sent compressed (`remote::on_the_wire`): the far end takes it out of its gzip as it comes, and counts what that
 /// makes. A computer that has no `gzip` is not sent this (`look_script` asks), and a Windows computer is not sent it at all.
+#[cfg(test)]
 pub fn send_script_gzip(dir: &str, build: &str, size: u64) -> String {
-    send_script_taking(dir, build, size, "gzip -dc")
+    send_checked(dir, build, size, "gzip -dc", "")
 }
 
 /// The script of `send_script`, which writes what comes in with `taking`. A stream that is cut short or is not whole ends `gzip`, and the script with it, in
 /// the words of `gzip` (the upload failed, and the half that was written is not kept); the count that follows is for a stream that ended whole.
-fn send_script_taking(dir: &str, build: &str, size: u64, taking: &str) -> String {
+fn send_checked(dir: &str, build: &str, size: u64, taking: &str, guard: &str) -> String {
     let (build, file) = (quote(build), quote(&format!("cursio-{build}")));
     format!(
         "set -e; dir={dir}; mkdir -p \"$dir\"; tmp=\"$dir/.cursio-new-$$\"; \
@@ -291,8 +293,10 @@ fn send_script_taking(dir: &str, build: &str, size: u64, taking: &str) -> String
          got=$(wc -c < \"$tmp\" | tr -d ' '); \
          if [ \"$got\" != '{size}' ]; then printf 'only %s of {size} bytes came\\n' \"$got\" >&2; exit {SHORT}; fi; \
          chmod 755 \"$tmp\"; \
-         said=$(\"$tmp\" --build 2>&1 | tail -n 1 || true); \
+         said=$(\"$tmp\" --build 2>&1) || {{ printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; }}; \
+         said=$(printf '%s\\n' \"$said\" | tail -n 1); \
          if [ \"$said\" != {build} ]; then printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; fi; \
+         (cd \"$dir\"; {guard} [ ! -e {file} ] && [ ! -L {file} ] || exit {STALE}); \
          mv -f \"$tmp\" \"$dir/\"{file}"
     )
 }
@@ -305,13 +309,23 @@ pub fn switch_script(dir: &str, plan: &Plan) -> String {
     if crate::remote_windows::is_dir(dir) {
         return crate::remote_windows::switch_script(dir, plan);
     }
+    switch_checked(dir, plan, "")
+}
+
+/// Check the snapshot after running the candidate, immediately before changing links.
+fn switch_checked(dir: &str, plan: &Plan, guard: &str) -> String {
     let (build, file) = (quote(&plan.build), quote(&plan.file));
     let mut script = format!(
         "set -e; dir={dir}; cd \"$dir\"\n\
          [ -x {file} ] || {{ printf '%s is not there\\n' {file} >&2; exit {MISSING}; }}\n\
-         said=$(./{file} --build 2>&1 | tail -n 1 || true)\n\
+         said=$(./{file} --build 2>&1) || {{ printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; }}\n\
+         said=$(printf '%s\\n' \"$said\" | tail -n 1)\n\
          if [ \"$said\" != {build} ]; then printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; fi\n"
     );
+    script.push_str(guard);
+    if plan.nothing {
+        return script;
+    }
     if plan.renew {
         script.push_str(&format!("touch ./{file}\n"));
     }
@@ -478,6 +492,7 @@ fn failed(host: &str, done: &Executed) -> String {
 fn told(host: &str, done: &Executed, build: &str) -> String {
     let said = crate::graphemes::head(done.stderr.trim(), MOST_SAID);
     match done.code {
+        STALE => tr_f!("The installation on {host} changed. Check the computer and try again.", host = host),
         NOT_THE_BUILD => format!(
             "What was put on {host} says {said:?}, not build {build}: nothing was switched, and what runs there is as it was. \
              The program that was sent is not this build (if it is the one made for that kind of computer, ./bundle.sh makes it again)."
@@ -553,9 +568,6 @@ pub fn update(
     let (there, gzip) = look_and_gzip(job)?;
     let theirs = there.platform.clone().ok_or_else(|| format!("{} did not say what kind of computer it is.", job.host))?;
     let plan = plan_update(&there, build)?;
-    if plan.nothing {
-        return Ok(Outcome { build: plan.build, previous: plan.previous.as_deref().and_then(build_of).map(str::to_string), sent: false, nothing: true, rolled_back: false, pruned: 0 });
-    }
     if plan.send {
         let path = program_for(job.host, &theirs, ours, exe, helpers)?;
         let file = File::open(&path).map_err(|error| crate::io_words::cannot("read", path.display(), &error))?;
@@ -564,17 +576,24 @@ pub fn update(
         let mut body = Counting { file, sent: 0, of: size, last: 0, tell };
         // The program goes compressed to a computer that has `gzip` to take it out (a Windows computer says nothing of it, and is sent it as it is).
         let squeeze = gzip && crate::host::can_squeeze() && !crate::remote_windows::is_dir(job.dir);
-        let script = if squeeze { send_script_gzip(job.dir, &plan.build, size) } else { send_script(job.dir, &plan.build, size) };
+        let script = if crate::remote_windows::is_dir(job.dir) {
+            send_script(job.dir, &plan.build, size)
+        } else {
+            let taking = if squeeze { "gzip -dc" } else { "cat" };
+            send_checked(job.dir, &plan.build, size, taking, &snapshot_guard(&there))
+        };
         let done = job.ssh.put(&script, &mut crate::remote::on_the_wire(&mut body, squeeze))?;
         if done.code != 0 {
             return Err(match done.code {
-                NOT_THE_BUILD | SHORT => told(job.host, &done, &plan.build),
+                NOT_THE_BUILD | SHORT | STALE => told(job.host, &done, &plan.build),
                 _ => upload_failed(job.host, &done),
             });
         }
     }
-    tell(Step::Switching);
-    switched(job, &plan, false)
+    if !plan.nothing {
+        tell(Step::Switching);
+    }
+    switched(job, &plan, &there, false)
 }
 
 /// Goes back to the build that was current before the last update.
@@ -582,12 +601,36 @@ pub fn roll_back(job: &Job, tell: &mut dyn FnMut(Step)) -> Result<Outcome, Strin
     tell(Step::Asking);
     let there = look(job)?;
     let plan = plan_rollback(&there)?;
+    if there.platform.is_none() {
+        return Err(format!("{} did not say what kind of computer it is.", job.host));
+    }
     tell(Step::Switching);
-    switched(job, &plan, true)
+    switched(job, &plan, &there, true)
 }
 
-fn switched(job: &Job, plan: &Plan, rolled_back: bool) -> Result<Outcome, String> {
-    let done = job.ssh.run(&switch_script(job.dir, plan))?;
+/// A second SSH connection may see a different installation even with the same host alias.
+fn snapshot_guard(there: &There) -> String {
+    let mut guard = String::new();
+    if let Some(platform) = &there.platform {
+        guard.push_str("set -- $(uname -sm)\ncase $2 in arm64) arch=aarch64;; amd64) arch=x86_64;; *) arch=$2;; esac\n");
+        guard.push_str(&format!("[ \"$1 $arch\" = {} ] || exit {STALE}\n", quote(&platform.says())));
+    }
+    for (link, target) in [("current", &there.current), ("previous", &there.previous)] {
+        match target {
+            Some(file) => guard.push_str(&format!("[ \"$(readlink {link})\" = {} ] || exit {STALE}\n", quote(file))),
+            None => guard.push_str(&format!("[ ! -L {link} ] && [ ! -e {link} ] || exit {STALE}\n")),
+        }
+    }
+    guard
+}
+
+fn switched(job: &Job, plan: &Plan, there: &There, rolled_back: bool) -> Result<Outcome, String> {
+    let script = if crate::remote_windows::is_dir(job.dir) {
+        crate::remote_windows::switch_after_look(job.dir, plan, there)
+    } else {
+        switch_checked(job.dir, plan, &snapshot_guard(there))
+    };
+    let done = job.ssh.run(&script)?;
     if done.code != 0 {
         return Err(told(job.host, &done, &plan.build));
     }
@@ -595,7 +638,7 @@ fn switched(job: &Job, plan: &Plan, rolled_back: bool) -> Result<Outcome, String
         build: plan.build.clone(),
         previous: plan.previous.as_deref().and_then(build_of).map(str::to_string),
         sent: plan.send,
-        nothing: false,
+        nothing: plan.nothing,
         rolled_back,
         pruned: plan.prune.len(),
     })
@@ -664,7 +707,8 @@ pub fn atomic_install_script(dir: &str, build: &str, size: u64) -> String {
          got=$(wc -c < \"$tmp\" | tr -d ' '); \
          if [ \"$got\" != '{size}' ]; then printf 'only %s of {size} bytes came\\n' \"$got\" >&2; exit {SHORT}; fi; \
          chmod 755 \"$tmp\"; \
-         said=$(\"$tmp\" --build 2>&1 | tail -n 1 || true); \
+         said=$(\"$tmp\" --build 2>&1) || {{ printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; }}; \
+         said=$(printf '%s\\n' \"$said\" | tail -n 1); \
          if [ \"$said\" != {build_q} ]; then printf '%s\\n' \"$said\" >&2; exit {NOT_THE_BUILD}; fi; \
          cp -f \"$tmp\" \"$dir/\"{file_q}; \
          mv -f \"$tmp\" \"$dir/cursio\"; \
@@ -733,6 +777,8 @@ fn dir_for(machine: &crate::config::MachineConfig, from_env: Option<String>) -> 
     said.filter(|dir| crate::remote_windows::is_dir(dir)).unwrap_or_else(|| home_dir_of(machine).to_string())
 }
 
+#[cfg(test)]
+mod recovery_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
@@ -1080,10 +1126,10 @@ mod tests {
     fn an_update_to_what_runs_already_changes_nothing_and_going_back_asks_for_one_switch() {
         let exe = program("nothing", "#!/bin/sh\necho bbb\n");
         let ours = Platform::parse("Linux x86_64").unwrap();
-        let ssh = Recording::new(&[(0, "platform Linux x86_64\ncurrent cursio-bbb\nversion cursio-bbb\n", "")]);
+        let ssh = Recording::new(&[(0, "platform Linux x86_64\ncurrent cursio-bbb\nversion cursio-bbb\n", ""), (0, "", "")]);
         let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
         let outcome = update(&job, &ours, &exe, &[], "bbb", &mut |_| {}).unwrap();
-        assert!(outcome.nothing && ssh.said.borrow().len() == 1);
+        assert!(outcome.nothing && ssh.said.borrow().len() == 2);
         assert!(outcome.words("devbox").contains("already"));
         let ssh = Recording::new(&[(0, "platform Linux x86_64\ncurrent cursio-bbb\nprevious cursio-aaa\nversion cursio-bbb\nversion cursio-aaa\n", ""), (0, "", "")]);
         let job = Job { ssh: &ssh, host: "me@devbox", dir: HOME_DIR };
