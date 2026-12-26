@@ -25,10 +25,25 @@ pub(super) fn visible_rows(
     (rows, hidden)
 }
 
+pub(super) fn group_rows(visible: &mut [usize], item: impl Fn(usize) -> (Pulse, Option<u64>)) {
+    visible.sort_by_key(|&i| {
+        let (pulse, group) = item(i);
+        (!matches!(pulse, Pulse::Waiting), group.unwrap_or(u64::MAX))
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use Pulse::*;
+
+    #[test]
+    fn a_group_stays_together_without_displacing_a_question_or_reordering_others() {
+        let lines = [(Waiting, None), (Done, Some(1)), (Done, None), (Working, None), (Quiet, Some(1))];
+        let mut visible = [0, 1, 2, 3, 4];
+        group_rows(&mut visible, |i| lines[i]);
+        assert_eq!(visible, [0, 1, 4, 2, 3]);
+    }
 
     #[test]
     fn a_pick_from_overflow_keeps_the_prefix_and_appears_once() {

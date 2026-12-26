@@ -164,7 +164,7 @@ impl Workspace {
     fn ask_group_name(&mut self, state: String, preset: String, window: &mut Window, cx: &mut Context<Self>) {
         let ask = crate::palette::Ask { what: NAME_GROUP, state, hint: tr!("Name the group").to_string(), preset };
         let theme = self.theme;
-        let palette = cx.new(|cx| crate::palette::Palette::asking(ask, theme, window, cx));
+        let palette = cx.new(|cx| crate::palette::Palette::asking_name(ask, theme, window, cx));
         self.show_palette(palette, window, cx);
     }
 

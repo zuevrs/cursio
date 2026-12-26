@@ -77,7 +77,9 @@ impl Workspace {
         let mut ordered: Vec<_> = lines.iter().collect();
         ordered.sort_by_key(|line| groups.group(line.id.as_str()).unwrap_or(u64::MAX));
         let selected = ordered.iter().position(|line| front.as_ref() == Some(&line.id));
-        let (visible, hidden) = visible_rows(ordered.iter().map(|line| line.pulse), selected);
+        let (mut visible, hidden) = visible_rows(ordered.iter().map(|line| line.pulse), selected);
+        // Choose by urgency first. Once visible, keep teammates together below unanswered questions.
+        priority::group_rows(&mut visible, |i| (ordered[i].pulse, groups.group(ordered[i].id.as_str())));
         rows.extend(visible.into_iter().map(|index| self.assistant_row(ordered[index], groups.group(ordered[index].id.as_str()), selected == Some(index), cx)));
         if let Some(pulse) = hidden {
             rows.push(self.assistant_more_row(lines.len(), pulse, cx));

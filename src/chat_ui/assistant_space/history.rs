@@ -269,13 +269,13 @@ impl ChatView {
         let ids = numbers(space);
         let hits = crate::assistant_space::messages::combined(request.hits, saved_hits);
         let mut rows: Vec<_> = hits.enumerate().map(|(index, hit)| {
-            let title = space.chats.iter().find(|chat| chat.binding == hit.target.binding).map(|chat| chat.title.as_str()).unwrap_or(tr!("Thread"));
-            let title = ids.title(title, &hit.target.binding);
-            let title = title.as_str();
-            let source = hit.target.saved.as_ref().map(|place| place.session.as_str());
-            let label = match source {
-                Some(id) => format!("{} · {}", crate::graphemes::head(title, 32), crate::graphemes::tail(id, 8)),
-                None => crate::graphemes::head(title, 40).to_string(),
+            let chat = space.chats.iter().find(|chat| chat.binding == hit.target.binding);
+            let title = ids.title(chat.map(|line| line.title.as_str()).unwrap_or(tr!("Thread")), &hit.target.binding);
+            let label = if hit.target.saved.is_some() {
+                let ago = chat.and_then(|line| line.at).map(when).unwrap_or_else(|| tr!("Earlier Thread").to_string());
+                format!("{} · {ago}", crate::graphemes::head(&title, 32))
+            } else {
+                crate::graphemes::head(&title, 40).to_string()
             };
             self.page_line(format!("assistant-history-message-{index}"), None, hit.snippet, Some((label, self.theme.text_faint)), Some(Go::Message(hit.target)), cx)
         }).collect();

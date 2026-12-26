@@ -4589,6 +4589,7 @@ pub struct Palette {
     note: Option<String>,
     /// Set when the palette is not a list at all but a line that is asked for: Enter answers it.
     ask: Option<(&'static str, String)>,
+    name_action: bool,
     /// Set when the entries are the tabs, and nothing else.
     tabs: bool,
     /// Set when the entries are the prompts of the library.
@@ -4767,6 +4768,13 @@ impl Palette {
             palette.field.update(cx, |field, cx| field.preset(&ask.preset, window, cx));
             palette.field.update(cx, |field, cx| field.select_all(window, cx));
         }
+        palette
+    }
+
+    /// A naming field can be answered by mouse as well as by Return.
+    pub fn asking_name(ask: Ask, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut palette = Self::asking(ask, theme, window, cx);
+        palette.name_action = true;
         palette
     }
 
@@ -5074,6 +5082,7 @@ impl Palette {
             past,
             note,
             ask: None,
+            name_action: false,
             tabs: false,
             prompts: false,
             themes: None,
@@ -7110,6 +7119,16 @@ impl Palette {
     ) -> controls::NextStep {
         let pair = crate::empty_steps::pair(crate::empty_steps::Empty::PaletteNoMatch);
         let block = controls::next_step(controls::Room::Page, nothing, theme).on(Tone::Floating).named(pair.place);
+        if self.name_action {
+            if self.query(cx).trim().is_empty() {
+                return block;
+            }
+            return block.action("assistant-group-save", tr!("Save"), assets::CHECK, None, cx.listener(|this, _: &ClickEvent, _, cx| {
+                if let Some((what, state)) = &this.ask {
+                    cx.emit(PaletteEvent::Answer { what, state: state.clone(), text: this.query(cx) });
+                }
+            }));
+        }
         if let Some(EmptyWay { name, label, hint, choice }) = way {
             return block
                 .action(name, label, assets::FOLDER_OPEN, None, cx.listener(move |_, _: &ClickEvent, _, cx| {
