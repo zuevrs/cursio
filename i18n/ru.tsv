@@ -13154,3 +13154,15 @@ The helper finished in a different folder. Check its Thread and try again	Пом
 Piper · {info}	Piper · {info}
 Search history	Поиск по истории
 Browse tools	Посмотреть инструменты
+omp went from {} to {}. Check the CLI path before retrying.	Версия omp сменилась с {} на {}. Проверьте путь к CLI перед повторной попыткой.
+{first} still runs {still}. Check the version at {at} for {now}. If you set a custom CLI path, change it to {at}. Otherwise put its folder first in PATH and restart Cursio.	{first} по-прежнему запускает {still}. Проверьте версию по пути {at} ({now}). Если вы задали путь к CLI, укажите {at}. Иначе поставьте папку этой копии первой в PATH и перезапустите Cursio.
+Sent this version before. New Threads can receive it again.	Эту версию уже отправляли. Её можно передать в новые треды.
+Eligible for new Threads within the context limit. No delivery recorded for this version.	Может попасть в новые треды, если хватит места. Отправка этой версии не зафиксирована.
+Review due after 30 days. Still active.	Прошло 30 дней. Запись действует, пора её проверить.
+Still current	Всё ещё актуально
+Restore Project scope	Вернуть для всего проекта
+Open draft checks the clipboard again	При открытии черновика буфер обмена проверяется повторно
+Name taken. Enter a new name in the draft.	Имя занято. Введите новое имя в черновике.
+Clear template from clipboard	Удалить шаблон из буфера обмена
+Clipboard changed. Review the template again.	Буфер обмена изменился. Проверьте шаблон ещё раз.
+Template removed from clipboard	Шаблон удалён из буфера обмена
