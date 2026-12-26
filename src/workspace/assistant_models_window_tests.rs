@@ -101,7 +101,6 @@ fn a_model_is_picked_with_the_keys_or_typed_and_the_choice_of_the_agent_is_a_pic
     cx.update(|cx| ws.update(cx, |ws, _| ws.projects.recents = Recents::new(std::slice::from_ref(&root))));
     with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(None, window, cx));
     arrived(cx, handle, "assistant-sheet");
-    click(cx, handle, "assistant-sheet", "assistant-sheet-more");
 
     // The arrows and Return: the list opens on the agent's own choice, which is lit, and two presses of the down arrow come to the second model.
     click(cx, handle, "assistant-sheet", "assistant-sheet-model");
@@ -118,9 +117,21 @@ fn a_model_is_picked_with_the_keys_or_typed_and_the_choice_of_the_agent_is_a_pic
     press_key(cx, handle, "enter");
     assert_eq!(held(cx, &ws), Some(("haiku".to_string(), String::new())));
 
+    // The fallback is still reachable by keyboard even when a listed model matches.
+    click(cx, handle, "assistant-sheet", "assistant-sheet-model");
+    type_in_sheet(cx, handle, &ws, "haik");
+    press_key(cx, handle, "down");
+    press_key(cx, handle, "enter");
+    assert_eq!(held(cx, &ws), Some(("haik".into(), String::new())));
+    click(cx, handle, "assistant-sheet", "assistant-sheet-model");
+    type_in_sheet(cx, handle, &ws, "haiku");
+    press_key(cx, handle, "enter");
+    assert_eq!(held(cx, &ws), Some(("haiku".into(), String::new())));
+
     // An id that no list has: typed, offered as the id to use, and taken as it was written. MENDED TO THE NEW FACT: the line of the model that does its work is shown once a person has said that another
     // agent or model does it; an assistant has one pair of agent and model until then.
     assert!(drawn(cx, handle, "assistant-sheet-works-model").is_empty(), "the model for the work is not on the sheet until a person asks for another");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-more");
     click(cx, handle, "assistant-sheet", "assistant-sheet-executor");
     click(cx, handle, "assistant-sheet", "assistant-sheet-works-model");
     type_in_sheet(cx, handle, &ws, "my-gateway/x-1");

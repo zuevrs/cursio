@@ -317,9 +317,13 @@ fn another_agent_for_the_work_is_a_setting_that_a_person_switches_on_and_what_an
     };
     changed(cx, &ws);
     for (id, shown) in [(with_two, true), (with_one, false)] {
-        // Each has a model, so its sheet opens with More options open already.
+        // A conversation model is on the main form. Only a separate worker opens More automatically.
         with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(Some(id.clone()), window, cx));
         arrived(cx, handle, "assistant-sheet");
+        if !shown {
+            assert!(drawn(cx, handle, "assistant-sheet-executor").is_empty());
+            click(cx, handle, "assistant-sheet", "assistant-sheet-more");
+        }
         assert!(!drawn(cx, handle, "assistant-sheet-executor").is_empty(), "the setting is on the sheet");
         assert_eq!(!drawn(cx, handle, "assistant-sheet-works-model").is_empty(), shown, "the model for its work is on the sheet only where it has one");
         let before = store.read().get(&id).map(|one| (one.talks.clone(), one.works.clone()));

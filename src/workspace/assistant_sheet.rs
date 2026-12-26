@@ -786,7 +786,12 @@ impl Workspace {
                     if let Some(offer) = open.and_then(|stop| self.assistant_model_offer(stop))
                         && let Some(sheet) = self.assistants.sheet.as_mut()
                     {
-                        sheet.pick = draft::initial_pick(offer.rows.iter().map(|row| row.entry.value()), &sheet.query);
+                        // The custom id is always offered last. It is a fallback, never an exact match.
+                        let ids = offer.rows.iter().filter_map(|row| match &row.entry {
+                            models::Entry::Typed { .. } => None,
+                            entry => Some(entry.value()),
+                        });
+                        sheet.pick = draft::initial_pick(ids, &sheet.query);
                         sheet.scroll.scroll_to_item(offer.child_of(sheet.pick));
                     }
                 }
@@ -1064,8 +1069,9 @@ impl Workspace {
                         sheet.other_folder = false;
                         sheet.at = sheet.folders.len().saturating_sub(1);
                     }
+                    // End reaches the folder dialog. Repeated Down on a single choice stays on the last Project.
                     Stop::Projects if sheet.open.is_some() && key == "down"
-                        && (sheet.folders.is_empty() || sheet.at + 1 == sheet.folders.len() && (!sheet.one_project() || sheet.is_allowed(sheet.at))) => {
+                        && (sheet.folders.is_empty() || !sheet.one_project() && sheet.at + 1 == sheet.folders.len()) => {
                         sheet.other_folder = true;
                     }
                     Stop::Projects if sheet.one_project() => match key {

@@ -636,11 +636,15 @@ fn examples_change_only_the_unedited_parts_of_a_draft_and_escape_discards_it(cx:
     press_the_tile(cx, handle);
     type_in_sheet(cx, handle, &ws, "Ada");
     let before = sheet_fields(cx, &ws).unwrap();
-    press_key(cx, handle, "shift-tab");
+    // The compact form puts examples after the role, before the agent.
+    press_key(cx, handle, "tab");
+    press_key(cx, handle, "tab");
     press_key(cx, handle, "enter");
     let mut expected = before.clone();
     let first = sheet_fields(cx, &ws).unwrap();
     assert!(!first.role.is_empty() && !first.conversation_rules.is_empty());
+    assert_eq!(first.name, before.name);
+    assert!(!drawn(cx, handle, "assistant-sheet-rules").is_empty());
     type_in_sheet(cx, handle, &ws, " privately");
     expected.role = sheet_fields(cx, &ws).unwrap().role;
     assert_ne!(expected.role, first.role);
