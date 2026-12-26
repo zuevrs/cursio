@@ -484,10 +484,32 @@ fn the_next_step_can_use_a_requested_fresh_observation_but_never_the_receipt_fra
 }
 
 #[test]
+fn an_explicit_tree_request_on_a_plain_window_preview_is_exactly_one_read() {
+    let rig = Rig::new();
+    for (index, ask) in [
+        json!({"op":"preview","return_observation":true}),
+        json!({"op":"preview","scope":"window","return_observation":true}),
+    ].into_iter().enumerate() {
+        let (reply, failed) = rig.call_error(ask);
+        assert!(!failed, "{reply}");
+        assert!(reply["tree"]["frame"].is_string());
+        assert_eq!(rig.desk.asked("preview").len(), index + 1);
+    }
+    assert_eq!(rig.desk.presses(), 0);
+    assert!(rig.desk.asked("act").is_empty());
+}
+
+#[test]
 fn no_follow_up_look_on_missing_or_unconfirmed_observations() {
     let rig = Rig::new();
     let (frame, _) = rig.look();
-    for invalid in [json!({"op":"preview","return_observation":true}),
+    // Only a plain tree preview is redundant. Never normalize a picture, an
+    // action, a different scope or a malformed flag to get a new observation.
+    for invalid in [json!({"op":"preview","return_observation":false}),
+        json!({"op":"preview","return_observation":"true"}),
+        json!({"op":"preview","return_observation":true,"frame":frame,"image":{}}),
+        json!({"op":"preview","return_observation":true,"scope":"display"}),
+        json!({"op":"preview","return_observation":true,"action":{"kind":"press"}}),
         json!({"op":"act","return_observation":true,"selector":save(),"action":{"kind":"press"}})] {
         assert!(rig.call_error(invalid).1);
     }

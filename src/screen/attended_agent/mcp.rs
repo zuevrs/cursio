@@ -171,7 +171,7 @@ pub(crate) fn tool() -> Value {
                 },
                 "return_observation": {
                     "type": "boolean",
-                    "description": "With act and selector only. Request a fresh window tree for the next step after a verified action. Never includes a picture."
+                    "description": "Set true on an act with a selector to get the next window tree with the result. A plain preview always returns the tree. No image is included."
                 },
                 "image": {
                     "type": "object",
@@ -184,7 +184,7 @@ pub(crate) fn tool() -> Value {
                 }
             },
             "required": ["op"],
-            "dependentRequired": { "selector": ["frame"], "action": ["frame", "selector"], "image": ["frame"], "return_observation": ["action"] },
+            "dependentRequired": { "selector": ["frame"], "action": ["frame", "selector"], "image": ["frame"] },
             "additionalProperties": false
         },
         "annotations": {
@@ -210,6 +210,15 @@ pub(super) fn compose(host: &Host, arguments: &Value) -> Result<Value, Refused> 
         return Err(Refused::new("scope", "the lease is of one window: the display is not in it"));
     }
     let mut request: Map<String, Value> = said.clone();
+    // A window preview already returns the tree. Some clients explicitly request
+    // it a second time in the same call. Only this read-only spelling is equivalent.
+    if host.window.is_some() && said.get("op").and_then(Value::as_str) == Some("preview")
+        && said.get("return_observation").and_then(Value::as_bool) == Some(true)
+        && said.get("scope").is_none_or(|scope| scope == "window")
+        && said.keys().all(|key| matches!(key.as_str(), "op" | "scope" | "return_observation"))
+    {
+        request.remove("return_observation");
+    }
     request.insert("v".into(), 1.into());
     request.insert("thread".into(), host.thread.clone().into());
     request.insert("lease".into(), host.lease.clone().into());
