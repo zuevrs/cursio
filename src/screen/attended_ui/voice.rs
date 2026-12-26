@@ -151,7 +151,7 @@ impl Ui {
     }
 
     pub(crate) fn access_matches(&self, thread: &str, scope: &Scope, epoch: u64, reach: Reach) -> bool {
-        self.access_epoch == epoch && self.is_of(thread) && self.strip_up() && !scope.is_display() && !self.fronting()
+        self.access_stamp() == epoch && self.is_of(thread) && self.strip_up() && !scope.is_display() && !self.fronting()
             && self.live().is_some_and(|live| &live.scope == scope && live.reach == reach && live.paused.is_none() && !live.handed
                 && live.asking.as_ref().is_none_or(|ask| ask.kind == AskKind::Work))
     }
@@ -208,6 +208,7 @@ impl Ui {
                 }
                 // Consume this exact press without authorising an agent's own resume request.
                 self.access_epoch += 1;
+                self.resume = Some(ResumePress::Switch);
                 return Ok(Some(Request::FrontAndResume { owner, scope, epoch: self.access_epoch }));
             }
             Command::WorkAndFront { owner, scope, epoch } => {

@@ -526,6 +526,13 @@ struct Pinned {
     stage: Stage,
 }
 
+/// Only a regular Resume may be acknowledged through the agent boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ResumePress {
+    Direct,
+    Switch,
+}
+
 /// The screen's side of one share. One at a time: there is one lease on the desktop.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ui {
@@ -540,8 +547,7 @@ pub struct Ui {
     observed: Option<Observed>,
     approvals: Vec<Approval>,
     next_ask: u64,
-    /// The person pressed Resume and the controller has not been heard from: an agent's `resume` is only ever the answer to this.
-    resume_wanted: bool,
+    resume: Option<ResumePress>,
     /// The picture that the agent was handed in its last look under the lease that goes on, and the ring that is drawn over it (`voice`). Both go with the lease.
     seen: Option<Frame>,
     ring: Option<Pinned>,
@@ -576,7 +582,7 @@ impl Default for Ui {
 
 impl Ui {
     pub fn new() -> Ui {
-        Ui { call: None, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, share_generation: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume_wanted: false, seen: None, ring: None, done: None, steps_done: 0, strip_open: false, fronts: 0, fronting: false }
+        Ui { call: None, step: Step::Idle, owner: None, revision: 0, access_epoch: 0, share_generation: 0, observed: None, approvals: Vec::new(), next_ask: 1, resume: None, seen: None, ring: None, done: None, steps_done: 0, strip_open: false, fronts: 0, fronting: false }
     }
 
     pub fn step(&self) -> &Step {
@@ -586,6 +592,24 @@ impl Ui {
     /// The Thread that holds the share, as the Thread called itself when it began one.
     pub fn owner(&self) -> Option<&str> {
         self.owner.as_deref()
+    }
+
+    /// The station can cancel a live lease, but a preview has no lease yet.
+    /// Never let a replacement agent in the same pane inherit its confirmation.
+    pub(crate) fn check_recipient(&mut self, thread: &str, agent: Option<&str>) -> Option<Request> {
+        if !self.is_of(thread) {
+            return None;
+        }
+        let recipient = match &self.step {
+            Step::Preview(card) | Step::Starting(card) => &card.recipient.agent,
+            Step::Live(live) => &live.agent,
+            Step::Idle | Step::Ended(_) => return None,
+        };
+        if agent == Some(recipient.as_str()) {
+            return None;
+        }
+        let intent = if matches!(self.step, Step::Preview(_)) { Intent::Cancel } else { Intent::Close };
+        self.intend(intent)
     }
 
     /// The call that opened this choice. A different Thread never inherits it.
@@ -600,6 +624,11 @@ impl Ui {
         }
         let intent = if matches!(&self.step, Step::Preview(_)) { Intent::Cancel } else { Intent::Stop };
         self.intend(intent)
+    }
+
+    /// A menu belongs to one control state, even if the same window is shared twice.
+    pub(crate) fn access_stamp(&self) -> u64 {
+        self.access_epoch
     }
 
     /// A number that grows with every change, for a window that draws from this to see that it must draw again.
@@ -632,6 +661,7 @@ impl Ui {
     pub fn strip_is(&mut self, up: bool) {
         if self.strip_open && !up {
             self.access_epoch += 1;
+            self.resume = None;
         }
         self.strip_open = up;
     }
@@ -707,8 +737,12 @@ impl Ui {
     /// What a press of the person means now, as a request for the controller, or none where it means nothing. A stop takes effect here at once and is
     /// then asked for: the screen never shows a share as going on that the person has ended.
     pub fn intend(&mut self, intent: Intent) -> Option<Request> {
+        if matches!(intent, Intent::Access(Reach::Work)) && self.live().is_some_and(|live| live.paused.is_some()) {
+            return None;
+        }
         if matches!(intent, Intent::Access(_) | Intent::Front | Intent::Back | Intent::Pause | Intent::Resume) {
             self.access_epoch += 1;
+            self.resume = None;
         }
         // What the last press was turned away for is told until the next press, whatever it is.
         if matches!(&self.step, Step::Live(live) if live.turned.is_some()) {
@@ -742,19 +776,18 @@ impl Ui {
                 Some(Request::Pause)
             }
             (Intent::Resume, Step::Live(live)) if live.paused.is_some() => {
-                self.resume_wanted = true;
+                self.resume = Some(ResumePress::Direct);
                 self.touch();
                 Some(Request::Resume)
             }
             (Intent::Allow(ask), Step::Live(live)) | (Intent::Refuse(ask), Step::Live(live)) => {
                 let allow = matches!(intent, Intent::Allow(_));
                 let asked = live.asking.clone().filter(|asked| asked.id == ask)?;
-                let scope = live.scope.clone();
                 // The question is answered where it stands, so that a second press cannot answer it again.
                 self.with_live(|live| live.asking = None);
                 // The right to work was asked with no step in it: a yes is that right and no yes to any step, and a no asks nothing of the controller.
                 if asked.kind == AskKind::Work {
-                    return allow.then_some(Request::Work { scope });
+                    return if allow { self.intend(Intent::Access(Reach::Work)) } else { None };
                 }
                 if allow && !matches!(asked.kind, AskKind::Manual(_)) {
                     let frame = self.observed.as_ref().map(|seen| seen.frame.clone()).unwrap_or_default();
@@ -784,7 +817,8 @@ impl Ui {
                 None
             }
             // The right to work a window is the person's press, and a display is never worked. Nothing on the screen changes until the controller says that the right is as asked (`Event::Reach`).
-            (Intent::Access(Reach::Work), Step::Live(live)) if live.reach == Reach::Look && !live.scope.is_display() => {
+            (Intent::Access(Reach::Work), Step::Live(live)) if live.reach == Reach::Look && !live.scope.is_display()
+                && live.asking.as_ref().is_none_or(|ask| ask.kind == AskKind::Work) => {
                 let scope = live.scope.clone();
                 // What waited for that right is answered by this press.
                 self.with_live(|live| {
@@ -826,9 +860,7 @@ impl Ui {
             Step::Starting(preview) | Step::Preview(preview) => (Some(preview.scope.clone()), preview.recipient.agent.clone()),
             _ => (None, String::new()),
         };
-        self.approvals.clear();
-        self.observed = None;
-        self.resume_wanted = false;
+        self.flush();
         self.forget_seen();
         self.set(Step::Ended(Ended { why: why.clone(), scope, agent }));
         Request::Stop(why)
@@ -844,6 +876,8 @@ impl Ui {
     /// What was in flight when the person's hands came back is dropped: the mark, the question, and a yes that was not used. After a pause the
     /// agent starts from what it is told again, never from what it was about to do.
     fn flush(&mut self) {
+        self.resume = None;
+        self.observed = None;
         self.approvals.clear();
         self.ring = None;
         self.with_live(|live| {
@@ -884,12 +918,12 @@ impl Ui {
                 live.frame = Some(frame);
             }),
             (Event::Paused(why), Step::Live(_)) => {
-                self.resume_wanted = false;
                 self.flush();
                 self.with_live(|live| live.paused = Some(why));
             }
-            (Event::Resumed, Step::Live(_)) => {
-                self.resume_wanted = false;
+            // A delayed confirmation cannot release a newer hold.
+            (Event::Resumed, Step::Live(live)) if live.paused.is_none() || self.resume.is_some() => {
+                self.resume = None;
                 // What was seen before the pause is not known to be there now: the controller looks again, and until it has, nothing is marked or done.
                 self.observed = None;
                 self.with_live(|live| {
@@ -901,15 +935,8 @@ impl Ui {
             (Event::Reach(reach), Step::Live(live)) if !(live.scope.is_display() && reach == Reach::Work) => {
                 // The right to work, or to look alone, is a new lease: what the old one showed, the ring over it and a yes that was given under it are not carried over, and the agent looks again.
                 self.forget_seen();
-                self.approvals.clear();
-                self.with_live(|live| {
-                    live.reach = reach;
-                    live.marking = None;
-                    // What was asked is answered by the controller itself when the window may be worked.
-                    if reach == Reach::Work && live.asking.as_ref().is_some_and(|asked| asked.kind == AskKind::Work) {
-                        live.asking = None;
-                    }
-                });
+                self.flush();
+                self.with_live(|live| live.reach = reach);
             }
             (Event::Marked(highlight), Step::Live(live)) if live.paused.is_none() => {
                 self.ring = None;
@@ -923,7 +950,7 @@ impl Ui {
                 self.ring = None;
                 self.with_live(|live| live.marking = None);
             }
-            (Event::Seen(frame), Step::Live(_)) => {
+            (Event::Seen(frame), Step::Live(live)) if live.paused.is_none() => {
                 // The ring of a step that was taken goes on to the first picture after it, which is the step's own result, and to no later one: nothing says that the element is still where it was.
                 match self.ring.as_ref().filter(|pinned| pinned.frame != frame.id).map(|pinned| pinned.stage) {
                     Some(Stage::Taken) => {
@@ -938,7 +965,7 @@ impl Ui {
                 self.seen = Some(frame);
                 self.touch();
             }
-            (Event::Worked(done), Step::Live(_)) => {
+            (Event::Worked(done), Step::Live(live)) if live.paused.is_none() => {
                 self.steps_done = self.steps_done.saturating_add(1);
                 self.done = Some(done);
                 // The step is taken: what the panels over the screen ring has nothing left to ring, and the picture keeps the ring as a record of what was worked.
@@ -967,6 +994,9 @@ impl Ui {
             }
             (Event::Turned(why), Step::Live(_)) => {
                 self.fronting = false;
+                if matches!(why, Turned::Resume(_)) {
+                    self.resume = None;
+                }
                 self.with_live(|live| live.turned = Some(why));
             }
             (Event::Unasked(number), Step::Live(live)) if live.asking.as_ref().is_some_and(|asked| asked.id == number) => self.with_live(|live| live.asking = None),
@@ -989,7 +1019,16 @@ impl Ui {
 
     /// What the controller saw of the shared window, in the frame now current. A new frame forgets every yes given in the old one.
     pub fn observed(&mut self, seen: Observed) {
-        if self.observed.as_ref().is_some_and(|old| old.frame != seen.frame || old.generation != seen.generation) {
+        if self.live().is_none_or(|live| live.paused.is_some()) {
+            return;
+        }
+        if self.observed.as_ref().is_some_and(|old| old.window != seen.window || old.frame != seen.frame || old.generation != seen.generation) {
+            // A question about one step belongs to the observation that prompted it.
+            self.with_live(|live| {
+                if live.asking.as_ref().is_some_and(|ask| ask.kind != AskKind::Work) {
+                    live.asking = None;
+                }
+            });
             self.approvals.clear();
             // A step that was about to be taken has been taken, or the window changed under it: its ring has nothing left to ring.
             self.with_live(|live| {
@@ -1236,7 +1275,7 @@ pub(crate) fn handle_with(ui: &mut Ui, trusted: &Trusted, request: &Value) -> Va
             if ui.live().is_none() {
                 return refuse("nothing is shared");
             }
-            if !ui.resume_wanted {
+            if ui.resume != Some(ResumePress::Direct) {
                 return refuse("only the person goes on");
             }
             ui.apply(Event::Resumed);

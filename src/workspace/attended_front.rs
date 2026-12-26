@@ -6,7 +6,7 @@
 //! Where the Thread's agent, pane or beginning changed since the frame before, the station ends what was lent to it.
 
 use super::*;
-use crate::screen::attended;
+use crate::screen::{attended, attended_ui};
 use crate::screen::attended_host::station::{self, Station, ThreadFacts};
 
 /// How the pane of a Thread began, as far as the window can tell. Window control is for a Thread that a person began and for no other: where the window cannot tell, it is not a person's.
@@ -39,12 +39,22 @@ impl Workspace {
     /// What this window says to `station`: its Threads with the agent and the pane of each and whether a person began it, and, while this window is the one in use (`active`), the Thread in front.
     pub(super) fn tell_station(&self, station: &Station, active: bool, cx: &gpui_kit::App) {
         self.runs.keep_made_among(|id| self.panes.contains_key(&id));
+        // The entity can survive an agent switch. Check the recipient even before
+        // the first grant, when the station has no running task to revoke.
+        let owner = attended_ui::with(|ui| ui.owner().map(str::to_owned));
         for (&id, pane) in &self.panes {
             // Every pane is looked at, a Thread that is not ready yet too: its program may name it otherwise before it is, and what is seen of a run's pane stays seen.
             let began = self.began(id);
             let Some(chat) = pane.chat.as_ref() else { continue };
             let name = attended::thread_name(chat.entity_id().as_u64());
-            match chat.read(cx).attended_agent(cx) {
+            let agent = chat.read(cx).attended_agent(cx);
+            if owner.as_deref() == Some(name.as_str()) {
+                let recipient = agent.and_then(crate::vendors::by_key).map(|id| id.spec().display_name);
+                if let Some(stop) = attended_ui::with(|ui| ui.check_recipient(&name, recipient)) {
+                    attended_ui::send(stop);
+                }
+            }
+            match agent {
                 // The window says of the agent what the program of its pane told it (`ChatLog::said_now`): whether it takes a picture, and a word in the middle of a turn. The answer itself stays in that program.
                 Some(agent) => station.thread_began(
                     &name,

@@ -384,3 +384,22 @@ fn a_pane_seen_to_be_a_runs_is_remembered_until_the_window_no_longer_has_it() {
     runs.keep_made_among(|pane| pane == 4);
     assert!(!runs.was_made(3) && runs.was_made(4));
 }
+
+#[gpui_kit::test]
+fn returning_to_the_first_thread_does_not_reopen_control(cx: &mut TestAppContext) {
+    let stand = stand();
+    let (_guard, _handle, workspace) = six_threads(cx);
+    let first = in_front(cx, &workspace, &stand, PERSON, history());
+    stand.go(&first);
+    assert!(stand.is_live());
+    let second = in_front(cx, &workspace, &stand, NAMED, history());
+    assert_ne!(first, second);
+    stand.settle();
+    let held = stand.step();
+    assert!(matches!(&held, ui::Step::Live(live) if live.paused.is_some()));
+    assert_eq!(in_front(cx, &workspace, &stand, PERSON, history()), first);
+    stand.settle();
+    assert_eq!(stand.step(), held);
+    assert_eq!(stand.strip.0.locked().command(&second, ui::Command::Resume), Ok(None));
+    assert_eq!(stand.strip.0.locked().command(&first, ui::Command::Resume), Ok(Some(ui::Request::Resume)));
+}

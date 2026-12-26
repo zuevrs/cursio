@@ -151,6 +151,7 @@ fn a_pause_keeps_what_was_seen_and_done_and_takes_the_ring_off() {
     // Nothing is pointed at while it stands still.
     ui.apply(point("f1", Rect::new(200.0, 150.0, 100.0, 50.0)));
     assert_eq!(voice_of(&ui).ring, None);
+    assert_eq!(ui.intend(Intent::Resume), Some(Request::Resume));
     ui.apply(Event::Resumed);
     assert_eq!(voice_of(&ui).paused, None);
 }
@@ -285,6 +286,8 @@ fn the_commands_of_a_share_are_the_presses_of_the_strip_and_ask_nothing_of_a_thr
     assert_eq!(ui.command(THREAD, Command::Pause), Ok(Some(Request::Pause)));
     assert_eq!(voice_of(&ui).paused, Some(PauseWhy::Person));
     assert_eq!(ui.command(THREAD, Command::Resume), Ok(Some(Request::Resume)));
+    assert_eq!(ui.command(THREAD, Command::Access(Reach::Work)), Ok(None));
+    ui.apply(Event::Resumed);
     assert_eq!(ui.command(THREAD, Command::Access(Reach::Work)), Ok(Some(Request::Work { scope: notes() })));
     assert_eq!(ui.command(THREAD, Command::Stop), Ok(Some(Request::Stop(EndWhy::Person))));
     assert_eq!(ui.command(THREAD, Command::Stop), Ok(None), "a share that is over is not stopped again");
@@ -365,4 +368,102 @@ fn only_the_owner_gets_a_changed_button_for_an_early_confirmation() {
     assert_eq!(ui.changed_button(THREAD), (3, Some("Save".into())));
     ui.apply(Event::Worked(Done { action: "type".into(), came: Some(Came::Changed), ..saved() }));
     assert_eq!(ui.changed_button(THREAD), (4, None));
+}
+
+#[test]
+fn changing_windows_in_a_call_requires_a_new_grant_and_a_new_control_press() {
+    let mut ui = going(notes());
+    ui.strip_is(true);
+    let work = ui.work_and_front(THREAD).unwrap();
+    assert!(ui.bind_window_call(THREAD, &work, 17));
+    assert_eq!(ui.command("pane-2", work.clone()), Ok(None));
+    assert!(matches!(ui.command(THREAD, work.clone()), Ok(Some(Request::WorkAndFront { .. }))));
+    ui.apply(Event::Reach(Reach::Work));
+    ui.apply(Event::Paused(PauseWhy::Typing));
+    let resume = ui.front_and_resume(THREAD).unwrap();
+    let choose = |scope| Command::Select { agent: agent().agent, scope, listed: None, call: Some(17) };
+    assert_eq!(ui.command("pane-2", choose(mail())), Err(Cannot::Busy));
+    assert_eq!(ui.command(THREAD, choose(mail())), Ok(Some(Request::Stop(EndWhy::Person))));
+    assert!(matches!(ui.step(), Step::Preview(card) if card.scope == mail() && card.reach == Reach::Look));
+    assert!(matches!(ui.intend(Intent::Share), Some(Request::Grant { scope, .. }) if scope == mail()));
+    ui.apply(Event::Granted { frame: None });
+    assert_eq!(ui.command(THREAD, resume), Ok(None));
+    assert_eq!(ui.command(THREAD, work.clone()), Ok(None));
+    assert_eq!(ui.live().unwrap().reach, Reach::Look);
+    assert_eq!(ui.finish_call_share(THREAD, 17), Some(Request::Stop(EndWhy::Person)));
+    assert_eq!(ui.finish_call_share(THREAD, 17), None);
+    ui.command(THREAD, choose(notes())).unwrap();
+    ui.intend(Intent::Share).unwrap();
+    ui.apply(Event::Granted { frame: None });
+    assert_eq!(ui.command(THREAD, work), Ok(None));
+    assert!(ui.work_and_front(THREAD).is_some());
+}
+
+#[test]
+fn taking_back_control_during_a_hold_cancels_the_return() {
+    let mut ui = going(notes());
+    ui.strip_is(true);
+    ui.apply(Event::Reach(Reach::Work));
+    ui.apply(Event::Paused(PauseWhy::Typing));
+    let back = ui.front_and_resume(THREAD).unwrap();
+    assert!(matches!(ui.command(THREAD, back.clone()), Ok(Some(Request::FrontAndResume { .. }))));
+    assert_eq!(ui.intend(Intent::Access(Reach::Look)), Some(Request::Look { scope: notes() }));
+    ui.apply(Event::Reach(Reach::Look));
+    ui.apply(Event::Resumed);
+    assert_eq!(ui.command(THREAD, back), Ok(None));
+    assert_eq!(ui.live().unwrap().paused, Some(PauseWhy::Typing));
+    assert_eq!(ui.live().unwrap().reach, Reach::Look);
+    assert_eq!(ui.intend(Intent::Access(Reach::Work)), None);
+    assert_eq!(ui.intend(Intent::Resume), Some(Request::Resume));
+    ui.apply(Event::Resumed);
+    assert!(ui.work_and_front(THREAD).is_some());
+}
+
+#[test]
+fn replacing_the_assistant_in_one_pane_requires_a_new_choice_even_before_grant() {
+    let mut ui = Ui::new();
+    let select = || Command::Select { agent: agent().agent, scope: notes(), listed: None, call: Some(19) };
+    for started in [false, true] {
+        ui.command(THREAD, select()).unwrap();
+        if started {
+            ui.intend(Intent::Share).unwrap();
+        }
+        assert_eq!(ui.check_recipient("pane-2", None), None);
+        assert_eq!(ui.check_recipient(THREAD, Some(&agent().agent)), None);
+        let stop = ui.check_recipient(THREAD, Some("another"));
+        assert_eq!(stop, started.then_some(Request::Stop(EndWhy::ThreadClosed)));
+        ui.apply(Event::Granted { frame: None });
+        assert_eq!(ui.step(), &Step::Idle);
+        assert_eq!(ui.call_of(THREAD), None);
+    }
+    ui.command(THREAD, select()).unwrap();
+    ui.intend(Intent::Share).unwrap();
+    ui.apply(Event::Granted { frame: None });
+    ui.apply(Event::Reach(Reach::Work));
+    assert_eq!(ui.check_recipient(THREAD, None), Some(Request::Stop(EndWhy::ThreadClosed)));
+    assert_eq!(ui.check_recipient(THREAD, None), None);
+    assert_eq!(ui.voice(THREAD), None);
+}
+
+#[test]
+fn returning_after_a_failed_switch_needs_a_fresh_local_press() {
+    let mut ui = going(notes());
+    ui.strip_is(true);
+    ui.apply(Event::Reach(Reach::Work));
+    ui.apply(Event::Paused(PauseWhy::Typing));
+    let old = ui.front_and_resume(THREAD).unwrap();
+    ui.command(THREAD, old.clone()).unwrap().unwrap();
+    ui.apply(Event::Turned(Turned::Resume(String::new())));
+    ui.apply(Event::Resumed);
+    assert_eq!(ui.live().unwrap().paused, Some(PauseWhy::Typing));
+    assert_eq!(ui.command(THREAD, old), Ok(None));
+    let retry = ui.front_and_resume(THREAD).unwrap();
+    assert!(matches!(ui.command(THREAD, retry), Ok(Some(Request::FrontAndResume { .. }))));
+    ui.apply(Event::Resumed);
+    ui.apply(Event::Handed(true));
+    assert!(ui.handed_to(THREAD));
+    assert_eq!(ui.intend(Intent::Back), Some(Request::Back));
+    ui.apply(Event::Resumed);
+    assert_eq!(ui.live().unwrap().paused, Some(PauseWhy::Person));
+    assert!(!ui.handed_to(THREAD));
 }

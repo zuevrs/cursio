@@ -33,12 +33,16 @@ fn going(scope: Scope) -> Ui {
     ui.choose("pane-1", agent(), scope, Asked::Person).expect("the preview comes");
     ui.intend(Intent::Share).expect("the grant is asked for");
     ui.apply(Event::Granted { frame: Some(Rect::new(40.0, 40.0, 800.0, 600.0)) });
+    observe_controls(&mut ui);
+    ui
+}
+
+fn observe_controls(ui: &mut Ui) {
     let mut send = element("send", "Send");
     send.risk = Some(Risk::Send);
     let mut password = element("password", "Password");
     password.protected = true;
     ui.observed(seen("f1", vec![element("save", "Save"), send, password]));
-    ui
 }
 
 fn request(op: &str, selector: &str, action: &str, frame: &str) -> Value {
@@ -376,6 +380,7 @@ fn a_no_gives_nothing_and_the_question_is_gone() {
 fn a_window_that_was_said_yes_to_is_worked_without_asking_again_but_risky_steps_ask_every_time() {
     let (mut ui, trusted) = (going(window()), trusted());
     ui.apply(Event::Reach(Reach::Work));
+    observe_controls(&mut ui);
     assert!(ok(&handle_with(&mut ui, &trusted, &request("act", "save", "click", "f1"))), "the window is worked");
     let risky = request("act", "send", "click", "f1");
     for round in 0..2 {
@@ -405,6 +410,7 @@ fn a_yes_is_good_for_the_frame_it_was_given_in() {
 fn a_password_is_never_filled_by_anyone_but_the_person() {
     let (mut ui, trusted) = (going(window()), trusted());
     ui.apply(Event::Reach(Reach::Work));
+    observe_controls(&mut ui);
     let asked = request("act", "password", "type", "f1");
     for _ in 0..2 {
         let answer = handle_with(&mut ui, &trusted, &asked);
@@ -557,6 +563,7 @@ fn a_rectangle_is_kept_inside_what_it_must_stay_in_and_clipped_to_what_it_may_sh
 fn a_ring_round_a_step_that_was_taken_goes_when_the_window_shows_what_came_of_it() {
     let (mut ui, trusted) = (going(window()), trusted());
     ui.apply(Event::Reach(Reach::Work));
+    observe_controls(&mut ui);
     assert!(ok(&handle_with(&mut ui, &trusted, &request("act", "save", "click", "f1"))));
     ui.observed(seen("f1", vec![element("save", "Save")]));
     assert!(ui.live().is_some_and(|live| live.marking.is_some()), "the same frame is not a change");
@@ -595,6 +602,7 @@ fn a_thread_that_is_closed_takes_its_share_with_it_and_leaves_nothing_to_dismiss
 fn the_step_that_is_about_to_be_taken_is_marked_first_and_pointing_is_not_doing() {
     let (mut ui, trusted) = (going(window()), trusted());
     ui.apply(Event::Reach(Reach::Work));
+    observe_controls(&mut ui);
     assert!(ok(&handle_with(&mut ui, &trusted, &request("show", "save", "here", "f1"))));
     assert_eq!(ui.live().and_then(|live| live.marking.as_ref().map(|mark| mark.doing)), Some(false));
     assert!(ok(&handle_with(&mut ui, &trusted, &request("act", "save", "click", "f1"))), "a window that may be worked is worked");
@@ -685,11 +693,12 @@ fn the_question_of_working_the_window_goes_when_the_controller_says_it_may_be_wo
     ui.needs(Needs { authority: true, approval: false });
     ui.apply(Event::Reach(Reach::Work));
     assert_eq!(ui.live().map(|live| (live.reach, live.asking.is_none())), Some((Reach::Work, true)));
-    // A question about a step is not that one, and stays.
+    // The old lease cannot leave a step for the new lease to approve.
     let mut stepping = going(window());
     stepping.apply(Event::Asks(Ask { id: 9, kind: AskKind::Target, target: Target { selector: "save".into(), label: "Save".into(), action: "click".into(), rect: Rect::new(1.0, 2.0, 3.0, 4.0) } }));
     stepping.apply(Event::Reach(Reach::Work));
-    assert_eq!(stepping.live().map(|live| live.asking.is_some()), Some(true));
+    assert_eq!(stepping.live().map(|live| live.asking.is_none()), Some(true));
+    assert_eq!(stepping.intend(Intent::Allow(9)), None);
 }
 
 #[test]
@@ -718,4 +727,39 @@ fn a_share_of_one_window_is_one_that_can_be_given_the_right_to_work() {
     ui.intend(Intent::Cancel);
     ui.choose("pane-1", agent(), display(), Asked::Person).expect("the preview comes");
     assert!(!ui.shows_window("pane-1"), "a screen has no window to work");
+}
+
+#[test]
+fn replacing_a_window_with_the_same_frame_number_drops_the_question_and_the_answer() {
+    let mut ui = going(window());
+    let step = request("act", "save", "click", "f1");
+    for approve in [false, true] {
+        let reply = handle_with(&mut ui, &trusted(), &step);
+        let id = reply["evidence"]["ask"].as_u64().unwrap();
+        if approve {
+            assert!(ui.intend(Intent::Allow(id)).is_some());
+        }
+        let mut other = seen("f1", vec![element("save", "Save")]);
+        other.window = "w-205".into();
+        ui.observed(other);
+        assert_eq!(ui.intend(Intent::Allow(id)), None);
+        assert!(!ui.take_approval("save", "click"));
+        observe_controls(&mut ui);
+    }
+}
+
+#[test]
+fn a_failed_resume_cannot_be_retried_by_the_agent() {
+    let mut ui = going(window());
+    let resume = request("resume", "", "", "f1");
+    ui.apply(Event::Paused(PauseWhy::Typing));
+    assert_eq!(ui.intend(Intent::Resume), Some(Request::Resume));
+    ui.apply(Event::Turned(Turned::Resume(String::new())));
+    assert!(!ok(&handle_with(&mut ui, &trusted(), &resume)));
+    ui.apply(Event::Resumed);
+    assert_eq!(ui.live().unwrap().paused, Some(PauseWhy::Typing));
+    assert_eq!(ui.intend(Intent::Resume), Some(Request::Resume));
+    ui.apply(Event::Resumed);
+    assert_eq!(ui.live().unwrap().paused, None);
+    assert!(!ok(&handle_with(&mut ui, &trusted(), &resume)));
 }
