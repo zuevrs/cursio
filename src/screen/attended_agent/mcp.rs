@@ -128,9 +128,10 @@ pub(crate) fn tool() -> Value {
     // What an agent must do for a button the person names goes first, with the call itself, because a client may cut a long description at its end and a model reads the top of it with most care.
     let button = format!("The title of the button the person named, as they gave it. Only with op act and by itself: {NAMED_PRESS}.");
     let description = format!(
-        "Work in the one window the person has given you, while they watch. Only when explicitly asked to press a named button, make this one call and nothing before it: {NAMED_PRESS}, with their title in place of Save and no frame, selector or action. \
-            Cursio looks at the window itself, finds that one button and asks for one press, so a preview of your own only costs time. \
-            For a single press, reply in one short sentence with only the observed outcome or pending approval. Never infer navigation from a label change. Never repeat the window title and never press again unless the person asks again. \
+        "Work in the one window the person has given you, while they watch. For explicitly requested button presses, call once per title in the requested order: {NAMED_PRESS}, replacing Save with the exact title. \
+            Each call looks again in the shared window and requests approval for one press. Wait for its result before calling for the next requested title. \
+            Stop on error, pending approval, interruption, a gone window or an unverified outcome. Never retry a sent press. \
+            After the last press report only observed outcomes. Never infer navigation from a label change or repeat the window title. \
             If missing or ambiguous, ask the person. Never guess or try another title. \
             For anything else, op preview gives the tree of the window, and a frame. \
             Point with op show: the person sees the element, and nothing is done to it. Act with op act, naming the frame you looked at: the person approves \

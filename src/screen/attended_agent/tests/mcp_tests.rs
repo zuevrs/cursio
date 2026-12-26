@@ -133,3 +133,38 @@ fn a_named_press_cannot_guess_or_extend_the_lease() {
     assert!(bot.call_error(json!({"op":"act","button":"Save"})).1);
     assert!(bot.desk.asked("preview").is_empty());
 }
+
+#[test]
+fn successive_titles_use_separate_observations_and_approvals() {
+    use super::kit::held;
+    let rig = Rig::new();
+    let press = |title: &str| rig.call_error(json!({"op":"act","button":title}));
+    let mut root = held(&rig.desk.root);
+    root["children"][0]["name"] = json!("Лимон");
+    drop(root);
+    assert!(!press("Лимон").1);
+    let stale = json!({"op":"act","frame":"frame-1","selector":{"id":"b1"},"action":{"kind":"press"}});
+    assert_eq!(rig.call(stale)["evidence"]["code"], "look_first");
+    held(&rig.desk.root)["children"][2]["name"] = json!("Яблоко");
+    assert!(!press("Яблоко").1);
+    let acts = rig.desk.asked("act");
+    assert_eq!(acts.len(), 2);
+    assert_eq!(acts[0]["selector"]["id"], "b1");
+    assert_eq!(acts[1]["selector"]["id"], "b3");
+    assert_eq!(acts[1]["frame"], "frame-2");
+}
+
+#[test]
+fn a_denied_follow_up_is_an_error_and_pause_retires_its_frame() {
+    use std::sync::atomic::Ordering;
+    let rig = Rig::new();
+    assert_eq!(rig.call(json!({"op":"act","button":"Save"}))["ok"], true);
+    rig.desk.yes.store(false, Ordering::SeqCst);
+    assert!(rig.call_error(json!({"op":"act","button":"Save"})).1);
+    assert_eq!(rig.desk.presses(), 1);
+    assert_eq!(rig.call(json!({"op":"pause"}))["ok"], true);
+    rig.desk.yes.store(true, Ordering::SeqCst);
+    let old = json!({"op":"act","frame":"frame-2","selector":{"id":"b1"},"action":{"kind":"press"}});
+    assert_eq!(rig.call(old)["evidence"]["code"], "look_first");
+    assert_eq!(rig.desk.asked("act").len(), 2);
+}

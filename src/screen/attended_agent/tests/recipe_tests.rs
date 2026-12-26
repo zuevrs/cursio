@@ -12,8 +12,8 @@ fn code(answer: &Value) -> &str {
 
 /// Acts as an agent that looks first, for each of `acts` (a selector and an action).
 fn do_acts(rig: &Rig, acts: &[(Value, Value)]) {
-    let (frame, _) = rig.look();
     for (selector, action) in acts {
+        let (frame, _) = rig.look();
         let said = rig.call(json!({ "op": "act", "frame": frame, "selector": selector, "action": action }));
         assert_eq!(said["ok"], true, "{selector} {action}: {said}");
     }

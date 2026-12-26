@@ -102,12 +102,19 @@ struct Thread {
     ticket: u64,
 }
 
+impl Thread {
+    fn invalidate(&mut self, bindings: &AtomicU64) {
+        self.ticket = bindings.fetch_add(1, Ordering::Relaxed) + 1;
+        self.frames.forget();
+    }
+}
+
 /// The adapter: the core it asks, the Threads that were bound to it, and its counts.
 pub(crate) struct Attended {
     core: RwLock<Option<Arc<dyn Core>>>,
     threads: Mutex<HashMap<String, Thread>>,
     counts: Mutex<Counts>,
-    /// The tickets that were given, one for every binding of a Thread.
+    /// The tickets that were given, renewed on binding, interruption and completed actions.
     bindings: AtomicU64,
 }
 
@@ -201,7 +208,7 @@ impl Attended {
 
     fn forget(&self, thread: &str) {
         if let Some(held) = self.threads().get_mut(thread) {
-            held.frames.forget();
+            held.invalidate(&self.bindings);
         }
     }
 
@@ -378,7 +385,10 @@ impl Attended {
                     return reply::answer(true, "the step was sent before the Thread changed: do not repeat it", evidence);
                 };
                 held.journal.note(&node, alike, action);
-                held.frames.of(frame, request.window.as_deref(), request.generation.as_deref()).ok().cloned()
+                let before = held.frames.of(frame, request.window.as_deref(), request.generation.as_deref()).ok().cloned();
+                // A preview begun before the action finished cannot authorize the next step.
+                held.invalidate(&self.bindings);
+                before
             };
             // The step was carried out: the agent is told what it came to, which is that the window changed or did not, or that nobody looked.
             after::attach(&mut said, after::of(&raw, request, before.as_ref(), &node, alike));
