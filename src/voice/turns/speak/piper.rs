@@ -36,7 +36,7 @@ impl Source {
     fn command(&self, pace: Pace) -> Option<(Command, u32)> {
         if !local_file(&self.binary)
             || self.binary.metadata().ok()?.permissions().mode() & 0o111 == 0
-            || self.model.extension()? != "onnx" || !local_file(&self.model)
+            || self.model.extension()? != "onnx" || !local_file(&self.model) || self.model.metadata().ok()?.len() == 0
         {
             return None;
         }
@@ -226,3 +226,7 @@ mod tests;
 
 #[cfg(test)]
 mod delayed;
+
+#[cfg(test)]
+#[path = "../../sample/invocation.rs"]
+mod invocation;
