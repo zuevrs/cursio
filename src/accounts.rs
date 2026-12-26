@@ -667,14 +667,18 @@ fn load_store(base: &Path) -> Store {
 
 /// A switch must not commit an empty snapshot over another assistant's selection.
 fn read_store(base: &Path) -> Result<Store, String> {
-    let path = state_file(base);
-    let bytes = match std::fs::read(&path) {
+    try_read_store(base).map_err(|error| crate::io_words::cannot("read", state_file(base).display(), &error))
+}
+
+// Rotation already supplies the context of a failed switch. Keep the underlying
+// cause separate so a read failure cannot look like an empty or writable store.
+fn try_read_store(base: &Path) -> std::io::Result<Store> {
+    let bytes = match std::fs::read(state_file(base)) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Store::default()),
-        Err(error) => return Err(crate::io_words::cannot("read", path.display(), &error)),
+        Err(error) => return Err(error),
     };
-    let mut store: Store = serde_json::from_slice(&bytes)
-        .map_err(|_| crate::io_words::cannot("read", path.display(), &std::io::ErrorKind::InvalidData.into()))?;
+    let mut store: Store = serde_json::from_slice(&bytes).map_err(|_| std::io::ErrorKind::InvalidData)?;
     for ps in store.products.values_mut() {
         ps.profiles.retain(|name, _| valid_profile_name(name).is_ok());
         if ps.active.as_deref().is_some_and(|name| valid_profile_name(name).is_err()) {
@@ -1507,7 +1511,7 @@ pub fn rotate_on_limit_with_error_in(
     }
     let _lock = lock_store(base)?;
     let slug = product_slug(product);
-    let mut store = read_store(base)?;
+    let mut store = try_read_store(base).map_err(|error| crate::io_words::why(&error))?;
     let names = profile_names_in(base, &store, product);
     let target = if !current_profile.trim().is_empty() {
         match valid_profile_name(current_profile) {
