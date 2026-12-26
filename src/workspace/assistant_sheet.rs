@@ -583,6 +583,10 @@ impl Workspace {
         offered
     }
 
+    pub(super) fn offers_shared_agent(&self, key: &str) -> bool {
+        self.assistant_agents_offered(&[]).iter().any(|entry| entry.key == key)
+    }
+
     /// A private home may be current or recent, as may a Worktree inside it. Neither gives a new assistant access.
     fn private_assistant_folder(path: &std::path::Path) -> bool {
         path.ancestors().any(|dir| dir.to_str().and_then(crate::assistants::store::owner_of_home).is_some())
