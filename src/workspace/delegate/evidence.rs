@@ -202,7 +202,7 @@ fn saved_checks(checks: Tally, same_files: bool) -> String {
     parts.join(" · ")
 }
 
-use crate::assistant_tasks::evidence::saved::Proof;
+use crate::assistant_tasks::evidence::saved::{Proof, identity};
 #[cfg(test)]
 use crate::assistant_tasks::evidence::saved::saved_paths;
 
@@ -277,7 +277,6 @@ impl Workspace {
     }
 
     pub(in crate::workspace) fn delegate_saved_result(&mut self, pane: PaneId, task: crate::assistant_tasks::record::Operation, cx: &mut Context<Self>) {
-        use crate::assistant_tasks::evidence::saved::identity;
         if !permitted_for(&self.delegate.stores.people, &task, true) {
             self.say_here(tr!("The assistant may not be used in that folder now").to_string(), true, cx);
             return;
@@ -291,27 +290,23 @@ impl Workspace {
             let details = cx.background_executor().spawn(async move {
                 identity(&task)?;
                 permitted_for(&stores.people, &task, true).then_some(())?;
-                let saved = Proof::read(&task);
-                let legacy = !task.other.contains_key(crate::assistant_tasks::evidence::saved::FIELD);
-                if saved.is_none() && !legacy {
+                let Some(proof) = Proof::read(&task) else {
                     let report = task.report.as_ref()?;
                     let (_, said) = row_words(report.kind, &report.text, report.cut);
                     return Some(vec![said, tr!("Changes unverified").to_string(), saved_checks(Tally::default(), false)]);
-                }
+                };
                 let facts = Told { folder: task.tree, ..Told::default() };
                 let result = assess(&task, stores.tasks.now(), &stores.people, &GitWitness::default(), &facts);
                 if result.summary.gaps.contains(&Gap::Withheld) {
                     return None;
                 }
-                let recovered = Proof::collect(&task, &result)?;
-                let proof = saved.as_ref().unwrap_or(&recovered);
                 let same = proof.matches(&result) && task.tree.is_some() && WorktreeId::of_task(&task) == task.tree;
                 let files = proof.files;
                 let changed = match &result.summary.standing {
                     Standing::Unavailable { .. } => tr!("Changed files unavailable").to_string(),
                     Standing::Unproven => tr!("Changes unverified").to_string(),
                     _ if same => tr_n!(files, "{n} file changed", "{n} files changed").to_string(),
-                    _ if saved.is_some() && !proof.partial => tr_n!(files, "{n} file changed · Stale result", "{n} files changed · Stale result").to_string(),
+                    _ if proof.has_snapshot() && !proof.partial => tr_n!(files, "{n} file changed · Stale result", "{n} files changed · Stale result").to_string(),
                     _ => tr!("Changes unverified").to_string(),
                 };
                 let report = task.report.as_ref()?;
@@ -321,9 +316,6 @@ impl Workspace {
                     lines.push(tr!("Changes unverified").to_string());
                 }
                 lines.extend(proof.paths.iter().cloned());
-                if legacy && matches!(result.summary.standing, Standing::Current) && permitted(&stores.people, &task) {
-                    recovered.save(&stores.tasks, &task, &stores.people);
-                }
                 Some(lines)
             }).await;
             let _ = this.update(cx, |this, cx| {
@@ -396,7 +388,8 @@ impl Workspace {
         let Some(task_id) = self.delegate.evidence.rows.get(&(parent, child)).map(|row| row.task.clone()) else { return };
         let Some(task) = self.delegate.stores.tasks.read().get(&task_id).cloned() else { return };
         // The Thread that is in the pane of the helper now: its conversation, and what it holds of the calls. Whether it is the one that did the task is for the look to say.
-        let thread = self.panes.get(&child).and_then(|pane| {
+        let allowed = permitted(&self.delegate.stores.people, &task);
+        let thread = self.panes.get(&child).filter(|_| allowed).and_then(|pane| {
             let terminal = pane.terminal.read(cx);
             if self.assistant_waits_for_tie(child) || !Self::assistant_agent_matches(terminal, &task.executor.agent) {
                 return None;
@@ -405,6 +398,7 @@ impl Workspace {
         });
         let kept = self.delegate.evidence.base.get(task_id.as_str()).cloned();
         let round = task.round;
+        let origin = identity(&task);
         let tasks = self.delegate.stores.tasks.clone();
         let was = self.delegate.evidence.folders.get(task_id.as_str()).copied();
         let (now, reach) = (self.delegate.stores.tasks.now(), self.delegate.stores.people.clone());
@@ -417,30 +411,37 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     let facts = Told { thread: thread.as_ref().map(|(name, items)| (name.as_str(), items.as_slice())), kept: kept.as_ref(), folder: was, ..Told::default() };
-                    let result = assess(&task, now, &reach, &GitWitness::default(), &facts);
+                    let result = if allowed && permitted(&reach, &task) {
+                        assess(&task, now, &reach, &GitWitness::default(), &facts)
+                    } else {
+                        let denied = Shut(tr!("The assistant may not be used in that folder now").to_string());
+                        assess(&task, now, &denied, &GitWitness::default(), &Told::default())
+                    };
                     if let Some(proof) = Proof::collect(&task, &result).filter(|_| permitted(&reach, &task)) {
                         proof.save(&tasks, &task, &reach);
                     }
                     // Where the folder really is at this look, and which folder it is, asked here and not at a press: the press compares with them.
-                    let root = Some(result.binding.path.as_str()).filter(|path| !path.is_empty()).and_then(|path| crate::os_fs::canonical(Path::new(path)).ok());
+                    let root = Some(result.binding.path.as_str()).filter(|_| !result.summary.gaps.contains(&Gap::Withheld)).filter(|path| !path.is_empty()).and_then(|path| crate::os_fs::canonical(Path::new(path)).ok());
                     let folder = root.as_deref().and_then(WorktreeId::of);
                     (result, root, folder)
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| this.delegate_looked(parent, child, ticket, round, (result, root, folder), cx));
+            let _ = this.update(cx, |this, cx| this.delegate_looked(parent, child, ticket, round, origin, (result, root, folder), cx));
         })
         .detach();
     }
 
     /// A look came back, with the folder of the Worktree as it was found. It is let go of when the row is gone, when another look was asked for the row after it, or when it is not of the task that the
     /// row was told for. Otherwise it is taken in, and the Thread is told only when that changes what it was told.
-    fn delegate_looked(&mut self, parent: PaneId, child: PaneId, ticket: u64, round: u32, (result, root, folder): (Assessment, Option<PathBuf>, Option<WorktreeId>), cx: &mut Context<Self>) {
+    fn delegate_looked(&mut self, parent: PaneId, child: PaneId, ticket: u64, round: u32, origin: Option<String>, (result, root, folder): (Assessment, Option<PathBuf>, Option<WorktreeId>), cx: &mut Context<Self>) {
         let looked = &self.delegate.evidence;
         if looked.asked.get(&(parent, child)) != Some(&ticket) {
             return;
         }
         let Some((task, said)) = looked.rows.get(&(parent, child)).map(|row| (row.task.clone(), row.said.clone())) else { return };
-        if result.binding.task != task {
+        let book = self.delegate.stores.tasks.read();
+        let Some(current) = book.get(&task) else { return };
+        if result.binding.task != task || current.round != round || identity(current) != origin {
             return;
         }
         // The look was made under the answer of its own moment, and the allowances may have said no since (the assistant was put away while git was read): what it read is not put under the row then. Where
@@ -491,10 +492,10 @@ impl Workspace {
     /// used, none for a task that another Computer runs (what is told of it is no file of this one), and none for a record that is not held any more.
     fn delegate_refused(&self, task: &OperationId) -> Option<(crate::assistant_tasks::record::Operation, String)> {
         let held = self.delegate.stores.tasks.read().get(task).cloned()?;
-        if !held.host.is_empty() {
+        if permitted(&self.delegate.stores.people, &held) {
             return None;
         }
-        let words = self.delegate.stores.people.still(&held).err()?;
+        let words = self.delegate.stores.people.still(&held).err().unwrap_or_else(|| tr!("The assistant may not be used in that folder now").to_string());
         Some((held, words))
     }
 
@@ -579,7 +580,12 @@ impl Workspace {
         // The details may have stood open while the assistant was put away or its Project was taken back, and a look is made under the answer of its own moment: what a press leads to (a file of the
         // Worktree, or the card of a command in the Thread that ran it) is given only while the assistant may still be used in the folder of the task, asked of the files and the disk again here as the look
         // asks it (`Reach`).
-        if !self.delegate_may_read(&task) {
+        let allowed = self.delegate.stores.tasks.read().get(&task).is_some_and(|held| {
+            same_round(self.delegate.evidence.rounds.get(task.as_str()).copied(), held.round)
+                && self.delegate.evidence.reported.get(task.as_str()) == held.report.as_ref()
+                && permitted(&self.delegate.stores.people, held)
+        });
+        if !allowed {
             self.say_here(tr!("The assistant may not be used in that folder now").to_string(), true, cx);
             return;
         }

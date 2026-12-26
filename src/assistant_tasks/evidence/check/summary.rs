@@ -5,11 +5,42 @@ pub(super) struct Tests {
     failed: bool,
     passed: bool,
     empty: bool,
+    ran: Option<usize>,
+}
+
+// Runner colors often separate the count from its label. Keep plain output borrowed.
+fn strip_colors(line: &str) -> std::borrow::Cow<'_, str> {
+    if !line.contains("\x1b[") {
+        return line.into();
+    }
+    let mut clean = String::new();
+    let mut rest = line;
+    while let Some((before, after)) = rest.split_once("\x1b[") {
+        clean.push_str(before);
+        rest = after.trim_start_matches(|c: char| c.is_ascii_digit() || c == ';');
+        rest = rest.strip_prefix('m').unwrap_or(rest);
+    }
+    clean.push_str(rest);
+    clean.into()
 }
 
 impl Tests {
     pub(super) fn read(&mut self, output: &str) {
-        for line in output.lines().map(str::trim) {
+        for raw in output.lines() {
+            let clean = strip_colors(raw);
+            let line = clean.trim();
+            if line.starts_with("FAILED (") || line.starts_with("FAIL: ") || line.starts_with("ERROR: test_")
+                || line.starts_with("FAIL ") || line.starts_with("--- FAIL:") {
+                self.failed = true;
+            }
+            if line.contains("[no tests to run]") || line.starts_with("OK (skipped=") && self.ran.is_some_and(|ran| {
+                line.strip_prefix("OK (skipped=").and_then(|n| n.strip_suffix(')')).and_then(|n| n.parse().ok()) == Some(ran)
+            }) {
+                self.empty = true;
+            }
+            if let Some(after) = line.strip_prefix("Ran ") {
+                self.ran = after.split_whitespace().next().and_then(|n| n.parse().ok());
+            }
             if line.starts_with("test result: FAILED") || line.starts_with("FAIL\t") {
                 self.failed = true;
             }
@@ -36,7 +67,7 @@ impl Tests {
             for word in summary.split_whitespace() {
                 let number = count.take();
                 match word.trim_end_matches([',', ';', '.']) {
-                    "failed" if number.is_some_and(|n| n > 0) => self.failed = true,
+                    "failed" | "error" | "errors" if number.is_some_and(|n| n > 0) => self.failed = true,
                     "passed" if number == Some(0) => self.empty = true,
                     "passed" if number.is_some() => self.passed = true,
                     "skipped" | "ignored" if number.is_some_and(|n| n > 0) => self.empty = true,
@@ -60,6 +91,21 @@ impl Tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn masked_exit_codes_do_not_hide_runner_errors_or_skips() {
+        for output in ["=== 1 passed, 1 error in 0.3s ===", "\x1b[31mTests: \x1b[1m2 failed\x1b[0m", "Ran 2 tests in 0.1s\nFAILED (errors=1)", "--- FAIL: TestRead"] {
+            let mut tests = Tests::default();
+            tests.read(output);
+            assert!(tests.failed() && !tests.skipped());
+        }
+        let mut tests = Tests::default();
+        tests.read("Ran 2 tests in 0.1s\nOK (skipped=2)");
+        assert!(tests.skipped());
+        let mut mixed = Tests::default();
+        mixed.read("Ran 3 tests in 0.1s\nOK (skipped=2)");
+        assert!(!mixed.skipped() && !mixed.failed());
+    }
 
     #[test]
     fn empty_targets_do_not_hide_executed_tests_or_failures() {

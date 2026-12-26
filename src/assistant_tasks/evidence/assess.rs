@@ -172,13 +172,28 @@ pub fn assess(task: &Operation, now: u64, reach: &dyn Reach, witness: &dyn Witne
         Look::Seen(seen) => Some(seen),
         Look::Unavailable(_) => None,
     };
-    let standing = Standing::of(&looked, task, facts.kept);
+    let mut standing = Standing::of(&looked, task, facts.kept);
+    // After reopening a Thread there is no in-memory stamp. A file can be
+    // removed or restored without leaving a timestamp newer than the report.
+    if matches!(standing, Standing::Current) && let Some(files) = seen
+        && task.other.contains_key(super::saved::FIELD)
+    {
+        match super::saved::Proof::read(task) {
+            Some(proof) if proof.differs(&files.anchor, files.changes.totals.files) => {
+                standing = Standing::Stale { causes: vec![Cause::Files] };
+            }
+            Some(proof) if proof.has_snapshot() && !proof.partial => {}
+            _ => standing = Standing::Unproven,
+        }
+    }
     let mut checks = settle(observed, &edits, seen.map(|seen| &seen.anchor));
     // Thread calls carry no snapshot of their own. A later look cannot date them to the new patch.
-    if matches!(standing, Standing::Stale { .. }) {
+    let incomplete = seen.is_some_and(|seen| seen.changes.partly || !seen.patch.whole);
+    let unplaced = incomplete || matches!(standing, Standing::Unproven);
+    if unplaced || matches!(standing, Standing::Stale { .. }) {
         for check in &mut checks {
             if check.currency == Currency::Current && matches!(check.seen.source, Source::Thread { .. }) {
-                check.currency = Currency::Changed;
+                check.currency = if unplaced { Currency::Unplaced } else { Currency::Changed };
             }
         }
     }
@@ -195,7 +210,7 @@ pub fn assess(task: &Operation, now: u64, reach: &dyn Reach, witness: &dyn Witne
         if agreed.is_none() {
             gaps.push(Gap::NoScope);
         }
-        if seen.changes.partly || !seen.patch.whole {
+        if incomplete {
             gaps.push(Gap::Partly);
         }
         let found = flag::read(&seen.changes, &seen.patch, agreed.as_ref());

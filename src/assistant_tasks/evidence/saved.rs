@@ -92,9 +92,17 @@ impl Proof {
         Some(proof)
     }
 
+    pub fn has_snapshot(&self) -> bool {
+        self.anchor.is_some()
+    }
+
+    pub(super) fn differs(&self, anchor: &Anchor, files: usize) -> bool {
+        self.anchor.is_some() && (self.files != files || self.anchor != digest(anchor))
+    }
+
     pub fn matches(&self, result: &Assessment) -> bool {
         let observed = result.stamp.as_ref().and_then(|stamp| digest(&stamp.anchor));
-        relative::same_snapshot(self.anchor.as_deref(), observed.as_deref(),
+        self.files == result.summary.files.files && relative::same_snapshot(self.anchor.as_deref(), observed.as_deref(),
             self.partial || result.summary.gaps.contains(&Gap::Partly), matches!(result.summary.standing, Standing::Current))
     }
 

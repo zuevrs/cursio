@@ -440,3 +440,48 @@ fn a_change_after_completion_invalidates_a_thread_pass_even_without_an_edit_row(
     assert_eq!((result.summary.checks.passed, result.summary.checks.stale), (0, 1));
     assert_eq!(result.details.claims[0].verdict, Verdict::Outdated);
 }
+
+#[test]
+fn refreshed_history_compares_a_real_patch_to_the_completed_turn() {
+    use super::saved::{FIELD, Proof};
+    let Some(tree) = tree("history-refresh") else { return };
+    let mut task = reporting("refresh", "All tests pass.", clock() + 3600);
+    task.folder = tree.root.display().to_string();
+    task.place = started("refresh", &tree.root, &tree.base).place;
+    task.tree = WorktreeId::of_task(&task);
+    write(&tree.root, "src/lib.rs", "pub fn value() -> u32 { 2 }\n");
+    let rows = [
+        ran("one", "cargo test", ToolState::Done, vec![Detail::Exit(101)]),
+        ran("two", "pytest", ToolState::Done, vec![Detail::Output("2 skipped in 0.02s".into()), Detail::Exit(0)]),
+        ran("three", "cargo check", ToolState::Done, vec![Detail::Exit(0)]),
+    ];
+    let witness = GitWitness::default();
+    let first = assess(&task, clock(), &Open::default(), &witness, &with_thread("thread-refresh", &rows));
+    let proof = Proof::collect(&task, &first).unwrap();
+    task.other.insert(FIELD.into(), serde_json::to_value(proof).unwrap());
+    let reopened: Operation = serde_json::from_slice(&serde_json::to_vec(&task).unwrap()).unwrap();
+    let saved = Proof::read(&reopened).unwrap();
+    assert_eq!(saved.paths, ["src/lib.rs"]);
+    assert_eq!((saved.checks.passed, saved.checks.failed, saved.checks.skipped), (1, 1, 1));
+    let refresh = || assess(&reopened, clock(), &Open::default(), &witness, &Facts::default());
+    assert!(saved.matches(&refresh()));
+    write(&tree.root, "src/lib.rs", "pub fn value() -> u32 { 3 }\n");
+    write(&tree.root, "later.rs", "fn later() {}\n");
+    assert!(!saved.matches(&refresh()));
+    let live = assess(&reopened, clock(), &Open::default(), &witness, &with_thread("thread-refresh", &rows));
+    assert!(matches!(live.summary.standing, Standing::Stale { .. }));
+    assert_eq!((live.summary.checks.passed, live.summary.checks.stale), (0, 3));
+    assert_eq!(Proof::read(&reopened).unwrap().paths, ["src/lib.rs"]);
+}
+
+#[test]
+fn incomplete_observations_cannot_verify_a_claim() {
+    let task = reporting("partial", "All tests pass.", clock() + 100);
+    let mut files = found(vec![change("src/lib.rs")], "");
+    files.patch.whole = false;
+    let rows = [ran("a", "cargo test", ToolState::Done, vec![Detail::Exit(0)])];
+    let result = assess(&task, clock(), &Open::default(), &Canned::new(Ok(files)), &with_thread("thread-partial", &rows));
+    assert_eq!(result.summary.checks.passed, 0);
+    assert_eq!(result.details.checks.rows[0].check.currency, Currency::Unplaced);
+    assert_eq!(result.summary.claims.supported, 0);
+}
