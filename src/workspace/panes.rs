@@ -587,13 +587,14 @@ impl Workspace {
                         Some(ref saved) if page_again => (saved.command.as_ref().map(|command| format!("{command}\r")), None, None, false),
                         Some(ref saved) if self.machine.is_none() && self.config.resume_agents() => {
                             let rule = self.resume_rule_for(saved);
-                            let action = carry_on::decide_with_rows_under(
+                            let mut action = carry_on::decide_with_rows_under(
                                 saved,
                                 rule,
                                 |bin| self.binary_available_for_good(bin),
                                 |product, session| carry_on::session_exists_for(saved, cwd.map(Path::new), product, session),
                                 carry_on::pointer_waits_in_kept_rows,
                             );
+                            self.restore_thread_tools(&mut action, saved, cwd.map(Path::new));
                             if matches!(
                                 action,
                                 carry_on::WhatToDo::Screen { .. } | carry_on::WhatToDo::Chat { .. } | carry_on::WhatToDo::Fresh { .. } | carry_on::WhatToDo::Blank { .. }

@@ -65,3 +65,31 @@ fn only_the_words_of_cursio_before_the_double_dash_are_the_chats_own() {
     // A word set in front of the program, and the program named by its whole path, are still a chat of Cursio's.
     assert!(chat_line_reads_threads("FOO=1 cursio acp --tools panes -- gemini --acp"));
 }
+
+#[test]
+#[cfg(feature = "gui")]
+fn restoring_a_thread_can_narrow_its_tools_but_cannot_grant_new_ones() {
+    fn again(options: &str, current: ChatTools) -> String {
+        let adapter = " -- /usr/bin/python3 fixture --tools all";
+        let saved = format!(r#""$CURSIO_BIN" acp --name "Test --tools all" {options}{adapter}"#);
+        let mut line = format!(r#""$CURSIO_BIN" acp --name "Test" --resume previous{adapter}"#);
+        cap_restored_tools(&saved, &mut line, current);
+        let restored = with_chat_tools(&line, current);
+        assert!(restored.ends_with(adapter));
+        tools_scope_of(&restored).unwrap_or("none").to_string()
+    }
+    use ChatTools::{All, None as Off, Panes, Read};
+    assert_eq!(again("--tools none", Panes), "none");
+    assert_eq!(again("--tools all --tools read", Panes), "read");
+    assert_eq!(again("--tools all", Read), "read");
+    assert_eq!(again("--tools 'panes'", All), "panes");
+    assert_eq!(again("--tools git,publish", Panes), "git");
+    assert_eq!(again("--tools browser", Read), "read,browser");
+    assert_eq!(again("--tools plugins", Panes), "none");
+    assert_eq!(again("--tools unknown", All), "none");
+    assert_eq!(again("--tools all", Off), "none");
+    assert_eq!(again("", Read), "read");
+    assert_eq!(again("--tools attended", Read), "none");
+    #[cfg(target_os = "macos")]
+    assert_eq!(again("--tools attended", Panes), "attended");
+}

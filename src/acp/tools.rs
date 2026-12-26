@@ -261,6 +261,34 @@ pub(crate) fn scope_gives_tools(spec: &str) -> bool {
     ToolScope::parse(spec).ok().and_then(|scope| scope.serve_args()).is_some()
 }
 
+/// A restored Thread cannot inherit wider Project defaults. Rebuild only from
+/// parsed groups, never from a saved fragment of the shell command.
+#[cfg(feature = "gui")]
+pub(crate) fn restored_scope(spec: &str, limit: ChatTools) -> String {
+    use ChatTools::{All, None as Off, Panes, Read};
+    let Ok(saved) = ToolScope::parse(spec) else { return "none".into() };
+    if limit == Off || saved.is_none() { return "none".into() }
+    if saved.attended {
+        return if matches!(limit, Panes | All) { "attended" } else { "none" }.into();
+    }
+    if let Some(level) = saved.legacy {
+        return match (level, limit) {
+            (Off, _) | (_, Off) => "none",
+            (Read, _) | (_, Read) => "read",
+            (Panes, _) | (_, Panes) => "panes",
+            (All, All) => "all",
+        }.into();
+    }
+    let ceiling = ToolScope::from_chat_tools(limit);
+    let mut groups: Vec<_> = saved.groups.iter().filter(|group| ceiling.groups.contains(group))
+        .map(|group| group.flag().trim_start_matches("--")).collect();
+    if groups.is_empty() { return "none".into() }
+    // A standalone "panes" is a legacy level and also includes Browser and Git.
+    if groups == ["panes"] { groups.push("panes"); }
+    if saved.read || ceiling.read { groups.insert(0, "read"); }
+    groups.join(",")
+}
+
 thread_local! {
     static LAST_PARSED_SCOPE: RefCell<Option<ToolScope>> = const { RefCell::new(None) };
     static LAST_SKIPPED_MCP_NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };

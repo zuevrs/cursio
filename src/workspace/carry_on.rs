@@ -30,6 +30,17 @@ use crate::vendors::restart_words::{self, Resumed, Rule};
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+impl Workspace {
+    pub(super) fn restore_thread_tools(&self, action: &mut WhatToDo, saved: &SavedAgent, cwd: Option<&Path>) {
+        let Some(started) = saved.command.as_deref().filter(|_| saved.chat) else { return };
+        let command = match action {
+            WhatToDo::Chat { command, .. } | WhatToDo::Blank { command, .. } | WhatToDo::Fresh { command, .. } => command,
+            _ => return,
+        };
+        crate::agents::cap_restored_tools(started, command, self.tools_for_line(cwd, command));
+    }
+}
+
 /// Delay between staggered agent launches after a restart.
 pub(crate) const RESUME_STAGGER: Duration = Duration::from_millis(700);
 
@@ -1264,6 +1275,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<(PaneId, SavedAgent, Option<String>)> {
         let chat = saved.chat;
+        let mut action = action;
+        self.restore_thread_tools(&mut action, &saved, cwd.as_deref());
         let (new_id, kept, label) = match &action {
             WhatToDo::Screen { command, session, label } | WhatToDo::Chat { command, session, label } | WhatToDo::Fresh { command, session, label } => {
                 let new_id = self.replace_pane(old_pane_id, format!("{command}\r"), cwd, Some(session.clone()), window, cx)?;

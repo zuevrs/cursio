@@ -191,6 +191,8 @@ pub use self::sign_out::{SignedOut, sign_out_within};
 pub use self::keeping::{Chore, Kept, WITHIN as KEEPING_WITHIN, keep_within};
 pub(crate) use self::tools::{scope_gives_tools, scope_reads_threads};
 #[cfg(feature = "gui")]
+pub(crate) use self::tools::restored_scope;
+#[cfg(feature = "gui")]
 pub(crate) use self::auth::who_of_sign_in_question;
 
 use self::ask::*;

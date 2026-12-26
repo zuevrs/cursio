@@ -422,6 +422,28 @@ fn tools_scope_of(command: &str) -> Option<&str> {
     scope
 }
 
+/// Keep a saved restriction across a server restart. Only options belonging to
+/// Cursio count, never the adapter's own flags or words in a quoted label.
+#[cfg(feature = "gui")]
+pub(crate) fn cap_restored_tools(saved: &str, command: &mut String, limit: ChatTools) {
+    if acp_command_of(saved).is_none() || acp_command_of(command).is_none() { return }
+    let mut rest = saved;
+    let mut scope = None;
+    while let Some((word, quoted, tail)) = first_word(rest) {
+        rest = tail;
+        if !quoted && word == "--" { break }
+        if word == "--tools" {
+            let Some((value, _, after)) = first_word(rest) else { scope = Some("none"); break };
+            scope = Some(value);
+            rest = after;
+        }
+    }
+    if let Some(spec) = scope && let Some(at) = command.find(" -- ") {
+        let level = crate::acp::restored_scope(spec, limit);
+        command.insert_str(at, &format!(" --tools {level}"));
+    }
+}
+
 /// The session that a chat line forks and the message that it forks at (`--fork ID` and `--fork-point POINT` among Cursio's own words, the last of each as `cursio acp` takes it), or none for a
 /// line that is no chat or forks nothing. It reads the line that a pane was STARTED with (`Terminal::initial_command`): the line that a pane keeps to start a conversation again has these taken
 /// out (`fresh_chat_command`), so that the fork that a pane began with is told only by the first.
