@@ -169,6 +169,22 @@ impl ChatView {
             self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Wait for references to finish loading."), cx));
             return;
         }
+        if let Some(destination) = &row.destination {
+            if let Some(reason) = &row.cannot {
+                self.terminal.update(cx, |terminal, cx| terminal.note(reason, cx));
+                return;
+            }
+            let fresh = self.assistant_rows(&row.name, cx);
+            let targets = fresh.iter().filter_map(|other| Some((other.id.as_str(), other.destination.as_ref()?, other.cannot.is_none())));
+            if destination.resolve(&row.id, targets).is_none() {
+                let reason = fresh.iter().find(|other| other.id == row.id).and_then(|other| other.cannot.clone())
+                    .unwrap_or_else(|| tr!("Choose the assistant again. Your draft is still here.").to_string());
+                self.terminal.update(cx, |terminal, cx| terminal.note(&reason, cx));
+                self.offer(cx);
+                cx.notify();
+                return;
+            }
+        }
         let typed = &draft[range.clone()];
         // Resolve full names on either side of the chosen word before opening review.
         let mut beside: Vec<(Naming, chat_offer::AssistantRow)> = Vec::new();

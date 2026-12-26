@@ -284,6 +284,7 @@ pub enum Offer {
 /// An assistant, as the list of `@` says it (`Workspace::assistant_mentions`). The card that choosing it opens is made from the window's own record of the assistant again, never from this row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AssistantRow {
+    pub destination: Option<crate::assistants::mentions::Destination>,
     /// Its id, as the store writes it.
     pub id: String,
     pub name: String,

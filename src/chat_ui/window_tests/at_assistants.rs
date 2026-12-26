@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 fn row(id: &str, name: &str, about: &str, cannot: Option<&str>) -> AssistantRow {
-    AssistantRow { id: id.to_string(), name: name.to_string(), about: about.to_string(), whose: None, cannot: cannot.map(str::to_string) }
+    AssistantRow { destination: None, id: id.to_string(), name: name.to_string(), about: about.to_string(), whose: None, cannot: cannot.map(str::to_string) }
 }
 
 /// The name of two assistants that begin alike for a long way: a name that the list cuts, as a person makes one.

@@ -74,6 +74,7 @@ pub(super) struct Card {
     /// The assistant was not as it was when the card was first shown: this is how it is now, and it has not been handed anything.
     pub(super) changed: bool,
     /// Tab and Shift-Tab, asked for before the window root's binding of them is, for as long as the card is open (`handover_tab`).
+    source_folder: Option<std::path::PathBuf>,
     check_source: bool,
     memory: Vec<Option<(String, String)>>,
     _tab: Subscription,
@@ -170,7 +171,7 @@ impl Workspace {
                     Unusable::Agent(blocked) => why_words(&blocked.why, &choice.agent),
                     Unusable::Renamed { now } => tr_f!("It is called {now} now", now = now),
                 });
-                AssistantRow { id: choice.id.as_str().to_string(), name: choice.name, about: choice.agent, whose, cannot }
+                AssistantRow { destination: Some(choice.destination), id: choice.id.as_str().to_string(), name: choice.name, about: choice.agent, whose, cannot }
             })
             .collect()
     }
@@ -204,8 +205,13 @@ impl Workspace {
         let Some(id) = AssistantId::parse(&handing.assistant) else { return };
         let parcel = parcel_of(&handing);
         if parcel.is_empty() {
-            // Only the name was written: `@ada` asks for the conversation with it, and nothing is handed over. It opens as a press on its line opens it (a Project to allow is asked, an agent
-            // that cannot be used is mended), and the word that named it leaves the field that it was typed in, where that field still says what it said. What else was written there stays.
+            if let Err((_, words)) = self.handover_now(pane, &id, cx, |snapshot, folder, facts| handover::show(snapshot, &id, "", folder, parcel, facts)) {
+                self.say_here(words, true, cx);
+                self.focus_current(window, cx);
+                return;
+            }
+            // Only the name was written: `@ada` asks for the conversation with it, and nothing is handed over. It opens as a press on its line opens it
+            // after checking the source folder and agent, and the word that named it leaves the field that it was typed in, where that field still says what it said. What else was written there stays.
             if matches!(self.talk_to_assistant(&handing.assistant, window, cx), Said::Opened | Said::Went)
                 && let Some(from) = self.panes.get(&pane).and_then(|found| found.chat.clone())
             {
@@ -282,7 +288,7 @@ impl Workspace {
             memory.extend(std::iter::once(second).chain(&rest).map(|row| self.handover_memory(&row.preview, cx)));
         }
         let check_source = self.pending_handover(pane, &handing, &[], cx) || beside.as_ref().is_some_and(|removed| !removed.borrow().is_empty());
-        self.assistants.handing = Some(Card { check_source, memory, pane, preview, handing, also, rest, beside, focus, stand: Stand::Hand, changed, _tab: tab });
+        self.assistants.handing = Some(Card { source_folder: self.mention_folder(pane, cx), check_source, memory, pane, preview, handing, also, rest, beside, focus, stand: Stand::Hand, changed, _tab: tab });
         cx.notify();
     }
 
@@ -301,6 +307,11 @@ impl Workspace {
         // Taken at once: a second press, or a key held down, finds no card.
         let Some(mut card) = self.assistants.handing.take() else { return };
         // Recheck each recipient against its own preview.
+        if card.source_folder != self.mention_folder(card.pane, cx) {
+            self.say_here(tr!("The Project changed. Choose the assistant again.").to_string(), true, cx);
+            self.focus_current(window, cx);
+            return;
+        }
         if card.check_source && !self.pending_handover(card.pane, &card.handing, &card.beside.as_ref().map(|removed| removed.borrow().clone()).unwrap_or_default(), cx)
         {
             self.say_here(tr!("Review the updated draft and attachments before sending.").to_string(), true, cx);
