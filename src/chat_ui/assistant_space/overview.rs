@@ -1,5 +1,62 @@
 use super::{Chat, Go, Stand, Task};
 
+/// Today is capped before it reaches the page. A decision needs a destination
+/// even if every available slot was taken by an outstanding handoff.
+pub(super) fn missing_decisions<'a>(notes: &'a [super::Note], items: &[&Task]) -> Option<&'a super::Note> {
+    notes.iter().find(|note| note.waits && !items.iter().any(|item| item.go == Go::Decisions && item.key == note.key))
+}
+
+/// The header opens the existing Thread, where sign-in, retry and stop
+/// already belong to the session. Never replay a turn from the Overview.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum ThreadState {
+    Offline,
+    SignIn,
+    Working,
+    Starting,
+    Failed,
+    Current,
+}
+
+impl ThreadState {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Offline => tr!("Offline · Open Thread"),
+            Self::SignIn => tr!("Continue sign-in in Thread"),
+            Self::Working => tr!("Working"),
+            Self::Starting => tr!("Thread offline or starting"),
+            Self::Failed => tr!("Failed · Review in Thread"),
+            Self::Current => tr!("Current"),
+        }
+    }
+}
+
+pub(super) fn thread_status(log: Option<&crate::chat::ChatLog>, disconnected: bool) -> ThreadState {
+    let Some(log) = log else { return ThreadState::Offline };
+    if disconnected || log.over || log.agentless || log.asleep {
+        return ThreadState::Offline;
+    }
+    if super::connections::sign_in_pending(log) {
+        return ThreadState::SignIn;
+    }
+    if log.working.is_some() {
+        return ThreadState::Working;
+    }
+    if !log.ready || log.waking {
+        return ThreadState::Starting;
+    }
+    // A previous voice or imported failure must not mark a new session as failed.
+    let start = log.voices.last().map_or(0, |voice| voice.0).max(log.brief_rows).max(log.history);
+    if !log.items.is_filed() && start < log.items.len()
+        && *log.items.memo_for("assistant-home-failure", start, |rows| {
+            rows[start..].iter().rev().any(|item| matches!(item, crate::chat::Item::User { queued: false, .. })) && log.failed_last()
+        })
+    {
+        return ThreadState::Failed;
+    }
+    ThreadState::Current
+}
+
 /// Today also carries suggested decisions. After those and open questions,
 /// retain the Tasks list order so blocked work precedes routine progress.
 pub(super) fn priorities<'a>(today: &'a [Task], tasks: &'a [Task], limit: usize) -> Vec<&'a Task> {
@@ -62,6 +119,36 @@ mod tests {
             binding: key.into(), title: String::new(), agent: String::new(), project: String::new(),
             at: None, here, retired: false,
         }
+    }
+
+    #[test]
+    fn reconnecting_clears_the_outage_and_does_not_change_another_home() {
+        let mut log = crate::chat::ChatLog::default();
+        log.ready = true;
+        assert_eq!(thread_status(None, false), ThreadState::Offline);
+        for _ in 0..2 {
+            assert_eq!(thread_status(Some(&log), true), ThreadState::Offline);
+            assert_eq!(thread_status(Some(&log), false), ThreadState::Current);
+            log.over = true;
+            assert_eq!(thread_status(Some(&log), false), ThreadState::Offline);
+            log.over = false;
+        }
+    }
+
+    #[test]
+    fn a_full_queue_still_routes_unseen_decisions_even_with_colliding_keys() {
+        let mut notes = [super::super::Note {
+            key: "shared".into(), words: String::new(), waits: true, required: false, at: 1,
+        }];
+        let mut row = Task {
+            key: notes[0].key.clone(), title: String::new(), stand: Stand::NeedsYou(crate::assistant_space::Need::Yes),
+            executor: String::new(), caller: None, at: 1, go: Go::Task(notes[0].key.clone()),
+        };
+        assert_eq!(missing_decisions(&notes, &[&row]), Some(&notes[0]));
+        row.go = Go::Decisions;
+        assert!(missing_decisions(&notes, &[&row]).is_none());
+        notes[0].waits = false;
+        assert!(missing_decisions(&notes, &[]).is_none());
     }
 
     #[test]

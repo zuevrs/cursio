@@ -13,6 +13,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_full_queue_stops_before_reading_any_more_tasks() {
+        let tasks = [1, 2, 3];
+        let first = highlights(&[], &tasks, |item| {
+            assert_eq!(*item, 1);
+            true
+        }, 1);
+        assert_eq!(first, [&1]);
+        assert!(highlights(&tasks, &tasks, |_| unreachable!(), 0).is_empty());
+    }
+
+    #[test]
     fn repeated_outcomes_leave_room_for_other_work() {
         let tasks = [1, 1, 2, 3];
         let rows = highlights(&[3], &tasks, |item| *item == 3, 3);
@@ -53,20 +64,19 @@ mod tests {
 /// Keep pending decisions ahead of running tasks and recent outcomes.
 pub(super) fn highlights<'a, T: PartialEq>(today: &'a [T], tasks: &'a [T], active: impl Fn(&T) -> bool, limit: usize) -> Vec<&'a T> {
     let mut rows = Vec::new();
-    for item in today.iter().chain(tasks).filter(|item| active(item)) {
-        if rows.len() == limit {
-            return rows;
-        }
-        if !rows.contains(&item) {
-            rows.push(item);
-        }
+    // The limit counts distinct destinations. Check it before looking for
+    // another match, even when a long history contains no other questions.
+    if limit == 0 {
+        return rows;
     }
-    for item in tasks.iter().filter(|item| !active(item)) {
-        if rows.len() == limit {
-            break;
-        }
+    let questions = today.iter().chain(tasks).filter(|item| active(item));
+    let others = tasks.iter().filter(|item| !active(item));
+    for item in questions.chain(others) {
         if !rows.contains(&item) {
             rows.push(item);
+            if rows.len() == limit {
+                break;
+            }
         }
     }
     rows
