@@ -1087,7 +1087,7 @@ impl Workspace {
         let when = self.notes_well(&card.when, "assistant-notes-wake-when", window, cx);
         let times: Vec<gpui_kit::AnyElement> = [
             ("weekdays", tr!("Weekdays"), WHEN_WEEKDAYS),
-            ("minute", tr!("Every minute"), "every 1m"),
+            ("minute", tr!("Every minute"), crate::assistant_triggers::event::WHEN_MINUTE),
             ("daily", tr!("Daily"), crate::assistant_triggers::event::WHEN_DAILY),
             ("hourly", tr!("Hourly"), WHEN_HOURLY),
             ("4h", tr!("Every 4 hours"), crate::assistant_triggers::event::WHEN_FOUR_HOURS),

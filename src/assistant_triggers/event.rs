@@ -32,6 +32,7 @@ pub const GITHUB_AT_ONCE: usize = 1;
 pub const WHEN_DAILY: &str = "daily 09:00";
 pub const WHEN_WEEKDAYS: &str = "weekdays 09:00";
 pub const WHEN_FOUR_HOURS: &str = "every 4h";
+pub const WHEN_MINUTE: &str = "every 1m";
 pub const WHEN_HOURLY: &str = "every 1h";
 pub const WHEN_FILES: &str = r#"on file_changed "src/**""#;
 

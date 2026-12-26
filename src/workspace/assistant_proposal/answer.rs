@@ -4,11 +4,14 @@ use crate::chat::{How, Item};
 /// cannot stand in for speech, even when they contain the same words.
 pub(super) fn completed(rows: &[Item]) -> Option<&str> {
     let mut answer = None;
-    for row in rows {
+    for (index, row) in rows.iter().enumerate() {
         match row {
             Item::Thought(_) | Item::Note { bad: false, .. } => {}
             Item::Said(text) if answer.is_none() => answer = Some(text.as_str()),
-            Item::Footer { how: How::Fine, .. } => return answer,
+            Item::Footer { how: How::Fine, .. } => {
+                // A late completion may already be followed by another turn.
+                return answer.filter(|_| !rows[index+1..].iter().any(|r| matches!(r, Item::User { .. } | Item::Said(_) | Item::Footer { .. })));
+            }
             _ => return None,
         }
     }
@@ -35,6 +38,7 @@ mod tests {
             vec![reply(), end(How::Stopped), reply(), end(How::Fine)],
             vec![reply(), end(How::Failed)],
             vec![reply(), reply(), end(How::Fine)],
+            vec![reply(), end(How::Fine), reply()],
             vec![Item::Note { text: String::new(), bad: true }, reply(), end(How::Fine)],
         ] {
             assert!(completed(&rows).is_none());

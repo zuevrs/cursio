@@ -327,7 +327,7 @@ impl Dispatcher<'_> {
             first_message: &message,
         };
         if op.access == Access::Edit {
-            let saved = self.task(&op.id).map_err(nothing)?;
+            let saved = self.task(&op.id).map_err(|fault| nothing(fault.into()))?;
             if !in_scope(&saved, &folder, true) {
                 return Err(nothing(Refused::Isolation("could not verify the Worktree or its starting commit".into())));
             }

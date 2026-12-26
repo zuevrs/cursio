@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 const LIMIT: u64 = 128 * 1024;
 
-pub(super) fn allowed(root: &Path) -> bool {
+pub(crate) fn allowed(root: &Path) -> bool {
     root.is_absolute() && root.parent().is_some()
         && !root.iter().any(|part| part.eq_ignore_ascii_case("assistant-homes"))
         && !crate::procinfo::home().is_some_and(|home| {
@@ -54,17 +54,17 @@ fn locate(root: &Path, relative: &Path) -> Option<PathBuf> {
     (crate::os_fs::canonical(&found).ok()? == found).then_some(found)
 }
 
-pub(super) fn resolve(root: &Path, relative: &str) -> Option<PathBuf> {
+pub(crate) fn resolve(root: &Path, relative: &str) -> Option<PathBuf> {
     let found = locate(root, Path::new(relative))?;
     metadata(&found)?.is_file().then_some(found)
 }
 
-pub(super) struct Listing {
+pub(crate) struct Listing {
     pub entries: Vec<(bool, String)>,
     pub limited: bool,
 }
 
-pub(super) fn list(root: &Path, folder: &Path, filter: &str) -> Option<Listing> {
+pub(crate) fn list(root: &Path, folder: &Path, filter: &str) -> Option<Listing> {
     let dir = locate(root, folder)?;
     let mut items = dir.read_dir().ok()?;
     let mut entries = Vec::new();
@@ -82,13 +82,13 @@ pub(super) fn list(root: &Path, folder: &Path, filter: &str) -> Option<Listing> 
     Some(Listing { entries, limited: items.next().is_some() })
 }
 
-pub(super) enum Preview {
+pub(crate) enum Preview {
     Text(String),
     Large,
     Binary,
 }
 
-pub(super) fn inspect(root: &Path, name: &str) -> Option<Preview> {
+pub(crate) fn inspect(root: &Path, name: &str) -> Option<Preview> {
     let path = resolve(root, name)?;
     let before = metadata(&path)?;
     if before.len() > LIMIT { return Some(Preview::Large) }

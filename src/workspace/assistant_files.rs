@@ -6,7 +6,7 @@ use crate::assistant_tasks::evidence::{Facts, GitWitness, Reach, WorktreeId, ass
 use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::record::Operation;
 use std::path::{Path, PathBuf};
-mod path;
+use crate::assistants::project_files as path;
 mod rows;
 
 #[derive(Clone, PartialEq, Eq)]

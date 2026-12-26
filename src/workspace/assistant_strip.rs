@@ -607,6 +607,7 @@ impl Workspace {
         let theme = self.theme;
         let owner = cx.entity().downgrade();
         let id = id.clone();
+        let folders: Vec<_> = one.allowed.iter().map(|place| (place.clone(), self.assistant_folder_choice(one, &place.root))).collect();
         let title = format!("{} · {}", one.name, tr!("Home"));
         let start = matches!(act, Act::Allow(_)) || (matches!(act, Act::Begin { .. }) && one.allowed.len() == 1);
         let repair = matches!(act, Act::Repair { .. });
@@ -629,12 +630,10 @@ impl Workspace {
                 }).ok();
             }));
             let mut menu = menu;
-            if one.allowed.len() > 1 {
-                for (index, place) in one.allowed.iter().enumerate() {
+            if folders.len() > 1 {
+                for (index, (grant, label)) in folders.iter().cloned().enumerate() {
                     let target = id.clone();
-                    let grant = place.clone();
                     let open = owner.clone();
-                    let label = self.assistant_folder_choice(one, &place.root);
                     menu = menu.item(controls::menu_item(move |_, _| {
                         probe::named(controls::menu_line(label.clone(), Default::default(), true, theme), || format!("assistant-home-folder-{index}"))
                     }).on_click(move |_, window, cx| {

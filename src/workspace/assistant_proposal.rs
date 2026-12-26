@@ -50,11 +50,6 @@ impl Turn {
         if text.contains(reply.trim()) {
             return None;
         }
-        // A delayed end can arrive after another user row or a second answer.
-        // Never attribute a prefix of that transcript to this watch.
-        if rows.any(|row| matches!(row, Item::User { .. } | Item::Said(_) | Item::Footer { .. })) {
-            return None;
-        }
         let words = suggestion(reply)?;
         let message = log.items.iter().take(self.at + 1).filter(|row| matches!(row, Item::User { queued: false, .. })).count();
         Some((words, u32::try_from(message).ok()?))

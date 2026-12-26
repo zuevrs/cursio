@@ -509,7 +509,7 @@ impl Workspace {
         );
         let go_id = "assistant-allow-go";
         let go = probe::named(
-            widgets::button(go_id, if card.origin.is_some() { tr!("Allow Project") } else { tr!("Allow & open") }, widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| { // words-allow: the label that the owner chose for this button
+            widgets::button(go_id, if card.origin.is_some() { tr!("Allow Project") } else { tr!("Allow & open") }, widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.assistant_allow_confirm(window, cx);
             })),
