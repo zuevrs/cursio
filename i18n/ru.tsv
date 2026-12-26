@@ -12675,12 +12675,9 @@ That file is not in its Worktree any more	Этого файла в её рабо
 Bring this Thread in front to speak to its agent	Выведите этот Тред на передний план, чтобы говорить с его агентом
 Hands-free	Без рук
 Hear the voice	Послушать голос
-Call settings	Настройки звонка
 Mode: {mode}	Режим: {mode}
 Speed: {speed}	Скорость: {speed}
-Not while you talk	Не во время речи
 From your next words	Со следующих ваших слов
-From the next reply	Со следующего ответа
 Microphone and speech access	Доступ к микрофону и распознаванию
 The voice can be heard when you have finished talking	Голос можно послушать, когда вы договорите
 Search voices	Поиск голосов
@@ -12825,7 +12822,6 @@ All Projects	Все Проекты
 Adding memory includes all required rules for this task. Removing notes keeps those rules.	При добавлении памяти в задачу попадают все обязательные правила. Они сохраняются при исключении заметок.
 No memory selected. Add {assistant}’s decisions for this task only.	Память не выбрана. Решения ассистента {assistant} можно добавить только для этой задачи.
 
-A request needs your approval or a matching rule.	Нужно ваше согласие или подходящее правило.
 Account selection is saved locally. Check your connection and retry the agent check.	Выбор аккаунта хранится на этом компьютере. Проверьте соединение и повторите проверку агента.
 Adapter and session note	Адаптер и заметка в начале сессии
 Add a project to choose an account for it.	Добавьте проект, чтобы выбрать для него аккаунт.
@@ -12860,19 +12856,16 @@ Choose a time or a file change in this window.	В этом окне выбери
 Choose a trusted executable and .onnx model with its .onnx.json file. Then select Piper	Выберите доверенную программу, модель .onnx и соседний файл .onnx.json. Затем выберите Piper
 Choose local Piper files below to enable the engine switch	Выберите файлы Piper ниже, чтобы включить переключатель движка
 Codex subscription voice	Голос по подписке Codex
-Configured Automations can also request tasks.	Настроенные автоматизации тоже могут запрашивать задачи.
 Confirm revocation	Подтвердить отзыв
 Instructions for replies	Правила общения
 Copy needs empty fields, local time and a single line of instructions.	Для копирования нужны пустые поля, местное время и одна строка инструкций.
 Copy to draft	В черновик
 Sign-in did not open. Check the folder and try again.	Не удалось открыть вход для этой папки. Проверьте папку и повторите попытку.
 The agent did not respond. {then}	Не удалось связаться с агентом. {then}
-Access is unchanged. Reopen Permissions and check the rule or task.	Не удалось отозвать. Откройте разрешения и проверьте правило или задачу.
 Could not save notification settings	Не удалось сохранить настройки уведомлений
 The avatar was not saved	Не удалось сохранить аватар
 The retry was not saved. Check storage and try again.	Не удалось сохранить повторную попытку. Проверьте свободное место и попробуйте снова.
 {agent} did not sign {account} out. {then}	Не удалось выйти из аккаунта {account} в {agent}. {then}
-Current Project · {folder}	Текущий проект · {folder}
 Do	Управлять
 Downloads an adapter	Загрузит адаптер
 Edit in a separate Worktree	Правки в отдельном Рабочем дереве
@@ -12894,7 +12887,6 @@ Invalid assistant ID	Некорректный идентификатор асс�
 Lightning	Молния
 Listen in: {language}	Язык распознавания: {language}
 Local Piper files	Локальные файлы Piper
-Local time · {when}	Местное время · {when}
 Message	Сообщение
 Model file	Файл модели
 Move group	Переместить группу
@@ -12918,7 +12910,6 @@ Other settings changed. Review your edits and save again.	Другие наст�
 Permission needed	Нужно разрешение
 Permission records incomplete. Refresh to retry.	Данные о правах неполные. Обновите список.
 Permission revoked	Разрешение отозвано
-Permissions changed. Open Permissions again.	Права изменились. Снова откройте разрешения.
 Personality	Характер
 Personality and memory	Характер и память
 Piper	Piper
@@ -12970,13 +12961,10 @@ Task · Templates append to your instructions	Задача · Шаблоны д�
 Tasks in this Project	Задачи этого проекта
 The original Thread ended. Review the task in the current Thread before adding it.	Исходный Тред завершён. Проверьте задачу в текущем Треде перед добавлением.
 These instructions go to the agent in new Threads. Keep passwords and keys out.	Агент получит эти инструкции в новых Тредах. Не вводите пароли и ключи.
-These rules cover handoffs on this Computer.	Правила действуют при передаче задач на этом компьютере.
 This assistant is paused	Работа ассистента приостановлена
-This result is no longer current. Check the task and reopen Files.	Результат устарел. Проверьте задачу и снова откройте файлы.
 This rule is unavailable. Reopen Background to refresh the list.	Правило недоступно. Заново откройте фоновую работу, чтобы обновить список.
 This task is unavailable	Задача недоступна
 Thread access unavailable	Тред недоступен
-Thread tools follow the agent’s own permissions.	Инструменты Треда используют разрешения самого агента.
 Try a shorter passage with Piper	Попробуйте прочитать более короткий отрывок через Piper
 Try runs the configured local model. Read aloud uses the system voice	Проба запускает локальную модель. Для чтения вслух используется системный голос
 Unavailable here	Здесь недоступно
@@ -12989,11 +12977,8 @@ Voice unavailable. Choose Service default in Settings → Dictation and retry.	�
 Wait for references to finish loading.	Дождитесь загрузки ссылок.
 Watch for changes in {pattern}	Следить за изменениями в {pattern}
 Which item? Say its role and name or position, for example the second button.	Какой элемент? Назовите его тип и название или позицию, например «вторая кнопка».
-Who can ask	Кто может обращаться
-You can ask in this assistant’s Threads.	Вы можете писать в Тредах этого помощника.
 Your unsaved edit	Ваша несохранённая правка
 {left} uses left	Осталось применений: {left}
-{name} · {count} allowed Projects	{name} · Доступные проекты: {count}
 {project} follows the default account ({account}).	Проект {project} использует аккаунт по умолчанию ({account}).
 {project} uses {account} even at a limit. Default for new Threads: {other}.	При достижении лимита проект {project} сохраняет аккаунт {account}. Для новых Тредов по умолчанию используется {other}.
 
@@ -13164,7 +13149,7 @@ Invalid task request file	Неверный файл запроса задачи
 This request has expired	Срок действия запроса истёк
 This request belongs to another assistant or Thread	Запрос относится к другому ассистенту или Треду
 The assistant needs an answer before work can continue	Чтобы продолжить работу, помощнику нужен ответ
-Check the Worktree and the approved folder, then ask the helper to try again	Проверьте Worktree и разрешённую папку, затем попросите помощника повторить попытку
-The helper finished in a different folder. Check its Thread and try again	Помощник завершил работу в другой папке. Проверьте его Thread и повторите попытку
+Check the Worktree and the approved folder, then ask the helper to try again	Проверьте Рабочее дерево и разрешённую папку, затем попросите помощника повторить попытку
+The helper finished in a different folder. Check its Thread and try again	Помощник завершил работу в другой папке. Проверьте его Тред и повторите попытку
 Piper · {info}	Piper · {info}
 Search history	Поиск по истории
