@@ -304,7 +304,7 @@ impl Workspace {
     /// A line of a task was pressed: the record is read again, and only a task that this assistant still owns in this Project is gone to. A question is asked in the Thread of the task. A yes, or what became of a
     /// start that cannot be proven, stands as a card over the field of the conversation that handed the task over. A result, or how the work stands, is the line that the conversation told it by, where
     /// that conversation is open here, and else the Thread of the task.
-    fn space_open_task(&mut self, pane: PaneId, tie: &super::assistants::Of, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn space_open_task(&mut self, pane: PaneId, tie: &super::assistants::Of, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let task = OperationId::parse(key).and_then(|id| self.delegate.stores.tasks.read().get(&id).cloned());
         let Some(task) = task else {
             return self.space_says(tr!("That task is not there any more").to_string(), cx);

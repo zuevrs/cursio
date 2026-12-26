@@ -1881,3 +1881,10 @@ mod evidence;
 mod last_turn;
 #[cfg(all(test, feature = "offscreen"))]
 mod tests;
+
+impl Workspace {
+    pub(super) fn access_withdraw_orphans(&self) {
+        with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.withdraw_orphans());
+        self.delegate.forget();
+    }
+}

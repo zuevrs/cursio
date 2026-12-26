@@ -416,7 +416,7 @@ impl Handoffs<'_> {
     /// Takes back the tasks that wait for a yes, or were ready to start under one, when the yes ended since: it was taken back, said no to, or ran out unused. Nothing would start them (`Covering`
     /// refuses), no card is drawn for a yes that has ended and none can be said to it, so they are not left looking ready or asking, holding one of the assistant's places for waiting handoffs, or
     /// holding the place of the run of an Automation that made them. A task that works, or that has been tried, is not reached.
-    fn withdraw_orphans(&self) {
+    pub(crate) fn withdraw_orphans(&self) {
         let orphans: Vec<OperationId> = {
             let book = self.grants.read();
             let tasks = self.tasks.read();
