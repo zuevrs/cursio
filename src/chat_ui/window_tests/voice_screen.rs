@@ -228,6 +228,7 @@ fn a_window_shown_from_the_call_strip_is_taken_back_when_that_call_ends(cx: &mut
 
 #[gpui_kit::test]
 fn the_composer_screen_control_is_hidden_during_a_call(cx: &mut TestAppContext) {
+    let _connected = Connected::held();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex")]);
     show(cx, handle, &view, Some(model("Codex", snapshot(Phase::Idle))));
     let open = draw_thread(cx, handle);
