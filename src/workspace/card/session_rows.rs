@@ -642,6 +642,20 @@ impl Workspace {
         crate::chat_states::cold::age_of(sessions::wall_now(), past.at)
     }
 
+    pub(in crate::workspace) fn thread_marks(&self, agent: &str, session: &str, at: Option<SystemTime>) -> (String, bool) {
+        let key = session_marks::key_of(agent, session);
+        let archived = self.files.card.marks.standing(&key, at).in_the_fold();
+        (key, archived)
+    }
+
+    pub(in crate::workspace) fn edit_thread_marks(&mut self, key: &str, name: Option<&str>, archive: bool, cx: &mut Context<Self>) {
+        if let Some(text) = name {
+            self.mark_session(key, Edit::Name(crate::tabs::clean_name(text)), cx);
+        } else {
+            self.set_session_archived(key, archive, cx);
+        }
+    }
+
     /// Two agents can use the same conversation id. Only the matching provider can name an assistant's Thread.
     pub(in crate::workspace) fn assistant_session_row(&self, agent: &str, session: &str) -> Option<&sessions::Past> {
         let product = sessions::Product::try_from(crate::vendors::by_key(agent)?).ok()?;
