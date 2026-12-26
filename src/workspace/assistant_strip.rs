@@ -53,6 +53,7 @@ pub(super) fn height(lines: usize, can_make: bool) -> f32 {
 }
 
 mod conversations;
+mod repair;
 pub(super) use conversations::Branches;
 use conversations::{toggle, RECENT};
 mod group_menu;
@@ -566,6 +567,9 @@ impl Workspace {
         use super::assistants::Act;
         let snapshot = self.assistants.store.read();
         let Some(one) = snapshot.get(id).filter(|one| one.is_active() && self.machine.is_none()) else { return };
+        if self.repair_from_sidebar(one, window, cx) {
+            return;
+        }
         if one.allowed.len() <= 1 && self.show_current_home(id, window, cx) {
             if let Some(tab) = self.tabs.get(self.active)
                 && let Some(chat) = self.panes.get(&tab.focused).and_then(|pane| pane.chat.as_ref())
@@ -951,6 +955,35 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui_kit::test]
+    fn repair_before_folder_choice_keeps_the_open_draft_until_cancel(cx: &mut gpui_kit::TestAppContext) {
+        use crate::testkit::assistants::{personal, seat};
+        use crate::assistants::record::Draft;
+        use crate::workspace::assistants_tests::{changed, counts, scene, with};
+        use crate::workspace::profile_tab::NoProgramsOnPath;
+
+        let _no_path = NoProgramsOnPath::new();
+        let (opened, store) = scene(cx, "rail-repair", &[(182301, "one")]);
+        let (_guard, handle, ws, _clock) = opened;
+        let make = |name| store.create(Draft { talks: seat("retired-card"), ..personal(name) }).unwrap();
+        let first = make("Ada");
+        let second = make("Kit");
+        changed(cx, &ws);
+        let before = counts(cx, &ws);
+        with(cx, handle, &ws, |ws, window, cx| {
+            let press = |ws: &mut Workspace, id: &AssistantId, window: &mut Window, cx: &mut Context<Workspace>| {
+                ws.rail_home(id, window.mouse_position(), window, cx);
+                ws.assistants.sheet.as_ref().unwrap().name.entity_id()
+            };
+            let draft = press(ws, &first, window, cx);
+            assert_eq!(press(ws, &first, window, cx), draft);
+            assert_eq!(press(ws, &second, window, cx), draft);
+            ws.leave_assistant_sheet(window, cx);
+            assert_ne!(press(ws, &second, window, cx), draft);
+        });
+        assert_eq!(counts(cx, &ws), before);
+    }
 
     #[test]
     fn a_new_conversation_cannot_interrupt_work_or_a_question() {
