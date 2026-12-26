@@ -96,35 +96,34 @@ impl Output {
 
     pub(super) fn busy(&self) -> bool {
         let Some(expected) = self.expected else { return false };
-        // A buffer can be returned before its sound reaches the speakers. Prefer the device clock.
-        // On device loss, never strand the conversation waiting for a callback that won't arrive.
-        let now = Instant::now();
-        if now >= expected + Duration::from_secs(2) {
-            if self.pending(expected, now) { self.stalled.set(true); }
-            return false;
-        }
-        self.pending(expected, now)
-    }
-
-    /// Check after busy returns false. A wedged device has not delivered the reply.
-    pub(super) fn failed(&self) -> bool {
-        self.stalled.get()
-    }
-
-    fn pending(&self, expected: Instant, now: Instant) -> bool {
-        if self.free[..self.buffers.len()].iter().any(|f| !f.load(Ordering::Acquire)) {
-            return true;
-        }
-        if let Some(end) = self.end_sample {
+        let returned = self.free[..self.buffers.len()].iter().all(|f| f.load(Ordering::Acquire));
+        let position = self.end_sample.filter(|_| returned).and_then(|end| {
             let mut stamp = Stamp::default();
-            if unsafe { AudioQueueGetCurrentTime(self.queue, null(), &mut stamp, null_mut()) } == 0
-                && let Some(sample) = stamp.sample()
-            {
-                return sample < end;
+            let mut discontinuity = 0;
+            // SAFETY: the queue is live and both output pointers refer to writable storage.
+            let status = unsafe { AudioQueueGetCurrentTime(self.queue, null(), &mut stamp, &mut discontinuity) };
+            if status != 0 || discontinuity != 0 { return None }
+            stamp.sample().map(|sample| sample >= end)
+        });
+        match drain(returned, position, Instant::now() >= expected + Duration::from_secs(2)) {
+            None => true,
+            Some(delivered) => {
+                self.stalled.set(!delivered);
+                false
             }
         }
-        now < expected + Duration::from_millis(100)
     }
+
+    /// Check only once the producer has ended and the queue is quiet.
+    pub(super) fn failed(&self) -> bool {
+        self.stalled.get() || self.low.is_some() || self.expected.is_none()
+    }
+}
+
+// Buffer reuse can precede audible playback. A deadline releases the turn but cannot confirm delivery.
+fn drain(returned: bool, at_end: Option<bool>, expired: bool) -> Option<bool> {
+    if returned && at_end == Some(true) { return Some(true); }
+    expired.then_some(false)
 }
 
 impl Drop for Output {
@@ -235,3 +234,6 @@ mod tests {
         assert_eq!(count, 2);
     }
 }
+
+#[cfg(test)]
+mod final_audio;

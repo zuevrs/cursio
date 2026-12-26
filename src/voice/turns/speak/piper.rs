@@ -179,6 +179,8 @@ impl Reply {
     pub(super) fn poll(&mut self) -> Option<Spoke> {
         let failed = Some(Spoke::Failed(NoVoice::Unavailable));
         while !self.done {
+            let limit = if self.output.is_none() { FIRST } else { TOTAL };
+            if self.start.elapsed() >= limit { return failed; }
             match self.receive.try_recv() {
                 Ok(Chunk::Pcm(rate, bytes)) => {
                     let first = self.output.is_none();
@@ -189,8 +191,6 @@ impl Reply {
                 }
                 Ok(Chunk::End) => self.done = true,
                 Err(TryRecvError::Disconnected) => return failed,
-                Err(TryRecvError::Empty) if self.start.elapsed() >= TOTAL
-                    || self.output.is_none() && self.start.elapsed() >= FIRST => return failed,
                 Err(TryRecvError::Empty) => return None,
             }
         }
@@ -207,3 +207,6 @@ impl Drop for Reply {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod delayed;
