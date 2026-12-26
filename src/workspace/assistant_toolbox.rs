@@ -239,7 +239,7 @@ impl Workspace {
                                         this.say_here(message.to_string(), result.is_err(), cx);
                                         cx.notify();
                                     }
-                                    Door::Customize(kind) => cx.emit(WorkspaceEvent::Customize(Some(kind), Some(agent))),
+                                    Door::Customize(kind) => cx.emit(WorkspaceEvent::Customize(Some(*kind), Some(agent))),
                                     Door::Tools => cx.emit(WorkspaceEvent::Tools),
                                     Door::Agent => cx.emit(WorkspaceEvent::AgentSettings(agent)),
                                     Door::Back => this.focus_current(window, cx),
