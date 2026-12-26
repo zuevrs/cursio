@@ -1,0 +1,152 @@
+//! Each field has a four-digit UTF-8 byte count. No escaping, optional tail or
+//! extension map. Even a cut in the last field invalidates the entire line.
+const PREFIX: &str = "cursio:role:v2/";
+const LIMITS: [usize; 3] = [1024, 4096, 4096];
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Words {
+    pub name: String,
+    pub role: String,
+    pub instructions: String,
+}
+
+impl Words {
+    pub fn fields(&self) -> [&str; 3] {
+        [&self.name, &self.role, &self.instructions]
+    }
+
+    pub fn toggled(&self, source: &Self, index: usize) -> Self {
+        let mut next = self.clone();
+        let field = match index {
+            0 => &mut next.name,
+            1 => &mut next.role,
+            2 => &mut next.instructions,
+            _ => return next,
+        };
+        if field.is_empty() {
+            *field = source.fields()[index].to_owned();
+        } else {
+            field.clear();
+        }
+        next
+    }
+
+    fn valid(&self) -> bool {
+        let fields = self.fields();
+        fields.iter().any(|s| !s.is_empty()) && fields.into_iter().zip(LIMITS).all(|(s, limit)| {
+            s.len() <= limit && s.trim() == s && !s.chars().any(|c| {
+                c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+            })
+        })
+    }
+
+    pub fn encode(&self) -> Option<String> {
+        if !self.valid() {
+            return None;
+        }
+        let mut line = PREFIX.to_owned();
+        for field in self.fields() {
+            line.push_str(&format!("{:04x}", field.len()));
+            line.push_str(field);
+        }
+        Some(line)
+    }
+
+    pub fn decode(text: &str) -> Option<Self> {
+        if text.len() > PREFIX.len() + 12 + LIMITS.iter().sum::<usize>() {
+            return None;
+        }
+        let mut rest = text.strip_prefix(PREFIX)?;
+        let mut words = Self::default();
+        for (field, limit) in [&mut words.name, &mut words.role, &mut words.instructions].into_iter().zip(LIMITS) {
+            let (size, tail) = rest.split_at_checked(4)?;
+            if !size.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f')) {
+                return None;
+            }
+            let len = usize::from_str_radix(size, 16).ok()?;
+            if len > limit {
+                return None;
+            }
+            let (value, tail) = tail.split_at_checked(len)?;
+            *field = value.to_owned();
+            rest = tail;
+        }
+        (rest.is_empty() && words.valid()).then_some(words)
+    }
+}
+
+/// Cloned menu callbacks share a single delivery, including reentrant clicks.
+pub(super) struct Once<T>(std::rc::Rc<std::cell::Cell<Option<T>>>);
+
+impl<T> Clone for Once<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<T> Once<T> {
+    pub fn new(value: T) -> Self {
+        Self(std::rc::Rc::new(std::cell::Cell::new(Some(value))))
+    }
+
+    pub fn take(&self) -> Option<T> {
+        self.0.take()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exact_unicode_and_one_delivery() {
+        let words = Words { name: "👩🏽‍💻".into(), role: "A:b/日本語".into(), instructions: "e\u{301}  «/0000»".into() };
+        let line = words.encode().unwrap();
+        let pending = Once::new(Words::decode(&line));
+        assert_eq!(pending.clone().take(), Some(Some(words)));
+        assert_eq!(pending.take(), None);
+        for (end, _) in line.char_indices() {
+            assert!(Words::decode(&line[..end]).is_none());
+        }
+        for tail in [" ", "\n", "/host", "0000", "?permissions=all"] {
+            assert!(Words::decode(&format!("{line}{tail}")).is_none());
+        }
+        for bad in ["0001é00000000", "+001a00000000", "000000000000", "ffff", "0001\000000000", "0003\u{202e}00000000"] {
+            assert!(Words::decode(&format!("{PREFIX}{bad}")).is_none());
+        }
+        assert!(Words::decode(&line.replace("v2/", "v3/")).is_none());
+    }
+
+    #[test]
+    fn only_selected_fields_survive() {
+        let source = Words { name: "Ada".into(), role: "Check".into(), instructions: "Ask first".into() };
+        for mask in 0..8 {
+            let mut selected = Words::default();
+            for index in 0..3 {
+                if mask & (1 << index) != 0 {
+                    selected = selected.toggled(&source, index);
+                }
+            }
+            if mask == 0 {
+                assert!(selected.encode().is_none());
+                continue;
+            }
+            let line = selected.encode().unwrap();
+            for (index, field) in source.fields().into_iter().enumerate() {
+                assert_eq!(line.contains(field), mask & (1 << index) != 0);
+                assert_eq!(selected.toggled(&source, index).toggled(&source, index), selected);
+            }
+            assert_eq!(Words::decode(&line), Some(selected));
+        }
+    }
+
+    #[test]
+    fn byte_limits_on_both_paths() {
+        let mut words = Words { name: "é".repeat(512), role: "字".repeat(1365), instructions: "🙂".repeat(1024) };
+        assert_eq!(Words::decode(&words.encode().unwrap()), Some(words.clone()));
+        words.name.push('x');
+        assert!(words.encode().is_none());
+        assert!(Words::decode(&format!("{PREFIX}0401{}00000000", words.name)).is_none());
+        assert!(Words::decode(&"x".repeat(100_000)).is_none());
+    }
+}
