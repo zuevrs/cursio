@@ -75,6 +75,7 @@ impl ChatView {
             (tr!("General"), vec![
                 ("assistant-space-edit", assets::PENCIL, tr!("Name and role"), Act::Edit),
                 ("assistant-space-agent", assets::BOT, tr!("Agent and model"), Act::Agent),
+                ("assistant-space-computer", assets::DESKTOP, tr!("Computer"), Act::Computer),
                 ("assistant-space-project", assets::FOLDER, tr!("Project"), Act::Project),
                 ("assistant-space-files", assets::FILE, tr!("Files and changes"), Act::Files),
             ]),

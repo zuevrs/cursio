@@ -58,6 +58,7 @@ pub enum Act {
     Access,
     Files,
     ShareRole,
+    Computer,
     Toolbox,
     ReviewMemory,
     ConfirmedThread(assistant_command::Target),

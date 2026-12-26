@@ -294,6 +294,7 @@ impl Workspace {
             SpaceAct::Access => self.assistant_access(pane, window, cx),
             SpaceAct::Files => self.assistant_files(pane, window, cx),
             SpaceAct::ShareRole => self.assistant_share(pane, window, cx),
+            SpaceAct::Computer => self.assistant_computer(pane, window, cx),
             SpaceAct::Toolbox => self.assistant_toolbox(pane, window, cx),
             SpaceAct::ReviewMemory => self.assistant_review(pane, window, cx),
             SpaceAct::Avatar => self.assistant_identity_menu(pane, window, cx),

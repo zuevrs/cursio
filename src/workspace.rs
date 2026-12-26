@@ -1644,6 +1644,7 @@ mod assistant_toolbox;
 mod assistant_files;
 mod assistant_space;
 mod assistant_share;
+mod assistant_computer;
 mod assistant_persona;
 mod assistants;
 // `Make an automation…` in the menu of a message: the Thread's folder, agent and Computer are read for the draft that the settings open (`automate.rs`).
