@@ -22,6 +22,8 @@
 
 mod editor;
 mod review;
+mod recovery;
+use recovery::available;
 
 use super::assistant_notes::{Card, dollars, outcome_words, sentence};
 use super::delegate::wake::Clock;
@@ -175,6 +177,10 @@ pub(super) trait Wake {
     fn project_runs(&self, who: &AssistantId, project: &ProjectId, tasks: &[crate::assistant_tasks::record::Operation]) -> Vec<Row>;
     /// A person's press. What is refused comes back as it was said.
     fn act(&self, id: &TriggerId, what: Do, now: i64) -> Result<(), WakeFault>;
+    /// Only the driver knows which offer this press actually created.
+    fn request_run(&self, id: &TriggerId, what: Do, now: i64) -> Result<Option<u64>, WakeFault> {
+        self.act(id, what, now).map(|_| None)
+    }
     /// Read the original instructions on a copy or check-in request, never on a render.
     fn original(&self, _id: &TriggerId) -> Option<crate::assistant_triggers::record::Trigger> {
         None
@@ -476,16 +482,7 @@ pub(super) fn lines_of(wake: &Wakes, now: i64) -> Vec<(String, Say)> {
     if status.counts.repeats > 0 {
         out.push((tr_n!(status.counts.repeats, "The same event came {n} more time and was left alone", "The same event came {n} more times and was left alone"), Say::Quiet));
     }
-    if let Some(missed) = &status.missed {
-        out.push((
-            tr_n!(
-                missed.count,
-                "{n} moment passed while the Computer was off or asleep: nothing was run for it",
-                "{n} moments passed while the Computer was off or asleep: nothing was run for them"
-            ),
-            Say::Quiet,
-        ));
-    }
+    out.extend(missed_notice(status));
     out.extend(details);
     // What the runs cost: none asked of a model is a certain nothing, and a run whose cost nobody said is not that.
     let spent = &status.cost;
@@ -527,6 +524,18 @@ fn same_block(who: &Who, stop: &RunStop) -> bool {
     matches!((who, stop), (Who::Cannot(first), RunStop::Cannot(second)) if first == second)
 }
 
+fn missed_notice(status: &Status) -> Option<(String, Say)> {
+    let missed = status.missed.as_ref()?;
+    Some((
+        tr_n!(
+            missed.count,
+            "{n} moment passed while the Computer was off or asleep: nothing was run for it",
+            "{n} moments passed while the Computer was off or asleep: nothing was run for them"
+        ),
+        Say::Warn,
+    ))
+}
+
 fn summary_of(wake: &Wakes, now: i64, acts: &[Do]) -> Vec<(String, Say)> {
     let status = &wake.status;
     let mut rows = Vec::new();
@@ -541,6 +550,7 @@ fn summary_of(wake: &Wakes, now: i64, acts: &[Do]) -> Vec<(String, Say)> {
             (_, other) => waits_words(other),
         };
         rows.push((schedule, Say::Plain));
+        rows.push((preview.folder.clone(), Say::Quiet));
         if matches!(&preview.who, Who::Cannot(crate::assistant_triggers::door::Barred::Changed(_))) && preview.made_in.binding.is_some() {
             rows.push((tr!("If the original Thread ended, copy to draft in the same Project. Review the draft, then remove the old rule before adding its replacement.").to_string(), Say::Warn));
         }
@@ -571,6 +581,7 @@ fn summary_of(wake: &Wakes, now: i64, acts: &[Do]) -> Vec<(String, Say)> {
     } else if let Err(fault) = &wake.preview {
         rows.push((wake_fault_words(fault), Say::Bad));
     }
+    rows.extend(missed_notice(status));
     if let Some((why, note)) = &status.paused {
         if *why != Pause::Manual {
             rows.push((pause_words(*why), Say::Warn));
@@ -644,30 +655,8 @@ pub(super) fn acts_of(wake: &Wakes) -> Vec<Do> {
     if preview.differs.is_some() && preview.first == First::SwitchOn {
         return if able && !open && preview.charge.by_hand.is_ok() { vec![Do::Try] } else { Vec::new() };
     }
-    available(preview.first, able, open, preview.charge.by_hand.is_ok(), wake.status.missed.is_some(), wake.status.failures)
-}
-
-fn available(first: First, able: bool, open: bool, within_limits: bool, missed: bool, failures: usize) -> Vec<Do> {
-    let may = able && within_limits && !open;
-    let mut acts = Vec::new();
-    match first {
-        First::Trial if may => acts.push(Do::Try),
-        First::SwitchOn if able && !open => acts.push(Do::TurnOn),
-        First::Running => {
-            acts.push(Do::Pause);
-            if missed && may {
-                acts.push(Do::Check);
-            }
-        }
-        First::Paused(why) if able && !open => {
-            if may && (why == Pause::Changed || (why == Pause::Failures && failures > 0) || missed) {
-                acts.push(Do::Check);
-            }
-            acts.push(Do::Resume);
-        }
-        _ => {}
-    }
-    acts
+    let retry = recovery::retryable(last.map(|run| run.stage));
+    available(preview.first, able, open, preview.charge.by_hand.is_ok(), wake.status.missed.is_some() || retry, wake.status.failures)
 }
 
 impl Do {
@@ -694,15 +683,17 @@ impl Do {
 }
 
 impl Workspace {
-    fn notes_review_request(&mut self, id: &TriggerId, op: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn notes_review_request(&mut self, id: &TriggerId, receipt: u64, op: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.delegate.forget();
         self.notes_reload();
         let Some(card) = self.assistants.notes.card.as_ref() else { return };
         let request = card.wakes.iter().find(|item| &item.status.id == id)
+            .filter(|item| review::same_run(Some(receipt), item.status.last_run.as_ref().map(|run| run.n)))
             .filter(|item| review::matches_request(&card.id, &item.status.assistant, waiting_operation(&item.status).as_deref(), op));
         if let Some(item) = request
             && let Some(rule) = self.assistants.notes.wake.original(id)
             && rule.assistant == card.id && rule.revision == item.status.revision
+            && super::assistant_space::source_is_current(&card.base, &card.id, &rule.project, &rule.source)
             && let Some(pane) = self.delegate_parent_of(&rule.source, cx)
             && let Some(offer) = self.delegation_of(pane, cx).offers.iter().find(|offer| offer.op == op)
             && let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone())
@@ -723,19 +714,24 @@ impl Workspace {
             self.wake_look(&owner);
         }
         let wake = self.assistants.notes.wake.clone();
-        let made = wake.act(&id, what, self.notes_now());
+        let made = if matches!(what, Do::Try | Do::Check) {
+            wake.request_run(&id, what, self.notes_now())
+        } else {
+            wake.act(&id, what, self.notes_now()).map(|_| None)
+        };
         // A try is offered as a task that waits for a yes: the Thread that made the trigger is to show it at once, not at the next second.
         self.delegate.forget();
         self.notes_reload();
         if let Some(card) = self.assistants.notes.card.as_mut() {
             card.fault = made.as_ref().err().map(wake_fault_words);
         }
-        if made.is_ok() && matches!(what, Do::Try | Do::Check)
+        if let Ok(Some(receipt)) = made.as_ref()
             && let Some(op) = self.assistants.notes.card.as_ref()
                 .and_then(|card| card.wakes.iter().find(|item| item.status.id == id))
+                .filter(|item| review::same_run(Some(*receipt), item.status.last_run.as_ref().map(|run| run.n)))
                 .and_then(|item| waiting_operation(&item.status))
         {
-            self.notes_review_request(&id, &op, window, cx);
+            self.notes_review_request(&id, *receipt, window, cx);
         }
         // A trigger that is on wakes only while the window steps it (`delegate/wake.rs`): turning it on, or putting it back, starts that where it is not running.
         if made.is_ok() && matches!(what, Do::TurnOn | Do::Resume) {
@@ -751,8 +747,8 @@ impl Workspace {
         let wake = self.assistants.notes.wake.clone();
         let current = self.assistants.notes.card.as_ref().and_then(|card| card.wakes.iter()
             .find(|item| item.status.id == id && item.status.assistant == card.id));
-        if let Some(item) = current && let Some(rule) = wake.original(&id)
-            && (rule.assistant != item.status.assistant || rule.revision != item.status.revision)
+        if !current.is_some_and(|item| wake.original(&id).is_some_and(|rule|
+            rule.assistant == item.status.assistant && rule.revision == item.status.revision))
         {
             self.notes_reload();
             if let Some(card) = self.assistants.notes.card.as_mut() {
@@ -807,13 +803,14 @@ impl Workspace {
             self.notes_button(format!("assistant-notes-wake-remove-{at}"), tr!("Remove"), widgets::Kind::Quiet, cx, move |this, _, cx| this.notes_wake_remove(id.clone(), cx))
         });
         let copy_id = wake.status.id.clone();
+        let copy_revision = wake.status.revision;
         let copy = self.notes_button(format!("assistant-notes-wake-copy-{at}"), tr!("Copy to draft"), widgets::Kind::Quiet, cx, move |this, window, cx| {
-            this.notes_copy_rule(&copy_id, window, cx);
+            this.notes_copy_rule(&copy_id, copy_revision, window, cx);
         });
-        let review = waiting_operation(&wake.status).map(|op| {
+        let review = wake.status.last_run.as_ref().map(|run| run.n).zip(waiting_operation(&wake.status)).map(|(receipt, op)| {
             let id = wake.status.id.clone();
             self.notes_button(format!("assistant-notes-wake-review-{at}"), tr!("Review request"), widgets::Kind::Primary, cx, move |this, window, cx| {
-                this.notes_review_request(&id, &op, window, cx);
+                this.notes_review_request(&id, receipt, window, cx);
             })
         });
         let changed = wake.preview.as_ref().is_ok_and(|preview| preview.differs.is_some() || preview.first == First::Paused(Pause::Changed));
@@ -832,23 +829,25 @@ impl Workspace {
                     });
                 }
                 let revision = wake.status.revision;
+                let seen = wake.status.last_run.as_ref().map(|run| run.n);
+                let missed = wake.status.missed.clone();
                 let identity = wake.preview.as_ref().ok().map(|preview| preview.who.clone());
                 let label = if changed && what == Do::Resume { tr!("Resume with changes") } else { what.words() };
                 self.notes_button(format!("assistant-notes-wake-{at}-{}", what.key()), label, kind, cx, move |this, window, cx| {
-                    if what != Do::Pause {
-                        this.notes_reload();
-                        let current = this.assistants.notes.card.as_ref().and_then(|card| card.wakes.iter()
-                            .find(|item| item.status.id == id && item.status.assistant == card.id));
-                        if !current.is_some_and(|item| item.status.revision == revision
-                            && item.preview.as_ref().ok().map(|preview| &preview.who) == identity.as_ref()
-                            && acts_of(item).contains(&what))
-                        {
-                            if let Some(card) = this.assistants.notes.card.as_mut() {
-                                card.fault = Some(tr!("The rule or its permissions changed. Review it again.").to_string());
-                            }
-                            cx.notify();
-                            return;
+                    this.notes_reload();
+                    let current = this.assistants.notes.card.as_ref().and_then(|card| card.wakes.iter()
+                        .find(|item| item.status.id == id && item.status.assistant == card.id));
+                    if !current.is_some_and(|item| item.status.revision == revision
+                        && review::same_run(seen, item.status.last_run.as_ref().map(|run| run.n))
+                        && item.status.missed == missed
+                        && item.preview.as_ref().ok().map(|preview| &preview.who) == identity.as_ref()
+                        && acts_of(item).contains(&what))
+                    {
+                        if let Some(card) = this.assistants.notes.card.as_mut() {
+                            card.fault = Some(tr!("The rule or its permissions changed. Review it again.").to_string());
                         }
+                        cx.notify();
+                        return;
                     }
                     this.notes_wake_do(id.clone(), what, window, cx)
                 })
@@ -1023,10 +1022,10 @@ impl Workspace {
         self.notes_put_lines_back(window, cx);
     }
 
-    fn notes_copy_rule(&mut self, id: &TriggerId, window: &mut Window, cx: &mut Context<Self>) {
+    fn notes_copy_rule(&mut self, id: &TriggerId, revision: u64, window: &mut Window, cx: &mut Context<Self>) {
         let rule = self.assistants.notes.wake.original(id);
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
-        let Some(rule) = rule.filter(|rule| rule.assistant == card.id) else {
+        let Some(rule) = rule.filter(|rule| rule.assistant == card.id && rule.revision == revision) else {
             card.fault = Some(tr!("This rule is unavailable. Reopen Background to refresh the list.").to_string());
             cx.notify();
             return;

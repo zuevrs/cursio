@@ -1,3 +1,8 @@
+/// A trigger can have a different run without changing its rule revision.
+pub(super) fn same_run(seen: Option<u64>, current: Option<u64>) -> bool {
+    seen == current
+}
+
 /// Never substitute a newer request or a different assistant's pending work.
 pub(super) fn matches_request<T: Eq>(owner: &T, assistant: &T, pending: Option<&str>, expected: &str) -> bool {
     owner == assistant && !expected.is_empty() && pending == Some(expected)
@@ -14,6 +19,15 @@ pub(super) fn with_seconds(display: &str, second: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reloaded_rule_cannot_substitute_another_run() {
+        assert!(same_run(None, None));
+        assert!(same_run(Some(4), Some(4)));
+        assert!(!same_run(None, Some(4)));
+        assert!(!same_run(Some(4), None));
+        assert!(!same_run(Some(4), Some(5)));
+    }
 
     #[test]
     fn review_rechecks_ownership_and_the_receipt_on_each_press() {
