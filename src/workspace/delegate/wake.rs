@@ -224,10 +224,24 @@ impl Wake for Engine {
         })
     }
 
+    fn original(&self, id: &TriggerId) -> Option<crate::assistant_triggers::record::Trigger> {
+        self.triggers.read().get(id).cloned()
+    }
+
+    fn make_bound(&self, who: &AssistantId, ask: Ask, expected: &crate::assistants::id::BindingId, now: i64) -> Result<TriggerId, WakeFault> {
+        self.make_from(who, ask, Some(expected), now)
+    }
+
     /// Adds background work for `who`, SWITCHED OFF. It is made from the conversation that the assistant itself has had in the Project, on this Computer, and from no other Thread and no guess: where
     /// it has had none, nothing is made. It only reads, is made with the limits that every trigger starts with, and is given the time zone of this Computer. Nothing is looked at, armed or asked of
     /// a model by making it (`Triggers::make`).
     fn make(&self, who: &AssistantId, ask: Ask, now: i64) -> Result<TriggerId, WakeFault> {
+        self.make_from(who, ask, None, now)
+    }
+}
+
+impl Engine {
+    fn make_from(&self, who: &AssistantId, ask: Ask, expected: Option<&crate::assistants::id::BindingId>, now: i64) -> Result<TriggerId, WakeFault> {
         // The news of GitHub is not handed to the triggers by this window (`Driver::github` has no caller here), so one that waits for it would be turned on and never wake: it is not made.
         if matches!(Source::parse(&ask.when), Ok(Source::Github(_))) {
             return Err(WakeFault::Unsupported(tr!("News on GitHub does not wake background work from this window yet: use a time or a change of files")));
@@ -244,6 +258,9 @@ impl Wake for Engine {
             let (binding, thread) = tie
                 .and_then(|binding| binding.conversation.clone().map(|thread| (binding, thread)))
                 .ok_or_else(|| WakeFault::Scope(tr!("It has no Thread of its own in that Project yet: background work is made from that Thread").to_string()))?;
+            if expected.is_some_and(|id| id != &binding.id) {
+                return Err(WakeFault::Scope(tr!("The original Thread ended. Review the task in the current Thread before adding it.").to_string()));
+            }
             (PathBuf::from(&allowed.root), Caller { host: String::new(), agent: binding.who.agent.clone(), thread, binding: Some(binding.id.clone()) })
         };
         let name = name_of(&ask.brief);
