@@ -3097,7 +3097,8 @@ impl Mac for RealMac {
         if !wanted() || !platform::can_control() {
             return Err("The shared window is no longer available".into());
         }
-        let focused = platform::bring_forward(window, &|| wanted() && platform::can_control())?;
+        let allowed = || wanted() && platform::can_control();
+        let focused = platform::bring_forward(window, &allowed)?;
         // The system brings an app forward a moment after it says yes: the keyboard is looked at until it is this app's, for half a second at the most, and not at all once the lease is over.
         for _ in 0..FORWARD_LOOKS {
             if !wanted() || !platform::can_control() {
