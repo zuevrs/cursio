@@ -14,7 +14,9 @@ impl Engine {
     /// Keeps the models that the agent lists now, for its account, where this Thread has the setting that is the model. A list that fills what a setting takes (`MOST_CHOICES`) was cut, and is not the whole of
     /// what the agent offers: it takes the list that was kept away, for it is no longer the last word.
     pub(super) fn keep_models(&mut self) {
-        if !self.chat.on || self.opts.side.is_some() {
+        // omp initially reports only get_state. Publishing it would erase a complete
+        // catalog and make every other route look unavailable during discovery.
+        if self.models_pending || !self.chat.on || self.opts.side.is_some() {
             return;
         }
         let Some(card) = self.vendor() else { return };

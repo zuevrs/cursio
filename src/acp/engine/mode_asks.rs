@@ -12,9 +12,12 @@ use super::*;
 use crate::vendors::power::{Level, mode_row};
 
 /// Whether an ask offers a yes for this once and nothing that goes beyond one: exactly one offer that allows the call once and none that allows it for good or is of a kind that is not known (the offers
-/// that refuse are not read: they are never the ones that are chosen).
+/// that refuse still share the same optionId namespace on the wire).
 fn offers_one_yes_and_no_more(offers: &[Offer]) -> bool {
-    offers.iter().filter(|offer| offer.way == Way::AllowOnce).count() == 1 && !offers.iter().any(|offer| matches!(offer.way, Way::AllowAlways | Way::Other))
+    let mut ids = std::collections::HashSet::new();
+    offers.iter().all(|offer| {
+        !offer.id.trim().is_empty() && ids.insert(offer.id.as_str()) && !matches!(offer.way, Way::AllowAlways | Way::Other)
+    }) && offers.iter().filter(|offer| offer.way == Way::AllowOnce).count() == 1
 }
 
 impl Engine {

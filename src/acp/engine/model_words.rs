@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// What a word that is the id of no model is among the models of a list.
+/// What a word is among the models of a list.
 pub(super) enum Named {
     /// The one model that the word is the name of, as the list shows it, in the case that it was said in or another: its id.
     One(String),
@@ -13,12 +13,12 @@ pub(super) enum Named {
     None,
 }
 
-/// The id of the model that `word` names in `choices`, the list of the models that the agent offers: its name as the list shows it, and where that is no name the same word in another
+/// The id of the model that `word` names in `choices`, the list of the models that the agent offers: its exact id first, then its name as the list shows it, and where that is no name the same word in another
 /// case (an id or a name). A name that two of them have (the same model by two providers) is not guessed (`Named::Many`).
 pub(super) fn model_named(choices: &[chat::Choose], word: &str) -> Named {
     let word = word.trim();
     let one_of = |same: &dyn Fn(&chat::Choose) -> bool| -> Option<Named> {
-        let mut ids: Vec<&str> = choices.iter().filter(|choice| same(choice)).map(|choice| choice.value.as_str()).collect();
+        let mut ids: Vec<&str> = choices.iter().filter(|choice| !choice.value.trim().is_empty() && same(choice)).map(|choice| choice.value.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();
         match ids.as_slice() {
@@ -30,7 +30,8 @@ pub(super) fn model_named(choices: &[chat::Choose], word: &str) -> Named {
     if word.is_empty() {
         return Named::None;
     }
-    one_of(&|choice| choice.name == word)
+    one_of(&|choice| choice.value == word)
+        .or_else(|| one_of(&|choice| choice.name == word))
         .or_else(|| one_of(&|choice| choice.value.eq_ignore_ascii_case(word) || choice.name.eq_ignore_ascii_case(word)))
         .unwrap_or(Named::None)
 }
@@ -43,5 +44,23 @@ pub(super) fn not_offered(word: &str, several: bool, who: &str) -> String {
         format!("`{word}` is the name of more than one model of {who}: pick one from the list")
     } else {
         format!("model `{word}` is not offered by {who}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn model(value: &str, name: &str) -> chat::Choose {
+        chat::Choose { value: value.into(), name: name.into(), note: String::new(), group: String::new() }
+    }
+
+    #[test]
+    fn exact_route_wins_and_labels_never_break_provider_ties() {
+        let choices = [model("a/m", "b/m"), model("b/m", "Shared"), model("c/m", "Shared")];
+        assert!(matches!(model_named(&choices, "b/m"), Named::One(id) if id == "b/m"));
+        assert!(matches!(model_named(&choices, "Shared"), Named::Many));
+        assert!(matches!(model_named(&choices, "SHARED"), Named::Many));
+        assert!(matches!(model_named(&[model("", "Shared")], "Shared"), Named::None));
     }
 }
