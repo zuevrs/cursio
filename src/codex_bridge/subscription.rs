@@ -385,19 +385,19 @@ const WINDOW_CALL: &str = "You are Cursio's voice assistant. Wait for live speec
 struct Interrupt {
     sent: std::collections::HashSet<String>,
     until: Option<Instant>,
-    waiting: bool,
+    outstanding: std::collections::HashSet<u64>,
     pending: Option<(String, bool)>,
 }
 
 impl Interrupt {
     fn cancel(&mut self, v: &Value, id: &str) -> Option<Value> {
-        if self.waiting || v["method"] != "turn/started" || !v["id"].is_null() || v["params"]["threadId"] != id {
+        if v["method"] != "turn/started" || !v["id"].is_null() || v["params"]["threadId"] != id {
             return None;
         }
         let turn = v["params"]["turn"]["id"].as_str().filter(|s| !s.is_empty())?;
         if !self.sent.insert(turn.to_owned()) { return None }
-        self.until = Some(Instant::now() + SECOND * 12);
-        self.waiting = true;
+        self.until.get_or_insert_with(|| Instant::now() + SECOND * 12);
+        self.outstanding.insert(self.request_id());
         Some(json!({"id":self.request_id(),"method":"turn/interrupt","params":{"threadId":id,"turnId":turn}}))
     }
 
@@ -408,10 +408,10 @@ impl Interrupt {
     fn acknowledged(&mut self, v: &Value) -> Result<bool> {
         let Some(id) = v["id"].as_u64() else { return Ok(false) };
         if v.get("method").is_some() || id < 103 || id % 2 == 0 || id > self.request_id() { return Ok(false) }
-        if !self.waiting || id != self.request_id() { return Ok(true) }
+        if !self.outstanding.contains(&id) { return Ok(true) }
         if !v["error"].is_null() || !v["result"].is_object() { return Err("Turn cancellation failed") }
-        self.waiting = false;
-        self.until = None;
+        self.outstanding.remove(&id);
+        if self.outstanding.is_empty() { self.until = None; }
         Ok(true)
     }
 }
@@ -740,7 +740,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
         current(stop)?;
         // Under sustained traffic yield to audio inspection and Stop, but never
         // advance a grant or a second click ahead of a queued interruption.
-        if drained && next.as_ref().is_some_and(sequence::Next::ready) && !waiting && !interrupt.waiting
+        if drained && next.as_ref().is_some_and(sequence::Next::ready) && !waiting && interrupt.outstanding.is_empty()
             && deadline.is_none_or(|limit| Instant::now() < limit)
             && let Some(result) = next.take().and_then(|step| step.finish(&mut press, stop)) {
             current(stop)?;
@@ -760,7 +760,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
             dispatch.interrupt();
             next = None;
         }
-        let ready = super::live::media::release(&mut interrupt.pending, drained, interrupt.waiting, stop);
+        let ready = super::live::media::release(&mut interrupt.pending, drained, (!interrupt.outstanding.is_empty()), stop);
         if let Some((text, handoff)) = ready && !dispatch.busy() && next.is_none()
             && deadline.is_none_or(|at| Instant::now() < at) {
             let outcome = route_order(&text, thread, &mut press, stop, &mut next, &mut dispatch, handoff);
@@ -773,7 +773,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
                 println!("Window result sent");
             }
         }
-        if drained && !waiting && !interrupt.waiting && let Some(result) = dispatch.result() {
+        if drained && !waiting && interrupt.outstanding.is_empty() && let Some(result) = dispatch.result() {
             current(stop)?;
             waiting = true;
             speech_id += 2;
@@ -1003,13 +1003,31 @@ mod tests {
         let v = json!({"method":"turn/started","params":{"threadId":"t","turn":{"id":"b"}}});
         assert!(i.cancel(&v, "other").is_none());
         assert_eq!(i.cancel(&v, "t").unwrap()["params"]["turnId"], "b");
-        assert!(i.waiting);
+        assert!(!i.outstanding.is_empty());
         assert!(i.acknowledged(&json!({"id":103,"error":{}})).is_err());
-        assert!(i.waiting);
+        assert!(!i.outstanding.is_empty());
         assert_eq!(i.acknowledged(&json!({"id":103,"result":{}})), Ok(true));
-        assert!(!i.waiting);
+        assert!(i.outstanding.is_empty());
         assert!(i.cancel(&v,"t").is_none());
         assert!(event(&v,"t").is_err());
+    }
+
+    #[test]
+    fn overlapping_turns_require_both_cancellations() {
+        let mut i = Interrupt::default();
+        for turn in ["first", "second"] {
+            let frame = json!({"method":"turn/started","params":{"threadId":"t","turn":{"id":turn}}});
+            assert!(i.cancel(&frame, "t").is_some());
+        }
+        let limit = i.until;
+        for id in [105, 105] {
+            assert!(i.acknowledged(&json!({"id":id,"result":{}})).unwrap());
+            assert_eq!(i.until, limit);
+            assert_eq!(i.outstanding.len(), 1);
+        }
+        assert!(i.acknowledged(&json!({"id":103,"result":{}})).unwrap());
+        assert!(i.outstanding.is_empty());
+        assert!(i.until.is_none());
     }
 
     #[test]
@@ -1046,10 +1064,10 @@ mod tests {
             let request = i.cancel(&v,"a").unwrap();
             if turn == "two" {
                 assert!(i.acknowledged(&json!({"id":103,"result":{}})).unwrap());
-                assert!(i.waiting);
+                assert!(!i.outstanding.is_empty());
             }
             assert!(i.acknowledged(&json!({"id":request["id"],"result":{}})).unwrap());
-            assert!(!i.waiting);
+            assert!(i.outstanding.is_empty());
             assert!(i.cancel(&v,"a").is_none());
         }
     }
