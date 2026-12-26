@@ -25,7 +25,8 @@ impl Choices {
         self,
         id: &str,
         theme: crate::theme::Theme,
-        changed: fn(&mut V, Self, Result<(), String>, &mut Context<V>),
+        visible: fn(&V, &str, &gpui_kit::App) -> bool,
+        changed: fn(&mut V, &str, Self, Result<(), String>, &mut Context<V>),
         cx: &mut Context<V>,
     ) -> gpui_kit::Div {
         let mut group = div().flex().flex_col().flex_1().min_w_0().text_color(theme.text_dim).text_size(px(12.5));
@@ -38,11 +39,12 @@ impl Choices {
             let bot = id.to_owned();
             let flip = cx.listener(move |view, next: &bool, _, cx| {
                 cx.stop_propagation();
+                if !visible(view, &bot, cx) { return; }
                 let result = match kind {
                     None => prefs::set_muted(&bot, *next),
                     Some(k) => prefs::set_enabled(&bot, k, *next),
                 };
-                changed(view, Self::load(&bot), result, cx);
+                changed(view, &bot, Self::load(&bot), result, cx);
             });
             let control = Switch::new(SharedString::from(name)).small().checked(on).accessibility_label(label).on_click(flip);
             group = group.child(

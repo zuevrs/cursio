@@ -165,7 +165,10 @@ impl ChatView {
         // Keep the binding and saved tab while the composer owns a decision, even after a call ends.
         let given = self.space_given(wanted && !self.delegate_pending(cx), cx);
         let target = given.as_ref().and_then(|page| page.target.clone());
-        if self.assistant_page.target != target {
+        // Two starting Threads may both lack a binding.
+        let switched = given.as_ref().and_then(|page| page.space.as_ref())
+            .is_some_and(|space| self.assistant_page.preferences.as_ref().is_some_and(|prefs| prefs.id != space.assistant));
+        if !settings::same_owner(&self.assistant_page.target, &target) || switched {
             self.clear_proof();
             self.assistant_page.all_threads = false;
             self.assistant_page.task_filter = None;
@@ -174,8 +177,8 @@ impl ChatView {
             *self.assistant_page.history_keys.get_mut() = history::Navigation::default();
             self.assistant_page.settings = false;
             self.assistant_page.preferences = None;
-            self.assistant_page.target = target;
         }
+        self.assistant_page.target = target;
         self.assistant_page.given = given.is_some();
         let given = given?;
         if !self.assistant_page.restored {

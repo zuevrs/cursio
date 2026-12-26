@@ -276,6 +276,10 @@ pub struct Space {
     pub role: String,
     /// The Project, as the window names it; empty where it is not one.
     pub project: String,
+    /// Saved conversation defaults, independent of the model running in a bound Thread.
+    pub talk_agent: String,
+    pub talk_model: Option<String>,
+    pub has_rules: bool,
     /// The picture that stands for it (`avatar_of`).
     pub avatar: &'static str,
     pub today: Today,
@@ -527,6 +531,9 @@ pub fn build(facts: &Facts<'_>) -> Space {
         name: one.name.clone(),
         role: one.role.trim().to_string(),
         project: facts.project_label.clone(),
+        talk_agent: crate::assistants::lines::agent_name(&one.talks.agent),
+        talk_model: one.talks.model.clone(),
+        has_rules: !one.conversation_rules.trim().is_empty(),
         avatar: avatar_of(&one.id),
         today: Today { line, items },
         tasks,

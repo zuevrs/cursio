@@ -1672,7 +1672,15 @@ impl Workspace {
                 }
             }
             if let (Which::Edit { id, .. }, Some(choices)) = (&sheet.form, sheet.notifications) {
-                let rows = choices.rows(id.as_str(), theme, |this: &mut Self, saved, result, cx| {
+                let visible = |this: &Self, bot: &str, _: &gpui_kit::App| {
+                    matches!(this.assistants.sheet.as_ref().map(|sheet| &sheet.form), Some(Which::Edit { id, .. }) if id.as_str() == bot)
+                };
+                let rows = choices.rows(id.as_str(), theme, visible, |this: &mut Self, bot, saved, result, cx| {
+                    for pane in this.panes.values() {
+                        if let Some(chat) = &pane.chat && chat.read(cx).assistant_settings_visible(bot) {
+                            chat.update(cx, |view, cx| view.refresh_assistant_notices(saved, cx));
+                        }
+                    }
                     if let Some(sheet) = this.assistants.sheet.as_mut() {
                         sheet.notifications = Some(saved);
                         sheet.notification_error = result.err();
