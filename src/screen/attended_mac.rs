@@ -1383,9 +1383,7 @@ pub(crate) fn window_lost() -> Option<String> {
     window_lost_in(&mut session, &RealMac)
 }
 
-/// The host's side of the door: whether the app of the window that is lent has the keyboard now, for the host to end a hand-over (`bring_forward`) the moment it has not: false where another app has it
-/// (a third app, or Cursio itself), true where the lent app does, and none where there is no lease of a window to ask for, or the system cannot say which app it is (that is not a no: nothing is ended
-/// for what nobody saw). It reads no window and touches nothing. It never waits for a request that is being served: a session that is busy is asked again at the next tick.
+/// A handoff lasts only while the selected window has focus. Skip busy ticks and unknown foreground apps.
 pub(crate) fn lent_app_in_front() -> Option<bool> {
     let session = SESSION.try_lock().ok()?;
     lent_app_in_front_in(&session, &RealMac)
@@ -1393,8 +1391,14 @@ pub(crate) fn lent_app_in_front() -> Option<bool> {
 
 fn lent_app_in_front_in(session: &Session, mac: &impl Mac) -> Option<bool> {
     let armed = session.armed.as_ref().filter(|armed| armed.display.is_none())?;
-    let pid = mac.front()?.pid?;
-    Some(pid == armed.identity.pid)
+    let front = mac.front();
+    if front.as_ref()?.pid? != armed.identity.pid || !mac.can_control() {
+        return Some(false);
+    }
+    let Ok(window) = live_window(armed, mac, &session.registry) else {
+        return Some(false);
+    };
+    has_the_keyboard(mac, &front, &window).ok()
 }
 
 /// The host's side of the door: the lease whose mark of a point was left behind because its window was seen at another place or size than it stood at when the point was made, and where the
@@ -2430,7 +2434,15 @@ fn picture_of_window(session: &mut Session, mac: &mut impl Mac, armed: &Armed, w
         if again.frame != seen.frame {
             return Err(Refusal::Stale);
         }
-        window_permissions(mac)
+        window_permissions(mac)?;
+        still_the_window(armed, mac, &session.registry, window)?;
+        if !session.interlock.unchanged_since(epoch) {
+            return Err(Refusal::Interrupted);
+        }
+        if mac.now_ms() >= armed.ends_at {
+            return Err(Refusal::Expired);
+        }
+        Ok(())
     })() {
         let _ = std::fs::remove_file(&made.path);
         return Err(why);
@@ -2510,6 +2522,9 @@ fn window_bytes(session: &Session, mac: &mut impl Mac, armed: &Armed, window: &W
     // The lease is asked while the picture is being made: one that is stopped, held back or taken back ends the program that makes it (and what it had written is taken away) at once.
     let wanted = || session.interlock.unchanged_since(epoch);
     let captured = mac.window_png(window, fit.side, fit.bytes, &wanted);
+    if !wanted() {
+        return Err(Refusal::Interrupted);
+    }
     window_permissions(mac)?;
     let png = match captured {
         Ok(png) => png,
@@ -2533,8 +2548,16 @@ fn window_bytes(session: &Session, mac: &mut impl Mac, armed: &Armed, window: &W
     if again.frame != seen.frame {
         return Err(Refusal::Stale);
     }
+    let data = crate::mcp::base64(&png);
     window_permissions(mac)?;
-    Ok(json!({ "mime": "image/png", "width": width, "height": height, "data": crate::mcp::base64(&png) }))
+    still_the_window(armed, mac, &session.registry, window)?;
+    if mac.now_ms() >= armed.ends_at {
+        return Err(Refusal::Expired);
+    }
+    if !wanted() {
+        return Err(Refusal::Interrupted);
+    }
+    Ok(json!({ "mime": "image/png", "width": width, "height": height, "data": data }))
 }
 
 /// Whether nothing protected can be in a picture of the window, which is all that `masked` says of one. A password field anywhere in the window refuses it, and so does a tree that was not
@@ -2608,7 +2631,11 @@ fn scene(mac: &impl Mac) -> Result<Scene, Refusal> {
 /// lease is not paused for a thing nobody saw.
 fn has_the_keyboard(mac: &impl Mac, front: &Option<Front>, window: &Window) -> Result<bool, Refusal> {
     match front.as_ref().and_then(|front| front.pid) {
-        Some(pid) => Ok(pid == window.pid && mac.window_focused(window)),
+        Some(pid) if pid == window.pid && mac.window_focused(window) => {
+            // AX may have blocked while another application took the keyboard.
+            Ok(mac.front().and_then(|app| app.pid) == Some(pid))
+        }
+        Some(_) => Ok(false),
         None => Err(Refusal::Platform("the app that has the keyboard cannot be told".into())),
     }
 }
@@ -3133,6 +3160,9 @@ impl Mac for RealMac {
     }
     fn window_picture(&mut self, window: &Window, out: &Path, widest: u32, wanted: &dyn Fn() -> bool) -> Result<(), String> {
         capture::window(window.id, out, wanted)?;
+        if !wanted() {
+            return Err("The capture was interrupted".into());
+        }
         shrink(out, widest);
         Ok(())
     }
@@ -3144,7 +3174,7 @@ impl Mac for RealMac {
         let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let file = Scratch(dir.join(format!("window-bytes-{}-{made}.png", window.id)));
         capture::window(window.id, &file.0, wanted).map_err(|_| "the window could not be pictured (is it minimised, or on another desktop?)".to_string())?;
-        fit_png(&file.0, side, bytes, fit_side)
+        fit_png(&file.0, side, bytes, wanted, fit_side)
     }
     fn display_png(&mut self, display: &Display, side: u32, bytes: u64, wanted: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
         // The system writes a capture to a file and to nothing else, so the file is made in the person's own folder and is gone, however this
@@ -3412,10 +3442,16 @@ fn fit_side(path: &Path, side: u32) {
 
 /// The bytes of the PNG in `file`, once `shrink` has made it no longer than `side` pixels on its longest side and, if it is still heavier than `bytes`, smaller by a quarter at a time down
 /// to a side that still says something: or why that cannot be done. The file is the caller's to take away, and nothing that is said of a failure names it.
-fn fit_png(file: &Path, side: u32, bytes: u64, mut shrink: impl FnMut(&Path, u32)) -> Result<Vec<u8>, String> {
+fn fit_png(file: &Path, side: u32, bytes: u64, wanted: &dyn Fn() -> bool, mut shrink: impl FnMut(&Path, u32)) -> Result<Vec<u8>, String> {
     let mut longest = side;
     loop {
+        if !wanted() {
+            return Err("The capture was interrupted".into());
+        }
         shrink(file, longest);
+        if !wanted() {
+            return Err("The capture was interrupted".into());
+        }
         let png = read_png(file).map_err(|_| "the picture could not be read".to_string())?;
         if png.len() as u64 <= bytes {
             return Ok(png);

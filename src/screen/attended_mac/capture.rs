@@ -49,6 +49,9 @@ impl Failed {
 
 /// A picture of a window, by its number and never by an area of the screen, in `out`: without the shadow, and without a sound.
 pub(super) fn window(id: u32, out: &Path, wanted: &dyn Fn() -> bool) -> Result<(), String> {
+    if id == 0 {
+        return Err(Failed::NoPicture.words("the window"));
+    }
     let number = id.to_string();
     make(Path::new(SCREENCAPTURE), &["-x", "-o", "-t", "png", "-l", &number], out, wanted, LONGEST).map_err(|failed| match failed {
         Failed::NoPicture => format!("the window {id} could not be pictured (is it minimised, or on another desktop?)"),
@@ -66,6 +69,19 @@ pub(super) fn display(display: &Display, out: &Path, wanted: &dyn Fn() -> bool) 
         display.height.round() as i64
     );
     make(Path::new(SCREENCAPTURE), &["-x", "-t", "png", &area], out, wanted, LONGEST).map_err(|failed| failed.words(&format!("the screen {}", display.id)))
+}
+
+/// Cancellation can race with a successful exit between polls.
+fn finish(out: &Path, success: bool, wanted: &dyn Fn() -> bool) -> Result<(), Failed> {
+    let refusal = if !wanted() {
+        Failed::GivenUp
+    } else if !success || !out.is_file() {
+        Failed::NoPicture
+    } else {
+        return Ok(());
+    };
+    let _ = std::fs::remove_file(out);
+    Err(refusal)
 }
 
 /// Runs `program` with `args` and `out` after them, and waits for it to make the picture in `out`. It is given up as soon as `wanted` says no, or when `longest` has passed: the tool is
@@ -86,11 +102,7 @@ pub(super) fn make(program: &Path, args: &[&str], out: &Path, wanted: &dyn Fn() 
     let began = Instant::now();
     loop {
         match tool.try_wait() {
-            Ok(Some(status)) if status.success() && out.exists() => return Ok(()),
-            Ok(Some(_)) => {
-                let _ = std::fs::remove_file(out);
-                return Err(Failed::NoPicture);
-            }
+            Ok(Some(status)) => return finish(out, status.success(), wanted),
             Ok(None) => {}
             Err(_) => {
                 end(&mut tool, out);
@@ -152,6 +164,18 @@ mod tests {
     use crate::testkit::slack_for;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn cancellation_at_exit_discards_the_file_before_an_authorized_retry() {
+        let room = Scratch::new("capture-exit");
+        let out = room.create().join("picture.png");
+        std::fs::File::create(&out).unwrap();
+        assert_eq!(finish(&out, true, &|| false), Err(Failed::GivenUp));
+        assert!(!out.exists());
+        std::fs::File::create(&out).unwrap();
+        assert_eq!(finish(&out, true, &|| true), Ok(()));
+        assert!(out.is_file());
+    }
 
     /// A tool of the test's own: `script` is what a real `sh` does, with the file for the picture as its first word.
     fn run(script: &str, out: &Path, wanted: &dyn Fn() -> bool, longest: Duration) -> Result<(), Failed> {

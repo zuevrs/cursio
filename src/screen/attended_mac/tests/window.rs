@@ -487,7 +487,7 @@ fn a_picture_is_made_smaller_a_quarter_at_a_time_until_it_is_light_enough_and_a_
     // As light as it is at the side that was named: it is asked for that side, and no other.
     made_up(&file, 1200, 800);
     let mut sides = Vec::new();
-    let png = fit_png(&file, 768, 1_000_000, |path, side| {
+    let png = fit_png(&file, 768, 1_000_000, &|| true, |path, side| {
         sides.push(side);
         made_smaller(path, side);
     })
@@ -497,7 +497,7 @@ fn a_picture_is_made_smaller_a_quarter_at_a_time_until_it_is_light_enough_and_a_
     // Too heavy at that side: a quarter smaller, and again, and it stops at the first that is light enough.
     made_up(&file, 1200, 800);
     let mut sides = Vec::new();
-    let png = fit_png(&file, 768, 5_000, |path, side| {
+    let png = fit_png(&file, 768, 5_000, &|| true, |path, side| {
         sides.push(side);
         made_smaller(path, side);
     })
@@ -507,7 +507,7 @@ fn a_picture_is_made_smaller_a_quarter_at_a_time_until_it_is_light_enough_and_a_
     // Too heavy at every side that still says something: it is not made, and the words do not say where the file was.
     made_up(&file, 1200, 800);
     let mut sides = Vec::new();
-    let why = fit_png(&file, 768, 1_000, |path, side| {
+    let why = fit_png(&file, 768, 1_000, &|| true, |path, side| {
         sides.push(side);
         made_smaller(path, side);
     })
@@ -516,11 +516,11 @@ fn a_picture_is_made_smaller_a_quarter_at_a_time_until_it_is_light_enough_and_a_
     assert!(sides.windows(2).all(|pair| pair[1] < pair[0]) && sides.iter().all(|side| *side >= SCREEN_LEAST_SIDE));
     assert!(!why.contains(&place) && !why.contains(".png"), "{why}");
     // A file that is not there, and one that is far too large to be a picture of a window, are not read, and say nothing of where they were.
-    let gone = fit_png(&folder.0.join("gone.png"), 768, 1_000_000, |_, _| {}).expect_err("no file");
+    let gone = fit_png(&folder.0.join("gone.png"), 768, 1_000_000, &|| true, |_, _| {}).expect_err("no file");
     assert!(!gone.contains(&place) && !gone.contains(".png"), "{gone}");
     let huge = folder.0.join("huge.png");
     std::fs::File::create(&huge).and_then(|made| made.set_len(SCREEN_MOST_READ + 1)).expect("a sparse file");
-    let far = fit_png(&huge, 768, u64::MAX, |_, _| {}).expect_err("too large");
+    let far = fit_png(&huge, 768, u64::MAX, &|| true, |_, _| {}).expect_err("too large");
     assert!(!far.contains(&place) && !far.contains(".png"), "{far}");
 }
 
@@ -615,4 +615,47 @@ fn revoked_during_capture_discards_bytes_and_a_fresh_authorized_retry_uses_the_s
         assert_eq!(rig.fixture.pictured_ids, [FIXTURE_WINDOW, FIXTURE_WINDOW]);
         assert!(rig.fixture.pictured_screens.is_empty());
     }
+}
+
+#[test]
+fn cancellation_during_scaling_stops_before_reading_or_retrying() {
+    let folder = Folder::new();
+    let file = folder.0.join("cancel.png");
+    made_up(&file, 900, 600);
+    let active = std::cell::Cell::new(true);
+    let result = fit_png(&file, 768, 1_000_000, &|| active.get(), |_, _| active.set(false));
+    assert!(result.is_err());
+    assert!(fit_png(&file, 900, 1_000_000, &|| true, |_, _| {}).is_ok());
+}
+
+#[test]
+fn a_foreign_thread_cannot_reuse_the_selected_windows_frame() {
+    let mut rig = Rig::armed(false);
+    a_canvas(&mut rig);
+    let frame = rig.frame();
+    let ask = rig.request("preview", json!({ "frame": frame, "image": the_bound() }));
+    let mut foreign = ask.clone();
+    foreign["thread"] = json!("thread-2");
+    assert_eq!(code(&rig.ask(foreign)), "context_mismatch");
+    assert!(rig.fixture.pictured_ids.is_empty());
+    assert_eq!(rig.ask(ask)["ok"], true);
+    assert_eq!(rig.fixture.pictured_ids, [FIXTURE_WINDOW]);
+    assert!(rig.fixture.pictured_screens.is_empty());
+}
+
+#[test]
+fn movement_during_the_final_tree_read_discards_the_capture() {
+    let mut rig = Rig::armed(false);
+    a_canvas(&mut rig);
+    rig.fixture.while_pictured = Some(Box::new(|fixture| {
+        // The first enumeration checks the capture. The second checks the completed AX read.
+        fixture.window_moves_at.set(Some(fixture.windows_read.get() + 2));
+    }));
+    let reply = pictured(&mut rig, the_bound());
+    assert_eq!(code(&reply), "stale_frame");
+    gives_nothing(&reply, "moved during inspection");
+    rig.fixture.window_moves_at.set(None);
+    assert_eq!(pictured(&mut rig, the_bound())["ok"], true);
+    assert_eq!(rig.fixture.pictured_ids, [FIXTURE_WINDOW, FIXTURE_WINDOW]);
+    assert!(rig.fixture.pictured_screens.is_empty());
 }

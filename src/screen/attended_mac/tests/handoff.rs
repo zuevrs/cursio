@@ -221,3 +221,17 @@ fn there_is_no_app_to_ask_about_without_a_lease_of_a_window() {
     let rig = Rig::on_screen();
     assert_eq!(lent_app_in_front_in(&rig.session, &rig.fixture), None, "a screen has no app");
 }
+
+#[test]
+fn handoff_tracks_the_selected_window_through_focus_loss_and_replacement() {
+    let mut rig = Rig::armed(true);
+    let focused = |rig: &Rig| lent_app_in_front_in(&rig.session, &rig.fixture);
+    assert_eq!(focused(&rig), Some(true));
+    rig.fixture.sibling_focused = true;
+    assert_eq!(focused(&rig), Some(false));
+    rig.fixture.sibling_focused = false;
+    assert_eq!(focused(&rig), Some(true));
+    rig.fixture.started.insert(FIXTURE_PID, FIXTURE_STARTED + 1);
+    assert_eq!(focused(&rig), Some(false));
+    assert!(rig.fixture.forwarded.is_empty() && rig.fixture.pressed.is_empty());
+}
