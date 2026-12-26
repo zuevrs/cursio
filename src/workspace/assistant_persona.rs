@@ -37,12 +37,22 @@ impl Workspace {
     }
 
     pub(super) fn assistant_persona(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.assistants.persona.is_some() {
+        let Some(tie) = self.space_tie(pane, cx) else { return };
+        self.open_persona(tie.assistant, window, cx);
+    }
+
+    pub(super) fn open_persona(&mut self, id: AssistantId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.assistants.persona.is_some() || self.assistants.notes.card.as_ref().is_some_and(|card| card.id != id) {
             return;
         }
-        let Some(tie) = self.space_tie(pane, cx) else { return };
         let snapshot = self.assistants.store.read();
-        let Some(one) = snapshot.get(&tie.assistant).filter(|one| one.is_active()) else { return };
+        let Some(one) = snapshot.get(&id).filter(|one| one.is_active()) else {
+            if self.assistants.notes.card.is_some() {
+                self.notes_reload();
+                cx.notify();
+            }
+            return;
+        };
         let theme = self.theme;
         let make = |hint: &'static str, text: &str, window: &mut Window, cx: &mut Context<Self>| {
             let field = cx.new(|cx| Field::new(hint, theme, 13.0, window, cx));
@@ -52,22 +62,30 @@ impl Workspace {
         let role = make(tr!("What should it do?"), &one.role, window, cx);
         let rules = make(tr!("Rules for new Threads (optional)"), &one.conversation_rules, window, cx);
         window.focus(&role.read(cx).focus.clone(), cx);
+        probe::forget_named("assistant-notes");
         self.assistants.persona = Some(Persona {
-            id: tie.assistant, original: Original::from(one), seen: one.revision, role, rules,
+            id, original: Original::from(one), seen: one.revision, role, rules,
             focus: cx.focus_handle(), preview: None, conflict: false, undo: None, error: None,
         });
         cx.notify();
     }
 
     fn close_persona(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.assistants.persona = None;
-        self.focus_current(window, cx);
+        let Some(form) = self.assistants.persona.take() else { return };
+        probe::forget_named("persona-");
+        probe::forget_named("assistant-notes-instructions");
+        if self.assistants.notes.card.as_ref().is_some_and(|card| card.id == form.id) {
+            self.resume_persona_notes(window, cx);
+        } else {
+            self.focus_current(window, cx);
+        }
         cx.notify();
     }
 
     fn persona_review(&mut self, review: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(form) = self.assistants.persona.as_mut() else { return };
         probe::forget_named("persona-");
+        probe::forget_named("assistant-notes-instructions");
         form.error = None;
         form.preview = None;
         if review {
@@ -88,13 +106,17 @@ impl Workspace {
         cx.notify();
     }
 
-    fn save_persona(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.assistants.forget();
-        let Some(form) = self.assistants.persona.as_mut().filter(|form| form.preview.is_some()) else { return };
+    fn save_persona(&mut self, id: &AssistantId, seen: u64, reviewed: &Original, window: &mut Window, cx: &mut Context<Self>) {
+        // A delayed press must only commit the values that were on that button's frame.
+        let Some(form) = self.assistants.persona.as_mut().filter(|form| {
+            reviewed.still_reviewed(id, seen, &form.id, form.seen, form.preview.as_ref())
+        }) else { return };
         let Some(mut draft) = form.preview.take() else { return };
         let result = crate::assistants::persona_save::save(&self.assistants.store, &form.id, form.seen, draft.role.clone(), &draft.rules);
         match result {
             Ok(()) => {
+                self.assistants.forget();
+                self.mend_waiting_hand_offs();
                 self.close_persona(window, cx);
                 cx.refresh_windows();
             }
@@ -138,7 +160,7 @@ impl Workspace {
         let top = self.bar_height() + design::LG;
         let mut body = div().id("persona-body").min_h_0().flex().flex_col().gap(px(controls::MD)).overflow_y_scroll()
             .child(card::head(&theme, form.original.name.clone(), [card::sub(theme.text_dim).child(if form.preview.is_some() {
-                tr!("Review this bot’s role and rules before saving.")
+                tr!("These changes apply to new Threads in every Project this assistant can use. They grant no access.")
             } else {
                 tr!("These instructions go to the agent in new Threads. Keep passwords and keys out.")
             })]));
@@ -151,7 +173,12 @@ impl Workspace {
                 if value != saved {
                     body = body.child(card::sub(theme.text_dim).child(tr!("Currently saved")).child(" · ").child(shown(saved)));
                 }
-                body = body.child(card::sub(theme.text).child(shown(value)));
+                let line = card::sub(theme.text).child(shown(value));
+                if id == "persona-rules" && self.assistants.notes.card.is_some() {
+                    body = body.child(probe::named(line, || "assistant-notes-instructions".into()));
+                } else {
+                    body = body.child(line);
+                }
             } else {
                 if form.conflict && field.read(cx).text() != saved.as_str() {
                     body = body.child(card::sub(theme.warn).child(tr!("Currently saved")).child(" · ").child(shown(saved)));
@@ -199,12 +226,15 @@ impl Workspace {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.persona_review(false, window, cx)));
             actions.push(probe::named(back, || "persona-back".into()).into_any_element());
         }
-        let review = form.preview.is_some();
+        let reviewed = form.preview.clone();
+        let owner = form.id.clone();
+        let seen = form.seen;
+        let review = reviewed.is_some();
         let (id, label) = if review { ("persona-save", tr!("Save")) } else { ("persona-review", tr!("Review changes")) };
         let next = widgets::button(id, label, widgets::Kind::Primary, theme)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                if review {
-                    this.save_persona(window, cx);
+                if let Some(values) = &reviewed {
+                    this.save_persona(&owner, seen, values, window, cx);
                 } else {
                     this.persona_review(true, window, cx);
                 }

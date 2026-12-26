@@ -7,6 +7,10 @@ pub(super) struct Original {
 }
 
 impl Original {
+    pub(super) fn still_reviewed<T: Eq>(&self, owner: &T, revision: u64, current: &T, seen: u64, preview: Option<&Self>) -> bool {
+        owner == current && revision == seen && preview == Some(self)
+    }
+
     // Carry forward changes the author never touched. Keep both versions
     // available when two writers edited the same field.
     pub(super) fn reconcile(&self, draft: &mut Self, latest: &Self) -> bool {
@@ -27,6 +31,17 @@ impl Original {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_previous_review_cannot_authorize_another_profile_revision_or_draft() {
+        let first = Original { name: "A".into(), role: "R".into(), rules: "X".into() };
+        let cleared = Original { rules: String::new(), ..first.clone() };
+        assert!(first.still_reviewed(&1, 2, &1, 2, Some(&first)));
+        assert!(!first.still_reviewed(&1, 2, &2, 2, Some(&first)));
+        assert!(!first.still_reviewed(&1, 2, &1, 3, Some(&first)));
+        assert!(!first.still_reviewed(&1, 2, &1, 2, Some(&cleared)));
+        assert!(!first.still_reviewed(&1, 2, &1, 2, None));
+    }
 
     #[test]
     fn concurrent_changes_preserve_unedited_fields_and_detect_repeat_conflicts() {

@@ -14,6 +14,8 @@
 //! Local windows share the decisions with hand-offs. A remote window never consults this computer’s store.
 
 mod filter;
+#[cfg(test)]
+mod personality_tests;
 use filter::Filter;
 
 use super::assistant_notes_background::{Making, Unsent, Wake, Wakes, Whose, making_of, whose_of};
@@ -525,6 +527,15 @@ impl Workspace {
         self.notes_put_draft_back(window, cx);
         window.focus(&first, cx);
         cx.notify();
+    }
+
+    pub(super) fn resume_persona_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        card.base = Rc::new(self.assistants.store.read());
+        card.removing = None;
+        card.choosing = None;
+        let focus = if card.project().is_some() { card.draft.read(cx).focus.clone() } else { card.focus.clone() };
+        window.focus(&focus, cx);
     }
 
     /// The card goes and the keyboard goes back to where it was: the Thread that had it keeps its draft, its selection and its files. What was typed in the card is not kept, and nor is what was put
@@ -1298,20 +1309,17 @@ impl Workspace {
             if let Some(owner) = card.base.get(&card.id).filter(|owner| owner.is_active()) {
                 let profile = card.id.clone();
                 let settings = (card.edit.is_none() && card.recovery.is_none()).then(|| self.notes_button("assistant-notes-personality".into(), tr!("Edit personality"), widgets::Kind::Secondary, cx, move |this, window, cx| {
-                    this.notes_set_lines_aside(cx);
-                    if let Some(card) = this.assistants.notes.card.take() && let Some(project) = card.project() {
-                        this.assistants.notes.unsaved.set_aside(&card.id, project, card.draft.read(cx).text());
+                    if this.assistants.notes.card.as_ref().is_some_and(|card| {
+                        card.id == profile && card.view == View::Decisions && card.edit.is_none() && card.recovery.is_none() && card.clearing.is_none()
+                    }) {
+                        this.open_persona(profile.clone(), window, cx);
                     }
-                    this.open_assistant_sheet(Some(profile.clone()), window, cx);
                 }));
                 out.push(div().flex().flex_wrap().items_center().gap(px(design::SM))
                     .child(anatomy::sub(theme.text_dim).flex_1().min_w_0().truncate().child(SharedString::from(owner.role.clone())))
                     .children(settings).into_any_element());
-                if !owner.conversation_rules.trim().is_empty() && query.is_empty() && card.filter == Filter::All {
-                    out.push(self.notes_words(&owner.conversation_rules, "assistant-notes-instructions".into()));
-                }
             }
-            out.push(Self::notes_line(tr!("Only saved decisions guide new work. Memory grants no access.").to_string(), theme.text_dim));
+            out.push(Self::notes_line(tr!("Personality applies across Projects. Only saved decisions guide work in this Project. Memory grants no access.").to_string(), theme.text_dim));
             if card.edit.is_none() && (!shown.is_empty() || !query.is_empty() || card.filter != Filter::All) {
                 out.push(self.notes_well(&card.search, "assistant-notes-search", window, cx));
                 let mut filters = Vec::new();
@@ -1465,6 +1473,10 @@ impl Workspace {
 
     /// The card, or nothing while none is open.
     pub(super) fn render_assistant_notes(&self, size: (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        // Keep the exact project, filters and unsaved fields alive without mounting two input layers.
+        if self.assistants.persona.is_some() {
+            return None;
+        }
         let Some(card) = &self.assistants.notes.card else {
             probe::forget_named("assistant-notes");
             return None;
