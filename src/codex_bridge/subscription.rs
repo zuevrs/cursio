@@ -262,6 +262,9 @@ trait Requests {
 
     fn rpc_observing(&mut self, id: u64, method: &'static str, params: Value,
                      mut updated: impl FnMut(&Value) -> Result<()>) -> Result<Value> {
+        let started = Instant::now();
+        let trace = std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some();
+        if trace { println!("Voice check {id} begin"); }
         self.request(json!({"id":id,"method":method,"params":params}))?;
         loop {
             let v = self.reply()?;
@@ -271,6 +274,7 @@ trait Requests {
                 continue;
             }
             if v["id"] == id && v.get("method").is_none() && v.get("error").is_none() {
+                if trace { println!("Voice check {id} {} ms", started.elapsed().as_millis()); }
                 return v.get("result").cloned().ok_or(method)
             }
             if v.get("id").is_some() { return Err("Session changed") }
@@ -278,9 +282,26 @@ trait Requests {
     }
 }
 
-impl Requests for Pipe {
-    fn request(&mut self, message: Value) -> Result<()> { self.send(message) }
-    fn reply(&mut self) -> Result<Value> { self.read() }
+// Account discovery, quota, history and the private Thread share one deadline.
+// A slow provider must not keep the next call out after the user hangs up.
+struct Startup<'a> {
+    pipe: &'a mut Pipe,
+    stop: &'a AtomicBool,
+}
+
+fn startup_reply(output: &Receiver<Value>, until: Instant, stop: &AtomicBool) -> Result<Value> {
+    super::live::media::receive(output, until, stop, "No app server reply")
+}
+
+impl Requests for Startup<'_> {
+    fn request(&mut self, message: Value) -> Result<()> {
+        current(self.stop)?;
+        if Instant::now() >= self.pipe.until { return Err("No app server reply") }
+        self.pipe.send(message)
+    }
+    fn reply(&mut self) -> Result<Value> {
+        startup_reply(&self.pipe.output, self.pipe.until, self.stop)
+    }
 }
 
 fn included(v: &Value) -> bool {
@@ -408,7 +429,7 @@ fn conversation(page: &Value) -> Result<Vec<Value>> {
     Ok(items)
 }
 
-fn history(server: &mut Pipe, source: Option<&str>) -> Result<Vec<Value>> {
+fn history(server: &mut impl Requests, source: Option<&str>) -> Result<Vec<Value>> {
     let Some(id) = source else { return Ok(Vec::new()) };
     let read = server.rpc(10,"thread/read",json!({"threadId":id,"includeTurns":false}))?;
     if read["thread"]["id"] != id || read["thread"]["modelProvider"] != "openai" { return Err("Thread changed") }
@@ -920,10 +941,11 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
 
 const VOICE_MISSING: &str = "Saved voice unavailable";
 
-fn prepare_server(saved: &Choice, folder: &Path, home: &Path) -> Result<Pipe> {
-    let mut server = Pipe::open(false,folder,home)?;
+fn prepare_server(saved: &Choice, folder: &Path, home: &Path, stop: &AtomicBool) -> Result<Pipe> {
+    let mut pipe = Pipe::open(false,folder,home)?;
+    let mut server = Startup { pipe: &mut pipe, stop };
     server.rpc(1,"initialize",json!({"clientInfo":{"name":"cursio","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}))?;
-    server.send(json!({"method":"initialized","params":{}}))?;
+    server.request(json!({"method":"initialized","params":{}}))?;
     let (voices, owner) = initial_check(&mut server)?;
     saved.route.lock().map_err(|_| ACCOUNT_CHANGED)?.account(identity(&owner)?).map_err(|_| ACCOUNT_CHANGED)?;
     let n = voices["voices"]["v3"].as_array().filter(|v| !v.is_empty()).ok_or("Missing V3 voices")?.len();
@@ -932,7 +954,7 @@ fn prepare_server(saved: &Choice, folder: &Path, home: &Path) -> Result<Pipe> {
     if !saved.available(live.iter().filter_map(Value::as_str)) {
         return Err(VOICE_MISSING)
     }
-    Ok(server)
+    Ok(pipe)
 }
 
 // No device opens during negotiation. Prepare the local offer while checking
@@ -956,7 +978,7 @@ fn start(saved: &Choice, folder: &Path, home: &Path, call: bool, stop: &AtomicBo
     let (mut server, (mut host, sdp)) = std::thread::scope(|scope| -> Result<_> {
         let media = std::thread::Builder::new().name("Voice offer".into())
             .spawn_scoped(scope, || prepare_media(folder, home)).map_err(|_| "Voice worker")?;
-        let server = prepare_server(saved, folder, home);
+        let server = prepare_server(saved, folder, home, stop);
         let offer = media.join().map_err(|_| "Voice offer failed")?;
         Ok((server?, offer?))
     })?;
@@ -968,20 +990,21 @@ fn start(saved: &Choice, folder: &Path, home: &Path, call: bool, stop: &AtomicBo
     host.until = Instant::now() + SECOND * 5;
     let (input, output) = endpoints(&mut host, stop)?;
     saved.route.lock().map_err(|_| DEVICE_CHANGED)?.devices(&input, &output)?;
-    let items = history(&mut server, source)?;
+    let mut startup = Startup { pipe: &mut server, stop };
+    let items = history(&mut startup, source)?;
     current(stop)?;
     if !items.is_empty() { println!("Thread history prepared: {} messages",items.len()); }
     let mut params = voice_thread(folder);
     if !saved.voice.is_empty() {
         params["config"]["realtime"] = json!({"voice": saved.voice});
     }
-    let thread = server.rpc(5,"thread/start",params)?;
+    let thread = startup.rpc(5,"thread/start",params)?;
     if thread["thread"]["ephemeral"] != true { return Err("Missing temporary thread") }
     if thread["modelProvider"] != "openai" { return Err("Wrong provider") }
     let id = thread["thread"]["id"].as_str().filter(|s| !s.is_empty()).ok_or("No voice thread")?;
-    let owner = account(&mut server, 6).map_err(|_| ACCOUNT_CHANGED)?;
+    let owner = account(&mut startup, 6).map_err(|_| ACCOUNT_CHANGED)?;
     saved.route.lock().map_err(|_| ACCOUNT_CHANGED)?.account(identity(&owner)?).map_err(|_| ACCOUNT_CHANGED)?;
-    allowance(server.rpc(7, "account/rateLimits/read", json!({}))?)?;
+    allowance(startup.rpc(7, "account/rateLimits/read", json!({}))?)?;
     let session = session_id()?;
     let result = connect(saved, &mut server,&mut host,id,&session,&sdp,items,stop,ui,press);
     host.until = Instant::now()+SECOND;
@@ -1034,6 +1057,20 @@ mod tests {
         assert!(!h.observe(&end));
         assert!(h.observe(&delta));
         assert!(h.observe(&end));
+    }
+
+    #[test]
+    fn cancelled_setup_cannot_consume_a_late_account_reply() {
+        let (send, recv) = mpsc::channel();
+        let stop = AtomicBool::new(true);
+        let now = Instant::now();
+        send.send(json!({"id": 6})).unwrap();
+        assert!(startup_reply(&recv, now + SECOND, &stop).is_err());
+        stop.store(false, Ordering::Release);
+        assert!(startup_reply(&recv, now, &stop).is_err());
+        assert_eq!(startup_reply(&recv, Instant::now() + SECOND, &stop).unwrap()["id"], 6);
+        drop(send);
+        assert!(startup_reply(&recv, Instant::now() + SECOND, &stop).is_err());
     }
 
     #[test]
