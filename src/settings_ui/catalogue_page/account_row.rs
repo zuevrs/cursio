@@ -367,6 +367,10 @@ impl SettingsView {
     /// The press that answers the question of `account_switch_ask`: the account becomes the one in use from the next start of the agent. Nothing that runs is moved.
     fn account_switch_confirm(&mut self, cx: &mut Context<Self>) {
         let Some((product, profile)) = self.catalogue.accounts.switching.take() else { return };
+        if !self.account_names(product).iter().any(|info| info.profile == profile && !info.active) {
+            cx.notify();
+            return;
+        }
         self.agent_page_use_account(product, &profile, cx);
     }
 
@@ -386,14 +390,21 @@ impl SettingsView {
         let said = |text: String, ink: Hsla, probe: String| named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(ink).child(SharedString::from(text)), move || probe);
         let buttons = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(controls::SM))
             .child(named(
-                widgets::button(SharedString::from(confirm.clone()), tr_f!("Use {name}", name = name), Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.account_switch_confirm(cx))),
+                widgets::button(SharedString::from(confirm.clone()), tr_f!("Use {name}", name = name), Kind::Secondary, theme)
+                    .tab_stop(true)
+                    .key_context(controls::stop_context(SharedString::from(confirm.clone())))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.account_switch_confirm(cx))),
                 move || confirm,
             ))
             .child(named(
-                widgets::button(SharedString::from(cancel.clone()), tr!("Cancel"), Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.account_switch_cancel(cx))),
+                widgets::button(SharedString::from(cancel.clone()), tr!("Cancel"), Kind::Quiet, theme)
+                    .tab_stop(true)
+                    .key_context(controls::stop_context(SharedString::from(cancel.clone())))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.account_switch_cancel(cx))),
                 move || cancel,
             ));
         div()

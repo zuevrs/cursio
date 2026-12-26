@@ -3,7 +3,8 @@
 //! the agent start on that account in its folders, and the sessions of those folders are looked for there; every other folder, and every project that is given none, works on the one in
 //! use, as it did. The row is the last of the account block, so nothing above it moves, and it is there only where the window lists a project and the agent has an account to give it.
 
-use super::account_row::{Said, has_switch};
+use super::account_row::Said;
+use crate::settings_ui::accounts_page::access::project_choice;
 use super::*;
 use crate::accounts;
 use crate::sessions::Product;
@@ -80,10 +81,12 @@ impl SettingsView {
     /// window lists no project.
     pub(super) fn project_account_row(&self, product: Product, cx: &mut Context<Self>) -> Option<Div> {
         let profiles = self.account_names(product);
-        if !has_switch(profiles.len()) {
+        if profiles.is_empty() {
             return None;
         }
-        let chosen = self.account_project_chosen(product)?;
+        let Some(chosen) = self.account_project_chosen(product) else {
+            return Some(div().text_size(px(12.0)).text_color(self.theme.text_dim).child(named(div().child(tr!("Add a project to choose an account for it.")), || "agent-account-no-project".to_string())));
+        };
         let (theme, slug) = (self.theme, accounts::product_slug(product));
         let (project_name, account_name) = selects_of(product);
         let projects = self.account_projects(product);
@@ -104,19 +107,29 @@ impl SettingsView {
         options.extend(names.iter().cloned().map(SharedString::from));
         let on_account_at = own.as_ref().and_then(|account| names.iter().position(|name| name == account)).map_or(0, |ix| ix + 1);
         let this = cx.entity();
+        let target = chosen.clone();
         let on_account = {
             let names = names.clone();
+            let expected = own.clone();
             move |at: usize, _window: &mut Window, cx: &mut gpui_kit::App| {
-                let account = at.checked_sub(1).and_then(|ix| names.get(ix).cloned());
-                this.update(cx, |this, cx| this.account_project_use(product, account, cx));
+                this.update(cx, |this, cx| {
+                    let current = this.account_project_chosen(product);
+                    let choice = project_choice(&target, current.as_deref(), &names, at);
+                    let (Ok(account), true) = (choice, this.account_of_project(product, &target) == expected) else {
+                        this.catalogue.accounts.said = Some((product, Said::Refused(tr!("Project selection changed. Choose the project again.").to_string())));
+                        cx.notify();
+                        return;
+                    };
+                    this.account_project_use(product, &target, account, cx);
+                });
             }
         };
         let account = controls::select(account_name, options, Some(on_account_at), theme, on_account).within(self.scroll.bounds()).stop(self.stop(account_name, cx));
 
         let in_use = profiles.iter().find(|info| info.active).map_or_else(|| tr!(OWN_LOGIN).to_string(), |info| info.profile.clone());
         let line = match &own {
-            Some(own) => tr_f!("{project} works on {account}. Every other folder works on {other}.", project = label, account = own, other = in_use),
-            None => tr_f!("{project} works on the one in use: {account}.", project = label, account = in_use),
+            Some(own) => tr_f!("{project} uses {account} even at a limit. Default for new Threads: {other}.", project = label, account = own, other = in_use),
+            None => tr_f!("{project} follows the default account ({account}).", project = label, account = in_use),
         };
         // What the row is for is on the tip of its one line: the foot of the part says one thing, which project works on which account.
         let line = named(
@@ -129,13 +142,15 @@ impl SettingsView {
                 .child(SharedString::from(line)),
             move || format!("agent-account-project-line-{slug}"),
         );
+        let absent = own.is_some() && !self.yours_listed().iter().any(|root| crate::os_fs::same_place(root, &chosen));
         Some(
             div()
                 .flex()
                 .flex_col()
                 .gap(px(controls::SM))
                 .child(div().flex().flex_wrap().items_center().gap_x(px(controls::SM)).gap_y(px(controls::SM)).child(project).child(account))
-                .child(line),
+                .child(line)
+                .children(absent.then(|| named(div().text_size(px(12.0)).text_color(theme.text_dim).child(tr!("Project no longer listed. Select “The one in use” to clear this assignment.")), move || format!("accounts-unlisted-{slug}")))),
         )
     }
 
@@ -147,9 +162,8 @@ impl SettingsView {
     }
 
     /// A choice of an account for the project of the row (`None`: the one in use, as every project works until it is given one). What cannot be written is said under the row, and nothing changes.
-    fn account_project_use(&mut self, product: Product, account: Option<String>, cx: &mut Context<Self>) {
-        let Some(root) = self.account_project_chosen(product) else { return };
-        let wrote = accounts::use_for_project_in(&self.catalogue.accounts.base, product, &root, account.as_deref());
+    fn account_project_use(&mut self, product: Product, root: &std::path::Path, account: Option<&str>, cx: &mut Context<Self>) {
+        let wrote = accounts::use_for_project_in(&self.catalogue.accounts.base, product, root, account);
         self.catalogue.accounts.said = wrote.err().map(|why| (product, Said::Refused(tr_f!("The account was not given to the project: {why}", why = why))));
         cx.notify();
     }
@@ -158,7 +172,7 @@ impl SettingsView {
     pub(super) fn project_accounts_describe(&self, product: Product) -> String {
         let (slug, base) = (accounts::product_slug(product), &self.catalogue.accounts.base);
         let mut out = String::new();
-        if has_switch(self.account_names(product).len())
+        if !self.account_names(product).is_empty()
             && let Some(chosen) = self.account_project_chosen(product)
         {
             let own = self.account_of_project(product, &chosen);
