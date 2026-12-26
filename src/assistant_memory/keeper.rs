@@ -29,6 +29,9 @@
 //! is not known what must be kept: the keeper says why instead of an empty list, and the hand-off is stopped (`Picked::unread`), where an empty list would let a rule that was written down go untold
 //! without a word. A Project that has no assistant of its own has nothing written down for it to lose, and a file that cannot be read stops no hand-off there.
 
+#[cfg(test)]
+mod isolation;
+
 use super::book::Book;
 use super::record::{Decision, Reach as Narrowed};
 use super::scope::{Standing, standing};
@@ -76,6 +79,19 @@ impl Decided {
             return if book.all().iter().any(|one| &one.project == project && one.is_accepted()) { Err(Unread { why: fault.to_string() }) } else { Ok((Vec::new(), None)) };
         }
         let own: Vec<&Assistant> = assistants.active().filter(|one| matches!(&one.scope, Scope::Project { project: owned } if owned == project)).collect();
+        // A known Thread belonging to a personal assistant, another Project
+        // or a retired binding must not fall through to the sole Project owner.
+        if let Some(thread) = ask.thread.as_deref() {
+            let foreign = assistants.all().iter().any(|assistant| {
+                assistant.bindings.iter().any(|binding| {
+                    binding.conversation.as_deref() == Some(thread)
+                        && (!binding.is_active() || &binding.project != project || !own.iter().any(|one| one.id == assistant.id))
+                })
+            });
+            if foreign && !own.is_empty() {
+                return self.of_no_one_alone(&assistants, &own, project);
+            }
+        }
         // One assistant of its own is the whole memory of the Project, whatever Thread asks. With more than one, the words are those of the assistant whose Thread the work comes from, found by the
         // conversation that the Thread says, in the bindings that are in use now, and never by a guess.
         let (owner, helper) = match own.as_slice() {

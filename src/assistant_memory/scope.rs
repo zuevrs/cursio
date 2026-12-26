@@ -64,6 +64,9 @@ pub fn standing(assistants: &Snapshot, assistant: &AssistantId, project: &Projec
     if !one.is_active() {
         return Standing::PutAway;
     }
+    if one.scope.project().is_some_and(|owned| owned != project) {
+        return Standing::ProjectTakenBack;
+    }
     if !one.allowed.iter().any(|allowed| &allowed.project == project) {
         return Standing::ProjectTakenBack;
     }

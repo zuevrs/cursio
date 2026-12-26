@@ -4,6 +4,10 @@
 //! conversation that is gone back to except what was said or changed since it was last told (`Mark`), and nothing here is a permission: the words say so, and no grant is read or made from them.
 //! Work that is not the assistant's own (a task that another agent does for it) is given none of them unless it is the assistant's own work, in its own Project, by an agent that was set up for it.
 
+mod delivery;
+#[cfg(test)]
+mod recovery;
+
 use super::Fault;
 use super::book::Book;
 use super::id::DecisionId;
@@ -105,7 +109,7 @@ pub struct Context {
     owner: Option<Owner>,
 }
 
-const HEAD: &str = "Notes that the person approved for you to keep in mind in new work in this Project. They record what was decided. They give no permission to run, change, publish or spend anything.";
+const HEAD: &str = "Notes that the person approved for you to keep in mind in this Project. Context only. They give no permission to run, change, publish or spend anything.";
 
 impl Book {
     fn held_back(&self, assistants: &Snapshot, who: &Use<'_>) -> Option<Held> {
@@ -144,27 +148,22 @@ impl Book {
         let mut mine: Vec<&Decision> = self
             .of(who.assistant, who.project)
             .filter(|one| one.state == State::Accepted)
+            // Loaded rows can predate validation at write time. Do not repair
+            // or truncate approved content on its way to the agent.
+            .filter(|one| super::words::clean(&one.text).is_ok_and(|clean| clean == one.text))
             .filter(|one| match &one.reach {
                 Reach::Project => true,
                 Reach::Agent { agent } => agent == who.agent,
             })
             .collect();
         mine.sort_by(|a, b| b.required.cmp(&a.required).then_with(|| b.changed.cmp(&a.changed)).then_with(|| b.made.cmp(&a.made)).then_with(|| a.id.cmp(&b.id)));
-        let mut chosen: Vec<&Decision> = Vec::new();
-        let (mut letters, mut left_out, mut already) = (0usize, 0usize, 0usize);
-        for one in mine {
-            if self.was_given(who.key, &one.id, one.revision) {
-                already += 1;
-                continue;
-            }
-            let size = one.text.chars().count();
-            if chosen.len() >= MOST_CONTEXT_ITEMS || letters + size > MOST_CONTEXT_LETTERS {
-                left_out += 1;
-                continue;
-            }
-            letters += size;
-            chosen.push(one);
-        }
+        let rows = mine.iter().map(|one| {
+            let sent = !who.key.is_empty() && self.was_given(who.key, &one.id, one.revision);
+            (delivery::cost(&one.text), sent)
+        });
+        let delivery::Delivery { selected, already, left_out } =
+            delivery::select(rows, MOST_CONTEXT_ITEMS, MOST_CONTEXT_LETTERS.saturating_sub(HEAD.chars().count()));
+        let mut chosen: Vec<&Decision> = selected.into_iter().map(|index| mine[index]).collect();
         chosen.sort_by(|a, b| a.made.cmp(&b.made).then_with(|| a.id.cmp(&b.id)));
         let items = chosen.iter().map(|one| Item { decision: one.id.clone(), revision: one.revision }).collect();
         Context { text: text_of(&chosen), items, left_out, already, held_back: None, owner: Some(Owner::of(who)) }
@@ -197,12 +196,30 @@ impl Memory {
         if context.items.is_empty() {
             return Ok(());
         }
-        if context.owner.as_ref() != Some(&Owner::of(who)) {
+        let mut recipient = Owner::of(who);
+        // The first successful send can establish a binding. Only this
+        // transition, to the actual id used as the delivery key, is allowed.
+        if context.owner.as_ref().is_some_and(|owner| owner.binding.is_none())
+            && who.binding.is_some_and(|binding| binding.as_str() == who.key)
+        {
+            recipient.binding = None;
+        }
+        if context.owner.as_ref() != Some(&recipient) {
             return Err(Fault::Scope("the words were made for other work than the work that began: make them again for it"));
+        }
+        if who.key.trim().is_empty() {
+            return Err(Fault::Scope("a conversation or task is needed to record delivery"));
         }
         let items: Vec<(DecisionId, u64)> = context.items.iter().map(|item| (item.decision.clone(), item.revision)).collect();
         self.change(|book, now| {
-            let still_there: Vec<(DecisionId, u64)> = items.into_iter().filter(|(id, _)| book.get(id).is_some()).collect();
+            // A late receipt must never displace a newer revision or consume
+            // mark capacity on behalf of an edited or withdrawn decision.
+            let still_there: Vec<_> = items.into_iter().filter(|(id, revision)| {
+                let current = book.get(id)
+                    .filter(|one| one.is_accepted() && &one.owner == who.assistant && &one.project == who.project)
+                    .map(|one| one.revision);
+                delivery::pending(*revision, current, book.was_given(who.key, id, *revision))
+            }).collect();
             book.mark_given(who.key, who.agent, &still_there, now);
             Ok(())
         })

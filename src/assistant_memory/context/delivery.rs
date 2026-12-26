@@ -1,0 +1,78 @@
+//! Allocate whole notes before checking receipts. Otherwise resuming the same
+//! conversation would page through the entire archive beyond its budget.
+
+#[derive(Default)]
+pub(super) struct Delivery {
+    pub selected: Vec<usize>,
+    pub already: usize,
+    pub left_out: usize,
+}
+
+pub(super) fn select(rows: impl Iterator<Item = (usize, bool)>, limit: usize, mut remaining: usize) -> Delivery {
+    let mut batch = Delivery::default();
+    for (index, (cost, sent)) in rows.enumerate() {
+        if batch.selected.len() + batch.already >= limit || cost > remaining {
+            batch.left_out += 1;
+            continue;
+        }
+        remaining -= cost;
+        if sent {
+            batch.already += 1;
+        } else {
+            batch.selected.push(index);
+        }
+    }
+    batch
+}
+
+/// Count indentation and the list marker too. A continuation cannot start another item.
+pub(super) fn cost(text: &str) -> usize {
+    text.lines().map(|line| 3 + line.chars().count()).sum()
+}
+
+/// A receipt can arrive after the person edited or removed the note.
+/// Missing and superseded revisions cannot acknowledge the replacement.
+pub(super) fn pending(sent: u64, current: Option<u64>, recorded: bool) -> bool {
+    current == Some(sent) && !recorded
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn late_and_repeated_receipts_leave_only_live_undelivered_revisions() {
+        let revisions = [Some(1), Some(2), None, Some(1)];
+        let mut recorded = [false; 4];
+        for index in [0, 0, 1, 2] {
+            if pending(1, revisions[index], recorded[index]) {
+                recorded[index] = true;
+            }
+        }
+        let retry = select(revisions.into_iter().zip(recorded).filter_map(|(revision, sent)| revision.map(|_| (1, sent))), 4, 4);
+        assert_eq!((retry.already, retry.selected), (1, vec![1, 2]));
+        assert!(!pending(2, Some(2), true));
+        assert!(pending(2, Some(2), false));
+    }
+
+    #[test]
+    fn a_partial_send_retries_only_the_missing_part_of_the_same_budget() {
+        let sizes = [4, 9, 3, 2];
+        let resume = |marks: &[usize]| select(sizes.iter().enumerate().map(|(i, size)| (*size, marks.contains(&i))), 2, 8);
+        let first = resume(&[]);
+        assert_eq!(first.selected, [0, 2]);
+        assert_eq!(resume(&[]).selected, first.selected);
+        let retry = resume(&[0]);
+        assert_eq!((retry.selected, retry.already, retry.left_out), (vec![2], 1, 2));
+        let done = resume(&[0, 2]);
+        assert_eq!((done.selected.len(), done.already, done.left_out), (0, 2, 2));
+    }
+
+    #[test]
+    fn multiline_cost_is_paid_in_full_or_skipped() {
+        let size = cost("α\n\nβ");
+        assert_eq!(size, 11);
+        assert!(select([(size, false)].into_iter(), 1, size - 1).selected.is_empty());
+        assert_eq!(select([(size, false)].into_iter(), 1, size).selected, [0]);
+    }
+}
