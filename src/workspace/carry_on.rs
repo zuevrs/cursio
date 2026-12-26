@@ -544,7 +544,7 @@ impl Workspace {
                     new
                 } else {
                     // What waited in the strip for the agent that never came up waits for this one (`begin_again_keeping_held`).
-                    self.begin_again_keeping_held(id, window, cx, |this, window, cx| this.replace_pane(id, format!("{line}\r"), cwd, session, window, cx))
+                    self.begin_resume(id, session.as_deref(), window, cx, |this, window, cx| this.replace_pane(id, format!("{line}\r"), cwd, session.clone(), window, cx))
                 };
                 // An omp that died in the middle of a turn is offered `Continue where it stopped` in the Thread that takes its place (`continue_where.rs`, D5).
                 if died && let Some(pane) = new.and_then(|new| self.panes.get(&new)) {

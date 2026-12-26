@@ -152,6 +152,23 @@ struct Binding {
 }
 
 impl ChatView {
+    /// Compare the account already bound to this view with the current launch.
+    /// A profile switch between typing and retry must not relabel the old field.
+    pub(crate) fn resume_draft_owner(&self, cx: &App) -> Option<u64> {
+        if !self.local || !self.draft_machine(cx).is_empty() {
+            return None;
+        }
+        let term = self.terminal.read(cx);
+        let log = term.chat()?;
+        let agent = term.agent_card().map_or(log.who.as_str(), |vendor| vendor.key);
+        let folder = log.folder()?;
+        let current = identity(agent, &log.cwd, profile(agent, Some(&folder), true).as_deref());
+        if self.draft_owner.bound.borrow().as_ref().is_some_and(|binding| binding.id != current) {
+            return None;
+        }
+        Some(current)
+    }
+
     pub(super) fn owned_drafts(&self, machine: &str, keys: &mut Vec<String>, cx: &App) {
         let term = self.terminal.read(cx);
         let Some(log) = term.chat() else { keys.clear(); return };

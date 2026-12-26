@@ -657,3 +657,62 @@ fn a_thread_with_nothing_written_is_told_in_one_voice_whether_the_switch_or_the_
     join_says(&mut none, words.clone());
     assert_eq!(none, Some(words));
 }
+
+#[gpui_kit::test]
+fn resume_keeps_an_unsent_file_in_the_replacement_field(cx: &mut TestAppContext) {
+    let drafts = crate::scrollsave::use_test_draft_dir("resume-field");
+    let dir = folder("resume-field");
+    let root = dir.join("project");
+    std::fs::create_dir_all(&root).unwrap();
+    let file = root.join("Apricot1825.txt");
+    std::fs::write(&file, b"synthetic attachment").unwrap();
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
+    let product = Product::Codex;
+    let (_guard, handle, workspace) = scene(cx, 5825, product, &session_of(product), &root);
+    let words = "an unrelated unsent question";
+    let recorded = stand_in(product);
+    with(cx, handle, &workspace, |ws, window, cx| {
+        ws.chat_changed(5825, window, cx);
+        let pane = &ws.panes[&5825];
+        pane.terminal.update(cx, |term, cx| term.hears(&[
+            chat::Event::User { text: "previous turn".into(), queued: false, files: Vec::new() },
+            chat::Event::Said { text: "reply".into(), fresh: true },
+            chat::Event::Over,
+        ], cx));
+        pane.chat.as_ref().unwrap().update(cx, |chat, cx| {
+            chat.type_text(words, window, cx);
+            chat.attach(std::slice::from_ref(&file), cx);
+            chat.draft_save_now(cx);
+        });
+    });
+    with(cx, handle, &workspace, |ws, _, cx| thread_ended(ws, 5825, &root, cx));
+    popover_kit::click(cx, handle, "chat-ended", "chat-ended-resume");
+    let next = focused(cx, &workspace);
+    assert_ne!(next, 5825);
+    with(cx, handle, &workspace, |ws, window, cx| {
+        let term = ws.panes[&next].terminal.clone();
+        assert!(term.read(cx).began_anew());
+        term.update(cx, |terminal, cx| {
+            terminal.started_as(&recorded);
+            terminal.hears(&[
+                chat::Event::Reset,
+                chat::Event::Hello {
+                    who: product.name().into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: Some("fresh-5825".into()),
+                },
+            ], cx);
+        });
+        ws.chat_told(next, window, cx);
+        ws.chat_told(next, window, cx);
+        let view = ws.panes[&next].chat.as_ref().unwrap().read(cx);
+        assert_eq!(view.draft(cx), words);
+        assert_eq!(view.attached(), vec![file.to_string_lossy().into_owned()]);
+        assert!(view.held_words().is_empty());
+        assert!(term.read(cx).pending_words.is_empty());
+        assert!(ws.panes[&next].resume_draft.is_none());
+        let keys = view.draft_keys_all(cx);
+        let saved = crate::scrollsave::read_chat_draft_in(drafts.path(), &keys).unwrap();
+        assert_eq!(saved.text, words);
+        assert_eq!(saved.files, view.attached());
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}

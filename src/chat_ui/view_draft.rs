@@ -1323,7 +1323,32 @@ impl ChatView {
             .or_else(|| self.legacy_resume_text(&state_dir, &read, cx)) else {
             return;
         };
-        // What the files weigh is asked of the disk for all of them at once, away from the thread that draws (`draft_weights`).
+        self.restore_saved_field(saved, window, cx);
+    }
+
+    /// Keep a retry in the composer. Never promote it to a held message or
+    /// bring edits indexed by rows of the earlier conversation.
+    pub(crate) fn field_for_resume(&self, cx: &App) -> Option<crate::scrollsave::ChatDraft> {
+        if self.editing.is_some() || !self.held.is_empty() || self.stash.is_some() || !self.has_draft(cx) {
+            return None;
+        }
+        let mut saved = self.draft_now(cx);
+        saved.edits.clear();
+        saved.open_edit = None;
+        Some(saved)
+    }
+
+    pub(crate) fn restore_resume_field(&mut self, saved: crate::scrollsave::ChatDraft, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_restore_assistant_draft(cx) || !self.terminal.read(cx).pending_words.is_empty() {
+            return;
+        }
+        self.restore_saved_field(saved, window, cx);
+        self.draft_edited = true;
+        self.draft_save_now(cx);
+        cx.notify();
+    }
+
+    fn restore_saved_field(&mut self, saved: crate::scrollsave::ChatDraft, window: &mut Window, cx: &mut Context<Self>) {
         let weights = draft_weights(&saved.files);
         // A draft that no field can hold whole (more files than a message carries) comes back as the places that it was, and no file is let go of for want of room (`draft_front`).
         let (saved, aside) = self.set_apart_what_crowds(saved, &weights);

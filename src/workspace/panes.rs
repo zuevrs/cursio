@@ -1259,6 +1259,7 @@ impl Workspace {
             Pane {
                 view,
                 chat: None,
+                resume_draft: None,
                 chat_shown: true,
                 terminal,
                 tsp,
