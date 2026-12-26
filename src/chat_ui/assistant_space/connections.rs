@@ -126,14 +126,6 @@ impl ChatView {
             Door::Toolbox => assets::PLUG,
         };
         let report = matches!(door, Door::Toolbox);
-        let row = div().w_full().flex().items_center().gap(px(S2)).px(px(S2)).min_h(px(LINE_LEAST))
-            .child(glyph(icon, crate::controls::ICON_SMALL, dim(theme)))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text).child(label))
-            .when(report, |row| row.py(px(S2)).child(div().flex_1().min_w_0().flex().flex_col().items_end()
-                .children(detail.lines().map(|line| div().w_full().truncate().text_right().text_size(px(WORDS))
-                    .text_color(dim(theme)).child(SharedString::from(line.to_owned()))))))
-            .when(!report && !detail.is_empty(), |row| row.child(div().flex_1().min_w_0().truncate().text_right()
-                .text_size(px(WORDS)).text_color(dim(theme)).child(SharedString::from(detail))));
         let page = ConnectionPage {
             assistant: self.assistant_page.preferences.as_ref().map(|prefs| prefs.id.clone()).unwrap_or_default(),
             target: self.assistant_page.target.clone(),
@@ -141,7 +133,7 @@ impl ChatView {
             agent: vendor(self, cx),
         };
         let key_page = page.clone();
-        let button = row
+        let button = div().w_full().flex().items_center().gap(px(S2)).px(px(S2)).min_h(px(LINE_LEAST))
             .id(probe)
             .tab_index(0)
             .focus_visible(move |style| style.shadow(design::focus_ring(&theme)))
@@ -154,6 +146,13 @@ impl ChatView {
             .cursor_pointer()
             .shaped(Form::Control)
             .map(|control| crate::controls::fade_fill(control, design::hover(&theme, Tone::Card)))
+            .child(glyph(icon, crate::controls::ICON_SMALL, dim(theme)))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text).child(label))
+            .when(report, |row| row.py(px(S2)).child(div().flex_1().min_w_0().flex().flex_col().items_end()
+                .children(detail.lines().map(|line| div().w_full().truncate().text_right().text_size(px(WORDS))
+                    .text_color(dim(theme)).child(SharedString::from(line.to_owned()))))))
+            .when(!report && !detail.is_empty(), |row| row.child(div().flex_1().min_w_0().truncate().text_right()
+                .text_size(px(WORDS)).text_color(dim(theme)).child(SharedString::from(detail))))
             .child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, dim(theme)))
             .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
