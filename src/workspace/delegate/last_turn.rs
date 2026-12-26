@@ -61,6 +61,8 @@ impl LastTurn {
         let mut evidence = verdict::Evidence::default();
         for (index, item) in items.iter().enumerate().skip(self.from) {
             match item {
+                // Match ChatLog::failed_last even when the provider returned a clean footer.
+                Item::Failure(failure) if failure.error => return (Some(How::Failed), None),
                 Item::Ask(ask) => evidence.request(ask.answer.as_ref().is_some_and(|answer| answer.ok)),
                 Item::Said(text) => evidence.message(index, text),
                 _ => {}

@@ -162,3 +162,15 @@ fn a_clean_silent_follow_up_has_its_own_completion_but_no_inherited_words() {
     let rows = [user("first"), said("answer"), footer(How::Fine), user("second"), footer(How::Fine)];
     assert_eq!(last_turn(&rows, 0).outcome(&rows), (Some(How::Fine), None));
 }
+
+#[test]
+fn an_error_overrides_a_clean_footer_only_in_its_own_turn() {
+    let incident = |error| Item::Failure(chat::Failure {
+        id: "incident".into(), revision: 1, kind: Default::default(), error,
+        title: String::new(), details: String::new(), actions: Vec::new(),
+    });
+    let mut rows = vec![user("work"), said("progress"), footer(How::Fine), incident(true)];
+    assert_eq!(last_turn(&rows, 0).outcome(&rows), (Some(How::Failed), None));
+    rows.extend([user("retry"), incident(false), said("result"), footer(How::Fine)]);
+    assert_eq!(last_turn(&rows, 0).outcome(&rows), (Some(How::Fine), words("result")));
+}

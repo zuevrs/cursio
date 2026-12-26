@@ -163,11 +163,20 @@ impl Clock {
                             (State::Done { at }, Cause::Time { due }) if *at == line.at && one.cursor.handled == Some(*due)))
                 })
             })
-            .and_then(|one| one.approved.clone());
-        let held = match (approved, self.stores.tasks.read().get(&operation)) {
-            (Some(approved), Some(task)) => drifted(task, &approved).is_none(),
-            _ => false,
-        };
+            .and_then(|one| one.approved.as_ref().map(|approval| (one, approval)));
+        let tasks = self.stores.tasks.read();
+        let Some(task) = tasks.get(&operation) else { return false };
+        // A concurrent start or completion owns its receipt and its use of the rule.
+        if task.phase != Phase::Waiting || task.is_active() {
+            return false;
+        }
+        let held = approved.is_some_and(|(trigger, approved)| {
+            task.owner == trigger.assistant && task.caller == trigger.source
+                && drifted(task, approved).is_none()
+                && (task.caller.binding.is_none() || super::super::assistant_space::source_is_current(
+                    &self.stores.people.read(), &task.owner, &task.project, &task.caller,
+                ))
+        });
         if !held {
             with_handoffs(&self.stores, &self.run, &Idle, |handoffs| {
                 let _ = handoffs.take_back(&operation);

@@ -98,6 +98,7 @@ fn an_assistant_changed_between_the_last_look_of_a_step_and_the_offer_is_not_off
 #[derive(Clone, Copy)]
 enum Since {
     Nothing,
+    Closed,
     Paused,
     SwitchedOff,
     PutBackForAnotherModel,
@@ -109,6 +110,7 @@ fn a_run_that_a_rule_gave_its_yes_to_is_begun_only_while_its_trigger_is_on_for_w
     for (tag, since) in [
         ("held-nothing", Since::Nothing),
         ("held-paused", Since::Paused),
+        ("held-closed", Since::Closed),
         ("held-off", Since::SwitchedOff),
         ("held-other", Since::PutBackForAnotherModel),
         ("held-resumed", Since::PutBackUnchanged),
@@ -128,6 +130,7 @@ fn a_run_that_a_rule_gave_its_yes_to_is_begun_only_while_its_trigger_is_on_for_w
         // What a person does after the step and before the window begins the run.
         match since {
             Since::Nothing => {}
+            Since::Closed => rig.stores.people.close_binding(&rig.mira, rig.source.binding.as_ref().unwrap()).unwrap(),
             Since::Paused => rig.engine.act(&id, Do::Pause, NOW + 31).expect("a pause is taken"),
             Since::SwitchedOff => rig.triggers.change(|book| book.disable(&id, NOW + 31)).expect("it is switched off"),
             Since::PutBackUnchanged => {
