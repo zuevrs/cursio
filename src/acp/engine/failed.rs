@@ -77,7 +77,8 @@ impl Engine {
         let Some(said) = self.vendor().and_then(|card| card.acp_quirks.failure_in_answer(self.transcript.answer())) else {
             return result;
         };
-        Err(Failure { code: INTERNAL_ERROR, message: self.cause_words(said.cause, &said.said), data: None })
+        let code = if said.cause == Some(FailureCause::SignedOut) { AUTH_REQUIRED } else { INTERNAL_ERROR };
+        Err(Failure { code, message: self.cause_words(said.cause, &said.said), data: None })
     }
 
     /// A turn that ended well after the adapter said that its tries were over, with nothing of the agent's after it, is a turn that did not
@@ -158,12 +159,29 @@ impl Engine {
         self.vendor()?.acp_quirks.failure_cause(failure.code, data)
     }
 
-    /// What the agent said of a failure, with the lead of its cause in front of it where the cause has one: the words that the window reads
-    /// its state from, and the words that stay behind `more` in the line of the failure. Words that begin with a lead already are not led again
-    /// (b823): a failure that a card said as an answer was worded once by `failure_said_as_answer`, and the end of the turn reads a cause from
-    /// its letters again, so that `unexpected status 401 Unauthorized` is a sign-in by its own word, and a second lead would stand in front of
-    /// the first (and one of another cause in front of the right one, where the body of a limit says `unauthorized` too).
+    pub(super) fn expired_login(&self, failure: &Failure) -> bool {
+        self.cause_of(failure) == Some(FailureCause::SignedOut)
+            || crate::vendors::is_signed_out_error(failure.code, failure.data.as_ref())
+    }
+
+    /// Check before busy and transport retries. A signed-out response can
+    /// contain an incidental retry hint, even after the agent did some work.
+    pub(super) fn retry_unless_signed_out(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) -> Option<Result<Value, Failure>> {
+        if result.as_ref().is_err_and(|failure| self.expired_login(failure)) {
+            self.again.finish();
+            return Some(result);
+        }
+        self.try_again(result, out)
+    }
+
+    /// Preserve the lead that the Thread uses to offer the right recovery.
     pub(super) fn cause_words(&self, cause: Option<FailureCause>, said: &str) -> String {
+        // Preserve the protocol's standard challenge. Other details can include
+        // response bodies, account identifiers or authorization URLs.
+        if cause == Some(FailureCause::SignedOut) && said != "Authentication required" {
+            let lead = FailureCause::SignedOut.lead(&self.who).unwrap_or_default();
+            return format!("{lead}: {}", tr!("Sign in again, then review your message before retrying."));
+        }
         match cause.and_then(|cause| cause.lead(&self.who)) {
             Some(_) if is_led(&self.who, said) => said.to_string(),
             Some(lead) => format!("{lead}: {said}"),
@@ -185,6 +203,28 @@ fn is_led(who: &str, said: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expired_prompts_never_retry_or_flush_the_follow_up() {
+        use crate::acp::tests::{Talk, chatty, last_prompt, prompts_sent};
+        for agent in ["claude-agent-acp", "@agentclientprotocol/codex-acp", "pi-acp", "custom"] {
+            let mut talk = Talk::new(Options { command: vec!["npx".into(), "-y".into(), agent.into()], ..chatty() });
+            talk.engine.tries_again_by(|| true, None);
+            talk.up();
+            talk.heard();
+            for text in ["first", "next"] {
+                talk.says(chat::Input::Say { text: text.into(), files: Vec::new() });
+                talk.settle();
+            }
+            let id = last_prompt(&talk);
+            talk.hears(json!({"jsonrpc":"2.0", "id":id, "error":{"code":-32000, "message":"Authentication required: synthetic-private-detail"}}));
+            let events = talk.heard();
+            assert!(events.iter().any(|event| matches!(event, chat::Event::QueueDropped { texts, .. } if texts.iter().any(|text| text == "next"))));
+            assert!(!format!("{events:?}").contains("synthetic-private-detail"));
+            assert_eq!(prompts_sent(&talk).len(), 1);
+            assert!(talk.engine.phase == Phase::Idle);
+        }
+    }
 
     #[test]
     fn words_that_begin_with_the_lead_of_any_cause_and_its_colon_are_led_and_no_other_words_are() {

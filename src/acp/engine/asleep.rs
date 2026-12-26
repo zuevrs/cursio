@@ -84,6 +84,9 @@ impl Engine {
             return;
         };
         self.waking = true;
+        if self.profile_blocked(out) {
+            return;
+        }
         // A wider access that was picked and that the agent never answered is not what the Thread had: it goes back before the chips are kept, and the new session is not asked for it (`scope.rs`).
         self.scope_drops_unanswered_pick(out);
         // What the chips show now is what the Thread had: the session that comes says its own, and may say it before it answers (`carry_chips`).
@@ -176,5 +179,156 @@ impl Engine {
                 text(update, "sessionUpdate"),
                 Some("config_option_update" | "current_mode_update" | "available_commands_update" | "usage_update" | "session_info_update")
             )
+    }
+}
+
+mod recovery;
+pub(super) use recovery::Recovery;
+
+impl Engine {
+    /// Check both the program that actually started and the current project selection.
+    /// Keep the old queue key until the unsent messages have gone back to the field.
+    pub(super) fn profile_blocked(&mut self, out: &mut Vec<Out>) -> bool {
+        let Some(watch) = self.account.as_ref() else { return false };
+        let selected = watch.selected();
+        if self.recovery.accepts(self.account_folder().as_deref(), selected.as_deref()) {
+            return false;
+        }
+        self.retry_at = None;
+        self.return_pending(out);
+        self.fatal_offering(tr!("The account changed. Switch back to the original account and resume this Thread.").to_string(), None, false, out);
+        true
+    }
+
+    /// The replacement never owned the old agent's follow-ups. Removing one by
+    /// text over RPC would itself send the draft to the wrong agent.
+    pub(super) fn return_pending(&mut self, out: &mut Vec<Out>) -> bool {
+        if !self.chat.on {
+            return false;
+        }
+        let pending = self.opts.prompt.is_some() || self.queue.iter().any(|message| !message.wake);
+        self.held = None;
+        for message in &mut self.queue {
+            message.owned = false;
+            message.listed = false;
+        }
+        if !self.queue.is_empty() {
+            self.drop_queue_to_composer(out);
+        }
+        if let Some(text) = self.opts.prompt.take() {
+            self.window(out, chat::Event::QueueDropped { texts: vec![text], files: Vec::new(), part: None });
+        }
+        pending
+    }
+
+    /// Authentication can interrupt a load, a wake or a held first turn. Give
+    /// back the draft before cancellation is possible and again for later input.
+    pub(super) fn login_required(&mut self, out: &mut Vec<Out>) {
+        // Retire the rejected load id before the card is shown. A second
+        // reply to that request can otherwise complete it behind the card.
+        self.enter(Phase::Auth(0));
+        self.recovery.require_review();
+        self.retry_at = None;
+        let pending = self.return_pending(out);
+        self.recovery.draft |= pending;
+    }
+
+    pub(super) fn recovered_login(&mut self, out: &mut Vec<Out>) {
+        if !self.recovery.finish() {
+            return;
+        }
+        let earlier = std::mem::take(&mut self.recovery.draft);
+        if self.return_pending(out) || earlier {
+            self.window(out, chat::Event::Note {
+                text: tr!("Review your draft and send it when ready.").to_string(),
+                bad: false,
+            });
+        }
+    }
+
+    pub(super) fn wrong_return(&self, result: &Value) -> bool {
+        if self.opts.omp_rpc || self.opts.fork.is_some() {
+            return false;
+        }
+        let expected = if self.waking { self.session.as_deref() } else { self.opts.resume.as_deref() };
+        expected.zip(text(result, "sessionId")).is_some_and(|(asked, made)| asked != made)
+    }
+}
+
+#[cfg(test)]
+mod login_tests {
+    use super::*;
+    use crate::acp::tests::{Talk, ask_of, chatty, last_id, pi_hello, wants_signing_in};
+
+    fn hello(talk: &mut Talk) {
+        let mut hello = pi_hello(last_id(talk));
+        hello["result"]["agentCapabilities"] = json!({"loadSession": true});
+        talk.hears(hello);
+    }
+
+    fn expired() -> Talk {
+        let mut talk = Talk::new(Options { resume: Some("old".into()), ..chatty() });
+        talk.ev(Ev::Start);
+        hello(&mut talk);
+        assert_eq!(talk.sent.last().unwrap()["params"]["sessionId"], "old");
+        talk.says(chat::Input::Say { text: "pending".into(), files: Vec::new() });
+        let load = last_id(&talk);
+        let mut denied = wants_signing_in(load);
+        denied["error"]["message"] = json!("Authentication required: synthetic-private-detail");
+        talk.hears(denied);
+        let events = talk.heard();
+        assert_eq!(events.iter().filter(|event| matches!(event, chat::Event::QueueDropped { texts, .. } if texts.len() == 1 && texts[0] == "pending")).count(), 1);
+        assert!(!format!("{events:?}").contains("synthetic-private-detail"));
+        talk.hears(json!({"jsonrpc":"2.0", "id": load, "result":{}}));
+        assert!(talk.engine.phase == Phase::Auth(0));
+        let (ask, ..) = ask_of(&events);
+        talk.says(chat::Input::Answer { ask, choice: Some(0) });
+        assert_eq!(talk.logins.len(), 1);
+        talk
+    }
+
+    #[test]
+    fn late_load_and_duplicate_login_do_not_send_a_restored_draft() {
+        let mut talk = expired();
+        let stale = last_id(&talk);
+        talk.ev(Ev::LoginDone(Ok(())));
+        talk.ev(Ev::LoginDone(Ok(())));
+        hello(&mut talk);
+        let current = last_id(&talk);
+        assert_ne!(current, stale);
+        talk.hears(json!({"jsonrpc":"2.0", "id": stale, "result":{"sessionId":"other"}}));
+        talk.hears(json!({"jsonrpc":"2.0", "id": current, "result":{}}));
+        assert_eq!(talk.engine.session.as_deref(), Some("old"));
+        assert!(talk.engine.phase == Phase::Idle);
+        assert_eq!(talk.sent_methods().iter().filter(|method| *method == "session/load").count(), 2);
+        assert!(!talk.sent_methods().iter().any(|method| method == "session/prompt"));
+        talk.says(chat::Input::Say { text: "pending".into(), files: Vec::new() });
+        assert_eq!(talk.sent_methods().iter().filter(|method| *method == "session/prompt").count(), 1);
+    }
+
+    #[test]
+    fn a_different_session_cannot_consume_input_during_reconnect() {
+        let mut talk = expired();
+        talk.ev(Ev::LoginDone(Ok(())));
+        hello(&mut talk);
+        talk.says(chat::Input::Say { text: "later".into(), files: Vec::new() });
+        let id = last_id(&talk);
+        talk.hears(json!({"jsonrpc":"2.0", "id": id, "result":{"sessionId":"another"}}));
+        assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::QueueDropped { texts, .. } if texts.iter().any(|text| text == "later"))));
+        assert!(!talk.sent_methods().iter().any(|method| method == "session/prompt"));
+        assert_ne!(talk.engine.session.as_deref(), Some("another"));
+    }
+
+    #[test]
+    fn a_replacement_during_login_receives_no_session_or_prompt() {
+        let mut talk = expired();
+        let scratch = crate::testkit::scratch::Scratch::new("login-replacement");
+        let base = scratch.create();
+        talk.engine.watch_account(base.clone(), crate::sessions::Product::Codex, None);
+        talk.engine.began_with(Some(base.join("another")));
+        let before = talk.sent.len();
+        talk.ev(Ev::LoginDone(Ok(())));
+        assert_eq!(talk.sent.len(), before);
+        assert!(talk.engine.queue.is_empty());
     }
 }
