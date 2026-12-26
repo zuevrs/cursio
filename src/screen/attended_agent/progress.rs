@@ -6,13 +6,23 @@ pub(super) struct Steps {
     pub gate: Arc<Mutex<()>>,
     lease: String,
     count: u64,
+    halted: bool,
 }
 
 impl Steps {
+    pub fn stopped(&self, lease: &str) -> bool {
+        self.halted && self.lease == lease
+    }
+
+    pub fn stop(&mut self) {
+        self.halted = true;
+    }
+
     pub fn sent(&mut self, lease: &str) -> u64 {
         if self.lease != lease {
             self.lease = lease.to_owned();
             self.count = 0;
+            self.halted = false;
         }
         self.count += 1;
         self.count
@@ -41,7 +51,11 @@ mod tests {
         drop(permit);
         let _second = gate.try_lock().unwrap();
         assert_eq!(steps.sent("a"), 2);
+        steps.stop();
+        assert!(steps.stopped("a"));
+        assert!(!steps.stopped("b"));
         assert_eq!(steps.sent("b"), 1);
+        assert!(!steps.stopped("b"));
     }
 
     #[test]

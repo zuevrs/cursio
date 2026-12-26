@@ -137,7 +137,7 @@ pub(crate) fn tool() -> Value {
             Point with op show: the person sees the element, and nothing is done to it. Act with op act, naming the frame you looked at: the person approves \
             it on their screen, and may say no. A step that was carried out is answered with what it came to in evidence.result: status is changed, unchanged, gone \
             (the window is not there any more) or unverified (nobody looked after it, and why); where the window was seen again, target is the element you worked as it is \
-            now, and appeared and gone list what came and went in the window. Report progress using result.step (sent count in this share) and the observed effect. When next is check_goal, verify the requested outcome from target and changes or preview again. \
+            now, and appeared and gone list what came and went in the window. Report progress using evidence.step (sent count in this share) and the observed effect. When evidence.next is check_goal, verify the requested outcome from target and changes or preview again. \
             Only if work remains, preview again and resolve the next control from scratch. Stop on any other next value, lost focus, changed window, refusal or interruption. \
             Never retry a sent step or resume without the person asking. Tell the person what was verified and what remains uncertain, in their language, without tool names. \
             Say what an element is by its role and name (or the id the tree gave it), never by where it is. In another build of the app, look first and name each step by role and name: \
@@ -230,10 +230,14 @@ pub(super) fn compose(host: &Host, arguments: &Value) -> Result<Value, Refused> 
 /// a file. The result has a `content` and an `isError` and nothing else, for Codex reads a result that has a `structuredContent` by that alone and leaves its images out.
 fn result(answer: Value) -> Value {
     let ok = answer.get("ok").and_then(Value::as_bool) == Some(true);
+    // Boundary ok acknowledges dispatch. The tool must also signal a failed observation.
+    let evidence = &answer["evidence"];
+    let uncertain = evidence["next"] == "stop_unverified"
+        || (evidence["result"]["status"] == "unverified" && evidence["next"] != "dispatch_only");
     let (told, picture) = images::parted(answer);
     let mut content = vec![json!({ "type": "text", "text": told.to_string() })];
     content.extend(picture);
-    json!({ "content": content, "isError": !ok })
+    json!({ "content": content, "isError": !ok || uncertain })
 }
 
 /// A named press still goes through both calls. The window does the lookup between them,

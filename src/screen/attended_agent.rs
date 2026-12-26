@@ -388,6 +388,9 @@ impl Attended {
             let Some(held) = threads.get(&request.thread).filter(|held| held.ticket == ticket) else {
                 return reply::refusal(&unbound());
             };
+            if action.is_some() && held.progress.stopped(request.lease.as_deref().unwrap_or_default()) {
+                return reply::refusal(&Refused::new("unverified", "The previous step was sent. Stop and ask the person to share again."));
+            }
             held.progress.gate.clone()
         };
         let Ok(_permit) = gate.try_lock() else {
@@ -401,6 +404,7 @@ impl Attended {
         if let Some(action) = action
             && said.get("ok").and_then(Value::as_bool) == Some(true)
         {
+            let lease = request.lease.as_deref().unwrap_or_default();
             let (before, step) = {
                 let mut threads = self.threads();
                 // The old action was sent. It must not be replayed or shown as a result of a new binding.
@@ -413,12 +417,22 @@ impl Attended {
                 let before = held.frames.of(frame, request.window.as_deref(), request.generation.as_deref()).ok().cloned();
                 // A preview begun before the action finished cannot authorize the next step.
                 held.invalidate(&self.bindings);
-                (before, held.progress.sent(request.lease.as_deref().unwrap_or_default()))
+                (before, held.progress.sent(lease))
             };
             // The step was carried out: the agent is told what it came to, which is that the window changed or did not, or that nobody looked.
-            let mut result = after::of(&raw, request, before.as_ref(), &node, alike);
-            result["step"] = step.into();
-            result["next"] = progress::next(result["status"].as_str(), result.get("why").is_some()).into();
+            let result = after::of(&raw, request, before.as_ref(), &node, alike);
+            let next = progress::next(result["status"].as_str(), result.get("why").is_some());
+            // Older cores acknowledge dispatch only. A failed observation from a reporting core
+            // ends this share's sequence even if a later preview succeeds.
+            let dispatch_only = raw.get("evidence").and_then(|e| e.get("result")).is_none();
+            if next != "check_goal" && !dispatch_only {
+                let mut threads = self.threads();
+                if let Some(held) = threads.get_mut(&request.thread).filter(|held| std::sync::Arc::ptr_eq(&held.progress.gate, &gate)) {
+                    held.progress.stop();
+                }
+            }
+            said["evidence"]["step"] = step.into();
+            said["evidence"]["next"] = if dispatch_only { "dispatch_only" } else { next }.into();
             after::attach(&mut said, result);
         }
         said
@@ -545,3 +559,7 @@ pub(crate) fn unbind(thread: &str) {
 pub(crate) fn counts() -> Counts {
     adapter().counts()
 }
+
+#[cfg(test)]
+#[path = "attended_agent/tests/outcome_tests.rs"]
+mod outcome_tests;
