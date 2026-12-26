@@ -58,6 +58,7 @@ const STOP: &[&str] = &[
     "отзови доступ",
     "забери доступ",
     "отключи управление",
+    "cancel that", "scratch that", "отмени это", "отбой", "стоп отмена", "stop cancel",
     "stop",
     "stop it",
     "stop that",
@@ -79,6 +80,7 @@ const SHOW_ERROR: &[&str] = &[
     "покажи мне ошибку",
     "покажи ошибку на экране",
     "покажи где ошибка",
+    "где там ошибка", "где здесь ошибка", "теперь где ошибка", "and now the error", "what about the error", "where is it failing", "wheres the error",
     "где ошибка",
     "где тут ошибка",
     "show the error",
@@ -200,13 +202,18 @@ fn is_one_of(core: &[&str], phrases: &[&str]) -> bool {
 
 /// What the words ask of the screen, or `None` when they are not for it.
 pub(super) fn classify(words: &[String]) -> Option<Intent> {
+    // These cancellations contain a negation themselves. Match the entire
+    // utterance before the general guard against negated commands.
+    if matches!(words.join(" ").as_str(), "не надо" | "нет отмени" | "нет отмена" | "never mind" | "no cancel" | "no cancel that") {
+        return Some(Intent::Stop);
+    }
     let core = core(words)?;
     if is_one_of(&core, STOP) {
         return Some(Intent::Stop);
     }
     // A partial interruption must still hold the window immediately. Only the final
     // utterance distinguishes a temporary hold from a request to revoke access.
-    if is_one_of(&core, &["подожди", "погоди", "поставь на паузу", "пауза", "wait", "hold on", "pause control"]) {
+    if is_one_of(&core, &["pause", "hang on", "wait a second", "секунду", "погоди ка", "подожди", "погоди", "поставь на паузу", "пауза", "wait", "hold on", "pause control"]) {
         return Some(Intent::Pause);
     }
     if is_one_of(&core, SHOW_ERROR) {

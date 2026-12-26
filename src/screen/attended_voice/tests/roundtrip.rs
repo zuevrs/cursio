@@ -136,3 +136,22 @@ fn every_code_the_voice_refuses_with_is_one_of_the_boundarys() {
         assert!(attended::Code::parse(code).is_some(), "{} is refused with `{code}`, which the boundary has no word for", refused.token);
     }
 }
+
+#[test]
+fn one_correction_one_point_and_no_input_after_revocation() {
+    let rig = Rig::over(Fake::new("Fixture").with_element(Element::new("button", "Retry")));
+    let grant = rig.grant("t1", attended::Authority::View);
+    rig.look("t1", &grant);
+    let hear = |text: &str| {
+        let turn = json!({"kind": "final", "source": "typed", "text": text});
+        rig.controller.hear(&handle, "t1", &turn, None)
+    };
+    hear("button save, no, the last button");
+    assert_eq!(rig.fake.shown(), vec!["Retry".to_string()]);
+    hear("теперь первую кнопку");
+    assert_eq!(rig.fake.shown(), vec!["Retry".to_string(), "Save".to_string()]);
+    hear("отмени это");
+    hear("then the last button");
+    assert_eq!(rig.fake.shown().len(), 2);
+    assert!(rig.fake.clicks().is_empty());
+}

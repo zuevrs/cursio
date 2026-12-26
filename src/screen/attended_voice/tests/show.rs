@@ -182,3 +182,28 @@ fn a_word_never_asks_for_a_thing_to_be_done() {
         }
     }
 }
+
+#[test]
+fn clarify_correct_and_interrupt_with_only_current_frame_references() {
+    let mut host = seeing(tree());
+    for text in ["the button", "а теперь вторую", "show it", "button Save and then click it"] {
+        let reply = asked(&host, text);
+        assert_eq!(reply["code"], "ambiguous");
+        assert!(reply.get("request").is_none());
+    }
+    for (text, target) in [("Where is the button Save?", "e1"), ("нет, вторую кнопку", "e3"), ("then the first button", "e1")] {
+        let reply = asked(&host, text);
+        assert_eq!(reply["request"]["selector"], json!({"ref": target}));
+        assert_eq!(reply["request"]["op"], "show");
+        assert!(reply.get("next").is_none());
+    }
+    assert_eq!(asked(&host, "cancel that")["request"]["op"], "stop");
+    host["lease"]["paused"] = json!(true);
+    assert_eq!(asked(&host, "the second button")["code"], "paused");
+    host["lease"]["paused"] = json!(false);
+    host["lease"]["frame"] = json!("f2");
+    assert!(asked(&host, "the second button").get("request").is_none());
+    host["seen"]["frame"] = json!("f2");
+    host["seen"]["tree"]["children"][2]["ref"] = json!("e8");
+    assert_eq!(asked(&host, "теперь кнопку retry")["request"]["selector"], json!({"ref":"e8"}));
+}

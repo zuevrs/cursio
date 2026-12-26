@@ -81,3 +81,33 @@ fn reference_of(map: &Map<String, Value>) -> Option<String> {
     let fit = !reference.trim().is_empty() && reference.chars().count() <= MOST_REF && !reference.chars().any(char::is_control);
     fit.then(|| reference.to_string())
 }
+
+/// Resolve in accessibility order. Incomplete trees cannot prove uniqueness.
+pub(super) fn target(tree: &Value, role: &str, name: &str, ordinal: Option<usize>) -> Result<String, super::choice::Miss> {
+    use super::choice::Miss;
+    let mut stack = vec![(tree, 0usize)];
+    let mut visited = 0;
+    let mut matches = Vec::new();
+    while let Some((node, depth)) = stack.pop() {
+        visited += 1;
+        let map = node.as_object().ok_or(Miss::Ambiguous)?;
+        let actual = crate::fold::lower(node["role"].as_str().unwrap_or_default());
+        let fits = if role == "error" {
+            kind_of(map).is_some()
+        } else {
+            actual.trim_start_matches("ax") == role
+        };
+        if fits && (name.is_empty() || ["name", "title", "label"].iter().any(|key| {
+            node[*key].as_str().is_some_and(|label| super::grammar::words(label).join(" ") == name)
+        })) {
+            matches.push(reference_of(map).ok_or(Miss::Ambiguous)?);
+        }
+        if let Some(children) = node["children"].as_array() {
+            if (!children.is_empty() && depth >= MOST_DEPTH) || visited + stack.len() + children.len() > MOST_NODES {
+                return Err(Miss::Ambiguous);
+            }
+            stack.extend(children.iter().rev().map(|child| (child, depth + 1)));
+        }
+    }
+    super::choice::select(matches, ordinal)
+}

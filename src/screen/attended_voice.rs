@@ -34,6 +34,7 @@
     expect(dead_code, unused_imports, reason = "the Thread's screen control calls this door when it is wired in; until then its tests read it")
 )]
 
+mod choice;
 mod context;
 mod decide;
 mod find;

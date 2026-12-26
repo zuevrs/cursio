@@ -131,7 +131,7 @@ pub(crate) fn decide(ctx: &Context, said: &Said) -> Decision {
         return partial(ctx, said);
     }
     match grammar::classify(&grammar::words(&said.text)) {
-        None => Decision::Pass(why::NOT_FOR_THE_SCREEN),
+        None => follow_up(ctx, said),
         Some(Intent::Pause) => match &ctx.lease {
             Some(lease) => Decision::Ask(Ask::of(why::PAUSE, request(ctx, lease, Op::Pause), said)),
             None => Decision::Pass(why::NOT_SHARED),
@@ -298,4 +298,41 @@ fn replay(ctx: &Context, said: &Said, fresh: bool) -> Decision {
         return needs_authority(said);
     }
     Decision::Pass(if fresh { why::REPEAT_FRESH } else { why::REPEAT })
+}
+
+fn follow_up(ctx: &Context, said: &Said) -> Decision {
+    use super::choice::{self, Choice};
+    const WHICH: Why = Why::no("ambiguous", "which_target", "Which item? Say its role and name or position, for example the second button.");
+    const MISSING: Why = Why::no("not_found", "missing_target", "I couldn't find that item. Which visible control do you mean?");
+    let Some(lease) = &ctx.lease else { return Decision::Pass(why::NOT_FOR_THE_SCREEN) };
+    let phrase = grammar::words(&said.text).join(" ");
+    let Some(choice) = choice::parse(&phrase) else { return Decision::Pass(why::NOT_FOR_THE_SCREEN) };
+    if let Err(decision) = lent(ctx, why::NOT_SHARED) {
+        return decision;
+    }
+    let (frame, selector) = match choice {
+        Choice::Clarify => return Decision::Refuse(WHICH),
+        Choice::Pending => {
+            let (Some(pending), Some(frame)) = (&ctx.pending, &lease.frame) else { return Decision::Refuse(WHICH) };
+            (frame, pending.selector.clone())
+        }
+        Choice::Target { role, name, ordinal } => {
+            let Some(seen) = current(ctx, lease) else {
+                // A relative answer must never silently move to another frame.
+                if ordinal.is_some() {
+                    return Decision::Refuse(MISSING);
+                }
+                return look_first(ctx, lease, said);
+            };
+            match find::target(&seen.tree, role, &name, ordinal) {
+                Ok(reference) => (&seen.frame, json!({"ref": reference})),
+                Err(choice::Miss::Ambiguous) => return Decision::Refuse(WHICH),
+                Err(choice::Miss::Missing) => return Decision::Refuse(MISSING),
+            }
+        }
+    };
+    let mut show = request(ctx, lease, Op::Show);
+    show.insert("frame".into(), json!(frame));
+    show.insert("selector".into(), selector);
+    Decision::Ask(Ask::of(Why::yes("show_target", "Highlight the selected item without input."), show, said))
 }

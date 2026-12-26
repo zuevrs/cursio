@@ -183,3 +183,16 @@ fn the_step_is_pointed_at_and_the_yes_is_the_persons_hand_on_the_screen() {
     assert_eq!(done["ok"], json!(true), "{done}");
     assert_eq!(rig.fake.clicks(), vec!["Delete".to_string()]);
 }
+
+#[test]
+fn pointing_back_to_a_proposal_never_accepts_it() {
+    for shown in [false, true] {
+        let host = waiting(lease("do"), pending(shown));
+        for turn in ["покажи её", "and then that one", "where is it"] {
+            let out = handle(&said(&host, turn));
+            assert_eq!(out["request"]["op"], "show");
+            assert_eq!(out["request"]["selector"], pending(shown)["selector"]);
+            assert!(out.get("approval").is_none() && out.get("next").is_none());
+        }
+    }
+}
