@@ -1743,6 +1743,10 @@ pub mod helpers;
 #[cfg(test)]
 mod helpers_tests;
 
+mod assistant;
+pub(crate) mod choices;
+pub(crate) mod assistant_rows;
+pub(crate) use assistant::allowed as assistant_allowed;
 pub mod address;
 #[cfg(test)]
 mod address_tests;
