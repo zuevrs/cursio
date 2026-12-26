@@ -237,6 +237,7 @@ struct ToolWait {
 
 /// The message that was handed to the Thread, and what is known of it.
 struct Sent {
+    progress: crate::screen::attended_voice::Progress,
     id: TurnId,
     text: String,
     at: Instant,
@@ -1440,13 +1441,12 @@ impl Machine {
         let gone = !look.facts.link_up || look.facts.over;
         let awaits_tool = look.facts.awaits_tool;
         self.ask_waits = look.facts.ask_waits;
-        let new_button = self.look.as_ref().and_then(|old| {
-            let (seq, title) = &look.facts.changed_button;
-            (old.binding == look.binding && look.facts.lent_under.is_some() && old.facts.lent_under == look.facts.lent_under
-                && *seq > old.facts.changed_button.0).then(|| title.clone()).flatten()
-        });
+        let (sequence, label) = look.facts.changed_button.clone();
         let grant_changed = self.look.as_ref().is_some_and(|old| old.facts.lent_under != look.facts.lent_under);
         if moved || gone || grant_changed {
+            if let Some(sent) = &mut self.sent {
+                sent.progress.interrupt();
+            }
             self.forget_answers();
         }
         if awaits_tool || self.ask_waits {
@@ -1486,8 +1486,13 @@ impl Machine {
             }
             // The window is lent and the client has not the tool: a phrase that waits is held now, and goes by itself only when the client has the tool under this yes (`hold_what_waits_for_the_tool`).
             self.hold_what_waits_for_the_tool(now, fx);
-        } else if let Some(title) = new_button {
-            self.report_button(title, now, fx);
+        } else if !self.ask_waits && self.guarding_work() {
+            if let Some(sent) = &mut self.sent
+                && sent.progress.observe(sequence, label.as_deref(), &sent.text, now)
+                && let Some(title) = label
+            {
+                self.report_button(title, now, fx);
+            }
         }
     }
 
@@ -1564,6 +1569,12 @@ impl Machine {
             self.latest = Some(Latest { id: sent.id, said: sent.text.clone(), reply: None });
         }
         if began {
+            if !sent.began && sent.press.is_none()
+                && let Some(look) = &self.look
+                && look.facts.lent_under.is_some()
+            {
+                sent.progress.begin(look.facts.changed_button.0, now);
+            }
             sent.began = true;
             sent.begin_by = None;
         } else if !sent.accepted {
@@ -1619,10 +1630,7 @@ impl Machine {
                 }
             }
             Seen::Replied { text, .. } => {
-                let brief = self.guarding_work() && self.sent.as_ref().is_some_and(|s| {
-                    let request = s.text.to_lowercase();
-                    request.split_whitespace().count() <= 12 && request.split_whitespace().any(|w| matches!(w, "нажми" | "click" | "press"))
-                });
+                let brief = self.guarding_work() && self.sent.as_ref().is_some_and(|s| s.progress.single_step());
                 self.took(true, now);
                 self.take_floor(now, fx);
                 self.over_turn();
@@ -2060,7 +2068,7 @@ impl Machine {
         self.clear_sticky_notice();
         self.turns += 1;
         let id = TurnId::new(self.call, self.turns);
-        self.sent = Some(Sent { id, text: text.clone(), at: now, accepted: false, began: false, begin_by: None, press: press.clone() });
+        self.sent = Some(Sent { progress: Default::default(), id, text: text.clone(), at: now, accepted: false, began: false, begin_by: None, press: press.clone() });
         self.held = None;
         self.phase = Phase::Sending;
         match press {
@@ -2109,7 +2117,7 @@ impl Machine {
         let id = TurnId::new(self.call, self.turns);
         let text = kept.text;
         if tracked {
-            self.sent = Some(Sent { id, text: text.clone(), at: now, accepted: false, began: false, begin_by: None, press: None });
+            self.sent = Some(Sent { progress: Default::default(), id, text: text.clone(), at: now, accepted: false, began: false, begin_by: None, press: None });
             self.held = None;
             self.phase = Phase::Sending;
         } else {
@@ -2171,6 +2179,7 @@ impl Machine {
             self.notice = None;
         }
         self.conversation_tick(now, fx);
+        self.report_wait(now, fx);
         self.watch_starved(now, fx);
         self.adopted_silent(now);
         let unanswered = self.side.as_ref().filter(|side| now.saturating_duration_since(side.at) >= t.send_within).map(|side| (side.id, side.text.clone()));

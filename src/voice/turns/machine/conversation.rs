@@ -260,24 +260,32 @@ impl Machine {
             || !(self.phase == Phase::Waiting || self.quietly_listening(now)) { return }
         let Some(sent) = &self.sent else { return };
         let turn = sent.id;
-        if sent.press.is_some() || self.conversation.interrupted == Some(turn)
-            || self.conversation.announced.as_ref().is_some_and(|(id, _)| *id == turn) { return }
+        if sent.press.is_some() || self.conversation.interrupted == Some(turn) { return }
         let title = label.to_lowercase();
-        let request = sent.text.to_lowercase();
-        let words = request.split_whitespace();
-        if title.is_empty() || title.len() > 80 || !title.chars().all(|c| c.is_alphanumeric() || c == ' ')
-            || words.clone().count() > 12 || !words.clone().any(|w| matches!(w, "нажми" | "click" | "press"))
-            || !format!(" {} ", request.trim_end_matches(['.', '!'])).contains(&format!(" {title} ")) { return }
-        let tag = if language(&request) == Lang::Ru { "ru" } else { "en" };
+        let tag = if language(&sent.text) == Lang::Ru { "ru" } else { "en" };
         let text = i18n::spoken_reply(tag, tr_const!("Clicked {what}"), &[("what", &label)]);
         self.conversation.announced = Some((turn, title));
         self.take_floor(now, fx);
         self.say_shown(text, None, Saying::Announce, true, now, fx);
     }
 
+    pub(super) fn report_wait(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if !self.is_conversation() || !self.guarding_work() || self.ask_waits || self.early.is_some() || self.talk.is_some()
+            || self.held.is_some() || self.conversation.pending.is_some() || self.side.is_some()
+            || !(self.phase == Phase::Waiting || self.quietly_listening(now)) { return }
+        let Some(sent) = &mut self.sent else { return };
+        if self.conversation.interrupted == Some(sent.id) || !sent.progress.due(now, self.cfg.timing.begin_within) {
+            return;
+        }
+        let tag = if language(&sent.text) == Lang::Ru { "ru" } else { "en" };
+        let text = i18n::spoken_reply(tag, tr_const!("The agent is still working. I'm listening."), &[]);
+        self.take_floor(now, fx);
+        self.say_shown(text, None, Saying::Announce, true, now, fx);
+    }
+
     pub(crate) fn already_reported(&self, turn: TurnId, text: &str) -> bool {
         let Some((id, title)) = &self.conversation.announced else { return false };
-        if turn != *id { return false }
+        if turn != *id || !self.sent.as_ref().is_some_and(|s| s.id == turn && s.progress.single_step()) { return false }
         let mut spoken = clean::speakable(text, self.cfg.most_spoken);
         if spoken.cut || spoken.left_out.any() { return false }
         // Only drop a description the short spoken answer would omit anyway.
