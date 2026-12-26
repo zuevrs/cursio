@@ -90,6 +90,9 @@ impl Engine {
     pub(crate) fn began_with(&mut self, dir: Option<PathBuf>) {
         if let Some(watch) = self.account.as_mut() {
             self.recovery.replacement(watch.began_with.as_deref(), dir.as_deref());
+            // Keep the mismatch latched for the pending login, but identify the
+            // running process by its own profile for all subsequent work.
+            watch.began_with = dir;
         }
     }
 
