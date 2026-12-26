@@ -116,6 +116,7 @@ pub(super) enum Began {
 
 /// Where a sheet begins.
 enum Start {
+    SharedRole(String),
     /// Empty: a new assistant.
     Fresh,
     /// The assistant that is changed.
@@ -635,6 +636,10 @@ impl Workspace {
             .unwrap_or_default()
     }
 
+    pub(super) fn open_shared_role(&mut self, role: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.begin_assistant_sheet(Start::SharedRole(role.to_owned()), window, cx);
+    }
+
     fn begin_assistant_sheet(&mut self, start: Start, window: &mut Window, cx: &mut Context<Self>) {
         if self.machine.is_some() {
             self.say_here(tr!("Not available while this window shows another Computer").to_string(), true, cx);
@@ -642,6 +647,7 @@ impl Workspace {
         }
         let base = Rc::new(self.assistants.store.read());
         let (form, fields, began) = match &start {
+            Start::SharedRole(role) => (Which::New, derive::of_role(role, None), None),
             Start::Fresh => (Which::New, Fields::empty(Reach::Personal, self.assistant_sheet_folder(cx)), None),
             Start::Change(id) => match base.get(id).filter(|one| one.is_active()) {
                 Some(one) => (Which::Edit { id: id.clone(), seen: one.revision }, Fields::of(one), None),
@@ -686,7 +692,7 @@ impl Workspace {
             // The one Project is the example's own for a copy of an assistant that is allowed in it: that access was given to the example, so the person chooses (`derive::is_project_of`).
             let example_has = |only: &PathBuf| matches!(&start, Start::Like(id) if base.get(id).is_some_and(|one| derive::is_project_of(one, only)));
             // Picking messages proposes a role only. Even a single known folder needs a separate choice.
-            if !matches!(start, Start::Messages { .. }) && fields.folders.is_empty() && folders.len() == 1 && !example_has(&folders[0])
+            if !matches!(start, Start::Messages { .. } | Start::SharedRole(_)) && fields.folders.is_empty() && folders.len() == 1 && !example_has(&folders[0])
                 && !self.current_directory(cx).as_deref().is_some_and(Self::private_assistant_folder)
             {
                 fields.folders = folders.clone();

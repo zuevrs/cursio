@@ -1639,6 +1639,7 @@ mod assistant_sheet;
 mod assistant_strip;
 // The page of an assistant that the Thread shows in place of its list: what the records say of that assistant in that Project, and where a press on a line of it leads.
 mod assistant_space;
+mod assistant_share;
 mod assistants;
 // `Make an automation…` in the menu of a message: the Thread's folder, agent and Computer are read for the draft that the settings open (`automate.rs`).
 mod automate;

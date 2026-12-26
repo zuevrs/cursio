@@ -372,6 +372,18 @@ impl Workspace {
             let (edit_id, like_id, put_id) = (id.clone(), id.clone(), id.clone());
             let menu = menu.min_w(px(180.0));
             let menu = if let Some(pane) = current {
+                let source_for_share = id.clone();
+                let share = this.clone();
+                let menu = menu.item(controls::menu_item(move |_, _| {
+                    probe::named(controls::menu_line(tr!("Share template…"), Default::default(), true, theme), || "assistant-menu-share".to_string())
+                }).on_click(move |_, window, cx| {
+                    share.update(cx, |this, cx| {
+                        this.close_tab_menu(window, cx);
+                        if this.space_tie(pane, cx).is_some_and(|tie| tie.assistant == source_for_share) {
+                            this.assistant_share(pane, window, cx);
+                        }
+                    }).ok();
+                }));
                 let (owner, assistant) = (this.clone(), id.clone());
                 menu.item(
                     crate::controls::menu_item(move |_, _| {
