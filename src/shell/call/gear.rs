@@ -11,7 +11,7 @@
 use super::*;
 
 // Native voice IDs are OS strings and cannot contain NUL. Never serialize this menu action.
-const PIPER: &str = "\0piper";
+const PIPER: &str = "\0";
 
 impl Shell {
     /// A choice of the gear was made. A conversation that has not begun has no gear, so a choice that comes then is nobody's.

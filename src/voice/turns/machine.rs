@@ -37,7 +37,7 @@ use std::time::{Duration, Instant};
 
 mod conversation;
 #[cfg(test)]
-mod reentry;
+mod reentry_tests;
 mod cut_in;
 use cut_in::Watch;
 mod editing;

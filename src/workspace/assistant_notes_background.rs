@@ -926,7 +926,7 @@ impl Workspace {
         });
         let task = (!instructions.is_empty()).then(|| Self::notes_line(instructions.to_string(), theme.text));
         let quota = crate::assistant_triggers::record::Quota::default();
-        let limits = tr_f!("Read only · Up to {runs} runs per day · {minutes} min each", runs = quota.per_day, minutes = quota.minutes);
+        let limits = tr_f!("Read only · Up to {runs} runs per day · {minutes} each", runs = quota.per_day, minutes = crate::elapsed::span(u64::from(quota.minutes) * 60));
         let block = div()
             .id("assistant-notes-wake-new")
             .w_full()

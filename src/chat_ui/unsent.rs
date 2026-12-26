@@ -583,7 +583,7 @@ impl ChatView {
         });
         if !saved {
             self.sends_save_now(cx);
-            self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Could not save the retry. Check storage and try again."), cx));
+            self.terminal.update(cx, |terminal, cx| terminal.note(tr!("The retry was not saved. Check storage and try again."), cx));
             cx.notify();
             return;
         }

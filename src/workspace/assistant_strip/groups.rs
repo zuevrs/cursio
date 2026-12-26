@@ -185,7 +185,7 @@ impl Groups {
     }
 
     pub(super) fn rename(&mut self, number: u64, name: &str) -> bool {
-        self.rename_with_default(number, name, "Group")
+        self.rename_with_default(number, name, tr!("Group"))
     }
 
     pub(super) fn rename_with_default(&mut self, number: u64, name: &str, default: &str) -> bool {

@@ -118,7 +118,7 @@ impl Workspace {
             return;
         }
         if crate::atomic_file::write_quick(&file(id), choice.key().as_bytes(), crate::atomic_file::PRIVATE).is_err() {
-            self.say_here(tr!("Could not save the avatar").to_string(), true, cx);
+            self.say_here(tr!("The avatar was not saved").to_string(), true, cx);
             return;
         }
         PICKS.with_borrow_mut(|cache| {

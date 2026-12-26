@@ -23,12 +23,15 @@ pub fn intent(raw: &str) -> Option<Intent> {
     }
     let words = lower.strip_suffix(['.', '!']).unwrap_or(&lower);
     let words = words.strip_prefix("please ").or_else(|| words.strip_prefix("пожалуйста, ")).unwrap_or(words);
-    match words {
-        "create another chat" | "create a new chat" | "start a new chat" | "start another chat"
-        | "create a new thread" | "create another thread" | "create new chat"
-        | "еще чат сделай" | "ещё чат сделай" | "сделай еще чат" | "сделай ещё чат"
-        | "создай новый чат" | "создай другой чат" | "создай еще один чат" | "создай ещё один чат"
-        | "создай новый тред" | "создай ещё один тред" | "начни новый чат" | "создать новый чат" => Some(Intent::NewChat),
+    // Only a standalone creation request belongs to the local UI. A longer message goes to the agent.
+    let tokens: Vec<_> = words.split_whitespace().collect();
+    match tokens.as_slice() {
+        ["create" | "start", "a", "new", "chat" | "thread"]
+        | ["create" | "start", "another" | "new", "chat" | "thread"]
+        | ["еще" | "ещё", "чат", "сделай"]
+        | ["сделай" | "создай", "еще" | "ещё", "чат" | "тред"]
+        | ["сделай" | "создай" | "создать" | "начни", "новый" | "другой", "чат" | "тред"]
+        | ["создай" | "сделай", "еще" | "ещё", "один", "чат" | "тред"] => Some(Intent::NewChat),
         _ => None,
     }
 }

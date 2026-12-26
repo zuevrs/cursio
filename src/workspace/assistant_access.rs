@@ -244,7 +244,7 @@ impl Workspace {
                                     target.revoke(book, revision, now)
                                 });
                                 if result.is_err() {
-                                    return this.say_here_error(tr!("Could not revoke. Reopen Permissions and check the rule or task.").to_string(), cx);
+                                    return this.say_here_error(tr!("Access is unchanged. Reopen Permissions and check the rule or task.").to_string(), cx);
                                 }
                                 this.access_withdraw_orphans();
                                 this.say_plain_here(tr!("Permission revoked").to_string(), cx);

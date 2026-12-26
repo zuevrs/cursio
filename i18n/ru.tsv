@@ -57,8 +57,6 @@ Review your setup	Проверьте настройку
 Change	Изменить
 Nothing has changed yet. Only {name} will be set up.	Пока ничего не изменено. Будет настроен только {name}.
 Nothing has changed yet. {name}'s own settings stay as they are.	Пока ничего не изменено. Собственные настройки {name} остаются как есть.
-Set up {name} so Cursio can tell me when it needs me	Настроить {name}, чтобы Cursio сообщал мне, когда ему нужна моя помощь
-Changes only {name}'s own settings; you can take it out in [Settings, Agents]	Меняются только собственные настройки {name}; убрать это можно в [Настройках, на странице «Агенты»]
 What would be done changed since you looked. Check it, then go on.	Пока вы смотрели, список изменений поменялся. Проверьте его и продолжайте.
 Check again once it is installed.	Проверьте снова, когда он будет установлен.
 It is looked at again when you come back to this window.	Его проверят снова, когда вы вернётесь в это окно.
@@ -1431,8 +1429,6 @@ After an hour	Через час
 A project can work on an account of its own, and stays on it at a limit. Every other folder works on the one in use.	Проект может работать со своим аккаунтом и остаётся на нём, когда упирается в лимит. Каждая другая папка работает с используемым.
 The one in use	Используемый
 the login the agent has by itself	вход, который агент имеет сам по себе
-{project} works on {account}. Every other folder works on {other}.	{project} работает с аккаунтом {account}. Каждая другая папка работает с {other}.
-{project} works on the one in use: {account}.	{project} работает с используемым аккаунтом: {account}.
 The account was not given to the project: {why}	Аккаунт не выдан проекту: {why}
 The account was not renamed: {why}	Аккаунт не переименован: {why}
 The account was not removed: {why}	Аккаунт не удалён: {why}
@@ -9949,8 +9945,6 @@ This signs {account} out of {agent}. Sign in again brings it back.	Это зав
 Signing {account} out of {agent}…	Завершаем сеанс {account} в {agent}…
 Signed out of {account}.	Сеанс {account} завершён.
 {agent} does not offer to sign out from here. The line is typed in a new tab. {then}	{agent} не предлагает выйти отсюда. Строка набрана в новой вкладке. {then}
-{agent} did not sign {account} out: {why}. The line is typed in a new tab. {then}	{agent}: сеанс {account} не завершён: {why}. Строка набрана в новой вкладке. {then}
-It could not be asked from here: {why}. The line is typed in a new tab. {then}	Отсюда не удалось попросить: {why}. Строка набрана в новой вкладке. {then}
 {word} on its own screen lists them	{word} на собственном экране показывает их
 In a Thread, type {word}	В Треде введите {word}
 {place} is not there yet	{place} пока нет
@@ -10851,7 +10845,6 @@ Return sends, Shift-Return adds a line; or Command-Return sends, Return adds one
 Run update lines	Запускать строки обновления
 Scratch folder	Черновая папка
 Screen	Работа с экраном
-Search Threads and tasks	Поиск по Тредам и задачам
 Search Threads	Поиск по Тредам
 Send with	Отправлять по
 Show tips	Показывать подсказки
@@ -11735,7 +11728,6 @@ It belongs to one Project and opens only there	Он принадлежит од�
 No Project yet: open a folder first	Проектов пока нет: сначала откройте папку
 Fewer options	Меньше настроек
 The same agent	Тот же агент
-Model it talks with	Модель, с которой он говорит
 Agent that does its work	Агент, который выполняет его работу
 Model that does its work	Модель, которая выполняет его работу
 Not in its list	Нет в его списке
@@ -11758,8 +11750,6 @@ Hand over to {name}	Передать: {name}
 Hand over to {first} and {second}	Передать: {first} и {second}
 Only what is listed here goes. Nothing is sent: it waits on the line of its Thread.	Уйдёт только то, что перечислено здесь. Ничего не отправляется: это ждёт в строке его Треда.
 Works in	Работает в
-Your words	Ваш текст
-Selected text	Выделенный текст
 Hand over	Передать
 It was changed since you looked at it: this is how it is now	Его изменили, пока вы смотрели: вот как он выглядит сейчас
 It was changed since you looked at it: look at it again	Его изменили, пока вы смотрели: посмотрите на него снова
@@ -12691,7 +12681,6 @@ Hands-free	Без рук
 Hear the voice	Послушать голос
 Call settings	Настройки звонка
 Mode: {mode}	Режим: {mode}
-Voice: {voice}	Голос: {voice}
 Speed: {speed}	Скорость: {speed}
 Not while you talk	Не во время речи
 From your next words	Со следующих ваших слов
@@ -12802,7 +12791,6 @@ Changes unverified	Изменения не проверены
 No checks recorded	Нет данных о проверках
 {n} stale or unverified check	{n} устаревшая или неподтверждённая проверка	{n} устаревшие или неподтверждённые проверки	{n} устаревших или неподтверждённых проверок
 {n} file changed · Stale result	Изменён {n} файл · Результат устарел	Изменены {n} файла · Результат устарел	Изменено {n} файлов · Результат устарел
-Open Memory	Открыть память
 Assistant name	Имя помощника
 Role	Роль
 What should it do?	Что ему поручить?
@@ -12822,8 +12810,6 @@ Remove {n} decision	Удалить {n} решение	Удалить {n} реш�
 Write a message	Написать сообщение
 Draft a task	Подготовить задачу
 Work on this task and report the result here.	Выполни эту задачу и сообщи результат здесь.
-Describe the goal and the result you want. Check Tasks for questions and progress.	Опишите цель и желаемый результат. Вопросы и ход работы появятся в Задачах.
-Add a decision to Memory so it can guide future Threads in this Project.	Добавьте решение в Память для будущих Тредов в этом Проекте.
 Wait until the assistant is idle and try again.	Дождитесь, пока ассистент освободится, и повторите попытку.
 Agent replied in this Thread	Агент ответил в этом Треде
 Shared agent settings	Общие настройки агента
@@ -12883,27 +12869,27 @@ Choose local Piper files below to enable the engine switch	Выберите фа
 Codex subscription voice	Голос по подписке Codex
 Configured Automations can also request tasks.	Настроенные автоматизации тоже могут запрашивать задачи.
 Confirm revocation	Подтвердить отзыв
-Conversation rules	Правила общения
+Instructions for replies	Правила общения
 Copy a complete Cursio v1 role and try again	Скопируйте роль Cursio v1 целиком и повторите попытку
 Copy needs empty fields, local time and a single line of instructions.	Для копирования нужны пустые поля, местное время и одна строка инструкций.
 Copy this line	Скопировать строку
 Copy to draft	В черновик
-Could not open sign-in for this folder. Check the folder and try again.	Не удалось открыть вход для этой папки. Проверьте папку и повторите попытку.
-Could not reach the agent. {then}	Не удалось связаться с агентом. {then}
-Could not revoke. Reopen Permissions and check the rule or task.	Не удалось отозвать. Откройте разрешения и проверьте правило или задачу.
+Sign-in did not open. Check the folder and try again.	Не удалось открыть вход для этой папки. Проверьте папку и повторите попытку.
+The agent did not respond. {then}	Не удалось связаться с агентом. {then}
+Access is unchanged. Reopen Permissions and check the rule or task.	Не удалось отозвать. Откройте разрешения и проверьте правило или задачу.
 Could not save notification settings	Не удалось сохранить настройки уведомлений
-Could not save the avatar	Не удалось сохранить аватар
-Could not save the retry. Check storage and try again.	Не удалось сохранить повторную попытку. Проверьте свободное место и попробуйте снова.
-Could not sign {account} out of {agent}. {then}	Не удалось выйти из аккаунта {account} в {agent}. {then}
+The avatar was not saved	Не удалось сохранить аватар
+The retry was not saved. Check storage and try again.	Не удалось сохранить повторную попытку. Проверьте свободное место и попробуйте снова.
+{agent} did not sign {account} out. {then}	Не удалось выйти из аккаунта {account} в {agent}. {then}
 Current Project · {folder}	Текущий проект · {folder}
 Do	Управлять
 Downloads an adapter	Загрузит адаптер
-Edit in a separate Worktree	Правки в отдельном Worktree
+Edit in a separate Worktree	Правки в отдельном Рабочем дереве
 Edit personality	Изменить характер
 Edits {name} settings. Undo in [Settings, Agents]	Изменит настройки {name}. Отменить в разделе [Настройки, Агенты]
 Enable {name} status alerts	Включить уведомления о статусе {name}
 Every 4 hours	Каждые 4 часа
-Existing Thread only	Только существующий тред
+Existing Thread only	Только существующий Тред
 Expires in {time}	Срок истекает через {time}
 Finish editing before restoring another message.	Завершите редактирование, чтобы восстановить другое сообщение.
 Finish the open assistant draft first	Сначала завершите открытый черновик помощника
@@ -12912,7 +12898,7 @@ I couldn't find that item. Which visible control do you mean?	Не удалос�
 If the original Thread ended, copy to draft in the same Project. Review the draft, then remove the old rule before adding its replacement.	Если исходный Тред завершён, скопируйте правило в черновик в том же Проекте. Проверьте черновик и удалите старое правило перед добавлением нового.
 Inspect changes	Проверка изменений
 Inspect recent Project changes and report risks and follow-up checks. Do not change files.	Проверь последние изменения в Проекте, опиши риски и предложи дальнейшие проверки. Не меняй файлы.
-Installed voices for Thread replies. Codex calls use a separate voice	Установленные голоса для ответов в Thread. У звонков Codex отдельный голос
+Installed voices for Thread replies. Codex calls use a separate voice	Установленные голоса для ответов в Треде. У звонков Codex отдельный голос
 Invalid assistant ID	Некорректный идентификатор ассистента
 Lightning	Молния
 Listen in: {language}	Язык распознавания: {language}
@@ -12936,7 +12922,7 @@ No system voices found	Системные голоса не найдены
 On request	По запросу
 Only saved decisions guide new work. Memory grants no access.	Только сохранённые решения влияют на новую работу. Память не даёт прав доступа.
 Open a personal assistant to share a template	Чтобы поделиться шаблоном, откройте личного помощника
-Open the assistant’s Thread again	Снова откройте тред помощника
+Open the assistant’s Thread again	Снова откройте Тред помощника
 Other settings changed. Review your edits and save again.	Другие настройки изменились. Проверьте правки и сохраните ещё раз.
 Permission needed	Нужно разрешение
 Permission records incomplete. Refresh to retry.	Данные о правах неполные. Обновите список.
@@ -12954,7 +12940,7 @@ Project access changed	Доступ к проекту изменился
 Project no longer listed. Select “The one in use” to clear this assignment.	Проекта больше нет в списке. Чтобы снять назначение, выберите «Используемый».
 Project selection changed. Choose the project again.	Выбранный проект или его аккаунт изменился. Выберите проект ещё раз.
 Read only	Только чтение
-Read only · Up to {runs} runs per day · {minutes} min each	Только чтение · До {runs} запусков в день · По {minutes} мин
+Read only · Up to {runs} runs per day · {minutes} each	Только чтение · До {runs} запусков в день · По {minutes}
 Refresh permissions	Обновить разрешения
 Remove required rule	Удалить обязательное правило
 Reopen the avatar menu for this assistant	Снова откройте меню аватара этого ассистента
@@ -12962,7 +12948,7 @@ Reply voice: {voice}	Голос ответа: {voice}
 Requests and permissions	Запросы и разрешения
 Restore to draft	Восстановить в черновик
 Restore your unsaved edit first.	Сначала восстановите несохранённую правку.
-Retry or turn off setup to open the Thread.	Повторите попытку или отключите настройку, чтобы открыть тред.
+Retry or turn off setup to open the Thread.	Повторите попытку или отключите настройку, чтобы открыть Тред.
 Review changes	Проверить изменения
 Review memory	Проверить память
 Review request	Проверить запрос
@@ -12978,7 +12964,7 @@ Rules for this Project	Правила этого проекта
 Running tasks will continue.	Запущенные задачи продолжат работу.
 Save your draft first.	Сначала сохраните черновик.
 Saved voice unavailable. Select another before calling	Сохранённый голос недоступен. Выберите другой перед звонком
-Search Threads, tasks and messages	Поиск по тредам, задачам и сообщениям
+Search Threads, tasks and messages	Поиск по Тредам, задачам и сообщениям
 Search decisions	Поиск решений
 Select the original Project and talk to the assistant there first.	Выберите исходный Проект и сначала поговорите там с ассистентом.
 Service default	По умолчанию в сервисе
@@ -13003,7 +12989,7 @@ This result is no longer current. Check the task and reopen Files.	Резуль�
 This rule is unavailable. Reopen Background to refresh the list.	Правило недоступно. Заново откройте фоновую работу, чтобы обновить список.
 This task is unavailable	Задача недоступна
 Thread access unavailable	Тред недоступен
-Thread tools follow the agent’s own permissions.	Инструменты треда используют разрешения самого агента.
+Thread tools follow the agent’s own permissions.	Инструменты Треда используют разрешения самого агента.
 Tools and skills	Инструменты и навыки
 Try a shorter passage with Piper	Попробуйте прочитать более короткий отрывок через Piper
 Try runs the configured local model. Read aloud uses the system voice	Проба запускает локальную модель. Для чтения вслух используется системный голос
@@ -13019,9 +13005,43 @@ Wait for references to finish loading.	Дождитесь загрузки сс�
 Watch for changes in {pattern}	Следить за изменениями в {pattern}
 Which item? Say its role and name or position, for example the second button.	Какой элемент? Назовите его тип и название или позицию, например «вторая кнопка».
 Who can ask	Кто может обращаться
-You can ask in this assistant’s Threads.	Вы можете писать в тредах этого помощника.
+You can ask in this assistant’s Threads.	Вы можете писать в Тредах этого помощника.
 Your unsaved edit	Ваша несохранённая правка
 {left} uses left	Осталось применений: {left}
 {name} · {count} allowed Projects	{name} · Доступные проекты: {count}
 {project} follows the default account ({account}).	Проект {project} использует аккаунт по умолчанию ({account}).
 {project} uses {account} even at a limit. Default for new Threads: {other}.	При достижении лимита проект {project} сохраняет аккаунт {account}. Для новых Тредов по умолчанию используется {other}.
+
+14 days	14 дней
+3 days	3 дня
+5 days	5 дней
+Agent commands	Команды агента
+Agent settings affect other Threads	Настройки агента влияют и на другие Треды
+Back to assistant	К помощнику
+Can’t open memory. Check Project access and try again.	Не удалось открыть память. Проверьте доступ к проекту и повторите попытку.
+Check {file} before retrying. Review the Cursio hooks and keep your own changes.	Перед повторной попыткой проверьте {file}. Просмотрите хуки Cursio и сохраните свои изменения.
+Cursio tools in this Thread	Инструменты Cursio в этом Треде
+Cursio tools · All agents	Инструменты Cursio · Все агенты
+Flag decisions by age for this assistant	Когда отмечать старые решения этого ассистента
+Forget this decision? Existing Threads keep their history.	Забыть это решение? В существующих Тредах сохранится история.
+Keep marks this version as reviewed until it changes.	«Оставить» отмечает эту версию как проверенную до следующего изменения.
+Local commands	Локальные команды
+Local skills	Локальные навыки
+MCP servers reported by this Thread	Серверы MCP по данным Треда
+MCP servers used in this Thread	Серверы MCP, вызванные в Треде
+Manage MCP servers	Настроить серверы MCP
+Manage commands	Настроить команды
+Manage skills	Настроить навыки
+Memory changed or couldn’t be saved. Reload to review it again.	Память изменилась или её не удалось сохранить. Обновите список для повторной проверки.
+No decisions need review in this Project.	В этом проекте нет решений для проверки.
+Not listed	Нет данных
+Open the assistant’s Thread and try again	Откройте Тред помощника и попробуйте снова
+Reported MCP tools	Заявленные инструменты MCP
+Review other decisions	Проверить остальные решения
+Shorten the side question and try again.	Сократите дополнительный вопрос и повторите попытку.
+Show flagged decisions	Показать отмеченные решения
+Similar decisions can still appear. Nothing is removed automatically.	Похожие решения могут появляться в списке. Удаление всегда требует подтверждения.
+Similar wording	Похожая формулировка
+Thread offline or starting	Тред отключён или запускается
+Tidy up memory	Разобрать память
+omp returned an unreadable side answer. Try again.	Не удалось прочитать ответ omp на дополнительный вопрос. Попробуйте ещё раз.

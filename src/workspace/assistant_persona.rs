@@ -120,7 +120,7 @@ impl Workspace {
             } else {
                 tr!("These instructions go to the agent in new Threads. Keep passwords and keys out.")
             })]));
-        for (label, field, id) in [(tr!("Role"), &form.role, "persona-role"), (tr!("Conversation rules"), &form.rules, "persona-rules")] {
+        for (label, field, id) in [(tr!("Role"), &form.role, "persona-role"), (tr!("Instructions for replies"), &form.rules, "persona-rules")] {
             body = body.child(card::label(&theme, label));
             if form.review {
                 let value = field.read(cx).text().trim();

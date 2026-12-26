@@ -93,11 +93,11 @@ pub(in crate::settings_ui) fn not_offered(agent: &str, tab: &Tab) -> String {
 
 /// Launch errors and agent replies can include private details. Only show the local fallback.
 pub(in crate::settings_ui) fn failed(agent: &str, account: &str, _why: &str, tab: &Tab) -> String {
-    tr_f!("Could not sign {account} out of {agent}. {then}", account = account, agent = agent, then = tab.then.as_str())
+    tr_f!("{agent} did not sign {account} out. {then}", account = account, agent = agent, then = tab.then.as_str())
 }
 
 pub(in crate::settings_ui) fn not_asked(_why: &str, tab: &Tab) -> String {
-    tr_f!("Could not reach the agent. {then}", then = tab.then.as_str())
+    tr_f!("The agent did not respond. {then}", then = tab.then.as_str())
 }
 
 #[cfg(test)]

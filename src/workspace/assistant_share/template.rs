@@ -12,14 +12,14 @@ impl Template {
 
     pub(super) fn role(self) -> &'static str {
         match self {
-            Self::Review => "Review changes for bugs and missing tests",
-            Self::Plan => "Plan a change in small steps",
-            Self::Guide => "Write a guide for new contributors",
+            Self::Review => tr!("Review changes for bugs and missing tests"),
+            Self::Plan => tr!("Plan a change in small steps"),
+            Self::Guide => tr!("Write a guide for new contributors"),
         }
     }
 
     pub(super) fn line(self) -> String {
-        format!("Cursio v1 | {}", self.role())
+        format!("cursio:role:v1/{}", match self { Self::Review => "review", Self::Plan => "plan", Self::Guide => "guide" })
     }
 
     pub(super) fn of(role: &str) -> Option<Self> {
@@ -30,7 +30,7 @@ impl Template {
         if text.len() > 80 {
             return None;
         }
-        Self::of(text.strip_prefix("Cursio v1 | ")?)
+        Self::ALL.into_iter().find(|item| item.line() == text)
     }
 }
 

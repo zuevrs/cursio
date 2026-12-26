@@ -262,7 +262,7 @@ impl SettingsView {
         }
         let Some(sign_in) = account_row::sign_in(product, dir) else {
             self.accounts_page.sign_outs.insert(dir.to_path_buf(), sign_out::Step::Said {
-                words: tr!("Could not open sign-in for this folder. Check the folder and try again.").to_string(),
+                words: tr!("Sign-in did not open. Check the folder and try again.").to_string(),
                 failed: true,
             });
             cx.notify();
