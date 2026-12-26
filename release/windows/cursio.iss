@@ -504,8 +504,6 @@ begin
     if IsLeftBuild(Folder, Name) then
       DelTree(Folder + '\' + Name, True, True, True);
   end;
-  if IsPointer(Folder + '\current') then
-    DeleteFile(Folder + '\current');
   if IsPointer(Folder + '\previous') then
     DeleteFile(Folder + '\previous');
 end;
@@ -549,12 +547,39 @@ begin
   end;
 end;
 
+// CommitCurrent renames an unlogged stage. Check the exact package bytes
+// while the build is still present. Only the default tree owns updater builds.
+procedure RemoveOwnCurrent(Folder: String);
+var
+  Path: String;
+  Contents: AnsiString;
+  Lines: TArrayOfString;
+begin
+  Path := Folder + '\current';
+  if not LoadStringFromFile(Path, Contents) then
+    exit;
+  if not LoadStringsFromFile(Path, Lines) then
+    exit;
+  if GetArrayLength(Lines) <> 1 then
+    exit;
+  if Contents <> Lines[0] + #13#10 then
+    exit;
+  if Lines[0] <> '{#Version}' then
+    if CompareText(Folder, Plain(ExpandConstant('{localappdata}\Programs\Cursio'))) <> 0 then
+      exit;
+  if not IsBuildName(Lines[0]) then
+    exit;
+  if FileExists(Folder + '\' + Lines[0] + '\cursio.exe') then
+    DeleteFile(Path);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
   begin
     RemoveOwnEntry;
     RemoveOwnRegistrations;
+    RemoveOwnCurrent(Plain(ExpandConstant('{app}')));
   end;
   if CurUninstallStep = usPostUninstall then
   begin
