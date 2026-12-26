@@ -1,5 +1,8 @@
 //! Search only the conversations and tasks that this assistant's page is already allowed to show.
 mod collection;
+mod transfer;
+pub use transfer::Transfer;
+pub(crate) use transfer::excerpt as transfer_excerpt;
 mod pages;
 mod records;
 mod scope;
@@ -292,13 +295,13 @@ impl ChatView {
             let work = groups.remove(binding).unwrap_or_default();
             let detail = Self::chat_detail(chat, &work);
             let talk = self.result_line(name, heading(chat, &ids), detail, dim(self.theme), Go::Conversation(chat.binding.clone()), cx);
-            rows.push(if work.is_empty() { talk } else { self.history_group(binding, talk, work, None, cx) });
+            rows.push(if work.is_empty() { talk } else { self.history_group(binding, talk, work, space, cx) });
         }
         let task_keys: std::collections::HashSet<_> = space.tasks.iter().map(|task| task.key.as_str()).collect();
         let mut seen = std::collections::HashSet::new();
         for (index, task) in ordered(space.tasks.iter().enumerate().collect(), self.assistant_page.oldest_first) {
             if task.caller.as_deref().is_none_or(|id| id.is_empty() || !shown.contains(id)) && seen.insert(task.key.as_str()) {
-                rows.push(self.worker_hit(index, task, None, cx));
+                rows.push(self.worker_hit(index, task, space, cx));
             }
         }
         for (at, event) in ordered(space.events.iter().enumerate().collect(), self.assistant_page.oldest_first) {
@@ -526,7 +529,7 @@ impl ChatView {
                 if work.is_empty() {
                     rows.push(talk);
                 } else {
-                    rows.push(self.history_group(&chat.binding, talk, work, Some(space), cx));
+                    rows.push(self.history_group(&chat.binding, talk, work, space, cx));
                 }
             }
         }
@@ -535,7 +538,7 @@ impl ChatView {
         } else {
             ordered(tasks.enumerate().collect(), oldest).into_iter()
                 .filter(|(at, task)| scope.includes(task) && !linked.contains(at) && task_matches(task))
-                .map(|(at, task)| self.worker_hit(at, task, Some(space), cx)).collect()
+                .map(|(at, task)| self.worker_hit(at, task, space, cx)).collect()
         };
         let mut decisions = Vec::new();
         let mut runs = Vec::new();
@@ -576,7 +579,7 @@ impl ChatView {
         sections
     }
 
-    fn history_group(&self, binding: &str, talk: AnyElement, work: Vec<(usize, &Task)>, search: Option<&Space>, cx: &mut Context<Self>) -> AnyElement {
+    fn history_group(&self, binding: &str, talk: AnyElement, work: Vec<(usize, &Task)>, space: &Space, cx: &mut Context<Self>) -> AnyElement {
         let searching = self.assistant_page.history_keys.borrow().scope != Scope::All || self.assistant_page.search.as_ref()
             .is_some_and(|field| !model_search::words_of(field.read(cx).text()).is_empty());
         // The idle collection opens on demand. A new search reveals the matching workers.
@@ -609,17 +612,17 @@ impl ChatView {
             .child(div().flex_1().min_w_0().child(talk));
         div().w_full().flex().flex_col().child(head)
             .children((!folded).then(|| div().pl(px(MARK + S2)).flex().flex_col()
-                .children(ordered(work, self.assistant_page.oldest_first).into_iter().map(|(at, task)| self.worker_hit(at, task, search, cx)).collect::<Vec<_>>())))
+                .children(ordered(work, self.assistant_page.oldest_first).into_iter().map(|(at, task)| self.worker_hit(at, task, space, cx)).collect::<Vec<_>>())))
             .into_any_element()
     }
 
-    fn worker_hit(&self, at: usize, task: &Task, search: Option<&Space>, cx: &mut Context<Self>) -> AnyElement {
+    fn worker_hit(&self, at: usize, task: &Task, space: &Space, cx: &mut Context<Self>) -> AnyElement {
         let mut status = if task.executor.is_empty() {
             task.stand.words().to_string()
         } else {
             format!("{} · {}", task.stand.words(), task.executor)
         };
-        if let Some(report) = search.and_then(|space| space.reports.get(&task.key)).filter(|text| !text.trim().is_empty()) {
+        if let Some(report) = space.reports.get(&task.key).filter(|text| !text.trim().is_empty()) {
             let words = model_search::words_of(&self.assistant_page.history_keys.borrow().query);
             if !words.is_empty() && records::contains(&words, &[report]) {
                 let line = report.lines().find(|line| records::contains(&words, &[line])).unwrap_or(report);
@@ -627,7 +630,34 @@ impl ChatView {
                 status = format!("{} · {preview} · {status}", tr!("Result"));
             }
         }
-        self.result_line(format!("assistant-history-task-{at}"), task.title.clone(), status, colour(task.ink(), self.theme), task.go.clone(), cx)
+        let line = self.result_line(format!("assistant-history-task-{at}"), task.title.clone(), status, colour(task.ink(), self.theme), task.go.clone(), cx);
+        let Some(row) = space.transfers.get(&task.key).cloned() else { return line };
+        let owner = self.assistant_page.target.clone();
+        let name = format!("assistant-history-draft-{at}");
+        let button = crate::controls::chip(SharedString::from(name.clone()), tr!("Add to draft"), self.theme)
+            .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                if this.space_is_up() && this.space_view().tab == PageTab::History
+                    && settings::same_owner(&owner, &this.assistant_page.target)
+                    && this.space_given(false, cx).is_some_and(|given| settings::same_owner(&owner, &given.target)) {
+                    cx.emit(ChatEvent::AssistantSpace(Act::DraftResult(row.clone())));
+                }
+            }));
+        div().w_full().flex().items_center().gap(px(S2))
+            .child(div().min_w_0().flex_1().child(line))
+            .child(named(button, || name)).into_any_element()
+    }
+
+    pub(crate) fn transfer_editing(&self) -> bool {
+        self.edit_session.is_some() || self.editing.is_some()
+    }
+
+    pub(crate) fn append_transfer(&mut self, row: &Transfer, window: &mut Window, cx: &mut Context<Self>) {
+        let source = tr_f!("From Thread {number}", number = row.number);
+        let words = row.draft(&source, tr!("Result"));
+        self.open_space_thread(window, cx);
+        self.add_text(&words, window, cx);
     }
 }
 
