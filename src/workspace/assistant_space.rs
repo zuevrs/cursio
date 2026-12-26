@@ -126,7 +126,7 @@ impl Workspace {
         let one = look.snapshot.get(&tie.assistant).filter(|one| one.is_active())?;
         let saved = self.assistants.views.borrow().get(&tie.assistant).unwrap_or_default();
         // A press on the row of the assistant asked for the page before this Thread was up: that, and not the way it was left, is the first thing it shows.
-        let saved = if self.assistants.asked.borrow_mut().remove(&pane) { View { away: false, ..saved } } else { saved };
+        let saved = if self.assistants.asked.borrow_mut().remove(&pane) { View::default() } else { saved };
         let space = wanted.then(|| {
             self.assistants.pages.borrow_mut().snapshot = Some(look.snapshot.clone());
             // Keep unnamed panes separate and refresh the page after each handoff, question or result.
@@ -305,6 +305,12 @@ impl Workspace {
                 } else {
                     self.space_says(tr!("That assistant is not there any more").to_string(), cx);
                 }
+            }
+            SpaceAct::NewConversation if tie.binding.is_none() => {
+                // A starting Thread has no parent binding for a second launch.
+                self.space_conversation(pane, &tie.assistant, cx);
+                self.focus_pane(pane, window, cx);
+                self.space_says(tr!("That Thread has not begun").to_string(), cx);
             }
             SpaceAct::NewConversation => self.begin_conversation(pane, &tie.assistant, window, cx),
             SpaceAct::Edit => self.open_assistant_sheet(Some(tie.assistant), window, cx),
