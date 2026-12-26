@@ -2185,8 +2185,8 @@ mod mac {
     pub use tree::mac::window_focused;
 
     /// Asks for the app of the window, and no other, to come in front (see `tree::mac::bring_forward`).
-    pub fn bring_forward(window: &Window) -> Result<impl Fn() -> bool, String> {
-        tree::mac::bring_forward(window)
+    pub fn bring_forward(window: &Window, wanted: &dyn Fn() -> bool) -> Result<impl Fn() -> bool, String> {
+        tree::mac::bring_forward(window, wanted)
     }
 
     pub fn press_element_if(
