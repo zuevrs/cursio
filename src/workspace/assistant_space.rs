@@ -279,6 +279,9 @@ impl Workspace {
     pub(super) fn assistant_space_acted(&mut self, pane: PaneId, act: SpaceAct, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tie) = self.space_tie(pane, cx) else {
             // A moved Project may have invalidated the binding since the page was painted.
+            if matches!(&act, SpaceAct::Computer) {
+                return self.assistant_computer(pane, window, cx);
+            }
             if matches!(&act, SpaceAct::Files) {
                 return self.assistant_files(pane, window, cx);
             }

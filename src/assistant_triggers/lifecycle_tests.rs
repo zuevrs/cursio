@@ -69,6 +69,10 @@ struct Meanwhile<'a, F> {
 }
 
 impl<F: FnOnce() + Send> Door for Meanwhile<'_, F> {
+    fn place(&self, trigger: &Trigger) -> Result<(), Barred> {
+        self.door.place(trigger)
+    }
+
     fn stand(&self, trigger: &Trigger) -> Result<Stand, Barred> {
         let between = self.between.lock().unwrap().take();
         if let Some(between) = between {

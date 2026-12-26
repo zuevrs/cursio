@@ -86,6 +86,9 @@ pub struct Shot<'a> {
 
 /// How a run is made.
 pub trait Door: Sync {
+    /// Check the saved destination before watching files, without probing an agent.
+    fn place(&self, trigger: &Trigger) -> Result<(), Barred>;
+
     /// What the trigger would run as now, asked of what is in hand and writing nothing, or why it could not run.
     fn stand(&self, trigger: &Trigger) -> Result<Stand, Barred>;
 
@@ -154,13 +157,21 @@ pub struct TaskDoor<'a> {
 }
 
 impl Door for TaskDoor<'_> {
+    fn place(&self, trigger: &Trigger) -> Result<(), Barred> {
+        crate::assistant_availability::trigger_place(&self.dispatcher.people.read(), self.dispatcher.starter.computer(), trigger)
+    }
+
     fn stand(&self, trigger: &Trigger) -> Result<Stand, Barred> {
         let people = self.dispatcher.people.read();
         let assistant = people.get(&trigger.assistant).ok_or_else(|| Barred::Scope("the assistant is not there any more".to_string()))?;
         let host = self.dispatcher.starter.computer().to_string();
+        crate::assistant_availability::trigger_place(&people, &host, trigger)?;
         let who = Identity { host: host.clone(), agent: assistant.seat_for(Part::Works).agent.clone(), account: self.here.account.to_string() };
         let ask = Ask { assistant: &trigger.assistant, part: Part::Works, folder: Path::new(&trigger.folder), who: &who, binding: None, facts: &self.here.facts };
         let permit = people.permit(&ask).map_err(barred)?;
+        if permit.cleared.project != trigger.project || permit.cleared.folder.to_str() != Some(trigger.folder.as_str()) {
+            return Err(Barred::not_switched_on_for(Stand::FOLDER));
+        }
         if let Some(words) = self.dispatcher.spend.over(&permit.cleared.folder) {
             return Err(Barred::Budget(one_line(&words)));
         }

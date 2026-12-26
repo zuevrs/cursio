@@ -115,6 +115,10 @@ impl<F: FnOnce() + Send> Meanwhile<'_, F> {
 }
 
 impl<F: FnOnce() + Send> Door for Meanwhile<'_, F> {
+    fn place(&self, trigger: &Trigger) -> Result<(), Barred> {
+        self.door.place(trigger)
+    }
+
     fn stand(&self, trigger: &Trigger) -> Result<Stand, Barred> {
         let said = self.door.stand(trigger);
         self.reach(At::AfterLook);

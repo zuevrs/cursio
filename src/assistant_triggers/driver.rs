@@ -277,8 +277,13 @@ impl<'a> Driver<'a> {
             }
             std::mem::take(&mut mind.cache)
         };
-        let seen = self.eyes.look(Path::new(&one.folder), glob, &mut cache);
-        out.looks += 1;
+        let seen = match self.door.place(one) {
+            Ok(()) => {
+                out.looks += 1;
+                self.eyes.look(Path::new(&one.folder), glob, &mut cache)
+            }
+            Err(barred) => Err(Trouble::Unreadable(barred.words().to_string())),
+        };
         let baseline = one.cursor.baseline.as_deref();
         let (fingerprint, news, absorb, ready) = {
             let mut memory = self.lock();
@@ -378,7 +383,7 @@ impl<'a> Driver<'a> {
         for news in heard {
             for one in book.all().iter().filter(|one| one.is_enabled() && !crate::assistant_availability::paused(one.assistant.as_str())) {
                 let Ok(Source::Github(event)) = Source::parse(&one.when) else { continue };
-                if event != news.event || !same_folder(&one.folder, &news.folder) {
+                if event != news.event || self.door.place(one).is_err() || !same_folder(&one.folder, &news.folder) {
                     continue;
                 }
                 match &news.outcome {
@@ -423,7 +428,10 @@ impl<'a> Driver<'a> {
         if let Err(why) = crate::assistant_availability::check(one.assistant.as_str()) {
             return Woke::Refused { n: None, barred: Barred::Scope(why) };
         }
+        // Leave the due moment unclaimed while a mount is offline. The normal
+        // lateness window still applies when it comes back.
         let stand = match self.door.stand(one) {
+            Err(barred @ Barred::Trouble(_)) => return Woke::Refused { n: None, barred },
             Ok(stand) => stand,
             Err(barred) => return self.refuse(one, &want, barred, now),
         };

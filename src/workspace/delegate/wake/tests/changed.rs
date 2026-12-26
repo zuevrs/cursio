@@ -17,6 +17,10 @@ struct Before<'a, F> {
 }
 
 impl<F: FnOnce() + std::marker::Send> Door for Before<'_, F> {
+    fn place(&self, trigger: &Trigger) -> Result<(), Barred> {
+        self.door.place(trigger)
+    }
+
     fn stand(&self, trigger: &Trigger) -> Result<Stand, Barred> {
         self.door.stand(trigger)
     }
