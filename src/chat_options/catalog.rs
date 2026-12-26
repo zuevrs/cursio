@@ -30,17 +30,25 @@ fn capital(token: &str) -> String {
 pub(crate) fn display(name: &str, value: &str, group: &str) -> Option<String> {
     let name = name.trim();
     if let Some((base, suffix)) = name.rsplit_once(" (") {
-        if suffix.strip_suffix(')') == Some(value) && !value.is_empty() && value.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
+        if base.starts_with("glm-") && suffix.strip_suffix(')') == Some(value) && !value.is_empty()
+            && value.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        {
             return readable(base).map(|title| format!("{title} · {value}"));
         }
     }
     let (provider, id) = value.split_once('/').unwrap_or(("", value));
     let (label, model) = name.split_once(" / ").unwrap_or(("", name));
     let equivalent = |a: &str, b: &str| a.replace(' ', "-").eq_ignore_ascii_case(b);
-    if !equivalent(model, id) || (!label.is_empty() && !equivalent(label, provider)) {
+    if model.is_empty() || !equivalent(model, id) || (!label.is_empty() && !equivalent(label, provider)) {
         return None;
     }
-    let title = readable(id)?;
+    // An id matching its label is common even for deliberately named models.
+    // Only expand a bare slug for GLM, or a redundant provider / slug route.
+    let slug = (model == id && id.starts_with("glm-")) || id.starts_with("hy4-");
+    if label.is_empty() && !slug {
+        return None;
+    }
+    let title = if slug { readable(id)? } else { model.to_owned() };
     if !label.is_empty() && !equivalent(group, provider) {
         return Some(format!("{label} / {title}"));
     }
@@ -50,6 +58,17 @@ pub(crate) fn display(name: &str, value: &str, group: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matching_an_id_does_not_make_a_provider_label_a_slug() {
+        for id in ["gpt-5.4", "swe-2-medium", "gpt-5.2-codex", "custom-7"] {
+            for name in [id.to_owned(), id.to_uppercase(), id.replace('-', " ")] {
+                assert_eq!(display(&name, id, "").as_deref().unwrap_or(&name), name);
+                let route = format!("OpenCode Go / {name}");
+                assert_eq!(display(&route, &format!("opencode-go/{id}"), "opencode-go").as_deref(), Some(name.as_str()));
+            }
+        }
+    }
 
     #[test]
     fn selection_keys_survive_a_shared_custom_model() {

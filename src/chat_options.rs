@@ -1652,6 +1652,8 @@ mod devin_levels_tests;
 
 #[cfg(test)]
 mod chip_name_tests;
+#[cfg(test)]
+mod catalog_selection_tests;
 
 #[cfg(test)]
 mod providers_tests;
