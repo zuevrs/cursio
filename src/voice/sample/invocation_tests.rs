@@ -22,13 +22,14 @@ case "$words" in
 esac
 "#).unwrap();
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let settings = serde_json::to_vec(&serde_json::json!({"audio": {"sample_rate": 22050}})).unwrap();
     std::fs::write(&model, b"").unwrap();
-    std::fs::write(&sidecar, br#"{"audio":{"sample_rate":22050}}"#).unwrap();
+    std::fs::write(&sidecar, &settings).unwrap();
     assert!(source.command(Pace::Fast).is_none());
     std::fs::write(&model, b"fixture").unwrap();
     std::fs::write(&sidecar, b"{}").unwrap();
     assert!(source.command(Pace::Fast).is_none());
-    std::fs::write(&sidecar, br#"{"audio":{"sample_rate":22050}}"#).unwrap();
+    std::fs::write(&sidecar, &settings).unwrap();
     let run = |words: &str| {
         let (command, rate) = source.command(Pace::Fast).unwrap();
         assert_eq!(rate, 22050);

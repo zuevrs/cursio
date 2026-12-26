@@ -228,5 +228,5 @@ mod tests;
 mod delayed;
 
 #[cfg(test)]
-#[path = "../../sample/invocation.rs"]
-mod invocation;
+#[path = "../../sample/invocation_tests.rs"]
+mod invocation_tests;
