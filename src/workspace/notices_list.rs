@@ -7,6 +7,8 @@
 //! Opening it sees every problem in it, so the dot on the `...` and the count in the menu's row go.
 
 use super::*;
+use crate::assistant_notifications::{self, Milestone};
+use crate::assistant_tasks::record::Operation;
 use crate::chat::asides::{Aside, Told};
 use crate::design::{self, Lit, Surface as _, Tone, card as anatomy};
 use crate::notices::{Kind, Notice, Notices};
@@ -37,6 +39,7 @@ const NOTHING: &str = tr_const!("No notices");
 #[derive(Default)]
 pub(super) struct State {
     pub(super) list: Notices,
+    task_routes: HashMap<u64, (crate::assistant_tasks::id::OperationId, u32)>,
     pub(super) open: bool,
     pub(super) focus: Option<FocusHandle>,
     pub(super) details: HashSet<u64>,
@@ -70,6 +73,100 @@ pub(crate) fn menu_words(unseen: usize) -> String {
 }
 
 impl Workspace {
+    /// Resolve again at click time. A pane can switch sessions without closing.
+    fn task_destination(&self, task: &Operation, cx: &gpui_kit::App) -> Option<(PaneId, String)> {
+        let binding = task.caller.binding.as_ref()?;
+        let pane = self.delegate_parent_of(&task.caller, cx)?;
+        let people = self.assistants_seen();
+        let tie = self.tie_of_pane(pane, &people.snapshot, cx)?;
+        let original = (&task.owner, binding, &task.caller.agent);
+        let current = (&tie.assistant, tie.binding.as_ref()?, &tie.agent);
+        if original != current
+            || tie.project != task.project || tie.account != task.account || tie.host != task.host {
+            return None;
+        }
+        Some((pane, people.snapshot.get(&task.owner)?.name.clone()))
+    }
+
+    pub(super) fn task_notice(&mut self, task: &Operation, event: Milestone, window: &Window, cx: &mut Context<Self>) {
+        use crate::notify::Kind as Event;
+        if event == Milestone::Assigned && !task.is_active() { return }
+        let Some((pane, sender)) = self.task_destination(task, cx) else { return };
+        let (kind, label) = match event {
+            Milestone::Assigned => (Event::Told, tr!("Task assigned")),
+            Milestone::Permission(seq) => {
+                if !task.asks.iter().any(|ask| ask.seq == seq && ask.is_live()) { return }
+                (Event::Waiting, tr!("Permission needed"))
+            }
+            Milestone::Completed => (Event::Finished, tr!("Task completed")),
+            Milestone::Failed => (Event::Failed, tr!("Task failed")),
+        };
+        let key = event.key(task.id.as_str(), task.round);
+        if self.notices_list.list.newest_first().any(|row| row.key.as_ref() == Some(&key)) { return }
+        // A terminal result supersedes any unanswered request for this round.
+        if matches!(event, Milestone::Completed | Milestone::Failed) {
+            let stale: Vec<_> = self.notices_list.task_routes.iter()
+                .filter(|(_, (op, round))| op == &task.id && *round == task.round)
+                .map(|(id, _)| *id).collect();
+            for id in stale {
+                self.notices_list.list.dismiss(id);
+                self.notices_list.details.remove(&id);
+                self.notices_list.task_routes.remove(&id);
+            }
+        }
+        let words = format!("{label}: {}", task.title);
+        let row = if matches!(event, Milestone::Permission(_) | Milestone::Failed) {
+            Notice::problem(words.clone())
+        } else {
+            Notice::fact(words.clone())
+        };
+        let row = row.about(pane, self.pane_name(pane, cx), sender.clone()).keyed(key);
+        let id = self.tell_notice(row, cx);
+        self.notices_list.task_routes.insert(id, (task.id.clone(), task.round));
+        let State { task_routes, list, .. } = &mut self.notices_list;
+        task_routes.retain(|id, _| list.get(*id).is_some());
+        if notify::window_active(window) || self.watched(pane, window) || self.pane_muted(pane)
+            || !assistant_notifications::allows(task.owner.as_str(), event.switch()) {
+            return;
+        }
+        let (banner, tone) = self.told_by_grid(kind, &self.settings_of_pane(pane, cx).notifications);
+        let Some(anchor) = self.banner_anchor(pane, cx) else { return };
+        if anchor.thread.as_deref() != Some(task.caller.thread.as_str()) { return }
+        let mut note = self.note(pane, kind, None, None, cx);
+        note.body = notify::address::said(Some(&sender), None, &words);
+        if banner { cx.emit(WorkspaceEvent::Notify(note.clone())); }
+        if tone { cx.emit(WorkspaceEvent::Tone(note)); }
+    }
+
+    /// Match a permission to the current worker and its original conversation.
+    /// The permission itself must still be answered on the requesting pane.
+    fn notice_worker(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<Operation> {
+        let terminal = self.panes.get(&pane)?.terminal.read(cx);
+        let thread = terminal.session()?;
+        let agent = Self::assistant_provider(terminal)?;
+        let tasks = self.notice_tasks();
+        let task = tasks.child_of_thread("", agent, thread)?;
+        if !task.is_active() || self.delegate_pane_of(thread, agent, cx) != Some(pane) { return None }
+        self.task_destination(task, cx)?;
+        Some(task.clone())
+    }
+
+    pub(crate) fn notice_sender(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<String> {
+        if self.is_a_task_thread(pane) {
+            let task = self.notice_worker(pane, cx)?;
+            return self.assistants_seen().snapshot.get(&task.owner).map(|one| one.name.clone());
+        }
+        self.assistant_tab_name(pane, cx)
+    }
+
+    pub(super) fn task_notice_allowed(&self, pane: PaneId, kind: notify::Kind, cx: &gpui_kit::App) -> bool {
+        // Only the committed result owns the end. Generic worker status can
+        // also fire during transcript replay, before the outcome is known.
+        if matches!(kind, notify::Kind::Finished | notify::Kind::Failed) { return false }
+        let Some(task) = self.notice_worker(pane, cx) else { return false };
+        crate::notify::assistant_allowed(task.owner.as_str(), kind)
+    }
+
     /// How many problems nobody has looked at yet, in the whole list: the count of the menu's row.
     pub(super) fn notices_unseen(&self) -> usize {
         self.notices_list.list.unseen_problems()
@@ -83,6 +180,7 @@ impl Workspace {
 
     /// The Thread (the name of its tab) and the agent that a notice of a pane is from.
     fn notice_source(&self, id: PaneId, cx: &gpui_kit::App) -> (String, String) {
+        if let Some(name) = self.notice_sender(id, cx) { return (self.pane_name(id, cx), name) }
         let agent = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat().map(|log| log.who.clone())).unwrap_or_default();
         (self.pane_name(id, cx), agent)
     }
@@ -173,7 +271,19 @@ impl Workspace {
 
     /// A row is pressed: the list is shut and the pane it is about comes to the front, if it is still there.
     fn notice_go(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let pane = self.notices_list.list.get(id).and_then(|notice| notice.pane).filter(|pane| self.panes.contains_key(pane));
+        let pane = if let Some((op, round)) = self.notices_list.task_routes.get(&id) {
+            if self.notices_list.list.get(id).is_none() { return }
+            let tasks = self.notice_tasks();
+            let task = tasks.get(op);
+            if !assistant_notifications::same_delivery(op, *round, task.map(|one| (&one.id, one.round))) { return }
+            task.and_then(|task| self.task_destination(task, cx)).map(|(pane, _)| pane)
+        } else {
+            self.notices_list.list.get(id).and_then(|notice| notice.pane).filter(|pane| self.panes.contains_key(pane))
+        };
+        if pane.is_none() && self.notices_list.task_routes.contains_key(&id) {
+            self.say_here(tr!("The original Thread is not open").to_string(), true, cx);
+            return;
+        }
         self.close_notices(window, cx);
         if let Some(pane) = pane {
             self.focus_pane(pane, window, cx);
@@ -202,6 +312,7 @@ impl Workspace {
                 widgets::button("notices-clear", tr!("Clear all"), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     this.notices_list.list.clear();
+                    this.notices_list.task_routes.clear();
                     this.notices_list.details.clear();
                     cx.notify();
                 })),
@@ -308,6 +419,7 @@ impl Workspace {
             controls::small_button(("notice-dismiss", id as usize), assets::CLOSE, theme).tip(tr!("Dismiss"), None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.notices_list.list.dismiss(id);
+                this.notices_list.task_routes.remove(&id);
                 this.notices_list.details.remove(&id);
                 cx.notify();
             })),

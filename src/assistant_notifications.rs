@@ -16,7 +16,7 @@ fn path(id: &str, kind: Option<Kind>) -> Option<PathBuf> {
 }
 
 fn read(id: &str, kind: Option<Kind>) -> bool {
-    let Some(file) = path(id, kind) else { return kind.is_some() };
+    let Some(file) = path(id, kind) else { return kind.is_none() };
     crate::notify::choices::value(kind, std::fs::read(file).as_deref().map_err(|error| error.kind()))
 }
 
@@ -49,9 +49,79 @@ pub(crate) fn allows(id: &str, kind: Option<Kind>) -> bool {
     crate::notify::choices::permits(kind, |key| read(id, key))
 }
 
+/// Only a fresh event from the dispatcher may advance a task. History restoration
+/// must never manufacture a new assignment, request or result.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Milestone {
+    Assigned,
+    Permission(u32),
+    Completed,
+    Failed,
+}
+
+impl Milestone {
+    pub(crate) fn switch(self) -> Option<Kind> {
+        match self {
+            Self::Assigned => None,
+            Self::Permission(_) => Some(Kind::Approval),
+            Self::Completed => Some(Kind::Completed),
+            Self::Failed => Some(Kind::Failed),
+        }
+    }
+
+    pub(crate) fn key(self, task: &str, round: u32) -> String {
+        let step = match self {
+            Self::Assigned => "start".into(),
+            Self::Permission(seq) => format!("ask-{seq}"),
+            Self::Completed | Self::Failed => "end".into(),
+        };
+        format!("task/{task}/{round}/{step}")
+    }
+}
+
+/// A live task can advance while a delivery callback is waiting for the UI.
+/// An old row may only resolve within its original attempt.
+pub(crate) fn same_delivery<T: Eq>(expected: &T, round: u32, current: Option<(&T, u32)>) -> bool {
+    current == Some((expected, round))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_reopening_and_reusing_a_pane() {
+        let origin = ("a", "binding-1", "thread-1");
+        assert!(!same_delivery(&origin, 1, None));
+        for other in [("b", "binding-1", "thread-1"), ("a", "binding-2", "thread-1"), ("a", "binding-1", "thread-2")] {
+            assert!(!same_delivery(&origin, 1, Some((&other, 1))));
+        }
+        assert!(!same_delivery(&origin, 1, Some((&origin, 2))));
+        assert!(same_delivery(&origin, 1, Some((&origin, 1))));
+    }
+
+    #[test]
+    fn one_end_per_round_and_one_request_per_sequence() {
+        use Milestone::*;
+        assert_eq!(Completed.key("a", 1), Failed.key("a", 1));
+        assert_ne!(Completed.key("a", 1), Completed.key("a", 2));
+        assert_ne!(Permission(1).key("a", 1), Permission(2).key("a", 1));
+        assert_ne!(Assigned.key("a", 1), Assigned.key("b", 1));
+        assert!(!allows("../", None));
+        let id = "asst-1aa00000000000000000000000000003";
+        for event in [Assigned, Permission(1), Completed, Failed] {
+            set_muted(id, true).unwrap();
+            assert!(!allows(id, event.switch()));
+            set_muted(id, false).unwrap();
+            assert!(allows(id, event.switch()));
+            if let Some(k) = event.switch() {
+                set_enabled(id, k, false).unwrap();
+                assert!(!allows(id, event.switch()));
+                assert!(allows(id, Assigned.switch()));
+                set_enabled(id, k, true).unwrap();
+            }
+        }
+    }
 
     #[test]
     fn mute_preserves_choices_and_a_broken_switch_can_be_reset() {
