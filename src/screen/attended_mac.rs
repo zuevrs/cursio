@@ -2072,7 +2072,10 @@ fn frame_token(
     displays: &[Display],
 ) -> String {
     let context = (&armed.grant.thread, &armed.grant.lease, &armed.window, &armed.generation, epoch);
-    let mut text = format!("{context:?}\n{}", display_lines(displays));
+    // Translation preserves relative references. A resize or document
+    // switch may leave every button in place while changing its effect.
+    let surface = (&window.title, window.width, window.height, window.layer);
+    let mut text = format!("{context:?}\n{surface:?}\n{}", display_lines(displays));
     for entry in &snapshot.refs {
         let node = node_at(roots, &entry.path);
         let on = node.and_then(|node| node.enabled);
@@ -2144,9 +2147,10 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
     // every press must still refer to the exact frame the caller saw.
     if session.initial_tree != Some(epoch) && request.frame.is_none() && request.selector.is_none() && request.image.is_none() {
         // A press may replace all content below an already populated window.
-        if session.initial_tree.is_some() || settle::pending(&seen.roots) {
+        let mut delayed = settle::pending(&seen.roots);
+        if session.initial_tree.is_some() || delayed {
             seen = settle::stable(seen, |tree| &tree.frame, || {
-                mac.settle_window_controls(&interlock, epoch);
+                mac.settle_window_controls(delayed, &interlock, epoch);
                 if !interlock.unchanged_since(epoch) {
                     return Err(Refusal::Interrupted);
                 }
@@ -2154,6 +2158,7 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
                 still_the_window(&current, mac, &session.registry, &window)?;
                 let next = look(&current, mac, &window, epoch)?;
                 still_the_window(&current, mac, &session.registry, &window)?;
+                delayed = settle::pending(&next.roots);
                 Ok(next)
             }, Refusal::Stale)?;
             gate(session, mac, request, false)?;
@@ -2750,7 +2755,7 @@ fn is_the_element(entry: &TreeRef, found: &AxNode) -> bool {
 /// to say; every other thing is a refusal, and the next look is a new one.
 fn ready(mac: &impl Mac, interlock: &Interlock, window: &Window, seen: &Look, entry: &TreeRef, now: &Scene) -> Result<(), Refusal> {
     // Nobody is listening for a person who takes over: nothing is done.
-    if !now.watching {
+    if !now.watching || !mac.can_watch() {
         return Err(Refusal::NoWatch("the listening stopped".into()));
     }
     // A person who is in a password field is typing it, and what is typed in one cannot be heard: nothing is done in that window.
@@ -2774,7 +2779,7 @@ fn seeable(window: &Window, seen: &Look, entry: &TreeRef, now: &Scene) -> Result
     let here = target::unique(&now.windows, window.id, |one| one.id)
         .filter(|one| one.pid == window.pid && one.visible())
         .ok_or(Refusal::NoWindow)?;
-    if !same_place(here, window, 0.5) {
+    if here.title != window.title || here.layer != window.layer || !same_place(here, window, 0.5) {
         return Err(Refusal::Stale);
     }
     if now.displays != seen.displays || !now.displays.iter().all(Display::is_sound)
@@ -2788,6 +2793,15 @@ fn seeable(window: &Window, seen: &Look, entry: &TreeRef, now: &Scene) -> Result
         if super::at(&now.windows, x, y).map(|top| top.id) != Some(window.id) {
             return Err(Refusal::Occluded);
         }
+    }
+    // A narrow panel can fall between all five samples. Check the
+    // interior they enclose, stopping at the shared window in z order.
+    let bounds = |w: &Window| [w.x, w.y, w.width, w.height];
+    let frame = entry.frame.ok_or(Refusal::Occluded)?;
+    let above = now.windows.iter().take_while(|w| w.id != window.id);
+    if above.filter(|w| w.visible() && !w.is_the_systems())
+        .any(|w| target::covers_interior([frame.0, frame.1, frame.2, frame.3], bounds(w))) {
+        return Err(Refusal::Occluded);
     }
     Ok(())
 }
@@ -2865,10 +2879,15 @@ fn show(session: &mut Session, mac: &impl Mac, request: &Request) -> Result<Valu
 
 // The AX path walk can outlast the scene checked before it began.
 fn at_dispatch(mac: &impl Mac, armed: &Armed, window: &Window, seen: &Look, entry: &TreeRef, lock: &Interlock, epoch: u64) -> bool {
-    mac.started(window.pid) == Some(armed.identity.started)
-        && look(armed, mac, window, epoch).is_ok_and(|fresh| fresh.frame == seen.frame)
-        && scene(mac).is_ok_and(|now| !has_a_twin(window, &now.windows) && ready(mac, lock, window, seen, entry, &now).is_ok())
-        && mac.can_control()
+    let Ok(fresh) = look(armed, mac, window, epoch) else { return false };
+    if fresh.frame != seen.frame || !lock.unchanged_since(epoch) {
+        return false;
+    }
+    // Focus is deliberately absent from the frame. Check password focus
+    // on the last traversal, even when every reference is unchanged.
+    scene(mac).is_ok_and(|now| !has_a_twin(window, &now.windows) && ready(mac, lock, window, &fresh, entry, &now).is_ok())
+        && mac.started(window.pid) == Some(armed.identity.started)
+        && mac.can_control() && mac.can_watch() && mac.watching()
         && mac.now_ms() < armed.ends_at
         && lock.unchanged_since(epoch)
 }
@@ -2954,13 +2973,23 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
         return Err(Refusal::Expired);
     }
     let pressed = mac.press(&window, &entry.path, &meant);
+    let mut expected = epoch;
+    // AX can time out after delivery. Retire the reference even if
+    // permission or the lease expires before the reply arrives.
+    if !matches!(&pressed, Ok(Pressed::Another)) {
+        session.initial_tree = Some(epoch);
+        interlock.cell().epoch += 1;
+        expected += 1;
+        session.pictures.forget_all();
+        *session.mark() = None;
+    }
     if interlock.read().0 == State::Paused(Why::Focus) {
         return Err(Refusal::Paused(Why::Focus));
     }
     if !mac.can_control() {
         return Err(Refusal::NoAccess);
     }
-    if !interlock.unchanged_since(epoch) {
+    if !interlock.unchanged_since(expected) {
         return Err(Refusal::Interrupted);
     }
     if mac.now_ms() >= armed.ends_at {
@@ -2970,14 +2999,7 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
         // Nothing was pressed: another element or window stood there, or the person came in, and then it is told as that.
         return Err(if interlock.unchanged_since(epoch) { Refusal::Stale } else { Refusal::Interrupted });
     }
-    // Consume this frame even when AX still shows the old tree.
-    session.initial_tree = Some(epoch);
-    interlock.cell().epoch += 1;
     session.ran.record(&armed.grant.thread, armed.identity);
-    // The press changed the window, so what was seen of it before is not on offer after it: the pictures of it go, and so does the mark that
-    // pointed into it. The next look is a new one.
-    session.pictures.forget_all();
-    *session.mark() = None;
     Ok(done(
         None,
         json!({
@@ -3117,7 +3139,7 @@ trait Mac {
     /// When the process began, in microseconds since 1970, or `None` if it cannot be asked (it is gone, or not let be asked).
     fn started(&self, pid: i32) -> Option<u64>;
     fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String>;
-    fn settle_window_controls(&mut self, _lock: &Interlock, _epoch: u64) {}
+    fn settle_window_controls(&mut self, _delayed: bool, _lock: &Interlock, _epoch: u64) {}
     /// Presses the element at the end of `path` in the window, but only if `meant` says that what is found there at that moment is the one
     /// that was looked at: a path says where to look, and nothing says that what stands at its end now is what stood there before.
     fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Self, &Found) -> bool) -> Result<Pressed, String>;
@@ -3203,7 +3225,8 @@ impl Mac for RealMac {
     fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String> {
         platform::tree(window, depth)
     }
-    fn settle_window_controls(&mut self, lock: &Interlock, epoch: u64) {
+    fn settle_window_controls(&mut self, delayed: bool, lock: &Interlock, epoch: u64) {
+        if !delayed { return }
         for _ in 0..15 {
             if !lock.unchanged_since(epoch) { break }
             std::thread::sleep(std::time::Duration::from_millis(20));
@@ -3677,6 +3700,7 @@ pub(crate) mod tests {
         /// Whether the app names its windows by number (`AXWindowNumber`); when it does not, the platform finds one by title and place.
         ax_numbers: bool,
         /// What was really pressed: the window whose tree was walked, and the kind and the name of the element that stood at the end of the path.
+        reply_lost: bool,
         pressed_objects: Vec<(u32, String, String)>,
         /// A change in the app that comes after the last check and before the press, which is when the platform walks the path again.
         after_the_last_check: Option<Change>,
@@ -3810,6 +3834,7 @@ pub(crate) mod tests {
                 watches: std::cell::Cell::new(0),
                 unwatches: std::cell::Cell::new(0),
                 ax_numbers: true,
+                reply_lost: false,
                 pressed_objects: Vec::new(),
                 after_the_last_check: None,
                 during_first_look: None,
@@ -4001,7 +4026,7 @@ pub(crate) mod tests {
         fn started(&self, pid: i32) -> Option<u64> {
             self.started.get(&pid).copied()
         }
-        fn settle_window_controls(&mut self, _: &Interlock, _: u64) {
+        fn settle_window_controls(&mut self, _delayed: bool, _: &Interlock, _: u64) {
             if let Some(change) = self.during_first_look.take() { change(self); }
         }
         fn tree(&self, window: &Window, _depth: usize) -> Result<Vec<AxNode>, String> {
@@ -4038,6 +4063,9 @@ pub(crate) mod tests {
             let object = (at.id, node.role.clone(), node.label());
             self.pressed.push((window.id, path.to_vec()));
             self.pressed_objects.push(object);
+            if self.reply_lost {
+                return Err("AX reply lost".into());
+            }
             Ok(Pressed::Done)
         }
         fn can_record(&self) -> bool {

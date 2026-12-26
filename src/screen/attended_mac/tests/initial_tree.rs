@@ -112,3 +112,48 @@ fn a_changing_confirmation_is_refused_and_the_next_unbound_read_recovers() {
     assert!(rig.fixture.pressed.is_empty());
     assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
 }
+
+#[test]
+fn the_last_walk_rechecks_sensitive_focus_monitor_permission_and_interior_cover() {
+    let changes: [Change; 3] = [
+        Box::new(|mac| mac.trees.get_mut(&FIXTURE_WINDOW).unwrap()[0].children[2].focused = true),
+        Box::new(|mac| mac.watch_works = false),
+        Box::new(|mac| mac.put_in_front(90, (149., 250., 5., 8.), 1.)),
+    ];
+    for change in changes {
+        let mut rig = Rig::armed(true);
+        rig.fixture.while_the_path_is_walked = Some(change);
+        assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], false);
+        assert!(rig.fixture.pressed.is_empty());
+        rig.fixture.trees.get_mut(&FIXTURE_WINDOW).unwrap()[0].children[2].focused = false;
+        rig.fixture.watch_works = true;
+        rig.fixture.windows.retain(|w| w.id == FIXTURE_WINDOW);
+        assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+        assert_eq!(rig.fixture.pressed.len(), 1);
+    }
+}
+
+#[test]
+fn resizing_without_reflow_requires_another_observation() {
+    let mut rig = Rig::armed(true);
+    let frame = rig.frame();
+    rig.fixture.windows[0].width += 20.;
+    let request = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+    assert_eq!(code(&rig.ask(request)), "stale_frame");
+    assert!(rig.fixture.pressed.is_empty());
+    assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+}
+
+#[test]
+fn a_lost_reply_cannot_repeat_delivery_with_the_same_reference() {
+    let mut rig = Rig::armed(true);
+    let frame = rig.frame();
+    rig.fixture.reply_lost = true;
+    let request = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+    assert_eq!(code(&rig.ask(request.clone())), "platform");
+    rig.fixture.reply_lost = false;
+    assert_eq!(code(&rig.ask(request)), "stale_frame");
+    assert_eq!(rig.fixture.pressed.len(), 1);
+    assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+    assert_eq!(rig.fixture.pressed.len(), 2);
+}

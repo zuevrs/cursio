@@ -12,9 +12,24 @@ pub(super) fn matches_ax(id: u32, number: Option<i64>, expected: [f64; 4], obser
         })
 }
 
+/// The sampled interior is closed at its first point. Window server
+/// rectangles exclude their right and bottom edges.
+pub(super) fn covers_interior([x, y, w, h]: [f64; 4], [left, top, width, height]: [f64; 4]) -> bool {
+    left <= x + w * 0.75 && left + width > x + w * 0.25
+        && top <= y + h * 0.75 && top + height > y + h * 0.25
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn narrow_cover_between_samples_and_touching_edges() {
+        let button = [-100., 10., 80., 28.];
+        assert!(covers_interior(button, [-73., 19., 4., 5.]));
+        assert!(!covers_interior(button, [-90., 10., 10., 28.]));
+        assert!(!covers_interior(button, [-80., 32., 40., 4.]));
+    }
 
     #[test]
     fn only_a_unique_nonzero_number_selects_a_row() {
