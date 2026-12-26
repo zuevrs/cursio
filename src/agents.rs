@@ -1559,6 +1559,8 @@ fn parse_answer(text: &str) -> HashSet<String> {
         .collect()
 }
 
+pub(crate) mod publication;
+pub(crate) mod recovery;
 mod manager_dirs;
 mod node_dirs;
 mod remembered;

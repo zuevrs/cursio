@@ -739,7 +739,7 @@ fn rewrite_staging(
     // The last steps: a last look at the file, the copy of it as it is, and the new file in its place, which `replacement::replace` makes through `OnDisk`. A step that is refused leaves the file as it was and the copy that was
     // beside it at its own name; where that cannot be done (a program holds the file for the replacement and the copy for the put-back) the older copy stays under a second name, and the words say where.
     let backup = backup_path(&target);
-    let job = replacement::Replacing { path, target: &target, staging: &staging, backup: &backup, before: before.as_deref(), each: keep == Backup::Each };
+    let job = replacement::Replacing { path, target: &target, staging: &staging, backup: &backup, before: before.as_deref(), each: keep == Backup::Each && !crate::agents::recovery::active() };
     let mut step = staged.map(|staged| {
         let after = after.as_str();
         move || staged(after).map_err(|problem| format!("{} {problem}", path.display()))
@@ -750,7 +750,10 @@ fn rewrite_staging(
         // A program that holds the new file (a virus scanner on Windows) keeps it from being taken away: it is asked for again at the next write.
         crate::atomic_file::take_away(&staging);
     }
-    done.map(|backup| Wrote::Changed { backup })
+    done.map(|backup| {
+        crate::agents::recovery::recorded(&target, before.as_deref(), &after);
+        Wrote::Changed { backup }
+    })
 }
 
 /// What a change that was refused says: the refusal as it was said, and where the older copy of the file is when it is not at its own name (`replacement::Failed`).

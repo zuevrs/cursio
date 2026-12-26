@@ -442,6 +442,7 @@ impl Places {
 /// Whether `text`, the file of an agent's hooks after the edit that takes Cursio's hooks out of it, holds nothing but what that edit leaves of a file that was all Cursio's: no text at all,
 /// or an object of JSON whose every value is empty, and the `version` that Cursor's file carries (`{}` is what Claude Code, Codex, Gemini and Droid are left with, and
 /// `{"version": 1}` Cursor). Anything else is somebody's, and so is a text that is no JSON.
+#[cfg(test)]
 pub(super) fn left_by_the_edit(text: &str) -> bool {
     fn empty(value: &serde_json::Value) -> bool {
         match value {
@@ -471,11 +472,7 @@ pub(super) struct Before {
     skills: Option<(PathBuf, bool)>,
     /// Whether the skill stood in the folder of skills (linked, copied, or something else of that name).
     skill_was: bool,
-    /// Whether none of Cursio's hooks were in the agent's settings, and the file that holds them with whether it was there, and whether the
-    /// copy that an edit of it keeps (`install::backup_path`) was.
-    hooks_none: bool,
-    hooks_file: Option<(PathBuf, bool)>,
-    backup_was: bool,
+    run: crate::agents::recovery::Run,
 }
 
 impl Before {
@@ -486,16 +483,13 @@ impl Before {
             (place, there)
         };
         let skills = who.and_then(|who| places.folders.skills_dir(who));
-        let hooks_file = places.hooks_file(agent);
         Before {
             agent,
             who,
             folder: who.map(|who| was(places.folders.folder(who).to_path_buf())),
             skill_was: who.filter(|_| skills.is_some()).is_some_and(|who| library_skills::state_for(&places.library, &places.folders, who, SKILL) != Has::Not),
             skills: skills.map(was),
-            hooks_none: matches!(places.hooks(agent), Hooks::Open | Hooks::Absent),
-            backup_was: hooks_file.as_deref().is_some_and(|file| crate::install::backup_path(file).exists()),
-            hooks_file: hooks_file.map(was),
+            run: crate::agents::recovery::begin(),
         }
     }
 
@@ -510,55 +504,14 @@ impl Before {
             let plan = library_skills::skills_plan(&places.library, who, &places.folders, &[SKILL.to_string()], true);
             left.extend(library_skills::apply(&plan).into_iter().filter(|line| line.bad).map(|line| line.text));
         }
-        // Whether the run put its hooks in: none stood before it, and some stand now. Asked once, before they are taken out, for the file below.
-        let ours_in_it = self.hooks_none && !matches!(places.hooks(self.agent), Hooks::Open | Hooks::Absent);
-        if ours_in_it {
-            let (_, problem) = places.change_hooks(self.agent, true);
-            left.extend(problem.map(|problem| format!("{title}: {problem}")));
-        }
-        // A file of the hooks that this run made is the run's own, and so is the copy that the edit which took the hooks out kept of it, while it holds what the run put there and
-        // nothing else (b4624). What is there NOW decides it, not what was there before the run: the agent or the person may have written in it since, or made it themselves while
-        // the run went, and a file that somebody wrote is theirs. Cursio's hooks are out of it by now, so what is left in a file that was all the run's is the empty shell that the
-        // edit leaves (`left_by_the_edit`); more than that, or a file that none of the run's hooks were in, stays as it is, with its copy.
-        if let Some((file, _)) = self.hooks_file.as_ref().filter(|(_, was)| !was) {
-            let backup = crate::install::backup_path(file);
-            // Whether the file stays, with its copy: it is not the run's own, or it holds more than the run put there.
-            let keep = file.is_file()
-                && match (self.hooks_none, ours_in_it) {
-                    // The run put none of its hooks there: a file that stands there now is somebody's, and nothing is said of it.
-                    (true, false) => true,
-                    // Its hooks are out of it above: what is left decides.
-                    (true, true) => match std::fs::read_to_string(file) {
-                        Ok(text) if left_by_the_edit(&text) => false,
-                        Ok(_) => {
-                            left.push(tr_f!("{file} holds more than this try put in, so it was kept", file = crate::install::shown(file)));
-                            true
-                        }
-                        Err(error) => {
-                            left.push(format!("{title}: {}", crate::io_words::cannot("read", crate::install::shown(file), &error)));
-                            true
-                        }
-                    },
-                    // Hooks stood somewhere before the run, so none were taken out of this file above: it is judged as it always was.
-                    (false, _) => false,
-                };
-            if !keep {
-                for gone in [Some(file), (!self.backup_was).then_some(&backup)].into_iter().flatten() {
-                    if gone.is_file()
-                        && let Err(error) = std::fs::remove_file(gone)
-                    {
-                        left.push(format!("{title}: {}", crate::io_words::cannot("take away", crate::install::shown(gone), &error)));
-                    }
-                }
-            }
-        }
+        left.extend(crate::agents::recovery::recover(&self.run));
         // A folder is taken away only while it is empty (`remove_dir`): what a person or the agent put in it since is theirs.
         for (place, was) in [&self.skills, &self.folder].into_iter().flatten() {
             if !was {
                 let _ = std::fs::remove_dir(place);
             }
         }
-        match left.into_iter().next() {
+        match (!left.is_empty()).then(|| left.join("\n")) {
             None => tr_f!("{title} was left as it was before this try", title = title),
             Some(first) => tr_f!("{title}: what this try put in could not all be taken away again: {first}", title = title, first = first),
         }
@@ -579,8 +532,14 @@ pub(crate) fn change(places: &Places, agent: welcome::Agent, remove: bool) -> Ve
     // Taking out is its two halves one after the other, the skill and then the hooks: the sheet of `Take Cursio out of all my agents` (`leave.rs`) runs the same two as two steps
     // of its own, for every agent at a time, so that it says after each what came of it. There is one way to take either out.
     if remove {
-        let mut trouble = take_out_skill(places, agent);
-        trouble.extend(take_out_hooks(places, agent));
+        let run = crate::agents::recovery::begin();
+        let mut trouble = take_out_hooks(places, agent);
+        if trouble.is_empty() {
+            trouble.extend(take_out_skill(places, agent));
+        }
+        if !trouble.is_empty() {
+            trouble.extend(crate::agents::recovery::recover(&run));
+        }
         return trouble;
     }
     let mut trouble: Vec<String> = Vec::new();
@@ -767,8 +726,12 @@ pub(crate) fn change_hooks_only(places: &Places, agent: welcome::Agent) -> Vec<S
     if places.trial {
         return left_alone(agent);
     }
+    let run = crate::agents::recovery::begin();
     let (_, problem) = places.change_hooks(agent, false);
-    problem.map(|problem| format!("{}: {problem}", agent.title())).into_iter().collect()
+    let Some(problem) = problem else { return Vec::new() };
+    let mut trouble = vec![format!("{}: {problem}", agent.title())];
+    trouble.extend(crate::agents::recovery::recover(&run));
+    trouble
 }
 
 /// How much of a computer's name `setup_failed` shows: the line is one sentence in a column that wraps, and a name is the person's own.

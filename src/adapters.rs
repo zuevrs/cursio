@@ -1189,8 +1189,8 @@ impl Drop for Lock {
 fn install_package(w: &Where, tools: &Tools, adapter: &Adapter, spec: &str, progress: &mut dyn FnMut(Duration)) -> Result<String, Failed> {
     fs::create_dir_all(&w.home)?;
     let temp = w.home.join(format!(".{}-installing-{}-{}", adapter.name, std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
-    let _ = fs::remove_dir_all(&temp);
-    fs::create_dir_all(&temp)?;
+    fs::create_dir(&temp)?;
+    let mut published = false;
     let lean = own::lean_wanted(w, adapter);
     let flags = own::install_flags(adapter, lean);
     let result = (|| {
@@ -1226,6 +1226,9 @@ fn install_package(w: &Where, tools: &Tools, adapter: &Adapter, spec: &str, prog
             });
         }
         let version = version_of(&temp, &adapter.package).ok_or_else(|| Failed::said(format!("npm finished and {} is not whole", adapter.package)))?;
+        if spec.rsplit_once('@').is_some_and(|(_, requested)| requested != "latest" && requested != version) {
+            return Err(Failed::said(format!("Expected {spec}, found {version}. Check the package source and retry.")));
+        }
         bin_of(&temp, &adapter.package).ok_or_else(|| Failed::said(format!("npm finished and {} has no program to start", adapter.package)))?;
         // npm leaves out an optional package that did not arrive and says nothing: the agent's own program is looked for where the person's does not stand in its place.
         let temp_name = temp.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
@@ -1235,19 +1238,21 @@ fn install_package(w: &Where, tools: &Tools, adapter: &Adapter, spec: &str, prog
                 ..Failed::because(Reason::NoProgram, format!("npm finished and the program of {} did not come with {}", adapter.display, adapter.package))
             });
         }
-        let folder = format!("{}-{}", adapter.name, version);
+        let mut folder = format!("{}-{}", adapter.name, version);
         let target = w.home.join(&folder);
         // A folder that is there and cannot start the agent (a lean one, from when the person's own program was found, and it is not any more) is taken out of the way by a whole one.
         if bin_of(&target, &adapter.package).is_none() || (!lean && own::program_is_missing(&w.home, &folder, adapter, std::env::consts::OS, std::env::consts::ARCH)) {
-            let _ = fs::remove_dir_all(&target);
-            crate::os_fs::rename_over(&temp, &target)?;
+            folder = crate::agents::publication::publish(&w.home, &temp, &folder)?;
+            published = true;
             // A folder that was just put in place holds a program that no one has run: the system looks at it the first time, which costs seconds.
             // It is done here, in the background, so that the first Thread of the agent does not pay it (the install's result is not held back).
             warm_in_background(w, adapter, &folder);
         }
         Ok(folder)
     })();
-    let _ = fs::remove_dir_all(&temp);
+    if !published {
+        let _ = fs::remove_dir_all(&temp);
+    }
     result
 }
 
@@ -1369,6 +1374,7 @@ pub fn ensure(w: &Where, adapter: &Adapter, progress: &mut dyn FnMut(Duration)) 
     tidy(&w.home, adapter);
     let folder = install_package(w, &tools, adapter, &adapter.spec(), progress)?;
     write_pointer(&w.home, adapter.name, "current", &folder)?;
+    remove_pointer(&w.home, adapter.name, "next");
     Ok(folder)
 }
 
@@ -1413,7 +1419,10 @@ pub fn update(w: &Where, adapter: &Adapter, now: SystemTime, force: bool, progre
     if !is_folder_name(&wanted, adapter.name) {
         return Err(Failed::said(format!("npm said a version of {} that is not one", adapter.package)));
     }
-    let have = |kind: &str| read_folder(&w.home, adapter.name, kind).as_deref() == Some(wanted.as_str());
+    let have = |kind: &str| read_folder(&w.home, adapter.name, kind).is_some_and(|folder| {
+        crate::agents::publication::matches_version(&folder, &wanted)
+            && (kind == "skip" || bin_of(&w.home.join(folder), &adapter.package).is_some())
+    });
     if have("current") || have("next") || have("skip") {
         return Ok(Looked::UpToDate);
     }
@@ -1441,7 +1450,7 @@ fn put_the_pin_in_place(w: &Where, adapter: &Adapter, pin: &str, now: SystemTime
     }
     // Nothing to do where the pinned folder is whole and is the one that starts or the one on trial, and where it was put in and did not start (`skip`: a start
     // does not put in again what did not start, and nor does a press: it says so).
-    let in_place = || pin_is_in(&w.home, adapter, &wanted) || read_folder(&w.home, adapter.name, "skip").as_deref() == Some(wanted.as_str());
+    let in_place = || pin_is_in(&w.home, adapter, &wanted) || read_folder(&w.home, adapter.name, "skip").is_some_and(|folder| crate::agents::publication::matches_version(&folder, &wanted));
     if in_place() {
         // The folder of an older version that a move left beside the pin goes when its day is over, by the start that finds nothing to install.
         sweep_at(&w.home, adapter, now);
@@ -1517,7 +1526,7 @@ pub fn forget_failure_of_pane(w: &Where, pane_command: &str) {
 /// Whether the folder `wanted` (`NAME-PIN`) is here whole and is what starts or what is on trial: a pointer to a folder that was taken away, or that npm left
 /// half done, is no adapter in place, and the move puts it there again.
 fn pin_is_in(home: &Path, adapter: &Adapter, wanted: &str) -> bool {
-    bin_of(&home.join(wanted), &adapter.package).is_some() && ["current", "next"].iter().any(|kind| read_folder(home, adapter.name, kind).as_deref() == Some(wanted))
+    chosen(home, adapter).is_some_and(|(folder, _)| crate::agents::publication::matches_version(&folder, wanted))
 }
 
 /// Whether a move to the pin failed less than `RETRY_AFTER` before `now`. A stamp of a time that has not come yet (a clock that was put back) is no reason to wait.
@@ -1664,6 +1673,9 @@ pub fn proved(w: &Where, adapter: &Adapter, folder: &str) {
             }
         }
     }
+    if read_folder(&w.home, adapter.name, "current").as_deref() != Some(folder) {
+        return;
+    }
     // An answer is the end of the account of an end before it: the folder that answered did not go wrong for good (`distrust`).
     remove_pointer(&w.home, adapter.name, "gone");
     forget_said(w, adapter);
@@ -1687,9 +1699,7 @@ pub fn distrust(w: &Where, adapter: &Adapter, folder: &str) {
         return;
     }
     let _ = write_pointer(&w.home, adapter.name, "skip", folder);
-    if is_folder_name(folder, adapter.name) {
-        let _ = fs::remove_dir_all(w.home.join(folder));
-    }
+    // Other Threads may still use this package. The normal sweep retires it later.
 }
 
 /// Takes away what is left of installs that crashed, and the old folders whose day is over.
