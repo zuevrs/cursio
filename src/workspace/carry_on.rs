@@ -37,7 +37,8 @@ impl Workspace {
             WhatToDo::Chat { command, .. } | WhatToDo::Blank { command, .. } | WhatToDo::Fresh { command, .. } => command,
             _ => return,
         };
-        crate::agents::cap_restored_tools(started, command, self.tools_for_line(cwd, command));
+        let limit = self.tools_for_line(cwd, command);
+        crate::agents::cap_restored_tools(started, command, limit);
     }
 }
 

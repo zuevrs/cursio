@@ -424,7 +424,6 @@ fn tools_scope_of(command: &str) -> Option<&str> {
 
 /// Keep a saved restriction across a server restart. Only options belonging to
 /// Cursio count, never the adapter's own flags or words in a quoted label.
-#[cfg(feature = "gui")]
 pub(crate) fn cap_restored_tools(saved: &str, command: &mut String, limit: ChatTools) {
     if acp_command_of(saved).is_none() || acp_command_of(command).is_none() { return }
     let mut rest = saved;

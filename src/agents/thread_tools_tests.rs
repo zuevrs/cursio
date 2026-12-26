@@ -67,7 +67,6 @@ fn only_the_words_of_cursio_before_the_double_dash_are_the_chats_own() {
 }
 
 #[test]
-#[cfg(feature = "gui")]
 fn restoring_a_thread_can_narrow_its_tools_but_cannot_grant_new_ones() {
     fn again(options: &str, current: ChatTools) -> String {
         let adapter = " -- /usr/bin/python3 fixture --tools all";

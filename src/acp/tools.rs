@@ -263,7 +263,6 @@ pub(crate) fn scope_gives_tools(spec: &str) -> bool {
 
 /// A restored Thread cannot inherit wider Project defaults. Rebuild only from
 /// parsed groups, never from a saved fragment of the shell command.
-#[cfg(feature = "gui")]
 pub(crate) fn restored_scope(spec: &str, limit: ChatTools) -> String {
     use ChatTools::{All, None as Off, Panes, Read};
     let Ok(saved) = ToolScope::parse(spec) else { return "none".into() };
