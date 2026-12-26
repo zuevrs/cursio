@@ -467,7 +467,7 @@ impl Workspace {
             let Some(index) = history_watch(trigger.as_str(), recorded, watches) else {
                 self.say_here(super::assistant_notes_background::wake_fault_words(&crate::assistant_triggers::Fault::Unknown(trigger.clone())), true, cx);
                 return;
-            }
+            };
             // The card opens at the top even when the list is longer than the window.
             current[..=index].rotate_right(1);
             current
