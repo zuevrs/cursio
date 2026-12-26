@@ -302,6 +302,10 @@ pub(super) struct AgentRow {
     pub(super) note: Option<&'static str>,
 }
 
+fn offer_press(newer: &AgentNewer) -> Option<Press> {
+    newer.line.is_some().then_some(if newer.major().is_some() || newer.give.is_terminal() { Press::Terminal } else { Press::Update })
+}
+
 impl SettingsView {
     /// How many agents have a newer version out, while the look is on: part of the one number that the page counts in the list (and the shut fold over it).
     pub(super) fn updates_wanted_agents(&self) -> usize {
@@ -530,8 +534,17 @@ impl SettingsView {
             (Some(said), _) => {
                 let says = said_says(said);
                 let going = says == Says::Updating;
-                let (button, terminal) = (said.status.has_button(), said.status.opens_a_terminal());
-                let press = (button && (newer.is_some_and(|newer| newer.line.is_some()) || terminal)).then_some(if terminal { Press::Terminal } else { Press::Update });
+                // A failed tab still follows the distribution and major-version
+                // constraints of the current offer, including after a refresh.
+                let stuck = self.about.stuck.iter().any(|(one, _)| *one == vendor);
+                let terminal = stuck || (said.status.opens_a_terminal() && newer.is_some());
+                let press = if !said.status.has_button() {
+                    None
+                } else if terminal {
+                    vendor.spec().update_line.is_some().then_some(Press::Terminal)
+                } else {
+                    newer.and_then(offer_press)
+                };
                 // What the window says of an update that goes or waits is the word of the row again (`Updating…`, `Waiting`), which is no line: the line keeps what it said before the press, the two versions
                 // (what runs where nothing newer is known any more), so that the row has the height that it had and what the person pressed does not move.
                 let hint = if said.words != says.word() {
@@ -542,10 +555,10 @@ impl SettingsView {
                     let runs = self.about.looks.iter().find(|look| look.key == key).map(|look| version_word(&look.installed)).filter(|version| !version.is_empty());
                     runs.map_or_else(|| said.words.clone(), str::to_string)
                 };
-                AgentRow { says, hint, press, going, copy: (says == Says::Failed).then(|| said.words.clone()), note: None }
+                AgentRow { says, hint, press, going, copy: matches!(says, Says::Failed | Says::NeedsYou).then(|| said.words.clone()), note: None }
             }
             (None, Some(newer)) => {
-                let press = newer.line.is_some().then_some(if newer.major().is_some() || newer.give.is_terminal() { Press::Terminal } else { Press::Update });
+                let press = offer_press(newer);
                 AgentRow { says: Says::Available, hint: available_hint(newer), press, going: false, copy: None, note: available_note(newer) }
             }
             (None, None) => {
@@ -598,6 +611,13 @@ impl SettingsView {
                 (Press::Update, _) => tr!("Update"),
             };
             buttons.push(self.updates_button(format!("updates-update-{key}"), label, Kind::Secondary, cx, move |_, _, cx| cx.emit(SettingsEvent::UpdateAgent(key))));
+        }
+        // A second installer can leave the program used by Threads behind.
+        // Keep the agent's own setup reachable after the notice is dismissed.
+        if self.about.stuck.iter().any(|(one, _)| *one == vendor) && row.press == Some(Press::Terminal) {
+            buttons.push(self.updates_button(format!("updates-agent-{key}"), tr!("Open its page"), Kind::Quiet, cx, move |this, window, cx| {
+                this.show_agent(vendor, window, cx);
+            }));
         }
         if let Some(words) = row.copy {
             buttons.push(self.updates_copy_button(key, words, cx));
@@ -730,9 +750,7 @@ impl SettingsView {
             return 0;
         }
         let runnable = |newer: &&AgentNewer| {
-            newer.line.is_some()
-                && newer.major().is_none()
-                && !newer.give.is_terminal()
+            offer_press(newer) == Some(Press::Update)
                 && self.about.said.iter().find(|said| said.key == newer.vendor.spec().key).is_none_or(|said| said.status == Status::Failed)
         };
         self.about.agents.iter().filter(runnable).count()
@@ -915,4 +933,28 @@ impl SettingsView {
     }
 }
 
+#[cfg(test)]
+mod retry_route {
+    use super::*;
+    use crate::update_check::{Record, agents::AgentLook};
 
+    #[test]
+    fn refresh_changes_only_the_route_of_the_copy_that_needs_help() {
+        let mut record = Record {
+            agents: vec![AgentLook { key: "claude".into(), installed: "2.1.2".into(), newest: "2.1.9".into() }],
+            ..Record::default()
+        };
+        let route = |record: &Record| {
+            AgentNewer::found_in(record).iter().find(|offer| offer.vendor.spec().key == "claude").and_then(offer_press)
+        };
+        assert_eq!(route(&record), Some(Press::Update));
+        record.by_hand("codex", "2.1.9");
+        assert_eq!(route(&record), Some(Press::Update));
+        record.by_hand("claude", "2.1.9");
+        assert_eq!(route(&record), Some(Press::Terminal));
+        record.agents[0].newest = "2.1.10".into();
+        assert_eq!(route(&record), Some(Press::Update));
+        record.agents[0].installed = "2.1.10".into();
+        assert_eq!(route(&record), None);
+    }
+}

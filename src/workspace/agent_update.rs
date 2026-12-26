@@ -40,10 +40,30 @@ use crate::layout::PaneId;
 use crate::terminal::TerminalEvent;
 use crate::update_check::follow::{self, Ending, Front, Seen, Stage};
 
+/// A feed refresh may finish while the installer is running. A failure
+/// belongs to the offer and the copy that were actually tried.
+#[derive(PartialEq, Eq)]
+struct Attempt {
+    offered: Option<String>,
+    installed: Option<String>,
+    file: Option<String>,
+}
+
+impl Attempt {
+    fn of(record: &crate::update_check::Record, key: &str) -> Self {
+        Self {
+            offered: crate::update_check::agents::offered(record, key),
+            installed: record.agents.iter().find(|look| look.key == key).map(|look| look.installed.clone()),
+            file: record.file_of(key).map(str::to_owned),
+        }
+    }
+}
+
 /// One update that the window follows: the agent whose card has this key, the tab that its line was typed into, the version the row showed when
 /// `Update` was pressed, how far it has got, and the tasks that are on their way in that stage (dropped with the follow, and replaced when the
 /// stage changes), and the poll of the agent's version, which goes through every stage.
 pub(super) struct Follow {
+    attempt: Attempt,
     pub(super) key: &'static str,
     pub(super) pane: PaneId,
     /// The line that was typed into the tab: the quiet watch looks for it on the screen (`follow::prompt_is_back`).
@@ -70,6 +90,7 @@ pub(super) struct Follow {
 /// One update that runs in place (`agent_update_run.rs`): the agent whose card has this key, the version the row showed when `Update` was pressed, and how it stands.
 /// The run is a task that is dropped with the entry; what is said of a run that is over lasts until the row is seen (`Failed`, `NeedsTerminal`) or for a few moments (`Done`).
 pub(super) struct Run {
+    attempt: Attempt,
     pub(super) key: &'static str,
     pub(super) state: run::State,
     /// Whether the list of the mark was open when the run came to its end or after it: the row has been seen, and the list's next closing lets it go.
@@ -105,7 +126,9 @@ impl Workspace {
         let folder = self.current_directory(cx).or_else(crate::procinfo::home);
         // The jump to a newer major line (`vendors::update_feed::Major`) is typed and left: Return is never pressed for it, whatever the person allowed for the other lines.
         let jump = crate::vendors::by_key(key).and_then(|vendor| vendor.spec().update_major).is_some_and(|major| major.line == line);
-        let press = in_front && self.machine.is_none() && self.config.agent_update_return() && follow::is_plain(&line) && !jump;
+        // A manual remedy may target another installation. Let the person inspect it first.
+        let manual = self.agent_update_opens_a_tab(key);
+        let press = !manual && in_front && self.machine.is_none() && self.config.agent_update_return() && follow::is_plain(&line) && !jump;
         self.open_tab(folder, Some(if press { format!("{line}\r") } else { line.clone() }), window, cx);
         let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
         self.update.follows.retain(|follow| follow.key != key);
@@ -113,8 +136,21 @@ impl Workspace {
         let wait = self.agent_update_wait(pane, cx);
         let watch = self.agent_update_watch(pane, cx);
         let poll = before.clone().and_then(|before| self.agent_update_poll(pane, key, before, cx));
-        self.update.follows.push(Follow { key, pane, line, before, stage: Stage::Typed, seen: false, wait: Some(wait), read: None, watch: Some(watch), poll, looked: false });
+        let attempt = Attempt::of(&self.update.record, key);
+        self.update.follows.push(Follow {
+            attempt, key, pane, line, before, stage: Stage::Typed, seen: false,
+            wait: Some(wait), read: None, watch: Some(watch), poll, looked: false,
+        });
         self.agent_update_told(cx);
+    }
+
+    /// Settings may still have the button from the frame before a background
+    /// check completed. A Thread can separately request an upgrade by key.
+    pub fn agent_update_offered(&self, key: &str) -> bool {
+        self.machine.is_none()
+            && self.config.check_updates()
+            && (self.agent_update_is_stuck(key)
+                || crate::update_check::agents::newer(&self.update.record).iter().any(|offer| offer.vendor.spec().key == key))
     }
 
     /// The Agents page of Settings asks for the same Update as the notice's, by the card's key: the line is the card's (an agent whose card has none
@@ -192,7 +228,8 @@ impl Workspace {
             let came = cx.background_executor().spawn(async move { run::in_place(&way, vendor, line, &dirs, asked.as_deref()) }).await;
             let _ = this.update(cx, |this, cx| this.agent_update_ran(key, came, cx));
         });
-        self.update.runs.push(Run { key, state, seen: false, task: Some(task), settle: None, asked_in: Vec::new() });
+        let attempt = Attempt::of(&self.update.record, key);
+        self.update.runs.push(Run { attempt, key, state, seen: false, task: Some(task), settle: None, asked_in: Vec::new() });
         self.agent_update_told(cx);
         cx.notify();
         true
@@ -208,10 +245,11 @@ impl Workspace {
         self.update.runs[at].task = None;
         self.update.runs[at].seen = self.update.list;
         let asked_in = std::mem::take(&mut self.update.runs[at].asked_in);
+        let current = self.update.runs[at].attempt == Attempt::of(&self.update.record, key);
         match came {
-            run::State::Stayed { .. } => self.agent_update_stuck(key),
+            run::State::Stayed { .. } if current => self.agent_update_stuck(key),
             // A line that needed the person, or failed, would do the same when it is run here again for this version: its words go when the list is shut, and the button must stay the Terminal's.
-            run::State::Failed { .. } | run::State::NeedsTerminal(_) => self.agent_update_by_hand(key),
+            run::State::Failed { .. } | run::State::NeedsTerminal(_) if current => self.agent_update_by_hand(key),
             _ => {}
         }
         match &came {
@@ -234,6 +272,11 @@ impl Workspace {
                 words.push_str(tr!("Open sessions keep the old version until they restart."));
             }
             self.agent_update_says(pane, key, result, cx);
+        }
+        // A refresh can replace an offer without touching an active task.
+        // Discard the old failure only after its requesting Threads were told.
+        if !current && came.needs_the_person() {
+            self.update.runs.remove(at);
         }
         self.agent_update_batch_went_on(key, cx);
         self.agent_update_told(cx);
@@ -561,7 +604,12 @@ impl Workspace {
             Ending::Took { now } => self.agent_update_took(self.update.follows[at].key, now, cx),
             // A line that ended in a tab and left the agent where it was is no more to be offered for this version than one that ended here (`agent_update_stuck`): the pair is kept, and the row is the
             // Terminal's with the words that say so.
-            Ending::DidNotTake { .. } => self.agent_update_stuck(self.update.follows[at].key),
+            Ending::DidNotTake { .. } => {
+                let follow = &self.update.follows[at];
+                if follow.attempt == Attempt::of(&self.update.record, follow.key) {
+                    self.agent_update_stuck(follow.key);
+                }
+            }
             _ => {}
         }
         self.agent_update_to(at, Stage::Over(ending), cx);
@@ -615,9 +663,11 @@ impl Workspace {
         if let Some(look) = self.update.record.agents.iter_mut().find(|look| look.key == key) {
             look.installed = now.to_string();
         }
-        // A tab whose end was read too early said that the line changed nothing, and the pair was kept (`agent_update_stuck`); the agent is on another version now, so that is no more known, and what
-        // is still out is offered afresh where no list holds the rows.
-        if self.update.record.unstick(key) && !self.update.list {
+        // A late poll can correct an early failure after the tab returned.
+        self.update.record.unstick(key);
+        // A successful manual retry retires the fallback for this agent only.
+        self.update.record.agents_by_hand.retain(|pair| pair.split_once(' ').is_none_or(|(agent, _)| agent != key));
+        if !self.update.list {
             let record = self.update.record.clone();
             self.update.learn(record);
         }
@@ -631,7 +681,7 @@ impl Workspace {
 
     /// A pane was closed: the follow of its tab says that the tab was closed, unless the line was over already. The closers of a pane draw the
     /// window again, so this needs no frame of its own.
-    pub(super) fn agent_update_pane_gone(&mut self, id: PaneId) {
+    pub(super) fn agent_update_pane_gone(&mut self, id: PaneId, cx: &mut Context<Self>) {
         let Some(follow) = self.update.follows.iter_mut().find(|follow| follow.pane == id) else { return };
         if !matches!(follow.stage, Stage::Typed | Stage::Running) {
             return;
@@ -639,7 +689,8 @@ impl Workspace {
         follow.stage = Stage::Over(Ending::Closed);
         follow.wait = None;
         follow.watch = None;
-        follow.seen = false;
+        follow.seen = self.update.list;
+        self.agent_update_told(cx);
     }
 
     /// The list of the mark was opened: the rows that are over are seen by it.
@@ -656,6 +707,7 @@ impl Workspace {
     /// agent that is on a new version is gone from the list when it is on the newest. A run that failed, or needs the person, is let go of once it was seen: its row has its
     /// button again (the notice that it left stays); a run that took has its own moments (`agent_update_settled`), and a run that goes on is not touched by a list that is shut.
     pub(super) fn agent_update_unlisted(&mut self, cx: &mut Context<Self>) {
+        let followed = self.update.follows.len();
         let had = self.update.follows.iter().any(|follow| follow.seen && matches!(follow.stage, Stage::Over(Ending::Took { .. } | Ending::DidNotTake { .. })));
         self.update.follows.retain(|follow| !(follow.seen && follow.stage.is_over()));
         // A line that left the agent where it was is let go of with its row, and the rows are made again without the version that it could not take (`Record::is_stuck`).
@@ -667,7 +719,7 @@ impl Workspace {
             self.update.learn(record);
         }
         // What the Settings window says of the runs that were let go of is said no more, and what it lists is what the record says now.
-        if held != self.update.runs.len() || had || stuck {
+        if held != self.update.runs.len() || followed != self.update.follows.len() {
             self.agent_update_told(cx);
         }
     }
@@ -749,11 +801,33 @@ impl Workspace {
         said
     }
 
-    /// The shell is told what the follows say now, for the Agents page: when an update begins and whenever one goes to another stage. A tab that is
-    /// closed and the list's closing change what a row says too and tell nothing until the next change: the page asks again when it is opened.
+    /// Keep an open Settings window in sync on every transition, including pane closure and dismissal.
     pub(super) fn agent_update_told(&self, cx: &mut Context<Self>) {
         cx.emit(WorkspaceEvent::AgentUpdates(self.agent_update_said()));
         // And what stands behind the words: the versions as the window holds them now (an update that took, a pair that was tried), so that the page lists what is true when the words are gone.
         cx.emit(WorkspaceEvent::AgentVersions(self.update.record.clone()));
+    }
+}
+
+#[cfg(test)]
+mod attempt_tests {
+    use super::Attempt;
+    use crate::update_check::{Record, agents::AgentLook};
+
+    #[test]
+    fn failure_is_scoped_to_the_offer_and_the_selected_file() {
+        let mut record = Record {
+            agents: vec![AgentLook { key: "claude".into(), installed: "2.1.2".into(), newest: "2.1.9".into() }],
+            ..Record::default()
+        };
+        record.keep_file("claude", "1 5 user/cli".into());
+        let started = Attempt::of(&record, "claude");
+        record.keep_file("codex", "1 5 user/other".into());
+        assert!(started == Attempt::of(&record, "claude"));
+        record.keep_file("claude", "1 5 system/cli".into());
+        assert!(started != Attempt::of(&record, "claude"));
+        record.keep_file("claude", "1 5 user/cli".into());
+        record.agents[0].newest = "2.1.10".into();
+        assert!(started != Attempt::of(&record, "claude"));
     }
 }

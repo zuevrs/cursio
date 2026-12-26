@@ -26,6 +26,9 @@ const MOST_KEPT: usize = 64;
 /// The most bytes of the file that are read: what one of ours is is a few kilobytes, and a file of another kind in its place is not read to the end.
 const MOST_READ: u64 = 256 * 1024;
 
+// Serialize the read/merge/write of overlapping catalogue scans. No program runs under this lock.
+static SAVING: Mutex<()> = Mutex::new(());
+
 /// What has been let go of in this process (`Versions::forget`): each program with the moment of it, counted by a clock that goes up at every one. A list that opened the file, or that began to ask a program,
 /// before that moment does not know of it, and would believe the answer that an update has made old, or put it back in the file: it asks `gone_since` before it does either.
 static LET_GO: Mutex<LetGo> = Mutex::new(LetGo { clock: 0, at: BTreeMap::new() });
@@ -81,8 +84,8 @@ struct Book {
 /// The answers that are known now and the file that they come from and go back to.
 pub(super) struct Versions {
     file: PathBuf,
-    /// What is known, and whether it is more than the file holds.
-    known: Mutex<(Book, bool)>,
+    /// Local answers and the generation of each pending write or removal.
+    known: Mutex<(Book, BTreeMap<String, u64>)>,
     /// The moment the file was read (`clock`): what was let go of after it is not in what is known.
     opened: u64,
 }
@@ -92,7 +95,7 @@ impl Versions {
     pub(super) fn open(file: &Path) -> Versions {
         let opened = clock();
         let book = read_book(file).unwrap_or_default();
-        Versions { file: file.to_path_buf(), known: Mutex::new((book, false)), opened }
+        Versions { file: file.to_path_buf(), known: Mutex::new((book, BTreeMap::new())), opened }
     }
 
     /// The version that `program` says: what was kept of it while it is still the file that said it, else what `ask` finds out (and keeps).
@@ -120,15 +123,8 @@ impl Versions {
             && !gone_since(&key, asked)
             && let Ok(mut held) = self.known.lock()
         {
+            held.1.insert(key.clone(), asked);
             held.0.programs.insert(key, Kept { size, changed, asked_at: now, version: version.clone() });
-            while held.0.programs.len() > MOST_KEPT {
-                let oldest = held.0.programs.iter().min_by_key(|(_, kept)| kept.asked_at).map(|(key, _)| key.clone());
-                match oldest {
-                    Some(oldest) => held.0.programs.remove(&oldest),
-                    None => break,
-                };
-            }
-            held.1 = true;
         }
         version
     }
@@ -137,25 +133,52 @@ impl Versions {
     /// size and the time that every version of it has), and the answer that was kept would be believed for a day.
     pub(super) fn forget(&self, program: &Path) {
         let key = key_of(program);
+        let Ok(_saving) = SAVING.lock() else { return };
         let_go(&key);
-        if let Ok(mut held) = self.known.lock()
-            && held.0.programs.remove(&key).is_some()
-        {
-            held.1 = true;
+        if let Ok(mut held) = self.known.lock() {
+            held.0.programs.remove(&key);
+            held.1.insert(key, clock());
         }
     }
 
     /// Puts what is known in the file when it is more than the file holds. A file that cannot be written is left as it is: the list that was
     /// just made is no worse for it.
     pub(super) fn save(&self) {
+        let Ok(_saving) = SAVING.lock() else { return };
         let Ok(mut held) = self.known.lock() else { return };
-        if !held.1 {
+        if held.1.is_empty() {
             return;
         }
-        // What was let go of after the file was read is left out: this list may hold the answer that an update has made old, and the file has not got it since.
-        held.0.programs.retain(|key, _| !gone_since(key, self.opened));
-        let Ok(bytes) = serde_json::to_vec(&held.0) else { return };
-        let _ = crate::atomic_file::write(&self.file, &bytes, crate::atomic_file::PRIVATE);
+        // Another scan may have learned about a different copy, even one
+        // with the same name. Only commit paths this scan actually touched.
+        let mut book = read_book(&self.file).unwrap_or_default();
+        let mut changed = false;
+        for (key, since) in &held.1 {
+            if gone_since(key, *since) {
+                continue;
+            }
+            if let Some(answer) = held.0.programs.get(key) {
+                book.programs.insert(key.clone(), answer.clone());
+                changed = true;
+            } else {
+                changed |= book.programs.remove(key).is_some();
+            }
+        }
+        if !changed {
+            held.1.clear();
+            return;
+        }
+        while book.programs.len() > MOST_KEPT {
+            let oldest = book.programs.iter().min_by_key(|(_, kept)| kept.asked_at).map(|(key, _)| key.clone());
+            match oldest {
+                Some(oldest) => book.programs.remove(&oldest),
+                None => break,
+            };
+        }
+        let Ok(bytes) = serde_json::to_vec(&book) else { return };
+        if crate::atomic_file::write(&self.file, &bytes, crate::atomic_file::PRIVATE).is_ok() {
+            held.1.clear();
+        }
     }
 }
 
@@ -208,3 +231,40 @@ mod shim_tests;
 #[cfg(all(test, windows))]
 #[path = "catalogue_versions_alias_tests.rs"]
 mod alias_tests;
+
+#[cfg(test)]
+mod overlapping_scans {
+    use super::*;
+
+    #[test]
+    fn background_save_preserves_the_refreshed_copy_and_another_agent() {
+        let scratch = crate::testkit::scratch::Scratch::new("versions-overlap");
+        let dir = scratch.create();
+        let file = dir.join("versions.json");
+        let active = dir.join("user").join("cli");
+        let other = dir.join("system").join("cli");
+        let second = dir.join("another");
+        for path in [&active, &other, &second] {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"shim").unwrap();
+        }
+        let old = Versions::open(&file);
+        old.version_of(&active, || Some("1".into()));
+        old.version_of(&other, || Some("3".into()));
+        old.save();
+        let background = Versions::open(&file);
+        let update = Versions::open(&file);
+        update.forget(&active);
+        update.save();
+        assert_eq!(background.version_of(&active, || None), None);
+        let retry = Versions::open(&file);
+        retry.version_of(&active, || Some("2".into()));
+        retry.save();
+        background.version_of(&second, || Some("4".into()));
+        background.save();
+        let reopened = Versions::open(&file);
+        for (path, expected) in [(&active, "2"), (&other, "3"), (&second, "4")] {
+            assert_eq!(reopened.version_of(path, || None).as_deref(), Some(expected));
+        }
+    }
+}
