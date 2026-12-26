@@ -19,6 +19,10 @@ pub struct Served {
 /// How many bytes make a token, for the estimate: the lists are English and JSON, which run at about four bytes to a token, and whatever says the number to a person says `about`.
 const BYTES_PER_TOKEN: usize = 4;
 
+pub(crate) fn assistant_tool_names(options: &Options) -> Vec<String> {
+    Server::new(options, Box::new(NoRunner)).tools().iter().map(|tool| tool.name.to_string()).collect()
+}
+
 impl Served {
     /// About how many tokens the list and the instructions take in a request: the bytes of both, at `BYTES_PER_TOKEN` to a token.
     pub fn tokens(&self) -> usize {

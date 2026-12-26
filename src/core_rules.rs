@@ -45,7 +45,7 @@ mod unwrapped_locks_tests;
 /// is made of (`disk_seen`: a lock and a map; its file stands in the folder of `recent_paths`) and the folders that a person moved their agents' files to with a variable of their shell (`moved_homes`: asked of the login shell once). Their gates in `main.rs` are the window's to lift when the engine is a package of its own.
 const CORE: &[&str] = &[
     "accounts", "acp", "action_list", "activity", "adapters", "agent_sense", "agent_sheet", "agents", "agents_health",
-    "answer_files", "appearance", "ask", "asked", "assistant_cmd", "assistant_find", "assistant_grants", "assistant_hand", "assistant_memory", "assistant_tasks", "assistant_triggers", "assistants", "atomic_file", "briefing", "browser", "build_stamp", "catalogue",
+    "answer_files", "appearance", "ask", "asked", "assistant_availability", "assistant_cmd", "assistant_find", "assistant_grants", "assistant_hand", "assistant_memory", "assistant_tasks", "assistant_triggers", "assistants", "atomic_file", "briefing", "browser", "build_stamp", "catalogue",
     "chat", "chat_kept", "chat_offer", "chat_options", "chat_restart", "chat_tools", "checkpoint", "chrome_buttons",
     "cited", "cli_hooks", "closed_pipe", "cmdblocks", "code_fence", "codex_bridge", "codex_hooks", "command_link", "complete", "completions",
     "config", "config_edit", "control", "crash_file", "cursor_store", "customize", "deed_voice", "deeplink", "diff", "disk", "disk_seen", "dispatch", "doctor",
@@ -81,7 +81,7 @@ const CORE: &[&str] = &[
 /// program with a window has. `pressure` (what reads the load of the machine) is built for the tests only since the chip that showed it went, so it is on neither
 /// side, and the disk-image installer that `install_from_image` was is gone.
 const WINDOW: &[&str] = &[
-    "access", "acp_registry", "actions", "agent_page", "agent_row", "agent_update_run", "alt_click", "app", "assets", "assistant_space",
+    "access", "acp_registry", "actions", "agent_page", "agent_row", "agent_update_run", "alt_click", "app", "assets", "assistant_notifications", "assistant_space",
     "backdrop", "blocks", "call_panel", "caption", "cede", "chat_branch", "chat_checkpoint", "chat_checkpoint", "chat_msgs", "chat_states", "chat_ui", "code_look",
     "compose", "computer_looks", "connection_help", "controls", "copy_flash", "copy_mode", "cursor_kit", "design", "diag_live", "diary",
     "dictation", "dock_icon", "dock_menu", "draft_editor", "echo_ahead", "editor", "element", "empty_steps", "family", "farwatch", "field",

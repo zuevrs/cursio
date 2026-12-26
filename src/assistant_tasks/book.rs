@@ -61,7 +61,6 @@ impl Book {
     }
 
     /// Rows of the file that no task could be made of, as they were found: nothing in them is used, and nothing in them is lost.
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn unread(&self) -> &[Value] {
         &self.unread
     }

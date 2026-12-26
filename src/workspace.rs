@@ -1640,6 +1640,7 @@ pub(crate) mod assistant_identity;
 mod assistant_strip;
 mod assistant_access;
 // The page of an assistant that the Thread shows in place of its list: what the records say of that assistant in that Project, and where a press on a line of it leads.
+mod assistant_toolbox;
 mod assistant_files;
 mod assistant_space;
 mod assistant_share;

@@ -82,11 +82,13 @@ impl ChatView {
                 ("assistant-space-persona", assets::PENCIL, tr!("Personality"), Act::Persona),
                 ("assistant-space-decisions", assets::BOOK, tr!("Memory"), Act::Open(Go::Decisions)),
 
+                ("assistant-space-review-memory", assets::RELOAD, tr!("Review memory"), Act::ReviewMemory),
                 ("assistant-space-automations", assets::CALENDAR_CLOCK, tr!("Automations"), Act::Automations),
             ]),
             (tr!("Access"), vec![
                 ("assistant-space-grants", assets::LOCK, tr!("Requests and permissions"), Act::Access),
 
+                ("assistant-space-toolbox", assets::WRENCH, tr!("Tools and skills"), Act::Toolbox),
                 ("assistant-space-share", assets::COPY, tr!("Share role template"), Act::ShareRole),
                 ("assistant-space-notifications", assets::BELL, tr!("App notifications"), Act::Notifications),
             ]),

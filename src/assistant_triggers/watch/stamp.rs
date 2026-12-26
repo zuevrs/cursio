@@ -49,7 +49,7 @@ fn replacing_a_file_with_preserved_size_and_time_invalidates_the_cached_read() {
     assert!(before.reusable());
     std::fs::write(&next, b"new").unwrap();
     File::options().write(true).open(&next).unwrap().set_modified(before.modified.unwrap()).unwrap();
-    std::fs::rename(next, &path).unwrap();
+    crate::os_fs::rename_over(next, &path).unwrap();
     #[cfg(unix)]
     assert_ne!(before, Stamp::of(&path.metadata().unwrap()));
     assert_eq!(read_exact_file(&path, 3).unwrap(), b"new");

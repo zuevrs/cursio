@@ -149,7 +149,6 @@ impl Book {
     }
 
     /// Rows that nothing was made of, as they were found.
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn unread(&self) -> &[Value] {
         &self.unread
     }

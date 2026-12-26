@@ -93,6 +93,10 @@ pub(crate) struct Mounts {
 }
 
 impl Mounts {
+    pub(crate) fn toolbox_entries(&self) -> &[(String, Vec<String>)] {
+        &self.servers
+    }
+
     /// A server's tools are taken in. Whether any of them was not known.
     fn add_server(&mut self, server: String, own: Vec<String>) -> bool {
         match self.servers.iter_mut().find(|(known, _)| *known == server) {

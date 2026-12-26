@@ -58,6 +58,8 @@ pub enum Act {
     Access,
     Files,
     ShareRole,
+    Toolbox,
+    ReviewMemory,
     ConfirmedThread(assistant_command::Target),
     /// A line was pressed: the window reads the records again and goes where the line leads.
     Open(Go),

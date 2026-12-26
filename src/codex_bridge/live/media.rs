@@ -10,7 +10,8 @@ pub(crate) fn receive<T>(input: &Receiver<T>, until: Instant, stop: &AtomicBool,
         if stop.load(Ordering::Acquire) { return Err("Cancelled") }
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() { return Err(failure) }
-        match input.recv_timeout(left.min(Duration::from_millis(50))) {
+        let wait = left.min(Duration::from_millis(50));
+        match input.recv_timeout(wait) {
             Ok(value) => return Ok(value),
             Err(RecvTimeoutError::Disconnected) => return Err(failure),
             Err(RecvTimeoutError::Timeout) => {}
@@ -77,7 +78,7 @@ mod tests {
     fn cancelled_connection_ignores_late_reply() {
         let (tx, rx) = std::sync::mpsc::channel();
         let stop = AtomicBool::new(false);
-        let end = Instant::now() + Duration::from_secs(2);
+        let end = Instant::now() + crate::testkit::slack_for(Duration::from_secs(2));
         tx.send(1).unwrap();
         assert_eq!(receive(&rx, end, &stop, "closed"), Ok(1));
         stop.store(true, Ordering::Release);

@@ -61,6 +61,20 @@ pub(super) struct Tally {
     mark: Option<RowsMark>,
 }
 
+impl ChatView {
+    pub(crate) fn assistant_called_servers(&self) -> Vec<String> {
+        self.tool_calls.seen().iter().filter(|row| !is_cursio(&row.server)).map(|row| row.server.clone()).collect()
+    }
+
+    pub(crate) fn assistant_tools(&self, cx: &App) -> Option<Vec<String>> {
+        let log = self.terminal.read(cx).chat()?;
+        if log.quiet_of(chat::QuietKey::Tools).is_some() {
+            return None;
+        }
+        options_of(self.tools_level).as_ref().map(crate::mcp::cost::assistant_tool_names)
+    }
+}
+
 impl Tally {
     /// The servers that were called, in the order of their first call.
     pub(super) fn seen(&self) -> &[Seen] {
