@@ -12,9 +12,31 @@ pub(super) fn current<T>(seen: u64, revision: Option<u64>, target: Option<&T>, e
     revision == Some(seen) && target.is_none_or(eligible)
 }
 
+/// The first answer may supply a binding while the list is open. The pane
+/// must still belong to the same assistant in the same Project.
+pub(super) fn same_place<A: Eq, P: Eq>(owner: &A, project: &P, now: &A, folder: &P) -> bool {
+    owner == now && project == folder
+}
+
+/// The palette outlives its row. Match the session as well as the slot, since
+/// a retry can attach a conversation while a prompt has the keyboard.
+pub(super) fn ticket(owner: &str, revision: u64, binding: &str, generation: u64, session: &str, archived: bool) -> Option<String> {
+    if [owner, binding, session].iter().any(|field| field.is_empty() || field.contains(char::is_control)) {
+        return None;
+    }
+    Some(format!("{owner}\t{revision}\t{binding}\t{generation}\t{session}\t{archived}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_selection_never_follows_a_reassigned_pane() {
+        assert!(same_place(&1, &2, &1, &2));
+        assert!(!same_place(&1, &2, &1, &3));
+        assert!(!same_place(&1, &2, &3, &2));
+    }
 
     #[test]
     fn combine_owner_role_project_and_title_in_any_order() {
@@ -39,4 +61,21 @@ mod tests {
         assert!(!current(3, Some(4), Some(&7), eligible));
         assert!(!current(3, None, None, eligible));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn retry_and_archive_invalidate_a_pending_edit() {
+    let first = ticket("a", 1, "b", 3, "s", false).unwrap();
+    for other in [
+        ticket("a", 1, "b", 3, "s", true),
+        ticket("a", 1, "b", 3, "t", false),
+        ticket("a", 1, "b", 4, "s", false),
+        ticket("a", 2, "b", 3, "s", false),
+        ticket("a", 1, "c", 3, "s", false),
+        ticket("x", 1, "b", 3, "s", false),
+    ] {
+        assert_ne!(other.as_deref(), Some(first.as_str()));
+    }
+    assert!(ticket("a", 1, "b", 3, "x\ty", false).is_none());
 }

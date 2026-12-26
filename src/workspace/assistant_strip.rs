@@ -751,22 +751,20 @@ impl Workspace {
         let mut threads = Vec::new();
         // A newly created Thread already has an owner before its provider
         // issues a session. Never infer that owner from a title or a folder.
-        if !searching {
-            for tab in &self.tabs {
-                let pane = tab.focused;
-                if !self.assistant_waits_for_tie(pane) { continue }
-                let Some(owner) = self.tie_of_pane(pane, &snapshot, cx) else { continue };
-                if owner.assistant != line.id || owner.binding.is_some() { continue }
-                let Some(held) = self.panes.get(&pane) else { continue };
-                threads.push(Item {
-                    visible: true, live: Some(pane), key: format!("pending-{pane}"),
-                    title: held.terminal.read(cx).chat().and_then(|chat| chat.title.as_deref())
-                        .map(str::trim).filter(|title| !title.is_empty()).unwrap_or(tr!("New Thread")).to_owned(),
-                    detail: String::new(),
-                    selected: !home && focused == Some(pane), unread: held.attention,
-                    action: Action::Pending(owner.project, pane),
-                });
-            }
+        for tab in &self.tabs {
+            let pane = tab.focused;
+            if !self.assistant_waits_for_tie(pane) { continue }
+            let Some(owner) = self.tie_of_pane(pane, &snapshot, cx) else { continue };
+            if owner.assistant != line.id || owner.binding.is_some() { continue }
+            let Some(held) = self.panes.get(&pane) else { continue };
+            threads.push(Item {
+                visible: true, live: Some(pane), key: format!("pending-{pane}"),
+                title: held.terminal.read(cx).chat().and_then(|chat| chat.title.as_deref())
+                    .map(str::trim).filter(|title| !title.is_empty()).unwrap_or(tr!("New Thread")).to_owned(),
+                detail: String::new(),
+                selected: !home && focused == Some(pane), unread: held.attention,
+                action: Action::Pending(owner.project, pane),
+            });
         }
         let pending = threads.len();
         for binding in one.bindings.iter().rev().filter(|b| matches!(b.part, Part::Talks)) {
@@ -794,10 +792,17 @@ impl Workspace {
             if live.is_none() && self.panes.values().any(|pane| Self::session_at_work(pane.terminal.read(cx)) == Some(session)) {
                 continue;
             }
-            let title = live.and_then(|(_, pane)| pane.terminal.read(cx).chat()?.title.as_deref())
-                .map(str::trim).filter(|s| !s.is_empty())
-                .or_else(|| past.map(|p| p.title.trim()).filter(|s| !s.is_empty()))
-                .map(str::to_owned).unwrap_or_else(|| format!("{} {}", tr!("Thread"), binding.generation));
+            let (mark, archived) = self.thread_marks(&binding.who.agent, session, past.map(|p| p.at));
+            if archived && !searching {
+                // Leave an open pane in its Project, with its draft intact.
+                continue;
+            }
+            let title = self.session_given(&mark).or_else(|| {
+                live.and_then(|(_, pane)| pane.terminal.read(cx).chat()?.title.as_deref())
+                    .map(str::trim).filter(|s| !s.is_empty())
+                    .or_else(|| past.map(|p| p.title.trim()).filter(|s| !s.is_empty()))
+                    .map(str::to_owned)
+            }).unwrap_or_else(|| format!("{} {}", tr!("Thread"), binding.generation));
             let made = UNIX_EPOCH.checked_add(std::time::Duration::from_secs(binding.made)).unwrap_or(UNIX_EPOCH);
             let at = past.map_or(made, |p| p.at.max(made));
             let mut detail = if at > UNIX_EPOCH { crate::elapsed::ago_at(now, at) } else { String::new() };
@@ -905,6 +910,9 @@ impl Workspace {
                         window.focus(&handle, cx);
                     }
                 }));
+            let stop = if let Action::Thread(_, binding) = &item.action {
+                self.thread_controls(stop, line, binding, &item.title, cx)
+            } else { stop };
             if let Some((tab, stack_height)) = native {
                 drawn += stack_height;
                 let live_name = format!("{name}-live");
@@ -988,12 +996,15 @@ pub(super) fn group_for_picker(id: &AssistantId) -> Option<(u64, String)> {
 }
 
 mod search;
+mod thread_menu;
 
 struct Destination {
     assistant: AssistantId,
     revision: u64,
     thread: Option<crate::assistants::binding::Binding>,
+    pending: Option<(ProjectId, PaneId)>,
     home: bool,
+    archived: bool,
     title: String,
     context: String,
     index: String,
@@ -1003,18 +1014,38 @@ impl Workspace {
     fn assistant_destinations(&self, cx: &gpui_kit::App) -> Vec<Destination> {
         let snapshot = self.assistants_seen().snapshot;
         let mut results = Vec::new();
+        let mut folded = Vec::new();
         for line in self.assistant_lines(cx) {
             let Some(one) = snapshot.get(&line.id).filter(|one| one.is_active()) else { continue };
             let mut threads = Vec::new();
             for item in self.assistant_items(&line, true, cx) {
+                if let Action::Pending(project, pane) = item.action {
+                    let Some(folder) = one.allowed.iter().find(|f| f.project == project) else { continue };
+                    let label = self.folder_label(std::path::Path::new(&folder.root));
+                    let place = if one.allowed.len() == 1 { label } else { folder.root.clone() };
+                    let context = format!("{} · {}", line.name, place);
+                    threads.push(Destination {
+                        assistant: line.id.clone(), revision: one.revision, thread: None,
+                        pending: Some((project, pane)), home: false, archived: false,
+                        index: search::index(&[&line.name, &line.role, &item.title, &context]),
+                        title: item.title, context,
+                    });
+                    continue;
+                }
                 let Action::Thread(project, key) = item.action else { continue };
                 let Some(binding) = one.bindings.iter().find(|b| b.id.as_str() == key && b.project == project) else { continue };
                 let Some(folder) = one.allowed.iter().find(|f| f.project == project) else { continue };
                 let label = self.folder_label(std::path::Path::new(&folder.root));
                 let project_name = if one.allowed.len() == 1 { label } else { item.detail };
                 let context = format!("#{} · {} · {}", binding.generation, line.name, project_name);
-                threads.push(Destination {
-                    assistant: line.id.clone(), revision: one.revision, thread: Some(binding.clone()), home: false,
+                let Some(session) = binding.conversation.as_deref() else { continue };
+                let past = self.assistant_session_row(&binding.who.agent, session);
+                let (_, archived) = self.thread_marks(&binding.who.agent, session, past.map(|p| p.at));
+                let context = if archived { format!("{} · {context}", tr!("Archived")) } else { context };
+                let list = if archived { &mut folded } else { &mut threads };
+                list.push(Destination {
+                    archived,
+                    assistant: line.id.clone(), revision: one.revision, thread: Some(binding.clone()), pending: None, home: false,
                     index: search::index(&[&line.name, &line.role, &item.title, &context]),
                     title: item.title, context,
                 });
@@ -1023,27 +1054,45 @@ impl Workspace {
             let binding = threads.iter().filter_map(|row| row.thread.as_ref()).find(|binding| {
                 self.tabs.get(self.active).and_then(|tab| self.panes.get(&tab.focused))
                     .is_some_and(|pane| Self::session_at_work(pane.terminal.read(cx)) == binding.conversation.as_deref())
-            }).or_else(|| threads.first()?.thread.as_ref()).cloned();
+            }).or_else(|| threads.iter().find_map(|row| row.thread.as_ref())).cloned();
             let title = format!("{} · {}", line.name, if binding.is_some() { tr!("Home") } else { tr!("Settings") });
             let context = [&line.place, &line.role, &line.agent].into_iter().map(String::as_str)
                 .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
             results.push(Destination {
-                assistant: line.id, revision: one.revision, thread: binding, home: true,
+                assistant: line.id, revision: one.revision, thread: binding, pending: None, home: true, archived: false,
                 index: search::index(&[&title, &context]), title, context,
             });
             results.extend(threads);
         }
+        results.extend(folded);
         results
     }
 
     fn visit_destination(&mut self, row: &Destination, window: &mut Window, cx: &mut Context<Self>) {
+        if row.archived {
+            let at = window.mouse_position();
+            if let Some(target) = row.target() { self.thread_menu(target, at, window, cx); }
+            return;
+        }
         let snapshot = self.assistants.store.read();
         let current = snapshot.get(&row.assistant).filter(|one| one.is_active()).map(|one| one.revision);
-        if self.machine.is_some() || !search::current(row.revision, current, row.thread.as_ref(), |binding| {
-            crate::assistants::reopen::eligible(&snapshot, &row.assistant, binding)
-        }) {
+        if self.machine.is_some() || row.target().is_some_and(|target| self.checked_mark(&target).is_none())
+            || !search::current(row.revision, current, row.thread.as_ref(), |binding| {
+                crate::assistants::reopen::eligible(&snapshot, &row.assistant, binding)
+            })
+        {
             self.notice_error(tr!("Search assistants again"), cx);
             return;
+        }
+        if let Some((project, pane)) = &row.pending {
+            if !self.tie_of_pane(*pane, &snapshot, cx).is_some_and(|tie| {
+                search::same_place(&row.assistant, project, &tie.assistant, &tie.project)
+            })
+                || self.tab_of_pane(*pane).is_none()
+            {
+                return self.notice_error(tr!("Search assistants again"), cx);
+            }
+            return self.visit_pending(&row.assistant, project, *pane, window, cx);
         }
         if let Some(binding) = &row.thread {
             return self.open_selected_thread(&row.assistant, &binding.project, binding.id.as_str(), row.home, window, cx);
@@ -1158,10 +1207,28 @@ fn assistant_results(
         let context = row.context.clone();
         let owner = owner.clone();
         let rows = results.clone();
+        let actions = owner.clone();
+        let target = row.target();
         menu = menu.item(controls::menu_item(move |_, _| {
-            let item = div().w_full().min_w_0().flex().flex_col().py(px(controls::XS)).px(px(controls::SM))
+            let labels = div().flex_1().min_w_0().flex().flex_col()
                 .child(div().truncate().text_size(px(13.0)).text_color(theme.text).child(title.clone()))
                 .child(div().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(context.clone()));
+            let item = div().w_full().min_w_0().flex().items_center().py(px(controls::XS)).px(px(controls::SM)).child(labels);
+            let item = if let Some(target) = target.clone() {
+                let actions = actions.clone();
+                let more = format!("{name}-actions");
+                let button = controls::small_button(SharedString::from(more.clone()), assets::MORE, theme)
+                    .on(Tone::Floating)
+                    .tip_said(tr!("Thread actions"), None)
+                    .on_click(move |event: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        actions.update(cx, |this, cx| {
+                            this.close_tab_menu(window, cx);
+                            this.thread_menu(target.clone(), event.position(), window, cx);
+                        }).ok();
+                    });
+                item.child(probe::named(button, move || more.clone()))
+            } else { item };
             probe::named(item, || name.clone())
         }).on_click(move |_, window, cx| {
             owner.update(cx, |this, cx| {

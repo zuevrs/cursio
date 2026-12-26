@@ -1,0 +1,121 @@
+use super::*;
+use crate::assistants::binding::Binding;
+
+const RENAME: &str = "assistant-thread-name";
+
+#[derive(Clone)]
+pub(super) struct Target {
+    owner: AssistantId,
+    revision: u64,
+    binding: Binding,
+    title: String,
+    archived: bool,
+}
+
+impl Target {
+    fn state(&self) -> Option<String> {
+        search::ticket(self.owner.as_str(), self.revision, self.binding.id.as_str(), self.binding.generation,
+            self.binding.conversation.as_deref()?, self.archived)
+    }
+}
+
+impl Workspace {
+    pub(super) fn thread_controls(&self, row: Stateful<gpui_kit::Div>, line: &Line, key: &str, title: &str, cx: &mut Context<Self>) -> Stateful<gpui_kit::Div> {
+        let snapshot = self.assistants_seen().snapshot;
+        let Some(binding) = snapshot.get(&line.id).and_then(|one| one.bindings.iter().find(|b| b.id.as_str() == key)) else { return row };
+        let target = Target {
+            owner: line.id.clone(), revision: line.revision, binding: binding.clone(), title: title.to_owned(), archived: false,
+        };
+        let keyboard = target.clone();
+        row.on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            this.thread_menu(target.clone(), event.position, window, cx);
+        })).on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+            if event.keystroke.key == "f2" || event.keystroke.key == "contextmenu" {
+                cx.stop_propagation();
+                let at = window.mouse_position();
+                this.thread_menu(keyboard.clone(), at, window, cx);
+            }
+        }))
+    }
+
+    pub(super) fn checked_mark(&self, target: &Target) -> Option<String> {
+        let snapshot = self.assistants.store.read();
+        let one = snapshot.get(&target.owner)?;
+        let binding = &target.binding;
+        if self.machine.is_some() || !search::current(target.revision, Some(one.revision), Some(binding), |b| {
+            crate::assistants::reopen::eligible(&snapshot, &target.owner, b)
+        }) {
+            return None;
+        }
+        let session = binding.conversation.as_deref()?;
+        let past = self.assistant_session_row(&binding.who.agent, session);
+        let folder = one.allowed.iter().find(|f| f.project == binding.project)?;
+        if past.is_some_and(|p| p.archived || p.cwd != std::path::Path::new(&folder.root)) {
+            return None;
+        }
+        let (key, archived) = self.thread_marks(&binding.who.agent, session, past.map(|p| p.at));
+        (archived == target.archived).then_some(key)
+    }
+
+    pub(super) fn thread_menu(&mut self, target: Target, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let theme = self.theme;
+        let owner = cx.entity().downgrade();
+        let popup = controls::build_menu(window, cx, Some(220.0), move |mut menu, _, _| {
+            let change = if target.archived { tr!(crate::row_verbs::UNARCHIVE) } else { tr!(crate::row_verbs::ARCHIVE) };
+            for (rename, label, name) in [
+                (true, tr!("Rename\u{2026}"), "assistant-thread-rename"),
+                (false, change, if target.archived { "assistant-thread-restore" } else { "assistant-thread-archive" }),
+            ] {
+                let owner = owner.clone();
+                let target = target.clone();
+                menu = menu.item(controls::menu_item(move |_, _| {
+                    probe::named(controls::menu_line(label, Default::default(), true, theme), move || name.to_string())
+                }).on_click(move |_, window, cx| {
+                    owner.update(cx, |this, cx| {
+                        this.close_tab_menu(window, cx);
+                        let Some(key) = this.checked_mark(&target) else {
+                            return this.notice_error(tr!("Search assistants again"), cx);
+                        };
+                        if rename {
+                            let Some(state) = target.state() else { return this.notice_error(tr!("Search assistants again"), cx) };
+                            let ask = crate::palette::Ask {
+                                what: RENAME, state, hint: tr!("Name it").to_owned(), preset: target.title.clone(),
+                            };
+                            let palette = cx.new(|cx| crate::palette::Palette::asking_name(ask, theme, window, cx));
+                            this.show_palette(palette, window, cx);
+                        } else {
+                            this.edit_thread_marks(&key, None, !target.archived, cx);
+                            cx.notify();
+                        }
+                    }).ok();
+                }));
+            }
+            menu
+        });
+        self.show_tab_menu("assistant-thread-actions", None, at, popup, window, cx);
+    }
+
+    pub(in crate::workspace) fn assistant_thread_answered(&mut self, what: &str, state: &str, text: &str, cx: &mut Context<Self>) -> bool {
+        if what != RENAME { return false }
+        let key = self.assistant_destinations(cx).into_iter().filter_map(|row| row.target())
+            .find(|target| target.state().as_deref() == Some(state)).and_then(|target| self.checked_mark(&target));
+        if let Some(key) = key {
+            self.edit_thread_marks(&key, Some(text), false, cx);
+            cx.notify();
+        } else {
+            self.notice_error(tr!("Search assistants again"), cx);
+        }
+        true
+    }
+}
+
+impl Destination {
+    pub(super) fn target(&self) -> Option<Target> {
+        if self.home { return None }
+        Some(Target {
+            owner: self.assistant.clone(), revision: self.revision, binding: self.thread.clone()?,
+            title: self.title.clone(), archived: self.archived,
+        })
+    }
+}
