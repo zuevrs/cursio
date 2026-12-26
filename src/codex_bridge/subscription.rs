@@ -614,6 +614,7 @@ impl Signals {
             Some("thread/realtime/transcript/delta" | "thread/realtime/transcript/done") => p["role"].as_str(),
             Some("thread/realtime/item/completed") if p["item"]["type"] == "transcriptSegment" => p["item"]["role"].as_str(),
             Some("thread/realtime/outputAudio/delta") => {
+                if p["audio"]["data"].as_str().is_none_or(|data| data.trim().is_empty()) { return }
                 if !self.output { println!("Voice output frame"); }
                 self.output = true;
                 None
@@ -741,11 +742,15 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
     verify_devices(host, stop, &microphone, &speaker)?;
     let mut checked = Instant::now();
     current(stop)?;
-    host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":false,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
+    let probe_input = Capture::default();
+    let input = ui.map_or(&probe_input, |(_, _, _, input)| input);
+    let mut muted = input.requested.load(Ordering::Acquire);
+    host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
+    input.applied.store(muted, Ordering::Release);
     if let Some((tx, _, _, _)) = ui { tx.send(Stage::Listening).map_err(|_| "Cancelled")?; }
     println!("Listening");
-    let (mut heard,mut spoke) = (false,false);
-    let mut last = None;
+    let mut heard = false;
+    let mut delivery = super::live::media::Delivery::default();
     let mut signals = Signals::default();
     let mut probe = std::env::var("CURSIO_VOICE_PROBE_WORDS").ok().and_then(|v| ProbeWords::new(&v));
     let mut window = press.is_some();
@@ -755,9 +760,6 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
     let mut speech_id = 98u64;
     let mut dispatch = assignment::Dispatch::default();
     dispatch.thread = tasks.cloned();
-    let probe_input = Capture::default();
-    let input = ui.map_or(&probe_input, |(_, _, _, input)| input);
-    let mut muted = false;
     let mut playback = super::live::media::Playback::default();
     let mut next: Option<sequence::Next> = None;
     let mut dialogue = dialogue::Dialogue::default();
@@ -800,6 +802,15 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
                         if probe.is_some() { println!("Turn cancelled"); }
                     } else {
                         event(&v,thread)?;
+                        // Scope the finite loopback verdict to the latest utterance.
+                        // A VAD notification never authorizes or routes work.
+                        let item = &v["params"]["item"];
+                        if ui.is_none() && v["method"] == "thread/realtime/itemAdded"
+                            && v["params"]["threadId"] == thread && item["type"] == "input_audio_buffer.speech_started"
+                            && let Some(id) = item["item_id"].as_str()
+                            && delivery.begin(id) {
+                            signals = Signals::default();
+                        }
                         signals.observe(&v);
                         if handover.observe(&v) && (press.is_some() || tasks.is_some())
                             && let Some(line) = dialogue.observe(&v, thread, session, &mut dispatch, &mut next, &press) {
@@ -864,7 +875,9 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
         let mic = audio["microphonePeak"].as_u64().ok_or("Missing microphone level")?;
         let speaker = audio["speakerPeak"].as_u64().ok_or("Missing speaker level")?;
         let manual = input.requested.load(Ordering::Acquire);
-        if !manual && playback.sample(Instant::now(), speaker, mic, muted && dispatch.reading) {
+        // Mute suppresses microphone interruptions, not incoming audio.
+        current(stop)?;
+        if playback.sample(Instant::now(), speaker, if manual { 0 } else { mic }, muted && dispatch.reading) {
             interrupt.pending = None;
             if waiting { speech_id += 2; waiting = false; }
             dispatch.interrupt();
@@ -887,20 +900,18 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
             println!("Microphone signal");
             heard = true;
         }
-        if speaker > 80 {
-            if !spoke { println!("Speaker signal"); }
-            spoke = true;
-            last = Some(Instant::now());
+        if delivery.inspect(Instant::now(), speaker) {
+            println!("Speaker signal");
         }
 
-        if probe.is_some() && reported_audio != output_active(last, Instant::now()) {
+        if probe.is_some() && reported_audio != output_active(delivery.last, Instant::now()) {
             reported_audio = !reported_audio;
             println!("{}", if reported_audio { "Output active" } else { "Output quiet" });
         }
-        if ui.is_none() && last.is_some_and(|at| at.elapsed() > SECOND * 2) { break }
+        if ui.is_none() && drained && delivery.last.is_some_and(|at| at.elapsed() > SECOND * 2) { break }
         std::thread::sleep(Duration::from_millis(80));
     }
-    if heard && spoke { Ok(()) }
+    if heard && delivery.last.is_some() { Ok(()) }
     else if !heard { Err("No microphone signal") }
     else if signals.answer || signals.output { Err("Reply without speaker signal") }
     else if signals.question { Err("Question without reply") }
