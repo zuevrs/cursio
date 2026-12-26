@@ -68,12 +68,12 @@ fn a_silence_or_a_noise_is_not_speech() {
 }
 
 #[test]
-fn partial_words_that_may_still_become_a_command_hold_nothing_until_they_cannot() {
-    for text in ["с", "сто", "стоп", "стоп стоп стоп", "стоп пожал", "ну", "ну покажи", "а", "э-э", "а покажи", "uh", "покаж", "покажи", "покажи ошиб", "show me", "продол", "повтори", "повтори в нов", "do", "go a"] {
+fn command_prefixes_wait_but_complete_interruptions_hold_active_input() {
+    for text in ["с", "сто", "стоп пожал", "ну", "ну покажи", "а", "э-э", "а покажи", "uh", "покаж", "покажи", "покажи ошиб", "show me", "продол", "повтори", "повтори в нов", "do", "go a"] {
         let out = handle(&partial_words(&at_work(1), 1, text));
         assert_eq!((route(&out), why_of(&out)), ("ignore", "partial_words"), "{text}");
     }
-    for text in ["подожди", "а почему", "не", "нет не туда", "wait why", "покажи мне что", "стоп стоп а почему", "stopping now", "угу"] {
+    for text in ["стоп", "стоп стоп стоп", "подожди", "а почему", "не", "нет не туда", "wait why", "покажи мне что", "стоп стоп а почему", "stopping now", "угу"] {
         let out = handle(&partial_words(&at_work(1), 1, text));
         assert_eq!((route(&out), why_of(&out)), ("pass", "talking_over"), "{text}");
     }
@@ -222,4 +222,19 @@ fn stop_takes_the_lease_back_even_when_it_is_held() {
     assert_eq!(stopped["ok"], json!(true), "{stopped}");
     assert_eq!(rig.controller.lease_of("t1"), None);
     assert_eq!(rig.fake.stops(), 1);
+}
+
+#[test]
+fn active_stop_holds_once_before_final_revocation() {
+    let mut facts = at_work(2);
+    for turn in ["stop", "стоп"] {
+        assert_eq!(why_of(&handle(&partial_words(&facts, 1, turn))), "stale");
+        let answer = handle(&partial_words(&facts, 2, turn));
+        assert_eq!(why_of(&answer), "talking_over");
+        assert!(answer.get("request").is_none());
+        assert_eq!(route(&handle(&partial_words(&held(), 3, turn))), "ignore");
+        assert_eq!(handle(&said(&held(), turn))["request"]["op"], "stop");
+    }
+    facts["lease"]["thread"] = json!("t2");
+    assert_eq!(route(&handle(&partial_words(&facts, 2, "stop"))), "ignore");
 }

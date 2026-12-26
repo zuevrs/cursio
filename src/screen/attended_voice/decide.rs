@@ -213,7 +213,7 @@ fn needs_authority(said: &Said) -> Decision {
 /// for a question, as the whole words would). The host does not send partial words on. A window that is not worked, or that is only looked at, or held already, has nothing to hold.
 fn partial(ctx: &Context, said: &Said) -> Decision {
     match (ctx.state(), &ctx.lease) {
-        (State::Acting, Some(lease)) if ctx.working != Some(false) && lease.scope == Scope::Window && !grammar::may_become_a_command(&grammar::words(&said.text)) => {
+        (State::Acting, Some(lease)) if ctx.working != Some(false) && lease.scope == Scope::Window && grammar::should_hold(&grammar::words(&said.text), ctx.working == Some(true) || ctx.pending.is_some()) => {
             Decision::Pass(why::TALKING_OVER)
         }
         _ => Decision::Ignore(why::PARTIAL),
@@ -265,6 +265,11 @@ fn do_it(ctx: &Context, said: &Said) -> Decision {
         return needs_authority(said);
     }
     let Some(frame) = &lease.frame else { return look_first(ctx, lease, said) };
+    // A pending selector belongs to the proposal. Never rebind it to
+    // another observation, even for a read-only preview.
+    if ctx.seen.is_some() && current(ctx, lease).is_none() {
+        return Decision::Refuse(MISSING);
+    }
     if pending.previewed {
         let mut ask = Ask::needing(why::APPROVE_ON_SCREEN, said);
         ask.next = None;
@@ -300,10 +305,11 @@ fn replay(ctx: &Context, said: &Said, fresh: bool) -> Decision {
     Decision::Pass(if fresh { why::REPEAT_FRESH } else { why::REPEAT })
 }
 
+const MISSING: Why = Why::no("not_found", "missing_target", "I couldn't find that item. Which visible control do you mean?");
+
 fn follow_up(ctx: &Context, said: &Said) -> Decision {
     use super::choice::{self, Choice};
     const WHICH: Why = Why::no("ambiguous", "which_target", "Which item? Say its role and name or position, for example the second button.");
-    const MISSING: Why = Why::no("not_found", "missing_target", "I couldn't find that item. Which visible control do you mean?");
     let Some(lease) = &ctx.lease else { return Decision::Pass(why::NOT_FOR_THE_SCREEN) };
     let phrase = grammar::words(&said.text).join(" ");
     let Some(choice) = choice::parse(&phrase) else { return Decision::Pass(why::NOT_FOR_THE_SCREEN) };
@@ -314,6 +320,9 @@ fn follow_up(ctx: &Context, said: &Said) -> Decision {
         Choice::Clarify => return Decision::Refuse(WHICH),
         Choice::Pending => {
             let (Some(pending), Some(frame)) = (&ctx.pending, &lease.frame) else { return Decision::Refuse(WHICH) };
+            if ctx.seen.is_some() && current(ctx, lease).is_none() {
+                return Decision::Refuse(MISSING);
+            }
             (frame, pending.selector.clone())
         }
         Choice::Target { role, name, ordinal } => {

@@ -196,3 +196,49 @@ fn pointing_back_to_a_proposal_never_accepts_it() {
         }
     }
 }
+
+#[test]
+fn changed_observation_invalidates_both_pointing_and_confirmation() {
+    for shown in [false, true] {
+        let mut facts = waiting(lease("do"), pending(shown));
+        facts["seen"] = json!({"frame":"f2","tree":{}});
+        for turn in ["сделай", "show it"] {
+            let answer = handle(&said(&facts, turn));
+            assert_eq!(route(&answer), "refuse");
+            assert!(answer.get("request").is_none() && answer.get("approval").is_none());
+        }
+        facts["lease"]["thread"] = json!("t2");
+        assert_eq!(route(&handle(&said(&facts, "сделай"))), "pass");
+        facts["lease"] = lease("do");
+        facts["lease"]["frame"] = json!("f2");
+        facts["voice"].as_object_mut().unwrap().remove("pending");
+        assert_eq!(route(&handle(&said(&facts, "сделай"))), "pass");
+    }
+}
+
+#[test]
+fn stop_during_an_approval_holds_then_revokes_without_input() {
+    let rig = rig();
+    *rig.policy.locked() = Some(Arc::new(|request: &Value| {
+        if request["op"] == "act" {
+            attended::Response::no(attended::Code::NeedsApproval, "confirm")
+        } else {
+            attended::Response::yes("allowed")
+        }
+    }));
+    let grant = rig.grant("t1", attended::Authority::Do);
+    let observed = rig.look("t1", &grant);
+    assert_eq!(rig.click("t1", &grant, &observed["frame"], "Delete")["code"], "needs_approval");
+    let front: Arc<dyn attended::Adapter> = Arc::new(handle);
+    let mic = attended::Mic { capture: "c1".into(), latest: 1 };
+    let partial = json!({"kind":"partial","source":"voice","capture":"c1","seq":1,"text":"stop"});
+    rig.controller.hear(&*front, "t2", &partial, Some(&mic));
+    assert_eq!(rig.fake.pauses(), 0);
+    rig.controller.hear(&*front, "t1", &partial, Some(&mic));
+    assert_eq!(rig.fake.pauses(), 1);
+    assert!(rig.question().is_none());
+    let last = json!({"kind":"final","source":"voice","capture":"c1","text":"stop"});
+    rig.controller.hear(&*front, "t1", &last, Some(&mic));
+    assert!(rig.controller.lease_of("t1").is_none());
+    assert!(rig.fake.clicks().is_empty());
+}

@@ -234,6 +234,16 @@ pub(super) fn classify(words: &[String]) -> Option<Intent> {
     None
 }
 
+/// A recognizer can revise a stop into a longer sentence. While input is
+/// outstanding, hold it reversibly and leave revocation to the final turn.
+pub(super) fn should_hold(words: &[String], active_step: bool) -> bool {
+    match classify(words) {
+        Some(Intent::Stop) => active_step,
+        Some(Intent::Pause) => true,
+        _ => !may_become_a_command(words),
+    }
+}
+
 /// Whether partial words may still turn into one of the phrases: what is said so far is the start of one, with the last word perhaps cut short, or it is a phrase with only
 /// politeness after it. What can still be a command is not yet a clarification, so nothing is held back for it until it is said whole. Nothing said yet (or only politeness)
 /// may still become one; a word that turns the phrase round, or words that start no phrase, cannot.
