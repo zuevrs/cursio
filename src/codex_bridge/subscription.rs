@@ -9,11 +9,13 @@ use std::time::{Duration, Instant};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChanged, VoiceUnavailable }
+pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChanged, VoiceUnavailable, DeviceUnavailable }
 
 pub(crate) mod assignment;
 mod sequence;
+mod route;
 mod dialogue;
+pub(crate) use route::Choice;
 
 // Set only by the explicit window call. No selectors or pixels are passed to Codex.
 pub(crate) struct WindowPress {
@@ -39,35 +41,35 @@ pub(crate) fn available() -> bool {
 
 impl Preview {
     pub(crate) fn begin() -> Option<Self> {
-        Self::begin_with_voice("")
+        Self::begin_with_voice(&Choice::default())
     }
 
-    pub(crate) fn begin_with_voice(saved: &str) -> Option<Self> {
-        Self::launch(saved.to_owned(), None, None, None)
+    pub(crate) fn begin_with_voice(saved: &Choice) -> Option<Self> {
+        Self::launch(saved.clone(), None, None, None)
     }
 
     pub(crate) fn for_tasks(tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
-        Self::for_tasks_with_voice("", tasks)
+        Self::for_tasks_with_voice(&Choice::default(), tasks)
     }
 
-    pub(crate) fn for_tasks_with_voice(saved: &str, tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
-        Self::launch(saved.to_owned(), None, None, Some(tasks))
+    pub(crate) fn for_tasks_with_voice(saved: &Choice, tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
+        Self::launch(saved.clone(), None, None, Some(tasks))
     }
 
     pub(crate) fn begin_in_thread(thread: super::ConfirmedThread, tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
-        Self::begin_in_thread_with_voice("", thread, tasks)
+        Self::begin_in_thread_with_voice(&Choice::default(), thread, tasks)
     }
 
-    pub(crate) fn begin_in_thread_with_voice(saved: &str, thread: super::ConfirmedThread, tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
-        Self::launch(saved.to_owned(), Some(thread.thread_id), None, Some(tasks))
+    pub(crate) fn begin_in_thread_with_voice(saved: &Choice, thread: super::ConfirmedThread, tasks: mpsc::SyncSender<assignment::Request>) -> Option<Self> {
+        Self::launch(saved.clone(), Some(thread.thread_id), None, Some(tasks))
     }
 
     pub(crate) fn for_window(press: WindowPress) -> Option<Self> {
-        Self::for_window_with_voice("", press)
+        Self::for_window_with_voice(&Choice::default(), press)
     }
 
-    pub(crate) fn for_window_with_voice(saved: &str, press: WindowPress) -> Option<Self> {
-        Self::launch(saved.to_owned(), None, Some(press), None)
+    pub(crate) fn for_window_with_voice(saved: &Choice, press: WindowPress) -> Option<Self> {
+        Self::launch(saved.clone(), None, Some(press), None)
     }
 
     // A window can be lent once during a call. A change of lease ends the
@@ -76,7 +78,7 @@ impl Preview {
         self.attach.try_send(press).is_ok()
     }
 
-    fn launch(saved: String, source: Option<String>, press: Option<WindowPress>, tasks: Option<mpsc::SyncSender<assignment::Request>>) -> Option<Self> {
+    fn launch(saved: Choice, source: Option<String>, press: Option<WindowPress>, tasks: Option<mpsc::SyncSender<assignment::Request>>) -> Option<Self> {
         if crate::flavour::scripted() || !available() { return None }
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
@@ -274,7 +276,7 @@ fn identity(v: &Value) -> Result<(&str, &str, &str)> {
 // Codex signals initial workspace routing discovery for the same owner.
 // Drain the outstanding reply before rechecking both identifiers and limits.
 // No subsequent RPC, including the second account check, accepts an update.
-fn initial_check(server: &mut impl Requests) -> Result<Value> {
+fn initial_check(server: &mut impl Requests) -> Result<(Value, Value)> {
     let mut routed_plan = None;
     let mut update = |params: &Value| {
         if routed_plan.is_some() || params["reason"] != "workspaceRoutingReady" || params["authMode"] != "chatgpt" {
@@ -294,7 +296,7 @@ fn initial_check(server: &mut impl Requests) -> Result<Value> {
         if owner != identity(&again)? { return Err(ACCOUNT_CHANGED) }
         allowance(server.rpc(13, "account/rateLimits/read", json!({}))?)?;
     }
-    Ok(voices)
+    Ok((voices, first))
 }
 
 fn session_id() -> Result<String> {
@@ -325,7 +327,7 @@ fn event(v: &Value, thread: &str) -> Result<()> {
         return Err("Wrong voice thread")
     }
     match v["method"].as_str() {
-        Some("account/updated") => Err("Account changed"),
+        Some("account/updated") => Err(ACCOUNT_CHANGED),
         Some("thread/realtime/itemAdded") if matches!(v["params"]["item"]["type"].as_str(),
             Some("function_call" | "tool_call" | "computer_call" | "mcp_call")) => Err("Unexpected voice tool"),
         Some("item/started") if matches!(v["params"]["item"]["type"].as_str(),
@@ -623,7 +625,28 @@ fn output_active(last: Option<Instant>, now: Instant) -> bool {
     last.is_some_and(|at| now.saturating_duration_since(at) <= Duration::from_millis(240))
 }
 
-fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, items: Vec<Value>, stop: &AtomicBool, ui: Option<CallUi<'_>>, mut press: Option<WindowPress>) -> Result<()> {
+const DEVICE_CHANGED: &str = "Voice device changed";
+
+fn endpoints(host: &mut Pipe, stop: &AtomicBool) -> Result<(String, String)> {
+    #[cfg(feature = "gui")]
+    if matches!(crate::speech::standing().microphone, crate::speech::Grant::Refused | crate::speech::Grant::Restricted) {
+        return Err(DEVICE_CHANGED)
+    }
+    let mut selected = |kind: &str| {
+        let reply = host.exchange(json!({"type":"listDevices","kind":kind}), "deviceList", stop).map_err(|_| DEVICE_CHANGED)?;
+        let devices = reply["devices"].as_array().ok_or(DEVICE_CHANGED)?;
+        route::selected(devices.iter().map(|d| (d["name"].as_str(), d["isDefault"].as_bool())))
+    };
+    Ok((selected("input")?, selected("output")?))
+}
+
+fn verify_devices(host: &mut Pipe, stop: &AtomicBool, microphone: &str, speaker: &str) -> Result<()> {
+    let (input, output) = endpoints(host, stop)?;
+    if input != microphone || output != speaker { return Err(DEVICE_CHANGED) }
+    Ok(())
+}
+
+fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, items: Vec<Value>, stop: &AtomicBool, ui: Option<CallUi<'_>>, mut press: Option<WindowPress>) -> Result<()> {
     current(stop)?;
     let end = Instant::now() + SECOND * 45;
     // A multi-action trial needs time for the agent's own approval review.
@@ -669,7 +692,15 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     host.exchange(json!({"type":"applyAnswer","sdp":answer}),"transportReady", stop)?;
     println!("WebRTC connected");
     current(stop)?;
-    host.exchange(json!({"type":"openDevices","selection":{}}),"devicesOpened", stop)?;
+    host.until = Instant::now() + SECOND * 5;
+    let (microphone, speaker) = endpoints(host, stop)?;
+    choice.route.lock().map_err(|_| DEVICE_CHANGED)?.devices(&microphone, &speaker)?;
+    host.until = Instant::now() + SECOND * 20;
+    let selection = json!({"microphone":microphone,"speaker":speaker});
+    host.exchange(json!({"type":"openDevices","selection":selection}),"devicesOpened", stop).map_err(|_| DEVICE_CHANGED)?;
+    host.until = Instant::now() + SECOND * 3;
+    verify_devices(host, stop, &microphone, &speaker)?;
+    let mut checked = Instant::now();
     current(stop)?;
     host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":false,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
     if let Some((tx, _, _)) = ui { tx.send(Stage::Listening).map_err(|_| "Cancelled")?; }
@@ -693,6 +724,11 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
 
     while deadline.is_none_or(|limit| Instant::now() < limit) {
         current(stop)?;
+        if checked.elapsed() >= SECOND {
+            host.until = Instant::now() + SECOND * 2;
+            verify_devices(host, stop, &microphone, &speaker)?;
+            checked = Instant::now();
+        }
         if interrupt.until.is_some_and(|at| Instant::now() >= at) { return Err("Turn cancellation timed out") }
         let mut drained = false;
         for _ in 0..64 {
@@ -780,7 +816,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
             server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}))?;
             if probe.is_some() { println!("Thread status sent"); }
         }
-        host.until = deadline.unwrap_or_else(|| Instant::now() + SECOND * 12).min(Instant::now() + SECOND * 12);
+        host.until = deadline.unwrap_or_else(|| Instant::now() + SECOND * 2).min(Instant::now() + SECOND * 2);
         let state = host.exchange(json!({"type":"inspectAudio"}),"audioState", stop)?;
         let audio = &state["state"];
         let mic = audio["microphonePeak"].as_u64().ok_or("Missing microphone level")?;
@@ -825,15 +861,16 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
 
 const VOICE_MISSING: &str = "Saved voice unavailable";
 
-fn prepare_server(saved: &str, folder: &Path, home: &Path) -> Result<Pipe> {
+fn prepare_server(saved: &Choice, folder: &Path, home: &Path) -> Result<Pipe> {
     let mut server = Pipe::open(false,folder,home)?;
     server.rpc(1,"initialize",json!({"clientInfo":{"name":"cursio","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}))?;
     server.send(json!({"method":"initialized","params":{}}))?;
-    let voices = initial_check(&mut server)?;
+    let (voices, owner) = initial_check(&mut server)?;
+    saved.route.lock().map_err(|_| ACCOUNT_CHANGED)?.account(identity(&owner)?).map_err(|_| ACCOUNT_CHANGED)?;
     let n = voices["voices"]["v3"].as_array().filter(|v| !v.is_empty()).ok_or("Missing V3 voices")?.len();
     println!("ChatGPT plan available. {n} V3 voices.");
     let live = voices["voices"]["v3"].as_array().ok_or("Missing voices")?;
-    if !super::presets::offered(saved, live.iter().filter_map(Value::as_str)) {
+    if !saved.available(live.iter().filter_map(Value::as_str)) {
         return Err(VOICE_MISSING)
     }
     Ok(server)
@@ -855,7 +892,7 @@ fn prepare_media(folder: &Path, home: &Path) -> Result<(Pipe, String)> {
     Ok((host, sdp))
 }
 
-fn start(saved: &str, folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Result<()> {
+fn start(saved: &Choice, folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Result<()> {
     current(stop)?;
     let (mut server, (mut host, sdp)) = std::thread::scope(|scope| -> Result<_> {
         let media = std::thread::Builder::new().name("Voice offer".into())
@@ -869,21 +906,25 @@ fn start(saved: &str, folder: &Path, home: &Path, call: bool, stop: &AtomicBool,
         return Ok(())
     }
     current(stop)?;
+    host.until = Instant::now() + SECOND * 5;
+    let (input, output) = endpoints(&mut host, stop)?;
+    saved.route.lock().map_err(|_| DEVICE_CHANGED)?.devices(&input, &output)?;
     let items = history(&mut server, source)?;
     current(stop)?;
     if !items.is_empty() { println!("Thread history prepared: {} messages",items.len()); }
     let mut params = voice_thread(folder);
-    if !saved.is_empty() {
-        params["config"]["realtime"] = json!({"voice": saved});
+    if !saved.voice.is_empty() {
+        params["config"]["realtime"] = json!({"voice": saved.voice});
     }
     let thread = server.rpc(5,"thread/start",params)?;
     if thread["thread"]["ephemeral"] != true { return Err("Missing temporary thread") }
     if thread["modelProvider"] != "openai" { return Err("Wrong provider") }
     let id = thread["thread"]["id"].as_str().filter(|s| !s.is_empty()).ok_or("No voice thread")?;
-    account(&mut server, 6)?;
+    let owner = account(&mut server, 6).map_err(|_| ACCOUNT_CHANGED)?;
+    saved.route.lock().map_err(|_| ACCOUNT_CHANGED)?.account(identity(&owner)?).map_err(|_| ACCOUNT_CHANGED)?;
     allowance(server.rpc(7, "account/rateLimits/read", json!({}))?)?;
     let session = session_id()?;
-    let result = connect(&mut server,&mut host,id,&session,&sdp,items,stop,ui,press);
+    let result = connect(saved, &mut server,&mut host,id,&session,&sdp,items,stop,ui,press);
     host.until = Instant::now()+SECOND;
     let _ = host.host(json!({"type":"setAudioControls","controls":{"microphoneMuted":true,"speakerSuppressed":true}}),"audioControlsApplied");
     server.until = Instant::now()+SECOND*2;
@@ -900,19 +941,21 @@ fn start(saved: &str, folder: &Path, home: &Path, call: bool, stop: &AtomicBool,
 }
 
 pub(super) fn run(call: bool) -> i32 {
-    i32::from(perform("", call, &AtomicBool::new(false), None, None, None) != Stage::Ended)
+    i32::from(perform(&Choice::default(), call, &AtomicBool::new(false), None, None, None) != Stage::Ended)
 }
 
-fn perform(saved: &str, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Stage {
+fn perform(saved: &Choice, call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option<&str>, press: Option<WindowPress>) -> Stage {
     let Some(home) = std::env::var_os("HOME") else { return Stage::Failed };
     let Ok(tag) = session_id() else { return Stage::Failed };
     let folder = std::env::temp_dir().join(format!("cursio-voice-{tag}"));
     if crate::peer::private_folder(&folder).is_err() { return Stage::Failed }
     let result = start(saved, &folder,Path::new(&home),call,stop,ui,source,press);
     let _ = std::fs::remove_dir(&folder);
+    if stop.load(Ordering::Acquire) { return Stage::Ended }
     match result {
         Ok(()) => Stage::Ended,
         Err("Cancelled") => Stage::Ended,
+        Err(DEVICE_CHANGED) => Stage::DeviceUnavailable,
         Err(stage) => { eprintln!("Codex voice: {stage}"); if stage == VOICE_MISSING { Stage::VoiceUnavailable } else if stage == ACCOUNT_CHANGED { Stage::AccountChanged } else { Stage::Failed } }
     }
 }
