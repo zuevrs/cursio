@@ -1,6 +1,6 @@
-//! The platform that a person is given on Windows: a look at one window that they chose from a list, and nothing that works one.
+//! The platform that a person is given on Windows: one window chosen from a list.
 //!
-//! `Door` is the door of the adapter; this puts two limits in front of it that the person's side of a lease has no way to get around:
+//! `Door` is the door of the adapter; this puts limits in front of it that the person's side of a lease has no way to get around:
 //! - Only what was offered can be chosen. The list (`offer`) is made of the windows that a look would be made of (`offer::choices`), and each is given a ticket, which is what the strip
 //!   carries as the window's number; the system's own number never leaves this module. A number that is no ticket of a list that is still good is no window at all: the number of a
 //!   window that nobody offered (a window of another program that the person never saw, or one that was named by something that is not the strip) cannot be lent. A ticket is good for a
@@ -8,8 +8,7 @@
 //!   lease does not: the host lets go of the platform to lend again, and a person who lends the same window again within the time is asked for nothing more than the yes of the card.
 //! - A ticket names the window as it was when the list was made: the number, the program and when it started, and the thread. A window that was closed since, or whose number another
 //!   window has now, is refused (the number of a closed window is given to the next one that is made).
-//! - It is lent to be looked at. A lease that may act (`arm` with `acts`) is refused, so that nothing here presses, types or moves anything: the one thing that a look does besides
-//!   reading is to ask the adapter, which asks for nothing that works a window.
+//! - Only the host can arm an action lease. A view lease remains read-only at the door.
 //!
 //! A lease ends by itself when its window does: `Door::standing` asks whether the window is still the one that was lent (`Door::watch`), at each of the host's polls.
 //!
@@ -33,9 +32,6 @@ pub(super) const TICKET_MS: u64 = 5 * 60 * 1000;
 
 /// The most tickets that are kept: the windows of the last few lists, and no more than a person reads.
 pub(super) const MOST_TICKETS: usize = 64;
-
-/// What a lease for work is told on a PC: the window is lent to be looked at.
-pub(super) const LOOKS_ONLY: &str = "on this PC an agent is lent a window to look at, and it cannot press, type or move anything in it";
 
 /// What the screen button's list is given: the windows that may be chosen, front to back, and where there are none because they could not be listed, the words of why.
 pub(crate) struct Offer {
@@ -102,6 +98,7 @@ impl<G: Gate> Platform for Looks<G> {
     }
 
     fn pick(&self, window: u32) -> Result<Picked, String> {
+        *self.last.locked() = None;
         let now = self.door.now();
         let offered = self
             .table
@@ -121,10 +118,15 @@ impl<G: Gate> Platform for Looks<G> {
     }
 
     fn arm(&self, thread: &str, lease: &str, picked: &Picked, acts: bool, seconds: u64) -> Result<(), String> {
-        if acts {
-            return Err(LOOKS_ONLY.to_string());
+        let Some((ticket, hwnd)) = *self.last.locked() else { return Err("Choose a window first".into()) };
+        let now = self.door.now();
+        let still_offered = self.table.locked().iter().any(|entry| {
+            entry.ticket == ticket && entry.hwnd == hwnd && entry.token == picked.window && now.saturating_sub(entry.at) < TICKET_MS
+        });
+        if !still_offered || !self.door.matches_pick(hwnd, &picked.window) {
+            return Err("Choose the window again".into());
         }
-        self.door.arm(thread, lease, picked, false, seconds)
+        self.door.arm(thread, lease, picked, acts, seconds)
     }
 
     fn disarm(&self) {
@@ -155,7 +157,7 @@ impl<G: Gate> Platform for Looks<G> {
     }
 }
 
-/// The one platform of this program: the boundary of the adapter (`ADAPTER`), through a door of a person's own looks.
+/// The host retains one ticket table and one active window lease.
 static SHIPPED: OnceLock<Arc<Looks<Boundary>>> = OnceLock::new();
 
 fn the_shipped() -> &'static Arc<Looks<Boundary>> {

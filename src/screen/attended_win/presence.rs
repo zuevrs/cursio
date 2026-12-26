@@ -42,7 +42,7 @@ pub(super) fn in_front(backend: &impl Backend, identity: &Identity, window: &Win
     Ok(())
 }
 
-/// Five points of a place: the middle, and one inside each corner. A window that lies over the corner of an element and not over its middle still hides what the person
+/// Additional child hit tests at five points: the middle, and one inside each corner. A window that lies over the corner of an element and not over its middle still hides what the person
 /// is asked to approve.
 fn samples(place: Rect) -> [(i32, i32); 5] {
     let (across, down) = (place.w / 4, place.h / 4);
@@ -54,7 +54,8 @@ fn samples(place: Rect) -> [(i32, i32); 5] {
 
 /// The window is what a person sees over the whole of what they see of an element, and not another window that lies over any of it.
 pub(super) fn uncovered(backend: &impl Backend, identity: &Identity, parts: &[Rect]) -> Result<(), Refusal> {
-    if parts.is_empty() || parts.iter().flat_map(|part| samples(*part)).any(|(x, y)| backend.window_at(x, y) != Some(identity.hwnd)) {
+    if !super::backend::clear_to(identity.hwnd, parts, backend.top_levels(), |hwnd| backend.window(hwnd))
+        || parts.iter().flat_map(|part| samples(*part)).any(|(x, y)| backend.window_at(x, y) != Some(identity.hwnd)) {
         return Err(Refusal::new("covered", "another window is over that place"));
     }
     Ok(())

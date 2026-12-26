@@ -22,6 +22,8 @@ pub(super) struct Listed {
     pub runtime_id: Vec<i32>,
     pub role: String,
     pub name: String,
+    pub automation_id: String,
+    pub rect: Option<Rect>,
 }
 
 /// A tree that was told to the agent: its token, the numbered elements, and where the window was.
@@ -32,15 +34,7 @@ pub(super) struct Frame {
     pub geometry: Geometry,
 }
 
-/// The element that a selector named, as far as it is needed after the tree is let go.
-#[derive(Clone, Debug)]
-pub(super) struct Found {
-    pub runtime_id: Vec<i32>,
-    pub role: String,
-    pub name: String,
-    pub id: String,
-    pub rect: Rect,
-}
+pub(super) use super::backend::Found;
 
 struct Flat<'a> {
     depth: usize,
@@ -175,7 +169,7 @@ pub(super) fn list(live: &Live, geometry: &Geometry, snapshot: &Snapshot, identi
     let (mut elements, mut listed) = (Vec::new(), Vec::new());
     for (at, item) in flat.items.iter().enumerate() {
         let element = item.element;
-        listed.push(Listed { runtime_id: element.runtime_id.clone(), role: element.role.clone(), name: element.name.clone() });
+        listed.push(Listed { runtime_id: element.runtime_id.clone(), role: element.role.clone(), name: element.name.clone(), automation_id: element.automation_id.clone(), rect: element.rect });
         elements.push(describe(at + 1, item.depth, element, geometry));
     }
     let size = geometry.points(geometry.window);
@@ -208,7 +202,7 @@ pub(super) fn resolve(selector: &Selector, frame: &Frame, snapshot: &Snapshot, i
             let Some(item) = flat.items.iter().find(|item| item.element.runtime_id == listed.runtime_id) else {
                 return Err(Refusal::new("element_gone", format!("element {number} is no longer in the window")));
             };
-            if item.element.role != listed.role || item.element.name != listed.name {
+            if item.element.role != listed.role || item.element.name != listed.name || item.element.automation_id != listed.automation_id {
                 return Err(Refusal::new("element_changed", format!("element {number} is not what it was when the tree was read")));
             }
             item.element
@@ -234,10 +228,19 @@ pub(super) fn resolve(selector: &Selector, frame: &Frame, snapshot: &Snapshot, i
             }
         }
     };
+    if !frame.listed.iter().any(|listed| listed.runtime_id == element.runtime_id
+        && listed.automation_id == element.automation_id
+        && listed.role == element.role && listed.name == element.name) {
+        return Err(Refusal::new("element_changed", "look again before using this element"));
+    }
+    if element.runtime_id.is_empty() || flat.items.iter().filter(|item| item.element.runtime_id == element.runtime_id).count() != 1 {
+        return Err(Refusal::new("ambiguous", "Windows did not identify a unique element"));
+    }
     let Some(rect) = element.rect.filter(|rect| !rect.is_empty()) else {
         return Err(Refusal::new("offscreen_element", "that element has no place on the screen"));
     };
     Ok(Found {
+        owner_pid: identity.pid,
         runtime_id: element.runtime_id.clone(),
         role: element.role.clone(),
         name: element.name.clone(),

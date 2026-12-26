@@ -1,11 +1,7 @@
-//! What a person is given on a PC, over the fake Windows and the host's own assembly: one window of the list that was offered, lent to be looked at and never worked, and a lease that ends
-//! by itself when its window does.
-//!
-//! The list is the permission: what is not in it cannot be lent, the system's own number of a window is no window to the strip, a ticket names the window as it was when the list was made, and
-//! the person's taking the lease back tears the list up. The lease is for looking: a yes to work is refused where it is made, and the door refuses a press whatever it is asked.
+//! Ticket checks and the distinction between an approved action lease and a view lease.
 
 use super::super::fake_tests::WINDOW_AT;
-use super::super::platform::{LOOKS_ONLY, Looks, MOST_TICKETS, Offer, TICKET_MS};
+use super::super::platform::{Looks, MOST_TICKETS, Offer, TICKET_MS};
 use super::place_tests::{MOVED, at, told_of_moves};
 use super::*;
 
@@ -157,17 +153,35 @@ fn only_the_last_lists_are_kept_and_the_oldest_ticket_goes_first() {
 }
 
 #[test]
-fn a_lease_to_work_is_refused_where_it_is_made_and_the_same_window_is_lent_to_look() {
+fn a_view_pick_cannot_be_replayed_to_arm_a_second_lease() {
     let looking = looking(World::new());
     let notes = looking.ticket_of("Notes");
-    let refusal = looking.live.share(THREAD, notes, Authority::Do, 60_000).expect_err("a PC lends a window to look at");
-    assert_eq!((refusal.code, refusal.reason.as_str()), (Code::Failed, LOOKS_ONLY));
-    assert_eq!(looking.lease(), None, "nothing stays lent");
-    assert_eq!(looking.looks.standing(), Standing::Idle);
+    let picked = looking.looks.pick(notes).expect("a listed ticket");
+    looking.looks.arm(THREAD, "view", &picked, false, 60).expect("a view lease");
+    assert!(looking.looks.arm(THREAD, "replacement", &picked, true, 60).is_err());
     looking.world.nothing_was_done();
+}
 
-    looking.live.share(THREAD, notes, Authority::View, 60_000).expect("the same window is lent to be looked at");
-    assert!(looking.lease().is_some());
+#[test]
+fn a_listed_action_lease_invokes_once_and_spends_the_frame() {
+    let looking = looking(World::new());
+    let notes = looking.ticket_of("Notes");
+    looking.live.share(THREAD, notes, Authority::Do, 60_000).expect("explicit authority on a listed window");
+    let facts = looking.live.controller().lease_facts(THREAD).expect("a lease");
+    looking.world.nothing_was_done();
+    let request = |op: &str, extra: Value| {
+        let mut request = json!({ "v": 1, "op": op, "thread": THREAD, "lease": facts.id, "window": facts.window,
+            "generation": facts.generation, "scope": "window" });
+        request.as_object_mut().expect("request").extend(extra.as_object().expect("fields").clone());
+        request
+    };
+    let preview = looking.looks.call(&request("preview", json!({})));
+    let frame = preview["evidence"]["frame"].as_str().expect("a frame");
+    let press = request("act", json!({ "frame": frame, "selector": { "ref": 2 }, "action": "press" }));
+    let reply = looking.looks.call(&press);
+    assert!(is_ok(&reply), "{reply}");
+    assert!(!is_ok(&looking.looks.call(&press)));
+    assert_eq!(looking.world.fake(|fake| fake.done.clone()), [(WINDOW, vec![42, 2], Do::Invoke)]);
 }
 
 #[test]

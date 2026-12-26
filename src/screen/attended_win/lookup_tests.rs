@@ -359,3 +359,19 @@ fn an_edit_is_found_among_what_the_window_owns() {
     assert_eq!(named(&answer, "Search")["actions"], json!(["set_value", "focus"]));
     assert!(named(&answer, "Search").get("value").is_none(), "an empty value is left out");
 }
+
+#[test]
+fn a_reused_or_moved_control_spends_the_approval_without_invoking() {
+    for replace in [false, true] {
+        let mut rig = Rig::new();
+        let (generation, frame) = rig.open();
+        assert!(is_ok(&rig.show(&generation, &frame, 2, "invoke")));
+        if replace {
+            rig.fake().element_mut(2).automation_id.push('2');
+        } else {
+            rig.fake().element_mut(2).rect.as_mut().expect("visible button").x += 1;
+        }
+        assert!(!is_ok(&rig.act(&generation, &frame, 2, "invoke")));
+        assert!(rig.fake().done.is_empty());
+    }
+}

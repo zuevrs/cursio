@@ -1,15 +1,8 @@
-//! Windows, asked: the facts that the adapter stands on, each by the call of Windows that answers it.
-//!
-//! This is the backend that the program ships with on a PC. It answers the questions of `Backend` that a look at a window needs and no others: which windows there are, what each is and
-//! whose it is, and what the monitors are. It reads nothing inside a window (`tree` says so), it does not act (`perform` is refused, as the trait has it), and it draws nothing (`highlight`
-//! is the trait's no-op). No call here moves the pointer, sends a key, brings a window to the front, or opens a window for more than a question.
-//!
-//! Every call is made for a number that the caller names, and writes only into memory that this module made for it; a number that is no window's now, or is another's, is answered with none,
-//! and what Windows would not say is a refusal and never a yes (a window whose display affinity could not be asked is taken to have asked not to be captured, a program whose token could not be
-//! opened is `Denied`, and a screen whose desktop could not be opened is locked). The calls were written from what Windows documents and are run by a real desktop only: the tests of this
-//! adapter stand on a stand-in (`fake_tests`), so what they prove is what the adapter does with the answers, and not that Windows gives these.
+//! Physical desktop queries and dispatch through the window's UI Automation provider.
 
-use super::backend::{Backend, Hwnd, Monitor, Process, ProcessFacts, Rect, Snapshot, TreeError, WindowFacts};
+use super::backend::{Backend, Hwnd, Monitor, Process, ProcessFacts, Rect, WindowFacts};
+#[cfg(feature = "gui")]
+use super::backend::{Snapshot, TreeError};
 use crate::os_query::program_of;
 use crate::os_token::compared_program;
 use std::ffi::c_void;
@@ -50,8 +43,34 @@ struct Edges {
     bottom: i32,
 }
 
+#[repr(C)]
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+fn root_of(window: isize) -> Option<Hwnd> {
+    // SAFETY: user32 validates the handle and returns zero on failure.
+    let root = unsafe { GetAncestor(window, GA_ROOT) };
+    if root == 0 {
+        return None;
+    }
+    let (mut child_pid, mut owner_pid) = (0_u32, 0_u32);
+    // SAFETY: user32 validates both HWNDs. PID output slots are writable for the calls.
+    unsafe {
+        if GetWindowThreadProcessId(window, &mut child_pid) == 0 || GetWindowThreadProcessId(root, &mut owner_pid) == 0
+            || child_pid == 0 || child_pid != owner_pid {
+            return None;
+        }
+    }
+    Hwnd::try_from(root).ok()
+}
+
 #[link(name = "user32")]
 unsafe extern "system" {
+    fn GetForegroundWindow() -> isize;
+    fn SetForegroundWindow(window: isize) -> i32;
+    fn WindowFromPoint(point: Point) -> isize;
     fn EnumWindows(callback: unsafe extern "system" fn(isize, isize) -> i32, data: isize) -> i32;
     fn EnumDisplayMonitors(context: isize, clip: *const Edges, callback: unsafe extern "system" fn(isize, isize, *mut Edges, isize) -> i32, data: isize) -> i32;
     fn GetWindowThreadProcessId(window: isize, process: *mut u32) -> u32;
@@ -83,6 +102,20 @@ unsafe extern "system" {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn ProcessIdToSessionId(process: u32, session: *mut u32) -> i32;
+}
+
+/// Only give away our own foreground. A third program in front means the person has moved on.
+/// Windows can refuse activation. Every action still has to observe the approved HWND in front.
+pub(super) fn hand_back(target: &WindowFacts) {
+    let Some(front) = System.foreground() else { return };
+    let Some(previous) = System.window(front) else { return };
+    let Some(now) = System.window(target.hwnd) else { return };
+    if !super::backend::may_return(System.own_pid(), &previous, target, &now)
+        || !System.input_desktop_is_default() || System.foreground() != Some(front) || super::HALTS.waiting() {
+        return;
+    }
+    // SAFETY: this is the same verified top-level HWND. No thread attachment, forced activation or simulated input.
+    unsafe { SetForegroundWindow(target.hwnd as isize) };
 }
 
 /// The system as the program runs on it.
@@ -134,17 +167,17 @@ impl Backend for System {
         }
         found
             .iter()
-            .filter_map(|(monitor, edges)| {
+            .map(|(monitor, edges)| {
                 // A monitor is named by the system's handle of it and not by its place in the list: when one is unplugged the others keep their handles and lose their places, and a lease for
                 // the display that went must not go on over another that has taken its number. A handle that is not a number of this size names no monitor.
                 let id = u32::try_from(*monitor).ok().filter(|id| *id != 0)?;
                 let (mut x, mut y) = (0_u32, 0_u32);
                 // SAFETY: the monitor is a number that the system just gave; `x` and `y` are two numbers that the call writes.
                 let said = unsafe { GetDpiForMonitor(*monitor, EFFECTIVE_DPI, &mut x, &mut y) };
-                // A monitor whose scale is not told is left out, and a window on it is then on no monitor.
-                (said == 0).then_some(Monitor { id, rect: rect_of(*edges), dpi: x })
+                // One missing scale invalidates the entire layout.
+                (said == 0 && x == y).then_some(Monitor { id, rect: rect_of(*edges), dpi: x })
             })
-            .collect()
+            .collect::<Option<Vec<_>>>().unwrap_or_default()
     }
 
     fn window(&self, hwnd: Hwnd) -> Option<WindowFacts> {
@@ -155,17 +188,37 @@ impl Backend for System {
         process_facts(pid)
     }
 
+    fn foreground(&self) -> Option<Hwnd> {
+        // SAFETY: read-only query with no pointers.
+        root_of(unsafe { GetForegroundWindow() })
+    }
+
+    fn window_at(&self, x: i32, y: i32) -> Option<Hwnd> {
+        // SAFETY: POINT is passed by value in physical screen pixels.
+        root_of(unsafe { WindowFromPoint(Point { x, y }) })
+    }
+
     /// Every top-level window of the system's list, which is front to back.
     fn top_levels(&self) -> Vec<Hwnd> {
         let mut found: Vec<isize> = Vec::new();
         // SAFETY: the callback is given the pointer to `found` that is made here, which is alive for as long as the call takes and is used by nothing else.
-        unsafe { EnumWindows(collect_window, (&raw mut found) as isize) };
-        found.into_iter().filter_map(|window| Hwnd::try_from(window).ok()).collect()
+        if unsafe { EnumWindows(collect_window, (&raw mut found) as isize) } == 0 {
+            return Vec::new();
+        }
+        found.into_iter().map(Hwnd::try_from).collect::<Result<Vec<_>, _>>().unwrap_or_default()
     }
 
-    /// The inside of a window is not read on a PC yet: that is a reader of UI Automation, and it is not here. A look that asks is refused with these words, and the lease is not made.
-    fn tree(&mut self, _hwnd: Hwnd, _most_depth: usize, _most_elements: usize) -> Result<Snapshot, TreeError> {
-        Err(TreeError::Failed("Cursio does not read what is inside a window on this PC yet".to_string()))
+    #[cfg(feature = "gui")]
+    fn owned_tree(&mut self, hwnd: Hwnd, pid: u32, thread: u32, depth: usize, count: usize) -> Result<Snapshot, TreeError> {
+        if self.window(hwnd).is_none_or(|facts| facts.thread != thread) {
+            return Err(TreeError::Gone);
+        }
+        super::automation::read(hwnd, pid, depth, count)
+    }
+
+    #[cfg(feature = "gui")]
+    fn checked(&mut self, hwnd: Hwnd, target: &super::backend::Found, what: &super::backend::Do, current: impl FnOnce(&Self) -> bool) -> Result<(), super::backend::DoError> {
+        super::automation::dispatch(hwnd, target, what, || current(self))
     }
 }
 

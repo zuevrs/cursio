@@ -53,6 +53,13 @@ pub(super) trait Gate: Send + Sync {
     /// One request of boundary version 1 in, one answer out.
     fn call(&self, request: &Value) -> Value;
 
+    fn act_before(&self, request: &Value, until: u64) -> Value {
+        if self.now() >= until {
+            return no("expired", "the lease ended");
+        }
+        self.call(request)
+    }
+
     /// What the window with this number is, if the system knows it and the program that owns it.
     fn name(&self, window: u32) -> Option<Named>;
 
@@ -72,6 +79,9 @@ pub(super) trait Gate: Send + Sync {
 
     /// Milliseconds, never going back.
     fn now(&self) -> u64;
+
+    /// Only the person's grant or explicit hand-back may transfer the app's own foreground.
+    fn return_front(&self, _armed: &Armed, _resuming: bool) {}
 }
 
 /// A window as a lease for it would name it, and as the person is told of it.
@@ -112,12 +122,20 @@ impl<B: Backend> Adapter<B> {
     }
 }
 
-/// The shipped gate: the boundary of the adapter, which has no backend until one is wired, so that no window can be named and nothing is served.
+/// The shipped gate carries the host deadline across the adapter lock.
 pub(super) struct Boundary;
 
 impl Gate for Boundary {
     fn call(&self, request: &Value) -> Value {
         handle(request)
+    }
+
+    fn act_before(&self, request: &Value, until: u64) -> Value {
+        let mut adapter = ADAPTER.locked();
+        adapter.until = until;
+        let reply = super::dispatch(&mut *adapter, request);
+        adapter.until = u64::MAX;
+        reply
     }
 
     fn name(&self, window: u32) -> Option<Named> {
@@ -138,6 +156,27 @@ impl Gate for Boundary {
         adapter.place_of(lease, window, generation)
     }
 
+    #[cfg(all(windows, not(test)))]
+    fn return_front(&self, armed: &Armed, resuming: bool) {
+        use super::revoke::Place;
+        if !armed.acts || self.now() >= armed.until {
+            return;
+        }
+        let adapter = ADAPTER.locked();
+        let Some(binding) = adapter.bindings.get(&armed.lease) else { return };
+        let Place::Window { identity, class } = &binding.place else { return };
+        if binding.thread != armed.thread || binding.generation_word() != armed.inside || identity.token() != armed.window
+            || !matches!((&binding.state, resuming), (State::Active, false) | (State::Paused(_), true)) {
+            return;
+        }
+        let backend = &adapter.backend;
+        let Ok((live, _)) = super::ops::vouched(backend, identity, Some(class), false) else { return };
+        if !live.window.enabled || adapter.halts.waiting() || self.now() >= armed.until {
+            return;
+        }
+        super::system::hand_back(&live.window);
+    }
+
     fn now(&self) -> u64 {
         program_ms()
     }
@@ -145,7 +184,7 @@ impl Gate for Boundary {
 
 /// Who is lent what, and until when: the person's yes as `arm` took it.
 #[derive(Clone)]
-struct Armed {
+pub(super) struct Armed {
     epoch: u64,
     thread: String,
     lease: String,
@@ -388,6 +427,12 @@ impl<G: Gate> Door<G> {
         json!({ "ok": true, "reason": "pointed", "evidence": evidence })
     }
 
+    /// An expired or recycled ticket cannot be upgraded into a lease.
+    pub(super) fn matches_pick(&self, hwnd: u32, token: &str) -> bool {
+        let fresh = self.inner.locked().picked.is_some();
+        fresh && self.gate.name(hwnd).is_some_and(|named| named.token == token)
+    }
+
     fn work(&self, request: &Map<String, Value>) -> Value {
         let armed = match self.vet(request, false) {
             Ok(armed) => armed,
@@ -411,7 +456,13 @@ impl<G: Gate> Door<G> {
         if !is_ok(&shown) {
             return self.refused(&armed, &shown);
         }
-        let done = self.gate.call(&Self::request(&armed, "act", both));
+        // Showing can block in the provider. Consent may have expired or been withdrawn meanwhile.
+        match self.vet(request, false) {
+            Ok(now) if now.epoch == armed.epoch => {}
+            Ok(_) => return no("stopped", "the lease changed while the element was shown"),
+            Err(refusal) => return refusal,
+        }
+        let done = self.gate.act_before(&Self::request(&armed, "act", both), armed.until);
         // Whatever came of it the window is not what the tree said, and the host holds no frame of it either.
         {
             let mut inner = self.inner.locked();
@@ -469,6 +520,9 @@ impl<G: Gate> Door<G> {
         let Some(held_at) = held_at else {
             return no("paused", "only the person hands a held lease back, and they have not said so");
         };
+        if armed.acts {
+            self.gate.return_front(&armed, true);
+        }
         let reply = self.gate.call(&Self::request(&armed, "resume", json!({})));
         if !is_ok(&reply) {
             return self.refused(&armed, &reply);
@@ -594,6 +648,8 @@ impl<G: Gate> Platform for Door<G> {
         if held {
             // The adapter's lease was made by the first look, and the pause that came before it, or while it was made, may not have found it.
             self.gate.call(&halt("pause", Some(&armed)));
+        } else if armed.acts {
+            self.gate.return_front(&armed, false);
         }
         Ok(())
     }

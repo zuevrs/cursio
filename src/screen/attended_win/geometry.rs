@@ -36,6 +36,9 @@ impl Geometry {
         if !sane(&layout) {
             return Err(Refusal::new("screen_layout", "Windows described the monitors in a way that cannot be, so no place on the screen is believed"));
         }
+        // Enumeration order is not part of the virtual desktop.
+        let mut layout = layout;
+        layout.sort_by_key(|monitor| monitor.id);
         let geometry = Geometry { window: window.rect, dpi: window.dpi, layout };
         if geometry.monitor().is_none() {
             return Err(Refusal::new("off_screen", "that window is not on any monitor"));
@@ -60,13 +63,7 @@ impl Geometry {
     /// A rectangle of pixels as the window's own points from its top left corner, to a tenth.
     pub(super) fn points(&self, rect: Rect) -> [f64; 4] {
         let scale = self.scale();
-        let tenth = |pixels: f64| (pixels / scale * 10.0).round() / 10.0;
-        [
-            tenth(f64::from(rect.x) - f64::from(self.window.x)),
-            tenth(f64::from(rect.y) - f64::from(self.window.y)),
-            tenth(f64::from(rect.w)),
-            tenth(f64::from(rect.h)),
-        ]
+        self.window.relative_points(rect, scale)
     }
 
     /// What a person sees of `rect`, when they see most of it: at least half of it is inside the window's frame and on a monitor. A person who is asked to approve an
@@ -98,7 +95,10 @@ pub(super) fn counted(backend: &impl Backend) -> Result<(), Refusal> {
 pub(super) fn sane(layout: &[Monitor]) -> bool {
     layout.len() <= MOST_MONITORS
         && layout.iter().enumerate().all(|(at, monitor)| {
-            !monitor.rect.is_empty() && layout[..at].iter().all(|before| before.id != monitor.id && before.rect.intersect(&monitor.rect).is_none())
+            monitor.id != 0
+                && believed_dpi(monitor.dpi)
+                && !monitor.rect.is_empty()
+                && layout[..at].iter().all(|before| before.id != monitor.id && before.rect.intersect(&monitor.rect).is_none())
         })
 }
 

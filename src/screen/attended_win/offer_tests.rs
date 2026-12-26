@@ -107,12 +107,11 @@ fn a_screen_that_is_not_the_persons_to_look_at_gives_no_list_and_says_why() {
 }
 
 #[test]
-fn window_control_is_not_offered_on_a_pc_yet() {
-    // The switch is a constant, and its flip is its own change, made after a look at a real desktop (`attended_win::OFFERED`): the change that flips it says so here as well.
+fn tests_cannot_lend_a_native_window_even_on_windows() {
     assert!(!std::hint::black_box(super::OFFERED));
+    assert!(super::shipped().pick(0).is_err());
 }
 
-/// `n` windows of one program that are not shown.
 fn crowd(n: u32) -> Vec<WindowFacts> {
     (0..n).map(|at| WindowFacts { visible: false, ..window_facts(0x1000 + Hwnd::from(at), 2200, 100 + at, "HiddenWindow", "Hidden", Rect::new(0, 0, 400, 300)) }).collect()
 }

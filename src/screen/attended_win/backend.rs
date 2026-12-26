@@ -57,6 +57,17 @@ impl Rect {
         Some(Rect { x: left, y: top, w: i32::try_from(right - i64::from(left)).ok()?, h: i32::try_from(bottom - i64::from(top)).ok()? })
     }
 
+    /// UIA and DWM both use physical pixels. Translate before applying the window scale, including on negative monitors.
+    pub(super) fn relative_points(&self, rect: Rect, scale: f64) -> [f64; 4] {
+        let tenth = |pixels: f64| (pixels / scale * 10.0).round() / 10.0;
+        [
+            tenth(f64::from(rect.x) - f64::from(self.x)),
+            tenth(f64::from(rect.y) - f64::from(self.y)),
+            tenth(f64::from(rect.w)),
+            tenth(f64::from(rect.h)),
+        ]
+    }
+
     /// The point in the middle of it, rounded down.
     pub(super) fn center(&self) -> (i32, i32) {
         let fit = |value: i64| i32::try_from(value).unwrap_or(if value < 0 { i32::MIN } else { i32::MAX });
@@ -214,6 +225,54 @@ pub(super) enum DoError {
     Failed(String),
 }
 
+/// The element that a selector named, as far as it is needed after the tree is let go.
+#[derive(Clone, Debug)]
+pub(super) struct Found {
+    pub runtime_id: Vec<i32>,
+    pub owner_pid: u32,
+    pub role: String,
+    pub name: String,
+    pub id: String,
+    pub rect: Rect,
+}
+
+/// Foreground can be handed back only from the host, to the very same visible frame.
+pub(super) fn may_return(ours: u32, foreground: &WindowFacts, approved: &WindowFacts, now: &WindowFacts) -> bool {
+    ours != 0 && foreground.pid == ours && foreground.root == foreground.hwnd && foreground.hwnd != approved.hwnd
+        && now.pid != 0 && now.pid != ours && now.thread != 0 && now.hwnd != 0
+        && now.hwnd == approved.hwnd && now.root == approved.hwnd && now.pid == approved.pid
+        && now.thread == approved.thread && now.class == approved.class && now.rect == approved.rect
+        && now.dpi == approved.dpi && now.enabled && now.visible && !now.minimized && !now.cloaked && !now.capture_blocked
+}
+
+/// A slow provider can finish after the approval, its lease, or both have ended.
+pub(super) fn within_approval(shown: u64, now: u64, lifetime: u64, until: u64, cancelled: bool) -> bool {
+    !cancelled && now < until && now.checked_sub(shown).is_some_and(|elapsed| elapsed <= lifetime)
+}
+
+impl Found {
+    pub(super) fn still_matches(&self, item: &Element) -> bool {
+        self.owner_pid != 0 && self.owner_pid == item.pid && !self.runtime_id.is_empty() && item.runtime_id == self.runtime_id && item.rect == Some(self.rect)
+            && item.name == self.name && item.role == self.role && item.automation_id == self.id
+            && item.enabled && !item.offscreen && !item.password
+    }
+}
+
+/// A partially read z-order cannot establish that the target is exposed.
+pub(super) fn clear_to(owner: Hwnd, parts: &[Rect], stack: impl IntoIterator<Item = Hwnd>, mut facts: impl FnMut(Hwnd) -> Option<WindowFacts>) -> bool {
+    for hwnd in stack {
+        if hwnd == owner {
+            return !parts.is_empty();
+        }
+        let Some(window) = facts(hwnd) else { return false };
+        if window.visible && !window.minimized && !window.cloaked
+            && (window.rect.is_empty() || parts.iter().any(|part| part.intersect(&window.rect).is_some())) {
+            return false;
+        }
+    }
+    false
+}
+
 pub(super) trait Backend {
     /// Whether a real system stands behind this. Only the stand-in that refuses everything says no.
     fn wired(&self) -> bool;
@@ -276,6 +335,14 @@ pub(super) trait Backend {
         Err(TreeError::Denied)
     }
 
+    /// Keep the approved owner through provider resolution, even if an HWND has already been recycled.
+    fn owned_tree(&mut self, hwnd: Hwnd, pid: u32, thread: u32, depth: usize, count: usize) -> Result<Snapshot, TreeError> {
+        if self.window(hwnd).is_none_or(|facts| facts.pid != pid || facts.thread != thread || facts.root != hwnd) {
+            return Err(TreeError::Gone);
+        }
+        self.tree(hwnd, depth, count)
+    }
+
     /// Does one thing to one element of one window: the element is found again by its runtime id inside that window's own tree, and the call is its pattern
     /// (`IUIAutomationInvokePattern::Invoke`, `TogglePattern::Toggle`, `ExpandCollapsePattern`, `SelectionItemPattern::Select`, `ValuePattern::SetValue`,
     /// `IUIAutomationElement::SetFocus`). It never sends input to the system.
@@ -283,6 +350,93 @@ pub(super) trait Backend {
         Err(DoError::Denied)
     }
 
+    /// Native providers can block resolving a pattern. Check again after resolution, immediately before dispatch.
+    fn checked(&mut self, hwnd: Hwnd, target: &Found, what: &Do, current: impl FnOnce(&Self) -> bool) -> Result<(), DoError>
+    where Self: Sized {
+        if !current(self) {
+            return Err(DoError::Changed);
+        }
+        self.perform(hwnd, &target.runtime_id, what)
+    }
+
     /// Shows, or with none takes away, the one frame that tells the person which element is meant.
     fn highlight(&mut self, _rect: Option<Rect>) {}
+}
+
+#[cfg(test)]
+mod coverage {
+    use super::*;
+
+    #[test]
+    fn translated_and_rescaled_controls_retain_their_local_points() {
+        let window = Rect::new(-1920, -70, 1200, 900);
+        let control = Rect::new(-1890, -10, 120, 45);
+        let logical = window.relative_points(control, 1.5);
+        assert_eq!(logical, Rect::new(420, 160, 800, 600).relative_points(Rect::new(440, 200, 80, 30), 1.0));
+        assert_eq!(control.intersect(&window), Some(control));
+        assert_ne!(window.relative_points(control, 2.0), logical);
+    }
+
+    #[test]
+    fn cancellation_and_both_deadlines_apply_at_the_dispatch_boundary() {
+        assert!(within_approval(100, 110, 10, 111, false));
+        assert!(!within_approval(100, 110, 10, 111, true));
+        assert!(!within_approval(100, 110, 10, 110, false));
+        assert!(!within_approval(100, 111, 10, 120, false));
+        assert!(!within_approval(100, 99, 10, 120, false));
+    }
+
+    #[test]
+    fn provider_replacement_and_motion_in_physical_pixels_reject_the_same_name() {
+        let target = Found { owner_pid: 45, runtime_id: vec![1, 23], role: "Button".into(), name: "Run".into(), id: "run".into(), rect: Rect::new(-115, 49, 75, 30) };
+        let mut item = Element {
+            pid: target.owner_pid, runtime_id: target.runtime_id.clone(), role: target.role.clone(), name: target.name.clone(),
+            automation_id: target.id.clone(), rect: Some(target.rect), enabled: true, ..Default::default()
+        };
+        assert!(target.still_matches(&item));
+        item.rect.as_mut().expect("bounding rectangle").x += 1;
+        assert!(!target.still_matches(&item));
+        item.rect = Some(target.rect);
+        item.runtime_id.reverse();
+        assert!(!target.still_matches(&item));
+        item.runtime_id.reverse();
+        item.pid += 1;
+        assert!(!target.still_matches(&item));
+        item.pid = target.owner_pid;
+        item.password = true;
+        assert!(!target.still_matches(&item));
+    }
+
+    #[test]
+    fn focus_returns_only_from_our_own_foreground_to_the_lent_owner() {
+        let mut front = WindowFacts { hwnd: 8, root: 8, pid: 31, ..Default::default() };
+        let approved = WindowFacts { hwnd: 9, root: 9, pid: 32, thread: 17, enabled: true, visible: true,
+            rect: Rect::new(-900, 12, 300, 80), dpi: 144, ..Default::default() };
+        assert!(may_return(31, &front, &approved, &approved));
+        for change in [
+            |window: &mut WindowFacts| window.hwnd += 1,
+            |window: &mut WindowFacts| window.pid += 1,
+            |window: &mut WindowFacts| window.thread += 1,
+            |window: &mut WindowFacts| window.capture_blocked = true,
+            |window: &mut WindowFacts| window.dpi += 48,
+            |window: &mut WindowFacts| window.rect.x += 1,
+        ] {
+            let mut changed = approved.clone();
+            change(&mut changed);
+            assert!(!may_return(31, &front, &approved, &changed));
+        }
+        front.pid += 10;
+        assert!(!may_return(31, &front, &approved, &approved));
+    }
+
+    #[test]
+    fn narrow_overlay_between_samples_blocks_dispatch() {
+        let target = [Rect::new(-900, 12, 300, 80)];
+        let overlay = |x| Some(WindowFacts { visible: true, rect: Rect::new(x, 12, 1, 80), ..Default::default() });
+        assert!(!clear_to(8, &target, [9, 8], |_| overlay(-899)));
+        assert!(clear_to(8, &target, [9, 8], |_| overlay(-600)));
+        assert!(clear_to(8, &target, [8, 9], |_| overlay(-899)));
+        assert!(!clear_to(8, &target, [9], |_| overlay(-600)));
+        assert!(!clear_to(8, &target, [9, 8], |_| None));
+    }
 }

@@ -102,7 +102,7 @@ impl<B: Backend> Adapter<B> {
 
     /// The tree of the window, read anew.
     fn read(&mut self, identity: &Identity) -> Result<Snapshot, Trouble> {
-        self.backend.tree(identity.hwnd, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS).map_err(|error| match error {
+        self.backend.owned_tree(identity.hwnd, identity.pid, identity.thread, MOST_TREE_DEPTH, MOST_TREE_ELEMENTS).map_err(|error| match error {
             TreeError::Gone => Trouble::End(Refusal::new("window_gone", "that window is gone")),
             TreeError::Denied => Trouble::End(Refusal::new("inaccessible", "Windows does not let Cursio look inside that window")),
             TreeError::Failed(why) => Trouble::Plain(Refusal::new("tree_failed", format!("the window could not be read: {}", said(&why)))),
@@ -268,6 +268,13 @@ impl<B: Backend> Adapter<B> {
         let (live, geometry) = self.failed(&who.lease, vouched)?;
         let read = self.read(identity);
         let snapshot = self.failed(&who.lease, read)?;
+        // Provider calls can pump messages. Never publish a tree for a replaced owner or a former layout.
+        let again = self.vouch(identity, Some(&live.window.class), false);
+        let (_, after) = self.failed(&who.lease, again)?;
+        self.unhalted()?;
+        if after != geometry {
+            return Err(Refusal::new("stale_frame", "the window moved during the look"));
+        }
         let (tree, listed) = lookup::list(&live, &geometry, &snapshot, identity);
         // A tree that is told replaces the one before it, and what was shown on the one before it is no longer anything that the person saw.
         self.take_shown(Some(who.lease.as_str()));
@@ -350,6 +357,9 @@ impl<B: Backend> Adapter<B> {
         let Some(seen) = known.frame.geometry.visible(found.rect) else {
             return Err(Refusal::new("offscreen_element", "most of that element is out of sight: outside its window, or off every monitor"));
         };
+        if !known.frame.listed.iter().any(|entry| entry.runtime_id == found.runtime_id && entry.rect == Some(found.rect)) {
+            return Err(Refusal::new("element_changed", "the element moved since the last look"));
+        }
         // The last look is after the tree was read, so that what changed while it was being read is seen, and it is as close to the call as it can be.
         self.confirm(known, lease, Some(&seen.parts))?;
         Ok((live, found, seen))
@@ -370,6 +380,8 @@ impl<B: Backend> Adapter<B> {
             lease: work.who.lease.clone(),
             frame: work.frame.clone(),
             runtime_id: found.runtime_id.clone(),
+            rect: found.rect,
+            automation_id: found.id.clone(),
             action: work.action.clone(),
             shown_at,
         });
@@ -405,12 +417,26 @@ impl<B: Backend> Adapter<B> {
             return Err(Refusal::new("expired", "what was shown waited too long for the go-ahead: it is shown again"));
         }
         let (_, found, _) = self.sight(&known, work)?;
-        if found.runtime_id != shown.runtime_id {
+        self.unhalted()?;
+        if self.backend.now().saturating_sub(shown.shown_at) > PENDING_FOR_MS {
+            return Err(Refusal::new("expired", "the approval expired while reading the window"));
+        }
+        if found.runtime_id != shown.runtime_id || found.rect != shown.rect || found.id != shown.automation_id {
             return Err(Refusal::new("not_shown", "that is not the element that was shown"));
         }
-        // The last instant: a stop that came while the tree was read is the person's word, and the approval that is spent does not outlive it.
-        self.unhalted()?;
-        let done = self.backend.perform(known.identity.hwnd, &found.runtime_id, &work.action.to_do());
+        // The provider may block again while resolving the pattern.
+        let halts = self.halts;
+        let until = self.until;
+        let done = self.backend.checked(known.identity.hwnd, &found, &work.action.to_do(), |backend| {
+            let Ok((_, geometry)) = vouched(backend, &known.identity, Some(&known.class), true) else { return false };
+            geometry == known.frame.geometry
+                && geometry.visible(found.rect).is_some_and(|seen| presence::uncovered(backend, &known.identity, &seen.parts).is_ok())
+                && super::backend::within_approval(shown.shown_at, backend.now(), PENDING_FOR_MS, until, halts.waiting())
+        });
+        if done == Err(DoError::Changed) {
+            self.unhalted()?;
+            self.confirm(&known, lease, None)?;
+        }
         match done {
             Ok(()) => {}
             Err(DoError::Gone) => return Err(self.settle(lease, Trouble::End(Refusal::new("window_gone", "that window went away before the call")))),

@@ -50,6 +50,8 @@ pub(super) struct Pending {
     pub lease: String,
     pub frame: String,
     pub runtime_id: Vec<i32>,
+    pub rect: super::backend::Rect,
+    pub automation_id: String,
     pub action: Action,
     pub shown_at: u64,
 }
