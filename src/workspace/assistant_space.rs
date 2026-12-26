@@ -520,6 +520,7 @@ impl Workspace {
             || snapshot.active().flat_map(|owner| &owner.bindings).any(|other| other.id != binding.id && other.is_active() && other.conversation.as_ref() == Some(&conversation))
             || !binding.who.account.is_empty() || !binding.who.host.is_empty() || one.talks.agent != binding.who.agent
             || !one.allowed.iter().any(|place| place.project == *project && one.check_use("", std::path::Path::new(&place.root)).is_ok_and(|clear| clear.project == *project))
+            || snapshot.sole_holder_of(&conversation).is_some_and(|(_, held)| held.id != binding.id)
             || (binding.is_active() && snapshot.sole_holder_of(&conversation).is_none_or(|(_, held)| held.id != binding.id))
             || binding.retired.is_some_and(|end| !matches!(end.why, crate::assistants::binding::Ended::Closed))
         {
@@ -528,22 +529,25 @@ impl Workspace {
         let Ok(holder) = self.assistant_holder(&conversation, &binding.who.agent, cx) else {
             return self.space_says(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name), cx);
         };
-        let tab = self.assistants.views.borrow().get(assistant).unwrap_or_default().tab;
-        self.assistants.views.borrow_mut().set(assistant, View { tab, away: true });
-
         if let Some(holder) = holder {
+            let wrong_owner = if binding.is_active() {
+                self.tie_of_pane(holder, &snapshot, cx).as_ref().and_then(|held| held.binding.as_ref()) != Some(&binding.id)
+            } else {
+                self.tie_of_pane(holder, &snapshot, cx).is_some_and(|held| held.assistant != *assistant || held.project != *project)
+            };
+            if wrong_owner || !self.panes.get(&holder).and_then(|pane| pane.terminal.read(cx).chat()?.folder())
+                .is_some_and(|folder| one.check_use("", &folder).is_ok_and(|place| place.project == *project))
+            {
+                return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
+            }
             if binding.is_active() {
-                let held = self.tie_of_pane(holder, &snapshot, cx);
-                if held.as_ref().and_then(|held| held.binding.as_ref()) != Some(&binding.id)
-                    || !self.panes.get(&holder).and_then(|pane| pane.terminal.read(cx).chat()?.folder())
-                        .is_some_and(|folder| one.check_use("", &folder).is_ok_and(|place| place.project == *project))
-                {
-                    return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
-                }
                 self.assistant_visited(&one.id, &binding.id, cx);
             }
             self.space_go_to(holder, window, cx);
+            let tab = self.assistants.views.borrow().get(assistant).unwrap_or_default().tab;
+            self.assistants.views.borrow_mut().set(assistant, View { tab, away: true });
             self.space_leave(holder, cx);
+            self.focus_pane(holder, window, cx);
             return;
         }
         let product = crate::vendors::by_key(&binding.who.agent).and_then(|vendor| crate::sessions::Product::try_from(vendor).ok());
@@ -563,7 +567,10 @@ impl Workspace {
             if binding.is_active() {
                 self.assistant_visited(&one.id, &binding.id, cx);
             }
+            let tab = self.assistants.views.borrow().get(assistant).unwrap_or_default().tab;
+            self.assistants.views.borrow_mut().set(assistant, View { tab, away: true });
             self.space_leave(opened, cx);
+            self.focus_pane(opened, window, cx);
         } else {
             self.space_says(tr_f!("{name} could not be opened", name = one.name), cx);
         }
