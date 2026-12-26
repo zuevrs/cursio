@@ -13057,3 +13057,38 @@ This account cannot use the service. Check your account settings.	У этого 
 
 Needs you ({n})	Ждут вас ({n})
 Results {n}	Результаты {n}
+
+Agent account	Аккаунт агента
+Allowed folder	Разрешённая папка
+Assistant list changes could not be saved	Не удалось сохранить изменения списка ассистентов
+Check locally when this assistant opens or becomes active.	Проверять локально при открытии или активации ассистента.
+Daily review off	Ежедневная проверка выключена
+Daily review on	Ежедневная проверка включена
+Folder unavailable	Папка недоступна
+Last review {when} · To review {count}	Последняя проверка {when} · К просмотру {count}
+No review yet	Проверок ещё не было
+Review pending	Ожидает проверки
+Review unavailable	Проверка недоступна
+Work folder	Рабочая папка
+
+Assistant changed. Preview the template again.	Ассистент изменился. Просмотрите шаблон ещё раз.
+Copy template	Скопировать шаблон
+Exclude fields with private details or credentials	Исключите поля с личными данными или данными для входа
+Exclude instructions	Исключить инструкции
+Exclude name	Исключить имя
+Exclude role	Исключить роль
+Include at least one field. Exclude secrets and long fields.	Включите хотя бы одно поле. Исключите секреты и длинные поля.
+Include instructions	Включить инструкции
+Include name	Включить имя
+Include role	Включить роль
+Included in the copy	В копию войдут
+Included in the draft	В черновик войдут
+Local assistant template	Локальный шаблон ассистента
+No Project, history, memory or access	Без Проекта, истории, памяти и прав доступа
+Only name, role and instructions	Только имя, роль и инструкции
+Open new draft	Открыть новый черновик
+Preview current template	Предпросмотр текущего шаблона
+Review reads the clipboard once	При просмотре буфер обмена читается один раз
+Template copied	Шаблон скопирован
+This field is too long or contains controls	Поле слишком длинное или содержит управляющие символы
+Use a complete v1 or v2 template without secrets. Try again.	Используйте полный шаблон v1 или v2 без секретов и повторите попытку.
