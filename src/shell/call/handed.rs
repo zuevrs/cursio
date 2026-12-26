@@ -94,8 +94,14 @@ impl Shell {
     /// conversation hands over what they said as one who lets the key go does; every other end gives up what was heard (the conversation keeps it for them to write over, as for any that stands still).
     /// The conversation is then where the person is not, unless they are in Cursio: it listens to nothing, and it is not gone on with by itself.
     pub(in crate::shell) fn call_handed_ends(&mut self, press: &Arc<Press>, how: Ending, window: &mut Window, cx: &mut Context<Self>) {
-        if how == Ending::Finish && self.call_is_pushed() {
-            self.call_talk(false, window, cx);
+        if self.call_is_pushed() {
+            // The release can arrive after a focus change and before the next
+            // beat. A normal key-up would finalize the previous pane's audio.
+            if how == Ending::Finish && self.call_can_be_handed_to(press.thread(), cx) {
+                self.call_talk(false, window, cx);
+            } else {
+                self.call_do(window, cx, |turns, now| turns.cancel(now));
+            }
         }
         self.strip_talk = None;
         press.closed();

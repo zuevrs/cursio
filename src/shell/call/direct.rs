@@ -5,7 +5,7 @@ mod delivery;
 
 use super::*;
 use crate::codex_bridge::subscription::assignment::{Request, Status};
-use crate::voice::turns::{Call, Delivery, ReplyTap, Seen};
+use crate::voice::turns::{Call, Delivery, ReplyTap};
 use std::sync::mpsc;
 
 use crate::voice::turns::{SpeechId, Speaker, Spoke};
@@ -53,7 +53,6 @@ struct Job {
     muted: Arc<AtomicBool>,
     reading: Option<ReadingReply>,
     pending: Option<Status>,
-    announced: bool,
     tap: ReplyTap,
     attempt: Attempt,
     notify: mpsc::SyncSender<Status>,
@@ -91,14 +90,16 @@ impl Tasks {
                 reading.step(job.muted.load(Ordering::Acquire), &config.language)
             } else {
                 let events = space.update(cx, |ws, cx| ws.voice_events(pane, cx));
-                match space.read(cx).voice_outcome(pane, job.attempt, cx) {
-                    Some(Outcome::NotSent) => Some(Status::Refused),
-                    Some(Outcome::Unsure) => Some(Status::Check),
-                    _ if delivery::stale(job.sent, Instant::now()) => Some(Status::Check),
-                    _ => events.iter().flat_map(|event| job.tap.observe(event)).find_map(|seen| match seen {
-                        Seen::Replied { text, .. } => {
-                            let line = crate::voice::turns::speakable(&text, 180).text;
-                            if line.trim().is_empty() { return Some(Status::Replied) }
+                let outcome = space.read(cx).voice_outcome(pane, job.attempt, cx);
+                let seen = events.iter().flat_map(|event| job.tap.observe(event));
+                match delivery::response(outcome, seen, delivery::stale(job.sent, Instant::now())) {
+                    delivery::Response::Wait => None,
+                    delivery::Response::Signal(status) => Some(status),
+                    delivery::Response::Read(text) => {
+                        let line = crate::voice::turns::speakable(&text, 180).text;
+                        if line.trim().is_empty() {
+                            Some(Status::Replied)
+                        } else {
                             let mut speaker = crate::voice::turns::system_voice();
                             speaker.call_voice(config);
                             speaker.prepare();
@@ -108,21 +109,13 @@ impl Tasks {
                             });
                             Some(Status::Local)
                         }
-                        Seen::Asks { open: true, .. } => {
-                            if !job.announced { let _ = job.notify.try_send(Status::Approval); }
-                            job.announced = true;
-                            None
-                        }
-                        Seen::Asks { open: false, .. } => { job.announced = false; None }
-                        Seen::Lost { .. } | Seen::Ended { .. } => Some(Status::Check),
-                        _ => None,
-                    }),
+                    }
                 }
             };
             if let Some(result) = status {
                 job.pending = recovery::pending(&job.notify, result);
                 if job.pending.is_some() { return }
-                if result == Status::Local { return }
+                if matches!(result, Status::Local | Status::Approval) { return }
                 self.running = None;
                 space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
             }
@@ -162,7 +155,7 @@ impl Tasks {
         let mut tap = ReplyTap::new();
         self.count += 1;
         tap.arm(TurnId::for_direct(call, self.count), &request.words);
-        self.running = Some(Job { sent: Instant::now(), cancelled: request.cancelled, muted: request.muted, reading: None, pending: None, announced: false, tap, attempt, notify: request.answer });
+        self.running = Some(Job { sent: Instant::now(), cancelled: request.cancelled, muted: request.muted, reading: None, pending: None, tap, attempt, notify: request.answer });
     }
 }
 
@@ -353,10 +346,8 @@ impl Shell {
             self.end_call(window, cx);
             return;
         }
-        let recipient = if tasks {
-            let Some(thread) = self.call_thread_in_front(cx) else { return };
-            Some(thread)
-        } else { None };
+        let Some(thread) = self.call_thread_in_front(cx) else { return };
+        let recipient = tasks.then_some(thread);
         let now = self.call_clock();
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return };
         if direct.stage != Stage::Offer { return }
@@ -385,7 +376,7 @@ impl Shell {
         }
         let owner = self.call_thread_in_front(cx);
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return false };
-        if direct.recipient.is_some() && direct.recipient != owner {
+        if owner.is_none() || (direct.recipient.is_some() && direct.recipient != owner) {
             self.end_call(window, cx);
             return false;
         }
@@ -439,11 +430,14 @@ impl Shell {
                 seat.begun.get_or_insert(now);
                 seat.over = None;
             } else {
+                // A new transport cannot recover the answer channel of an
+                // accepted turn. Leave its work visible in the original Thread.
+                let outstanding = direct.tasks.running.is_some();
                 direct.tasks.clear(seat, cx);
                 direct.channel = None;
                 direct.checking = None;
                 direct.checked = None;
-                if direct.recovery.retry(stage == Stage::Failed, direct.control.is_some()) {
+                if direct.recovery.retry(stage == Stage::Failed, direct.control.is_some() || outstanding) {
                     direct.stage = Stage::Connecting;
                     if direct.context.is_some() {
                         if !direct.ask(seat, now, cx) { direct.fail() }
@@ -461,7 +455,10 @@ impl Shell {
         if !direct.busy() {
             direct.tasks.clear(seat, cx);
         }
-        if direct.stage == Stage::Listening && let Some(thread) = owner.as_deref()
+        // A history recheck is asynchronous. Keep collecting the tapped
+        // reply, but do not admit work until the relay confirms the grant.
+        if direct.stage == Stage::Listening && (direct.checking.is_none() || direct.tasks.running.is_some())
+            && let Some(thread) = owner.as_deref()
             && (direct.control.as_ref().is_some_and(|c| c.current() && c.thread == thread)
                 || (direct.control.is_none() && direct.recipient.as_deref() == Some(thread))) {
             direct.tasks.step(seat, thread, &self.config.voice, cx);
