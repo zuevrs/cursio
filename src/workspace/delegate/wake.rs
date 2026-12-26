@@ -197,6 +197,11 @@ impl Wake for Engine {
         history::rows(&book, tasks.all(), &people, who)
     }
 
+    fn project_runs(&self, who: &AssistantId, project: &crate::assistants::id::ProjectId, tasks: &[crate::assistant_tasks::record::Operation]) -> Vec<Row> {
+        let book = self.triggers.read();
+        history::project_runs(&book, tasks, &self.stores.people.read(), who, project)
+    }
+
     fn act(&self, id: &TriggerId, what: Do, now: i64) -> Result<(), WakeFault> {
         self.asking(|driver| match what {
             Do::Try => said(driver.run_now(id, Cause::Trial, now)?),

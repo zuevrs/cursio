@@ -855,6 +855,10 @@ impl Wake for Fake {
         vec![Wakes { status: status(self.first.get(), who, &self.id), preview: Ok(preview(self.first.get())) }]
     }
 
+    fn project_runs(&self, _: &AssistantId, _: &ProjectId, _: &[crate::assistant_tasks::record::Operation]) -> Vec<Row> {
+        Vec::new()
+    }
+
     fn rows(&self, _: &AssistantId) -> Vec<Row> {
         self.rows.clone()
     }

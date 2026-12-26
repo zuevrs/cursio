@@ -148,9 +148,8 @@ impl Workspace {
             .assistants
             .notes
             .wake
-            .rows(&one.id)
+            .project_runs(&one.id, &tie.project, tasks.all())
             .into_iter()
-            .filter(|row| !row.id.starts_with("task:") && row.source.as_ref().is_none_or(|source| source.task.is_none()))
             .map(|row| {
                 let ink = match row.outcome.kind() {
                     crate::assistant_memory::history::Kind::Worked => Ink::Good,

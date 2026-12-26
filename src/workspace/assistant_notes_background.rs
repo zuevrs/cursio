@@ -158,6 +158,8 @@ pub(super) trait Wake {
     fn shown(&self, who: &AssistantId, now: i64) -> Vec<Wakes>;
     /// What `who` did: one row for each run or event that was left, newest first.
     fn rows(&self, who: &AssistantId) -> Vec<Row>;
+    /// The Project history has its own task rows and cannot show runs from other Projects.
+    fn project_runs(&self, who: &AssistantId, project: &ProjectId, tasks: &[crate::assistant_tasks::record::Operation]) -> Vec<Row>;
     /// A person's press. What is refused comes back as it was said.
     fn act(&self, id: &TriggerId, what: Do, now: i64) -> Result<(), WakeFault>;
     /// Adds the background work that `ask` says to `who`, SWITCHED OFF, and says which it is. What is refused comes back as it was said, and nothing is made then.

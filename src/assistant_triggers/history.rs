@@ -122,6 +122,21 @@ pub fn newest(mut rows: Vec<Row>, most: usize) -> Vec<Row> {
     rows
 }
 
+/// The Project page already has a row for each of its tasks. Keep only wakes that did not make a task,
+/// and match the Project before applying the history limit. A deleted trigger leaves its receipt in the
+/// full journal, but no longer tells us which Project should show it.
+pub fn project_runs(book: &Book, tasks: &[Operation], people: &Snapshot, assistant: &AssistantId, project: &crate::assistants::id::ProjectId) -> Vec<Row> {
+    let mut runs = Vec::new();
+    for receipt in book.receipts().iter().filter(|receipt| &receipt.assistant == assistant) {
+        let Some(trigger) = book.get(&receipt.trigger) else { continue };
+        if &trigger.assistant != assistant || &trigger.project != project || receipt.task_in(tasks).is_some() {
+            continue;
+        }
+        runs.push(row_of_receipt(receipt, Some(trigger), None, people));
+    }
+    newest(runs, MOST_ROWS)
+}
+
 /// The history of `assistant`: a row for each wake of its triggers that is kept and for each task that its Threads handed out, the newest first and no more than `MOST_ROWS`. `people` is the assistants as
 /// the file has them now: it decides which rows still lead to a Thread, and never which rows there are. A preview that a person changed before it began was taken back and made again: the file says
 /// what replaced it (`replaced`), so the one that stands is the row of that work and the one that was taken back for it is no second row.

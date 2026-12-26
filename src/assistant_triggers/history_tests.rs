@@ -145,6 +145,24 @@ fn a_wake_is_one_row_with_what_it_cost_where_it_was_said_and_the_way_back_to_its
 }
 
 #[test]
+fn the_project_history_only_adds_its_own_wakes_without_a_task() {
+    let rig = Rig::new("history-project");
+    let id = armed(&rig, "every 1h");
+    assert_eq!(stepped(&rig, T0 + 36 * HOUR + 1_800).missed, 1);
+    let book = rig.book();
+    let tasks = rig.world.tasks.read();
+    let people = rig.world.people.read();
+    let runs = |project| super::history::project_runs(&book, tasks.all(), &people, &rig.world.owner, project);
+    let project = &book.get(&id).unwrap().project;
+    let other = crate::assistants::id::ProjectId::of("", std::path::Path::new("/another-project"));
+    assert!(runs(&other).is_empty());
+    let here = runs(project);
+    assert_eq!(here.len(), 1, "the trial already has a task");
+    assert_eq!(row_of(&here, &id, 2).outcome, Outcome::Asleep);
+    assert_eq!(history(&rig).len(), 2, "the full journal still includes both runs");
+}
+
+#[test]
 fn a_day_of_sleep_and_events_that_were_left_say_why_cost_nothing_and_are_never_told() {
     let rig = Rig::new("history-left");
     let id = armed(&rig, "every 1h");
