@@ -137,7 +137,7 @@ fn a_restart_at_the_grace_boundary_keeps_only_the_latest_due_time() {
 fn what_a_screen_says_is_next_counts_from_where_the_cursor_stands() {
     let spec = spec_of("every 1h");
     assert_eq!(next_due(&spec, &zone(), T0, T0 + 10), Some(T0 + 3600));
-    assert_eq!(next_due(&spec, &zone(), T0 + 7200, T0), Some(T0 + 3600), "a clock that was put back counts from itself");
+    assert_eq!(next_due(&spec, &zone(), T0 + 7200, T0), Some(T0 + 10800), "the driver cannot claim either consumed moment again");
 }
 
 #[test]
@@ -158,4 +158,29 @@ fn a_restart_midweek_finds_the_missed_monday_without_replaying_it() {
     assert_eq!((missed.due, missed.passed, missed.on_time()), (monday, 0, false));
     assert_eq!(moment(&weekly, &zone(), missed.due, thursday), None);
     assert_eq!(moment(&weekly, &zone(), missed.due, monday + 7 * crate::zone::DAY).unwrap().passed, 0);
+}
+
+#[test]
+fn an_extreme_gap_saturates_the_count_but_never_replays_a_partial_batch() {
+    let spec = Spec::Every(973);
+    let now = i64::MAX - 135;
+    let last = moment(&spec, &zone(), i64::MIN + 91, now).unwrap();
+    assert_eq!(last.passed, u32::MAX);
+    assert!((0..973).contains(&last.late));
+    assert_eq!(last.due + last.late, now);
+    assert!(moment(&spec, &zone(), last.due, now).is_none());
+    assert_eq!(next_due(&spec, &zone(), i64::MAX - 26, now), None);
+    for invalid in [0, -17, i64::MIN] {
+        assert!(moment(&Spec::Every(invalid), &zone(), T0, now).is_none());
+    }
+}
+
+#[test]
+fn separate_days_before_the_dense_window_are_counted_without_replaying_them() {
+    let daily = spec_of("daily 13:47");
+    let first = schedule::next_after(&daily, T0, &zone()).unwrap();
+    let later = first + 19 * crate::zone::DAY;
+    let last = moment(&daily, &zone(), first - 61, later + 401).unwrap();
+    assert_eq!((last.due, last.passed), (later, 19));
+    assert!(moment(&daily, &zone(), last.due, later + 402).is_none());
 }

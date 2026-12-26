@@ -289,11 +289,12 @@ impl SettingsView {
         let hint = if voice.speech_service_port == 0 || voice.speech_service_model.trim().is_empty() || voice.speech_service_voice.trim().is_empty() {
             tr!("Set speech_service_port, speech_service_model and speech_service_voice in [voice] before enabling").to_string()
         } else {
-            #[cfg(windows)]
-            let message = tr_f!("Send replies in new calls to 127.0.0.1:{port} for speech. Turning off stops speech and restores System", port = voice.speech_service_port);
-            #[cfg(not(windows))]
-            let message = tr_f!("Send replies in new calls to 127.0.0.1:{port} for speech. Turning off stops speech and restores Piper or System", port = voice.speech_service_port);
-            message
+            let port = voice.speech_service_port;
+            if reply_engine(voice) == engine::Engine::System || cfg!(windows) {
+                tr_f!("Send replies in new calls to 127.0.0.1:{port} for speech. Turning off stops speech and restores System", port = port)
+            } else {
+                tr_f!("Send replies in new calls to 127.0.0.1:{port} for speech. Turn off to stop and return to Piper, or select System afterward", port = port)
+            }
         };
         let told = Some((SharedString::from(hint), self.theme.text_dim));
         self.row_told(tr!(SERVICE_TITLE), told, ENGINE_WORDS, self.switch("voice-speech-service", voice.speech_service_enabled, Pick::SpeechService, cx))
@@ -307,7 +308,7 @@ impl SettingsView {
         let hint = match state {
             Engine::Incomplete => tr!("Check both absolute Piper paths and the .onnx model, or select System"),
             Engine::Unsupported => tr!("Piper requires macOS. This computer uses system voices"),
-            Engine::Piper => tr!("Try runs the configured local model. Read aloud uses the system voice"),
+            Engine::Piper => tr!("Try and Read aloud use Piper. Select System to use installed voices"),
             Engine::System if cfg!(target_os = "macos") && !configured =>
                 tr!("Choose local Piper files below to enable the engine switch"),
             Engine::System => tr!("Installed voices for Thread replies. Codex calls use a separate voice"),

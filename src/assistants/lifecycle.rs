@@ -91,9 +91,12 @@ impl Snapshot {
             let revision = self.get(id).map_or(seen, |one| one.revision);
             self.rename(id, &name, revision, now)?;
         }
-        let held: Vec<String> = self.active().filter(|other| other.scope == scope && &other.id != id).map(|other| names::key(&other.name)).collect();
+        // A peer may have claimed a name and then renamed itself while this one was away.
+        // Apply the same reservation rules to every alias as to the restored display name.
+        let mut former = self.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?.former_names.clone();
+        former.retain(|old| self.name_is_free(&scope, old, Some(id)).is_ok());
         if let Some(one) = self.assistants.iter_mut().find(|one| &one.id == id) {
-            one.former_names.retain(|old| !held.contains(&names::key(old)));
+            one.former_names = former;
         }
         Ok(())
     }

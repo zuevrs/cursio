@@ -485,3 +485,52 @@ fn a_review_survives_reload_but_cannot_be_replayed_after_an_edit(cx: &mut TestAp
     assert_eq!(git(&world.root, &["rev-parse", "HEAD"]).unwrap(), before);
     assert_eq!(std::fs::read(world.root.join("src/lib.rs")).unwrap(), contents);
 }
+
+#[gpui_kit::test]
+fn return_requires_the_current_approval_and_retries_after_local_conflicts(cx: &mut TestAppContext) {
+    let (world, _file) = lab(cx, "review-transfer");
+    if repo(&world).is_none() {
+        return println!("SKIPPED: git is not here");
+    }
+    let path = world.root.join("src/lib.rs");
+    let before = std::fs::read(&path).unwrap();
+    change_line(&world.root, "src/lib.rs", 1, "mine");
+    let mine = std::fs::read(&path).unwrap();
+    let op = begin_edit(cx, &world, "Check the parser");
+    let tree = tree_of(&world, &op);
+    change_line(&tree, "src/lib.rs", 4, "revised");
+    edit_session(cx, &world, CHILD, &op);
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.delegate_ended_for_test(&op, "Finished", window, cx));
+    for _ in 0..8 {
+        settle(cx, world.handle);
+    }
+    use crate::assistant_tasks::evidence::saved::Proof;
+    use super::super::super::evidence::{record_review, decide, destination};
+    let ended = task_of(&world, &op);
+    assert!(!decide(&world.stores, &ended, None, Some("unapproved")));
+    assert!(record_review(&world.stores, &ended, true));
+    let approved = task_of(&world, &op);
+    let proof = Proof::read(&approved).unwrap();
+    use crate::assistant_tasks::evidence::{Facts, assess};
+    use crate::assistant_tasks::evidence::saved::ProjectTree;
+    let facts = Facts { folder: approved.tree, ..Facts::default() };
+    let result = assess(&approved, world.stores.tasks.now(), &world.stores.people, &ProjectTree(&approved), &facts);
+    let target = destination(&approved, &proof, &result).unwrap();
+    assert!(target.plan().is_none());
+    assert_eq!(std::fs::read(&path).unwrap(), mine);
+    std::fs::write(&path, before).unwrap();
+    let preview = target.plan().unwrap();
+    let mut foreign = approved.clone();
+    foreign.account = "different-account".into();
+    let apply = |shown| decide(&world.stores, shown, None, Some(&preview.fingerprint));
+    assert!(!apply(&foreign));
+    std::fs::write(&path, &mine).unwrap();
+    assert!(!apply(&approved));
+    assert_eq!(std::fs::read(&path).unwrap(), mine);
+    git(&world.root, &["restore", "--", "src/lib.rs"]).unwrap();
+    assert!(apply(&approved));
+    assert!(!apply(&approved));
+    let after = task_of(&world, &op);
+    assert!(proof.returned(&after));
+    assert_eq!(std::fs::read(&path).unwrap(), std::fs::read(tree.join("src/lib.rs")).unwrap());
+}

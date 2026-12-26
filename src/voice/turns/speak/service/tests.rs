@@ -101,7 +101,7 @@ fn one_failure_then_a_new_call_only_sends_its_own_text() {
     let id = SpeechId::new(Call::next(), 1);
     let second = source.start(id, "新 \"word\"\n\\", Pace::Fast).unwrap();
     assert_eq!(second.id, id);
-    assert_eq!(second.receive.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).unwrap(), [1, 128, 255, 127]);
+    assert_eq!(second.receive.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).unwrap().unwrap(), [1, 128, 255, 127]);
     worker.join().unwrap();
 }
 
@@ -135,12 +135,12 @@ fn bad_framing_redirects_and_oversize_responses_never_play() {
         &format!("200 OK\r\nX-Long: {}\r\nContent-Length: 2", "b".repeat(17000)),
     ] {
         let wire = format!("HTTP/1.1 {headers}\r\nContent-Type: audio/pcm\r\n\r\nabc");
-        assert!(http::recording(wire.as_bytes()).is_none());
+        assert!(http::recording(wire.as_bytes()).is_err());
     }
     for bytes in [b"".as_slice(), b"\0\0", b"RIFF", b"OggS", b"abc"] {
         let mut wire = format!("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n\r\n", bytes.len()).into_bytes();
         wire.extend_from_slice(bytes);
-        assert!(http::recording(wire.as_slice()).is_none());
+        assert!(http::recording(wire.as_slice()).is_err());
     }
 }
 
@@ -150,16 +150,16 @@ fn fixed_and_chunked_pcm_preserve_the_same_samples() {
     let prefix = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n";
     let mut fixed = format!("{prefix}Content-Length: {}\r\n\r\n", pcm.len()).into_bytes();
     fixed.extend_from_slice(&pcm);
-    assert_eq!(http::recording(fixed.as_slice()), Some(pcm.clone()));
+    assert_eq!(http::recording(fixed.as_slice()).unwrap(), pcm.clone());
     let mut chunks = format!("{prefix}Transfer-Encoding: chunked\r\n\r\n").into_bytes();
     for part in pcm.chunks(5) {
         chunks.extend_from_slice(format!("{:x}\r\n", part.len()).as_bytes());
         chunks.extend_from_slice(part);
         chunks.extend_from_slice(b"\r\n");
     }
-    assert!(http::recording(chunks.as_slice()).is_none());
+    assert!(http::recording(chunks.as_slice()).is_err());
     chunks.extend_from_slice(b"0\r\n\r\n");
-    assert_eq!(http::recording(chunks.as_slice()), Some(pcm));
+    assert_eq!(http::recording(chunks.as_slice()).unwrap(), pcm);
 }
 
 #[test]
@@ -185,7 +185,7 @@ fn two_calls_keep_separate_sockets_and_cancellation() {
     assert!(body.contains("south") && !body.contains("north") && body.contains("baritone"));
     drop(earlier);
     second.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/pcm\r\nContent-Length: 4\r\n\r\n\x02\x01\xff\xff").unwrap();
-    assert_eq!(later.receive.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).unwrap(), [2, 1, 255, 255]);
+    assert_eq!(later.receive.recv_timeout(crate::testkit::slack_for(Duration::from_secs(3))).unwrap().unwrap(), [2, 1, 255, 255]);
 }
 
 #[test]
@@ -251,4 +251,28 @@ fn the_call_owns_its_route_until_revoked_and_never_redirects_a_sample() {
     }
     call.speak(a, "restored", "en").unwrap();
     assert!(matches!(call.poll().as_slice(), [(_, Spoke::Finished)]));
+}
+
+#[test]
+fn mislabeled_audio_fails_before_output_and_a_fresh_reply_has_its_own_samples() {
+    // Simulate the worker boundary. No service, audio device or installed voice.
+    let queued = |payload: &[u8]| {
+        let mut wire = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n\r\n", payload.len()
+        ).into_bytes();
+        wire.extend_from_slice(payload);
+        let (send, receive) = mpsc::channel();
+        send.send(http::recording(wire.as_slice())).unwrap();
+        Reply {
+            id: SpeechId::new(Call::next(), 1), began: None, receive, socket: Arc::default(),
+            until: Instant::now() + crate::testkit::slack_for(Duration::from_secs(3)), output: None,
+        }
+    };
+    let mut broken = queued(b"fLaC\x00\x00\x00\x22");
+    let later = queued(&[17, 93, 0, 0, 4, 231]);
+    assert!(matches!(broken.poll(), Some(Spoke::Failed(NoVoice::Failed(_)))));
+    assert!(broken.began.is_none() && broken.output.is_none());
+    drop(broken);
+    assert!(!later.socket.lock().unwrap().stopped);
+    assert_eq!(later.receive.try_recv().unwrap().unwrap(), [17, 93, 0, 0, 4, 231]);
 }

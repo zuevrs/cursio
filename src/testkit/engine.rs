@@ -315,6 +315,8 @@ pub(crate) mod welcome {
     }
 }
 pub(crate) mod win_install {
+    #[cfg(windows)]
+    pub(crate) use crate::win_install::beside::{begin_restart, check};
     pub(crate) use crate::win_install::{UNDER_LOCAL, launcher_text};
 }
 pub(crate) mod wire {

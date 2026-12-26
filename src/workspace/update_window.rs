@@ -226,11 +226,12 @@ pub(super) struct Inside {
     /// The language of the new build, once it is there: where a restart that was stopped at its last look goes back to.
     readied: Option<Language>,
     verified_mac: Option<crate::mac_install::Verified>,
+    verified_win: Option<crate::update_check::lineage::Origin>,
 }
 
 impl Inside {
     pub(super) fn new(version: &str, phase: Phase) -> Inside {
-        Inside { version: version.to_string(), phase, task: None, look: None, by_hand: false, asked: None, shown: None, confirmed: None, comments_yes: None, waited: None, readied: None, verified_mac: None }
+        Inside { version: version.to_string(), phase, task: None, look: None, by_hand: false, asked: None, shown: None, confirmed: None, comments_yes: None, waited: None, readied: None, verified_mac: None, verified_win: None }
     }
 
     /// Whether the card offers the page of the release as a second way: the update has stopped, and on a failure that a download by hand can help.
@@ -238,6 +239,8 @@ impl Inside {
         self.by_hand && matches!(self.phase, Phase::Failed(_))
     }
 }
+
+const RELEASE_CHANGED: &str = tr_const!("The available update changed. Check the version and try again.");
 
 impl Notice {
     /// The update from the window that is about the version of this row: none for any other row, and none for another version.
@@ -363,6 +366,9 @@ impl Workspace {
     /// where this build holds the release key, its signed list, and takes it again if the disk changed it, so that nothing is opened, and nothing is put in place, that was not checked at this
     /// press; under way, the end of the download goes on from here (`update_inside_file`); otherwise it is asked for now, whatever the switch for downloads says.
     fn update_inside_begin(&mut self, row: &Newer, cx: &mut Context<Self>) {
+        if self.update_is_leaving() {
+            return;
+        }
         self.update.inside = Some(Inside::new(&row.newest, Phase::File));
         if !self.update_download_begin(true, cx) {
             self.update_inside_failed(tr!("the download could not be started").to_string(), cx);
@@ -375,6 +381,10 @@ impl Workspace {
     pub(super) fn update_inside_file(&mut self, unlooked: Option<&'static str>, cx: &mut Context<Self>) {
         if !self.update.inside.as_ref().is_some_and(|inside| inside.phase == Phase::File) {
             return;
+        }
+        let wanted = self.update.record.newer_than(&self.update.installed);
+        if self.update.inside.as_ref().map(|inside| inside.version.as_str()) != wanted {
+            return self.update_inside_failed(tr!(RELEASE_CHANGED).to_string(), cx);
         }
         let standing = self.update.standing.clone();
         if let (Standing::Whole(_), Some(words)) = (&standing, unlooked) {
@@ -409,9 +419,13 @@ impl Workspace {
             if this.update(cx, |this, cx| this.update_inside_step(Phase::Check, cx)).is_err() {
                 return;
             }
-            let checked = cx.background_executor().spawn(async move { beside::check(&install, &version, crate::wire::VERSION, says::ask) }).await;
+            let checked = cx.background_executor().spawn(async move { beside::check_restart(&install, &version, crate::wire::VERSION, says::ask) }).await;
             let _ = this.update(cx, |this, cx| match checked {
-                Ok(checked) => this.update_inside_ready(&checked, cx),
+                Ok((checked, origin)) => {
+                    let Some(inside) = this.update.inside.as_mut().filter(|inside| inside.version == checked.version) else { return };
+                    inside.verified_win = Some(origin);
+                    this.update_inside_ready(&checked, cx);
+                }
                 Err(words) => this.update_inside_failed(words, cx),
             });
         });
@@ -580,18 +594,23 @@ impl Workspace {
     /// started and this window ends. Where the panes are to end they end first, so that the new build does not meet the old server; where they stay, the layout is saved first,
     /// so that the new window reads what this one leaves.
     pub(super) fn update_inside_leave(&mut self, end_panes: bool, cx: &mut Context<Self>) {
+        let wanted = self.update.record.newer_than(&self.update.installed);
+        if self.update.inside.as_ref().is_none_or(|inside| Some(inside.version.as_str()) != wanted) {
+            return;
+        }
         if !self.update_inside_may_leave(end_panes, cx) {
             return;
         }
         let Some(install) = self.update.install.clone() else { return self.update_inside_leave_mac(end_panes, cx) };
         let Some(inside) = self.update.inside.as_mut().filter(|inside| matches!(inside.phase, Phase::Ready(_))) else { return };
         let version = inside.version.clone();
+        let origin = inside.verified_win.clone();
         inside.phase = Phase::Leaving;
         cx.notify();
         let task = cx.spawn(async move |this, cx| {
             let (put, wanted) = (install.clone(), version.clone());
             // The pointers are read before they are moved: where the last look before the restart refuses it, they are given back as they were (`update_inside_go`).
-            let switched = cx.background_executor().spawn(async move { beside::begin_restart(&put, &wanted) }).await;
+            let switched = cx.background_executor().spawn(async move { beside::begin_checked(&put, &wanted, origin.as_ref()) }).await;
             let (restart, applied) = match switched {
                 Ok(pair) => pair,
                 Err(words) => {
@@ -626,6 +645,11 @@ impl Workspace {
     /// found out before anything is ended.
     fn update_inside_go(&mut self, install: &crate::win_install::Install, restart: &beside::Restart, end_panes: bool, cx: &mut Context<Self>) -> bool {
         let failed = |words| restart.failed_restart(words);
+        let offered = self.update.record.newer_than(&self.update.installed);
+        if self.update.inside.as_ref().is_none_or(|inside| Some(inside.version.as_str()) != offered) {
+            self.update_inside_failed(failed(tr!(RELEASE_CHANGED).to_string()), cx);
+            return false;
+        }
         if !install.stub().symlink_metadata().is_ok_and(|meta| meta.is_file()) {
             let words = tr_f!("{stub} is not beside the builds, so run the setup again", stub = crate::win_install::STUB);
             self.update_inside_failed(failed(words), cx);

@@ -21,7 +21,7 @@ pub(super) fn lead_of(page: Page) -> &'static str {
         Page::Appearance => tr!("Theme, tabs, size, icons and style."),
         Page::Notifications => tr!("When an agent finishes or needs you."),
         Page::Shortcuts => tr!("Global keys and the key of each command."),
-        Page::Dictation => tr!("Type by voice into the focused pane."),
+        Page::Dictation => tr!("Choose a microphone for dictation and a voice for calls and reading aloud."),
         Page::Projects => first_sentence(roots::what_it_is()),
         Page::Terminal => tr!("Copy, scrolling, history, colors and font."),
         Page::Agents => tr!(catalogue_page::rows::SENTENCE),

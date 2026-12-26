@@ -9,7 +9,7 @@ use super::*;
 use crate::launch_record::{self, Begin, Offer};
 use crate::testkit::scratch::Scratch;
 use crate::update_tried;
-use crate::win_install::beside::begin_restart;
+use crate::testkit::win_install::begin_restart;
 use std::cell::Cell;
 use std::os::windows::fs::OpenOptionsExt as _;
 

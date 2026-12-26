@@ -208,6 +208,16 @@ impl ReplyTap {
 
     /// What one more event of the Thread means for the turn that is waited for.
     pub fn observe(&mut self, event: &Event) -> Vec<Seen> {
+        self.follow(event, false)
+    }
+
+    /// The direct reader cannot retract a phrase. It sends a new turn only
+    /// into an idle Thread and must never attach to another queued message.
+    pub(crate) fn observe_direct(&mut self, event: &Event) -> Vec<Seen> {
+        self.follow(event, true)
+    }
+
+    fn follow(&mut self, event: &Event, direct: bool) -> Vec<Seen> {
         // A Thread that is told again from the beginning, cut, begun again or over has no turn that can be followed through it.
         if let Some(why) = lost_by(event) {
             return self.lose(why);
@@ -216,11 +226,12 @@ impl ReplyTap {
         match &mut self.state {
             State::Off => {}
             State::Armed { turn, text, behind } => match event {
-                Event::User { text: echoed, queued: false, .. } if echoes(echoed, text) => {
+                Event::User { text: echoed, queued: false, .. } if matches_request(echoed, text, direct) => {
                     let turn = *turn;
                     seen.push(Seen::Took { turn, queued: false });
                     self.state = State::Ours { turn, said: Said::default(), asks: BTreeSet::new() };
                 }
+                Event::User { .. } if direct => return self.lose(Lost::Interleaved),
                 Event::User { text: echoed, queued: true, .. } if echoes(echoed, text) => {
                     let turn = *turn;
                     seen.push(Seen::Took { turn, queued: true });
@@ -250,6 +261,9 @@ impl ReplyTap {
                 said.keeps_track_of_calls(event);
                 match event {
                     Event::Said { text, fresh } => said.push(text, *fresh),
+                    // A change back to reasoning ends a progress message,
+                    // even if the next answer arrives as continuation pieces.
+                    Event::Thought { .. } if direct => said.step(),
                     Event::Thought { .. } => said.thinks(),
                     // Told beside the agent's words and no step of its own: the Thread draws the plan and the helper's card apart from its message, and no row for the to-do call.
                     Event::Plan { .. } | Event::ToolBegan { parent: Some(_), .. } => said.aside(),
@@ -296,7 +310,9 @@ impl ReplyTap {
                     }
                     _ => {}
                 }
-                seen.extend(said.early(turn, event, goes_on));
+                if !direct {
+                    seen.extend(said.early(turn, event, goes_on));
+                }
             }
         }
         seen
@@ -327,6 +343,12 @@ fn lost_by(event: &Event) -> Option<Lost> {
 }
 
 /// Whether what the Thread echoed is the message that was handed to it: the words may have a note before them and spaces that differ.
+fn matches_request(echoed: &str, ours: &str, direct: bool) -> bool {
+    if !direct { return echoes(echoed, ours) }
+    let ours = squeezed(ours);
+    !ours.is_empty() && (squeezed(echoed) == ours || squeezed(crate::chat_restart::displayed_user_text(echoed)) == ours)
+}
+
 fn echoes(echoed: &str, ours: &str) -> bool {
     let ours = squeezed(ours);
     !ours.is_empty() && squeezed(echoed).contains(&ours)

@@ -72,13 +72,13 @@ fn a_trigger_that_is_on_says_what_it_waits_for_and_when_it_is_next_due() {
 }
 
 #[test]
-fn a_clock_that_was_put_back_shows_the_next_moment_from_where_it_stands() {
+fn a_clock_that_was_put_back_shows_the_first_unconsumed_moment() {
     let mut book = bare();
     let id = bare_trigger(&mut book, &someone(), "every 1h", plenty());
     let n = woken(&mut book, &id, T0 + 3600);
     finish(&mut book, &id, n);
     let back = T0 + 600;
-    assert_eq!(shown(&book, &id, back).next, Next::At(back + 3600));
+    assert_eq!(shown(&book, &id, back).next, Next::At(T0 + 7200));
 }
 
 #[test]
@@ -106,6 +106,7 @@ fn what_was_left_says_why_and_the_last_run_is_still_the_last_run() {
     assert!(last.words.starts_with("a limit of runs is used"), "{}", last.words);
     assert_eq!(status.last_run.unwrap().stage, Stage::Finished, "a left event is no run");
     assert_eq!(status.said, Said::Skipped(Skip::Limit));
+    assert_eq!(status.counts.held, Some((T0 + 7200, 1)));
     assert_eq!((status.counts.invoked, status.counts.skipped, status.counts.today), (1, 1, 1));
 }
 
@@ -274,4 +275,57 @@ fn every_trigger_is_shown_in_the_order_it_was_made_and_an_unknown_one_is_not_sho
     let all = book.statuses(T0, |_| Looked::default());
     assert_eq!(all.iter().map(|status| &status.id).collect::<Vec<_>>(), vec![&first, &second]);
     assert!(book.status(&TriggerId::fresh(|_| false).unwrap(), T0, Looked::default()).is_none());
+}
+
+#[test]
+fn a_long_hold_is_consumed_once_and_a_later_claim_ends_the_offer_only_here() {
+    let mut book = bare();
+    let owner = someone();
+    let quota = Quota { at_once: 1, ..plenty() };
+    let id = bare_trigger(&mut book, &owner, "every 37m", quota);
+    let other = bare_trigger(&mut book, &owner, "every 49m", quota);
+    let step = 37 * 60;
+    let n = woken(&mut book, &id, T0 + step);
+    let mut handled = T0 + step;
+    let mut total = 0;
+    for passed in [6, 0, 3] {
+        handled += (i64::from(passed) + 1) * step;
+        let mut want = time_want(&book, &id, handled);
+        want.passed = passed;
+        assert!(matches!(book.decide(&want, &Caps::default(), handled).unwrap(), Decision::Held(_)));
+        assert_eq!(book.decide(&want, &Caps::default(), handled).unwrap(), Decision::Duplicate);
+        total += passed + 1;
+        let status = shown(&book, &id, handled);
+        assert_eq!((status.counts.held, status.counts.skipped, status.counts.repeats), (Some((handled, total)), total, 0));
+        assert_eq!(status.next, Next::At(handled + step));
+        assert_eq!(shown(&book, &other, handled).counts.held, None);
+    }
+    finish(&mut book, &id, n);
+    assert_eq!(shown(&book, &id, handled).counts.held, Some((handled, total)));
+    let mut check = time_want(&book, &id, handled);
+    check.cause = Cause::Manual;
+    check.advance = Advance::Nothing;
+    check.key = format!("hand:{}", handled + 1);
+    check.passed = 0;
+    assert!(matches!(book.decide(&check, &Caps::default(), handled + 1).unwrap(), Decision::Go(_)));
+    let checked = shown(&book, &id, handled + 2);
+    check.key = format!("hand:{}", handled + 2);
+    assert!(matches!(book.decide(&check, &Caps::default(), handled + 2).unwrap(), Decision::Held(_)));
+    assert_eq!((checked.counts.held, checked.next), (None, Next::At(handled + step)));
+}
+
+#[test]
+fn a_check_cannot_overlap_an_unresolved_claim_even_with_parallel_slots() {
+    let (mut book, id) = after(Stage::Claimed, None);
+    let mut check = time_want(&book, &id, T0 + 3682);
+    check.cause = Cause::Manual;
+    check.advance = Advance::Nothing;
+    let slot = book.receipt_slot(&id, 1).unwrap();
+    for stage in [Stage::Claimed, Stage::Running, Stage::Unproven] {
+        book.receipt_mut(slot).stage = stage;
+        assert!(matches!(book.decide(&check, &Caps::default(), T0 + 3682).unwrap(), Decision::Quiet(_)));
+    }
+    book.receipt_mut(slot).stage = Stage::Failed;
+    assert!(matches!(book.decide(&check, &Caps::default(), T0 + 3683).unwrap(), Decision::Go(_)));
+    assert_eq!(book.receipts_of(&id).count(), 2);
 }

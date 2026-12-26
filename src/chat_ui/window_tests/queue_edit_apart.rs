@@ -674,3 +674,27 @@ fn files_with_a_space_brackets_and_cyrillic_letters_in_their_names_stay_with_the
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn an_unavailable_attachment_survives_edit_and_a_stale_row_cannot_replace_it(cx: &mut TestAppContext) {
+    let path = a_file("queued-unmounted.txt");
+    let missing = path.with_extension("unmounted");
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, three_wait(&[&missing]));
+    cx.update_window(handle, |_, window, cx| {
+        let _ = drawn_at(window, cx, 900.0);
+        forget_told();
+        view.update(cx, |view, cx| view.queue_edit(1, "two".into(), names(&[&path]), window, cx));
+        assert!(said_so().is_empty());
+        assert!(!view.read(cx).editing_what_was_said());
+        view.update(cx, |view, cx| view.queue_edit(1, "two".into(), names(&[&missing]), window, cx));
+        assert_eq!(view.read(cx).attached(), names(&[&missing]));
+        assert!(view.read(cx).is_missing(missing.to_str().unwrap()));
+        forget_told();
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert!(said_so().is_empty());
+        assert!(view.read(cx).editing_what_was_said());
+        view.update(cx, |view, cx| view.cancel_edit(window, cx));
+        assert_eq!(said_so(), [said("two", &[&missing]), back_to_second("two")]);
+        assert!(view.read(cx).attached().is_empty());
+    }).unwrap();
+}

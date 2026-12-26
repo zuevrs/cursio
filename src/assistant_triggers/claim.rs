@@ -173,24 +173,42 @@ impl Book {
             let last = self.receipts.iter().rposition(|line| line.trigger == trigger.id);
             let same = last.filter(|slot| {
                 let line = &self.receipts[*slot];
-                want.memory == 0 && line.stage == Stage::Skipped && line.skip == Some(held.skip()) && line.why == words
+                line.n > trigger.cursor.counted_from && want.memory == 0 && line.stage == Stage::Skipped
+                    && line.skip == Some(held.skip()) && line.why == words
             });
             match same {
                 // The same hold, still: one line however many moments it covers, which says how many came after the first (and a change of files, which is looked at again and again, writes nothing).
                 Some(_) if want.defer => {}
                 Some(slot) => {
                     let line = self.receipt_mut(slot);
-                    line.repeats = line.repeats.saturating_add(1);
+                    line.repeats = line.repeats.saturating_add(1).saturating_add(want.passed);
+                    line.at = now;
                     line.cause = want.cause.clone();
                     line.key = want.key.clone();
                     line.settled = Some(now);
                 }
-                None => self.push_skip(at, want.cause.clone(), want.key.clone(), held.skip(), &words, now)?,
+                None => {
+                    self.push_skip(at, want.cause.clone(), want.key.clone(), held.skip(), &words, now)?;
+                    if want.passed > 0 && let Some(line) = self.receipts.last_mut() {
+                        line.repeats = want.passed;
+                    }
+                }
             }
             if !want.defer {
                 self.advance(at, &want.advance, now);
             }
             return Ok(Decision::Held(held));
+        }
+        // A recovery check answers one offer. Two windows may see it before either
+        // writes its claim, even when the automatic quota permits parallel work.
+        if want.cause == Cause::Manual {
+            if want.active.trigger > 0 || self.open_of(&trigger.id).next().is_some() {
+                return Ok(Decision::Quiet("a run is already open"));
+            }
+            let previous = self.receipts.iter().rev().find(|line| line.trigger == trigger.id && line.is_run());
+            if previous.is_some_and(|line| line.stage == Stage::Unproven) {
+                return Ok(Decision::Quiet("the previous start is uncertain"));
+            }
         }
         let n = self.take_number(at);
         let why = if !want.note.is_empty() {
@@ -214,7 +232,8 @@ impl Book {
             native: None,
             settled: None,
             spent: None,
-            repeats: 0,
+            // Settlement replaces the reason with the outcome. Keep the earlier slots in history.
+            repeats: if matches!(want.cause, Cause::Time { .. }) { want.passed } else { 0 },
             told_decision: false,
             told_result: false,
             other: Map::new(),

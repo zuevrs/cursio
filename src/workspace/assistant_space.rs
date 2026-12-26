@@ -17,6 +17,8 @@ mod recovery;
 mod rejoin;
 pub(super) mod run_history;
 mod run_links;
+mod task_links;
+mod task_route;
 pub(super) use rejoin::pending;
 pub(super) use recovery::source_is_current;
 use crate::assistant_space::messages::saved;
@@ -346,22 +348,38 @@ impl Workspace {
             }
             SpaceAct::Open(Go::Decisions) => self.open_assistant_notes_in(tie.assistant.clone(), super::assistant_notes::View::Decisions, Some(&tie.project), window, cx),
             SpaceAct::Open(Go::Background(id)) => self.open_background_run(tie.assistant, &tie.project, id, window, cx),
-            SpaceAct::Open(Go::Task(key)) => {
-                let task = OperationId::parse(&key).and_then(|id| self.delegate.stores.tasks.read().get(&id).cloned());
-                if let Some(task) = task.filter(|task| task.owner == tie.assistant && task.project == tie.project
-                    && task.place.is_some() && task.is_settled() && task.outcome == Some(crate::assistant_tasks::phase::Outcome::Done)
-                    && task.report.as_ref().is_some_and(|report| report.kind == crate::assistant_tasks::record::Kind::Result))
-                {
-                    self.delegate_saved_result(pane, task, cx);
+            SpaceAct::Open(Go::Task(key)) => self.open_task_row(pane, &tie, &key, window, cx),
+            SpaceAct::Open(Go::TaskThread { key, stamp, source }) => self.result_thread(pane, &key, &stamp, Some(source), window, cx),
+            SpaceAct::Open(Go::TaskReport { key, stamp, details }) => {
+                if details {
+                    self.result_thread(pane, &key, &stamp, None, window, cx);
+                } else if let Some(task) = self.receipt_task(pane, &key, &stamp, cx) {
+                    self.open_task_record(pane, &tie, task, window, cx);
                 } else {
-                    self.space_open_task(pane, &tie, &key, window, cx);
+                    self.space_says(tr!("That task is not there any more").to_string(), cx);
                 }
             }
-            SpaceAct::Open(Go::TaskThread(key)) => self.space_open_task(pane, &tie, &key, window, cx),
             SpaceAct::Open(Go::Conversation(binding)) => self.space_open_conversation(pane, &tie, &binding, window, cx),
             SpaceAct::Open(Go::Message(target)) => self.space_open_message(pane, &target, window, cx),
             SpaceAct::Open(Go::Nowhere) => {}
         }
+    }
+
+    fn open_task_row(&mut self, pane: PaneId, tie: &super::assistants::Of, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let task = OperationId::parse(key).and_then(|id| self.delegate.stores.tasks.read().get(&id).cloned());
+        if let Some(task) = task.filter(|task| task.owner == tie.assistant && task.project == tie.project) {
+            self.open_task_record(pane, tie, task, window, cx);
+        } else {
+            self.space_says(tr!("That task is not there any more").to_string(), cx);
+        }
+    }
+
+    fn open_task_record(&mut self, pane: PaneId, tie: &super::assistants::Of, task: crate::assistant_tasks::record::Operation, window: &mut Window, cx: &mut Context<Self>) {
+        if task.place.is_some() && task.is_settled() && task.outcome == Some(crate::assistant_tasks::phase::Outcome::Done)
+            && task.report.as_ref().is_some_and(|report| report.kind == crate::assistant_tasks::record::Kind::Result) {
+            return self.delegate_saved_result(pane, task, cx);
+        }
+        self.follow_task(pane, tie, task, window, cx);
     }
 
     /// A line of a task was pressed: the record is read again, and only a task that this assistant still owns in this Project is gone to. A question is asked in the Thread of the task. A yes, or what became of a
@@ -375,9 +393,13 @@ impl Workspace {
         if task.owner != tie.assistant || task.project != tie.project {
             return self.space_says(tr!("That task is not this assistant's in this Project").to_string(), cx);
         }
+        self.follow_task(pane, tie, task, window, cx);
+    }
+
+    fn follow_task(&mut self, pane: PaneId, tie: &super::assistants::Of, task: crate::assistant_tasks::record::Operation, window: &mut Window, cx: &mut Context<Self>) {
         // The conversation that handed it over, where this Computer holds it open, and the Thread of the work, where there is one.
-        let caller = self.delegate_parent_of(&task.caller, cx);
-        let helper = task.child.as_ref().filter(|_| task.host.is_empty()).and_then(|child| self.delegate_pane_of(&child.native, &task.executor.agent, cx));
+        let caller = self.assistant_task_destination(&task, true, cx);
+        let helper = self.assistant_task_destination(&task, false, cx);
         if caller == Some(pane) {
             if self.task_review(pane, &task, window, cx) {
                 return;
@@ -393,14 +415,11 @@ impl Workspace {
         }
         match Stand::of(&task) {
             Stand::NeedsYou(Need::Answer) => match helper {
-                Some(helper) => self.space_go_to(helper, window, cx),
+                Some(helper) => self.task_jump(helper, window, cx),
                 None => self.space_says(tr!("The Thread that asked is not open here").to_string(), cx),
             },
             Stand::NeedsYou(_) => match caller {
-                Some(caller) => {
-                    self.space_go_to(caller, window, cx);
-                    self.space_leave(caller, cx);
-                }
+                Some(caller) => self.task_jump(caller, window, cx),
                 None if Stand::of(&task) == Stand::NeedsYou(Need::Yes) && task.caller.binding.is_some() => {
                     self.recover_proposal(pane, tie, &task, window, cx);
                 }
@@ -417,8 +436,8 @@ impl Workspace {
                     task.report.is_some() && chat.is_some_and(|chat| chat.update(cx, |chat, cx| chat.show_report(&key, cx).is_some()))
                 });
                 match (told, helper) {
-                    (Some(caller), _) => self.space_go_to(caller, window, cx),
-                    (None, Some(helper)) => self.space_go_to(helper, window, cx),
+                    (Some(caller), _) => self.task_jump(caller, window, cx),
+                    (None, Some(helper)) => self.task_jump(helper, window, cx),
                     (None, None) if task.report.is_some() => self.delegate_saved_result(pane, task, cx),
                     (None, None) => self.space_says(tr!("There is nothing to open for this task").to_string(), cx),
                 }
@@ -621,6 +640,20 @@ impl Workspace {
         self.focus_pane(pane, window, cx);
     }
 
+    fn single_local_session(&self, session: &str, found: bool, cx: &gpui_kit::App) -> bool {
+        let count = |workspace: &Workspace| {
+            workspace.panes.values().filter(|pane| {
+                Self::session_at_work(pane.terminal.read(cx)) == Some(session)
+            }).count()
+        };
+        let home = self.agent.as_ref().and_then(|home| home.workspace.upgrade());
+        let root = home.as_ref().map_or(&*self, |home| home.read(cx));
+        let own = self.agent.as_ref().and_then(|home| home.own);
+        let elsewhere = home.is_some() && count(root) > 0
+            || root.agent_window_workspaces().into_iter().any(|moved| Some(moved.entity_id()) != own && count(moved.read(cx)) > 0);
+        rejoin::unique(count(self), found, elsewhere)
+    }
+
     pub(super) fn open_selected_thread(&mut self, assistant: &AssistantId, project: &crate::assistants::id::ProjectId,
         binding_id: &str, home_page: bool, window: &mut Window, cx: &mut Context<Self>)
     {
@@ -645,17 +678,7 @@ impl Workspace {
         let Ok(holder) = self.assistant_holder(&conversation, &binding.who.agent, cx) else {
             return self.space_says(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name), cx);
         };
-        let count = |workspace: &Workspace| {
-            workspace.panes.values().filter(|pane| {
-                Self::session_at_work(pane.terminal.read(cx)) == Some(conversation.as_str())
-            }).count()
-        };
-        let home = self.agent.as_ref().and_then(|home| home.workspace.upgrade());
-        let root = home.as_ref().map_or(&*self, |home| home.read(cx));
-        let own = self.agent.as_ref().and_then(|home| home.own);
-        let elsewhere = home.is_some() && count(root) > 0
-            || root.agent_window_workspaces().into_iter().any(|moved| Some(moved.entity_id()) != own && count(moved.read(cx)) > 0);
-        if !rejoin::unique(count(self), holder.is_some(), elsewhere) {
+        if !self.single_local_session(&conversation, holder.is_some(), cx) {
             return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
         }
         if let Some(holder) = holder {

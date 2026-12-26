@@ -7,6 +7,12 @@
 //! away, so they never wait for a request that is in the middle of the window.
 
 mod after;
+mod delegation;
+#[cfg(test)]
+mod delegation_tests;
+mod scope;
+pub(super) use delegation::Delegation;
+pub(crate) use delegation::DelegatedTurn;
 mod replay;
 mod signal;
 mod spoken;
@@ -105,7 +111,7 @@ impl VoicePress<'_> {
 impl Drop for VoicePress<'_> {
     fn drop(&mut self) {
         let mut desk = self.controller.desk.locked();
-        if desk.voice_press == Some(self.epoch) {
+        if desk.voice_press.is_some_and(|(epoch, _)| epoch == self.epoch) {
             desk.voice_press = None;
         }
     }
@@ -437,10 +443,13 @@ impl Controller {
     pub(super) fn begin_voice_press(&self, thread: &str, id: &str) -> Option<VoicePress<'_>> {
         let mut desk = self.desk.locked();
         let lease = desk.lease.as_ref()?;
-        if lease.thread != thread || lease.id != id || lease.pause.is_some() || desk.voice_press == Some(desk.epoch) {
+        if lease.thread != thread || lease.id != id || lease.pause.is_some() || desk.voice_press.is_some_and(|(epoch, _)| epoch == desk.epoch) {
             return None;
         }
-        desk.voice_press = Some(desk.epoch);
+        if let Some(plan) = desk.delegated.get_mut(thread) {
+            plan.refuse();
+        }
+        desk.voice_press = Some((desk.epoch, std::thread::current().id()));
         Some(VoicePress { controller: self, epoch: desk.epoch })
     }
 
@@ -872,11 +881,22 @@ impl Controller {
 
     /// Only a live action extends the recipe. A replay looks again when it finds the next step.
     fn work(&self, asker: &Asker, request: &Request, source: WorkSource) -> Response {
+        let mut step = self.spoken_step(asker, request);
+        let _turn = self.turn.locked();
+        let reply = self.work_under_turn(asker, request, source, &mut step);
+        if reply.ok || reply.code == Some(Code::NeedsApproval) {
+            step.keep();
+        } else {
+            step.retire();
+        }
+        reply
+    }
+
+    fn work_under_turn(&self, asker: &Asker, request: &Request, source: WorkSource, step: &mut scope::SpokenStep<'_>) -> Response {
         let Some(adapter) = self.adapter.clone() else { return not_connected("the window backend").into() };
         if asker.caller == Caller::Bot {
             return Refusal::new(Code::BotPrepares, "a bot prepares and does not look at a window or work one").into();
         }
-        let _turn = self.turn.locked();
         let now = self.now();
         let (lease, epoch, _acting) = match self.vet(asker, request, now) {
             Ok(vetted) => vetted,
@@ -928,6 +948,9 @@ impl Controller {
             return Refusal::new(Code::Failed, "the backend did not say what the element is: nothing was done").into();
         };
         let target = Target::of(&facts);
+        if let Err(refusal) = step.check(&lease, epoch, request, &facts, source) {
+            return refusal.into();
+        }
         host.target = Some(facts);
         // The floor under any policy: what is typed or keyed into a field that is not plainly an ordinary one is typed by the person.
         if matches!(&intent, Intent::Work(Action::Type(_) | Action::Key(_))) && target.secure {
@@ -960,6 +983,11 @@ impl Controller {
             return Refusal::new(decided.code.unwrap_or(Code::Denied), decided.reason).into();
         }
         if let Err(refusal) = self.still(epoch) {
+            return refusal.into();
+        }
+        // The policy may have waited while the call ended. Spend under the
+        // desk lock at dispatch, while the turn still serializes the backend.
+        if request.op == Op::Act && let Err(refusal) = step.spend(epoch) {
             return refusal.into();
         }
         let done = self.ask(&adapter, &sent);
@@ -997,6 +1025,9 @@ impl Controller {
                     }
                     let thread = asker.thread.clone();
                     let came = after.as_ref().map(|after| after.came());
+                    if came.is_some_and(|result| result != super::route::Came::Changed) {
+                        step.retire();
+                    }
                     self.announce(match intent {
                         Intent::Work(action) => Event::Worked { thread, target, kind: action.kind(), came },
                         Intent::Point | Intent::Look => {

@@ -247,6 +247,7 @@ impl Workspace {
                         && !this.setting_asks_answered(what, text, window, cx)
                         && !this.terminal_look_answered(what, text, window, cx)
                         && !this.assistant_thread_answered(what, state, text, cx)
+                        && !this.assistant_restore_answered(what, state, text, window, cx)
                         && !this.assistant_group_answered(what, state, text, window, cx)
                         && !this.project_rename_answered(what, state, text, window, cx)
                         && !this.later_answered(what, state, text, window, cx)

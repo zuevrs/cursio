@@ -371,6 +371,40 @@ fn a_put_away_assistant_leaves_the_rows_is_kept_whole_and_comes_back_with_its_na
 }
 
 #[gpui_kit::test]
+fn restoring_a_taken_name_retries_on_the_original_owner_without_opening_a_thread(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "restore-name", &[(TAB, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let before = counts(cx, &ws);
+    let owner = store.create(personal("Iris")).unwrap();
+    store.archive(&owner, 1).unwrap();
+    let other = store.create(personal("Iris")).unwrap();
+    store.rename(&other, "Ochre", 1).unwrap();
+    changed(cx, &ws);
+
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_list(window, cx));
+    cx.run_until_parked();
+    cx.simulate_input(handle, "Iris");
+    cx.run_until_parked();
+    cx.simulate_keystrokes(handle, "enter");
+    cx.run_until_parked();
+    assert!(ws.read_with(cx, |ws, _| ws.palette.is_some()));
+    cx.simulate_input(handle, "Ochre");
+    cx.simulate_keystrokes(handle, "enter");
+    cx.run_until_parked();
+    assert!(!store.read().get(&owner).unwrap().is_active());
+    cx.simulate_keystrokes(handle, "cmd-a");
+    cx.simulate_input(handle, "Indigo");
+    cx.simulate_keystrokes(handle, "enter");
+    cx.run_until_parked();
+
+    let after = store.read();
+    assert_eq!(after.get(&owner).unwrap().name, "Indigo");
+    assert!(after.get(&owner).unwrap().is_active());
+    assert_eq!(after.get(&other).unwrap().name, "Ochre");
+    assert_eq!(counts(cx, &ws), before);
+}
+
+#[gpui_kit::test]
 fn an_assistant_that_is_allowed_in_no_project_asks_for_one_and_a_stale_sheet_is_refused(cx: &mut TestAppContext) {
     let (opened, store) = scene(cx, "allow", &[(TAB, "one")]);
     let (_guard, handle, ws, _clock) = opened;

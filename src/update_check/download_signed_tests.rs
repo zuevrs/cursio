@@ -253,6 +253,29 @@ exit 0
     }
 
     #[test]
+    fn signed_parts_resume_on_either_side_of_the_checksum_rename() {
+        let release = Release::signed("cut-before-publish");
+        let dir = release.tag_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("SHA256SUMS"), DL_LIST).unwrap();
+        std::fs::write(dir.join("SHA256SUMS.sig"), DL_LIST_SIG).unwrap();
+        let image = dir.join(NAME);
+        let part = dir.join(format!("{NAME}.part"));
+        let sum = dir.join(format!("{NAME}.sha256"));
+        for suffix in [".sha256.part", ".sha256"] {
+            std::fs::write(&part, BODY).unwrap();
+            std::fs::write(dir.join(format!("{NAME}{suffix}")), format!("{SUM}  {NAME}\n")).unwrap();
+            let tools = Tools { key: Some(&release.key), required_from: Some(VERSION), ..Tools::new(release.curl.as_os_str()) };
+            let retry = || fetch_trust_for(System::Mac, &tools, REPO, VERSION, &release.root);
+            assert_eq!(retry(), (Outcome::Whole(image.clone()), Trust::Signed));
+            assert_eq!(retry(), (Outcome::Had(image.clone()), Trust::Signed));
+            assert!(release.asked(false).is_empty() && release.asked(true).is_empty());
+            std::fs::remove_file(&image).unwrap();
+            std::fs::remove_file(&sum).unwrap();
+        }
+    }
+
+    #[test]
     fn a_release_whose_list_is_signed_by_the_key_is_taken_and_told_signed_and_the_pair_is_kept() {
         let release = Release::signed("signed");
         let (outcome, trust) = release.fetch();

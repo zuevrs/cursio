@@ -21,7 +21,22 @@ impl Workspace {
 }
 
 pub(super) use crate::assistant_memory::topic_files::topic_markdown;
-use crate::assistant_memory::{file, topic_files::Document};
+use crate::assistant_memory::{file, topic_files::{Document, Snapshot as DiskSnapshot}};
+
+pub(super) struct Disk {
+    pub(super) file: Rc<Document>,
+    pub(super) snapshot: DiskSnapshot,
+    base: u64,
+    revision: u64,
+    index: Index,
+}
+
+impl Disk {
+    pub(super) fn active(self: &Rc<Self>, card: &Card) -> bool {
+        card.view == View::Decisions && card.edit.is_none() && card.recovery.is_none() && card.topics.panel.is_none()
+            && card.removing.is_none() && card.choosing.is_none() && card.topics.disk.as_ref().is_some_and(|now| Rc::ptr_eq(now, self))
+    }
+}
 
 #[derive(PartialEq)]
 pub(in super::super) struct Review {
@@ -46,18 +61,69 @@ impl Workspace {
         if card.view != View::Decisions { return; }
         let path = file::place();
         let turn = crate::install::hold_for(&path, std::time::Duration::from_millis(100), |_| {});
+        let mut disk = None;
         let opened = if turn.gave_up() {
             Some(Err(std::io::ErrorKind::WouldBlock.into()))
         } else {
-            self.current_topic(card, name).and_then(|rows| topic_markdown(name, &rows)).map(|body| {
-                let file = Document::new(&path, &card.id, project, name, body);
-                file.open(reset).map(|_| Rc::new(file))
+            self.current_topic(card, name).and_then(|rows| Document::projection(&path, &card.id, project, name, &rows)).map(|file| {
+                let seen = card.topics.disk.as_ref().filter(|old| *old.file == file && old.base == card.base.revision()
+                    && old.revision == card.book.revision() && old.index == card.topics.index);
+                let result = if reset {
+                    seen.ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidData))
+                        .and_then(|old| file.open(Some(&old.snapshot)))
+                } else {
+                    file.open(None)
+                };
+                match result {
+                    Ok(()) => Ok(Rc::new(file)),
+                    Err(error) => {
+                        if let Ok(snapshot) = file.inspect() {
+                            disk = Some(Rc::new(Disk { file: Rc::new(file), snapshot, base: card.base.revision(),
+                                revision: card.book.revision(), index: card.topics.index.clone() }));
+                        }
+                        Err(error)
+                    }
+                }
             })
         };
         if let Some(card) = self.assistants.notes.card.as_mut() {
+            card.topics.preview = false;
+            card.topics.disk = disk;
             card.topics.file = opened;
             card.topics.review = None;
         }
+    }
+
+    pub(super) fn confirm_disk_edits(&mut self, reviewed: &Rc<Disk>, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        let Some(name) = card.topics.document.as_deref() else { return };
+        let Some(project) = card.project().cloned() else { return };
+        if !card.topics.preview || !reviewed.active(card) {
+            return;
+        }
+        if reviewed.snapshot.edits.is_none() { return; }
+        let Some(rows) = self.current_topic(card, name) else {
+            self.reload_topic_rows();
+            cx.notify();
+            return;
+        };
+        let owner = card.id.clone();
+        let topic = name.to_owned();
+        let originals = rows.into_iter().map(|(_, row)| row.clone()).collect::<Vec<_>>();
+        let store = self.assistants.store.clone();
+        let _ = self.notes_change(|book, now, _, who, place| {
+            let snapshot = store.inspect();
+            let at = anchor_of(&snapshot, who, place)?;
+            let stale = || Fault::Text(tr!("Memory changed. Check the topics and Project access, then try again.").into());
+            let rows = originals.iter().enumerate().collect::<Vec<_>>();
+            if who != &owner || place != Some(&project) || snapshot.revision() != reviewed.base
+                || book.revision() != reviewed.revision || Index::load(who).ok().as_ref() != Some(&reviewed.index)
+                || Document::projection(&file::place(), who, &project, &topic, &rows).as_ref() != Some(reviewed.file.as_ref())
+            {
+                return Err(stale());
+            }
+            reviewed.snapshot.apply(&reviewed.file, &originals, book, &at, now, stale)
+        }, cx);
     }
 
     pub(in super::super) fn document_words(&self, card: &Card, id: &DecisionId) -> Option<String> {

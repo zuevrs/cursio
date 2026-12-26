@@ -6,7 +6,39 @@
 //! a plist that says no version and a version that cannot be put in order against the one that runs are let through, so that a window whose app was always replaced is not stopped by this. Nothing is written.
 
 use super::standing::{self, Bundle, Relation};
+use crate::update_check::lineage::Origin;
 use std::path::Path;
+
+#[cfg(all(test, unix))]
+pub(crate) fn origin_of(app: &Path) -> Option<Origin> {
+    Origin::read(app, &standing::program_of(app)?)
+}
+
+pub(crate) fn check_origin(app: &Path, installed: &str, origin: Option<&Origin>) -> Result<(), String> {
+    still_stands(app, installed)?;
+    if let Some(origin) = origin
+        && origin.matches(app, &origin.program_in(app))
+    {
+        return Ok(());
+    }
+    Err(tr_f!("the app at {place} is not the one that runs any more, so nothing was replaced", place = app.display()))
+}
+
+/// Only during a fresh check, follow a bundle rename in its own folder.
+/// Never adopt a copy by its name/version or redirect a ready exchange.
+pub(crate) fn retry_place(app: &Path, installed: &str, origin: Option<&Origin>) -> Result<std::path::PathBuf, String> {
+    let Err(stopped) = check_origin(app, installed, origin) else { return Ok(app.to_path_buf()) };
+    let Some(origin) = origin else { return Err(stopped) };
+    let Some(entries) = app.parent().and_then(|parent| std::fs::read_dir(parent).ok()) else { return Err(stopped) };
+    for entry in entries.flatten() {
+        let candidate = entry.path();
+        if candidate.extension().is_some_and(|ext| ext == "app") && origin.same_folder(&candidate) {
+            check_origin(&candidate, installed, Some(origin))?;
+            return Ok(candidate);
+        }
+    }
+    Err(stopped)
+}
 
 /// Whether the app at `app` is still the build of `installed` that this window runs from: words where it is not, and then nothing may be moved.
 pub fn still_stands(app: &Path, installed: &str) -> Result<(), String> {

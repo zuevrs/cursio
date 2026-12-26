@@ -31,6 +31,8 @@ use std::collections::BTreeMap;
 #[path = "evidence_scope.rs"]
 mod scope;
 
+use crate::gitops::return_edits;
+
 use crate::assistant_tasks::evidence::{Found as Observation, Look, Witness, Why, look};
 use crate::assistant_tasks::record::{AskState, FollowState, Operation, Place};
 
@@ -409,15 +411,48 @@ fn reviewable(task: &Operation, proof: &Proof, result: &Assessment, shown: usize
 }
 
 pub(super) fn record_review(stores: &Stores, task: &Operation, approve: bool) -> bool {
+    decide(stores, task, Some(approve), None)
+}
+
+pub(super) fn destination<'a>(task: &'a Operation, proof: &'a Proof, result: &Assessment) -> Option<return_edits::Target<'a>> {
+    let place = task.place.as_ref()?;
+    if !proof.transferable() || !belongs(task, place) || result.details.files.rows.iter().any(|row| row.change.was.is_some()) {
+        return None;
+    }
+    let worker = Path::new(&place.path);
+    let mut project = Path::new(&task.folder);
+    if !project.is_absolute() || !worker.is_absolute() {
+        return None;
+    }
+    for _ in Path::new(&place.cwd).strip_prefix(worker).ok()?.components() {
+        project = project.parent()?;
+    }
+    let branch = place.from.split(' ').next()?;
+    (return_edits::origin(project, &place.from, &place.commit)?.as_str() == branch).then_some(return_edits::Target {
+        project, worker, branch, base: &place.commit, paths: &proof.paths,
+    })
+}
+
+pub(super) fn decide(stores: &Stores, task: &Operation, decision: Option<bool>, expected: Option<&str>) -> bool {
     if !permitted_for(&stores.people, task, true) || stores.tasks.read().get(&task.id) != Some(task) {
         return false;
     }
     let Some(proof) = Proof::read(task) else { return false };
     let facts = Told { folder: task.tree, ..Told::default() };
     let result = assess(task, stores.tasks.now(), &stores.people, &ProjectTree(task), &facts);
-    reviewable(task, &proof, &result, review_paths(task, &result).len())
-        && permitted_for(&stores.people, task, true)
-        && proof.record_review(&stores.tasks, task, &stores.people, approve)
+    if !reviewable(task, &proof, &result, review_paths(task, &result).len()) || proof.returned(task)
+        || !permitted_for(&stores.people, task, true) {
+        return false;
+    }
+    if let Some(approve) = decision {
+        return proof.record_review(&stores.tasks, task, &stores.people, approve);
+    }
+    let Some(target) = destination(task, &proof, &result) else { return false };
+    let Some(expected) = expected else { return false };
+    proof.return_once(&stores.tasks, task, &stores.people, || {
+        target.apply(expected, || permitted_for(&stores.people, task, true)
+            && destination(task, &proof, &result).is_some() && WorktreeId::of_task(task) == task.tree)
+    })
 }
 
 /// A stored count describes the completed round. The detailed view checks
@@ -537,7 +572,7 @@ impl Workspace {
                 let Some(proof) = Proof::read(&task) else {
                     let report = task.report.as_ref()?;
                     let (_, said) = row_words(report.kind, &report.text, report.cut);
-                    return Some((vec![saved_checks(Tally::default(), false), tr!("Changes unverified").to_string(), said], false));
+                    return Some((vec![saved_checks(Tally::default(), false), tr!("Changes unverified").to_string(), said], false, None));
                 };
                 let facts = Told { folder: task.tree, ..Told::default() };
                 let result = assess(&task, stores.tasks.now(), &stores.people, &ProjectTree(&task), &facts);
@@ -562,7 +597,7 @@ impl Workspace {
                     || result.summary.gaps.contains(&Gap::Partly) {
                     lines.push(tr!("Changes unverified").to_string());
                 }
-                let can_review = same && reviewable(&task, &proof, &result, paths.len());
+                let can_review = !proof.returned(&task) && same && reviewable(&task, &proof, &result, paths.len());
                 if same {
                     lines.extend(paths);
                 } else if original_tree && proof.has_snapshot() && !proof.partial
@@ -581,10 +616,29 @@ impl Workspace {
                     let decision = if approved { tr!("Review approved").to_string() } else { tr!("Review declined").to_string() };
                     lines.push(if can_review { decision } else { format!("{} · {decision}", tr!("Earlier result")) });
                 }
-                if can_review {
+                let mut patch = None;
+                if proof.returned(&task) {
+                    lines.push(tr!("Applied to Project").to_string());
+                } else if can_review && proof.reviewed(&task) == Some(true) {
+                    if let Some(place) = &task.place {
+                        let origin = crate::report::redact(&place.from);
+                        lines.push(tr_f!("Project · {origin}", origin = origin));
+                    }
+                    if let Some(target) = destination(&task, &proof, &result)
+                        && let Some(plan) = target.plan()
+                    {
+                        if plan.present() {
+                            lines.push(tr!("The Project already contains these changes.").to_string());
+                        }
+                        lines.extend(plan.preview.iter().map(|line| crate::report::redact(line)));
+                        patch = Some(plan.fingerprint);
+                    } else {
+                        lines.push(tr!("Check the original branch, commit and local edits, then refresh. Files stay in the Worktree.").to_string());
+                    }
+                } else if can_review {
                     lines.push(tr!("Your decision is saved with the task. Files stay in the Worktree.").to_string());
                 }
-                Some((lines, can_review))
+                Some((lines, can_review, patch))
             }).await;
             let _ = this.update(cx, |this, cx| {
                 let here = this.tabs.get(this.active).is_some_and(|tab| tab.focused == pane)
@@ -593,9 +647,10 @@ impl Workspace {
                 let tasks = this.delegate.stores.tasks.read();
                 let valid = here && identity(&original).is_some() && tasks.get(&original.id).is_some_and(|now| now == &original
                     && permitted_for(&this.delegate.stores.people, now, true));
-                let (lines, can_review) = details.filter(|_| valid)
-                    .unwrap_or_else(|| (vec![tr!("That task is not there any more").to_string()], false));
+                let (lines, can_review, patch) = details.filter(|_| valid)
+                    .unwrap_or_else(|| (vec![tr!("That task is not there any more").to_string()], false, None));
                 let key = original.id.as_str().to_string();
+                let stamp = valid.then(|| identity(&original)).flatten();
                 let title = if valid { crate::report::redact(&original.title) } else { String::new() };
                 let rereads = this.assistants.rereads();
                 let revision = this.delegate.task_revision.get();
@@ -609,9 +664,10 @@ impl Workspace {
                                 && tie.host == original.host && tie.agent == original.caller.agent && tie.account == original.account)
                     })
                 });
+                let can_apply = patch.is_some();
                 let review = can_review.then(|| {
                     let allowed = allowed.clone();
-                    std::rc::Rc::new(move |approve: bool, cx: &mut gpui_kit::App| {
+                    std::rc::Rc::new(move |approve: Option<bool>, cx: &mut gpui_kit::App| {
                         if !allowed(cx) {
                             return;
                         }
@@ -623,16 +679,24 @@ impl Workspace {
                             let stores = view.delegate.stores.clone();
                             let task = shown.clone();
                             let receipt = shown.clone();
+                            let expected = patch.clone();
                             cx.spawn(async move |this, cx| {
                                 let saved = cx.background_executor().spawn(async move {
-                                    record_review(&stores, &task, approve)
+                                    match approve {
+                                        Some(value) => record_review(&stores, &task, value),
+                                        None => decide(&stores, &task, None, expected.as_deref()),
+                                    }
                                 }).await;
                                 let _ = this.update(cx, |view, cx| {
                                     if !view.tabs.get(view.active).is_some_and(|tab| tab.focused == pane) {
                                         return;
                                     }
                                     if !saved {
-                                        view.say_here(tr!("Review could not be saved. Refresh the result and try again.").to_string(), true, cx);
+                                        if approve.is_none() {
+                                            view.say_here(tr!("Check the Project and refresh before retrying. The Worktree is preserved.").to_string(), true, cx);
+                                        } else {
+                                            view.say_here(tr!("Review could not be saved. Refresh the result and try again.").to_string(), true, cx);
+                                        }
                                         return;
                                     }
                                     let task = view.delegate.stores.tasks.read().get(&receipt.id).cloned();
@@ -645,9 +709,9 @@ impl Workspace {
                                 });
                             }).detach();
                         });
-                    }) as std::rc::Rc<dyn Fn(bool, &mut gpui_kit::App)>
+                    }) as std::rc::Rc<dyn Fn(Option<bool>, &mut gpui_kit::App)>
                 });
-                chat.update(cx, |chat, cx| chat.finish_proof(ticket, key, title, lines, allowed, review, cx));
+                chat.update(cx, |chat, cx| chat.finish_proof(ticket, key, stamp, title, lines, allowed, review.map(|act| (can_apply, act)), cx));
             });
         }).detach();
     }

@@ -170,6 +170,7 @@ fn open(cx: &mut TestAppContext, kit: &Kit, config: &str, programs: Programs) ->
         ws.update.installed = INSTALLED.to_string();
         ws.update.repo = Some(REPO.to_string());
         ws.update.path = file;
+        ws.update.mac_origin = mac_install::origin_of(&app);
         ws.update.mac = Some(app);
         ws.update.programs = programs;
         ws.update.program = Some(curl.into_os_string());

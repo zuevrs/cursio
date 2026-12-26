@@ -734,6 +734,32 @@ fn fetch_into(system: System, tools: &Tools, repo: &str, version: &str, root: &P
     let dir = updates.join(&tag);
     let (dmg, sum_file) = (dir.join(&name), dir.join(format!("{name}.sha256")));
     let (part, sum_part) = (dir.join(format!("{name}.part")), dir.join(format!("{name}.sha256.part")));
+    // A cut after the last byte, including between the two renames, can
+    // leave a complete part. Only the cached signed pair can finish it offline.
+    if dmg.symlink_metadata().is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        && let Some(key) = tools.key
+        && part.symlink_metadata().is_ok_and(|meta| meta.is_file() && (1..=tools.most_bytes).contains(&meta.len()))
+        && let Some(list) = holds(key, &dir.join(LIST_NAME), &dir.join(SIGNATURE_NAME))
+        && let Ok(have) = sum_of(&part)
+        && judge(&list, &name, &have).is_ok()
+    {
+        if sum_file.symlink_metadata().is_ok_and(|meta| !meta.is_file()) {
+            return Outcome::Failed(Failure::Disk(io_words::why(&std::io::ErrorKind::InvalidData.into())));
+        }
+        if sum_in(&sum_file, &name).as_ref() != Some(&have) {
+            let line = format!("{have}  {name}\n");
+            if let Err(error) = crate::atomic_file::write(&sum_file, line.as_bytes(), crate::atomic_file::Mode::Usual) {
+                return Outcome::Failed(Failure::Disk(io_words::why(&error)));
+            }
+        }
+        if let Err(error) = crate::os_fs::rename_over(&part, &dmg) {
+            return Outcome::Failed(Failure::Disk(io_words::why(&error)));
+        }
+        let _ = std::fs::remove_file(&sum_part);
+        *trust = Trust::Signed;
+        tidy(&updates, Some(&tag));
+        return Outcome::Whole(dmg);
+    }
     // Whole already, by an earlier try: its sum is looked at again (the disk may have changed it), and nothing is asked of the network (but for the signed list of the release, when this build holds a key and the
     // folder does not hold the pair that vouched for the file).
     if dmg.is_file() {

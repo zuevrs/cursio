@@ -988,6 +988,8 @@ pub enum Pick {
     SpeechVoice(String),
     SubscriptionVoice(String),
     PiperFile(bool, String),
+    /// A verified catalog model for an already active engine. Never change its consent flag.
+    PiperVoice(String),
     PiperDisabled(bool),
     SpeechService(bool),
     /// How fast replies are read aloud (`voice.speech_rate`).
@@ -1646,6 +1648,7 @@ impl Pick {
             Pick::SpeechVoice(voice) if voice.trim().is_empty() => vec![Change::Unset { table: "voice", key: "speech_voice" }],
             Pick::SpeechVoice(voice) => one("voice", "speech_voice", Setting::Text(voice.trim().to_string())),
             Pick::SubscriptionVoice(name) => one("voice", "subscription_voice", Setting::Text(name.clone())),
+            Pick::PiperVoice(path) => one("voice", "piper_model", Setting::Text(path.clone())),
             Pick::PiperFile(model, path) => vec![
                 Change::Set { table: "voice", key: if *model { "piper_model" } else { "piper_binary" }, value: Setting::Text(path.clone()) },
                 Change::Set { table: "voice", key: "piper_disabled", value: Setting::Bool(true) },

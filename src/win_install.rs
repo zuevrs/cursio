@@ -247,6 +247,7 @@ pub struct Applied {
 #[derive(Clone, Debug)]
 pub struct Install {
     root: PathBuf,
+    running: Option<(String, crate::update_check::lineage::Origin)>,
 }
 
 fn plain_file(path: &Path) -> bool {
@@ -335,7 +336,7 @@ impl Install {
     }
 
     pub fn at(root: impl Into<PathBuf>) -> Install {
-        Install { root: root.into() }
+        Install { root: root.into(), running: None }
     }
 
     /// The place that Windows names for a program that one person installs: `Programs\Cursio` below `local`, which is `%LOCALAPPDATA%`.
@@ -493,8 +494,11 @@ impl Install {
     /// best): the one that is wanted again is chosen, not put again.
     pub fn stage_zip(&self, version: &str, zip: &Path) -> io::Result<PathBuf> {
         let exe = self.exe(version).ok_or_else(|| invalid(format!("{version:?} cannot be the name of a build's folder")))?;
-        std::fs::create_dir_all(&self.root)?;
+        if self.running.is_none() {
+            std::fs::create_dir_all(&self.root)?;
+        }
         let _writer = self.writer()?;
+        self.check_running(version)?;
         if self.local_program(version).is_some() {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("build {version} is kept already, and is not written over")));
         }

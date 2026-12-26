@@ -1,4 +1,3 @@
-use super::topic_files::topic_markdown;
 use crate::assistant_memory::{fixtures, topic_files::Document};
 
 #[test]
@@ -13,8 +12,8 @@ fn confirmed_edit_reopens_from_memory_with_undo_and_no_deleted_markdown() {
         let book = fixtures::memory_at(&path).inspect();
         let one = book.get(&id).unwrap();
         let name = "Measures / units";
-        let file = Document::new(&path, &world.mira, &world.app, name, topic_markdown(name, &[(0, one)]).unwrap());
-        file.open(false).unwrap();
+        let file = Document::projection(&path, &world.mira, &world.app, name, &[(0, one)]).unwrap();
+        file.open(None).unwrap();
         assert_eq!(file.block(0).unwrap(), one.text);
         assert_eq!(one.source.as_ref(), Some(&source));
         (file, one.clone())
@@ -38,4 +37,41 @@ fn confirmed_edit_reopens_from_memory_with_undo_and_no_deleted_markdown() {
     memory.change(|book, _| book.remove(&id, three.revision)).unwrap();
     assert!(restored.verify().is_err());
     assert!(fixtures::memory_at(&path).inspect().get(&id).is_none());
+}
+
+#[test]
+fn disk_proposals_need_the_reviewed_bytes_and_live_scope_before_book_edit() {
+    let path = fixtures::place("topic-review");
+    let world = fixtures::people();
+    let at = world.anchor(&world.mira, &world.app);
+    let memory = fixtures::memory_at(&path);
+    let id = memory.change(|book, now| book.save(&at, "Leave spare capacity", None, now)).unwrap();
+    let book = memory.inspect();
+    let one = book.get(&id).unwrap();
+    let rows = [(0, one)];
+    let name = "Planning";
+    let doc = Document::projection(&path, &world.mira, &world.app, name, &rows).unwrap();
+    assert!(Document::projection(&path, &world.pavel, &world.app, name, &rows).is_none());
+    assert!(Document::projection(&path, &world.mira, &world.other_app, name, &rows).is_none());
+    doc.open(None).unwrap();
+    let disk = doc.location().unwrap();
+    let generated = std::fs::read_to_string(&disk).unwrap();
+    let write = |text: &str| crate::atomic_file::write(&disk, text.as_bytes(), crate::atomic_file::PRIVATE).unwrap();
+    write(&generated.replace(&one.text, "Reserve a buffer"));
+    let first = doc.inspect().unwrap();
+    let apply = |review: &super::topic_files::Snapshot| memory.change(|book, now| {
+        review.apply(&doc, std::slice::from_ref(one), book, &at, now, || super::Fault::Text("stale".into()))
+    });
+    write(&generated.replace(&one.text, "Allow for growth"));
+    assert!(apply(&first).is_err());
+    assert_eq!(memory.inspect().get(&id), Some(one));
+    let latest = doc.inspect().unwrap();
+    apply(&latest).unwrap();
+    assert!(apply(&latest).is_err());
+    let saved = memory.inspect();
+    let changed = saved.get(&id).unwrap();
+    assert_eq!(changed.text, "Allow for growth");
+    assert_eq!((&changed.reach, changed.required, &changed.source), (&one.reach, one.required, &one.source));
+    memory.change(|book, now| book.undo(&at, &id, changed.revision, now)).unwrap();
+    assert_eq!(memory.inspect().get(&id).unwrap().text, one.text);
 }

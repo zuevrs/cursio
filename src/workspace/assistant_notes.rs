@@ -1566,13 +1566,24 @@ impl Workspace {
                 // The way back to the Thread of the work, only where it is one of this assistant's, on this Computer.
                 if let Way::Open { message, .. } = way_of(&card.base, &card.id, row.source.as_ref(), "") {
                     let owner = card.id.clone();
+                    if row.source.as_ref().is_some_and(|source| source.task.is_some()) {
+                        let assistant = owner.clone();
+                        let selected = row.clone();
+                        lines.push(self.notes_button(
+                            format!("assistant-notes-history-source-{at}"),
+                            tr!("Source Thread").to_string(),
+                            widgets::Kind::Quiet,
+                            cx,
+                            move |this, window, cx| this.history_result(&assistant, &selected, true, window, cx),
+                        ));
+                    }
                     let seen = row.clone();
                     lines.push(self.notes_button(
                         format!("assistant-notes-history-thread-{at}"),
                         message.map_or_else(|| tr!("Open its Thread").to_string(), |number| tr_f!("Open message {n}", n = number)),
                         widgets::Kind::Quiet,
                         cx,
-                        move |this, window, cx| this.history_result(&owner, &seen, window, cx),
+                        move |this, window, cx| this.history_result(&owner, &seen, false, window, cx),
                     ));
                 }
                 lines.extend(self.history_rule(card, row, at, cx));

@@ -2024,8 +2024,7 @@ impl Workspace {
         self.assistant_sheet_go(Stop::Projects, window, cx);
     }
 
-    /// `Another folder…`: the system's own dialog asks for one folder, as a step of its own, and what it answers goes to `assistant_sheet_take_folder`. A dialog that is closed with no folder changes
-    /// nothing, and nothing is allowed, made or written by the answer: the sheet is saved as before.
+    /// Match the system picker to the scope chosen in the sheet. No grants change until Save.
     fn assistant_sheet_choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.machine.is_some() {
             return;
@@ -2036,11 +2035,12 @@ impl Workspace {
         if sheet.open != Some(Stop::Projects) {
             return;
         }
+        let multiple = !sheet.one_project();
         let request = sheet.folder_request.begin(owner);
         // Browsing to the dialog is not a grant. Cancel and invalid answers keep the previous choice.
         sheet.cancel_list();
         self.assistant_sheet_go(Stop::Projects, window, cx);
-        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(tr!("Choose").into()) });
+        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: false, directories: true, multiple, prompt: Some(tr!("Choose").into()) });
         cx.spawn_in(window, async move |this, cx| {
             let result = asked.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -2051,6 +2051,7 @@ impl Workspace {
                     Ok(Ok(answer)) => match answer.as_deref() {
                         Some([folder]) => this.assistant_sheet_take_folder(owner, folder.clone(), window, cx),
                         None | Some([]) => this.assistant_sheet_go(Stop::Projects, window, cx),
+                        Some(paths) if multiple => this.assistant_sheet_take_folders(owner, paths, window, cx),
                         _ => this.assistant_folder_error(window, cx),
                     },
                     _ => this.assistant_folder_error(window, cx),
@@ -2071,19 +2072,28 @@ impl Workspace {
 
     /// The folder that the dialog gave: a Project of the sheet from now on, and chosen. The one place that the answer of the dialog goes to, and where the tests of the window come.
     pub(super) fn assistant_sheet_take_folder(&mut self, owner: gpui_kit::EntityId, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.assistant_sheet_take_folders(owner, &[folder], window, cx);
+    }
+
+    fn assistant_sheet_take_folders(&mut self, owner: gpui_kit::EntityId, folders: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
         let Some(sheet) = self.assistants.sheet.as_mut() else { return };
         // The native picker can return after another assistant has opened its own form.
         if sheet.name.entity_id() != owner {
             return;
         }
-        let Some(folder) = draft::local_folder(&folder).filter(|path| !Self::private_assistant_folder(path)) else {
+        // Validate the complete selection before mutating the draft, even if a folder vanished.
+        let choices = folders.iter().map(|path| draft::local_folder(path).filter(|p| !Self::private_assistant_folder(p)))
+            .collect::<Option<Vec<_>>>();
+        let Some(choices) = choices.filter(|v| !v.is_empty() && (v.len() == 1 || !sheet.one_project())) else {
             self.assistant_folder_error(window, cx);
             return;
         };
         sheet.open = None;
         sheet.fault = None;
         sheet.refused = None;
-        sheet.take_folder(folder);
+        for folder in choices {
+            sheet.take_folder(folder);
+        }
         self.assistant_sheet_go(Stop::Projects, window, cx);
     }
 

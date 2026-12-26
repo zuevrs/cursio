@@ -19,23 +19,36 @@ pub(super) fn bind(queue: &mut [Held], now: &Who) {
     // Bind the entire suffix before the first write. Even rows behind a
     // refused write belong to this conversation on the next ready event.
     for row in queue.iter_mut() {
-        let mut candidate = row.owner.clone();
-        if candidate.project.is_empty() {
-            candidate.project.clone_from(&now.project);
-        }
-        if candidate.agent.is_empty() {
-            candidate.agent.clone_from(&now.agent);
-        }
-        if matches_owner(&candidate, now) {
-            row.owner.clone_from(now);
-        }
+        bind_owner(&mut row.owner, now);
     }
 }
 
-pub(super) fn deliver(queue: &mut Vec<Held>, now: &Who, mut send: impl FnMut(&Held) -> bool) {
+/// An open edit is temporarily outside the queue, but learns the same
+/// destination as its neighbours when startup completes.
+pub(super) fn bind_owner(owner: &mut Who, now: &Who) {
+    let mut candidate = owner.clone();
+    if candidate.project.is_empty() {
+        candidate.project.clone_from(&now.project);
+    }
+    if candidate.agent.is_empty() {
+        candidate.agent.clone_from(&now.agent);
+    }
+    if matches_owner(&candidate, now) {
+        owner.clone_from(now);
+    }
+}
+
+/// Expose the unsent suffix at every handoff so the draft can be
+/// checkpointed before attempting the next row.
+pub(super) fn deliver(queue: &mut Vec<Held>, now: &Who, mut send: impl FnMut(&Held, &mut Vec<Held>) -> bool) {
     bind(queue, now);
-    let accepted = queue.iter().take_while(|row| row.owner == *now && send(row)).count();
-    queue.drain(..accepted);
+    while queue.first().is_some_and(|row| row.owner == *now) {
+        let row = queue.remove(0);
+        if !send(&row, queue) {
+            queue.insert(0, row);
+            break;
+        }
+    }
 }
 
 pub(super) fn reposition(queue: &mut Vec<Held>, from: usize, to: usize) -> bool {
@@ -64,17 +77,20 @@ mod tests {
         assert!(reposition(&mut rows, 2, 0));
         rows.remove(1);
         rows[1].words = "revised".into();
+        let mut checkpoint = Vec::new();
         let mut replies = [true, false].into_iter();
         let mut sent = Vec::new();
-        deliver(&mut rows, &ready, |row| {
+        deliver(&mut rows, &ready, |row, tail| {
             if !replies.next().unwrap() {
                 return false;
             }
+            checkpoint = tail.clone();
             sent.push(row.clone());
             true
         });
         assert_eq!(sent[0].files, ["β"]);
-        let restored = rows.clone();
+        assert_eq!(checkpoint, rows);
+        let restored = checkpoint;
         for other in [
             Who { agent: "west".into(), ..ready.clone() },
             Who { project: "/sandbox/sub".into(), ..ready.clone() },
@@ -84,14 +100,14 @@ mod tests {
             Who { session: None, ..ready.clone() },
             Who { session: Some("twig".into()), ..ready.clone() },
         ] {
-            deliver(&mut rows, &other, |_| panic!("unexpected handoff"));
+            deliver(&mut rows, &other, |_, _| panic!("unexpected handoff"));
             assert_eq!(rows, restored);
         }
-        deliver(&mut rows, &ready, |row| {
+        deliver(&mut rows, &ready, |row, _| {
             sent.push(row.clone());
             true
         });
-        deliver(&mut rows, &ready, |_| panic!("duplicate"));
+        deliver(&mut rows, &ready, |_, _| panic!("duplicate"));
         assert_eq!(sent.len(), 2);
         assert_eq!(sent[1].words, "revised");
         assert_eq!(sent[1].files, ["a"]);
@@ -106,17 +122,34 @@ mod tests {
         let mut restored = rows.clone();
         let other = Who { session: Some("separate".into()), account: "two".into(), ..open.clone() };
         restored.push(pending(&other, "z"));
-        deliver(&mut restored, &other, |_| panic!("skipped the blocked head"));
-        deliver(&mut restored, &open, |_| false);
+        deliver(&mut restored, &other, |_, _| panic!("skipped the blocked head"));
+        deliver(&mut restored, &open, |_, _| false);
         assert_eq!(&restored[..2], &rows);
         let mut sent = Vec::new();
-        deliver(&mut restored, &open, |message| {
+        deliver(&mut restored, &open, |message, _| {
             sent.push(message.files.clone());
             true
         });
         assert_eq!(sent, [vec!["x".to_string()], vec!["y".to_string()]]);
         assert_eq!(restored, [pending(&other, "z")]);
-        deliver(&mut restored, &other, |_| true);
+        deliver(&mut restored, &other, |_, _| true);
+        assert!(restored.is_empty());
+    }
+
+    #[test]
+    fn an_open_attachment_edit_cannot_follow_a_second_session_on_cancel() {
+        let start = Who { agent: "elm".into(), project: "/tree".into(), ..Who::default() };
+        let first = Who { session: Some("left".into()), ..start };
+        let next = Who { session: Some("right".into()), ..first.clone() };
+        let mut edit = pending(&Who::default(), "δ/a b");
+        bind_owner(&mut edit.owner, &first);
+        bind_owner(&mut edit.owner, &next);
+        assert!(!matches_owner(&edit.owner, &next));
+        let mut restored = vec![edit.clone()];
+        deliver(&mut restored, &next, |_, _| panic!("retargeted cancel"));
+        deliver(&mut restored, &first, |_, _| false);
+        assert_eq!(restored, [edit]);
+        deliver(&mut restored, &first, |_, _| true);
         assert!(restored.is_empty());
     }
 }

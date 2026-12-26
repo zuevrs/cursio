@@ -122,7 +122,7 @@ fn pump(mut command: Command, line: Vec<u8>, cancel: &AtomicBool, start: Instant
     let Ok(mut child) = command.spawn() else { return false };
     drop(command);
     let mut left = line.as_slice();
-    // Reserve one byte to rejoin a sample split across reads without queuing a
+    // Reserve space to rejoin a sample split across reads without queuing a
     // separate two-byte audio buffer. Keep each emission within one output block.
     let mut buffer = [0; 12_288];
     let mut total = 0;
@@ -206,6 +206,9 @@ impl Reply {
                     tr!("Check the Piper executable, .onnx model and .onnx.json file, then try again").to_string()
                 ))),
                 Ok(Chunk::End) => self.done = true,
+                Err(TryRecvError::Disconnected) if self.output.is_none() => return Some(Spoke::Failed(NoVoice::Failed(
+                    tr!("Piper returned no usable speech. Check the model, retry or select System in Dictation").to_string()
+                ))),
                 Err(TryRecvError::Disconnected) => return failed(),
                 Err(TryRecvError::Empty) => return None,
             }

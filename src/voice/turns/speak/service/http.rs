@@ -5,10 +5,16 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Mutex;
 
+#[derive(Debug)]
+pub(super) enum ResponseError {
+    Rejected,
+    InvalidAudio,
+}
+
 const MAX_PCM: usize = 24_000 * 2 * 60;
 const MAX_METADATA: usize = 16 * 1024;
 
-pub(super) fn post(port: u16, body: String, until: Instant, socket: &Mutex<Connection>) -> Option<Vec<u8>> {
+pub(super) fn post(port: u16, body: String, until: Instant, socket: &Mutex<Connection>) -> Option<Result<Vec<u8>, ResponseError>> {
     if socket.lock().ok()?.stopped || Instant::now() >= until { return None; }
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(1)).ok()?;
@@ -27,7 +33,7 @@ pub(super) fn post(port: u16, body: String, until: Instant, socket: &Mutex<Conne
     stream.write_all(body.as_bytes()).ok()?;
     let result = recording(BufReader::new(Timed(stream, until)));
     socket.lock().ok()?.stream.take();
-    result
+    Some(result)
 }
 
 struct Timed(TcpStream, Instant);
@@ -49,11 +55,16 @@ fn line(reader: &mut impl BufRead, budget: &mut usize) -> Option<String> {
     String::from_utf8(value.to_vec()).ok()
 }
 
-pub(super) fn recording(mut reader: impl BufRead) -> Option<Vec<u8>> {
+pub(super) fn recording(mut reader: impl BufRead) -> Result<Vec<u8>, ResponseError> {
     let mut budget = MAX_METADATA;
-    let status = line(&mut reader, &mut budget)?;
+    let status = line(&mut reader, &mut budget).ok_or(ResponseError::InvalidAudio)?;
     let mut parts = status.split(' ');
-    if !matches!(parts.next()?, "HTTP/1.1" | "HTTP/1.0") || parts.next()? != "200" { return None; }
+    if !matches!(parts.next(), Some("HTTP/1.1" | "HTTP/1.0")) { return Err(ResponseError::InvalidAudio); }
+    if parts.next() != Some("200") { return Err(ResponseError::Rejected); }
+    samples(reader, budget).ok_or(ResponseError::InvalidAudio)
+}
+
+fn samples(mut reader: impl BufRead, mut budget: usize) -> Option<Vec<u8>> {
     let mut length = None;
     let mut chunked = false;
     let mut audio = false;
@@ -100,8 +111,15 @@ pub(super) fn recording(mut reader: impl BufRead) -> Option<Vec<u8>> {
         if !chunked { break; }
         if !line(&mut reader, &mut budget)?.is_empty() { return None; }
     }
-    if pcm.len() % 2 != 0 || !pcm.iter().any(|&b| b != 0) || pcm.starts_with(b"RIFF") || pcm.starts_with(b"OggS") {
+    if pcm.len() % 2 != 0 || !pcm.iter().any(|&b| b != 0) || container(&pcm) {
         return None;
     }
     Some(pcm)
+}
+
+// Both local providers promise headerless PCM. Check before playback even
+// when a server labels a compressed stream as application/octet-stream.
+pub(in crate::voice::turns::speak) fn container(bytes: &[u8]) -> bool {
+    matches!(bytes.get(..4), Some(b"RIFF" | b"RF64" | b"OggS" | b"fLaC" | b"FORM" | b"caff" | b".snd"))
+        || bytes.starts_with(b"ID3")
 }

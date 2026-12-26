@@ -392,8 +392,13 @@ impl Workspace {
                 // field takes it.
                 let keyboard_here = this.panes.get(&target).is_some_and(|found| found.holds_keyboard(window, cx));
                 let snapshot = this.assistants.store.read();
-                if this.assistant_of_pane(target, &snapshot, cx).as_ref() != Some(&sendable.to)
-                    || (send && this.handover_memory(&review.preview, cx) != review.memory)
+                // Opening a sibling can change focus. Navigation would return Back for
+                // the foreground Thread, so verify the actual destination binding directly.
+                let approved_target = this.tie_of_pane(target, &snapshot, cx).is_some_and(|of| {
+                    of.assistant == sendable.to && (!send || this.reviewed_memory(&review.preview, &snapshot, &of)
+                        .is_some_and(|current| Some(&current) == review.memory.as_ref()))
+                });
+                if !approved_target
                     || !this.still_approved(source, &review, &handing, beside.as_ref().map(|done| done.borrow().clone()).as_deref().unwrap_or_default(), cx)
                 {
                     this.say_for(target, tr!("Review the updated draft and attachments before sending.").to_string(), true, SETTLED, cx);
@@ -567,7 +572,15 @@ impl Workspace {
             },
             _ => return None,
         };
-        if of.assistant != cover.id || of.agent != one.talks.agent
+        self.reviewed_memory(preview, snapshot, &of)
+    }
+
+    fn reviewed_memory(
+        &self, preview: &Preview, snapshot: &Snapshot, of: &super::assistants::Of,
+    ) -> Option<(String, super::assistant_told::Reviewed)> {
+        let cover = &preview.cover;
+        let one = snapshot.get(&cover.id)?;
+        if one.revision != cover.revision || of.assistant != cover.id || of.agent != one.talks.agent
             || !one.allowed.iter().any(|place| place.project == of.project && place.root == cover.project)
         {
             return None;
@@ -767,3 +780,7 @@ impl Workspace {
 #[cfg(test)]
 #[path = "handover_memory_tests.rs"]
 mod handover_memory_tests;
+
+#[cfg(test)]
+#[path = "handover_target_tests.rs"]
+mod handover_target_tests;

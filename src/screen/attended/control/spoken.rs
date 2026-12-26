@@ -80,6 +80,9 @@ impl Controller {
         if let (true, Some((lease, number))) = (asks, refused) {
             self.desk.locked().asked_again(thread, &lease, number);
         }
+        if asks && mic.is_none() && utterance["source"] == "typed" {
+            self.typed_turn(thread);
+        }
         heard
     }
 
@@ -184,7 +187,7 @@ impl Controller {
             voice.insert("can_replay".to_string(), json!(kept));
             // Distinguish outstanding input from an unknown activity report.
             if lease.is_some() && (desk.acting == Some(desk.epoch)
-                || desk.voice_press == Some(desk.epoch)
+                || desk.voice_press.is_some_and(|(epoch, _)| epoch == desk.epoch)
                 || desk.slate.pending.as_ref().is_some_and(|ask| now < ask.expires_ms)
                 || desk.slate.ticket.as_ref().is_some_and(|ticket| now < ticket.expires_ms))
             {
@@ -348,6 +351,7 @@ impl Controller {
     /// nothing is in motion (`talk`). It says whether the lease was held. It is a new request of the agent, as the last words of a talk are: a press that was refused before under the lease that the
     /// Thread holds is not held against it. It is made when it is said, so that the press that stands now is the one that it came after.
     pub fn talked(&self, thread: &str) -> bool {
+        self.typed_turn(thread);
         {
             let mut desk = self.desk.locked();
             if let Some((lease, number)) = desk.refusal_of(thread) {

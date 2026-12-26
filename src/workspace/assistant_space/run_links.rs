@@ -46,23 +46,56 @@ impl Workspace {
         }))
     }
 
-    pub(in crate::workspace) fn history_result(&mut self, owner: &AssistantId, seen: &Row, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn history_result(&mut self, owner: &AssistantId, seen: &Row, caller: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_ref() else { return };
         if &card.id != owner || card.view != NotesView::History || self.machine.is_some() {
             return;
         }
         let rows = self.assistants.notes.wake.rows(owner);
         let base = self.assistants.store.read();
-        if base.get(owner).is_some_and(|one| one.is_active())
-            && let Some(row) = current(seen, &rows)
-            && row.source == seen.source
-            && let Some(source) = &row.source
-            && let Way::Open { agent, session, message } = way_of(&base, owner, Some(source), "")
-        {
-            self.notes_open_place(source.task.clone(), agent, session, message, window, cx);
-        } else {
-            self.history_unavailable(cx);
+        let destination = (|| {
+            let one = base.get(owner).filter(|one| one.is_active())?;
+            let row = current(seen, &rows).filter(|row| row.source == seen.source)?;
+            let source = row.source.as_ref()?;
+            if !matches!(way_of(&base, owner, Some(source), ""), Way::Open { .. }) {
+                return None;
+            }
+            if let Some(key) = &source.task {
+                let id = OperationId::parse(key)?;
+                let book = self.delegate.stores.tasks.read();
+                let task = book.get(&id)?;
+                let child = task.child.as_ref()?;
+                if task.owner != *owner || task.host != source.host || task.executor.agent != source.agent
+                    || child.native != source.thread || child.started != source.at {
+                    return None;
+                }
+                return self.assistant_task_destination(task, caller, cx);
+            }
+            let (_, binding) = base.sole_holder_of(&source.thread)?;
+            let past = self.assistant_session_row(&source.agent, &source.thread);
+            if caller || self.thread_marks(&source.agent, &source.thread, past.map(|row| row.at)).1
+                || binding.who.agent != source.agent || binding.who.host != source.host
+                || !crate::assistants::reopen::eligible(&base, owner, binding)
+                || past.is_some_and(|past| past.archived
+                    || !one.check_use("", &past.cwd).is_ok_and(|clear| clear.project == binding.project)) {
+                return None;
+            }
+            let pane = self.assistant_holder(&source.thread, &source.agent, cx).ok()??;
+            let tie = self.tie_of_pane(pane, &base, cx)?;
+            (tie.assistant == *owner && tie.binding.as_ref() == Some(&binding.id)
+                && self.single_local_session(&source.thread, true, cx) && self.tab_of_pane(pane).is_some()
+                && self.panes.get(&pane)?.shows_chat()).then_some(pane)
+        })();
+        let Some(to) = destination else {
+            return self.history_unavailable(cx);
+        };
+        self.set_notes_aside(cx);
+        self.task_jump(to, window, cx);
+        if !caller && let Some(number) = seen.source.as_ref().and_then(|source| source.message)
+            && let Some(chat) = self.panes.get(&to).and_then(|held| held.chat.clone()) {
+            chat.update(cx, |chat, cx| chat.show_message(number as usize, cx));
         }
+        cx.notify();
     }
 
     fn history_unavailable(&mut self, cx: &mut Context<Self>) {

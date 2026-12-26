@@ -170,6 +170,31 @@ fn filtering_tasks_keeps_the_original_operation_and_reset_restores_the_list(cx: 
 }
 
 #[gpui_kit::test]
+fn returning_from_the_caller_twice_keeps_the_filtered_task_ids(cx: &mut TestAppContext) {
+    let (_guard, handle, view, heard) = up(cx, View::default());
+    drawn(cx, handle);
+    press(cx, handle, "assistant-space-tab-tasks");
+    press(cx, handle, "assistant-tasks-filter-done");
+    let operations = |names: Vec<String>| {
+        let mut keys: Vec<_> = names.into_iter().filter(|name| name.starts_with("assistant-space-task-")).collect();
+        keys.sort();
+        keys
+    };
+    let filtered = operations(drawn(cx, handle));
+    assert!(!filtered.is_empty() && filtered.len() < page().task_count());
+    for _ in 0..2 {
+        cx.update(|cx| view.update(cx, |chat, cx| chat.leave_for_task(cx)));
+        drawn(cx, handle);
+        assert!(cx.update(|cx| view.read(cx).task_returns()));
+        cx.update(|cx| view.update(cx, |chat, cx| chat.show_space(cx)));
+        assert_eq!(operations(drawn(cx, handle)), filtered);
+        assert!(!cx.update(|cx| view.read(cx).task_returns()));
+        press(cx, handle, &filtered[0]);
+        assert!(matches!(heard.acts.borrow().last(), Some(SpaceAct::Open(Go::Task(_)))));
+    }
+}
+
+#[gpui_kit::test]
 fn a_line_that_is_pressed_asks_the_window_to_go_where_it_leads_and_the_page_stays_until_it_has(cx: &mut TestAppContext) {
     let (_guard, handle, view, heard) = up(cx, View::default());
     drawn(cx, handle);

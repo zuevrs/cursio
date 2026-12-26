@@ -391,6 +391,8 @@ fn pulse_of(pane: &Pane, terminal: &Terminal) -> Pulse {
     }
 }
 
+const RESTORE_NAME: &str = "assistant-restore-name";
+
 impl Workspace {
     /// Tab labels use only the snapshot already loaded for the assistants list.
     pub(super) fn assistant_tab_name(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<String> {
@@ -962,7 +964,9 @@ impl Workspace {
                 said
             }
             Act::Restore { id, revision } => {
-                self.restore_assistant(&id, revision, cx);
+                if self.restore_assistant(&id, revision, cx) {
+                    self.ask_restore_name(&id, revision, "", window, cx);
+                }
                 Said::Shown
             }
             Act::Allow(id) => {
@@ -1196,9 +1200,16 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Brings an assistant that was put away back, with its name; where another took the name meanwhile the sheet says so and the person chooses another.
-    pub(super) fn restore_assistant(&mut self, id: &AssistantId, seen: u64, cx: &mut Context<Self>) {
-        match self.assistants.store.restore(id, seen, None) {
+    /// Only a name conflict needs a second step. A stale selection must be picked again.
+    pub(super) fn restore_assistant(&mut self, id: &AssistantId, seen: u64, cx: &mut Context<Self>) -> bool {
+        self.try_restore_assistant(id, seen, None, cx)
+    }
+
+    fn try_restore_assistant(&mut self, id: &AssistantId, seen: u64, name: Option<&str>, cx: &mut Context<Self>) -> bool {
+        use crate::assistants::Fault;
+        let result = self.assistants.store.restore(id, seen, name);
+        let retry = matches!(&result, Err(Fault::NameTaken { .. } | Fault::NameWasUsed { .. } | Fault::Name(_)));
+        match result {
             Ok(()) => {
                 self.mend_waiting_hand_offs();
                 // The lines under its results that were held back while it was put away are looked at anew.
@@ -1209,6 +1220,43 @@ impl Workspace {
         }
         self.assistants.forget();
         cx.notify();
+        retry
+    }
+
+    fn ask_restore_name(&mut self, id: &AssistantId, seen: u64, preset: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let look = self.assistants_seen();
+        let Some(one) = look.away.iter().find(|one| &one.id == id && one.revision == seen) else { return };
+        let ask = crate::palette::Ask {
+            what: RESTORE_NAME,
+            state: format!("{}:{seen}", id.as_str()),
+            hint: tr_f!("Choose a new name to restore {name}", name = one.name.as_str()),
+            preset: preset.to_owned(),
+        };
+        let theme = self.theme;
+        let palette = cx.new(|cx| crate::palette::Palette::asking_name(ask, theme, window, cx));
+        self.show_palette(palette, window, cx);
+    }
+
+    pub(super) fn assistant_restore_answered(
+        &mut self, what: &str, state: &str, text: &str, window: &mut Window, cx: &mut Context<Self>,
+    ) -> bool {
+        if what != RESTORE_NAME {
+            return false;
+        }
+        // Never resolve the answer by display name or upgrade the revision on retry.
+        let look = self.assistants_seen();
+        let target = state.split_once(':').and_then(|(raw, revision)| {
+            let seen = revision.parse::<u64>().ok()?;
+            look.away.iter().find(|one| one.id.as_str() == raw && one.revision == seen)
+        });
+        if self.machine.is_none() && let Some(one) = target {
+            if self.try_restore_assistant(&one.id, one.revision, Some(text), cx) {
+                self.ask_restore_name(&one.id, one.revision, text, window, cx);
+            }
+        } else {
+            self.say_here(tr!("That assistant is not there any more").to_string(), true, cx);
+        }
+        true
     }
 }
 

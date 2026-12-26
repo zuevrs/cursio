@@ -916,7 +916,9 @@ impl Live {
             return refused(Code::NoLease, "no window is lent to this Thread: ask the person to share one, and look when they have");
         };
         let window = (facts.scope == Scope::Window).then_some(facts.window.as_str());
-        self.agent.call(thread, &facts.id, window, &facts.generation, arguments)
+        self.controller.delegated_call(thread, arguments, || {
+            self.agent.call(thread, &facts.id, window, &facts.generation, arguments)
+        })
     }
 
     /// One press of the button that `title` names, for a command that the person gave in words, under the yes `lease` and under no other: the yes that the Thread holds now is read once, and where it is

@@ -28,10 +28,10 @@ impl ReadingReply {
         // Keep a finite watchdog for a missing mute acknowledgement or completion.
         let budget = if self.line.is_some() { 22 } else { 60 };
         if self.since.elapsed() > Duration::from_secs(budget) { return Some(Status::Check) }
-        if !muted { return None }
+        if self.line.is_some() && !muted { return None }
         if let Some(line) = self.line.take() {
             self.since = Instant::now();
-            if self.speaker.speak(self.id, &line, language).is_err() { return Some(Status::Replied) }
+            if self.speaker.speak(self.id, &line, language).is_err() { return Some(Status::Check) }
         }
         let trace = crate::codex_bridge::subscription::assignment::tracing();
         if self.speaker.began().iter().any(|(id,_)| *id == self.id) && trace { println!("voice_reply_began"); }
@@ -48,7 +48,8 @@ impl ReadingReply {
 }
 
 struct Job {
-    sent: Instant,
+    screen_turn: Option<Box<dyn Send + Sync>>,
+    last_event: Instant,
     cancelled: Arc<AtomicBool>,
     muted: Arc<AtomicBool>,
     reading: Option<ReadingReply>,
@@ -75,7 +76,7 @@ impl Tasks {
         *self = Self::default();
     }
 
-    fn step(&mut self, seat: &Seat, thread: &str, config: &crate::config::VoiceConfig, cx: &mut Context<Shell>) {
+    fn step(&mut self, seat: &Seat, thread: &str, grant: Option<&str>, config: &crate::config::VoiceConfig, cx: &mut Context<Shell>) {
         let (space, pane) = (&seat.workspace, seat.pane);
         // An interruption retires this reply, including a speaker that is already playing.
         // Leave the actual work in its Thread and free the tap for the next turn.
@@ -84,35 +85,35 @@ impl Tasks {
             space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
         }
         if let Some(job) = self.running.as_mut() {
-            let status = if job.pending.is_some() {
-                job.pending.take()
+            let status = if let Some(result) = job.pending.take_if(|status| *status != Status::Approval) {
+                Some(result)
             } else if let Some(reading) = job.reading.as_mut() {
                 reading.step(job.muted.load(Ordering::Acquire), &config.language)
             } else {
                 let events = space.update(cx, |ws, cx| ws.voice_events(pane, cx));
                 let outcome = space.read(cx).voice_outcome(pane, job.attempt, cx);
-                let seen = events.iter().flat_map(|event| job.tap.observe(event));
-                match delivery::response(outcome, seen, delivery::stale(job.sent, Instant::now())) {
+                // Recheck a blocked approval against new events before retrying it.
+                let approval = job.pending.take().is_some();
+                match delivery::batch(&mut job.tap, &events, outcome, &mut job.last_event, Instant::now(), approval) {
                     delivery::Response::Wait => None,
                     delivery::Response::Signal(status) => Some(status),
                     delivery::Response::Read(text) => {
-                        let line = crate::voice::turns::speakable(&text, 180).text;
-                        if line.trim().is_empty() {
-                            Some(Status::Replied)
-                        } else {
-                            let mut speaker = crate::voice::turns::system_voice();
-                            speaker.call_voice(config);
-                            speaker.prepare();
-                            job.reading = Some(ReadingReply {
-                                speaker, id: SpeechId::in_reading(Call(seat.number), self.count),
-                                line: Some(line), since: Instant::now(),
-                            });
-                            Some(Status::Local)
-                        }
+                        let line = delivery::line(&text);
+                        let mut speaker = crate::voice::turns::system_voice();
+                        speaker.call_voice(config);
+                        speaker.prepare();
+                        job.reading = Some(ReadingReply {
+                            speaker, id: SpeechId::in_reading(Call(seat.number), self.count),
+                            line: Some(line), since: Instant::now(),
+                        });
+                        Some(Status::Local)
                     }
                 }
             };
             if let Some(result) = status {
+                if result != Status::Approval {
+                    job.screen_turn = None;
+                }
                 job.pending = recovery::pending(&job.notify, result);
                 if job.pending.is_some() { return }
                 if matches!(result, Status::Local | Status::Approval) { return }
@@ -146,6 +147,20 @@ impl Tasks {
             space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
             return;
         }
+        // The relay supplies the completed user transcript. Install the fence
+        // before the chat can synchronously publish a tool request.
+        let screen_turn = if let Some(controller) = crate::screen::attended::shared() {
+            let Some(turn) = controller.delegate_voice(thread, grant, &request.words, request.cancelled.clone()) else {
+                space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
+                return;
+            };
+            Some(Box::new(turn) as Box<dyn Send + Sync>)
+        } else if grant.is_some() {
+            space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
+            return;
+        } else {
+            None
+        };
         let result = chat.update(cx, |chat, cx| chat.say_by_voice_placed(&request.words, false, Delivery::Turn, Some(call), cx));
         let Ok((attempt, _)) = result else {
             space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
@@ -155,7 +170,7 @@ impl Tasks {
         let mut tap = ReplyTap::new();
         self.count += 1;
         tap.arm(TurnId::for_direct(call, self.count), &request.words);
-        self.running = Some(Job { sent: Instant::now(), cancelled: request.cancelled, muted: request.muted, reading: None, pending: None, tap, attempt, notify: request.answer });
+        self.running = Some(Job { screen_turn, last_event: Instant::now(), cancelled: request.cancelled, muted: request.muted, reading: None, pending: None, tap, attempt, notify: request.answer });
     }
 }
 
@@ -530,7 +545,10 @@ impl Shell {
             && let Some(thread) = owner.as_deref()
             && (direct.control.as_ref().is_some_and(|c| c.current() && c.thread == thread)
                 || (direct.control.is_none() && direct.recipient.as_deref() == Some(thread))) {
-            direct.tasks.step(seat, thread, &self.config.voice, cx);
+            let grant = direct.control.as_ref().and_then(|control| control.mark.as_deref());
+            direct.tasks.step(seat, thread, grant, &self.config.voice, cx);
+        } else if let Some(job) = &mut direct.tasks.running {
+            job.screen_turn = None;
         }
         // Dismissing a finished call later must not add the time spent reading it.
         if seat.begun.is_some() && !direct.busy() { seat.over.get_or_insert(now); }

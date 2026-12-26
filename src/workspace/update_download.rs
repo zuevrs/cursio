@@ -137,7 +137,9 @@ impl Workspace {
             self.update.fetch = None;
         }
         if self.update.fetch.is_some() {
-            return true;
+            return self.update.fetching.as_ref().is_some_and(|fetching| {
+                Some(fetching.version.as_str()) == self.update.record.newer_than(&self.update.installed)
+            });
         }
         if !MAY_DOWNLOAD || !(asked || self.config.downloads()) {
             return false;
@@ -218,6 +220,13 @@ impl Workspace {
             Some((Outcome::Failed(_), _)) => Some(tr!(update_window::UNCHECKED_AGAIN_WORDS)),
             _ => None,
         };
+        if Some(fetching.version.as_str()) != self.update.record.newer_than(&self.update.installed) {
+            self.update.see_download();
+            self.update_changed(cx);
+            self.update_download_start(cx);
+            cx.notify();
+            return;
+        }
         if let (Some((outcome, trust)), Some(tag)) = (outcome, download::tag_for(&fetching.version)) {
             let record = download::learn_trust(self.update.record.clone(), &tag, &outcome, trust, update_check::now());
             self.update_learn(record, true, cx);

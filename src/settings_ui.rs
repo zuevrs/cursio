@@ -807,7 +807,7 @@ impl Page {
             Page::Terminal => tr!("Terminal"),
             Page::Projects => tr!("Projects"),
             Page::Shortcuts => tr!("Keyboard"),
-            Page::Dictation => tr!("Dictation"),
+            Page::Dictation => tr!("Voice and dictation"),
             Page::Notifications => tr!("Notifications"),
             Page::Agents => tr!("Agents"),
             Page::Tools => tr!("Tools"),
@@ -1953,7 +1953,9 @@ impl SettingsView {
         let agent_changed = (self.config.ssh_agent, &self.config.ssh_agent_path, &self.config.machines) != (config.ssh_agent, &config.ssh_agent_path, &config.machines);
         let before = self.groups_set(self.page);
         let voice_before = (self.config.voice.language.clone(), self.config.voice.on_device);
-        let speech_before = (self.config.voice.speech_voice.clone(), self.config.voice.speech_rate);
+        let preview_changed = self.config.voice.speech_service_enabled != config.voice.speech_service_enabled
+            || crate::voice::sample::selection_for(&self.config.voice, cfg!(target_os = "macos"))
+                != crate::voice::sample::selection_for(&config.voice, cfg!(target_os = "macos"));
         let machines_before = if agent_changed { self.config.machines.clone() } else { Vec::new() };
         let look_changed = self.config.check_updates() != config.check_updates();
         self.config = config.clone();
@@ -1967,8 +1969,8 @@ impl SettingsView {
         if voice_before != (config.voice.language.clone(), config.voice.on_device) {
             self.test_leave(dictation_test::Leave::Setting, cx);
         }
-        // A sample that was being said in the voice and pace of before is cut: what is heard is what the file says now.
-        if speech_before != (config.voice.speech_voice.clone(), config.voice.speech_rate) {
+        // A failed preview belongs to the old model as much as a playing one does.
+        if preview_changed {
             self.speech_leave(cx);
         }
         // Words that the file says now are not owed to a draft any more.

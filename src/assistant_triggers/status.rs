@@ -10,7 +10,7 @@
 use super::book::Book;
 use super::event::{self, Source};
 use super::limits::runs_today;
-use super::record::{Missed, Pause, Quota, Receipt, Skip, Stage, State, Trigger, TriggerId};
+use super::record::{Cause, Missed, Pause, Quota, Receipt, Skip, Stage, State, Trigger, TriggerId};
 use crate::assistant_tasks::id::OperationId;
 use crate::assistants::id::AssistantId;
 
@@ -99,10 +99,12 @@ pub struct Counts {
     pub invoked: u32,
     /// Of those, the ones in the last 24 hours.
     pub today: u32,
-    /// Events that were left, with a line each.
+    /// Skipped events, including time slots grouped on one line.
     pub skipped: u32,
     /// The same event coming again, which was left and asked nothing.
     pub repeats: u32,
+    /// Last unanswered scheduled skip in this activation period. The instant is the latest slot in the group.
+    pub held: Option<(i64, u32)>,
     /// Runs that wait for a yes, which asked nothing yet.
     pub waiting: u32,
 }
@@ -166,7 +168,11 @@ fn next_of(one: &Trigger, now: i64) -> Next {
     match Source::parse(&one.when) {
         Ok(Source::Time(spec)) => {
             let Ok(zone) = super::make::zone_of(one.tz.as_deref()) else { return Next::Never };
-            match event::next_due(&spec, &zone, one.cursor.handled.unwrap_or(now), now) {
+            let handled = match one.state {
+                State::Enabled { since } => super::driver::clock::boundary(since, one.cursor.handled),
+                _ => now,
+            };
+            match event::next_due(&spec, &zone, handled, now) {
                 Some(at) => Next::At(at),
                 None => Next::Never,
             }
@@ -187,9 +193,20 @@ impl Book {
         let mut counts = Counts { today: runs_today(self, one, now), ..Counts::default() };
         let mut cost = Cost::default();
         for receipt in &mine {
-            counts.repeats = counts.repeats.saturating_add(receipt.repeats);
+            if let Cause::Time { due } = receipt.cause {
+                // A timer never reuses a consumed slot. Its repeats are distinct earlier slots.
+                counts.skipped = counts.skipped.saturating_add(receipt.repeats);
+                if receipt.n > one.cursor.counted_from && receipt.n == one.cursor.seq && one.is_enabled()
+                    && receipt.stage == Stage::Skipped
+                    && matches!(receipt.skip, Some(Skip::Busy | Skip::Limit | Skip::Budget | Skip::Agent | Skip::Trouble))
+                {
+                    counts.held = Some((due, receipt.repeats.saturating_add(1)));
+                }
+            } else {
+                counts.repeats = counts.repeats.saturating_add(receipt.repeats);
+            }
             match receipt.stage {
-                Stage::Skipped => counts.skipped += 1,
+                Stage::Skipped => counts.skipped = counts.skipped.saturating_add(1),
                 Stage::Waiting => counts.waiting += 1,
                 _ => {}
             }

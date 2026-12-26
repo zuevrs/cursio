@@ -6,7 +6,7 @@
 //!
 //! Nothing here asks a model for anything. For a time it is arithmetic on the clock, and it is arithmetic that keeps three promises: a moment is handled ONCE (the cursor `Cursor::handled` only
 //! goes up), a computer that slept through moments does not run them one after the other (`moment` names the latest and counts the rest, and `ON_TIME` says how late is still on time), and a clock
-//! that is put back does not hand the same moment out again (`min(handled, now)` is where the next one is counted from, and the key of a moment is the moment itself).
+//! that is put back does not hand the same moment out again (the cursor stays ahead until the clock catches up).
 
 use super::Fault;
 use crate::gitops::PrEvent;
@@ -113,23 +113,27 @@ impl Moment {
 
 /// The latest moment of `spec` at or before `now` that was not handled yet, counting from `handled`, the latest that was. None where nothing is due.
 ///
-/// A computer that slept through five moments has one moment here (the latest) and `passed` of four: the five are not made into five runs. A `handled` that is after `now` (the clock was put back)
-/// is taken as `now`, so that the next moment is counted from where the clock stands, and a moment that was handled already comes out with the very instant that it had, which `claim` knows.
+/// Five elapsed moments produce one candidate and four earlier skips. A rollback never moves the cursor.
 pub fn moment(spec: &Spec, zone: &Zone, handled: i64, now: i64) -> Option<Moment> {
-    let from = handled.min(now);
+    if handled >= now {
+        return None;
+    }
+    let from = handled;
     match spec {
         Spec::Every(seconds) => {
-            let first = from + seconds;
-            if first > now {
+            if *seconds <= 0 {
                 return None;
             }
-            let passed = ((now - first) / seconds).min(i64::from(u32::MAX)) as u32;
-            let due = first + i64::from(passed) * seconds;
-            Some(Moment { due, late: now - due, passed })
+            // Saturate the display count only. A capped multiplier would replay a long gap in batches.
+            let elapsed = now.abs_diff(from);
+            let period = *seconds as u64;
+            let passed = (elapsed / period).checked_sub(1)?.min(u64::from(u32::MAX)) as u32;
+            let late = (elapsed % period) as i64;
+            Some(Moment { due: now - late, late, passed })
         }
         Spec::At(_) => {
             let first = schedule::next_after(spec, from, zone).filter(|at| *at <= now)?;
-            let mut start = now - LOOK_BACK;
+            let mut start = now.saturating_sub(LOOK_BACK);
             // Expand only until the window includes a due instant, even for a monthly or yearly rule.
             let mut latest = loop {
                 if start < first {
@@ -138,21 +142,25 @@ pub fn moment(spec: &Spec, zone: &Zone, handled: i64, now: i64) -> Option<Moment
                 if let Some(at) = schedule::next_after(spec, start, zone).filter(|at| *at <= now) {
                     break at;
                 }
-                start = start.saturating_sub(now - start);
+                start = start.saturating_sub(now.saturating_sub(start));
             };
-            let truncated = latest > first;
+            // Count the older slots as well while there is room in the scan budget.
+            // Start the recent window first so a long sleep can never displace the latest tick.
+            let window = latest;
             let mut passed = 0u32;
             for _ in 0..MOST_STEPS {
-                match schedule::next_after(spec, latest, zone) {
-                    Some(next) if next <= now => {
-                        latest = next;
-                        passed += 1;
-                    }
-                    _ => break,
-                }
+                let Some(next) = schedule::next_after(spec, latest, zone).filter(|at| *at <= now) else { break };
+                latest = next;
+                passed += 1;
             }
-            if truncated {
+            let mut earlier = first;
+            while earlier < window {
                 passed = passed.saturating_add(1);
+                if passed as usize >= MOST_STEPS {
+                    break;
+                }
+                let Some(next) = schedule::next_after(spec, earlier, zone) else { break };
+                earlier = next;
             }
             Some(Moment { due: latest, late: now - latest, passed })
         }
@@ -165,11 +173,11 @@ pub fn moment(spec: &Spec, zone: &Zone, handled: i64, now: i64) -> Option<Moment
 }
 
 /// When a time is next due, counting from where it stands: for a screen, and nothing more. Where something is due already it is that moment, which is in the past.
-pub fn next_due(spec: &Spec, zone: &Zone, handled: i64, now: i64) -> Option<i64> {
-    let from = handled.min(now);
+pub fn next_due(spec: &Spec, zone: &Zone, handled: i64, _now: i64) -> Option<i64> {
     match spec {
-        Spec::Once { .. } => schedule::instant_of(spec, zone).filter(|at| *at > from),
-        _ => schedule::next_after(spec, from, zone),
+        Spec::Every(seconds) => handled.checked_add(*seconds).filter(|due| *due > handled),
+        Spec::Once { .. } => schedule::instant_of(spec, zone).filter(|at| *at > handled),
+        _ => schedule::next_after(spec, handled, zone),
     }
 }
 

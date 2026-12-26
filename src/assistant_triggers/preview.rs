@@ -17,7 +17,6 @@ use super::record::{Pause, Stand, State, Trigger};
 use super::watch::LOOK_EVERY;
 use crate::assistant_tasks::record::{Access, Caller};
 use crate::gitops::PrEvent;
-use crate::schedule;
 use crate::zone::Zone;
 
 /// How many of the next moments of a time are shown.
@@ -174,10 +173,23 @@ fn waits_of(one: &Trigger, now: i64) -> Waits {
                 Ok(zone) => zone,
                 Err(fault) => return Waits::Unreadable(fault.to_string()),
             };
-            let first = event::next_due(&spec, &zone, one.cursor.handled.unwrap_or(now), now);
+            let handled = match one.state {
+                State::Enabled { since } => super::driver::clock::boundary(since, one.cursor.handled),
+                _ => now,
+            };
+            let first = event::next_due(&spec, &zone, handled, now);
             let mut next: Vec<i64> = first.into_iter().collect();
             if let Some(first) = first {
-                next.extend(schedule::upcoming(&spec, first.max(now), &zone, NEXT_SHOWN - 1));
+                // Keep interval previews on the original phase even if the driver has yet to wake.
+                let mut after = match spec {
+                    crate::schedule::Spec::Every(_) => event::moment(&spec, &zone, handled, now).map_or(first, |moment| moment.due),
+                    _ => first.max(now),
+                };
+                while next.len() < NEXT_SHOWN {
+                    let Some(at) = event::next_due(&spec, &zone, after, now) else { break };
+                    next.push(at);
+                    after = at;
+                }
             }
             Waits::Times { own: one.tz.is_some(), zone, next }
         }

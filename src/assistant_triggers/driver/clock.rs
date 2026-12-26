@@ -3,7 +3,7 @@ use crate::zone::Zone;
 
 /// A stale cursor cannot authorize moments from before the latest switch-on.
 /// A newer cursor still wins when the clock went backwards before a resume.
-pub(super) fn boundary(since: i64, handled: Option<i64>) -> i64 {
+pub(in crate::assistant_triggers) fn boundary(since: i64, handled: Option<i64>) -> i64 {
     handled.unwrap_or(since).max(since)
 }
 
@@ -11,11 +11,12 @@ pub(super) fn due(spec: &Spec, zone: &Zone, handled: i64, now: i64) -> Option<ev
     if now <= handled {
         return None;
     }
-    // Check elapsed time before the interval calculator adds a period to the cursor.
-    if let Spec::Every(seconds) = spec && now.checked_sub(handled)? < *seconds {
-        return None;
-    }
     event::moment(spec, zone, handled, now)
+}
+
+/// Only a tick strictly after reactivation may use the scheduler's normal grace period.
+pub(super) fn may_launch(moment: &event::Moment, active_since: Option<i64>) -> bool {
+    moment.on_time() && active_since.is_none_or(|since| moment.due > since)
 }
 
 #[cfg(test)]
@@ -39,5 +40,21 @@ mod tests {
             assert!(due(&spec, &zone, resumed, wake.due).is_none());
         }
         assert!(due(&spec, &zone, i64::MAX - 1, i64::MAX).is_none());
+    }
+
+    #[test]
+    fn reactivation_inside_the_grace_window_still_requires_a_choice() {
+        let zone = Zone::utc();
+        let spec = Spec::Every(1373);
+        let cursor = 1_744_022_103;
+        let wake = due(&spec, &zone, cursor, cursor + 1407).unwrap();
+        for since in [None, Some(cursor), Some(wake.due - 1)] {
+            assert!(may_launch(&wake, since));
+        }
+        for since in [wake.due, wake.due + 29, i64::MAX] {
+            assert!(!may_launch(&wake, Some(since)));
+        }
+        let late = due(&spec, &zone, cursor, wake.due + event::ON_TIME + 1).unwrap();
+        assert!(!may_launch(&late, None));
     }
 }

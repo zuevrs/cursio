@@ -1,0 +1,207 @@
+use super::*;
+use std::sync::atomic::AtomicBool;
+
+fn outside() -> Refusal {
+    Refusal::new(Code::Denied, "this step is outside the spoken request")
+}
+
+impl Controller {
+    /// Called only by the host, before delivering the final user transcript.
+    /// No grant at admission means a text-only turn, including if a window
+    /// is shared later. The host mark is never accepted from a tool.
+    pub(crate) fn delegate_voice(&self, thread: &str, mark: Option<&str>, words: &str, cancelled: Arc<AtomicBool>) -> Option<DelegatedTurn> {
+        let now = self.now();
+        let mut desk = self.desk.locked();
+        desk.expire(now);
+        let held = desk.lease.as_ref().filter(|lease| lease.thread == thread);
+        if let Some(mark) = mark {
+            let lease = held?;
+            if crate::screen::attended_agent::mcp::mark_of(&lease.id) != mark || lease.pause.is_some() {
+                return None;
+            }
+        }
+        let busy = desk.acting == Some(desk.epoch) || desk.voice_press.is_some_and(|(epoch, _)| epoch == desk.epoch);
+        if (held.is_some() && busy) || desk.delegated.get(thread).is_some_and(|plan| plan.pending(desk.epoch))
+            || cancelled.load(std::sync::atomic::Ordering::Acquire) {
+            return None;
+        }
+        let (plan, turn) = Delegation::new(desk.epoch, cancelled, if mark.is_some() { words } else { "" });
+        desk.delegated.insert(thread.to_owned(), plan);
+        Some(turn)
+    }
+
+    /// Named presses can fail in the agent adapter's preview before there is
+    /// an act for the controller to vet. Such a failure also ends the list.
+    /// The tool result can only take authority away.
+    pub(in crate::screen::attended) fn delegated_call(&self, thread: &str, arguments: &Value, call: impl FnOnce() -> Value) -> Value {
+        if arguments["op"] != "act" && arguments["op"] != "replay" {
+            return call();
+        }
+        let id = self.desk.locked().delegated.get(thread).map(|plan| plan.identity().clone());
+        let reply = call();
+        if let Some(id) = id && reply["isError"] != false {
+            let mut desk = self.desk.locked();
+            let awaiting = desk.lease.as_ref().is_some_and(|live| live.thread == thread
+                && desk.slate.pending.as_ref().is_some_and(|pending| pending.lease == live.id));
+            if !awaiting && let Some(plan) = desk.delegated.get_mut(thread)
+                && Arc::ptr_eq(&id, plan.identity()) {
+                plan.refuse();
+            }
+        }
+        reply
+    }
+
+    pub(super) fn typed_turn(&self, thread: &str) {
+        let mut desk = self.desk.locked();
+        if let Some(plan) = desk.delegated.get_mut(thread) {
+            // A steer can arrive while a delegated job is still running.
+            // Revoke its remaining steps without opening an unrestricted path.
+            if plan.identity().load(std::sync::atomic::Ordering::Acquire) {
+                desk.delegated.remove(thread);
+            } else {
+                plan.refuse();
+            }
+        }
+    }
+
+    // Snapshot before waiting for the backend. A queued call must not
+    // borrow a later turn's plan, including a return to ordinary work.
+    pub(super) fn spoken_step<'a>(&'a self, asker: &'a Asker, request: &Request) -> SpokenStep<'a> {
+        let id = if request.op == Op::Act {
+            let desk = self.desk.locked();
+            desk.delegated.get(&asker.thread).filter(|_| !direct(&desk)).map(|plan| plan.identity().clone())
+        } else {
+            None
+        };
+        SpokenStep { controller: self, thread: &asker.thread, id, label: None, failed: true }
+    }
+}
+
+// Only the synchronous named-press path on its own thread can use its
+// separate host checks. A concurrent agent never inherits a spoken press.
+fn direct(desk: &Desk) -> bool {
+    desk.voice_press == Some((desk.epoch, std::thread::current().id()))
+}
+
+pub(super) struct SpokenStep<'a> {
+    controller: &'a Controller,
+    thread: &'a str,
+    id: Option<Arc<AtomicBool>>,
+    label: Option<String>,
+    failed: bool,
+}
+
+impl SpokenStep<'_> {
+    pub(super) fn check(&mut self, lease: &Lease, epoch: u64, request: &Request, facts: &Value, source: WorkSource) -> Result<(), Refusal> {
+        if request.op != Op::Act { return Ok(()) }
+        let names = if self.id.is_some() { button_names(lease).ok_or_else(outside)? } else { Vec::new() };
+        let desk = self.controller.desk.locked();
+        if self.id.is_none() && direct(&desk) { return Ok(()) }
+        let Some(plan) = desk.delegated.get(self.thread) else {
+            return if self.id.is_none() { Ok(()) } else { Err(outside()) };
+        };
+        if !self.id.as_ref().is_some_and(|id| Arc::ptr_eq(id, plan.identity())) { return Err(outside()) }
+        let expected = plan.expected(epoch, names.into_iter()).ok_or_else(outside)?;
+        drop(desk);
+        let target = Target::of(facts);
+        if source != WorkSource::Live || request.action != Some(Action::Click)
+            || facts.get("secure").is_some_and(|v| v != false)
+            || facts.get("protected").is_some_and(|v| v != false) || facts.get("enabled").is_some_and(|v| v != true)
+            || !button(&target.role) || target.name.to_lowercase() != expected
+            || !unique(lease, request, facts, &expected) {
+            return Err(outside());
+        }
+        self.label = Some(expected);
+        Ok(())
+    }
+
+    pub(super) fn spend(&self, epoch: u64) -> Result<(), Refusal> {
+        let now = self.id.as_ref().map(|_| self.controller.now());
+        let mut desk = self.controller.desk.locked();
+        if let Some(now) = now {
+            desk.expire(now);
+            if desk.epoch != epoch { return Err(outside()) }
+        }
+        if self.id.is_none() && direct(&desk) { return Ok(()) }
+        match (desk.delegated.get_mut(self.thread), &self.id, &self.label) {
+            (None, None, None) => Ok(()),
+            (Some(plan), Some(id), Some(label)) if Arc::ptr_eq(id, plan.identity()) => {
+                if plan.consume(epoch, label) { Ok(()) } else { Err(outside()) }
+            }
+            _ => Err(outside()),
+        }
+    }
+
+    pub(super) fn keep(&mut self) {
+        self.failed = false;
+    }
+
+    pub(super) fn retire(&self) {
+        if let Some(id) = &self.id
+            && let Some(plan) = self.controller.desk.locked().delegated.get_mut(self.thread)
+            && Arc::ptr_eq(id, plan.identity()) {
+            plan.refuse();
+        }
+    }
+}
+
+impl Drop for SpokenStep<'_> {
+    fn drop(&mut self) {
+        if self.failed { self.retire() }
+    }
+}
+
+fn button(role: &str) -> bool {
+    role.eq_ignore_ascii_case("button") || role.eq_ignore_ascii_case("AXButton")
+}
+
+// Only host-observed button titles are candidates. The second pass
+// checks completeness, uniqueness and the exact handle for the result.
+fn button_names(lease: &Lease) -> Option<Vec<&str>> {
+    let mut names = Vec::new();
+    let mut pending = vec![&lease.seen.as_ref()?.tree];
+    while let Some(node) = pending.pop() {
+        if let Some(children) = node.get("children") {
+            pending.extend(children.as_array()?);
+        }
+        if node["role"].as_str().is_some_and(button) && let Some(name) = node["name"].as_str() {
+            names.push(name);
+        }
+    }
+    Some(names)
+}
+
+// Require one button in the host's own complete observation. An index,
+// a frame handle or a selector supplied by the agent cannot resolve a tie.
+fn unique(lease: &Lease, request: &Request, facts: &Value, expected: &str) -> bool {
+    let Some(seen) = &lease.seen else { return false };
+    if request.frame.as_ref() != Some(&seen.frame) { return false }
+    let mut pending = vec![&seen.tree];
+    let mut found = false;
+    let mut handles = std::collections::BTreeSet::new();
+    while let Some(node) = pending.pop() {
+        if !node.is_object() || node.get("omitted").is_some() || node.get("truncated").is_some_and(|v| v != false) {
+            return false;
+        }
+        if let Some(handle) = node.get("ref") {
+            let Some(handle) = handle.as_str() else { return false };
+            if handle.is_empty() || !handles.insert(handle) { return false }
+        }
+        if let Some(children) = node.get("children") {
+            let Some(list) = children.as_array() else { return false };
+            pending.extend(list);
+        }
+        if node["role"].as_str().is_some_and(button) && node["name"].as_str().is_some_and(|name| name.to_lowercase() == expected) {
+            if found || node.get("secure").is_some_and(|v| v != false)
+                || node.get("protected").is_some_and(|v| v != false)
+                || node.get("enabled").is_some_and(|v| v != true)
+                || node.get("ref").and_then(Value::as_str).is_none()
+                || facts.get("ref").is_some_and(|handle| handle != &node["ref"])
+                || request.selector.as_ref().and_then(|s| s.reference.as_deref()).is_some_and(|id| node["ref"] != id) {
+                return false;
+            }
+            found = true;
+        }
+    }
+    found
+}

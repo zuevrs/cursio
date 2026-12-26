@@ -639,7 +639,8 @@ impl ChatView {
                 status = format!("{} · {preview} · {status}", tr!("Result"));
             }
         }
-        let line = self.result_line(format!("assistant-history-task-{at}"), task.title.clone(), status, colour(task.ink(), self.theme), task.go.clone(), cx);
+        let line = self.result_line(format!("assistant-history-task-{at}"), task.title.clone(), status, colour(task.ink(), self.theme), Self::task_press(task, space), cx);
+        let line = self.with_task_report(line, task, space, format!("assistant-history-report-{at}"), cx);
         let Some(row) = space.transfers.get(&task.key).filter(|row| row.source_project == row.project).cloned() else { return line };
         let owner = self.assistant_page.target.clone();
         let name = format!("assistant-history-draft-{at}");

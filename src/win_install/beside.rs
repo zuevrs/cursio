@@ -13,6 +13,7 @@
 use super::says::{self, Language, Said};
 use super::{Applied, CURRENT, EXE, Install, PREVIOUS, STUB, Writer, version_that_runs, way_back_text};
 use crate::io_words;
+use crate::update_check::lineage::Origin;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -20,8 +21,28 @@ use std::process::{Command, Stdio};
 /// `<root>`. A program that is run from a build folder (`target\release`) or from anywhere else has none, and its window says nothing of updating itself.
 pub fn install_around(exe: &Path) -> Option<Install> {
     let root = exe.parent()?.parent()?;
-    version_that_runs(root, exe)?;
-    [STUB, CURRENT].into_iter().all(|name| super::plain_file(&root.join(name))).then(|| Install::at(root))
+    let version = version_that_runs(root, exe)?;
+    let mut install = Install::at(root);
+    let program = install.local_program(&version)?;
+    let origin = Origin::read(root, &program)?;
+    install.running = Some((version, origin));
+    [STUB, CURRENT].into_iter().all(|name| super::plain_file(&root.join(name))).then_some(install)
+}
+
+impl Install {
+    // Called with the writer held. A cut after switching may already point at
+    // the requested build, but only with this window's build as its way back.
+    pub(super) fn check_running(&self, target: &str) -> std::io::Result<()> {
+        let Some((source, origin)) = &self.running else { return Ok(()) };
+        let active = self.current().ok_or(std::io::ErrorKind::NotFound)?;
+        let retry = active.eq_ignore_ascii_case(target) && self.previous().is_some_and(|back| back.eq_ignore_ascii_case(source));
+        if (active.eq_ignore_ascii_case(source) || retry)
+            && self.local_program(source).is_some_and(|exe| origin.matches(self.root(), &exe))
+        {
+            return Ok(());
+        }
+        Err(std::io::Error::other(tr!("This installation changed. Reopen Cursio from its current folder before updating.")))
+    }
 }
 
 /// The install of the program that runs now, on Windows (`install_around` of its own file); no other system has one.
@@ -64,15 +85,28 @@ fn discard(install: &Install, version: &str, _writer: &Writer) {
 
 /// Asks the program in the folder of `version` who it is (`ask`: `says::ask`, or a test's own answer), and compares the language it speaks with `ours`. A build that is not
 /// there, that cannot say, or that names another version than the one that was meant is no build to start: it is taken away, and the words say why.
+#[cfg(test)]
 pub fn check(install: &Install, version: &str, ours: u32, ask: impl FnOnce(&Path) -> Result<Said, String>) -> Result<Checked, String> {
+    check_restart(install, version, ours, ask).map(|(checked, _)| checked)
+}
+
+/// Keep the program that answered bound to the card until the writer is taken again.
+pub fn check_restart(install: &Install, version: &str, ours: u32, ask: impl FnOnce(&Path) -> Result<Said, String>) -> Result<(Checked, Origin), String> {
     // A delayed failed probe must never discard a replacement from another try.
     let writer = install.writer().map_err(|error| io_words::why(&error))?;
-    let exe = install.local_program(version).ok_or_else(|| tr_f!("the new build {version} is not in its folder", version = version))?;
-    let said = ask(&exe).and_then(|said| {
+    install.check_running(version).map_err(|error| io_words::why(&error))?;
+    let missing = || tr_f!("the new build {version} is not in its folder", version = version);
+    let exe = install.local_program(version).ok_or_else(missing)?;
+    let origin = Origin::read(install.root(), &exe).ok_or_else(missing)?;
+    let answer = ask(&exe);
+    if !origin.matches(install.root(), &exe) {
+        return Err(missing());
+    }
+    let said = answer.and_then(|said| {
         if said.version == version { Ok(said) } else { Err(tr_f!("the program in the folder of {version} says it is {said}", version = version, said = said.version)) }
     });
     match said {
-        Ok(said) => Ok(Checked { version: version.to_string(), language: says::compare(said.wire, ours) }),
+        Ok(said) => Ok((Checked { version: version.to_string(), language: says::compare(said.wire, ours) }, origin)),
         Err(words) => {
             discard(install, version, &writer);
             Err(words)
@@ -126,11 +160,25 @@ impl Restart {
 /// that runs. The pointer is written whole, so that it names the old build or the new one and never half of either. It is not written at all where the small program that starts the
 /// build is not beside the builds: the restart that follows is that program's start, the pointer decides what every later start is (a double-click, the Start menu, a link), and a card that says the
 /// restart could not be made, over a pointer that already names the new build, leaves a person on a build that nothing was said of.
+#[cfg(test)]
 pub fn begin_restart(install: &Install, version: &str) -> Result<(Restart, Applied), String> {
+    let candidate = install.local_program(version).and_then(|exe| Origin::read(install.root(), &exe));
+    begin_checked(install, version, candidate.as_ref())
+}
+
+pub fn begin_checked(install: &Install, version: &str, verified: Option<&Origin>) -> Result<(Restart, Applied), String> {
     let writer = install.writer().map_err(|error| io_words::why(&error))?;
+    if let Some(origin) = verified {
+        if install.local_program(version).is_none_or(|exe| !origin.matches(install.root(), &exe)) {
+            return Err(tr_f!("the new build {version} is not in its folder", version = version));
+        }
+    } else if install.running.is_some() {
+        return Err(io_words::why(&std::io::ErrorKind::InvalidData.into()));
+    }
     if !super::plain_file(&install.stub()) {
         return Err(no_small_program());
     }
+    install.check_running(version).map_err(|error| io_words::why(&error))?;
     let before = checked_pointers(install).map_err(|error| io_words::why(&error))?;
     // A restart from the window always has a running build to restore.
     if before.ran.as_deref().and_then(|name| install.local_program(name)).is_none() {

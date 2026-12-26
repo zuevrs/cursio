@@ -15,11 +15,13 @@ impl Notice {
     /// (`stopped`), and the marker of the start that did (`came_up`). Only a Mac has any of it.
     pub(in crate::workspace) fn see_mac(&mut self) {
         let root = self.root();
-        let running = match std::env::current_exe() {
-            Ok(exe) => mac_install::running(&exe, &root),
-            Err(_) => mac_install::Running::NotABundle,
+        let program = std::env::current_exe().ok().and_then(|exe| crate::os_fs::canonical(exe).ok());
+        let running = match program.as_deref() {
+            Some(exe) => mac_install::running(exe, &root),
+            None => mac_install::Running::NotABundle,
         };
         self.mac = running.app().map(Path::to_path_buf);
+        self.mac_origin = self.mac.as_deref().zip(program.as_deref()).and_then(|(app, exe)| crate::update_check::lineage::Origin::read(app, exe));
         self.mac_why = if cfg!(target_os = "macos") && crate::update_check::own_run() { running.why() } else { None };
         if cfg!(target_os = "macos") {
             mac_install::came_up(&root, &self.installed);
@@ -56,14 +58,25 @@ impl Workspace {
         };
         self.update.inside = Some(Inside::new(&version, Phase::Open));
         let (root, programs) = (self.update.root(), self.update.programs.clone());
+        let (origin, installed) = (self.update.mac_origin.clone(), self.update.installed.clone());
         let task = cx.spawn(async move |this, cx| {
             let (staging, place, wanted) = (root.clone(), app.clone(), version.clone());
-            let opened = cx.background_executor().spawn(async move { mac_install::stage(&programs, &staging, &place, &wanted, &dmg) }).await;
-            if let Err(words) = opened {
-                let _ = this.update(cx, |this, cx| this.update_inside_failed(words, cx));
-                return;
-            }
-            if this.update(cx, |this, cx| this.update_inside_step(Phase::Check, cx)).is_err() {
+            let opened = cx.background_executor().spawn(async move {
+                let app = mac_install::retry_place(&place, &installed, origin.as_ref())?;
+                mac_install::stage(&programs, &staging, &app, &wanted, &dmg)?;
+                Ok::<_, String>(app)
+            }).await;
+            let app = match opened {
+                Ok(app) => app,
+                Err(words) => {
+                    let _ = this.update(cx, |this, cx| this.update_inside_failed(words, cx));
+                    return;
+                }
+            };
+            if this.update(cx, |this, cx| {
+                this.update.mac = Some(app.clone());
+                this.update_inside_step(Phase::Check, cx);
+            }).is_err() {
                 return;
             }
             let checked = cx.background_executor().spawn(async move { mac_install::check_restart(&root, &app, &version, crate::wire::VERSION, says::ask) }).await;
@@ -90,6 +103,7 @@ impl Workspace {
         let version = inside.version.clone();
         inside.phase = Phase::Leaving;
         cx.notify();
+        let origin = self.update.mac_origin.clone();
         let (root, installed) = (self.update.root(), self.update.installed.clone());
         let task = cx.spawn(async move |this, cx| {
             let (staging, place, wanted) = (root, app.clone(), version.clone());
@@ -97,7 +111,7 @@ impl Workspace {
             let replaced = cx
                 .background_executor()
                 .spawn(async move {
-                    mac_install::still_stands(&place, &installed)?;
+                    mac_install::check_origin(&place, &installed, origin.as_ref())?;
                     verified.replace(&staging, &place, &wanted)
                 })
                 .await;
@@ -114,6 +128,11 @@ impl Workspace {
     fn update_inside_go_mac(&mut self, app: &Path, version: &str, replaced: Restart, end_panes: bool, cx: &mut Context<Self>) {
         let root = self.update.root();
         // The last look before anything is ended or started: what the restart would end now is all that the person was shown, or the old app is put back and the card asks again.
+        if self.update.record.newer_than(&self.update.installed) != Some(version) {
+            let words = tr!(RELEASE_CHANGED).to_string();
+            self.update_mac_put_back(&root, app, version, &replaced, words, cx);
+            return;
+        }
         if !self.update_boundary_holds(end_panes, cx) {
             match replaced.undo(&root, app, version) {
                 Ok(()) => self.update_asks_again(end_panes, cx),

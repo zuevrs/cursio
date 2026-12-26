@@ -98,6 +98,23 @@ fn the_window_goes_when_the_switch_is_on_and_it_cannot_be_seen_or_when_it_was_as
 }
 
 #[gpui_kit::test]
+fn an_idle_request_cannot_authorize_a_different_release(cx: &mut TestAppContext) {
+    let (_guard, _handle, view) = open(cx, "idle-refresh", "install_updates = false\n", Some(Phase::Ready(Language::Same)), true);
+    working(cx, &view, true);
+    press(cx, &view);
+    assert!(armed(cx, &view));
+    cx.update(|cx| view.update(cx, |ws, _| {
+        let mut record = ws.update.record.clone();
+        ws.update.learn(record.clone());
+        assert!(ws.update.when_idle.is_some());
+        record.newest = format!("{NEWEST}.7");
+        ws.update.learn(record);
+        assert!(ws.update.inside.is_none());
+    }));
+    assert!(!armed(cx, &view));
+}
+
+#[gpui_kit::test]
 fn with_an_agent_at_work_the_ready_build_waits_and_is_started_once_it_has_stopped(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, "idle-wait", "install_updates = false\n", Some(Phase::Ready(Language::Same)), true);
     working(cx, &view, true);

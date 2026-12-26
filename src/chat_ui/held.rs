@@ -184,30 +184,45 @@ impl ChatView {
         (words.join("\n\n"), all)
     }
 
+    fn held_destination_ready(&self, cx: &App) -> bool {
+        let terminal = self.terminal.read(cx);
+        !terminal.lost && !terminal.reconnecting && !self.send_owner_pending(cx)
+            && terminal.chat().is_some_and(|log| log.ready && !log.over && !log.login && !log.waking)
+    }
+
     pub(super) fn can_flush_held(&self, cx: &App) -> bool {
         let terminal = self.terminal.read(cx);
-        !self.words_wait() && !terminal.pointer_waits && !terminal.picks_wait
-            && terminal.chat().is_some_and(|log| log.ready && !log.over && !log.login && !log.asleep && !log.waking)
+        self.held_destination_ready(cx) && !self.words_wait() && !terminal.pointer_waits && !terminal.picks_wait
+            && terminal.chat().is_some_and(|log| !log.asleep)
     }
 
     /// Whether the agent is up and what waited here can go: told to the engine in order, each one once. One that cannot be told (the link to the
     /// session server is down or being mended) stays, and so do the ones after it, and the next change of the Thread tells them again.
     pub(super) fn flush_held(&mut self, cx: &mut Context<Self>) {
-        if self.held.is_empty() {
+        if self.held.is_empty() && self.edit_session.is_none() {
+            return;
+        }
+        if !self.held_destination_ready(cx) {
             return;
         }
         let owner = self.who_now(cx);
+        if let Some(edit_session::Subject::Message { owner: original, .. }) = self.edit_session.as_mut().map(|session| &mut session.subject) {
+            queue::bind_owner(original, &owner);
+        }
+        if self.held.is_empty() {
+            return;
+        }
         if !self.can_flush_held(cx) {
-            // The account and session may arrive while settings or the
-            // budget still block delivery. Remember them across a switch.
-            if self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over && !log.login && !log.waking) {
-                queue::bind(&mut self.held, &owner);
-            }
+            // Settings or the budget can still block a declared destination.
+            queue::bind(&mut self.held, &owner);
             return;
         }
         let mut waiting = std::mem::take(&mut self.held);
         let mut went = 0;
-        queue::deliver(&mut waiting, &owner, |held| {
+        queue::deliver(&mut waiting, &owner, |held, tail| {
+            if self.who_now(cx) != owner || !self.can_flush_held(cx) {
+                return false;
+            }
             if went == 0 {
                 self.take_up_the_pointer(cx);
             }
@@ -232,6 +247,11 @@ impl ChatView {
             if went == 0 {
                 self.assistant_prompt(&say, cx);
             }
+            // The next handoff can fail or the window can close. The book
+            // now owns this attempt, so only the tail belongs in the draft.
+            std::mem::swap(&mut self.held, tail);
+            self.draft_save_now(cx);
+            std::mem::swap(&mut self.held, tail);
             went += 1;
             true
         });
@@ -240,7 +260,6 @@ impl ChatView {
             return;
         }
         self.restarting = false;
-        self.draft_save_now(cx);
         cx.notify();
     }
 

@@ -32,7 +32,7 @@ pub(super) fn stale(sent: Instant, now: Instant) -> bool {
 
 use crate::codex_bridge::subscription::assignment::Status;
 use crate::session::Outcome;
-use crate::voice::turns::Seen;
+use crate::voice::turns::{How, Seen};
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Response {
@@ -41,20 +41,59 @@ pub(super) enum Response {
     Read(String),
 }
 
+/// Keep tool output and provider errors out of the reader. A shortened
+/// answer needs an audible boundary even when its first sentence sounds complete.
+pub(super) fn line(text: &str) -> String {
+    let reply = crate::voice::turns::speakable(text, 180);
+    if reply.text.is_empty() {
+        tr!("The answer is in the Thread. There is no text to read aloud.").to_string()
+    } else if reply.cut || reply.left_out.any() {
+        format!("{} {}", reply.text, tr!("The rest is in the Thread."))
+    } else {
+        reply.text
+    }
+}
+
+fn terminal(how: How) -> Response {
+    let notice = match how {
+        How::Failed => tr!("The agent failed or declined the request. Check the Thread for details."),
+        How::Stopped => tr!("The agent stopped before finishing. Check the Thread for partial results."),
+        How::Empty => tr!("The agent finished without a written answer."),
+    };
+    Response::Read(notice.to_string())
+}
+
+/// The watchdog measures inactivity. Long tool runs and a question
+/// answered late still have a full interval to deliver the next event.
+pub(super) fn batch(
+    tap: &mut crate::voice::turns::ReplyTap,
+    events: &[crate::chat::Event],
+    outcome: Option<Outcome>,
+    last: &mut Instant,
+    now: Instant,
+    pending_approval: bool,
+) -> Response {
+    if !events.is_empty() {
+        *last = now;
+    }
+    let seen = events.iter().flat_map(|event| tap.observe_direct(event));
+    decide(outcome, seen, stale(*last, now), pending_approval)
+}
+
 /// Drain one UI beat before announcing an approval. It may have closed
 /// already, or the same batch may contain the final answer.
-pub(super) fn response(outcome: Option<Outcome>, events: impl Iterator<Item = Seen>, expired: bool) -> Response {
-    match outcome {
-        Some(Outcome::NotSent) => return Response::Signal(Status::Refused),
-        Some(Outcome::Unsure) => return Response::Signal(Status::Check),
-        _ => {}
+fn decide(outcome: Option<Outcome>, events: impl Iterator<Item = Seen>, expired: bool, mut approval: bool) -> Response {
+    if outcome == Some(Outcome::NotSent) {
+        return Response::Signal(Status::Refused);
     }
-    let mut approval = false;
+    // A broken write acknowledgement is inconclusive. The matching turn
+    // can still arrive on the event stream. Never submit the request again.
     for event in events {
         match event {
             Seen::Asks { open, .. } => approval = open,
             Seen::Replied { text, .. } => return Response::Read(text),
-            Seen::Lost { .. } | Seen::Ended { .. } => return Response::Signal(Status::Check),
+            Seen::Ended { how, .. } => return terminal(how),
+            Seen::Lost { .. } => return Response::Signal(Status::Check),
             _ => {}
         }
     }
@@ -70,32 +109,143 @@ pub(super) fn response(outcome: Option<Outcome>, events: impl Iterator<Item = Se
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chat::{AskKind, Event, How as Ended};
+    use crate::voice::turns::{Call, ReplyTap, TurnId};
     use std::sync::mpsc::sync_channel;
 
+    fn response(outcome: Option<Outcome>, events: impl Iterator<Item = Seen>, expired: bool) -> Response {
+        decide(outcome, events, expired, false)
+    }
+
+    fn listener(call: u64, words: &str) -> ReplyTap {
+        let mut tap = ReplyTap::new();
+        tap.arm(TurnId::for_direct(Call(call), 1), words);
+        tap
+    }
+
+    fn user(text: &str) -> Event {
+        Event::User { text: text.into(), queued: false, files: Vec::new() }
+    }
+
+    fn said(text: &str, fresh: bool) -> Event {
+        Event::Said { text: text.into(), fresh }
+    }
+
+    fn done(how: Ended) -> Event {
+        Event::Done { how, words: String::new(), secs: 0 }
+    }
+
+    fn tool(id: &str) -> Event {
+        Event::ToolBegan {
+            id: id.into(), title: String::new(), kind: "read".into(), parent: None, agent: None, args: None,
+        }
+    }
+
+    fn closed(id: &str, ok: bool) -> Event {
+        Event::ToolEnded { id: id.into(), title: String::new(), ok, stopped: false, details: Vec::new() }
+    }
+
     #[test]
-    fn only_a_completed_turn_can_be_read_and_a_new_call_can_repeat_it() {
-        use crate::chat::{Event, How};
-        use crate::voice::turns::{Call, ReplyTap, TurnId};
-        for (number, how, expected) in [
-            (1, How::Failed, Response::Signal(Status::Check)),
-            (2, How::Stopped, Response::Signal(Status::Check)),
-            (3, How::Fine, Response::Read(String::from("result"))),
-        ] {
-            let mut tap = ReplyTap::new();
-            tap.arm(TurnId::for_direct(Call(number), 1), "inspect");
+    fn tools_and_deferred_permission_across_ticks_deliver_only_the_last_message_once() {
+        let mut clock = Instant::now();
+        let mut last = clock;
+        let mut tap = listener(9, "compare revisions");
+        let question = Event::Ask {
+            id: 45, what: AskKind::Permission, title: String::new(), details: vec![], offers: vec![], shape: Default::default(),
+        };
+        let start = [
+            user("compare  revisions"), Event::Started,
+            said("Collecting the entries. ", true), said("Opening both sets.", false),
+            tool("a"), tool("b"), closed("b", false), question,
+        ];
+        assert_eq!(batch(&mut tap, &start, Some(Outcome::Heard), &mut last, clock, false), Response::Signal(Status::Approval));
+        clock += Duration::from_secs(110);
+        let resume = [
+            Event::Answered { id: 45, label: None, ok: true }, closed("a", true),
+            said("Reviewing changes", true), Event::Thought { text: "private".into() }, tool("c"),
+        ];
+        assert_eq!(batch(&mut tap, &resume, None, &mut last, clock, true), Response::Wait);
+        clock += Duration::from_secs(100);
+        let finish = [
+            closed("c", false), said("One record ", true), said("differs.", false),
+            Event::Plan { steps: vec![] }, done(Ended::Fine), Event::Over,
+        ];
+        assert_eq!(batch(&mut tap, &finish, Some(Outcome::Unsure), &mut last, clock, false),
+            Response::Read("One record differs.".into()));
+        assert_eq!(batch(&mut tap, &finish, None, &mut last, clock, false), Response::Wait);
+    }
+
+    #[test]
+    fn reasoning_breaks_a_stream_and_a_retry_cannot_repeat_the_previous_reading() {
+        let mut tap = listener(2, "reconcile");
+        let mut last = Instant::now();
+        for call in [2, 5] {
+            tap.arm(TurnId::for_direct(Call(call), 1), "reconcile");
             let events = [
-                Event::User { text: "inspect".into(), queued: false, files: Vec::new() },
-                Event::Said { text: "result".into(), fresh: true },
-                Event::Done { how, words: String::new(), secs: 0 },
+                user("reconcile"), Event::Started, said("Progress", true),
+                Event::Thought { text: "hidden".into() }, said("Only the difference.", false),
+                said("Only the difference.", true), done(Ended::Fine), done(Ended::Failed),
             ];
-            assert_eq!(response(None, events.iter().flat_map(|event| tap.observe(event)), false), expected);
-            assert_eq!(response(None, events.iter().flat_map(|event| tap.observe(event)), false), Response::Wait);
+            assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false),
+                Response::Read("Only the difference.".into()));
+            assert!(!tap.armed());
+        }
+    }
+
+    #[test]
+    fn unreadable_and_shortened_answers_have_an_audible_notice() {
+        let code = "```\ninternal_only\n```";
+        let notice = line(code);
+        assert!(!notice.is_empty() && !notice.contains("internal_only"));
+        let answer = "A data point. ".repeat(80);
+        let short = crate::voice::turns::speakable(&answer, 180);
+        assert!(short.cut);
+        let spoken = line(&answer);
+        assert!(spoken.starts_with(&short.text) && spoken.len() > short.text.len());
+    }
+
+    #[test]
+    fn unrelated_echo_and_history_cannot_supply_an_answer_after_interruption() {
+        for first in [user("recalculate totals"), user("different request\n\ncalculate"), Event::Reset, Event::Over] {
+            let mut tap = listener(3, "calculate");
+            let mut last = Instant::now();
+            let events = [first, user("calculate"), said("unrelated", true), done(Ended::Fine)];
+            assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false), Response::Signal(Status::Check));
+            assert!(!tap.armed());
+        }
+    }
+
+    #[test]
+    fn no_footer_or_tool_details_are_read_as_an_answer() {
+        let mut last = Instant::now();
+        let events = [user("inventory"), Event::Started, said("Starting", true), tool("x"), closed("x", false)];
+        for how in [Ended::Failed, Ended::Stopped, Ended::Fine] {
+            let mut tap = listener(4, "inventory");
+            let end = Event::Done { how, words: "private diagnostic".into(), secs: 9 };
+            assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false), Response::Wait);
+            let Response::Read(text) = batch(&mut tap, &[end], None, &mut last, Instant::now(), true) else { panic!() };
+            assert!(!text.is_empty() && !text.contains("private diagnostic") && !text.contains("Starting"));
+        }
+    }
+
+    #[test]
+    fn only_a_successful_turn_confirms_the_message_and_the_reader_can_be_rearmed() {
+        let mut tap = listener(1, "inspect");
+        let mut last = Instant::now();
+        for (number, how, expected) in [
+            (1, Ended::Failed, terminal(How::Failed)),
+            (2, Ended::Stopped, terminal(How::Stopped)),
+            (3, Ended::Fine, Response::Read(String::from("result"))),
+        ] {
+            tap.arm(TurnId::for_direct(Call(number), 1), "inspect");
+            let events = [user("inspect"), said("result", true), done(how)];
+            assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false), expected);
+            assert_eq!(batch(&mut tap, &events, None, &mut last, Instant::now(), false), Response::Wait);
         }
     }
 
     #[test]
     fn completion_in_the_last_batch_wins_over_timeout_and_old_approval() {
-        use crate::voice::turns::{Call, TurnId};
         let turn = TurnId::for_direct(Call(1), 1);
         let ask = |open| Seen::Asks { turn, open };
         let reply = Seen::Replied { turn, text: String::from("result") };
@@ -103,9 +253,9 @@ mod tests {
         assert_eq!(response(None, [ask(true)].into_iter(), false), Response::Signal(Status::Approval));
         assert_eq!(response(Some(Outcome::Heard), [ask(true), ask(false), reply.clone()].into_iter(), true),
             Response::Read(String::from("result")));
-        for (outcome, status) in [(Outcome::NotSent, Status::Refused), (Outcome::Unsure, Status::Check)] {
-            assert_eq!(response(Some(outcome), [reply.clone()].into_iter(), false), Response::Signal(status));
-        }
+        assert_eq!(response(Some(Outcome::NotSent), [reply.clone()].into_iter(), false), Response::Signal(Status::Refused));
+        assert_eq!(response(Some(Outcome::Unsure), std::iter::empty(), false), Response::Wait);
+        assert_eq!(response(Some(Outcome::Unsure), [reply].into_iter(), true), Response::Read(String::from("result")));
         assert_eq!(response(None, std::iter::empty(), true), Response::Signal(Status::Check));
     }
 

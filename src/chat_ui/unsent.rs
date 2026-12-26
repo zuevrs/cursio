@@ -68,8 +68,8 @@ pub(super) struct Unsent {
     saved: u64,
     /// The keys whose files were read for this Thread.
     read: Vec<String>,
-    /// The pane, session and assistant scope that the keys were last made for: they are asked for again only when one changed.
-    keyed: Option<(u32, String, Option<String>)>,
+    /// A pane can keep its number and session while its project or account changes.
+    keyed: Option<(u32, String, Option<String>, Who)>,
     /// What the Thread's rows and the book were at the last look: the rows are asked again only when one of them moved.
     looked: recovery::LastLook,
 }
@@ -242,7 +242,7 @@ impl ChatView {
 
     // A reconnect keeps the old rows while the new agent and account are
     // being declared. Neither those rows nor a stale card may claim a send.
-    fn send_owner_pending(&self, cx: &App) -> bool {
+    pub(super) fn send_owner_pending(&self, cx: &App) -> bool {
         self.terminal.read(cx).chat().is_some_and(|log| log.awaiting_declaration && !log.over) || self.awaiting_remote_account(cx)
     }
 
@@ -286,11 +286,12 @@ impl ChatView {
     /// What the file of a window before this one left under this Thread's keys is taken into the book, once for each key. Done when the keys are first known and when the pane or the
     /// session changes (the session's key is known a little after the pane's), and not otherwise.
     pub(super) fn sends_adopt(&mut self, cx: &mut Context<Self>) {
+        let owner = self.who_now(cx);
         let stale = {
             let terminal = self.terminal.read(cx);
             let session = terminal.session().unwrap_or_default();
-            self.unsent.keyed.as_ref().is_none_or(|(pane, was, scope)| {
-                *pane != terminal.pane_id() || was != session || scope.as_deref() != terminal.draft_scope()
+            self.unsent.keyed.as_ref().is_none_or(|(pane, was, scope, previous)| {
+                previous != &owner || *pane != terminal.pane_id() || was != session || scope.as_deref() != terminal.draft_scope()
             })
         };
         if !stale || self.send_owner_pending(cx) {
@@ -305,7 +306,7 @@ impl ChatView {
         if keys.is_empty() {
             return;
         }
-        self.unsent.keyed = Some((pane, session.clone(), scope));
+        self.unsent.keyed = Some((pane, session.clone(), scope, owner));
         let fresh: Vec<String> = keys.into_iter().filter(|key| !self.unsent.read.contains(key)).collect();
         let mut records: Vec<Kept> = Vec::new();
         for key in &fresh {
@@ -600,6 +601,9 @@ impl ChatView {
             cx.notify();
             return;
         }
+        // A replay can land between drawing the card and the press.
+        // Settle it before replacing the attempt, even at the same revision.
+        self.sends_look(cx);
         let now = self.who_now(cx);
         let book = self.terminal.read(cx).sends();
         let offered = book.offered(&now);

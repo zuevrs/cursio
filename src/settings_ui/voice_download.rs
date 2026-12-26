@@ -276,7 +276,8 @@ impl SettingsView {
                                 if let Some(path) = state.finish(result)
                                     && !cancelled
                                 {
-                                    view.pick(Pick::PiperFile(true, path), cx);
+                                    let choice = catalog_choice(&view.config.voice, path);
+                                    view.pick(choice, cx);
                                 }
                             }
                         }
@@ -536,5 +537,37 @@ mod tests {
             std::fs::remove_file(&file).unwrap();
         }
         std::fs::remove_dir(dir).unwrap();
+    }
+}
+
+/// Replacing a verified model must not disable Piper. A first installation,
+/// a changed binary and manual paths still require a separate engine choice.
+fn catalog_choice(voice: &crate::config::VoiceConfig, path: String) -> Pick {
+    if voice_terms_page::reply_engine(voice) == voice_terms_page::engine::Engine::Piper {
+        Pick::PiperVoice(path)
+    } else {
+        Pick::PiperFile(true, path)
+    }
+}
+
+#[cfg(test)]
+mod catalog_consent {
+    use super::*;
+    use crate::config::Config;
+    use crate::config_edit::apply;
+
+    #[test]
+    fn using_a_verified_model_never_grants_or_revokes_engine_access() {
+        for (old, disabled) in [("", false), ("/old.onnx", true), ("/old.onnx", false)] {
+            let text = format!("[voice]\npiper_binary = '/opt/piper'\npiper_model = '{old}'\npiper_disabled = {disabled}\n");
+            let before = Config::parse(&text).unwrap().voice;
+            let pick = catalog_choice(&before, "/sample.onnx".into());
+            let saved = apply(&text, &pick.changes()).unwrap();
+            let after = Config::parse(&saved).unwrap().voice;
+            assert_eq!(after.piper_model, "/sample.onnx");
+            assert_eq!(after.piper_disabled, disabled || old.is_empty() || !cfg!(target_os = "macos"));
+            let manual = apply(&saved, &Pick::PiperFile(false, "/new/piper".into()).changes()).unwrap();
+            assert!(Config::parse(&manual).unwrap().voice.piper_disabled);
+        }
     }
 }

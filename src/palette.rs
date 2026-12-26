@@ -7123,7 +7123,11 @@ impl Palette {
             if self.query(cx).trim().is_empty() {
                 return block;
             }
-            return block.action("assistant-group-save", tr!("Save"), assets::CHECK, None, cx.listener(|this, _: &ClickEvent, _, cx| {
+            let probe = match self.ask.as_ref() {
+                Some(("assistant-restore-name", _)) => "assistant-restore-save",
+                _ => "assistant-group-save",
+            };
+            return block.action(probe, tr!("Save"), assets::CHECK, None, cx.listener(|this, _: &ClickEvent, _, cx| {
                 if let Some((what, state)) = &this.ask {
                     cx.emit(PaletteEvent::Answer { what, state: state.clone(), text: this.query(cx) });
                 }

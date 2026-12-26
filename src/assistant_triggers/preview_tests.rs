@@ -92,6 +92,8 @@ fn the_next_moments_are_told_in_the_zone_of_the_trigger_and_a_moment_that_has_go
     let next = next_of(&shown(&rig, &every, later));
     assert_eq!((next[0], next.len()), (T0 + HOUR, NEXT_SHOWN), "a moment that has gone by and was not handled yet is told first: it is due now");
     assert!(next[1..].iter().all(|at| *at > later), "{next:?}");
+    let partial = next_of(&shown(&rig, &every, later + 173));
+    assert_eq!(partial[1], later + HOUR);
     let once = rig.trigger("at 2027-01-15 12:00");
     assert_eq!(next_of(&shown(&rig, &once, T0)), vec![T0 + HOUR]);
     let gone = shown(&rig, &once, T0 + 3 * HOUR);

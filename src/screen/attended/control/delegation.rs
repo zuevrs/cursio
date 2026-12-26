@@ -1,0 +1,172 @@
+//! A delegated turn may spend only an ordered list of explicitly named buttons.
+//! Keep a closed entry until a fresh host request. Late calls from the tool have
+//! no turn id, so removing an exhausted plan would give them ordinary authority.
+mod mentions;
+use mentions::Mentions;
+use std::collections::VecDeque;
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+#[derive(Debug)]
+pub(crate) struct Delegation {
+    epoch: u64,
+    cancelled: Arc<AtomicBool>,
+    closed: Arc<AtomicBool>,
+    remaining: VecDeque<String>,
+    mentions: Option<Mentions>,
+}
+
+pub(crate) struct DelegatedTurn(Arc<AtomicBool>);
+
+impl Drop for DelegatedTurn {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+impl Delegation {
+    pub(crate) fn new(epoch: u64, cancelled: Arc<AtomicBool>, words: &str) -> (Self, DelegatedTurn) {
+        let closed = Arc::new(AtomicBool::new(false));
+        let turn = DelegatedTurn(closed.clone());
+        let remaining = orders(words).unwrap_or_default();
+        let mentions = if remaining.is_empty() { Mentions::from_request(words) } else { None };
+        (Self { epoch, cancelled, closed, remaining, mentions }, turn)
+    }
+
+    fn live(&self, epoch: u64) -> bool {
+        self.epoch == epoch && !self.cancelled.load(Ordering::Acquire) && !self.closed.load(Ordering::Acquire)
+    }
+
+    pub(super) fn pending(&self, epoch: u64) -> bool {
+        self.live(epoch) && (!self.remaining.is_empty() || self.mentions.is_some())
+    }
+
+    pub(super) fn expected<'a>(&self, epoch: u64, labels: impl Iterator<Item = &'a str>) -> Option<String> {
+        if !self.live(epoch) { return None }
+        self.next(epoch).map(str::to_owned).or_else(|| self.mentions.as_ref()?.first_visible(labels))
+    }
+
+    pub(crate) fn next(&self, epoch: u64) -> Option<&str> {
+        if !self.live(epoch) { return None }
+        self.remaining.front().map(String::as_str)
+    }
+
+    pub(crate) fn consume(&mut self, epoch: u64, expected: &str) -> bool {
+        if !self.live(epoch) { return false }
+        if let Some(mentions) = self.mentions.as_mut() {
+            return mentions.spend(expected);
+        }
+        if self.next(epoch) != Some(expected) {
+            return false;
+        }
+        self.remaining.pop_front();
+        true
+    }
+
+    pub(crate) fn refuse(&mut self) {
+        self.remaining.clear();
+        self.mentions = None;
+    }
+
+    pub(crate) fn identity(&self) -> &Arc<AtomicBool> {
+        &self.closed
+    }
+}
+
+// Parse the whole utterance before offering even its first step. A space in a
+// title is ambiguous with free speech unless the person delimited the title.
+fn orders(words: &str) -> Option<VecDeque<String>> {
+    if words.len() > 512 || words.contains(char::is_control) { return None }
+    let text = words.trim().to_lowercase();
+    let text = text.strip_suffix(['.', '!']).unwrap_or(&text).trim_end();
+    let text = ["agent, ", "agent: ", "агент, ", "агент: ", "ask the agent in this thread to ",
+        "ask the agent in the thread to ", "попроси агента в треде "]
+        .into_iter().find_map(|prefix| text.strip_prefix(prefix)).unwrap_or(text);
+    let mut labels = VecDeque::new();
+    let mut rest = text;
+    let mut list = false;
+    loop {
+        let clause = ["press ", "click ", "нажми "].into_iter().find_map(|verb| rest.strip_prefix(verb));
+        let body = if let Some(clause) = clause {
+            let clause = clause.strip_prefix("the ").or_else(|| clause.strip_prefix("на ")).unwrap_or(clause);
+            let plural = ["buttons ", "кнопки "].into_iter().find_map(|noun| clause.strip_prefix(noun));
+            list = plural.is_some();
+            plural.or_else(|| ["button ", "кнопку "].into_iter().find_map(|noun| clause.strip_prefix(noun)))?
+        } else if list {
+            rest
+        } else {
+            return None;
+        };
+        let (title, tail) = if let Some(end) = match body.chars().next()? {
+            '"' => Some('"'), '«' => Some('»'), '“' => Some('”'), _ => None,
+        } {
+            let (title, tail) = body[body.chars().next()?.len_utf8()..].split_once(end)?;
+            (title, tail)
+        } else {
+            let at = body.find([' ', ',']).unwrap_or(body.len());
+            (&body[..at], &body[at..])
+        };
+        if title.is_empty() || title.trim() != title || !title.chars().any(char::is_alphanumeric)
+            || !title.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '+'))
+            || title.split_whitespace().any(|w| matches!(w, "press" | "click" | "нажми" | "and" | "и" | "not" | "never" | "no" | "dont" | "if" | "unless" | "or" | "then" | "when" | "until" | "maybe" | "perhaps" | "twice" | "again" | "without" |
+                "instead" | "except" | "не" | "нет" | "ни" | "никогда" | "если" | "или" | "затем" | "вместо" | "когда" | "пока" | "дважды" | "снова" | "без"))
+            || labels.iter().any(|prior| prior == title) {
+            return None;
+        }
+        labels.push_back(title.to_owned());
+        if tail.is_empty() {
+            if list && labels.len() == 1 { return None }
+            return Some(labels);
+        }
+        let comma = tail.strip_prefix(',');
+        let tail = comma.unwrap_or(tail);
+        rest = [" and then ", " then ", " and ", " и затем ", " затем ", " потом ", " и "]
+            .into_iter().find_map(|join| tail.strip_prefix(join))
+            .or_else(|| comma?.strip_prefix(' '))?;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_complete_unambiguous_sequence_gives_any_authority() {
+        for line in ["", "don't press button Az", "press button Az unless ready", "press button Az and confirm",
+            "press button Az then press button AZ", "press button Az then press button not B",
+            "press button Az or press button B", "press button Az?", "нажми кнопку X если можно",
+            "press button Az then type 7", "tell me how to press button Az", "press button «X» if safe"] {
+            assert!(orders(line).is_none(), "{line}");
+        }
+        for line in ["Press buttons Élan and ÉLAN", "Нажми кнопки Море и не Парус", "press buttons A, twice",
+            "press button A after approval", "press button A, then maybe click button Q", "press button A then press button A",
+            "press button A then press button «B» if the dialog opens", "press buttons A, B and not C",
+            "press button Z\nclick button Y", "press button Z then click button", "try clicking button Snow"] {
+            assert!(orders(line).is_none(), "{line}");
+        }
+        for count in 1..16 {
+            let labels: Vec<_> = (0..count).map(|i| format!("nebula {i}")).collect();
+            let text = labels.iter().map(|name| format!("click the button “{name}”")).collect::<Vec<_>>().join(", then ");
+            if text.len() > 512 {
+                assert!(orders(&text).is_none());
+            } else {
+                assert_eq!(orders(&text).unwrap(), VecDeque::from(labels));
+            }
+        }
+    }
+
+    #[test]
+    fn cancellation_and_retirement_are_visible_to_the_executor() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (mut plan, turn) = Delegation::new(17, cancel.clone(), "Агент, нажми кнопку Янтарь, затем нажми кнопку Шёлк");
+        assert!(!plan.consume(18, "янтарь"));
+        assert!(!plan.consume(17, "шёлк"));
+        assert!(plan.consume(17, "янтарь"));
+        assert!(!plan.consume(17, "янтарь"));
+        assert_eq!(plan.next(17), Some("шёлк"));
+        drop(turn);
+        assert!(plan.next(17).is_none());
+        let (mut retry, _turn) = Delegation::new(19, cancel.clone(), "Press button Ångström");
+        std::thread::spawn(move || cancel.store(true, Ordering::Release)).join().unwrap();
+        assert!(!retry.consume(19, "ångström"));
+    }
+}

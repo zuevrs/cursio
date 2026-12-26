@@ -1,0 +1,152 @@
+use super::{Authority, DelegatedTurn, Grant, Signal};
+use serde_json::json;
+use std::sync::Arc;
+use crate::unpoisoned::Locked as _;
+use crate::screen::attended::{fake::{Element, Fake}, rig::Rig};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+const OWNER: &str = "speaker";
+
+fn start(rig: &Rig, grant: &Grant, words: &str) -> DelegatedTurn {
+    let mark = crate::screen::attended_agent::mcp::mark_of(&grant.lease);
+    rig.controller.delegate_voice(OWNER, Some(&mark), words, Arc::new(AtomicBool::new(false))).unwrap()
+}
+
+fn press(rig: &Rig, grant: &Grant, name: &str) -> bool {
+    let seen = rig.look(OWNER, grant);
+    assert_eq!(seen["ok"], true, "{seen}");
+    rig.click(OWNER, grant, &seen["frame"], name)["ok"] == true
+}
+
+#[test]
+fn the_actual_button_sequence_stops_at_the_last_name_even_with_fresh_frames() {
+    let rig = Rig::over(Fake::new("Fixture").with_element(Element::new("button", "Meridian"))
+        .with_element(Element::new("button", "Tidal Pool")).with_element(Element::new("button", "Orchid")));
+    let grant = rig.grant(OWNER, Authority::Do);
+    let turn = start(&rig, &grant, "Press buttons Meridian, «Tidal Pool» and Orchid");
+    for name in ["Meridian", "Tidal Pool", "Orchid"] {
+        assert!(press(&rig, &grant, name));
+    }
+    assert!(!press(&rig, &grant, "Save"));
+    drop(turn);
+    assert!(!press(&rig, &grant, "Delete"));
+    assert_eq!(rig.fake.clicks(), ["Meridian", "Tidal Pool", "Orchid"]);
+    rig.controller.agent_works(OWNER, false);
+    rig.controller.talked(OWNER);
+    assert!(press(&rig, &grant, "Save"));
+}
+
+#[test]
+fn the_first_failed_step_retires_the_tail_and_a_fresh_turn_can_retry() {
+    let rig = Rig::new();
+    let grant = rig.grant(OWNER, Authority::Do);
+    for title in ["Delete", "Save"] {
+        let _turn = start(&rig, &grant, "Press button Save then press button Delete");
+        assert!(press(&rig, &grant, "Save"));
+        if title == "Delete" {
+            assert!(press(&rig, &grant, title));
+            assert!(!press(&rig, &grant, "Save"));
+        } else {
+            assert!(!press(&rig, &grant, title));
+            assert!(!press(&rig, &grant, "Delete"));
+        }
+    }
+    let _turn = start(&rig, &grant, "Press button Save");
+    assert!(!press(&rig, &grant, "Delete"));
+    assert!(!press(&rig, &grant, "Save"));
+    let _again = start(&rig, &grant, "Press button Save");
+    assert!(press(&rig, &grant, "Save"));
+}
+
+#[test]
+fn policy_delay_cannot_outlive_a_cancel_or_spend_the_step_in_a_new_lease() {
+    let rig = Rig::new();
+    let grant = rig.grant(OWNER, Authority::Do);
+    let mark = crate::screen::attended_agent::mcp::mark_of(&grant.lease);
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let _turn = rig.controller.delegate_voice(OWNER, Some(&mark), "Press button Save", cancelled.clone()).unwrap();
+    let frame = rig.look(OWNER, &grant)["frame"].clone();
+    *rig.during.locked() = Some(Arc::new(move || cancelled.store(true, Ordering::Release)));
+    assert_eq!(rig.click(OWNER, &grant, &frame, "Save")["ok"], false);
+    *rig.during.locked() = None;
+    assert!(rig.fake.clicks().is_empty());
+    let _fresh = start(&rig, &grant, "Press button Save");
+    rig.controller.signal(Signal::ManualInput);
+    rig.controller.resume(OWNER).unwrap();
+    assert!(!press(&rig, &grant, "Save"));
+    assert!(rig.fake.clicks().is_empty());
+}
+
+#[test]
+fn a_handle_cannot_disambiguate_twins_and_a_read_remains_a_read() {
+    let rig = Rig::over(Fake::new("Fixture").with_element(Element::new("button", "SAVE")));
+    let grant = rig.grant(OWNER, Authority::Do);
+    let _turn = start(&rig, &grant, "Press button Save");
+    let frame = rig.look(OWNER, &grant)["frame"].clone();
+    let reply = rig.act(OWNER, &grant, &frame, json!({"ref":"e0"}), json!({"kind":"click"}));
+    assert_eq!(reply["ok"], false);
+    assert!(rig.fake.clicks().is_empty());
+    assert_eq!(rig.look(OWNER, &grant)["ok"], true);
+}
+
+#[test]
+fn the_spoken_title_does_not_replace_the_persons_yes() {
+    let rig = Rig::new();
+    let grant = rig.grant(OWNER, Authority::Do);
+    rig.needs_approval_for(&["Save"]);
+    let _turn = start(&rig, &grant, "Click button Save");
+    let frame = rig.look(OWNER, &grant)["frame"].clone();
+    assert_eq!(rig.click(OWNER, &grant, &frame, "Save")["ok"], false);
+    assert!(rig.fake.clicks().is_empty());
+    let question = rig.question().unwrap();
+    rig.controller.approve(OWNER, &question).unwrap();
+    assert_eq!(rig.click(OWNER, &grant, &frame, "Save")["ok"], true);
+    assert!(!press(&rig, &grant, "Delete"));
+}
+
+#[test]
+fn an_old_owner_cannot_carry_authority_across_a_lease_change() {
+    let rig = Rig::new();
+    let old = rig.grant(OWNER, Authority::Do);
+    let _turn = start(&rig, &old, "Press button Save");
+    rig.controller.signal(Signal::WindowGone);
+    let other = rig.grant("peer", Authority::Do);
+    let seen = rig.look("peer", &other);
+    assert_eq!(rig.click("peer", &other, &seen["frame"], "Delete")["ok"], true);
+    rig.controller.signal(Signal::WindowGone);
+    let new = rig.grant(OWNER, Authority::Do);
+    assert!(!press(&rig, &new, "Save"));
+    let old_mark = crate::screen::attended_agent::mcp::mark_of(&old.lease);
+    assert!(rig.controller.delegate_voice(OWNER, Some(&old_mark), "Press button Save", Arc::new(AtomicBool::new(false))).is_none());
+    let _retry = start(&rig, &new, "Press button Save");
+    assert!(press(&rig, &new, "Save"));
+}
+
+#[test]
+fn an_error_before_the_adapter_submits_an_act_does_not_allow_a_fallback() {
+    let rig = Rig::new();
+    let grant = rig.grant(OWNER, Authority::Do);
+    let _turn = start(&rig, &grant, "Press button Save");
+    rig.controller.delegated_call(OWNER, &json!({"op":"act","button":"unknown"}), || json!({"isError":true}));
+    assert!(!press(&rig, &grant, "Save"));
+    assert!(rig.fake.clicks().is_empty());
+}
+
+#[test]
+fn the_same_frame_delivered_concurrently_spends_the_click_once() {
+    let rig = Rig::new();
+    let grant = rig.grant(OWNER, Authority::Do);
+    let _turn = start(&rig, &grant, "Press button Save");
+    let frame = rig.look(OWNER, &grant)["frame"].clone();
+    let ready = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        let click = || {
+            ready.wait();
+            rig.click(OWNER, &grant, &frame, "Save")["ok"] == true
+        };
+        let other = scope.spawn(click);
+        assert_ne!(click(), other.join().unwrap());
+    });
+    assert_eq!(rig.fake.clicks(), ["Save"]);
+    assert!(!press(&rig, &grant, "Delete"));
+}

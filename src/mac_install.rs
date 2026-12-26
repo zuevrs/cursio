@@ -74,6 +74,10 @@ pub use relaunch::{bring_forward, came_up, open_again, start, take_note};
 pub use running::{Running, here, running, stays};
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use stands::still_stands;
+#[cfg(feature = "gui")]
+pub(crate) use stands::{check_origin, retry_place};
+#[cfg(all(test, feature = "gui", unix))]
+pub(crate) use stands::origin_of;
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use swap::{Replaced, replace, replace_keeping, undo};
 

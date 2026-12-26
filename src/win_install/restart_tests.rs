@@ -16,6 +16,42 @@ fn layout(area: &Scratch) -> Install {
 }
 
 #[test]
+fn retry_requires_the_same_running_install_and_the_checked_target() {
+    let area = Scratch::new("win-update-source");
+    let layout = layout(&area);
+    let root = layout.root();
+    let exe = root.join("r9").join(EXE);
+    let install = super::beside::install_around(&exe).unwrap();
+    let target = root.join("r12").join(EXE);
+    let (_, verified) = super::beside::check_restart(&install, "r12", 3, |_| {
+        Ok(super::says::Said { version: "r12".into(), wire: 3 })
+    }).unwrap();
+    let retry = || super::beside::begin_checked(&install, "r12", Some(&verified));
+    let before = pointers(&install);
+    for file in [&target, &exe] {
+        let saved = file.with_extension("held");
+        fs::rename(file, &saved).unwrap();
+        fs::copy(&saved, file).unwrap();
+        assert!(retry().is_err());
+        assert_eq!(pointers(&install), before);
+        fs::remove_file(file).unwrap();
+        fs::rename(saved, file).unwrap();
+    }
+    fs::write(root.join(CURRENT), "r7").unwrap();
+    assert!(retry().is_err());
+    assert_eq!(layout.current().as_deref(), Some("r7"));
+    fs::write(root.join(CURRENT), "r12").unwrap();
+    fs::write(root.join(PREVIOUS), "r7").unwrap();
+    assert!(retry().is_err());
+    fs::write(root.join(PREVIOUS), "r9").unwrap();
+    assert!(install.check_running("r12").is_ok());
+    fs::write(root.join(CURRENT), "r9").unwrap();
+    let (restart, _) = retry().unwrap();
+    restart.give_back().unwrap();
+    assert_eq!(layout.current().as_deref(), Some("r9"));
+}
+
+#[test]
 fn the_window_can_refuse_a_restart_while_another_writer_is_waiting() {
     let area = Scratch::new("win-restart-writer");
     let install = layout(&area);

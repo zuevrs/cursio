@@ -316,8 +316,8 @@ impl Workspace {
         let Some(task) = task.filter(|task| &task.owner == owner && &task.project == project) else {
             return self.space_says(tr!("That task is not there any more").to_string(), cx);
         };
-        let caller = self.delegate_parent_of(&task.caller, cx);
-        let helper = task.child.as_ref().filter(|_| task.host.is_empty()).and_then(|child| self.delegate_pane_of(&child.native, &task.executor.agent, cx));
+        let caller = self.assistant_task_destination(&task, true, cx);
+        let helper = self.assistant_task_destination(&task, false, cx);
         if let Some(pane) = caller && let Some(tie) = self.space_tie(pane, cx)
             && &tie.assistant == owner && &tie.project == project {
             return self.space_open_task(pane, &tie, key, window, cx);

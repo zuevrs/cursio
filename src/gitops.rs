@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 
 /// The local branches that are of no use any more, and taking them away in one batch that one call brings back (`Clean up branches`).
 pub mod branches;
+pub(crate) mod return_edits;
 #[cfg(test)]
 mod branches_tests;
 /// What the name of a base branch is to git, whole, so that a tag of the same name is not read for it (b439).

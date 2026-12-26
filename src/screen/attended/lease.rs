@@ -221,7 +221,9 @@ pub(super) struct Desk {
     /// Counts every change of who holds the screen or whether it is held back, so that a request that began before the change is not carried out after it.
     pub epoch: u64,
     /// The epoch of a direct spoken press still looking for or pressing its target. No model turn runs for it.
-    pub voice_press: Option<u64>,
+    pub voice_press: Option<(u64, std::thread::ThreadId)>,
+    /// A closed voice turn stays fenced until the next host message, even across a replacement lease.
+    pub delegated: BTreeMap<String, super::control::Delegation>,
     /// An action is being checked or delivered under this epoch, even if the Thread still reports idle.
     pub acting: Option<u64>,
     /// Counts the yes that were given, one for each lease that is made. What a talk's words were said to is told by it (`Talk::yes`), and not by the clock: the first words, the stop and the yes of
@@ -265,6 +267,7 @@ impl Desk {
 
     /// A Thread is over: it is not open any more, and the lease that was for it ends with it.
     pub fn close(&mut self, thread: &str) -> Option<Lease> {
+        self.delegated.remove(thread);
         self.threads.remove(thread);
         self.stats.remove(thread);
         self.recipes.remove(thread);
@@ -278,7 +281,7 @@ impl Desk {
         // The last idle report can precede a tool call. A pending question or unused permission
         // belongs to that action too, and a clarification must invalidate it before it can be used.
         if self.lease.as_ref().is_some_and(|lease| lease.thread == thread)
-            && (self.voice_press == Some(self.epoch)
+            && (self.voice_press.is_some_and(|(epoch, _)| epoch == self.epoch)
                 || self.acting == Some(self.epoch)
                 || self.slate.pending.as_ref().is_some_and(|ask| now_ms < ask.expires_ms)
                 || self.slate.ticket.as_ref().is_some_and(|yes| now_ms < yes.expires_ms))
@@ -301,6 +304,9 @@ impl Desk {
     /// Ends the live lease for `why`; what it was is remembered, and nothing else of it.
     pub fn end(&mut self, why: Ended) -> Option<Lease> {
         let lease = self.lease.take()?;
+        if let Some(plan) = self.delegated.get_mut(&lease.thread) {
+            plan.refuse();
+        }
         self.last_end = Some((lease.id.clone(), why, lease.thread.clone()));
         self.epoch += 1;
         self.slate.clear(&lease.thread, &mut self.outbox);
@@ -312,6 +318,9 @@ impl Desk {
     pub fn hold(&mut self, why: Pause, now_ms: u64) -> bool {
         match self.lease.as_mut() {
             Some(lease) => {
+                if let Some(plan) = self.delegated.get_mut(&lease.thread) {
+                    plan.refuse();
+                }
                 if lease.pause.is_none() {
                     lease.pause = Some(why);
                     lease.held_ms = now_ms;

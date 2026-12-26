@@ -88,7 +88,7 @@ pub struct Stepped {
     pub trouble: Vec<String>,
 }
 
-mod clock;
+pub(super) mod clock;
 mod scan;
 use scan::Mind;
 
@@ -240,7 +240,10 @@ impl<'a> Driver<'a> {
             }
             return;
         };
-        if !moment.on_time() {
+        // The Computer can stay awake through an assistant pause. A recent
+        // tick inside that pause is a manual choice even after a restart.
+        let Ok(active_since) = crate::assistant_availability::active_since(one.assistant.as_str()) else { return };
+        if !clock::may_launch(&moment, active_since) {
             if self.write(out, |book| {
                 if book.get(&one.id) != Some(one) {
                     return Ok(false);
@@ -350,6 +353,7 @@ impl<'a> Driver<'a> {
             let mut memory = self.lock();
             let mind = memory.mind(&one.id);
             match &woke {
+                Woke::Started { .. } => mind.rearm(now),
                 Woke::Held(_) => mind.next_look = now.saturating_add(HELD_BACKOFF),
                 Woke::Quiet(_) | Woke::Trouble(_) => {}
                 _ => mind.pending = None,
@@ -449,7 +453,8 @@ impl<'a> Driver<'a> {
         }
         want.active = self.active(one);
         let (decision, news) = match self.triggers.change(|book| {
-            if matches!(want.cause, Cause::Files) && book.get(&one.id) != Some(one) {
+            // A check requested by hand must not follow a competing claim made during preflight.
+            if (want.cause.by_hand() || matches!(want.cause, Cause::Files)) && book.get(&one.id) != Some(one) {
                 return Ok((Decision::Quiet(CHANGED_SINCE), None));
             }
             if !want.cause.by_hand() && !book.has_trial(one) {

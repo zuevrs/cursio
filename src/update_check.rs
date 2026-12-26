@@ -41,6 +41,7 @@ pub mod download;
 pub mod feed;
 pub mod follow;
 pub mod give;
+pub(crate) mod lineage;
 pub mod now;
 pub mod official;
 pub mod reread;

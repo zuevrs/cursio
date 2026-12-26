@@ -4676,7 +4676,8 @@ Dot is the status dot on a tab	Точка — отметка состояния 
 Theme, tabs, size, icons and style.	Тема, вкладки, размер, значки и стиль.
 When an agent finishes or needs you.	Когда агент закончил или ждёт вас.
 Global keys and the key of each command.	Глобальные клавиши и клавиша каждой команды.
-Type by voice into the focused pane.	Голосовой ввод в панель, у которой клавиатура.
+Choose a microphone for dictation and a voice for calls and reading aloud.	Выберите микрофон для диктовки и голос для звонков и чтения вслух.
+Voice and dictation	Голос и диктовка
 Copy, scrolling, history, colors and font.	Копирование, прокрутка, история, цвета и шрифт.
 When the rail shows, and where.	Когда показывается полоса и где она стоит.
 Computers you reach over ssh.	Компьютеры, к которым вы подключаетесь по ssh.
@@ -12354,7 +12355,6 @@ Removed {n} decision	Убрано решений: {n}	Убрано решени�
 Removed. {n} earlier Thread was told it, and what an agent was told stays in its own history	Убрано. Раньше об этом уже сообщали в Тредах: {n}. То, что сообщили агенту, остаётся в его собственной истории	Убрано. Раньше об этом уже сообщали в Тредах: {n}. То, что сообщили агенту, остаётся в его собственной истории	Убрано. Раньше об этом уже сообщали в Тредах: {n}. То, что сообщили агенту, остаётся в его собственной истории
 The same event came {n} more time and was left alone	То же событие пришло ещё {n} раз и осталось без запуска	То же событие пришло ещё {n} раза и осталось без запуска	То же событие пришло ещё {n} раз и осталось без запуска
 {n} event was left without a run	{n} событие оставлено без запуска	{n} события оставлены без запуска	{n} событий оставлено без запуска
-{n} moment passed while the Computer was off or asleep: nothing was run for it	{n} момент прошёл, пока Компьютер был выключен или спал: для него ничего не запускалось	{n} момента прошли, пока Компьютер был выключен или спал: для них ничего не запускалось	{n} моментов прошли, пока Компьютер был выключен или спал: для них ничего не запускалось
 {n} run did not report its cost, and that is not the same as nothing	{n} запуск не сообщил свою стоимость, а это не то же самое, что «ничего»	{n} запуска не сообщили свою стоимость, а это не то же самое, что «ничего»	{n} запусков не сообщили свою стоимость, а это не то же самое, что «ничего»
 The card is not open	Карточка не открыта
 # src/recovery/window.rs
@@ -12947,7 +12947,6 @@ This rule is unavailable. Reopen Background to refresh the list.	Правило 
 This task is unavailable	Задача недоступна
 Thread access unavailable	Тред недоступен
 Try a shorter passage with Piper	Попробуйте прочитать более короткий отрывок через Piper
-Try runs the configured local model. Read aloud uses the system voice	Проба запускает локальную модель. Для чтения вслух используется системный голос
 Unavailable here	Здесь недоступно
 Ungroup members	Расформировать группу
 Use Sign in again on the affected account. Finish in the agent’s tab, then return here.	Нажмите «Войти снова» у нужного аккаунта. Завершите вход во вкладке агента и вернитесь сюда.
@@ -13314,7 +13313,6 @@ Rules for this Project · {count}	Правила проекта · {count}
 This leaves the rule unchanged.	Правило останется без изменений.
 Local speech service	Локальный синтез речи
 Set speech_service_port, speech_service_model and speech_service_voice in [voice] before enabling	Перед включением задайте speech_service_port, speech_service_model и speech_service_voice в [voice]
-Send replies in new calls to 127.0.0.1:{port} for speech. Turning off stops speech and restores Piper or System	Отправлять ответы новых звонков на 127.0.0.1:{port} для озвучивания. Выключение остановит речь и вернёт Piper или системный голос
 Check the local speech service and audio output, then try again	Проверьте локальный синтез речи и вывод звука, затем повторите попытку
 Current Worktree changes	Текущие изменения в Рабочем дереве
 Review approved	Изменения одобрены
@@ -13378,3 +13376,35 @@ Manual check	Проверка вручную
 View Automation	Открыть автоматизацию
 This record changed or is unavailable. Review the refreshed history.	Запись изменилась или недоступна. Проверьте обновлённую историю.
 The agent program changed. Check the program in Settings and resume this Thread.	Программа агента изменилась. Проверьте её в настройках и возобновите этот Тред.
+The answer is in the Thread. There is no text to read aloud.	Ответ в Треде. В нём нет текста для озвучивания.
+The rest is in the Thread.	Продолжение в Треде.
+The agent failed or declined the request. Check the Thread for details.	Агент не смог выполнить запрос или отказался. Подробности в Треде.
+The agent stopped before finishing. Check the Thread for partial results.	Агент остановился до завершения работы. Промежуточные результаты можно посмотреть в Треде.
+The agent finished without a written answer.	Агент завершил работу без письменного ответа.
+Send replies in new calls to 127.0.0.1:{port} for speech. Turn off to stop and return to Piper, or select System afterward	Ответы в новых звонках поступят на 127.0.0.1:{port} для озвучивания. Отключите службу, чтобы остановить речь и вернуть Piper. Затем можно выбрать системный голос
+Try and Read aloud use Piper. Select System to use installed voices	Проба голоса и чтение вслух используют Piper. Выберите системный движок для установленных голосов
+Piper returned no usable speech. Check the model, retry or select System in Dictation	Piper не вернул пригодную для воспроизведения речь. Проверьте модель, повторите попытку или выберите системный голос в настройках диктовки
+Check the local speech port, model and voice, then retry with a shorter reply	Проверьте порт локальной службы, модель и голос. Повторите с более коротким ответом
+Check the local model and voice. The service must return 24 kHz mono PCM16. Retry or turn off Local speech service	Проверьте модель и голос. Служба должна вернуть моно PCM16, 24 кГц. Повторите попытку или отключите локальную службу речи
+Start the local speech service and check its port. Retry or turn off Local speech service	Запустите локальную службу речи и проверьте порт. Повторите попытку или отключите службу
+The local service rejected speech. Check the model and voice, retry or turn off Local speech service	Локальная служба отклонила запрос. Проверьте модель и голос, повторите попытку или отключите локальную службу речи
+Apply to Project	Применить к проекту
+Applied to Project	Изменения применены к проекту
+The Project already contains these changes.	В проекте уже есть эти изменения.
+Check the original branch, commit and local edits, then refresh. Files stay in the Worktree.	Проверьте исходную ветку, коммит и локальные правки, затем обновите результат. Файлы останутся в рабочем дереве.
+Check the Project and refresh before retrying. The Worktree is preserved.	Проверьте проект и обновите результат перед повторной попыткой. Рабочее дерево сохранено.
+Project · {origin}	Проект · {origin}
+Choose a new name to restore {name}	Выберите новое имя для восстановления {name}
+Rebuilding keeps the disk file in a private recovery folder beside the topic.	При восстановлении копия файла с диска останется в закрытой папке рядом с темой.
+Confirm disk edits	Подтвердить правки с диска
+Keep the headings and edit only indented decision text. Check the length and sensitive content, then reload.	Сохраните заголовки и меняйте только текст решений с отступом. Проверьте длину и наличие конфиденциальных данных, затем перечитайте файл.
+The available update changed. Check the version and try again.	Доступное обновление изменилось. Проверьте версию и повторите попытку.
+This installation changed. Reopen Cursio from its current folder before updating.	Установленная копия изменилась. Перед обновлением заново откройте Cursio из её текущей папки.
+{n} scheduled run was missed	Пропущен {n} запуск по расписанию	Пропущено {n} запуска по расписанию	Пропущено {n} запусков по расписанию
+{schedule} · Due: {due} · Next: {next}	{schedule} · Срок: {due} · Следующий запуск: {next}
+Skipped: {count} · {reason}	Пропущено запусков: {count} · {reason}
+Skipped: {count} · Last due: {due} · {reason}	Пропущено запусков: {count} · Последний срок: {due} · {reason}
+{notice} · Last due: {due}	{notice} · Последний срок: {due}
+Source Thread	Исходный Тред
+Result Thread	Тред с результатом
+This Thread is unavailable. Reopen it and try again.	Тред недоступен. Откройте его заново и повторите попытку.

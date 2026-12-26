@@ -227,6 +227,88 @@ fn the_old_names_of_an_assistant_that_another_holds_now_are_let_go_when_it_comes
 }
 
 #[test]
+fn restored_chats_and_required_memory_stay_with_their_owner_and_project_after_reload() {
+    use crate::assistant_memory::{file, scope::Anchor, store::Memory};
+    use super::opening::{remember, save_session};
+
+    let path = place("restore-projects");
+    let store = store_at(&path);
+    let data = path.parent().unwrap();
+    let roots = [data.join("west"), data.join("east")];
+    let id = store.create(personal("Delta")).unwrap();
+    let home = store.home_of(&id, &store.read().get(&id).unwrap().name);
+    let who = Identity { agent: "claude".into(), ..Identity::default() };
+    for root in &roots {
+        std::fs::create_dir(root).unwrap();
+        let seen = store.read().get(&id).unwrap().revision;
+        store.allow_folder(&id, seen, root).unwrap();
+    }
+    let a = store.clear(&id, "", &roots[0]).unwrap();
+    let b = store.clear(&id, "", &roots[1]).unwrap();
+    let main = remember(&store, &id, &a, &who, "west-main").unwrap();
+    let extra = save_session(&store, &id, &a, &who, "west-extra", Some(&main)).unwrap();
+    remember(&store, &id, &b, &who, "east-main").unwrap();
+    assert!(save_session(&store, &id, &b, &who, "east-extra", Some(&extra)).is_err());
+
+    let notes = Memory::at(file::place_in(data));
+    let before = store.read();
+    let at = Anchor::check(&before, &id, &a.project).unwrap();
+    let rule = notes.change(|book, now| {
+        let key = book.save(&at, "Keep the generated index.", None, now)?;
+        book.require(&at, &key, 1, true, now)?;
+        Ok(key)
+    }).unwrap();
+    let original = before.get(&id).unwrap();
+    store.rename(&id, "Sable", original.revision).unwrap();
+    store.archive(&id, store.read().get(&id).unwrap().revision).unwrap();
+    assert!(Anchor::check(&store.read(), &id, &a.project).is_err());
+    let peer = store.create(personal("Sable")).unwrap();
+    store.allow_folder(&peer, 1, &roots[0]).unwrap();
+    let away = store.read().get(&id).unwrap().revision;
+    assert!(store.restore(&id, away, None).is_err());
+    store.restore(&id, away, Some("Topaz")).unwrap();
+
+    let after = store_at(&path).read();
+    let back = after.get(&id).unwrap();
+    assert_eq!(after.home_name(&home), Some(back.name.as_str()));
+    assert_eq!(back.bindings, original.bindings);
+    assert_eq!(super::reopen::draft_owner(&after, "west-extra", &who.agent, &roots[0]), Some((&id, &a.project)));
+    assert!(super::reopen::draft_owner(&after, "west-extra", &who.agent, &roots[1]).is_none());
+    assert_eq!(back.allowed, original.allowed);
+    for tie in &back.bindings {
+        assert!(super::reopen::eligible(&after, &id, tie));
+        assert!(!super::reopen::eligible(&after, &peer, tie));
+    }
+    assert_eq!(Anchor::check(&after, &id, &a.project).unwrap(), at);
+    let memory = Memory::at(file::place_in(data)).read();
+    assert!(memory.of(&id, &a.project).any(|one| one.id == rule && one.required));
+    assert!(memory.of(&id, &b.project).next().is_none());
+    assert!(memory.of(&peer, &a.project).next().is_none());
+}
+
+#[test]
+fn restoring_under_a_new_name_does_not_duplicate_a_peers_reserved_alias() {
+    let path = place("restore-alias");
+    let store = store_at(&path);
+    let owner = store.create(personal("Quartz")).unwrap();
+    store.rename(&owner, "Cedar", 1).unwrap();
+    store.archive(&owner, 2).unwrap();
+    let peer = store.create(personal("cedar")).unwrap();
+    store.rename(&peer, "Linen", 1).unwrap();
+    assert!(matches!(store.restore(&owner, 3, None), Err(Fault::NameWasUsed { .. })));
+    assert!(store.restore(&owner, 3, Some("  LINEN ")).is_err());
+    assert!(store.restore(&owner, 3, Some("@invalid")).is_err());
+    assert!(!store.read().get(&owner).unwrap().is_active());
+    store.restore(&owner, 3, Some("Opal")).unwrap();
+
+    let reopened = store_at(&path).read();
+    assert_eq!(reopened.get(&owner).unwrap().former_names, ["Quartz"]);
+    assert_eq!(reopened.get(&peer).unwrap().former_names, ["cedar"]);
+    assert!(matches!(reopened.mention("Cedar", Context::default()), Mention::Renamed(rows)
+        if rows.len() == 1 && rows[0].id == peer));
+}
+
+#[test]
 fn only_an_assistant_that_was_put_away_is_let_go_of_and_what_it_held_goes_with_it() {
     let mut all = empty();
     let keep = all.create(personal("Keeper"), 1).unwrap();

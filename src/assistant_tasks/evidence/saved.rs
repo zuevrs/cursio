@@ -162,6 +162,30 @@ impl Proof {
         (row.len() == 2 && row.first()?.as_str()? == self.seal).then(|| row[1].as_bool()).flatten()
     }
 
+    pub(crate) fn transferable(&self) -> bool {
+        !self.paths.iter().any(|name| super::blocks::private_path(name))
+    }
+
+    pub(crate) fn returned(&self, task: &Operation) -> bool {
+        task.other.get("worktree_applied_v1").and_then(|row| row.as_str()) == Some(self.seal.as_str())
+    }
+
+    // Serialize a return with follow-ups, withdrawal and other windows. A crash
+    // before the receipt is durable is recoverable by comparing the postimage.
+    pub(crate) fn return_once(&self, tasks: &Tasks, shown: &Operation, reach: &dyn Reach, write: impl FnOnce() -> bool) -> bool {
+        tasks.change(|book, _| {
+            let at = book.slot(&shown.id)?;
+            let Some(now) = book.get(&shown.id) else { return Ok(false) };
+            if now != shown || reach.still(now).is_err() || self.reviewed(now) != Some(true) || self.returned(now)
+                || Self::read(now).is_none_or(|current| current.seal != self.seal) || !write()
+            {
+                return Ok(false);
+            }
+            book.op_mut(at).other.insert("worktree_applied_v1".into(), serde_json::json!(self.seal));
+            Ok(true)
+        }).unwrap_or(false)
+    }
+
     fn put(self, task: &mut Operation) {
         if let Ok(value) = serde_json::to_value(self) {
             task.other.insert(FIELD.into(), value);

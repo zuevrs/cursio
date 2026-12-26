@@ -199,10 +199,11 @@ fn create_with_several_projects_retries_a_bad_picker_and_discards_the_set_on_can
         cx.simulate_path_prompt_response(move |_| Some(paths.clone()));
         cx.run_until_parked();
     };
-    answer(cx, vec![first.clone(), second.clone()]);
+    // Multiple folders are valid now. A missing entry must still reject the whole set.
+    answer(cx, vec![second.clone(), second.join("not-present")]);
     assert_eq!(folders(cx), [first.clone()]);
     click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
-    answer(cx, vec![second.clone()]);
+    answer(cx, vec![first.clone(), second.clone()]);
     assert_eq!(folders(cx), [first, second]);
     click(cx, handle, "assistant-sheet", "assistant-sheet-cancel");
     assert!(store.read().active().next().is_none());

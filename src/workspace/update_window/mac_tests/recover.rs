@@ -313,6 +313,39 @@ fn an_app_that_was_moved_since_the_card_was_ready_is_not_replaced_and_a_press_af
     assert_eq!(images_opened(&kit), 1, "the copy was made once, for the first try and the second");
 }
 
+#[gpui_kit::test]
+fn a_renamed_bundle_is_rechecked_only_on_retry(cx: &mut TestAppContext) {
+    let (kit, _guard, handle, view, quits) = ready(cx, "renamed-bundle");
+    let renamed = kit.app.with_file_name("Studio & notes.app");
+    std::fs::rename(&kit.app, &renamed).unwrap();
+    press(cx, handle, &view);
+    assert!(matches!(phase(cx, &view), Some(Phase::Failed(_))));
+    assert_eq!(quits.get(), 0);
+    press(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)));
+    assert_eq!(kit.version_of(&renamed), INSTALLED);
+    assert!(!kit.app.exists());
+    assert_eq!(quits.get(), 0);
+}
+
+#[gpui_kit::test]
+fn retry_does_not_adopt_a_same_version_copy(cx: &mut TestAppContext) {
+    let (kit, _guard, handle, view, quits) = ready(cx, "origin-retry");
+    let saved = kit.app.with_extension("saved");
+    std::fs::rename(&kit.app, &saved).unwrap();
+    put_app(kit.app.parent().unwrap(), kit.app.file_name().unwrap().to_str().unwrap(), INSTALLED, crate::wire::VERSION);
+    for _ in 0..2 {
+        press(cx, handle, &view);
+        assert!(matches!(phase(cx, &view), Some(Phase::Failed(_))));
+        left_as_it_was(&kit, &quits);
+    }
+    std::fs::rename(&kit.app, kit.app.with_extension("other")).unwrap();
+    std::fs::rename(saved, &kit.app).unwrap();
+    press(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)));
+    assert_eq!(images_opened(&kit), 1);
+}
+
 /// Another copy that the person put in the place since the card was ready (a build of their own, later than the one that is out) is not the app that runs: the update stops with words that say so, and the
 /// copy is neither replaced nor kept as the way back, which the next update would take away. It is left where the person put it, with the app that ran beside it.
 #[gpui_kit::test]
@@ -396,6 +429,7 @@ fn a_start_that_did_not_come_up_is_not_begun_again_by_itself_and_a_press_goes_on
         ws.update.installed = INSTALLED.to_string();
         ws.update.repo = Some(REPO.to_string());
         ws.update.path = file;
+        ws.update.mac_origin = mac_install::origin_of(&app);
         ws.update.mac = Some(app);
         ws.update.programs = programs;
         ws.update.program = Some(curl.into_os_string());

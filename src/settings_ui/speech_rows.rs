@@ -104,6 +104,13 @@ impl SettingsView {
         );
         let control = div().flex().items_center().gap(px(controls::SM))
             .children((!local).then_some(picker)).child(try_it);
+        let control = if self.speech.refused.is_some() {
+            named(control, || "voice-speech-refused".to_string())
+        } else if playing {
+            named(control, || "voice-speech-playing".to_string())
+        } else {
+            control
+        };
         let hint = Some(self.speech_hint());
         let speed = self.segments_said(
             "voice-speech-rate",

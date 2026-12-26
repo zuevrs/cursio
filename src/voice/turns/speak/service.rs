@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 mod http;
+#[cfg(target_os = "macos")]
+pub(super) use http::container;
 #[cfg(any(windows, test))]
 pub(super) mod pc;
 #[cfg(test)]
@@ -33,7 +35,9 @@ impl Source {
     }
 
     pub(super) fn start(self, id: SpeechId, text: &str, pace: Pace) -> Result<Reply, NoVoice> {
-        let body = self.request(text, pace).ok_or_else(failed)?;
+        let body = self.request(text, pace).ok_or_else(|| NoVoice::Failed(
+            tr!("Check the local speech port, model and voice, then retry with a shorter reply").to_string()
+        ))?;
         let socket = Arc::new(Mutex::new(Connection::default()));
         let worker = socket.clone();
         let (send, receive) = mpsc::channel();
@@ -77,7 +81,7 @@ struct Connection {
 pub(super) struct Reply {
     pub(super) id: SpeechId,
     pub(super) began: Option<Instant>,
-    receive: mpsc::Receiver<Vec<u8>>,
+    receive: mpsc::Receiver<Result<Vec<u8>, http::ResponseError>>,
     socket: Arc<Mutex<Connection>>,
     until: Instant,
     output: Option<Output>,
@@ -89,9 +93,17 @@ impl Reply {
         if self.output.is_none() {
             if Instant::now() >= self.until { return failure(); }
             let pcm = match self.receive.try_recv() {
-                Ok(bytes) => bytes,
+                Ok(Ok(bytes)) => bytes,
+                Ok(Err(http::ResponseError::Rejected)) => return Some(Spoke::Failed(NoVoice::Failed(
+                    tr!("The local service rejected speech. Check the model and voice, retry or turn off Local speech service").to_string()
+                ))),
+                Ok(Err(http::ResponseError::InvalidAudio)) => return Some(Spoke::Failed(NoVoice::Failed(
+                    tr!("Check the local model and voice. The service must return 24 kHz mono PCM16. Retry or turn off Local speech service").to_string()
+                ))),
                 Err(mpsc::TryRecvError::Empty) => return None,
-                Err(mpsc::TryRecvError::Disconnected) => return failure(),
+                Err(mpsc::TryRecvError::Disconnected) => return Some(Spoke::Failed(NoVoice::Failed(
+                    tr!("Start the local speech service and check its port. Retry or turn off Local speech service").to_string()
+                ))),
             };
             let Some(mut output) = Output::at_rate(24_000) else { return failure() };
             if !output.push(&pcm) { return failure(); }

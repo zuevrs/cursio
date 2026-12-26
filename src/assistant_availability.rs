@@ -9,6 +9,20 @@ pub fn paused(id: &str) -> bool {
     state::paused(&folder(), id)
 }
 
+/// A timer from before the last switch-on may only be offered for review.
+/// An assistant whose availability has never been changed has no such boundary.
+pub(crate) fn active_since(id: &str) -> Result<Option<i64>, ()> {
+    let dir = folder();
+    let path = state::file(&dir, id).ok_or(())?;
+    let meta = match std::fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Ok(meta) if meta.is_file() && !state::paused(&dir, id) => meta,
+        _ => return Err(()),
+    };
+    let changed = meta.modified().map_err(|_| ())?.duration_since(std::time::UNIX_EPOCH).map_err(|_| ())?;
+    Ok(Some(i64::try_from(changed.as_secs()).map_err(|_| ())?))
+}
+
 pub fn set_paused(id: &str, paused: bool) -> Result<(), String> {
     save(&folder(), id, paused)
 }

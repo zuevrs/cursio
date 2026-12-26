@@ -542,11 +542,16 @@ fn missed_notice(status: &Status) -> Option<(String, Say)> {
     Some((
         tr_n!(
             missed.count,
-            "{n} moment passed while the Computer was off or asleep: nothing was run for it",
-            "{n} moments passed while the Computer was off or asleep: nothing was run for them"
+            "{n} scheduled run was missed",
+            "{n} scheduled runs were missed"
         ),
         Say::Warn,
     ))
+}
+
+fn preview_next(waits: &Waits, now: i64) -> Option<i64> {
+    let Waits::Times { next, .. } = waits else { return None };
+    next.iter().copied().find(|at| *at > now)
 }
 
 fn summary_of(wake: &Wakes, now: i64, acts: &[Do]) -> Vec<(String, Say)> {
@@ -556,7 +561,11 @@ fn summary_of(wake: &Wakes, now: i64, acts: &[Do]) -> Vec<(String, Say)> {
         let cadence = if status.when == WHEN_FOUR_HOURS { tr!("Every 4 hours") } else { status.when.as_str() };
         let schedule = match (&status.next, &preview.waits) {
             (crate::assistant_triggers::status::Next::At(at), Waits::Times { zone, .. }) => {
-                tr_f!("{schedule} · Next: {next}", schedule = cadence, next = precise_time(zone, *at))
+                if *at <= now && let Some(next) = preview_next(&preview.waits, now) {
+                    tr_f!("{schedule} · Due: {due} · Next: {next}", schedule = cadence, due = precise_time(zone, *at), next = precise_time(zone, next))
+                } else {
+                    tr_f!("{schedule} · Next: {next}", schedule = cadence, next = precise_time(zone, *at))
+                }
             }
             (crate::assistant_triggers::status::Next::Off, Waits::Times { .. }) => cadence.to_string(),
             (_, Waits::Files { .. }) => status.when.clone(),
@@ -598,7 +607,25 @@ fn summary_of(wake: &Wakes, now: i64, acts: &[Do]) -> Vec<(String, Say)> {
     } else if let Err(fault) = &wake.preview {
         rows.push((wake_fault_words(fault), Say::Bad));
     }
-    rows.extend(missed_notice(status));
+    if let Some((notice, tone)) = missed_notice(status) {
+        let detail = match (&status.missed, &wake.preview) {
+            (Some(missed), Ok(Preview { waits: Waits::Times { zone, .. }, .. })) => {
+                tr_f!("{notice} · Last due: {due}", notice = notice, due = precise_time(zone, missed.to))
+            }
+            _ => notice,
+        };
+        rows.push((detail, tone));
+    }
+    if let Some((due, count)) = status.counts.held && let Some(latest) = &status.last {
+        let reason = last_words(latest);
+        let notice = match wake.preview.as_ref().map(|preview| &preview.waits) {
+            Ok(Waits::Times { zone, .. }) => {
+                tr_f!("Skipped: {count} · Last due: {due} · {reason}", count = count, due = precise_time(zone, due), reason = reason)
+            }
+            _ => tr_f!("Skipped: {count} · {reason}", count = count, reason = reason),
+        };
+        rows.push((notice, Say::Warn));
+    }
     if let Some((why, note)) = &status.paused {
         if *why != Pause::Manual {
             rows.push((pause_words(*why), Say::Warn));
@@ -668,12 +695,13 @@ pub(super) fn acts_of(wake: &Wakes) -> Vec<Do> {
             _ => {}
         }
     }
-    let open = pending_run(last);
+    let open = pending_run(last) || matches!(wake.status.said, Said::Running | Said::WaitingForYou);
     if preview.differs.is_some() && preview.first == First::SwitchOn {
         return if able && !open && preview.charge.by_hand.is_ok() { vec![Do::Try] } else { Vec::new() };
     }
-    let retry = recovery::retryable(last.map(|run| run.stage));
-    available(preview.first, able, open, preview.charge.by_hand.is_ok(), wake.status.missed.is_some() || retry, wake.status.failures)
+    let missed = wake.status.missed.is_some() || wake.status.counts.held.is_some();
+    let check = recovery::needs_check(last.map(|run| run.stage), missed);
+    available(preview.first, able, open, preview.charge.by_hand.is_ok(), check, wake.status.failures)
 }
 
 impl Do {
@@ -876,6 +904,7 @@ impl Workspace {
                 let revision = wake.status.revision;
                 let seen = wake.status.last_run.as_ref().map(|run| run.n);
                 let missed = wake.status.missed.clone();
+                let held = wake.status.counts.held;
                 let identity = wake.preview.as_ref().ok().map(|preview| preview.who.clone());
                 let label = if changed && what == Do::Resume { tr!("Resume with changes") } else { what.words() };
                 self.notes_button(format!("assistant-notes-wake-{at}-{}", what.key()), label, kind, cx, move |this, window, cx| {
@@ -884,7 +913,7 @@ impl Workspace {
                         .find(|item| item.status.id == id && item.status.assistant == card.id));
                     if !current.is_some_and(|item| item.status.revision == revision
                         && review::same_run(seen, item.status.last_run.as_ref().map(|run| run.n))
-                        && item.status.missed == missed
+                        && item.status.missed == missed && item.status.counts.held == held
                         && item.preview.as_ref().ok().map(|preview| &preview.who) == identity.as_ref()
                         && acts_of(item).contains(&what))
                     {

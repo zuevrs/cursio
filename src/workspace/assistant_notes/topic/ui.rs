@@ -14,6 +14,8 @@ pub(in super::super) struct Topics {
     pub(in super::super) document: Option<String>,
     pub(in super::super) file: Option<std::io::Result<Rc<crate::assistant_memory::topic_files::Document>>>,
     pub(in super::super) review: Option<super::document::Review>,
+    pub(super) preview: bool,
+    pub(super) disk: Option<Rc<super::document::Disk>>,
     failed: bool,
     problem: Option<String>,
     undo: Option<Index>,
@@ -22,7 +24,7 @@ pub(in super::super) struct Topics {
 impl Topics {
     pub(in super::super) fn open(id: &AssistantId) -> Self {
         let index = Index::load(id);
-        Self { document: None, file: None, review: None, failed: index.is_err(), index: index.unwrap_or_default(), panel: None, undo: None, problem: None }
+        Self { document: None, preview: false, disk: None, file: None, review: None, failed: index.is_err(), index: index.unwrap_or_default(), panel: None, undo: None, problem: None }
     }
 
     pub(in super::super) fn refresh(&mut self, id: &AssistantId) {
@@ -320,15 +322,78 @@ impl Workspace {
                 }));
         }
         out.push(header.into_any_element());
-        if matches!(card.topics.file, Some(Err(_))) {
-            out.push(Self::notes_line(tr!("Private Markdown unavailable or changed on disk.").into(), self.theme.warn));
-            out.push(self.notes_button("assistant-notes-topic-reset".into(), tr!("Rebuild from Memory"), widgets::Kind::Secondary, cx,
-                |this, _, cx| {
-                    this.open_markdown(true);
-                    cx.notify();
-                }));
-        } else if card.topics.file.is_some() {
-            out.push(Self::notes_line(tr!("Private Markdown").into(), self.theme.text_dim));
+        if card.topics.file.is_some() && can_copy && !blocked {
+            let mut tools = div().flex().flex_wrap().items_center().gap(px(design::XS))
+                .child(self.notes_button("assistant-notes-topic-reload".into(), tr!("Reload"), widgets::Kind::Secondary, cx,
+                    |this, _, cx| {
+                        this.reload_topic_rows();
+                        cx.notify();
+                    }));
+            let shown = card.topics.file.as_ref().and_then(|result| result.as_ref().ok())
+                .or_else(|| card.topics.disk.as_ref().map(|disk| &disk.file));
+            if let Some(shown) = shown.cloned() {
+                tools = tools.child(self.notes_button("assistant-notes-topic-path".into(), tr!("Copy path"), widgets::Kind::Quiet, cx,
+                    move |this, _, cx| {
+                        let Some(card) = this.assistants.notes.card.as_ref() else { return };
+                        if card.view == View::Decisions && card.topics.document.as_deref().and_then(|topic| this.current_topic(card, topic)).is_some()
+                            && (matches!(&card.topics.file, Some(Ok(now)) if Rc::ptr_eq(now, &shown))
+                                || card.topics.disk.as_ref().is_some_and(|disk| Rc::ptr_eq(&disk.file, &shown)))
+                            && let Ok(location) = shown.location()
+                            && let Some(path) = location.to_str()
+                        {
+                            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(path.to_owned()));
+                        }
+                    }));
+            }
+            if matches!(card.topics.file, Some(Ok(_))) {
+                out.push(Self::notes_line(tr!("Private Markdown").into(), self.theme.text_dim));
+            } else {
+                out.push(Self::notes_line(tr!("Private Markdown unavailable or changed on disk.").into(), self.theme.warn));
+            }
+            if let Some(disk) = &card.topics.disk {
+                let reset = disk.clone();
+                tools = tools.child(self.notes_button("assistant-notes-topic-reset".into(), tr!("Rebuild from Memory"), widgets::Kind::Secondary, cx,
+                    move |this, _, cx| {
+                        if this.assistants.notes.card.as_ref().is_some_and(|card| reset.active(card)) {
+                            this.open_markdown(true);
+                            cx.notify();
+                        }
+                    }));
+                out.push(Self::notes_line(tr!("Rebuilding keeps the disk file in a private recovery folder beside the topic.").into(), self.theme.text_dim));
+                if disk.snapshot.edits.is_some() && !card.topics.preview {
+                    let before = disk.clone();
+                    tools = tools.child(self.notes_button("assistant-notes-topic-review".into(), tr!("Review changes"), widgets::Kind::Secondary, cx,
+                        move |this, _, cx| {
+                            if this.assistants.notes.card.as_ref().is_some_and(|card| before.active(card)) {
+                                this.open_markdown(false);
+                                if let Some(card) = this.assistants.notes.card.as_mut() {
+                                    card.topics.preview = true;
+                                }
+                                cx.notify();
+                            }
+                        }));
+                } else if let Some(edits) = &disk.snapshot.edits {
+                    for (position, words) in edits {
+                        let Some((at, one)) = rows.get(*position) else { continue };
+                        let rule = if one.required { tr!("Required") } else { tr!("Optional") };
+                        let scope = match &one.reach {
+                            Reach::Project => tr!("All agents in this Project").to_string(),
+                            Reach::Agent { agent } => tr_f!("Only for {agent}", agent = agent_name(agent)),
+                        };
+                        out.push(Self::notes_line(format!("{rule} · {scope}"), self.theme.text_dim));
+                        out.push(Self::notes_line(tr!("Current decision").into(), self.theme.text_dim));
+                        out.push(self.notes_words(&one.text, format!("assistant-notes-topic-current-{at}")));
+                        out.push(Self::notes_line(tr!("Proposed replacement").into(), self.theme.warn));
+                        out.push(self.notes_words(words, format!("assistant-notes-topic-disk-{at}")));
+                    }
+                    let reviewed = disk.clone();
+                    tools = tools.child(self.notes_button("assistant-notes-topic-apply".into(), tr!("Confirm disk edits"), widgets::Kind::Primary, cx,
+                        move |this, _, cx| this.confirm_disk_edits(&reviewed, cx)));
+                } else {
+                    out.push(Self::notes_line(tr!("Keep the headings and edit only indented decision text. Check the length and sensitive content, then reload.").into(), self.theme.warn));
+                }
+            }
+            out.push(tools.into_any_element());
         }
         if let Some(edit) = &card.edit
             && let Some(one) = card.book.get(&edit.id)

@@ -548,6 +548,7 @@ pub(super) struct Notice {
     pub(super) install: Option<crate::win_install::Install>,
     /// The app that this window runs from, when it is one that can be replaced by the new one (`mac_install::running`, which only a Mac has): the row of Cursio then has the button that updates from the window.
     pub(super) mac: Option<PathBuf>,
+    pub(super) mac_origin: Option<crate::update_check::lineage::Origin>,
     /// Why a Mac's window cannot replace its own app, in one sentence for the card (a person's window only, `update_window/mac.rs`): the button of such a window opens the page of the release.
     pub(super) mac_why: Option<&'static str>,
     /// The programs that the update of a Mac starts (`hdiutil`, `ditto`, `open`, `sh`): the Mac's own, or a test's stand-ins.
@@ -617,6 +618,7 @@ impl Default for Notice {
             dirs: Vec::new(),
             install: None,
             mac: None,
+            mac_origin: None,
             mac_why: None,
             programs: crate::mac_install::Programs::system(),
             stopped: None,
@@ -686,6 +688,15 @@ impl Notice {
             rows.push(Newer { name: tr!("Cursio").to_string(), installed: self.installed.clone(), newest: newest.to_string(), action });
         }
         rows.extend(agent_rows(&record));
+        // A press, its confirmations and a wait for idle belong to one release.
+        // Never carry them across a feed refresh, even if the old version returns.
+        if self.record.newer_than(&self.installed) != record.newer_than(&self.installed) {
+            self.when_idle = None;
+            self.idle_for = super::update_window::Quiet::Everything;
+            if !self.inside.as_ref().is_some_and(|inside| inside.phase == super::update_window::Phase::Leaving) {
+                self.inside = None;
+            }
+        }
         self.rows = rows;
         // The card is for the rows that have not had it, and for the ones of a card that is up and not put away: a version that was put
         // away stays away when the next answer is the same.

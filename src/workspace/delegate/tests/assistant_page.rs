@@ -98,6 +98,25 @@ fn a_result_that_was_told_in_the_thread_is_what_the_done_line_of_the_page_leads_
 }
 
 #[gpui_kit::test]
+fn a_stale_result_cannot_take_focus_and_retry_reaches_only_the_worker(cx: &mut TestAppContext) {
+    let world = world(cx, "result-route");
+    let id = begin_by_press(cx, &world, "Validate the grammar");
+    hears(cx, &world, CHILD, &[Event::User { text: "go".into(), queued: false, files: Vec::new() }, Event::Started]);
+    looks(cx, &world);
+    hears(cx, &world, CHILD, &[Event::Said { text: "Finished.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: String::new(), secs: 3 }]);
+    looks(cx, &world);
+    let stamp = page(cx, &world, MINE).unwrap().receipts[&id].clone();
+    let result = |stamp| Go::TaskThread { key: id.clone(), stamp, source: false };
+    pressed(cx, &world, result(String::new()));
+    assert_eq!(in_front(cx, &world), MINE);
+    assert!(!view_of(cx, &world).away);
+    pressed(cx, &world, result(stamp));
+    assert_eq!(in_front(cx, &world), CHILD);
+    assert!(!view_of(cx, &world).away);
+}
+
+#[gpui_kit::test]
 fn a_task_that_a_person_said_no_to_is_a_stopped_line_and_a_preview_changed_before_it_is_not_a_second_one(cx: &mut TestAppContext) {
     let world = world(cx, "space-no");
     // Said no to as it was made: nothing replaced it, so it stands on the page as what became of it.

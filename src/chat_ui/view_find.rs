@@ -690,7 +690,7 @@ impl ChatView {
         }
         // What stands in the field and where the message stood are read before it is taken out: the queue is shorter after, and the field is the message's.
         let held_at = self.first_held(cx).and_then(|first| place.checked_sub(first));
-        if held_at.is_some() && !self.still_waits_at(place, &text, &files, cx) {
+        if !self.still_waits_at(place, &text, &files, cx) {
             return;
         }
         let owner = held_at.and_then(|at| self.held.get(at + self.rows_among_held(cx)))
@@ -698,7 +698,11 @@ impl ChatView {
         // A combination of messages is taken back with the name that the program gave it, so that it comes back as what it was made of if its words are not changed (`edit_session::Subject`).
         let was = if held_at.is_some() { 0 } else { self.queue_names(cx).get(place).cloned().flatten().filter(|fact| fact.parts >= 2).map_or(0, |fact| fact.id) };
         let (draft, draft_files) = (self.composer.read(cx).value().to_string(), self.attached());
-        if !self.unqueue(place, text.clone(), cx) {
+        // Keep the previous crash copy until the editor holds the whole row.
+        if let Some(at) = held_at {
+            let index = at + self.rows_among_held(cx);
+            self.held.remove(index);
+        } else if !self.unqueue(place, text.clone(), cx) {
             return;
         }
         // What stood in the field is held apart for as long as the session lasts (`edit_apart`): the field has the words and the files of the message and nothing of the draft, so that what it holds
@@ -719,6 +723,13 @@ impl ChatView {
         });
         self.empty = back.text.trim().is_empty();
         self.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
+        // A failed attach must stay visible and block a text-only send.
+        // Commit the new field together with the displaced draft.
+        for path in files {
+            self.keep_missing(path);
+        }
+        self.draft_edited = true;
+        self.draft_save_now(cx);
         self.focus.focus(window, cx);
         cx.notify();
     }

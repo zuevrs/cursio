@@ -181,7 +181,8 @@ pub enum Ink {
 pub enum Go {
     /// The task, by its id: its question, its card or its result, wherever it stands now.
     Task(String),
-    TaskThread(String),
+    TaskThread { key: String, stamp: String, source: bool },
+    TaskReport { key: String, stamp: String, details: bool },
     Background(crate::assistant_triggers::record::TriggerId),
     /// The conversation of a binding, by its id.
     Conversation(String),
@@ -288,6 +289,7 @@ pub struct Space {
     pub older_tasks: Vec<Item>,
     pub transfers: std::collections::HashMap<String, crate::chat_ui::Transfer>,
     pub reports: std::collections::HashMap<String, String>,
+    pub receipts: std::collections::HashMap<String, String>,
     pub older_activity: Vec<Event>,
     pub notes: Vec<Note>,
     pub review_status: String,
@@ -489,9 +491,13 @@ pub fn build(facts: &Facts<'_>) -> Space {
     let mut events = Vec::new();
     let mut tasks = Vec::with_capacity(own.len());
     let mut reports = std::collections::HashMap::new();
+    let mut receipts = std::collections::HashMap::new();
     for task in own {
         if let Some(report) = &task.report {
             reports.insert(task.id.as_str().to_owned(), report.text.clone());
+            if let Some(stamp) = crate::assistant_tasks::evidence::saved::identity(task) {
+                receipts.insert(task.id.as_str().to_owned(), stamp);
+            }
         }
         let detail = context(task, &names);
         tasks.push(item_of(task, &detail));
@@ -553,7 +559,7 @@ pub fn build(facts: &Facts<'_>) -> Space {
         has_rules: !one.conversation_rules.trim().is_empty(),
         avatar: avatar_of(&one.id),
         today: Today { line, items },
-        tasks, older_tasks, reports, transfers: Default::default(), older_activity,
+        tasks, older_tasks, reports, receipts, transfers: Default::default(), older_activity,
         notes,
         review_status: String::new(),
         review_preview: None,

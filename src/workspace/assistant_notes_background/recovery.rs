@@ -5,6 +5,11 @@ pub(super) fn retryable(stage: Option<Stage>) -> bool {
     matches!(stage, Some(Stage::Failed | Stage::TimedOut | Stage::Offline))
 }
 
+/// A skipped tick must never turn an uncertain start into a second launch.
+pub(super) fn needs_check(stage: Option<Stage>, missed: bool) -> bool {
+    retryable(stage) || (missed && matches!(stage, None | Some(Stage::Finished)))
+}
+
 pub(super) fn available(first: First, able: bool, open: bool, within_limits: bool, needs_check: bool, failures: usize) -> Vec<Do> {
     let may = able && within_limits && !open;
     let mut acts = Vec::new();
@@ -31,6 +36,16 @@ pub(super) fn available(first: First, able: bool, open: bool, within_limits: boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hold_is_answered_only_after_a_known_outcome() {
+        for stage in [Stage::Unproven, Stage::Waiting, Stage::Running, Stage::Blocked, Stage::Claimed, Stage::Interrupted] {
+            assert!(!needs_check(Some(stage), true));
+        }
+        assert!(needs_check(Some(Stage::Finished), true));
+        assert!(!needs_check(Some(Stage::Finished), false));
+        assert!(needs_check(None, true));
+    }
 
     #[test]
     fn one_failed_run_can_be_checked_again_without_rearming() {

@@ -79,6 +79,7 @@ pub(super) struct Shown {
     settings: bool,
     preferences: Option<settings::Preferences>,
     task_filter: Option<Stand>,
+    task_return: bool,
     pub(super) search: Option<Entity<Field>>,
     messages: Option<Rc<dyn Fn(&[String], &App) -> Option<crate::assistant_space::messages::saved::Request>>>,
     saved_search: std::cell::RefCell<Option<history::Results>>,
@@ -198,6 +199,7 @@ impl ChatView {
             self.assistant_page.oldest_first = false;
         }
         if changed || !settings::same_owner(&self.assistant_page.target, &target) {
+            self.assistant_page.task_return = false;
             self.clear_proof();
             self.assistant_page.all_threads = false;
             self.assistant_page.task_filter = None;
@@ -248,6 +250,7 @@ impl ChatView {
         if !self.assistant_page.restored {
             self.show_home(cx);
         } else if self.assistant_page.away {
+            self.assistant_page.task_return = false;
             self.assistant_page.away = false;
             self.page_moved(cx);
         }
@@ -262,6 +265,7 @@ impl ChatView {
         }
         self.assistant_page.settings = false;
         self.assistant_page.tab = PageTab::Overview;
+        self.assistant_page.task_return = false;
         *self.assistant_page.history_keys.get_mut() = history::Navigation::default();
         self.assistant_page.history_scroll.set_offset(gpui_kit::Point::default());
         self.assistant_page.folded_history.clear();
@@ -280,9 +284,31 @@ impl ChatView {
         window.focus(&self.focus, cx);
     }
 
+    pub(crate) fn close_task_result(&mut self, cx: &mut Context<Self>) {
+        if self.evidence.proof.is_some() {
+            self.clear_proof();
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn task_returns(&self) -> bool {
+        self.assistant_page.away && self.assistant_page.task_return
+    }
+
+    /// Keep the originating pane's filters and History field for Back.
+    pub(crate) fn leave_for_task(&mut self, cx: &mut Context<Self>) {
+        if self.space_is_up() {
+            self.clear_proof();
+            self.assistant_page.task_return = true;
+            self.assistant_page.away = true;
+            self.page_moved(cx);
+        }
+    }
+
     pub fn leave_space(&mut self, cx: &mut Context<Self>) {
         // A Thread selection can supersede Home before this chat's first frame.
         self.assistant_page.asked = false;
+        self.assistant_page.task_return = false;
         if !self.assistant_page.given || self.assistant_page.away {
             return;
         }
@@ -319,16 +345,16 @@ impl ChatView {
         self.evidence.proof = None;
     }
 
-    pub(crate) fn finish_proof(&mut self, request: u64, key: String, title: String, lines: Vec<String>,
-        allowed: Rc<dyn Fn(&App) -> bool>, review: Option<super::evidence::ReviewAction>, cx: &mut Context<Self>) {
+    pub(crate) fn finish_proof(&mut self, request: u64, key: String, stamp: Option<String>, title: String, lines: Vec<String>,
+        allowed: Rc<dyn Fn(&App) -> bool>, review: Option<(bool, super::evidence::ReviewAction)>, cx: &mut Context<Self>) {
         if self.evidence.request == request && self.space_is_up() {
-            self.evidence.proof = Some(super::evidence::SavedPage { key, title, lines, allowed, review });
+            self.evidence.proof = Some(super::evidence::SavedPage { key, stamp, title, lines, allowed, review });
             cx.notify();
         }
     }
 
     fn result_page(&self, space: &Space, cx: &mut Context<Self>) -> Option<Vec<AnyElement>> {
-        let super::evidence::SavedPage { key, title, lines, allowed, review } = self.evidence.proof.as_ref()?;
+        let super::evidence::SavedPage { key, stamp, title, lines, allowed, review } = self.evidence.proof.as_ref()?;
         if !space.tasks.iter().chain(&space.older_tasks).any(|task| task.key == *key) || !allowed(cx) {
             return None;
         }
@@ -357,6 +383,13 @@ impl ChatView {
             .child(named(close, || "assistant-proof-close".to_string()))
             .child(div().text_size(px(PART)).font_weight(crate::theme::medium()).child(title.clone()));
         let mut rows = vec![head.into_any_element()];
+        if let Some(stamp) = stamp {
+            let thread = |source| Go::TaskThread { key: key.clone(), stamp: stamp.clone(), source };
+            rows.push(self.page_line("assistant-proof-source".to_string(), None, tr!("Source Thread").to_string(), None,
+                Some(thread(true)), cx));
+            rows.push(self.page_line("assistant-proof-thread".to_string(), None, tr!("Result Thread").to_string(), None,
+                Some(thread(false)), cx));
+        }
         let mut details = div().w_full().flex().flex_col().gap(px(S2));
         for (index, line) in lines.iter().enumerate() {
             let size = if index == 0 { WORDS } else { THREAD_META };
@@ -365,11 +398,15 @@ impl ChatView {
             details = details.child(named(item, move || format!("assistant-proof-row-{index}")));
         }
         rows.push(details.into_any_element());
-        if let Some(review) = review {
-            for (id, label, decision) in [
-                ("assistant-proof-approve", tr!("Approve Worktree changes"), true),
-                ("assistant-proof-decline", tr!("Decline Worktree changes"), false),
-            ] {
+        if let Some((can_apply, review)) = review {
+            let mut actions = [
+                ("assistant-proof-approve", tr!("Approve Worktree changes"), Some(true)),
+                ("assistant-proof-decline", tr!("Decline Worktree changes"), Some(false)),
+            ];
+            if *can_apply {
+                actions[0] = ("assistant-proof-apply", tr!("Apply to Project"), None);
+            }
+            for (id, label, decision) in actions {
                 let act = review.clone();
                 let allowed = allowed.clone();
                 let request = self.evidence.request;
@@ -400,9 +437,8 @@ impl ChatView {
                 rows.push(named(button, move || id.to_string()).into_any_element());
             }
         }
-        rows.push(self.page_line("assistant-proof-thread".to_string(), None, tr!("Open Thread").to_string(), None,
-            Some(Go::TaskThread(key.clone())), cx));
-        let refresh = self.page_line("assistant-proof-refresh".to_string(), None, tr!("Refresh").to_string(), None, Some(Go::Task(key.clone())), cx);
+        let refresh = stamp.as_ref().map(|stamp| Go::TaskReport { key: key.clone(), stamp: stamp.clone(), details: true });
+        let refresh = self.page_line("assistant-proof-refresh".to_string(), None, tr!("Refresh").to_string(), None, refresh, cx);
         rows.push(refresh);
         Some(rows)
     }
@@ -468,11 +504,38 @@ impl ChatView {
         named(row, move || name).into_any_element()
     }
 
+    fn task_press(task: &Task, space: &Space) -> Go {
+        if let Go::Task(key) = &task.go
+            && let Some(stamp) = space.receipts.get(key) {
+            return Go::TaskReport { key: key.clone(), stamp: stamp.clone(), details: false };
+        }
+        task.go.clone()
+    }
+
+    /// Keep a question or a delivered report on the main row. The details
+    /// are also reachable when both Threads are open or the task was read-only.
+    fn with_task_report(&self, line: AnyElement, task: &Task, space: &Space, name: String, cx: &mut Context<Self>) -> AnyElement {
+        let Some(stamp) = space.receipts.get(&task.key) else { return line };
+        if !matches!(&task.go, Go::Task(key) if *key == task.key) {
+            return line;
+        }
+        let go = Go::TaskReport { key: task.key.clone(), stamp: stamp.clone(), details: true };
+        let button = crate::controls::chip(SharedString::from(name.clone()), tr!("Result"), self.theme)
+            .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                cx.emit(ChatEvent::AssistantSpace(Act::Open(go.clone())));
+            }));
+        div().w_full().flex().items_center().gap(px(S2))
+            .child(div().min_w_0().flex_1().child(line))
+            .child(named(button, move || name)).into_any_element()
+    }
+
     /// A task, as a line.
-    fn task_line(&self, name: String, task: &Task, cx: &mut Context<Self>) -> AnyElement {
+    fn task_line(&self, name: String, task: &Task, space: &Space, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let mark = stand_mark(task.stand, &task.key, theme);
-        self.page_line(name, Some(mark), task.title.clone(), Some((task.stand.words().to_string(), colour(task.ink(), theme))), Some(task.go.clone()), cx)
+        self.page_line(name, Some(mark), task.title.clone(), Some((task.stand.words().to_string(), colour(task.ink(), theme))), Some(Self::task_press(task, space)), cx)
     }
 
     /// A decision, as a line: the pin, and what it says. Where it was only put forward it says so, in the colour of what asks.
@@ -777,7 +840,7 @@ impl ChatView {
         let mut result_row = result.map(|task| {
             let mark = stand_mark(task.stand, &task.key, theme);
             let detail = (task.at > 0).then(|| (when(task.at), dim(theme)));
-            let row = self.page_line("assistant-space-result".into(), Some(mark), task.title.clone(), detail, Some(task.go.clone()), cx);
+            let row = self.page_line("assistant-space-result".into(), Some(mark), task.title.clone(), detail, Some(Self::task_press(task, space)), cx);
             div().w_full().flex().flex_col().gap(px(S2))
                 .child(part_title(theme, tr!("Latest completed task")))
                 .child(row).into_any_element()
@@ -830,7 +893,7 @@ impl ChatView {
                     let mark = stand_mark(item.stand, &item.key, theme);
                     self.page_line(name, Some(mark), item.title.clone(), Some((review(), theme.warn)), Some(Go::Decisions), cx)
                 } else {
-                    self.task_line(name, item, cx)
+                    self.task_line(name, item, space, cx)
                 }
             }).collect();
             let today = div()
@@ -898,7 +961,10 @@ impl ChatView {
         let same = |a: Stand, b: Stand| a == b || (a.asks_you() && b.asks_you());
         let rows: Vec<AnyElement> = space.tasks.iter().enumerate()
             .filter(|(_, task)| active.is_none_or(|stand| same(stand, task.stand)))
-            .map(|(at, task)| self.task_line(format!("assistant-space-task-{at}"), task, cx)).collect();
+            .map(|(at, task)| {
+                let line = self.task_line(format!("assistant-space-task-{at}"), task, space, cx);
+                self.with_task_report(line, task, space, format!("assistant-task-report-{at}"), cx)
+            }).collect();
         let body = if rows.is_empty() {
             self.nothing_words(if active.is_some() { tr!("No matches") } else { crate::assistant_space::empty_words(PageTab::Tasks) })
         } else { lines(theme, rows).into_any_element() };

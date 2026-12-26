@@ -48,11 +48,12 @@ pub enum Act {
 }
 
 /// What the Thread keeps of it: where to ask. Whether the details are open is a disclosure of the rows, as every other is.
-pub(crate) type ReviewAction = Rc<dyn Fn(bool, &mut App)>;
+pub(crate) type ReviewAction = Rc<dyn Fn(Option<bool>, &mut App)>;
 
 pub(super) struct SavedPage {
-    pub review: Option<ReviewAction>,
+    pub review: Option<(bool, ReviewAction)>,
     pub key: String,
+    pub stamp: Option<String>,
     pub title: String,
     pub lines: Vec<String>,
     pub allowed: Rc<dyn Fn(&App) -> bool>,
