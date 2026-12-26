@@ -261,20 +261,82 @@ fn wave_offered() -> bool {
 }
 
 impl ChatView {
+    /// Re-rendering can replace a control between down and up. Retain the original
+    /// hit box and owner across frames, but consume each press only once.
+    pub(super) fn voice_guard(&self, stop: &'static str, window: &mut Window, cx: &mut Context<Self>) -> VoiceGuard {
+        let key = (stop, cx.entity_id().as_u64());
+        let state = window.use_keyed_state(key, cx, |_, _| {
+            std::rc::Rc::new(std::cell::RefCell::new(None::<VoicePress>))
+        });
+        let pending = state.read(cx).clone();
+        let stale = pending.borrow().as_ref().is_some_and(|press| !press.belongs_to(self, window, cx));
+        if stale {
+            pending.borrow_mut().take();
+        }
+        let held = pending.clone();
+        let seen = std::rc::Rc::new(std::cell::Cell::new(None));
+        let bounds = seen.clone();
+        let current = seen.clone();
+        let measure = gpui_kit::canvas(move |rect, _, _| seen.set(Some(rect)), |_, _, _, _| {})
+            .absolute().top_0().left_0().size_full().into_any_element();
+        let down = cx.listener(move |this, event: &gpui_kit::MouseDownEvent, window, cx| {
+            let Some(rect) = bounds.get() else { return };
+            if event.button != gpui_kit::MouseButton::Left || !rect.contains(&event.position) {
+                return;
+            }
+            *held.borrow_mut() = Some(VoicePress {
+                stop,
+                rect,
+                draft: this.draft(cx),
+                files: this.files.clone(),
+                agent: this.voice_menu_agent(cx),
+                owner: this.who_now(cx),
+                on: this.call_is_on(),
+                focus: window.focused(cx),
+            });
+        });
+        let accept = move |this: &ChatView, event: &ClickEvent, window: &mut Window, cx: &mut App| {
+            let held = pending.borrow_mut().take();
+            match event {
+                ClickEvent::Mouse(click) => held.is_some_and(|press| {
+                    press.stop == stop && Some(press.rect) == current.get()
+                        && press.rect.contains(&click.down.position) && press.rect.contains(&click.up.position)
+                        && press.belongs_to(this, window, cx)
+                        && this.focus.contains_focused(window, cx)
+                }),
+                _ => {
+                    let original = if stop == "chat-voice-disc" {
+                        this.stop_handle(stop, cx).is_focused(window)
+                    } else {
+                        crate::controls::stop_here(window).as_deref() == Some(stop)
+                    };
+                    original && this.focus.contains_focused(window, cx)
+                }
+            }
+        };
+        VoiceGuard { measure, down: Box::new(down), accept: Box::new(accept) }
+    }
+
     /// The wave: the round button, a quiet one like the microphone beside it, that begins a conversation with the agent of this Thread in the way that the person chose last, hands-free until they
     /// chose to hold (`converse_as_chosen`). A press asks the window for it and opens no microphone itself: the window begins the conversation and, hands-free, listens from then on; the
     /// other way is in the menu of the right button, which this button has as the microphone has, and in the gear of the conversation. While the conversation is on the wave is
     /// lit, as a button that is on is, and a press on it ends the conversation (`call_pressed`). It is drawn only where a conversation can be held with the Thread's agent in this build and dictation
     /// is on, so it is never a button that does nothing, it is a stop of the Tab key (Enter and Space press it), and a bar that has no room for it lists it as a row of its overflow
     /// (`slots::wave_row`).
-    pub(super) fn wave_button(&self, theme: Theme, ink: gpui_kit::Hsla, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn wave_button(&self, theme: Theme, ink: gpui_kit::Hsla, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let agent = self.voice_menu_agent(cx).filter(|_| wave_offered())?;
         let on = self.call_is_on();
+        let guard = self.voice_guard("chat-voice-call", window, cx);
         let words = talk_words(on, &agent);
         let mut button = round_button("chat-voice-call", assets::AUDIO_LINES, Theme { text_dim: if on { theme.text } else { ink }, ..theme }, slots::HEIGHT)
             .stop("chat-voice-call")
             .tooltip(move |window, cx| widgets::tip_of(words.clone(), None, theme)(window, cx))
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            .child(guard.measure)
+            .on_mouse_down(gpui_kit::MouseButton::Left, guard.down)
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if on != this.call_is_on() || !(guard.accept)(this, event, window, cx) {
+                    return;
+                }
                 if on {
                     this.call_pressed(crate::call_panel::CallPanelEvent::End, window, cx);
                 } else {
@@ -348,7 +410,7 @@ impl ChatView {
     /// A row of the microphone's menu was pressed: the window is asked for the conversation (`shell/call.rs`), and the way of the row is the way that the wave begins by from now on.
     pub(super) fn converse(&mut self, hands_free: bool, cx: &mut Context<Self>) {
         // An overflow row or a context menu can outlive the frame that offered it.
-        if self.call_is_on() || self.voice_menu_agent(cx).is_none() {
+        if self.call_is_on() || self.dictation().is_some() || self.voice_menu_agent(cx).is_none() {
             return;
         }
         render::call_way_chosen(hands_free);
@@ -370,4 +432,32 @@ pub(super) fn talk_words(on: bool, agent: &str) -> String {
     } else {
         tr_f!("Talk with {agent}", agent = agent)
     }
+}
+
+struct VoicePress {
+    stop: &'static str,
+    rect: gpui_kit::Bounds<gpui_kit::Pixels>,
+    draft: String,
+    owner: crate::send_policy::Who,
+    files: Vec<super::Attached>,
+    agent: Option<String>,
+    on: bool,
+    focus: Option<gpui_kit::FocusHandle>,
+}
+
+impl VoicePress {
+    fn belongs_to(&self, view: &ChatView, window: &Window, cx: &App) -> bool {
+        self.on == view.call_is_on()
+            && self.focus == window.focused(cx)
+            && self.owner == view.who_now(cx)
+            && self.agent == view.voice_menu_agent(cx)
+            && self.files == view.files
+            && self.draft == view.draft(cx)
+    }
+}
+
+pub(super) struct VoiceGuard {
+    pub measure: AnyElement,
+    pub down: Box<dyn Fn(&gpui_kit::MouseDownEvent, &mut Window, &mut App)>,
+    pub accept: Box<dyn Fn(&ChatView, &ClickEvent, &mut Window, &mut App) -> bool>,
 }

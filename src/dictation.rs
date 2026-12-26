@@ -134,6 +134,7 @@ enum Phase {
 
 pub struct Dictation {
     mode: Mode,
+    draft_only: bool,
     phase: Phase,
     /// How long the last words are waited for after the audio has ended: `FINISH`, or `FINISH_PHRASES` for the talk that a recognizer of phrases hears.
     finish_wait: Duration,
@@ -151,7 +152,7 @@ pub fn tidy(words: &str) -> String {
 
 impl Dictation {
     pub fn new(mode: Mode) -> Dictation {
-        Dictation { mode, phase: Phase::Idle, finish_wait: FINISH }
+        Dictation { mode, draft_only: false, phase: Phase::Idle, finish_wait: FINISH }
     }
 
     /// How long the last words are waited for after the audio has ended, from the next time it does: the recognizer that hears the talk that is about to begin says how long it takes.
@@ -159,8 +160,16 @@ impl Dictation {
         self.finish_wait = wait;
     }
 
-    /// Whether anything is going on: the microphone is open, or its last
-    /// words are awaited.
+    /// Recovered words stay literal, even if the last word usually submits the draft.
+    pub fn delivery(&self, words: &str, send: bool, commands: &[String]) -> Typing {
+        if self.draft_only {
+            typing(words, false, &[])
+        } else {
+            typing(words, send, commands)
+        }
+    }
+
+    /// The microphone is open or its last words are awaited.
     pub fn busy(&self) -> bool {
         !matches!(self.phase, Phase::Idle)
     }
@@ -173,6 +182,7 @@ impl Dictation {
     pub fn step(&mut self, input: Input, now: Instant) -> Vec<Effect> {
         match (input, &mut self.phase) {
             (Input::Down, Phase::Idle) => {
+                self.draft_only = false;
                 self.phase = Phase::Listening {
                     since: now,
                     held: true,
@@ -218,13 +228,15 @@ impl Dictation {
             (Input::Said(words), Phase::Listening { text, .. } | Phase::Finishing { text, .. }) => {
                 // The recognizer ended on its own, or when asked. An empty
                 // end keeps what was heard on the way.
-                let words = if tidy(&words).is_empty() { std::mem::take(text) } else { words };
+                self.draft_only = tidy(&words).is_empty();
+                let words = if self.draft_only { std::mem::take(text) } else { words };
                 self.conclude(&words, None)
             }
             (Input::Failed(why), Phase::Listening { text, .. } | Phase::Finishing { text, .. }) => {
                 // Words that were heard are not thrown away for what went
                 // wrong after them.
                 let heard = std::mem::take(text);
+                self.draft_only = true;
                 self.conclude(&heard, Some(why))
             }
             (Input::Tick, Phase::Listening { since, held, text, heard_at }) => {
@@ -247,6 +259,7 @@ impl Dictation {
                 }
                 let heard = std::mem::take(text);
                 let mut effects = vec![Effect::Cancel];
+                self.draft_only = true;
                 effects.extend(self.conclude(&heard, None));
                 effects
             }
@@ -281,6 +294,26 @@ impl Dictation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_nonempty_final_can_authorize_return() {
+        let mut d = Dictation::new(Mode::Toggle);
+        let now = Instant::now();
+        for end in [Input::Failed("offline".into()), Input::Said(" ".into()), Input::Tick] {
+            d.step(Input::Down, now);
+            d.step(Input::Heard("draft send".into()), now);
+            d.step(Input::Down, now);
+            let result = d.step(end, now + FINISH);
+            assert_eq!(typed(&result), Some("draft send"));
+            let draft = d.delivery(typed(&result).unwrap(), true, &["send".into()]);
+            assert!(!draft.send);
+            assert_eq!(draft.text, "draft send");
+            assert!(d.step(Input::Said("late".into()), now).is_empty());
+            d.step(Input::Down, now);
+            d.step(Input::Said("final".into()), now);
+            assert!(d.delivery("final send", false, &["send".into()]).send);
+        }
+    }
 
     fn secs(n: u64) -> Duration {
         Duration::from_secs(n)
