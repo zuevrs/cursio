@@ -1012,7 +1012,11 @@ impl ChatView {
                             let rows: Vec<widgets::TipRow> = tip.rows.into_iter().map(|(words, key)| (SharedString::from(words), key.map(SharedString::from))).collect();
                             widgets::tip_rows_of(rows, tip.hint.map(SharedString::from), theme)(window, cx)
                         })
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            if !this.offer_new_chat(cx) {
+                                this.send(window, cx);
+                            }
+                        }))
                 };
                 let sent = named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(button), move || id.to_string());
                 // The microphone that stands in Send's place has the menu of its right button as the bare one has (`mic_with_menu`); the arrow has the one line that sets the words for later (`send_with_menu`).
@@ -1121,6 +1125,10 @@ impl ChatView {
                 }
             }))
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                if this.cancel_new_chat(window, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 // When Escape was pressed before, if it did nothing: only two that did nothing, one soon after the other, are a double Escape.
                 let before = this.last_escape.take();
                 // A sheet is up over the Thread (a table opened large): Escape puts it away, and does not stop the agent.
@@ -1543,6 +1551,7 @@ impl ChatView {
                 .flex()
                 .flex_col()
                 .children(in_flow)
+                .children(self.new_chat_question(cx))
                 // What stands on the card: the strip of the working line and the chips, which hold what the strips held, on its top edge and out of the flow, and the
                 // list of offers, which is as wide as the card and ends 8 points over the top of what is highest over it. The glide of the field
                 // (`newroom::slide`) takes the place of the field from this box. The card that a chip has open is before the field in the tree, so that its stops of

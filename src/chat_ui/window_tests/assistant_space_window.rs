@@ -74,7 +74,7 @@ fn up_with(cx: &mut TestAppContext, saved: View, made: fn() -> Rc<Space>) -> (cr
             chat.set_space_source(Rc::new(move |_, wanted| {
                 let (with, without) = asked.get();
                 asked.set(if wanted { (with + 1, without) } else { (with, without + 1) });
-                Some(SpaceGiven { space: wanted.then(made), saved })
+                Some(SpaceGiven { target: None, space: wanted.then(made), saved })
             }));
         });
         cx.subscribe(&view, move |_, event: &ChatEvent, _| {

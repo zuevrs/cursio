@@ -137,7 +137,13 @@ impl Workspace {
                 made
             })
         });
-        Some(SpaceGiven { space, saved })
+        let target = tie.binding.as_ref().map(|binding| crate::chat_ui::assistant_command::Target {
+            assistant: tie.assistant.as_str().to_owned(),
+            project: tie.project.to_string(),
+            binding: Some(binding.as_str().to_owned()),
+            name: one.name.clone(),
+        });
+        Some(SpaceGiven { target, space, saved })
     }
 
     /// The page of `one` in the Project of `tie`, made now from the records.
@@ -265,6 +271,16 @@ impl Workspace {
         };
         match act {
             SpaceAct::Viewed(view) => self.assistants.views.borrow_mut().set(&tie.assistant, view),
+            SpaceAct::ConfirmedThread(target) => {
+                if tie.assistant.as_str() == target.assistant && tie.project.to_string() == target.project
+                    && tie.binding.as_ref().is_some_and(|binding| binding.as_str() == target.binding.as_deref().unwrap_or_default())
+                    && self.assistants_seen().snapshot.get(&tie.assistant).is_some_and(|one| one.is_active() && one.name == target.name)
+                {
+                    self.begin_conversation(pane, &tie.assistant, window, cx);
+                } else {
+                    self.space_says(tr!("That assistant is not there any more").to_string(), cx);
+                }
+            }
             SpaceAct::NewConversation => self.begin_conversation(pane, &tie.assistant, window, cx),
             SpaceAct::Edit => self.open_assistant_sheet(Some(tie.assistant), window, cx),
             SpaceAct::Agent => self.open_assistant_preferences(tie.assistant, true, window, cx),

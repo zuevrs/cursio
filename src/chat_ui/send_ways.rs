@@ -310,7 +310,9 @@ impl ChatView {
             self.composer.update(cx, |input, cx| input.replace("\n", window, cx));
             return;
         }
-        self.send_with(key, window, cx);
+        if !self.offer_new_chat(cx) {
+            self.send_with(key, window, cx);
+        }
     }
 
     /// What the two keys do while a turn is at work, in a line, for the `chat` step of a script (`Return Queue, Command-Return Steer`); none while no

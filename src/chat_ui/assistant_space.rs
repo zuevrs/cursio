@@ -32,6 +32,7 @@ const MARK: f32 = 18.0;
 /// What the window says of the page, for one Thread.
 #[derive(Clone)]
 pub struct Given {
+    pub target: Option<assistant_command::Target>,
     /// What the page shows: none where the Thread did not ask for it, because the person is in the conversation and the page is not drawn (what it shows is read from the disk, and not for nothing).
     pub space: Option<Rc<Space>>,
     /// How the person left the page of this assistant the last time (kept by the window): taken once, when the Thread is first drawn.
@@ -53,6 +54,7 @@ pub enum Act {
     Automations,
     Notifications,
     Avatar,
+    ConfirmedThread(assistant_command::Target),
     /// A line was pressed: the window reads the records again and goes where the line leads.
     Open(Go),
     /// The `...` of the head: the menu of the assistant, at the press.
@@ -62,6 +64,8 @@ pub enum Act {
 /// What this Thread keeps of its page.
 #[derive(Default)]
 pub(super) struct Shown {
+    pub(super) target: Option<assistant_command::Target>,
+    pub(super) confirmation: assistant_command::Confirmation,
     tab: PageTab,
     settings: bool,
     task_filter: Option<Stand>,
@@ -151,6 +155,11 @@ impl ChatView {
     fn page_now(&mut self, cx: &App) -> Option<Given> {
         let wanted = !self.assistant_page.restored || !self.assistant_page.away;
         let given = self.space_given(wanted, cx);
+        let target = given.as_ref().and_then(|page| page.target.clone());
+        if self.assistant_page.target != target {
+            self.assistant_page.confirmation.cancel();
+            self.assistant_page.target = target;
+        }
         self.assistant_page.given = given.is_some();
         let given = given?;
         if !self.assistant_page.restored {
@@ -180,6 +189,7 @@ impl ChatView {
     /// The page is what this Thread shows: the press on the row of the assistant, and the press on its name over the conversation. The tab that was open is the one that is shown. Asked before the
     /// first frame, it is taken when the page is first given. It asks the window nothing, so it may be called from inside the window's own change.
     pub fn show_space(&mut self, cx: &mut Context<Self>) {
+        self.assistant_page.confirmation.cancel();
         if !self.assistant_page.restored {
             self.assistant_page.asked = true;
             cx.notify();
