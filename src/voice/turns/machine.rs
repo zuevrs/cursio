@@ -74,6 +74,7 @@ pub enum Input {
 
     // The devices.
     Heard { capture: CaptureId, heard: Heard },
+    WatchLevels { capture: CaptureId, levels: Vec<f32> },
     /// The microphone could not be opened.
     OpenFailed { capture: CaptureId, why: String },
     /// The system is asking the person whether Cursio may listen; nothing was opened.
@@ -566,6 +567,13 @@ impl Machine {
             Input::Resend => self.resend(now, &mut fx),
             Input::Discard => self.discard(now, &mut fx),
             Input::Heard { capture, heard } => self.heard(capture, heard, now, &mut fx),
+            Input::WatchLevels { capture, levels } => {
+                if self.is_watch(capture) {
+                    self.watch_levels(&levels, now, &mut fx);
+                } else {
+                    self.ignored += 1;
+                }
+            }
             Input::OpenFailed { capture, why } => self.failed(capture, why, now, &mut fx),
             Input::AccessAsked { capture } => self.access_asked(capture, now),
             Input::MicLost { capture, why } => self.mic_lost(capture, why, now, &mut fx),

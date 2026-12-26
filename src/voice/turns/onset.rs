@@ -163,6 +163,23 @@ impl Onset {
         (now.saturating_duration_since(began) + self.tuning.preroll).min(self.tuning.most_preroll)
     }
 
+    /// Polling may return a whole utterance. Backdate the measurements,
+    /// keeping the decision and the preroll deadline on the live clock.
+    pub fn batch(&mut self, levels: &[f32], now: Instant) -> Sight {
+        let start = self.last.unwrap_or(self.opened);
+        let count = levels.len().max(1) as u32;
+        let spacing = (now.saturating_duration_since(start) / count).min(FRAME);
+        for (index, level) in levels.iter().enumerate() {
+            let back = spacing * (count - 1 - index as u32);
+            let at = now.checked_sub(back).unwrap_or(now).max(start);
+            let sight = self.feed(*level, at);
+            if sight != Sight::Nothing {
+                return sight;
+            }
+        }
+        Sight::Nothing
+    }
+
     /// Takes the next level.
     pub fn feed(&mut self, level: f32, now: Instant) -> Sight {
         let level = if level.is_finite() { level.clamp(0.0, 1.0) } else { 0.0 };
@@ -431,6 +448,23 @@ mod tests {
             }
         }
         panic!("no onset");
+    }
+
+    #[test]
+    fn delayed_poll_covers_the_first_word_but_does_not_invent_elapsed_time() {
+        let mut feed = Feeder::new();
+        feed.quiet(1.0);
+        let last = feed.at;
+        let now = last + FRAME * 15;
+        let mut burst = SPEECH.to_vec();
+        burst.extend([0.02; 3]);
+        let Sight::Person { began } = feed.onset.batch(&burst, now) else { panic!("missed the entire utterance") };
+        assert_eq!(began, last + FRAME);
+        assert!(feed.onset.preroll(began, now) >= now - began);
+
+        let mut fresh = Feeder::new();
+        fresh.quiet(1.0);
+        assert_eq!(fresh.onset.batch(&burst, fresh.at + FRAME), Sight::Nothing);
     }
 
     #[test]

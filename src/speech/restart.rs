@@ -362,7 +362,7 @@ impl<R: Recognizer> Talk<R> {
 
     /// The microphone gave this sound. It goes to the request that is running, and it is held for the one that may follow.
     pub fn feed(&mut self, sound: R::Sound, length: Duration) {
-        if self.stage != Stage::Listening || self.gone {
+        if self.stage != Stage::Listening || self.gone || length.is_zero() {
             return;
         }
         // A request that hears sound again at once (`hear_again`) was told that no more comes: it takes none, and what comes while it hears is held for the request that goes on after it.
@@ -605,12 +605,24 @@ impl<R: Recognizer> Talk<R> {
         let from = from.max(was.origin);
         // Those words are heard again once: a request that was begun for it and ends the same way is the end of it, so that sound that no request will say is never a loop.
         let hears_again = unsaid && !was.retry;
-        // A request that was begun over held sound has the sound of seconds to say, so one that says its last as soon as it is begun is not one that ends at once.
-        let well_begun = was.retry || at.saturating_duration_since(was.since) >= WELL_BEGUN;
+        // A watch can deliver the first syllables faster than wall time. Give
+        // an early silence endpoint one replacement on this same microphone.
+        // Leave retry false for unseen words so a second immediate failure ends it.
+        let elapsed = at.saturating_duration_since(was.since);
+        let early_silence = was.epoch == 1 && self.held.end > was.origin
+            && elapsed < WELL_BEGUN
+            && matches!(&fault, Some(why) if super::Trouble::told(why) == super::Trouble::NoSpeech);
+        let well_begun = was.retry || early_silence || elapsed >= WELL_BEGUN;
         info!("voice talk: request {} ended, {how}, {} ms of its sound, {} requests so far", was.epoch, self.held.end.saturating_sub(was.origin).as_millis(), self.began);
         if self.stage == Stage::Listening && !self.gone && again && well_begun && (hears_again || !unsaid) {
             // A request that hears again does not hear the quiet that came long before the words were first shown, and hears all of the sound from a little before them.
-            let from = if unsaid { self.stretch_from(from).0 } else { from };
+            let from = if early_silence {
+                was.origin
+            } else if unsaid {
+                self.stretch_from(from).0
+            } else {
+                from
+            };
             match self.rec.allowed().and_then(|()| self.begin_at(at, from, unsaid)) {
                 Ok(()) => return self.tell_words(told),
                 Err(why) => fault = Some(why),
@@ -826,6 +838,9 @@ struct Inbox<S> {
 impl<S> Inbox<S> {
     fn push(&mut self, event: Event<S>) {
         if let Event::Sound(_, length) = &event {
+            if length.is_zero() {
+                return;
+            }
             self.sound += *length;
         }
         self.events.push_back(event);
@@ -2292,6 +2307,40 @@ mod tests {
     }
 
     #[test]
+    fn adopted_onset_survives_early_silence_and_a_stale_final() {
+        for _ in 0..3 {
+            let mut scene = Scene::new();
+            scene.hear(24);
+            scene.fails(1, &super::super::Trouble::NoSpeech.words().unwrap(), true);
+            assert_eq!(scene.given(2).blocks, (0..24).collect::<Vec<_>>());
+            scene.answer(1, Answer::Final { text: "obsolete".into(), covered: None });
+            assert!(scene.told.is_empty());
+            scene.hear(16);
+            scene.talk.stop();
+            scene.says_its_last(2);
+            assert_eq!(scene.last_words(), Some(FIRST));
+            assert_eq!(scene.held(), 0);
+        }
+    }
+
+    #[test]
+    fn immediate_silence_cannot_spin_or_restart_after_cancel() {
+        let why = super::super::Trouble::NoSpeech.words().unwrap();
+        for cancel in [false, true] {
+            let mut scene = Scene::new();
+            scene.hear(10);
+            scene.fails(1, &why, true);
+            if cancel {
+                scene.talk.cancel();
+            }
+            scene.fails(2, &why, true);
+            assert_eq!(scene.requests(), 2);
+            assert_eq!(scene.held(), 0);
+            assert_eq!(scene.told.is_empty(), cancel);
+        }
+    }
+
+    #[test]
     fn a_request_that_ends_at_once_is_not_begun_again() {
         let mut scene = Scene::after_room(300);
         scene.hear(20);
@@ -2529,6 +2578,23 @@ mod tests {
         shared.answer(1, Answer::Final { text: "hello".to_string(), covered: None });
         assert_eq!(shared.with(|talk| (talk.rec.requests[0].blocks.clone(), talk.rec.ended.clone())), (vec![1, 2], vec![1]));
         assert_eq!(*locked(&told), vec![Told::Said("hello".to_string())]);
+    }
+
+    #[test]
+    fn handover_queues_the_entire_onset_before_a_synchronous_callback() {
+        let (shared, _) = talk_that_is_shared(|stand| stand.echoes = true);
+        shared.with(|talk| talk.start(Instant::now()).unwrap());
+        shared.with(|talk| {
+            shared.sound(0, Duration::ZERO);
+            for piece in 1..=4 {
+                shared.sound(piece, BLOCK);
+            }
+            assert!(talk.rec.requests[0].blocks.is_empty());
+        });
+        shared.sound(5, BLOCK);
+        assert_eq!(shared.with(|talk| talk.rec.requests[0].blocks.clone()), [1, 2, 3, 4, 101, 102, 103, 104, 5, 105]);
+        shared.cancel();
+        assert_eq!(shared.with(|talk| talk.held.pieces.len()), 0);
     }
 
     #[test]

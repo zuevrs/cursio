@@ -146,3 +146,31 @@ fn a_persons_pause_blocks_audio_until_resume_even_after_an_interruption() {
     assert!(!m.accepts_audio(capture));
     assert!(m.accepts_audio(next));
 }
+
+#[test]
+fn one_delayed_poll_adopts_once_and_its_replay_cannot_cut_the_next_assistant() {
+    let now = Instant::now();
+    let mut m = listening(now);
+    let speech = reply(&mut m, now);
+    let capture = m.watching().unwrap();
+    let mut levels = vec![0.02; 16];
+    levels.extend([0.40, 0.55, 0.50, 0.15, 0.45, 0.60, 0.20, 0.50, 0.55, 0.12, 0.45, 0.50]);
+    levels.extend([0.02; 3]);
+    let at = now + Duration::from_millis(2046);
+    let batch = Input::WatchLevels { capture, levels };
+    let fx = m.step(batch.clone(), at);
+    assert!(fx.contains(&Effect::Silence(speech)));
+    let adopted = m.open_capture().unwrap();
+    assert!(fx.iter().any(|e| matches!(e, Effect::Adopt { watch, id, preroll }
+        if *watch == capture && *id == adopted && *preroll >= Duration::from_millis(990))));
+    assert!(m.step(batch.clone(), at).is_empty());
+    assert_eq!(m.onsets(), 1);
+    let mut binding = m.binding().clone();
+    binding.thread += 1;
+    m.step(Input::Look(Look { binding: Some(binding), facts: Facts::open() }), at);
+    m.step(batch, at);
+    m.step(Input::Heard { capture: adopted, heard: Heard::Said("old thread".into()) }, at);
+    assert!(m.open_capture().is_none());
+    assert_eq!(m.onsets(), 1);
+    assert!(m.sent.is_none());
+}

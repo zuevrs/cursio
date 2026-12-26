@@ -23,6 +23,10 @@ impl<T> Preroll<T> {
 
     /// Takes in the newest piece, which lasts `length`, and lets go of the oldest for as long as what is left would still hold `keep`.
     pub fn push(&mut self, piece: T, length: Duration) {
+        // An empty callback must never extend the queue without advancing its clock.
+        if length.is_zero() {
+            return;
+        }
         self.pieces.push_back((piece, length));
         self.held += length;
         loop {
@@ -68,6 +72,14 @@ mod tests {
             held.push(piece, PIECE);
         }
         held
+    }
+
+    #[test]
+    fn empty_callbacks_release_their_buffers_immediately() {
+        let mut ring = Preroll::new(PIECE);
+        let token = std::rc::Rc::new(());
+        ring.push(token.clone(), Duration::ZERO);
+        assert_eq!(std::rc::Rc::strong_count(&token), 1);
     }
 
     #[test]

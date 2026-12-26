@@ -144,7 +144,7 @@ impl Machine {
     /// What the watch says. It has no recognizer: a level is all it gives, and what else it claims to say is let go of, unread.
     pub(super) fn watched(&mut self, heard: Heard, now: Instant, fx: &mut Vec<Effect>) {
         match heard {
-            Heard::Level(level) => self.watch_level(level, now, fx),
+            Heard::Level(level) => self.watch_levels(&[level], now, fx),
             Heard::Failed(why) => self.watch_lost(why, fx),
             Heard::Access(answer) => self.access(answer, now, fx),
             Heard::Words(_) | Heard::Said(_) => self.ignored += 1,
@@ -152,10 +152,10 @@ impl Machine {
     }
 
     /// A level of the microphone: a person who begins to speak is counted, and a voice or a room that cannot be told from one shuts the microphone.
-    fn watch_level(&mut self, level: f32, now: Instant, fx: &mut Vec<Effect>) {
+    pub(super) fn watch_levels(&mut self, levels: &[f32], now: Instant, fx: &mut Vec<Effect>) {
         if self.decision().is_err() { return }
         let Some(watch) = &mut self.watch else { return };
-        match watch.onset.feed(level, now) {
+        match watch.onset.batch(levels, now) {
             Sight::Nothing => {}
             Sight::Leak => self.shut_cut_in(Limit::Leaks, fx),
             Sight::Person { began } => {

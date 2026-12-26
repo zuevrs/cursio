@@ -36,6 +36,20 @@ pub fn is_echo(heard: &str, spoken: &str) -> bool {
     if spoken.len() < LEAST_RUN {
         return false;
     }
+    // Recognition may omit a short word every few syllables. Require an
+    // ordered copy within a tight span. A novel word (especially a negation)
+    // must not be dismissed on this evidence.
+    if spoken.len() >= heard.len() {
+        let span = heard.len() + heard.len() / 3;
+        for start in 0..=spoken.len() - heard.len() {
+            if spoken[start] == heard[0] {
+                let mut playback = spoken[start..].iter().take(span);
+                if heard.iter().all(|word| playback.any(|other| other == word)) {
+                    return true;
+                }
+            }
+        }
+    }
     copied(&heard, &spoken, LEAST_RUN) * 100 >= heard.len() * 85
 }
 
@@ -63,8 +77,8 @@ fn copied(heard: &[String], spoken: &[String], run: usize) -> usize {
             if word == other {
                 now[j + 1] = before[j] + 1;
                 if now[j + 1] >= run {
-                    // The whole run, back to its first word, is copied.
-                    for back in 0..now[j + 1] {
+                    // Earlier iterations already marked the rest of a longer match.
+                    for back in 0..run {
                         covered[i - back] = true;
                     }
                 }
@@ -88,8 +102,10 @@ pub(super) fn independent(heard: &str, spoken: &str) -> bool {
     }
     let heard = words(heard);
     let spoken = words(spoken);
-    let novel = heard.iter().filter(|word| !spoken.contains(word)).count();
-    novel > 0 && (heard.len() <= 2 || novel >= 2)
+    // A duplicated substitution is still one recognition error.
+    let mut novel = heard.iter().filter(|word| !spoken.contains(word));
+    let Some(first) = novel.next() else { return false };
+    heard.len() <= 2 || novel.any(|word| word != first)
 }
 
 fn words(text: &str) -> Vec<String> {
@@ -184,6 +200,17 @@ mod tests {
 #[cfg(test)]
 mod interruptions {
     use super::*;
+
+    #[test]
+    fn playback_with_dropped_syllables_does_not_trigger_a_new_turn() {
+        let reply = "I can open the folder and then show you the changes";
+        let leak = "I can open folder and then you the changes";
+        assert!(!independent("I can load load the folder", reply));
+        assert!(is_echo(leak, reply));
+        assert!(!independent(leak, reply));
+        assert!(!is_echo("I can open another folder and cancel the changes", reply));
+        assert!(independent("stop stop now", reply));
+    }
 
     #[test]
     fn short_interruptions_and_recognition_errors() {

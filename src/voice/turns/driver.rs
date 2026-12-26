@@ -533,6 +533,28 @@ impl Turns {
             // Dispatch in capture order. An earlier event in this very poll
             // can seal the recognizer, change the route or cancel the talk.
             let input = match input {
+                Input::Heard { capture, heard: Heard::Level(level) }
+                    if self.machine.as_ref().and_then(Machine::watching) == Some(capture) =>
+                {
+                    // Only adjacent levels of the same watch. A terminal event or
+                    // a binding change must be dispatched in its original position.
+                    let mut levels = vec![level];
+                    while let Some(Input::Heard { capture: id, heard: Heard::Level(next) }) = queue.front() {
+                        if *id != capture {
+                            break;
+                        }
+                        levels.push(*next);
+                        queue.pop_front();
+                    }
+                    // A watch that ended in this poll has already released
+                    // its device. Never interrupt playback to adopt a dead input.
+                    if matches!(queue.front(), Some(Input::MicLost { capture: id, .. }
+                        | Input::Heard { capture: id, heard: Heard::Failed(_) }) if *id == capture)
+                    {
+                        continue;
+                    }
+                    Input::WatchLevels { capture, levels }
+                }
                 Input::Heard { capture, heard } => self.overheard(capture, heard, now),
                 other => other,
             };

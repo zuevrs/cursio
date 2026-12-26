@@ -1645,8 +1645,10 @@ mod system {
                 talk.cancel();
                 return Err(tr!(MIC_GONE).to_string());
             }
-            {
-                // What was heard before goes first and what is heard after follows it, in one step that the tap waits for, so that none of it is out of order.
+            // Queue the handover while the recognizer is busy. The tap may
+            // enqueue live frames immediately after the swap, but no native
+            // append can block it while we hold its lock.
+            talk.with(|_| {
                 let mut taps = mic.taps.lock().unwrap_or_else(PoisonError::into_inner);
                 if let Tapped::Held(held) = &mut taps.sound {
                     for piece in onset.into_iter().chain(held.take(KEPT)) {
@@ -1656,7 +1658,7 @@ mod system {
                 }
                 taps.sound = Tapped::Fed(talk.clone());
                 taps.levels = sink;
-            }
+            });
             Ok(Box::new(Listening { audio: Default::default(), engine: mic.engine, talk, _tap: mic.tap, closed: Cell::new(false), over: mic.over }))
         }
     }
@@ -1710,7 +1712,8 @@ mod system {
             let rate = format.sampleRate();
             let channels = format.channelCount() as usize;
             let from = buffer.floatChannelData();
-            if from.is_null() || frames == 0 || rate <= 0.0 || channels == 0 || format.isInterleaved() {
+            let length = Duration::try_from_secs_f64(frames as f64 / rate).ok()?;
+            if from.is_null() || length.is_zero() || channels == 0 || format.isInterleaved() {
                 return None;
             }
             // Voice processing can expose additional channels on a Mac. Feed the recognizer
@@ -1730,7 +1733,7 @@ mod system {
             for channel in 0..channels {
                 std::ptr::copy_nonoverlapping(from.add(channel).read().as_ptr(), to.add(channel).read().as_ptr(), frames as usize);
             }
-            Some((copy, Duration::from_secs_f64(frames as f64 / rate)))
+            Some((copy, length))
         }
     }
 

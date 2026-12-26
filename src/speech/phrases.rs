@@ -52,11 +52,13 @@ impl Run {
 
     /// Whether both phrases came out whole, word for word and in order.
     pub fn whole(&self, phrases: &[&str; 2]) -> bool {
-        let said = self.said();
-        phrases.iter().all(|phrase| {
-            let (kept, of) = found(phrase, &said);
-            kept == of
-        })
+        let Some((_, Heard::Said(said))) = self.told.last() else { return false };
+        let [first, second] = phrases;
+        if words_of(first).is_empty() || words_of(second).is_empty() {
+            return false;
+        }
+        let (kept, total) = found(&format!("{first} {second}"), said);
+        kept == total
     }
 }
 
@@ -184,6 +186,9 @@ mod tests {
         let phrases = ["hello how are you", "let us check the connection"];
         let whole = run_with(vec![Heard::Words("hello".into()), Heard::Said("Hello how are you. Let us check the connection.".into())]);
         assert!(whole.ended() && whole.whole(&phrases));
+        for event in [Heard::Words(phrases.join(" ")), Heard::Said("let us check the connection hello how are you".into())] {
+            assert!(!run_with(vec![event]).whole(&phrases));
+        }
         let lost = run_with(vec![Heard::Said("Hello how are you. Us check the connection.".into())]);
         assert!(lost.ended() && !lost.whole(&phrases));
     }
