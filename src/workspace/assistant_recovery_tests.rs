@@ -107,6 +107,10 @@ fn an_assistant_whose_agent_cannot_start_is_kept_as_typed_and_opens_when_the_age
     with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(None, window, cx));
     arrived(cx, handle, "assistant-sheet");
     type_name(cx, handle, &ws, "Mira");
+    // A personal draft starts without a grant even inside the source Thread.
+    assert!(ws.read_with(cx, |ws, _| ws.assistants.sheet.as_ref().unwrap().fields.folders.is_empty()));
+    click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-folder-0");
     with(cx, handle, &ws, |ws, _, _| ws.assistants.sheet.as_mut().expect("the sheet is open").fields.role = "keeps my reviews short".to_string());
     click(cx, handle, "assistant-sheet", "assistant-sheet-more");
     click(cx, handle, "assistant-sheet", "assistant-sheet-model");
@@ -294,23 +298,22 @@ fn a_press_from_another_project_begins_there_and_does_not_go_to_the_thread_begun
     let draft = Draft { allowed: [in_one, in_other].concat(), ..personal("Wren") };
     let id = store.create(draft).expect("made");
     changed(cx, &ws);
-    let same = |a: &std::path::Path, b: &std::path::Path| a.canonicalize().unwrap_or(a.to_path_buf()) == b.canonicalize().unwrap_or(b.to_path_buf());
-
-    // From a window that is in no Project of hers, one of her Projects opens (the order of her Projects is the store's, so the test goes by which one it was).
+    // Recents alone cannot authorize an arbitrary first Thread. Start in the current Project.
+    let terminal = cx.update(|cx| ws.read(cx).panes[&BASE].terminal.clone());
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = Some(one.clone())));
+    let (first, second) = (&one, &other);
     let act = ws.read_with(cx, |ws, cx| ws.assistant_act(id.as_str(), cx));
     let Act::Begin { cleared, .. } = act else { panic!("the first press begins her Thread") };
-    let (first, second) = if same(&cleared.folder, &one) { (&one, &other) } else { (&other, &one) };
-    assert!(same(&cleared.folder, first), "in one of her Projects: {:?}", cleared.folder);
+    assert!(&cleared.folder == first, "in one of her Projects: {:?}", cleared.folder);
     assert!(matches!(press(cx, handle, &ws, &id), Said::Opened));
     let panes = counts(cx, &ws);
 
     // The person is now in her other Project and presses her again: her Thread there begins, and the Thread of the first Project is not the one that comes to the front.
     with(cx, handle, &ws, |ws, window, cx| ws.select_tab_at(0, window, cx));
-    let terminal = cx.update(|cx| ws.read(cx).panes[&BASE].terminal.clone());
     cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = Some(second.clone())));
     let act = ws.read_with(cx, |ws, cx| ws.assistant_act(id.as_str(), cx));
     let Act::Begin { cleared, .. } = act else { panic!("from the other Project a press begins her Thread there, and does not bring the first one to the front") };
-    assert!(same(&cleared.folder, second), "in the Project that the person is in: {:?}", cleared.folder);
+    assert!(&cleared.folder == second, "in the Project that the person is in: {:?}", cleared.folder);
     assert!(matches!(press(cx, handle, &ws, &id), Said::Opened));
     assert_eq!(counts(cx, &ws), (panes.0 + 1, panes.1 + 1), "one more Thread, for the other Project");
 }

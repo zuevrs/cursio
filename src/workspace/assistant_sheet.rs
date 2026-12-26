@@ -421,6 +421,10 @@ impl Sheet {
 
     /// No Project: the assistant works in a folder of its own. The list goes away with the pick.
     fn choose_no_project(&mut self) {
+        // A late native answer must not restore a grant after an explicit clear.
+        self.folder_request += 1;
+        self.at = 0;
+        self.other_folder = false;
         self.fields.folders.clear();
         self.open = None;
         self.fault = None;
@@ -1948,6 +1952,10 @@ impl Workspace {
         }
         let Some(sheet) = self.assistants.sheet.as_mut() else { return };
         let owner = sheet.name.entity_id();
+        // Only the active picker may launch a dialog, even if a deferred row fires twice.
+        if sheet.open != Some(Stop::Projects) {
+            return;
+        }
         sheet.folder_request += 1;
         let request = sheet.folder_request;
         sheet.open = None;

@@ -314,6 +314,7 @@ fn attaching_twice_keeps_the_first_grant_and_both_models_on_the_right_assistant(
     found_agents(cx, &ws, &["claude", "codex"]);
     let first = project_folder("attach-first");
     let other = project_folder("attach-other");
+    cx.update(|cx| ws.update(cx, |ws, _| ws.projects.recents = Recents::new(&[first.clone(), other.clone()])));
     let id = store.create(Draft {
         talks: seat_with("claude", "custom/talk"),
         works: Some(seat_with("codex", "custom/work")),
@@ -327,12 +328,29 @@ fn attaching_twice_keeps_the_first_grant_and_both_models_on_the_right_assistant(
     arrived(cx, handle, "assistant-sheet");
     for _ in 0..2 {
         click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
+        // The last row may be outside the viewport once more Projects are listed.
+        press_key(cx, handle, "end");
         click(cx, handle, "assistant-sheet", "assistant-sheet-folder-other");
+        assert!(cx.did_prompt_for_paths());
         let answer = other.clone();
         cx.simulate_path_prompt_response(move |_| Some(vec![answer.clone()]));
         cx.run_until_parked();
         assert_eq!(ws.read_with(cx, |ws, _| ws.assistants.sheet.as_ref().unwrap().fields.folders.clone()), [first.clone(), other.clone()]);
     }
+    click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
+    click(cx, handle, "assistant-sheet", "assistant-sheet-folder-none");
+    assert!(ws.read_with(cx, |ws, _| ws.assistants.sheet.as_ref().unwrap().fields.folders.is_empty()));
+    click(cx, handle, "assistant-sheet", "assistant-sheet-cancel");
+    with(cx, handle, &ws, |ws, window, cx| ws.open_assistant_sheet(Some(id.clone()), window, cx));
+    arrived(cx, handle, "assistant-sheet");
+    assert_eq!(ws.read_with(cx, |ws, _| ws.assistants.sheet.as_ref().unwrap().fields.folders.clone()), [first.clone()]);
+    click(cx, handle, "assistant-sheet", "assistant-sheet-project-pick");
+    press_key(cx, handle, "end");
+    press_key(cx, handle, "enter");
+    assert!(cx.did_prompt_for_paths());
+    let answer = other.clone();
+    cx.simulate_path_prompt_response(move |_| Some(vec![answer.clone()]));
+    cx.run_until_parked();
     click(cx, handle, "assistant-sheet", "assistant-sheet-save");
     cx.run_until_parked();
     assert!(ws.read_with(cx, |ws, _| ws.assistants.sheet.is_none()));
