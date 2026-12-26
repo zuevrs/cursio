@@ -334,7 +334,7 @@ fn what_is_sent_is_counted_and_run_before_it_is_renamed_and_sending_switches_not
     assert!(at("OpenStandardInput") < at("$got -ne 1234") && at("$got -ne 1234") < at("Said $e") && at("Said $e") < at("[IO.Directory]::Move"), "{send}");
     assert!(at(".stage-") < at("OpenStandardInput"), "{send}");
     assert!(send.contains("only $got of 1234 bytes came") && send.contains(&format!("exit {SHORT}")) && send.contains(&format!("exit {NOT_THE_BUILD}")), "{send}");
-    assert!(send.contains("$b = '9d8b40f12+0f0f0f0'") && send.contains("if ($s -ne $b)"), "{send}");
+    assert!(send.contains("$b = '9d8b40f12+0f0f0f0'") && send.contains("if ($s -cne $b)"), "{send}");
     // What is half made is taken away: what an earlier try that broke off left, before this one begins, and on each way out (short, not the build,
     // and anything else that goes wrong).
     assert_eq!(send.matches("Remove-Item -LiteralPath $stage").count(), 4, "{send}");

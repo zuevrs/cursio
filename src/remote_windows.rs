@@ -219,17 +219,17 @@ fn folder_of(file: &str) -> Option<String> {
     literal(file.strip_prefix("cursio-").unwrap_or(file))
 }
 
-/// What a script that runs a program with `--build` says: the last line that it printed, as `2>&1 | tail -n 1` does in `sh`, or why it did not run.
+/// Read the build from standard output only. Diagnostics cannot confirm a build.
 const SAID: &str = "function Said($e) {\n\
      \x20 try {\n\
      \x20   $i = New-Object Diagnostics.ProcessStartInfo\n\
      \x20   $i.FileName = $e; $i.Arguments = '--build'; $i.UseShellExecute = $false\n\
-     \x20   $i.RedirectStandardOutput = $true; $i.RedirectStandardError = $true\n\
+     \x20   $i.RedirectStandardOutput = $true\n\
      \x20   $p = [Diagnostics.Process]::Start($i)\n\
-     \x20   $o = $p.StandardOutput.ReadToEnd() + \"`n\" + $p.StandardError.ReadToEnd()\n\
+     \x20   $o = $p.StandardOutput.ReadToEnd()\n\
      \x20   $p.WaitForExit()\n\
      \x20   if ($p.ExitCode -ne 0) { return $null }\n\
-     \x20   ($o -split \"`r?`n\" | Where-Object { $_.Trim() } | Select-Object -Last 1)\n\
+     \x20   $o.TrimEnd([char[]]\"`r`n\")\n\
      \x20 } catch { $_.Exception.Message }\n\
      }\n";
 
@@ -281,7 +281,7 @@ pub fn send_script(dir: &str, build: &str, size: u64) -> String {
          \x20 $got = (Get-Item -LiteralPath $e).Length\n\
          \x20 if ($got -ne {size}) {{ [Console]::Error.WriteLine(\"only $got of {size} bytes came\"); Remove-Item -LiteralPath $stage -Recurse -Force; exit {SHORT} }}\n\
          \x20 $s = Said $e\n\
-         \x20 if ($s -ne $b) {{ [Console]::Error.WriteLine($s); Remove-Item -LiteralPath $stage -Recurse -Force; exit {NOT_THE_BUILD} }}\n\
+         \x20 if ($s -cne $b) {{ [Console]::Error.WriteLine($s); Remove-Item -LiteralPath $stage -Recurse -Force; exit {NOT_THE_BUILD} }}\n\
          \x20 [IO.File]::WriteAllText((Join-Path $stage '.kept'), [string][DateTime]::UtcNow.Ticks)\n\
          \x20 $d = Join-Path $r $b\n\
          \x20 if (Test-Path -LiteralPath $d) {{ Remove-Item -LiteralPath $stage -Recurse -Force; exit {stale} }}\n\
@@ -318,8 +318,6 @@ fn switching(dir: &str, plan: &Plan, snapshot: Option<&crate::remote_update::The
          \x20 $d = Join-Path $r $b\n\
          \x20 $e = Join-Path $d 'cursio.exe'\n\
          \x20 if (-not (Test-Path -LiteralPath $e)) {{ [Console]::Error.WriteLine({file} + ' is not there'); exit {MISSING} }}\n\
-         \x20 $s = Said $e\n\
-         \x20 if ($s -ne $b) {{ [Console]::Error.WriteLine($s); exit {NOT_THE_BUILD} }}\n\
          \x20 function Point($n, $v) {{\n\
          \x20   $t = Join-Path $r ('.' + $n + '.new'); $f = Join-Path $r $n\n\
          \x20   [IO.File]::WriteAllText($t, \"$v`r`n\")\n\
@@ -347,7 +345,17 @@ fn switching(dir: &str, plan: &Plan, snapshot: Option<&crate::remote_update::The
             ));
         }
     }
+    script.push_str(&format!(
+        "  $s = Said $e\n\
+         \x20 if ($s -cne $b) {{ [Console]::Error.WriteLine($s); exit {NOT_THE_BUILD} }}\n"
+    ));
+    let verify = "  $active = [IO.File]::ReadAllText((Join-Path $r 'current')).Trim()\n\
+                  \x20 if ($active -cne $b) { exit 1 }\n\
+                  \x20 $actual = Said $e\n\
+                  \x20 if ($actual -cne $b) { exit 1 }\n\
+                  \x20 [Console]::WriteLine($actual)\n";
     if plan.nothing {
+        script.push_str(verify);
         script.push_str("} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }\nexit 0\n");
         return Some(script);
     }
@@ -358,6 +366,7 @@ fn switching(dir: &str, plan: &Plan, snapshot: Option<&crate::remote_update::The
         script.push_str(&format!("  Point 'previous' {}\n", folder_of(previous)?));
     }
     script.push_str("  Point 'current' $b\n");
+    script.push_str(verify);
     for old in &plan.prune {
         script.push_str(&format!("  Drop {}\n", folder_of(old)?));
     }
