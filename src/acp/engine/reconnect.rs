@@ -110,6 +110,10 @@ mod tests {
             talk.hears(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":"503 Service Unavailable"}}));
             assert_eq!(talk.engine.waits_to_retry(), !blocked, "{command} {session}");
             assert_eq!(prompts_sent(&talk), ["once"]);
+            talk.later(std::time::Duration::from_secs(60));
+            talk.ev(Ev::Tick);
+            talk.settle();
+            assert_eq!(prompts_sent(&talk).len(), if blocked { 1 } else { 2 }, "{command} {session}");
         }
     }
 }

@@ -681,6 +681,10 @@ pub(super) fn is_work(message: &Message) -> bool {
     let Message::Notice { method, params } = message else {
         return !matches!(message, Message::Response { .. });
     };
+    // Only learn_retry can attribute this notice to the current vendor and session.
+    if method == super::reconnect::RETRY {
+        return false;
+    }
     if method != "session/update" {
         return true;
     }

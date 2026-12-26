@@ -62,7 +62,8 @@ fn retry_pipe_disconnect_resume_and_refusal() {
     talk.engine.tries_again_by(|| true, None);
     let queues = crate::testkit::scratch::Scratch::new("retry-pipe");
     talk.engine.queue_folder = Some(queues.path().to_path_buf());
-    let mut other = crate::acp::tests::thread();
+    let mut other = Talk::new(chatty());
+    other.up();
     for resume in [false, true] {
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args(["retry::pipe::retry_pipe_peer", "--ignored", "--nocapture", "--test-threads=1"])
@@ -111,6 +112,8 @@ fn retry_pipe_disconnect_resume_and_refusal() {
             assert!(talk.engine.waits_to_retry());
             talk.later(Duration::from_secs(2));
             talk.ev(Ev::Tick);
+            talk.ev(Ev::Tick);
+            assert!(!talk.engine.waits_to_retry());
             exchange(&mut talk);
             assert!(talk.engine.is_at_rest());
             assert_eq!(prompts_sent(&talk), ["pending", "ambiguous", "refused", "refused"]);
