@@ -33,6 +33,29 @@ fn the_tool_lists_only_what_an_agent_may_say() {
 }
 
 #[test]
+fn the_action_schema_excludes_extra_values_before_tool_review() {
+    let schema = &tool()["inputSchema"]["properties"]["action"];
+    let variants = schema["oneOf"].as_array().expect("action forms");
+    for kind in words(&schema["properties"]["kind"]["enum"]) {
+        for supplied in [false, true] {
+            let matching = variants.iter().filter(|shape| {
+                let accepts = shape["properties"]["value"].is_object() || shape["additionalProperties"] != false;
+                let required = words(&shape["required"]).iter().any(|key| key == "value");
+                words(&shape["properties"]["kind"]["enum"]).contains(&kind)
+                    && if supplied { accepts } else { !required }
+            }).count();
+            let mut action = json!({"kind": kind});
+            if supplied {
+                action["value"] = json!("Save");
+            }
+            let ask = json!({"op":"act","frame":"f","selector":{"id":"e1"},"action":action});
+            let allowed = read(&compose(&host(), &ask).expect("host")).is_ok();
+            assert_eq!(matching, usize::from(allowed), "{ask}");
+        }
+    }
+}
+
+#[test]
 fn every_word_the_tool_lists_is_a_word_the_adapter_reads() {
     let schema = tool()["inputSchema"].clone();
     let base = json!({ "v": 1, "thread": "t", "lease": "l", "window": "w", "generation": "g" });
