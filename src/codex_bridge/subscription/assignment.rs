@@ -30,7 +30,7 @@ impl Request {
 pub(crate) enum Status { Local, Spoken, Replied, Refused, Check, Approval }
 
 impl Status {
-    fn speech(self, ru: bool) -> &'static str {
+    pub(super) fn speech(self, ru: bool) -> &'static str {
         match (self, ru) {
             (Self::Local | Self::Spoken, _) => unreachable!(),
             (Self::Replied, true) => "Агент ответил в треде.",
@@ -45,31 +45,30 @@ impl Status {
     }
 }
 
-// A form of address is part of a conversation too. It can only be
-// shortened after the model has delegated this exact live utterance.
-fn task_text(line: &str) -> &str {
+// Inspect known wrappers only to prevent disguised commands. Never use
+// the stripped fragment as evidence of delegation or as the Thread input.
+fn guarded_body(line: &str) -> &str {
     if let Some((name, rest)) = line.split_once(char::is_whitespace)
         && matches!(name.trim_end_matches([',', ':']).to_lowercase().as_str(), "agent" | "агент") {
-        return to_current_thread(rest.trim_start())
+        return after_address(rest.trim_start())
     }
-    to_current_thread(line)
+    after_address(line)
 }
 
 pub(super) fn eligible(line: &str) -> bool {
     if line.len() > 512 || line.contains(char::is_control) { return false }
     let line = line.trim();
-    let task = task_text(line);
+    let task = guarded_body(line);
     let bare = task.trim_matches(|c: char| c.is_whitespace() || c.is_ascii_punctuation()
         || matches!(c, '«' | '»' | '“' | '”' | '…'));
-    !bare.is_empty() && !line.contains(['?', '？', '؟'])
+    !bare.is_empty()
         && !task.starts_with(['"', '«', '“', '\'', '`', '/', '!', '@', '#', '$'])
-        && !matches!(bare.to_lowercase().as_str(), "agent" | "агент" | "stop" | "cancel" | "never mind"
+        && !matches!(bare.to_lowercase().as_str(), "agent" | "агент" | "are you there" | "ты здесь" | "stop" | "cancel" | "never mind"
             | "стоп" | "отмена" | "отмени" | "остановись")
 }
 
-// The current Thread is already the addressee. Keep the actual request,
-// including its original spelling and constraints. Never strip a named agent.
-fn to_current_thread(line: &str) -> &str {
+// Check legacy forms of address for the same exclusions as bare speech.
+fn after_address(line: &str) -> &str {
     for lead in ["попроси агента в треде ", "передай агенту в треде ", "ask the agent in this thread to ", "ask the agent in the thread to "] {
         if line.get(..lead.len()).is_some_and(|s| s.to_lowercase() == lead) {
             return line[lead.len()..].trim_start();
@@ -104,7 +103,7 @@ impl Dispatch {
 
     pub(super) fn route(&mut self, line: &str, window: Option<&WindowPress>, handoff: bool) -> bool {
         if !handoff || !eligible(line) { return false }
-        let task = task_text(line.trim());
+        let task = line.trim();
         let ru = line.contains(|c| matches!(c, 'а'..='я' | 'А'..='Я' | 'Ё' | 'ё'));
         let target = match window {
             Some(w) => w.task.as_ref(),
@@ -140,6 +139,9 @@ impl Dispatch {
         let (reply, ru, _) = self.pending.as_ref()?;
         let status = match reply.try_recv() {
             Ok(value) => value,
+            // An approval or local playback proves the request reached the
+            // Thread. A lost reader cannot tell us how that work ended.
+            Err(mpsc::TryRecvError::Disconnected) if self.approval_reported || self.reading => Status::Check,
             Err(mpsc::TryRecvError::Disconnected) => Status::Refused,
             Err(mpsc::TryRecvError::Empty) => return None,
         };
@@ -169,6 +171,23 @@ impl Drop for Dispatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lost_result_after_approval_or_reading_requires_verification_and_allows_retry() {
+        let (send, inbox) = mpsc::sync_channel(1);
+        let mut dispatch = Dispatch::default();
+        dispatch.thread = Some(send);
+        for status in [Status::Local, Status::Approval] {
+            dispatch.new_turn();
+            assert!(dispatch.route("Could you explain that change?", None, true));
+            let request = inbox.try_recv().unwrap();
+            request.answer.send(status).unwrap();
+            dispatch.result();
+            drop(request);
+            assert_eq!(dispatch.result(), Some(Status::Check.speech(false)));
+            assert!(!dispatch.busy() && !dispatch.reading);
+        }
+    }
 
     #[test]
     fn clarification_replaces_queued_feedback_and_stays_with_its_assistant() {
@@ -247,7 +266,8 @@ mod tests {
         let (send, receive) = mpsc::sync_channel(1);
         let w = WindowPress { used: vec![], parse: |_| None, apply: Box::new(|_,_| panic!()), task: Some(send) };
         let mut d = Dispatch::default();
-        for line in ["Did the agent finish?", "Агент, /exit", "Agent: ", "Agent, !cmd", "agent: a\nb"] {
+        assert!(!d.submit("Did the agent finish?", Some(&w)));
+        for line in ["Агент, /exit", "Agent: ", "Agent, !cmd", "agent: a\nb"] {
             assert!(!d.submit(line, Some(&w)));
             assert!(!d.route(line, Some(&w), true));
         }
@@ -263,7 +283,7 @@ mod tests {
         assert!(d.result().is_some() && !d.busy());
         assert!(d.route("Попроси агента в треде посчитать 42 плюс 9 без инструментов", Some(&w), true));
         let req = receive.try_recv().unwrap();
-        assert_eq!(req.words, "посчитать 42 плюс 9 без инструментов");
+        assert_eq!(req.words, "Попроси агента в треде посчитать 42 плюс 9 без инструментов");
         req.answer.send(Status::Replied).unwrap();
         assert!(d.result().is_some());
         assert!(!d.route("Ask the agent in this Thread to /exit", Some(&w), true));
@@ -272,7 +292,7 @@ mod tests {
         assert!(receive.try_recv().is_err());
         assert!(d.route(ask, Some(&w), true));
         let request = receive.try_recv().unwrap();
-        assert_eq!(request.words, "выбери второй и затем первый.");
+        assert_eq!(request.words, ask);
         assert!(d.result().is_none());
         request.answer.send(Status::Replied).unwrap();
         assert!(d.result().is_some());

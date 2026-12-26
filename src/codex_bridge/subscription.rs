@@ -430,6 +430,10 @@ struct Interrupt {
 }
 
 impl Interrupt {
+    fn release(&mut self, drained: bool, stop: &AtomicBool) -> Option<(String, bool)> {
+        super::live::media::release(&mut self.pending, drained, !self.outstanding.is_empty(), stop)
+    }
+
     fn cancel(&mut self, v: &Value, id: &str) -> Option<Value> {
         if v["method"] != "turn/started" || !v["id"].is_null() || v["params"]["threadId"] != id {
             return None;
@@ -834,7 +838,7 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
             dispatch.interrupt();
             next = None;
         }
-        let ready = super::live::media::release(&mut interrupt.pending, drained, !interrupt.outstanding.is_empty(), stop);
+        let ready = interrupt.release(drained, stop);
         if let Some((text, handoff)) = ready && !dispatch.busy() && next.is_none()
             && deadline.is_none_or(|at| Instant::now() < at) {
             let outcome = route_order(&text, thread, &mut press, stop, &mut next, &mut dispatch, handoff);
@@ -861,6 +865,8 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
         let speaker = audio["speakerPeak"].as_u64().ok_or("Missing speaker level")?;
         let manual = input.requested.load(Ordering::Acquire);
         if !manual && playback.sample(Instant::now(), speaker, mic, muted && dispatch.reading) {
+            interrupt.pending = None;
+            if waiting { speech_id += 2; waiting = false; }
             dispatch.interrupt();
             next = None;
             dialogue.retire();

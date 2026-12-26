@@ -33,9 +33,11 @@ impl Dialogue {
             "thread/realtime/itemAdded" if p["item"]["type"] == "handoff_request" => {
                 let item = &p["item"];
                 let id = item["handoff_id"].as_str().filter(|s| !s.is_empty())?;
+                if id.len() > 512 || id.contains(char::is_control) || id.trim().is_empty() { return None }
                 if !self.seen.insert(id.to_owned()) || self.consumed { return None }
-                let input = item["input_transcript"].as_str()?.trim();
-                if input.is_empty() || input.len() > 512 || (self.order.words.is_empty() && self.final_line.is_none()) {
+                if !item["item_id"].is_null() && item["item_id"] != id { return None }
+                let input = item["input_transcript"].as_str()?;
+                if input.trim().is_empty() || input.len() > 512 || input.contains(char::is_control) || (self.order.words.is_empty() && self.final_line.is_none()) {
                     return None
                 }
                 self.delegation = Some(comparable(input));
@@ -52,8 +54,14 @@ impl Dialogue {
                 return None
             }
             "thread/realtime/transcript/done" if p["role"] == "user" => {
-                if self.consumed || self.final_line.is_some() || self.order.words.is_empty() { return None }
-                if self.order.overflow { self.retire(); return None }
+                if self.consumed || self.final_line.is_some() { return None }
+                // A single oversized first delta leaves words empty. Close
+                // the rejected stream too so the next request can recover.
+                if self.order.overflow || !p["text"].is_string() {
+                    self.retire();
+                    return None
+                }
+                if self.order.words.is_empty() { return None }
                 // A delayed final from an earlier stream must not replace
                 // the words of a different utterance already in progress.
                 if let Some(text) = p["text"].as_str().filter(|s| !s.trim().is_empty())
@@ -92,6 +100,74 @@ mod tests {
     fn delegate(id: usize, text: &str) -> Value {
         json!({"method":"thread/realtime/itemAdded","params":{"threadId":"t","item":{
             "type":"handoff_request","handoff_id":id.to_string(),"input_transcript":text}}})
+    }
+
+    #[test]
+    fn spoken_questions_require_live_matching_delegation_and_recover_after_rejection() {
+        let mut dialogue = Dialogue::default();
+        let mut dispatch = assignment::Dispatch::default();
+        let mut step = |v| dialogue.observe(&v, "t", "s", &mut dispatch, &mut None, &None);
+        let question = "Which of our pending changes could break the build?";
+        for frame in [delta(&"x".repeat(513)), done(""), delta(question), done(question),
+            delegate(1, "Run the build"), delegate(2, question.trim_end_matches('?'))] {
+            assert!(step(frame).is_none());
+        }
+        let mut foreign = delegate(3, question);
+        foreign["params"]["threadId"] = json!("other");
+        assert!(step(foreign).is_none());
+        let mut invalid = delegate(4, question);
+        invalid["params"]["item"]["item_id"] = json!("different");
+        assert!(step(invalid).is_none());
+        assert_eq!(step(delegate(5, question)), Some((question.into(), true)));
+        assert!(step(delegate(6, question)).is_none());
+    }
+
+    #[test]
+    fn cancellation_barrier_then_barge_in_retires_only_the_old_answer() {
+        let (send, inbox) = mpsc::sync_channel(1);
+        let mut dispatch = assignment::Dispatch::default();
+        dispatch.thread = Some(send);
+        let mut dialogue = Dialogue::default();
+        let mut interrupt = Interrupt::default();
+        let stop = AtomicBool::new(false);
+        let mut next = None;
+        let mut press = None;
+        let question = "Which of those files still needs tests?";
+        let started = json!({"method":"turn/started","params":{"threadId":"t","turn":{"id":"a"}}});
+        let mut step = |v: Value, dispatch: &mut assignment::Dispatch| {
+            if interrupt.cancel(&v, "t").is_none() && !interrupt.acknowledged(&v).unwrap() {
+                event(&v, "t").unwrap();
+                if v["method"] == "thread/realtime/transcript/delta" { interrupt.pending = None; }
+                if let Some(order) = dialogue.observe(&v, "t", "s", dispatch, &mut next, &press) {
+                    interrupt.pending = Some(order);
+                }
+            }
+            if let Some((line, handoff)) = interrupt.release(true, &stop) {
+                assert!(route_order(&line, "t", &mut press, &stop, &mut next, dispatch, handoff).is_none());
+            }
+        };
+        for frame in [delta(question), started, delegate(1, question), done("")] {
+            step(frame, &mut dispatch);
+            assert!(inbox.try_recv().is_err());
+        }
+        let ack = json!({"id":103,"result":{}});
+        step(ack.clone(), &mut dispatch);
+        let old = inbox.try_recv().unwrap();
+        assert_eq!(old.words, question);
+        old.answer.send(assignment::Status::Approval).unwrap();
+        assert!(dispatch.result().is_some() && dispatch.busy());
+        old.answer.send(assignment::Status::Replied).unwrap();
+        step(delta("Only Rust"), &mut dispatch);
+        assert!(dispatch.result().is_none() && !old.current(Instant::now()));
+        for frame in [ack, done("Only Rust"), delegate(1, question), delegate(2, "Only Rust")] {
+            step(frame, &mut dispatch);
+        }
+        let correction = inbox.try_recv().unwrap();
+        assert_eq!(correction.words, "Only Rust");
+        assert!(old.answer.try_send(assignment::Status::Replied).is_err());
+        drop(correction);
+        assert_eq!(dispatch.result(), Some(assignment::Status::Refused.speech(false)));
+        assert!(!dispatch.busy() && inbox.try_recv().is_err());
     }
 
     #[cfg(feature = "gui")]
