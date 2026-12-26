@@ -93,9 +93,8 @@ fn a_thread_whose_file_is_gone_is_not_gone_to() {
     let mira = world.personal("Mira", &[&app]);
     world.add(Spec::new(&mira, &app).title("Review the parser").child("thr-1"));
     let file = world.top.join("thr-1.jsonl");
-    std::fs::write(&file, b"{}").unwrap();
-    let mut record = thread(Product::Claude, "thr-1", &[(Who::You, "Review the parser."), (Who::Agent, "A race in the tokenizer.")]);
-    std::sync::Arc::get_mut(&mut record).unwrap().file = file.clone();
+    // The index now verifies both the length and timestamp of the file that supplied the match.
+    let record = thread_in(&world.top, Product::Claude, "thr-1", &[(Who::You, "Review the parser."), (Who::Agent, "A race in the tokenizer.")]);
     let threads = index(vec![record]);
     let hit = world.library_find("tokenizer", Some(&threads)).hits[0].clone();
     assert!(world.library().open(&hit).is_ok());
