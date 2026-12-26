@@ -186,15 +186,15 @@ impl Sheet {
             stops.push(Stop::Rules);
         }
         stops.push(Stop::Agent);
+        if matches!(self.form, Which::New) {
+            stops.push(Stop::Reach);
+        }
         // The Project of a Project's own assistant is the one it was made for: it is not chosen again.
         if matches!(self.form, Which::New) || self.fields.reach == Reach::Personal {
             stops.push(Stop::Projects);
         }
         stops.push(Stop::More);
         if self.more {
-            if matches!(self.form, Which::New) {
-                stops.push(Stop::Reach);
-            }
             stops.extend([Stop::Model, Stop::Executor]);
             if self.shows_executor() {
                 stops.push(Stop::WorksAgent);
@@ -842,6 +842,9 @@ impl Workspace {
                     sheet.fault = Some(fault_words(&fault));
                     sheet.refused = stop;
                 }
+                if let Some(stop) = stop {
+                    self.assistant_sheet_go(stop, window, cx);
+                }
                 cx.notify();
             }
         }
@@ -1436,7 +1439,7 @@ impl Workspace {
             project_line
         };
 
-        // Whose it is, for a new assistant: under the details, for it is one question that most people never ask.
+        // Show the scope before the folder it governs, including on a Project copy.
         let reach_body = {
             let pick = |reach: Reach, id: &'static str, words: &'static str, cx: &mut Context<Self>| {
                 let segment = controls::segment(id, words, sheet.fields.reach == reach, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -1459,7 +1462,7 @@ impl Workspace {
                 .child(note(hint.to_string(), theme.text_dim))
                 .into_any_element()
         };
-        let reach_section = section(label(tr!("Use"), Stop::Reach), reach_body);
+        let reach_section = (!editing).then(|| section(label(tr!("Use"), Stop::Reach), reach_body));
 
         // The options that most people leave alone.
         let more_id = "assistant-sheet-more";
@@ -1516,9 +1519,6 @@ impl Workspace {
             )
             .into_any_element();
             let mut parts = Vec::new();
-            if !editing {
-                parts.push(reach_section);
-            }
             parts.extend([section(label(tr!("Model it talks with"), Stop::Model), model), executor]);
             if separate {
                 let works: Vec<gpui_kit::AnyElement> = sheet.work_choices()
@@ -1623,6 +1623,7 @@ impl Workspace {
             .children(rules)
             .children(examples)
             .child(line(tr!("Agent"), div().flex_1().min_w_0().flex().flex_col().gap(px(design::XS)).child(agent_line).children(standing).into_any_element()))
+            .children(reach_section)
             .child(line(tr!("Project"), project_line))
             .child(more)
             .children(advanced)

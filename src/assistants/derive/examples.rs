@@ -8,11 +8,11 @@ pub struct Draft {
 
 impl Draft {
     pub fn edit_role(&mut self, current: &str, next: &str) {
-        self.role_written |= current != next && (self.selected.is_some() || !next.is_empty());
+        self.role_written |= current != next;
     }
 
     pub fn edit_rules(&mut self, current: &str, next: &str) {
-        self.rules_written |= current != next && (self.selected.is_some() || !next.is_empty());
+        self.rules_written |= current != next;
     }
 
     pub fn choose(&mut self, index: Option<usize>, role: &mut String, rules: &mut String) {
@@ -42,6 +42,20 @@ fn words(index: usize) -> (&'static str, &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clearing_a_message_or_copy_before_the_first_example_is_an_edit() {
+        let mut draft = Draft::default();
+        let (mut role, mut rules) = (String::new(), String::new());
+        draft.edit_role("from selection", "");
+        draft.choose(Some(0), &mut role, &mut rules);
+        assert!(role.is_empty());
+        assert!(!rules.is_empty());
+        draft.choose(None, &mut role, &mut rules);
+        draft.choose(Some(1), &mut role, &mut rules);
+        assert!(role.is_empty());
+        assert!(!rules.is_empty());
+    }
 
     #[test]
     fn switching_and_clearing_keep_each_edit_independently() {
