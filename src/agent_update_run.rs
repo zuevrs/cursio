@@ -148,16 +148,16 @@ impl Way {
         self.run_with(line, None)
     }
 
-    fn run_with(&self, line: &str, omp: Option<&Path>) -> Ended {
+    fn run_with(&self, line: &str, selected: Option<&Path>) -> Ended {
         let (shell, flags) = self.shell.clone().unwrap_or_else(|| login_shell(scripted()));
-        let mut process = match process_for_copy(&shell, &flags, line, omp) {
+        let mut process = match process_for_copy(&shell, &flags, line, selected) {
             Ok(process) => process,
             Err(why) => return Ended::NotStarted { why },
         };
         scrub(&mut process, std::env::vars_os().map(|(name, _)| name));
         #[cfg(unix)]
-        if let Some(path) = omp {
-            process.env("CURSIO_UPDATE_OMP", path);
+        if let Some(path) = selected {
+            process.env("CURSIO_UPDATE_PROGRAM", path);
         }
         if let Some(path) = &self.path {
             process.env("PATH", path);
@@ -267,15 +267,23 @@ fn process_for(shell: &Path, flags: &[&str], line: &str) -> Result<Command, Stri
     process_for_copy(shell, flags, line, None)
 }
 
-fn process_for_copy(shell: &Path, flags: &[&str], line: &str, omp: Option<&Path>) -> Result<Command, String> {
+fn process_for_copy(shell: &Path, flags: &[&str], line: &str, selected: Option<&Path>) -> Result<Command, String> {
     let home = crate::os_paths::home_dir();
     // The folder that the line begins in: the home, and where there is none the folder of this process, which a program that is started with no folder of its own begins in.
     let begins_in = if home.is_dir() { Some(home.clone()) } else { std::env::current_dir().ok() };
     // A login shell can put the old copy back at the front. Pass the
     // selected file as data, including spaces and shell metacharacters.
-    let line = match omp {
+    let line = match selected {
         #[cfg(unix)]
-        Some(_) => r#""$CURSIO_UPDATE_OMP" update"#.to_string(),
+        Some(_) => {
+            // Only literal arguments from the card are allowed past the quoted path.
+            let args = match line {
+                "opencode upgrade" => "upgrade",
+                "pi update --self" => "update --self",
+                _ => "update",
+            };
+            format!(r#""$CURSIO_UPDATE_PROGRAM" {args}"#)
+        }
         #[cfg(windows)]
         Some(path) => spelt_in(shell, line, |_| Some(path.to_path_buf()), crate::os_shell::held_in(begins_in.as_deref()))?,
         _ => spelt(shell, line, begins_in.as_deref())?,
@@ -584,6 +592,14 @@ pub fn brewed_words(brew: &str) -> String {
     }
 }
 
+/// Self-updaters must run the same file we probe. Package-manager
+/// commands keep their own executable and installation rules.
+fn self_update(line: &str) -> bool {
+    let Some((binary, args)) = line.split_once(' ') else { return false };
+    matches!(args, "update" | "upgrade" | "update --self")
+        && crate::vendors::by_binary(binary).is_some_and(|id| id.spec().update_line == Some(line))
+}
+
 /// `update` for the agent whose card is `install`ed in the ways it names, with its program at `program` (where the shell finds it, if it does): a copy from Homebrew is not given the card's npm line,
 /// which would put a second copy of it under npm (`is_from_brew`, `brewed_words`), and nothing is run for it. Any other line, and any other copy, is `update`. A card with no way of its own
 /// with brew is not asked: a program of its name in a Cellar may be another program altogether (the `dsh` of Homebrew is a shell), and nothing can be said of how to update it.
@@ -602,7 +618,9 @@ pub fn update_of(
     {
         return State::Failed { why: brewed_words(brew) };
     }
-    if line == "omp update" && let Some(path) = program.filter(|path| path.is_absolute()) {
+    if let Some(path) = program.filter(|path| path.is_absolute())
+        && self_update(line)
+    {
         return came_to(way.run_with(line, Some(path)), before, read);
     }
     update(way, line, before, read)

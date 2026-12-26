@@ -58,7 +58,12 @@ pub(super) fn notes(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Vec
 
 /// The line that the Thread says for an update of `name` that stands as `state`: the agent's name and the words of the state that the Agents page's row has for it.
 fn said(name: &str, state: &State) -> String {
-    tr_f!("{agent}: {said}", agent = name, said = state.sentence().expect("a state that has words"))
+    let mut result = state.sentence().expect("a state that has words");
+    if matches!(state, State::Done { .. }) {
+        result.push(' ');
+        result.push_str(tr!("Open sessions keep the old version until they restart."));
+    }
+    tr_f!("{agent}: {said}", agent = name, said = result)
 }
 
 #[gpui_kit::test]
@@ -159,5 +164,19 @@ fn a_key_that_is_no_card_asks_nothing_and_says_nothing(cx: &mut TestAppContext) 
     let before = notes(cx, &scene, 1);
     ask(cx, &scene, 1, "no-such-agent");
     assert!(runs_of(cx, &scene).is_empty());
+    assert_eq!(notes(cx, &scene, 1), before);
+}
+
+#[gpui_kit::test]
+fn switching_assistants_during_upgrade_does_not_send_the_end_to_the_new_thread(cx: &mut TestAppContext) {
+    let scene = open_agents(cx, "thread-switched", &[CLAUDE]);
+    ends(&scene.3, "claude", "slow");
+    a_thread(cx, &scene, 1, "Claude Code");
+    ask_and_look(cx, &scene, 1, "claude");
+    a_thread(cx, &scene, 1, "Codex");
+    let before = notes(cx, &scene, 1);
+    let_it_end(&scene);
+    finish(cx, &scene);
+    assert!(matches!(runs_of(cx, &scene).as_slice(), [("claude", State::Done { .. })]));
     assert_eq!(notes(cx, &scene, 1), before);
 }

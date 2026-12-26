@@ -228,7 +228,12 @@ impl Workspace {
         }
         // The Thread that asked for the update with `/upgrade` is told how it came out, in its own line.
         for pane in asked_in {
-            self.agent_update_says(pane, key, came.sentence(), cx);
+            let mut result = came.sentence();
+            if matches!(came, run::State::Done { .. }) && let Some(words) = &mut result {
+                words.push(' ');
+                words.push_str(tr!("Open sessions keep the old version until they restart."));
+            }
+            self.agent_update_says(pane, key, result, cx);
         }
         self.agent_update_batch_went_on(key, cx);
         self.agent_update_told(cx);
@@ -239,6 +244,9 @@ impl Workspace {
     /// needs the person), and the Thread says in one line that it began and, when the run ends, how it came out (`agent_update_ran`). The line is the card's (`agent_update_asked`), never one that a
     /// model wrote. The agent of a Thread on another computer is installed there and its line would run on this Mac, so that Thread is told to update it there.
     pub(super) fn agent_update_from_thread(&mut self, pane: PaneId, key: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.agent_update_matches(pane, key, cx) {
+            return;
+        }
         if self.agent_update_asked(key).is_none() {
             return;
         }
@@ -263,9 +271,20 @@ impl Workspace {
         self.agent_update_says(pane, key, said, cx);
     }
 
+    // A pane can switch assistants while the child is running. Check both
+    // when accepting the request and when delivering its result.
+    fn agent_update_matches(&self, pane: PaneId, key: &str, cx: &gpui_kit::App) -> bool {
+        let Some(pane) = self.panes.get(&pane) else { return false };
+        let Some(chat) = pane.terminal.read(cx).chat() else { return false };
+        crate::vendors::by_name(&chat.who).is_none_or(|agent| agent.spec().key == key)
+    }
+
     /// One line in the Thread at `pane` about the update of the agent with this key, as a plain note: the agent's name and what `said` says. None says nothing.
     fn agent_update_says(&mut self, pane: PaneId, key: &str, said: Option<String>, cx: &mut Context<Self>) {
         let Some(said) = said else { return };
+        if !self.agent_update_matches(pane, key, cx) {
+            return;
+        }
         let name = crate::vendors::by_key(key).map_or(key, |vendor| vendor.spec().display_name);
         let words = tr_f!("{agent}: {said}", agent = name, said = said);
         if let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.clone()) {
@@ -685,7 +704,8 @@ impl Workspace {
     /// The dim line under a row whose update took, where a pane of this window runs the agent: it was started before the update and keeps its old version until it restarts. A Thread
     /// of the agent is one of them (it is the agent's own program that the Thread talks to, and that runs on). None for any other row.
     pub(super) fn agent_update_sessions_line(&self, key: &str, cx: &gpui_kit::App) -> Option<String> {
-        if !self.update.runs.iter().any(|run| run.key == key && matches!(run.state, run::State::Done { .. })) {
+        let terminal_done = self.update.follows.iter().any(|follow| follow.key == key && matches!(follow.stage, Stage::Over(Ending::Took { .. })));
+        if !terminal_done && !self.update.runs.iter().any(|run| run.key == key && matches!(run.state, run::State::Done { .. })) {
             return None;
         }
         let name = crate::vendors::by_key(key)?.spec().display_name;

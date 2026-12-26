@@ -76,13 +76,15 @@ fn a_word_that_names_the_copy_that_changed_leaves_the_update_done() {
 }
 
 #[test]
-fn a_program_of_the_persons_own_that_says_the_new_version_leaves_the_update_done() {
+// The named adapter already reported the target before the PATH installation caught up.
+fn an_unchanged_named_program_cannot_prove_an_upgrade_by_matching_the_other_copy() {
     let computer = Computer::new("thread-named-new");
     let (old, named) = (computer.install("old", "2.1.2"), computer.install("named", "2.1.9"));
     old.on_update("echo 2.1.9 > \"$here/version\"");
     let words = [(NAMES, named.program().as_os_str())];
     let came = press(&[&old], &words);
-    assert_eq!(came, State::Done { now: "2.1.9".into() });
+    assert_eq!(came, State::Stayed { still: "2.1.9".into(), elsewhere: None });
+    assert_eq!(says(old.program()), "2.1.9");
     assert_tied(&came, &[&old], &words);
 }
 

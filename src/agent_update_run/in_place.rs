@@ -4,7 +4,7 @@
 //! this and shows what comes back (`workspace/agent_update.rs`); there is no window in it, so a test tries it with stand-ins (`verify_tests.rs`, `thread_tests.rs`).
 
 use super::{Elsewhere, Needs, State, Way, came_of, line_for, unread, update_of};
-use crate::update_check::thread_tie::Tie;
+use crate::update_check::thread_tie::{Next, Tie};
 use crate::update_check::{agents, thread_program};
 use crate::vendors::VendorId;
 use std::path::{Path, PathBuf};
@@ -20,9 +20,27 @@ use std::path::{Path, PathBuf};
 /// the time of the file, which an update can leave as they were. An update that took is last asked what the next Thread runs (`tied_to_thread`): the copy that the places have then, or the program
 /// that the person named, which may be another file than the one that was changed. Where the person's setup starts the agent by a line of its own, the Thread is asked of that line (`Way::line`): a line that
 /// the card does not know has no program that is known, and the update stands as it was told.
-pub fn in_place(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], before: Option<&str>) -> State {
+pub fn in_place(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], _before: Option<&str>) -> State {
     let spec = vendor.spec();
-    let program = crate::agents::find(spec.tui_binary, dirs);
+    // A configured direct launcher is authoritative even when PATH has a
+    // saved preference. Never fall back to another installation if it vanishes.
+    let direct = spec.default_acp_command.and_then(|cmd| cmd.split_whitespace().next()) == Some(spec.tui_binary);
+    let says = |name: &str| way.says(name);
+    let next = thread_program::next_thread(vendor, dirs, way.line(), &says, crate::codex_bridge::is_cursio_itself());
+    // An absolute agent command also bypasses the default adapter.
+    let named_directly = matches!(&next, Next::Named(path) if way.line().first().is_some_and(|word| Path::new(word) == path.as_path()));
+    let pinned = !way.line().is_empty() && (direct || named_directly);
+    let program = if pinned {
+        match &next {
+            Next::Named(path) if path.is_absolute() => Some(path.clone()),
+            _ => return State::NeedsTerminal(Needs::Way),
+        }
+    } else {
+        crate::agents::find(spec.tui_binary, dirs)
+    };
+    if vendor == VendorId::Omp && program.as_deref().is_none_or(|path| !path.is_absolute()) {
+        return State::NeedsTerminal(Needs::Way);
+    }
     let line = match program.as_deref().filter(|_| spec.update_line == Some(line)) {
         Some(program) => match line_for(spec, came_of(program)) {
             Some(line) => line,
@@ -30,10 +48,31 @@ pub fn in_place(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], befor
         },
         None => line.to_string(),
     };
+    // A package manager has its own target. An explicit path is only
+    // actionable when the card supplies a self-update for this very binary.
+    if pinned && !super::self_update(&line) {
+        return State::NeedsTerminal(Needs::Way);
+    }
     let read = || match program.as_deref() {
+        Some(program) if pinned => agents::read_exactly(vendor, program),
         Some(program) => agents::read_at(vendor, program, dirs),
         None => agents::read_again(vendor, dirs),
     };
+    // An adapter can already be on the target version. Equality after the
+    // command proves availability, but only a transition proves a change.
+    let named_before = match &next {
+        Next::Named(path) if !pinned && program.as_deref() != Some(path.as_path()) => {
+            Some(agents::read_exactly(vendor, path))
+        }
+        _ => None,
+    };
+    // A cached row can describe a different launcher, or a previous attempt
+    // that wrote the file and then failed. Measure the actual baseline.
+    let baseline = match read() {
+        Ok(version) => version,
+        Err(why) => return unread(&why),
+    };
+    let before = Some(baseline.as_str());
     let mut came = update_of(way, &line, program.as_deref(), spec.install, before, read);
     let stayed = match &came {
         State::Stayed { still, .. } => Some(still.clone()),
@@ -45,10 +84,10 @@ pub fn in_place(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], befor
             Ok(now) if now != still => came = State::Done { now },
             Err(why) => came = unread(&why),
             Ok(_) => {
-                if let Some(first) = program.as_deref()
+                if !pinned && let Some(first) = program.as_deref()
                     && let Some(now) = thread_program::recover(vendor, dirs, way.line(), first, &still)
                 {
-                    return State::Done { now };
+                    came = State::Done { now };
                 }
                 if let (Some(first), State::Stayed { elsewhere, .. }) = (program.as_deref(), &mut came) {
                     *elsewhere = newer_copy(vendor, first, &still, dirs);
@@ -59,7 +98,15 @@ pub fn in_place(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], befor
     if let Some(program) = program.as_deref() {
         crate::catalogue::forget_version_of(program);
     }
-    tied_to_thread(came, way, vendor, program.as_deref(), dirs)
+    let result = tied_to_thread(came, way, vendor, program.as_deref(), dirs);
+    if let (State::Done { now }, Some(previous)) = (&result, named_before) {
+        match previous {
+            Ok(still) if still == *now => return State::Stayed { still, elsewhere: None },
+            Err(why) => return unread(&why),
+            _ => {}
+        }
+    }
+    result
 }
 
 /// What an update that took comes to once it is asked what the next Thread runs. The Thread is not started from the copy that was found when `Update` was pressed: the shell may have told Cursio
@@ -69,7 +116,8 @@ pub fn in_place(way: &Way, vendor: VendorId, line: &str, dirs: &[PathBuf], befor
 pub(super) fn tied_to_thread(came: State, way: &Way, vendor: VendorId, program: Option<&Path>, dirs: &[PathBuf]) -> State {
     let State::Done { now } = &came else { return came };
     // The copy that said `now`: the one that the line was run for, or where the line took it away the one that the places have (`agents::read_at` looked for it so).
-    let Some(updated) = program.filter(|program| program.exists()).map(Path::to_path_buf).or_else(|| crate::agents::find(vendor.spec().tui_binary, dirs)) else { return came };
+    let updated = program.filter(|path| path.exists()).map(Path::to_path_buf).or_else(|| crate::agents::find(vendor.spec().tui_binary, dirs));
+    let Some(updated) = updated else { return unread(agents::OTHER_COPY) };
     let says = |name: &str| way.says(name);
     match thread_program::tie_to_thread(vendor, dirs, way.line(), &says, crate::codex_bridge::is_cursio_itself(), &updated, now) {
         Tie::Took => came,

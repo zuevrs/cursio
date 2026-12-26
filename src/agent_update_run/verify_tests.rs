@@ -261,7 +261,7 @@ fn omp_update_reread_and_fresh_lookup_agree_and_an_explicit_line_wins() {
     let computer = Computer::new("omp-two-programs");
     let dirs = [computer.root().join("old"), computer.root().join("new")];
     let [old, new] = dirs.each_ref().map(|dir| dir.join("omp"));
-    for (folder, version) in dirs.iter().zip(["18.6.1", "19.4.0"]) {
+    for (folder, version) in dirs.iter().zip(["18.6.1", "19.4.9"]) {
         std::fs::create_dir(folder).unwrap();
         crate::testkit::stage::executable(&folder.join("omp"), format!("#!/bin/sh\ncase \"$1\" in\n--version) echo {version} ;;\nupdate) exit 0 ;;\n*) exit 1 ;;\nesac\n"));
     }
@@ -273,12 +273,16 @@ fn omp_update_reread_and_fresh_lookup_agree_and_an_explicit_line_wins() {
     assert_eq!(read_after_update(agent, &dirs, Some("18.6.1"), &own), Ok("18.6.1".into()));
     assert_eq!(preferred("omp", &dirs), None);
     let result = in_place(&way, agent, "omp update", &dirs, Some("18.6.1"));
-    assert!(matches!(result, State::Done { ref now } if now == "19.4.0"), "{result:?}");
+    assert!(matches!(result, State::Done { ref now } if now == "19.4.9"), "{result:?}");
     assert_eq!(preferred("omp", &dirs), Some(new.clone()));
     assert_eq!(preferred("omp", &dirs[..1]), None);
     assert_eq!(crate::agents::on_path(old.to_str().unwrap()), old);
+    // A second press measures the recovered launcher even with the original stale row.
+    assert!(matches!(in_place(&way, agent, "omp update", &dirs, Some("18.6.1")), State::Stayed { still, .. } if still == "19.4.9"));
+    assert!(matches!(in_place(&way.clone().with_line(own.clone()), agent, "omp update", &dirs, Some("19.4.9")), State::Stayed { still, .. } if still == "18.6.1"));
+    assert_eq!(preferred("omp", &dirs), Some(new.clone()));
     assert_eq!(crate::agents::find("omp", &dirs), Some(new));
-    assert_eq!(read_after_update(agent, &dirs, Some("18.6.1"), &[]), Ok("19.4.0".into()));
+    assert_eq!(read_after_update(agent, &dirs, Some("18.6.1"), &[]), Ok("19.4.9".into()));
     assert_eq!(read_after_update(agent, &dirs, Some("18.6.1"), &own), Err(crate::update_check::agents::OTHER_COPY.into()));
     CHOICE_DIR.with(|dir| dir.replace(None));
 }
@@ -296,4 +300,37 @@ fn a_terminal_update_can_recover_the_second_omp_without_a_button_press() {
     assert_eq!(read_after_update(VendorId::Omp, &dirs, Some("18.6.1"), &[]), Ok("19.2.0".into()));
     assert_eq!(crate::agents::find("omp", &dirs), Some(dirs[1].join("omp")));
     CHOICE_DIR.with(|dir| dir.replace(None));
+}
+
+#[test]
+fn pinned_omp_is_measured_before_each_attempt_even_when_the_row_is_stale() {
+    let computer = Computer::new("omp-pinned");
+    let dirs = [computer.root().join("shadow"), computer.root().join("my $copy")];
+    let [shadow, own] = dirs.each_ref().map(|dir| dir.join("omp"));
+    for dir in &dirs {
+        std::fs::create_dir(dir).unwrap();
+    }
+    crate::testkit::stage::executable(&shadow, "#!/bin/sh
+case $1 in --version) echo 18.6.1 ;; *) exit 3 ;; esac
+".to_string());
+    let way = fake_update::way(&[&dirs[0], &dirs[1]], AMPLE).with_line(vec![own.to_str().unwrap().into(), "--mode".into(), "rpc".into()]);
+    let press = || in_place(&way, VendorId::Omp, "omp update", &dirs, Some("18.6.1"));
+    assert!(!matches!(press(), State::Done { .. }));
+    let script = |action: &str| {
+        crate::testkit::stage::executable(&own, format!(r#"#!/bin/sh
+cd "${{0%/*}}" || exit 1
+case "$1" in
+--version) read version < version && echo "$version" ;;
+update) {action} ;;
+*) exit 2 ;;
+esac
+"#));
+    };
+    std::fs::write(dirs[1].join("version"), "19.4.8\n").unwrap();
+    script("exit 1");
+    assert!(matches!(press(), State::Failed { .. }));
+    script("echo 19.4.9 > version");
+    assert_eq!(press(), State::Done { now: "19.4.9".into() });
+    assert!(matches!(press(), State::Stayed { still, .. } if still == "19.4.9"));
+    assert_eq!(crate::agents::find("omp", &dirs), Some(shadow));
 }
