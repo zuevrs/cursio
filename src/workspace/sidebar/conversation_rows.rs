@@ -2,12 +2,13 @@
 //! parallel family annotations aligned even when several siblings move at once.
 use std::collections::HashSet;
 
-/// A live Thread must own the entire tab, including floating panes. An
-/// unresolved or stale tie cannot stand in for the original tab.
+/// A pending pane has no binding yet. The caller first checks the owner
+/// and Project from the validated tie. Neither side can silently transition
+/// between a pending pane and an unrelated saved Thread.
 pub(super) fn replaces_tab(
-    leaves: &[u32], live: u32, tied: Option<&str>, binding: &str,
+    leaves: &[u32], live: u32, tied: Option<&str>, binding: Option<&str>,
 ) -> bool {
-    leaves == [live] && tied == Some(binding)
+    leaves == [live] && tied == binding && binding.is_none_or(|key| !key.is_empty())
 }
 
 /// Keep the same fold and exactly the children drawn by the sidebar model.
@@ -20,6 +21,7 @@ pub(super) fn family_at(rows: &[usize], nest: &[crate::sidebar_nest::Nest], at: 
     let visible = family.kids.checked_sub(family.hidden)?;
     let end = pos.checked_add(visible)?.checked_add(1)?;
     let block = nest.get(pos..end)?;
+    if rows[pos..end].iter().copied().collect::<HashSet<_>>().len() != block.len() { return None }
     for (offset, item) in block.iter().skip(1).enumerate() {
         if !matches!(item, Nest::Kid { last } if *last == (offset + 1 == visible)) { return None }
     }
@@ -56,11 +58,20 @@ mod tests {
 
     #[test]
     fn only_a_single_matching_conversation_can_move() {
-        assert!(replaces_tab(&[3], 3, Some("a"), "a"));
-        assert!(!replaces_tab(&[3, 5], 3, Some("a"), "a"));
-        assert!(!replaces_tab(&[5], 3, Some("a"), "a"));
-        assert!(!replaces_tab(&[3], 3, None, "a"));
-        assert!(!replaces_tab(&[3], 3, Some("b"), "a"));
+        assert!(replaces_tab(&[3], 3, Some("a"), Some("a")));
+        assert!(!replaces_tab(&[3, 5], 3, Some("a"), Some("a")));
+        assert!(!replaces_tab(&[5], 3, Some("a"), Some("a")));
+        assert!(!replaces_tab(&[3], 3, None, Some("a")));
+        assert!(!replaces_tab(&[3], 3, Some("b"), Some("a")));
+    }
+
+    #[test]
+    fn a_pending_claim_requires_a_fresh_projection_after_commit() {
+        assert!(replaces_tab(&[8], 8, None, None));
+        assert!(!replaces_tab(&[8, 1], 8, None, None));
+        assert!(!replaces_tab(&[8], 8, Some("other"), None));
+        assert!(!replaces_tab(&[8], 8, Some(""), Some("")));
+        assert!(replaces_tab(&[8], 8, Some("committed"), Some("committed")));
     }
 
     #[test]

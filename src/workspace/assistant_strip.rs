@@ -37,7 +37,7 @@ const NAME: f32 = 13.0;
 const MARK: f32 = 12.0;
 /// How large the dot of a row that is quiet, asks, finished or failed is.
 const DOT: f32 = 7.0;
-/// How wide the room is that a row keeps at its end for the `...` that its menu opens.
+/// Width of the settings button at the end of each assistant row.
 const MORE: f32 = 20.0;
 
 /// Whether the section is drawn for `lines` assistants: where there are some, and where there are none in a window in which one can be made (`can_make`), as the heading alone.
@@ -55,7 +55,7 @@ pub(super) fn height(lines: usize, can_make: bool) -> f32 {
 
 mod conversations;
 pub(super) use conversations::Branches;
-use conversations::{recent_indices, toggle, RECENT};
+use conversations::{projection, toggle, RECENT};
 mod group_menu;
 mod groups;
 mod priority;
@@ -82,18 +82,40 @@ impl Workspace {
         }
         let front = self.assistant_in_front(cx);
         let mut rows: Vec<gpui_kit::AnyElement> = vec![self.assistant_head(cx)];
+        let mut drawn = height(lines.len(), self.assistants_can_be_made());
+        let mut reveal: Option<(String, usize)> = None;
         let (ordered, hidden) = self.assistant_strip_order(lines, cx);
         for (line, group) in ordered {
             let current = front.as_ref() == Some(&line.id);
-            rows.push(self.assistant_row(line, group, current && !self.assistants.branches.open.contains(line.id.as_str()), cx));
-            self.branch_rows(line, &mut rows, live_row, cx);
+            let mut children = Vec::new();
+            let (extra, selected) = self.branch_rows(line, &mut children, live_row, cx);
+            drawn += extra;
+            let picked = current && selected.is_none();
+            if let Some((key, offset)) = selected {
+                reveal = Some((key, rows.len() + 1 + offset));
+            }
+            if picked {
+                reveal = Some((line.id.as_str().to_owned(), rows.len()));
+            }
+            rows.push(self.assistant_row(line, group, picked, cx));
+            rows.extend(children);
         }
         if let Some(pulse) = hidden {
             rows.push(self.assistant_more_row(lines.len(), pulse, cx));
         }
+        let branches = &self.assistants.branches;
+        branches.drawn.set(drawn.min(branches.limit.get().unwrap_or(drawn)));
+        // Reveal a newly focused Thread once. Repainting for attention or a
+        // spinner must never pull a person back from browsing older history.
+        if *branches.revealed.borrow() != reveal {
+            if let Some((_, index)) = &reveal {
+                branches.scroll.scroll_to_item(*index);
+            }
+            branches.revealed.replace(reveal);
+        }
         let strip = div()
             .id("side-assistant-tree")
-            .max_h(px(self.assistants.branches.limit.get().unwrap_or(height(MOST + 1, true) + LINE * 5.0)))
+            .h(px(branches.drawn.get()))
             .overflow_y_scroll()
             .flex_none()
             .w_full()
@@ -103,6 +125,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .children(rows);
+        let strip = strip.track_scroll(&branches.scroll);
         Some(probe::named(strip, || "side-assistants".to_string()).into_any_element())
     }
 
@@ -140,6 +163,7 @@ impl Workspace {
             .child(probe::named(plus, || "side-assistants-new".to_string()));
         div()
             .w_full()
+            .flex_none()
             .h(px(HEAD))
             .flex()
             .items_center()
@@ -203,13 +227,12 @@ impl Workspace {
         let (id, repair) = (line.id.clone(), line.repair.as_ref().map(|blocked| blocked.next));
         let key_id = line.id.clone();
         let (menu_id, revision) = (line.id.clone(), line.revision);
-        // The `...` that opens the same menu as a right press does, shown while the pointer is on the row: where the menu is, and that it is there, is no secret of the right button. Its room is
-        // kept at rest, so that nothing of the row moves when it comes.
+        // Keep settings reachable without hovering or secondary clicking.
         let more = {
             let (more_id, button) = (line.id.clone(), SharedString::from(format!("{stem}-more")));
-            let button = controls::small_button(button, assets::MORE, theme)
+            let button = controls::small_button(button, assets::SETTINGS, theme)
                 .on(Tone::Ground)
-                .tip_said(tr!("More"), None)
+                .tip_said(tr!("Settings"), None)
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.open_assistant_menu(more_id.clone(), revision, event.position(), window, cx);
@@ -221,8 +244,6 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_end()
-                .opacity(0.0)
-                .group_hover(stem.clone(), |style| style.opacity(1.0))
                 .child(button);
             let slug = probe::slug(&title, || "assistant".to_string());
             probe::named(held, move || format!("assistant-more-{slug}"))
@@ -265,6 +286,7 @@ impl Workspace {
             .id(SharedString::from(stem.clone()))
             .group(stem.clone())
             .w_full()
+            .flex_none()
             .h(px(ROW))
             .flex()
             .items_center()
@@ -339,6 +361,7 @@ impl Workspace {
         let row = div()
             .id("side-assistants-more")
             .w_full()
+            .flex_none()
             .h(px(LINE))
             .flex()
             .items_center()
@@ -519,28 +542,35 @@ fn branch_slug(line: &Line) -> String {
 
 enum Action {
     Home,
+    Pending(ProjectId, PaneId),
     Thread(ProjectId, String),
     More,
 }
 
 pub(super) struct LiveThread {
     pub pane: PaneId,
+    pub visible: bool,
     pub assistant: AssistantId,
     pub selected: bool,
     pub title: String,
     pub project: ProjectId,
-    pub binding: String,
+    pub binding: Option<String>,
 }
 
 impl LiveThread {
     pub fn open(&self, workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
-        workspace.open_bound_thread(&self.assistant, &self.project, &self.binding, window, cx);
+        if let Some(binding) = &self.binding {
+            workspace.open_bound_thread(&self.assistant, &self.project, binding, window, cx);
+        } else {
+            workspace.visit_pending(&self.assistant, &self.project, self.pane, window, cx);
+        }
     }
 }
 
-type LiveRow<'a> = dyn FnMut(LiveThread, &mut Context<Workspace>) -> Option<gpui_kit::AnyElement> + 'a;
+type LiveRow<'a> = dyn FnMut(LiveThread, &mut Context<Workspace>) -> Option<(gpui_kit::AnyElement, f32)> + 'a;
 
 struct Item {
+    visible: bool,
     live: Option<PaneId>,
     key: String,
     title: String,
@@ -634,20 +664,10 @@ impl Workspace {
         self.show_tab_menu("assistant-home", None, at, popup, window, cx);
     }
 
-    pub(in crate::workspace) fn branch_height(&self, lines: &[Line], viewport: f32, cx: &gpui_kit::App) -> f32 {
-        // The sidebar measures before rendering, including when a window is resized.
-        self.assistants.branches.limit.set(Some(self.branch_limit(viewport)));
-        let base = height(lines.len(), self.assistants_can_be_made());
-        if self.assistants.branches.open.is_empty() {
-            return base.min(self.branch_limit(viewport));
-        }
-        let (ordered, _) = self.assistant_strip_order(lines, cx);
-        let extra: usize = ordered.iter().map(|(line, _)| self.thread_items(line, cx).len()).sum();
-        (base + extra as f32 * LINE).min(self.branch_limit(viewport))
-    }
-
-    fn branch_limit(&self, viewport: f32) -> f32 {
-        (viewport * 0.52).max(height(1, true))
+    pub(in crate::workspace) fn reserve_branches(&self, available: f32) {
+        let state = &self.assistants.branches;
+        state.limit.set(Some(conversations::budget(available, height(1, true))));
+        state.drawn.set(0.0);
     }
 
     fn branch_toggle(&self, line: &Line, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -670,22 +690,33 @@ impl Workspace {
         probe::named(toggle, move || name).into_any_element()
     }
 
+    fn visit_pending(&mut self, id: &AssistantId, project: &ProjectId, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        // The first reply can commit the conversation between painting and pressing.
+        let snapshot = self.assistants.store.read();
+        if let Some(owner) = self.tie_of_pane(pane, &snapshot, cx)
+            && &owner.assistant == id && &owner.project == project
+            && let Some(place) = self.tab_of_pane(pane)
+        {
+            self.select_tab_at(place, window, cx);
+            self.space_conversation(pane, id, cx);
+            self.focus_pane(pane, window, cx);
+        }
+    }
+
     fn thread_items(&self, line: &Line, cx: &gpui_kit::App) -> Vec<Item> {
         self.assistant_items(line, false, cx)
     }
 
     fn assistant_items(&self, line: &Line, searching: bool, cx: &gpui_kit::App) -> Vec<Item> {
         let state = &self.assistants.branches;
-        if !searching && !state.open.contains(line.id.as_str()) {
-            return Vec::new();
-        }
+        let open = searching || state.open.contains(line.id.as_str());
         let snapshot = self.assistants_seen().snapshot;
         let Some(one) = snapshot.get(&line.id) else { return Vec::new() };
         let focused = self.tabs.get(self.active).map(|tab| tab.focused);
         let home = self.assistant_in_front(cx).as_ref() == Some(&line.id)
             && focused.and_then(|id| self.panes.get(&id)?.chat.as_ref()).is_some_and(|chat| chat.read(cx).space_is_up());
         let mut rows = vec![Item {
-            live: None, key: "home".into(), title: tr!("Home").to_string(), detail: String::new(),
+            visible: open, live: None, key: "home".into(), title: tr!("Home").to_string(), detail: String::new(),
             selected: home, unread: false, action: Action::Home,
         }];
         let now = crate::sessions::wall_now();
@@ -698,6 +729,26 @@ impl Workspace {
             }
         }
         let mut threads = Vec::new();
+        // A newly created Thread already has an owner before its provider
+        // issues a session. Never infer that owner from a title or a folder.
+        if !searching {
+            for tab in &self.tabs {
+                let pane = tab.focused;
+                if !self.assistant_waits_for_tie(pane) { continue }
+                let Some(owner) = self.tie_of_pane(pane, &snapshot, cx) else { continue };
+                if owner.assistant != line.id || owner.binding.is_some() { continue }
+                let Some(held) = self.panes.get(&pane) else { continue };
+                threads.push(((true, now), Item {
+                    visible: true, live: Some(pane), key: format!("pending-{pane}"),
+                    title: held.terminal.read(cx).chat().and_then(|chat| chat.title.as_deref())
+                        .map(str::trim).filter(|title| !title.is_empty()).unwrap_or(tr!("New Thread")).to_owned(),
+                    detail: String::new(),
+                    selected: !home && focused == Some(pane), unread: held.attention,
+                    action: Action::Pending(owner.project, pane),
+                }));
+            }
+        }
+        let mut has_primary = !threads.is_empty();
         for binding in one.bindings.iter().rev().filter(|b| matches!(b.part, Part::Talks)) {
             let Some(session) = binding.conversation.as_deref().filter(|s| !s.is_empty()) else { continue };
             let Some(folder) = one.allowed.iter().find(|folder| folder.project == binding.project) else { continue };
@@ -709,7 +760,7 @@ impl Workspace {
                 continue;
             }
             let past = self.assistant_session_row(&binding.who.agent, session);
-            if searching && (past.is_some_and(|row| row.archived) || !crate::assistants::reopen::eligible(&snapshot, &line.id, binding)) {
+            if past.is_some_and(|row| row.archived) || !crate::assistants::reopen::eligible(&snapshot, &line.id, binding) {
                 continue;
             }
             if past.is_some_and(|row| row.cwd != std::path::Path::new(&folder.root)) {
@@ -739,8 +790,12 @@ impl Workspace {
                 } else { label };
                 detail = format!("{project} · {detail}");
             }
-            threads.push((at, Item {
-                live: live.filter(|_| binding.is_active()).map(|(pane, _)| *pane),
+            // Explicit visits move a binding to the end of the store. Keep that
+            // primary live conversation first even when a worker updates history.
+            let primary = binding.is_active() && !has_primary;
+            has_primary |= primary;
+            threads.push(((primary, at), Item {
+                visible: true, live: live.filter(|_| binding.is_active()).map(|(pane, _)| *pane),
                 key: binding.id.as_str().to_owned(), title, detail,
                 selected: !home && live.is_some_and(|(id, _)| Some(*id) == focused),
                 unread: live.is_some_and(|(_, pane)| pane.attention),
@@ -749,32 +804,64 @@ impl Workspace {
         }
         threads.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
         let all = searching || state.all.contains(line.id.as_str());
-        let indices = recent_indices(
-            threads.len(), all,
+        let indices = projection(
+            threads.len(), open, all,
             threads.iter().position(|(_, item)| item.selected),
             threads.iter().position(|(_, item)| item.unread),
         );
         let overflow = threads.len() > RECENT;
-        let unread = !all && threads.iter().enumerate().any(|(i, (_, item))| item.unread && !indices.contains(&i));
-        rows.extend(threads.into_iter().enumerate().filter(|(i, _)| all || indices.contains(i)).map(|(_, (_, item))| item));
-        if overflow && !searching {
+        let unread = open && !all && threads.iter().enumerate().any(|(i, (_, item))| item.unread && !indices.contains(&i));
+        // Claim live tabs independently of disclosure. Only saved conversations
+        // can be discarded before consulting the sidebar's ownership check.
+        for (i, (_, mut item)) in threads.into_iter().enumerate() {
+            item.visible = (open && all) || indices.contains(&i);
+            if item.visible || item.live.is_some() {
+                rows.push(item);
+            }
+        }
+        if open && overflow && !searching {
             rows.push(Item {
-                live: None, key: "more".into(), title: if all { tr!("Show less") } else { tr!("Show all") }.to_string(),
+                visible: true, live: None, key: "more".into(), title: if all { tr!("Show less") } else { tr!("Show all") }.to_string(),
                 detail: String::new(), selected: false, unread, action: Action::More,
             });
         }
         rows
     }
 
-    fn branch_rows(&self, line: &Line, rows: &mut Vec<gpui_kit::AnyElement>, live_row: &mut LiveRow<'_>, cx: &mut Context<Self>) {
+    fn branch_rows(&self, line: &Line, rows: &mut Vec<gpui_kit::AnyElement>, live_row: &mut LiveRow<'_>, cx: &mut Context<Self>) -> (f32, Option<(String, usize)>) {
+        let mut selected = None;
+        let mut drawn = 0.0;
+        let mut index = 0;
         let theme = self.theme;
         let slug = branch_slug(line);
-        for (index, item) in self.thread_items(line, cx).into_iter().enumerate() {
+        for item in self.thread_items(line, cx) {
             let id = line.id.clone();
+            let native = match (&item.action, item.live) {
+                (Action::Thread(project, _), Some(pane)) | (Action::Pending(project, _), Some(pane)) => {
+                    let binding = match &item.action {
+                        Action::Thread(_, key) => Some(key.clone()),
+                        _ => None,
+                    };
+                    let tab = live_row(LiveThread {
+                        pane, assistant: id.clone(), project: project.clone(), binding,
+                        visible: item.visible, selected: item.selected, title: item.title.clone(),
+                    }, cx);
+                    // A split, pin or stale claim still has its original project controls.
+                    let Some(tab) = tab else { continue };
+                    Some(tab)
+                }
+                _ => None,
+            };
+            if !item.visible && native.is_none() { continue }
+            if item.selected {
+                selected = Some((format!("{}-{}", id.as_str(), item.key), index));
+            }
+            let position = index;
+            index += 1;
             let key = format!("branch-{}-{}", id.as_str(), item.key);
             let hint = item.detail.clone();
             let name = match &item.action {
-                Action::Thread(..) => format!("assistant-{slug}-thread-{index}"),
+                Action::Thread(..) | Action::Pending(..) => format!("assistant-{slug}-thread-{position}"),
                 _ => format!("assistant-{slug}-{}", item.key),
             };
             let parent = line.id.clone();
@@ -787,29 +874,28 @@ impl Workspace {
                         window.focus(&handle, cx);
                     }
                 }));
-            // Only rows surviving both levels of disclosure can take over a tab.
-            if let Some(pane) = item.live
-                && let Action::Thread(project, binding) = &item.action
-                && let Some(tab) = live_row(LiveThread {
-                    pane, assistant: id.clone(), project: project.clone(), binding: binding.clone(),
-                    selected: item.selected, title: item.title.clone(),
-                }, cx)
-            {
+            if let Some((tab, stack_height)) = native {
+                drawn += stack_height;
                 let live_name = format!("{name}-live");
                 let tab = probe::named(div().w_full().child(tab), move || live_name);
-                let child = stop.pl(px(TILE)).child(tab).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                let inset = if position == 1 { design::SM } else { design::SM * 2.0 };
+                let child = stop.pl(px(inset)).child(tab).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
-                    if let Action::Thread(project, binding) = &item.action {
-                        this.open_bound_thread(&id, project, binding, window, cx);
+                    match &item.action {
+                        Action::Thread(project, binding) => this.open_bound_thread(&id, project, binding, window, cx),
+                        Action::Pending(project, pane) => this.visit_pending(&id, project, *pane, window, cx),
+                        _ => {}
                     }
                 }));
                 let child = controls::key_stop(child, &handle, name.clone(), &theme);
                 rows.push(probe::named(child, move || name).into_any_element());
                 continue;
             }
+            drawn += LINE;
             let action = item.action;
+            let inset = if position == 1 { TILE } else { TILE + design::SM };
             let row = stop.h(px(LINE)).flex().items_center()
-                .pl(px(TILE + design::SM)).pr(px(design::SM)).gap(px(design::XS))
+                .pl(px(inset)).pr(px(design::SM)).gap(px(design::XS))
                 .shaped(Form::Control).cursor_pointer()
                 .map(|row| if item.selected { row.bg(design::picked_tab(&theme)) } else { controls::fade_fill(row, design::hover(&theme, Tone::Ground)) })
                 .child(div().w(px(MARK)).flex_none().flex().justify_center().children(item.unread.then(|| widgets::dot(theme.accent, DOT))))
@@ -823,6 +909,7 @@ impl Workspace {
                             toggle(&mut this.assistants.branches.all, id.as_str());
                             this.save_disclosure(cx);
                         }
+                        Action::Pending(project, pane) => this.visit_pending(&id, project, *pane, window, cx),
                         Action::Home => this.rail_home(&id, event.position(), window, cx),
                         Action::Thread(project, binding) => {
                             this.open_bound_thread(&id, project, binding, window, cx);
@@ -833,6 +920,7 @@ impl Workspace {
             let row = controls::key_stop(row, &handle, name.clone(), &theme);
             rows.push(probe::named(row, move || name).into_any_element());
         }
+        (drawn, selected)
     }
 }
 

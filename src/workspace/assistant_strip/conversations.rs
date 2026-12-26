@@ -2,6 +2,9 @@
 use std::collections::BTreeSet;
 
 pub struct Branches {
+    pub scroll: super::ScrollHandle,
+    pub revealed: std::cell::RefCell<Option<(String, usize)>>,
+    pub drawn: std::cell::Cell<f32>,
     pub limit: std::cell::Cell<Option<f32>>,
     pub open: BTreeSet<String>,
     pub all: BTreeSet<String>,
@@ -24,7 +27,11 @@ fn path() -> std::path::PathBuf {
 
 impl Branches {
     fn decode(text: &str, valid: impl Fn(&str) -> bool) -> Self {
-        let mut state = Self { limit: Default::default(), open: BTreeSet::new(), all: BTreeSet::new() };
+        let mut state = Self {
+            scroll: Default::default(),
+            revealed: Default::default(),
+            drawn: Default::default(), limit: Default::default(), open: BTreeSet::new(), all: BTreeSet::new(),
+        };
         for row in text.lines() {
             if let Some((kind, id)) = row.split_once('\t').filter(|(_, id)| valid(id)) {
                 match kind {
@@ -87,9 +94,65 @@ pub fn recent_indices(count: usize, all: bool, selected: Option<usize>, unread: 
     indices
 }
 
+/// Measure the same stack the sidebar paints. Keep room for project navigation
+/// even while a family is open or a long history is being browsed.
+pub fn budget(available: f32, reserve: f32) -> f32 {
+    let room = available.max(0.0);
+    (room - reserve).min(room * 0.72).max(room * 0.5)
+}
+
+/// The first conversation is the assistant's current default. Additional
+/// conversations share the remaining slots with the selection and unread work.
+pub fn projection(count: usize, open: bool, all: bool, selected: Option<usize>, unread: Option<usize>) -> Vec<usize> {
+    if !open || count == 0 {
+        return selected.filter(|&index| index < count).into_iter().collect();
+    }
+    recent_indices(count, all, selected, unread)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workers_do_not_disclose_a_branch_or_displace_its_primary() {
+        for count in 1..50 {
+            for all in [true, false] {
+                assert_eq!(projection(count, false, all, Some(count - 1), Some(0)), [count - 1]);
+                assert!(projection(count, false, all, None, Some(0)).is_empty());
+                let rows = projection(count, true, all, Some(count - 1), Some(count / 2));
+                assert_eq!(rows.first(), Some(&0));
+                assert!(rows.contains(&(count - 1)) && rows.contains(&(count / 2)));
+                assert_eq!(rows.len(), if all { count } else { count.min(RECENT) });
+            }
+        }
+        assert!(projection(0, true, true, Some(99), None).is_empty());
+    }
+
+    #[test]
+    fn updating_one_history_does_not_change_another_owners_choice() {
+        let mut state = Branches::decode("open\ta\nall\ta\nopen\tb\nall\tbad", |id| matches!(id, "a" | "b"));
+        let project = |state: &Branches, id: &str, count| {
+            projection(count, state.open.contains(id), state.all.contains(id), None, Some(7))
+        };
+        let other = project(&state, "b", 9);
+        for count in [0, 8, 1, 21, 0, 3] {
+            toggle(&mut state.open, "a");
+            state = Branches::decode(&state.encode(), |id| matches!(id, "a" | "b"));
+            assert_eq!(project(&state, "b", 9), other);
+            assert_eq!(project(&state, "a", count).len(), if state.open.contains("a") { count } else { 0 });
+        }
+    }
+
+    #[test]
+    fn resizing_returns_space_to_both_lists() {
+        assert_eq!(budget(-10.0, 100.0), 0.0);
+        for size in 1..2000 {
+            let room = size as f32;
+            assert!(budget(room, 100.0) > 0.0 && budget(room, 100.0) < room);
+            assert!(budget(room, 100.0) <= budget(room + 1.0, 100.0));
+        }
+    }
 
     #[test]
     fn unread_and_current_survive_recency_changes_together() {
