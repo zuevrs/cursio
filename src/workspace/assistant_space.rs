@@ -289,27 +289,6 @@ impl Workspace {
         };
         match act {
             SpaceAct::Viewed(view) => self.assistants.views.borrow_mut().set(&tie.assistant, view),
-            SpaceAct::ConfirmedThread(target) => {
-                if tie.assistant.as_str() == target.assistant && tie.project.to_string() == target.project
-                    && tie.binding.as_ref().is_some_and(|binding| binding.as_str() == target.binding.as_deref().unwrap_or_default())
-                    && self.assistants_seen().snapshot.get(&tie.assistant).is_some_and(|one| one.is_active() && one.name == target.name)
-                {
-                    let Some(source) = self.panes.get(&pane).and_then(|held| held.chat.clone()) else { return };
-                    let command = source.read(cx).draft(cx);
-                    if crate::chat_ui::assistant_command::intent(&command).is_none() {
-                        return;
-                    }
-                    self.begin_conversation(pane, &tie.assistant, window, cx);
-                    if self.tabs.get(self.active).is_some_and(|tab| tab.focused != pane
-                        && self.assistant_waits_for_tie(tab.focused)
-                        && self.assistant_in_front(cx).as_ref() == Some(&tie.assistant))
-                    {
-                        source.update(cx, |view, cx| view.new_thread_opened(&command, window, cx));
-                    }
-                } else {
-                    self.space_says(tr!("That assistant is not there any more").to_string(), cx);
-                }
-            }
             SpaceAct::NewConversation if tie.binding.is_none() => {
                 // A starting Thread has no parent binding for a second launch.
                 self.space_conversation(pane, &tie.assistant, cx);

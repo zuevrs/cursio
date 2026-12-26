@@ -532,8 +532,6 @@ pub use addressee::Addressee;
 // The page of an assistant, in the place of the list of its Thread until the person goes on into the conversation: its head, four tabs and what the records say (`assistant_space.rs`).
 #[path = "workspace/assistant_command.rs"]
 pub(crate) mod assistant_command;
-#[path = "workspace/assistant_command/ui.rs"]
-mod assistant_command_ui;
 mod assistant_space;
 pub use assistant_space::{Act as SpaceAct, Given as SpaceGiven};
 // What an assistant's agent is told of who it is and of what its person decided for it, once, in front of the person's first message in the Thread.

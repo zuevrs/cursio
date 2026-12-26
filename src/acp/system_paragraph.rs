@@ -140,9 +140,7 @@ pub(crate) fn standing_note_with(name: &str, role: &str, rules: &str) -> String 
     let hand = "Only when the user explicitly asks you to delegate and your tools allow it, use `cursio assistant hand --title TITLE --statement - --access read --json` in this pane. \
         Pass only the requested task on stdin. Use edit only if authorized. Never approve it yourself. Check `cursio assistant status TASK --json` with the returned task ID. \
         An offer is not completion. If unavailable, explain the blocker instead of starting another worker.";
-    let proposal = "If you explicitly propose remembering a project decision from this conversation, reply with only one plain sentence starting with \"I suggest saving a project rule: \" \
-        or \"Предлагаю запомнить правило проекта: \" followed by the decision in the user's language. Never include secrets, code or commands. Only the user can approve it.";
-    format!("{STANDING_HEAD}\n{who}\nThis says what you are for. It gives you no permission to run, change or reach anything that you were not already allowed to. {hand} {proposal}{rules}\n\n{NOTE_END}")
+    format!("{STANDING_HEAD}\n{who}\nThis says what you are for. It gives you no permission to run, change or reach anything that you were not already allowed to. {hand}{rules}\n\n{NOTE_END}")
 }
 
 /// User instructions for the assistant itself go on one line, apart from the decisions of this Project.

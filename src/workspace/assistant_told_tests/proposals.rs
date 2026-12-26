@@ -5,7 +5,19 @@ use crate::assistant_memory::source::{Way, way};
 use crate::chat::How;
 
 const QUESTION: &str = "Which rule should we remember for this folder?";
-const ANSWER: &str = "I suggest saving a project rule: Use short labels for every garden path.";
+const ANSWER: &str = "Use short labels for every garden path.";
+
+fn choose(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, helper: &Helper) {
+    let (id, pane) = (helper.id.clone(), helper.pane);
+    with(cx, handle, ws, move |ws, window, cx| {
+        ws.open_assistant_notes(id, View::Decisions, window, cx);
+        let press = ws.assistants.notes.turns[&pane].request.choice().unwrap();
+        ws.choose_answer(pane, &press, true, cx);
+        ws.choose_answer(pane, &press, true, cx);
+        ws.leave_assistant_notes(window, cx);
+    });
+    cx.run_until_parked();
+}
 
 fn answer(cx: &mut TestAppContext, ws: &Entity<Workspace>, helper: &Helper, events: Vec<Event>) {
     let terminal = cx.update(|cx| ws.read(cx).panes[&helper.pane].terminal.clone());
@@ -56,8 +68,8 @@ fn an_answer_under_the_home_folder_rechecks_the_project_before_proposing(cx: &mu
     ada.root = format!("~/{}", root.file_name().unwrap().to_str().unwrap());
     names_the_conversation(cx, &ws, &ada, "conv-ada");
     changed(cx, &ws);
-    let reply = "Предлагаю запомнить правило проекта: Группировать примеры по дате.";
-    let asked_once = says(cx, handle, &ws, &ada, &format!("Ответь ровно одной строкой: {reply}"));
+    let reply = "Группировать примеры по дате.";
+    let asked_once = says(cx, handle, &ws, &ada, "Как группировать примеры?");
     answer(cx, &ws, &ada, vec![
         asked(&asked_once[0]),
         Event::Note { text: "Model metadata unavailable".into(), bad: false },
@@ -65,10 +77,12 @@ fn an_answer_under_the_home_folder_rechecks_the_project_before_proposing(cx: &mu
         said(reply),
         done(How::Fine),
     ]);
+    assert!(memory.read().all().is_empty());
+    choose(cx, handle, &ws, &ada);
     let book = memory.read();
     assert_eq!(book.all().len(), 1);
     let one = &book.all()[0];
-    assert_eq!((&one.owner, &one.project, one.state), (&ada.id, &ada.project, State::Proposed));
+    assert_eq!((&one.owner, &one.project, one.state), (&ada.id, &ada.project, State::Accepted));
     assert_eq!(one.text, "Группировать примеры по дате.");
     assert!(matches!(way(&store.read(), one, ""), Way::Open { session, message: Some(1), .. } if session == "conv-ada"));
 
@@ -79,7 +93,7 @@ fn an_answer_under_the_home_folder_rechecks_the_project_before_proposing(cx: &mu
 }
 
 #[gpui_kit::test]
-fn an_answer_in_the_assistants_own_folder_proposes_once_with_a_source_and_waits_for_keep(cx: &mut TestAppContext) {
+fn an_answer_waits_for_a_press_and_keeps_its_source_once(cx: &mut TestAppContext) {
     let Stage { _holds, handle, ws, store, memory } = stage(cx, "suggest", &[(TAB, "one")]);
     let vera = begun(cx, handle, &ws, &store, "Vera");
     let bo = begun(cx, handle, &ws, &store, "Bo");
@@ -96,14 +110,15 @@ fn an_answer_in_the_assistants_own_folder_proposes_once_with_a_source_and_waits_
     in_front(cx, handle, &ws, &bo);
     assert!(ws.read_with(cx, |ws, _| ws.assistants.notes.turns.contains_key(&vera.pane)), "a tab switch keeps the watch on Vera");
     answer(cx, &ws, &vera, vec![done(How::Fine)]);
-    assert!(!ws.read_with(cx, |ws, _| ws.assistants.notes.turns.contains_key(&vera.pane)), "Done consumed the watch");
+    assert!(memory.read().all().is_empty());
+    choose(cx, handle, &ws, &vera);
     let book = memory.read();
     assert_eq!(book.all().len(), 1);
     let one = &book.all()[0];
-    assert_eq!((&one.owner, &one.project, one.state), (&vera.id, &vera.project, State::Proposed));
+    assert_eq!((&one.owner, &one.project, one.state), (&vera.id, &vera.project, State::Accepted));
     assert_eq!(one.text, "Use short labels for every garden path.");
     assert!(matches!(way(&store.read(), one, ""), Way::Open { session, message: Some(1), .. } if session == "conv-vera"));
-    assert!(words_for(&store, &memory, &vera, "another").items.is_empty());
+    assert_eq!(words_for(&store, &memory, &vera, "another").items.len(), 1);
     assert!(words_for(&store, &memory, &bo, "another").items.is_empty());
 
     assert_eq!(says(cx, handle, &ws, &vera, QUESTION).len(), 1);
@@ -123,12 +138,14 @@ fn a_failed_turn_a_different_session_and_revoked_access_cannot_propose(cx: &mut 
     let first = says(cx, handle, &ws, &vera, QUESTION);
     answer(cx, &ws, &vera, vec![asked(&first[0]), said(ANSWER), done(How::Failed)]);
     assert!(memory.read().all().is_empty());
+    assert!(ws.read_with(cx, |ws, _| ws.assistants.notes.turns.is_empty()));
     assert_eq!(says(cx, handle, &ws, &vera, QUESTION).len(), 1);
     answer(cx, &ws, &vera, vec![asked(QUESTION), said(ANSWER)]);
     let seen = store.read().get(&vera.id).unwrap().revision;
     store.revoke_project(&vera.id, seen, &vera.project).unwrap();
     answer(cx, &ws, &vera, vec![done(How::Fine)]);
     assert!(memory.read().all().is_empty());
+    assert!(ws.read_with(cx, |ws, _| ws.assistants.notes.turns.is_empty()));
 
     let bo = begun(cx, handle, &ws, &store, "Bo");
     names_the_conversation(cx, &ws, &bo, "conv-bo");
@@ -137,4 +154,5 @@ fn a_failed_turn_a_different_session_and_revoked_access_cannot_propose(cx: &mut 
     let switched = Event::Hello { who: "Claude Code".into(), cwd: bo.root.clone(), ready: true, session: Some("different".into()) };
     answer(cx, &ws, &bo, vec![switched, asked(&next[0]), said(ANSWER), done(How::Fine)]);
     assert!(memory.read().all().is_empty());
+    assert!(ws.read_with(cx, |ws, _| ws.assistants.notes.turns.is_empty()));
 }

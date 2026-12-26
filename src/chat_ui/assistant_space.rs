@@ -62,7 +62,6 @@ pub enum Act {
     Toolbox,
     Manage(crate::vendors::VendorId, Option<crate::vendors::customize::Kind>),
     ReviewMemory,
-    ConfirmedThread(assistant_command::Target),
     /// A line was pressed: the window reads the records again and goes where the line leads.
     Open(Go),
     /// The `...` of the head: the menu of the assistant, at the press.
@@ -73,7 +72,6 @@ pub enum Act {
 #[derive(Default)]
 pub(super) struct Shown {
     pub(super) target: Option<assistant_command::Target>,
-    pub(super) confirmation: assistant_command::Confirmation,
     tab: PageTab,
     settings: bool,
     preferences: Option<settings::Preferences>,
@@ -174,7 +172,6 @@ impl ChatView {
             self.assistant_page.search = None;
             self.assistant_page.saved_search.get_mut().take();
             *self.assistant_page.history_keys.get_mut() = history::Navigation::default();
-            self.assistant_page.confirmation.cancel();
             self.assistant_page.settings = false;
             self.assistant_page.preferences = None;
             self.assistant_page.target = target;
@@ -210,7 +207,6 @@ impl ChatView {
     /// An explicit Home visit also dismisses a saved result or settings overlay.
     /// Passive restoration keeps the saved tab and conversation.
     pub fn show_space(&mut self, cx: &mut Context<Self>) {
-        self.assistant_page.confirmation.cancel();
         if !self.assistant_page.restored {
             self.assistant_page.asked = true;
             cx.notify();

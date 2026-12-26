@@ -339,7 +339,7 @@ fn fault_words(fault: &Fault) -> String {
 }
 
 /// The anchor of the assistant in the Project, or why a decision cannot be made there.
-fn anchor_of(snapshot: &Snapshot, who: &AssistantId, project: Option<&ProjectId>) -> Result<Anchor, Fault> {
+pub(super) fn anchor_of(snapshot: &Snapshot, who: &AssistantId, project: Option<&ProjectId>) -> Result<Anchor, Fault> {
     match project {
         Some(project) => Anchor::check(snapshot, who, project),
         None => Err(Fault::Scope(Standing::ProjectTakenBack.words())),
@@ -571,7 +571,7 @@ impl Workspace {
 
     /// Makes `change` to the decisions as the file and the assistants are NOW, under the turn that two windows take, and reads everything again after it, whatever came of it. What it was refused
     /// for is in the card, in words. `change` is given the copy, the moment, the assistants, the assistant of the card and the Project that it shows (none where it is what is out of reach).
-    fn notes_change<T>(
+    pub(super) fn notes_change<T>(
         &mut self,
         change: impl FnOnce(&mut Book, u64, &Snapshot, &AssistantId, Option<&ProjectId>) -> Result<T, Fault>,
         cx: &mut Context<Self>,
@@ -1264,6 +1264,11 @@ impl Workspace {
         }
         let shown = card.shown();
         let query = card.search.read(cx).text().trim().to_lowercase();
+        if query.is_empty() && card.clearing.is_none() && card.edit.is_none()
+            && let Some(project) = card.project()
+        {
+            self.answer_choices(&card.id, project, &card.book, &mut out, cx);
+        }
         if card.clearing.is_none() {
             if let Some(owner) = card.base.get(&card.id).filter(|owner| owner.is_active()) {
                 let profile = card.id.clone();
