@@ -32,6 +32,17 @@ impl ChatView {
         false
     }
 
+    /// Consume the local command only after its new conversation actually opened.
+    pub(crate) fn new_thread_opened(&mut self, command: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.draft(cx) == command && super::assistant_command::intent(command).is_some()
+            && self.composer.read(cx).tokens().is_empty() && self.files.is_empty()
+        {
+            self.composer.update(cx, |input, cx| input.set_value("", window, cx));
+            self.keep_draft(cx);
+            cx.notify();
+        }
+    }
+
     pub(super) fn cancel_new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.assistant_page.confirmation.cancel() {
             return false;
