@@ -845,6 +845,9 @@ fn a_result_is_one_row_in_the_thread_that_handed_the_work_over_and_a_thread_that
     assert!(matches!(rejected, Err(Failed::Nothing(_))));
     assert_eq!(items_of(cx, &world, MINE).len(), before);
 
+    let mut stale = job(caller.clone(), "Three inputs fail.", &key);
+    stale.cut = true;
+    assert!(matches!(with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_tell_here(&stale, cx)), Err(Failed::Nothing(_))));
     let forged = job(caller.clone(), "An unrelated answer", &key);
     let rejected = with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_tell_here(&forged, cx));
     assert!(matches!(rejected, Err(Failed::Nothing(_))));

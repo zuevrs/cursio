@@ -73,7 +73,7 @@ fn the_result_is_shown(s: &Scene, cx: &mut TestAppContext, op: &str) {
     let op = op.to_string();
     ask(cx, &s.o, move |shell, _, cx| {
         shell.local().update(cx, |workspace, cx| {
-            let _ = workspace.delegate_row_for_test(&op, cx);
+            workspace.delegate_row_for_test(&op, cx).expect("the original Thread accepts the saved notice");
         });
     });
 }
@@ -314,8 +314,21 @@ fn a_result_that_goes_from_the_thread_with_a_telling_of_its_session_comes_back_f
 
     // The work ends: the records keep the result and say that the conversation has it, the Thread shows it as one row, and the call says it once.
     let whole = "Two inputs fail: the empty one and the long one. The odd one reads fine.";
+    // Wires records the start without opening the helper. Finish in its own session
+    // and approved folder so the same evidence check as a live turn can run.
+    let task = task_of(&s, cx, &a);
+    let helper = Event::Hello {
+        who: "Codex".into(),
+        cwd: root.to_string_lossy().into_owned(),
+        ready: true,
+        session: Some(task.child.expect("the helper started").native),
+    };
+    ask(cx, &s.o, move |shell, window, cx| {
+        shell.local().update(cx, |workspace, cx| workspace.thread_for_test(OTHER, &[Event::Reset, helper], window, cx));
+    });
     the_task_ends(&s, cx, &a, whole);
     let kept = task_of(&s, cx, &a);
+    assert_eq!(kept.report.as_ref().map(|report| report.text.as_str()), Some(whole));
     assert_eq!(kept.phase, TaskPhase::Ended, "the task is over");
     assert!(matches!(kept.delivery, Delivery::Delivered { .. }), "and the conversation that handed it out has the result: {:?}", kept.delivery);
     the_result_is_shown(&s, cx, &a);
@@ -334,6 +347,8 @@ fn a_result_that_goes_from_the_thread_with_a_telling_of_its_session_comes_back_f
     s.agent_says(cx, PANE, vec![Event::Reset, super::handover::project_hello(&s, PANE, &root)]);
     assert_eq!(s.seat_is(cx), Some(PANE), "the conversation goes through the telling");
     assert!(!has_the_end(&s, cx, PANE, "Check the parser in A", whole), "the telling has no row that the window made");
+    the_result_is_shown(&s, cx, &a);
+    assert_eq!(the_ends_held(&s, cx, PANE, "Check the parser in A", whole), 0, "a duplicate waits for replay to settle");
     s.at(cx, 4000);
     for _ in 0..8 {
         settle(cx, &s.o);

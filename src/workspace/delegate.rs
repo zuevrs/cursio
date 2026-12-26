@@ -590,6 +590,15 @@ fn ask_key(task: &str, seq: u32) -> u64 {
     hasher.finish()
 }
 
+// Reject stale helper links before counting the newest results for replay.
+// Check again at the door against the current records, even for cached receipts.
+fn current_report(task: &crate::assistant_tasks::record::Operation, link: &Link) -> bool {
+    task.host.is_empty() && task.account.is_empty() && task.host == link.host
+        && task.executor.agent == link.agent
+        && task.child.as_ref().is_some_and(|child| child.native == link.thread)
+        && task.report.as_ref().is_some_and(|report| report.link == *link)
+}
+
 /// What the row of a result says of itself, as the Thread shows it (`Workspace::delegate_tell_here`): its state, and its words with what must not be shown taken out of them. Words that were cut to a bound
 /// before they came here end in the mark that there is more of them in the Thread.
 fn row_words(kind: ReportKind, text: &str, cut: bool) -> (crate::wire::AgentState, String) {
@@ -1515,10 +1524,8 @@ impl Workspace {
         let matches = tasks.get(&job.task).is_some_and(|task| {
             task.phase == Phase::Ended && task.caller == job.to && task.id.report_key(task.round) == job.key
                 && !matches!(task.delivery, Delivery::Dropped { .. })
-                && task.host == job.link.host && task.executor.agent == job.link.agent
-                && task.child.as_ref().is_some_and(|child| child.native == job.link.thread)
-                && task.title == job.title && task.host.is_empty() && task.account.is_empty()
-                && task.report.as_ref().is_some_and(|report| report.link == job.link && report.kind == job.kind
+                && task.title == job.title && current_report(task, &job.link)
+                && task.report.as_ref().is_some_and(|report| report.kind == job.kind
                     && report.text == job.text && report.cut == job.cut)
                 && people.sole_holder_of(&job.to.thread).is_some_and(|(owner, binding)| {
                     owner.id == task.owner && binding.project == task.project && binding.who.account == task.account
@@ -1850,6 +1857,9 @@ impl Workspace {
             .filter(|task| task.phase == Phase::Ended && matches!(task.delivery, Delivery::Delivered { .. }))
             .filter_map(|task| {
                 let report = task.report.as_ref()?;
+                if !current_report(task, &report.link) {
+                    return None;
+                }
                 let job = TellJob {
                     to: task.caller.clone(),
                     task: task.id.clone(),
