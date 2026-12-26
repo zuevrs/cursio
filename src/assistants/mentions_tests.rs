@@ -163,3 +163,61 @@ fn cyrillic_case_resolves_the_same_id_and_keeps_distinct_prefix_matches() {
     assert!(rows.iter().all(|row| !row.twin));
     assert!(choices(&read, "", &one, "АлёнаX", ready).is_empty());
 }
+
+#[test]
+fn explicit_row_survives_dismissal_but_never_redirects_to_the_other_reviewer() {
+    use super::handover::{Parcel, confirm, show};
+
+    let (store, one, two) = world("dispatch");
+    let project = project_assistant(&store, "Reviewer", &one);
+    let read = store.read();
+    let rows = choices(&read, "", &one, "rev", ready);
+    let parcel = Parcel { words: "check changes".into(), selection: "selected".into(), files: Vec::new() };
+    let resolve = |row: &super::mentions::Choice, folder: &Path| {
+        let fresh = choices(&store.read(), "", folder, &row.name, ready);
+        let id = row.destination.resolve(row.id.as_str(), fresh.iter().map(|other| {
+            (other.id.as_str(), &other.destination, other.unusable.is_none())
+        }))?;
+        AssistantId::parse(id)
+    };
+    assert_eq!(rows.len(), 2);
+    for row in rows.iter().rev() {
+        let id = resolve(row, &one).unwrap();
+        let preview = show(&read, &id, "", &one, parcel.clone(), &Facts::default()).unwrap();
+        drop(preview);
+        let reopened = show(&read, &resolve(row, &one).unwrap(), "", &one, parcel.clone(), &Facts::default()).unwrap();
+        let target = confirm(&store.read(), &reopened, "", &one, &Facts::default()).unwrap();
+        assert_eq!(target.to, row.id);
+        assert_eq!(target.message, parcel.message());
+        assert!(resolve(row, &two).is_none());
+    }
+    let chosen = rows.iter().find(|row| row.id == project).unwrap();
+    let preview = show(&read, &project, "", &one, parcel.clone(), &Facts::default()).unwrap();
+    store.archive(&project, read.get(&project).unwrap().revision).unwrap();
+    assert!(resolve(chosen, &one).is_none());
+    assert!(confirm(&store.read(), &preview, "", &one, &Facts::default()).is_err());
+    let other = rows.iter().find(|row| row.id != project).unwrap();
+    assert_eq!(resolve(other, &one).as_ref(), Some(&other.id));
+    store.restore(&project, store.read().get(&project).unwrap().revision, None).unwrap();
+    assert!(resolve(chosen, &one).is_none());
+    let recovered = choices(&store.read(), "", &one, "rev", ready);
+    let renewed = recovered.iter().find(|row| row.id == project).unwrap();
+    assert_eq!(resolve(renewed, &one), Some(project));
+    assert_eq!(preview.parcel, parcel);
+}
+
+#[test]
+fn equal_project_leaf_names_distinguish_the_disabled_destination() {
+    let (store, one, two) = world("same-leaf");
+    let here = project_assistant(&store, "Echo", &one.join("src"));
+    let there = project_assistant(&store, "Echo", &two.join("src"));
+    let prefix = choices(&store.read(), "", &one.join("src"), "Ech", ready);
+    assert_eq!(prefix.len(), 1);
+    assert!(prefix[0].twin);
+    let rows = choices(&store.read(), "", &one.join("src"), "Echo", ready);
+    assert_eq!(rows.len(), 2);
+    assert_eq!((&rows[0].id, &rows[1].id), (&here, &there));
+    assert_ne!(rows[0].place, rows[1].place);
+    assert!(rows[0].unusable.is_none());
+    assert!(matches!(rows[1].unusable, Some(Unusable::Folder(_))));
+}

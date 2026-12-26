@@ -41,6 +41,7 @@ impl Unusable {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     pub id: AssistantId,
+    pub destination: Destination,
     pub name: String,
     /// The name of the agent's card.
     pub agent: String,
@@ -52,6 +53,9 @@ pub struct Choice {
     /// Why it cannot be chosen, none for a row that can.
     pub unusable: Option<Unusable>,
 }
+
+mod destination;
+pub use destination::Destination;
 
 fn place_of(one: &Assistant) -> String {
     if one.scope == Scope::Personal {
@@ -65,12 +69,14 @@ fn place_of(one: &Assistant) -> String {
 pub fn choices(snapshot: &Snapshot, host: &str, folder: &Path, typed: &str, standing: impl Fn(&Assistant) -> Standing) -> Vec<Choice> {
     let key = names::typed_key(typed);
     let mut rows: Vec<Choice> = Vec::new();
+    let mut counts = std::collections::BTreeMap::new();
     for one in snapshot.active() {
         let own = names::key(&one.name);
         let named = !key.is_empty() && own == key;
         if !own.starts_with(&key) {
             continue;
         }
+        *counts.entry(own).or_insert(0usize) += 1;
         let unusable = match one.check_use(host, folder) {
             Err(denied) => Some(Unusable::Folder(denied)),
             Ok(_) => match standing(one) {
@@ -84,6 +90,7 @@ pub fn choices(snapshot: &Snapshot, host: &str, folder: &Path, typed: &str, stan
         }
         rows.push(Choice {
             id: one.id.clone(),
+            destination: Destination { folder: folder.to_owned(), revision: one.revision },
             name: one.name.clone(),
             agent: agent_name(&one.seat_for(Part::Talks).agent),
             reach: Reach::of(&one.scope),
@@ -95,8 +102,10 @@ pub fn choices(snapshot: &Snapshot, host: &str, folder: &Path, typed: &str, stan
     // A name that nobody has now and that one had once says who is called what now, and goes to nobody.
     if !key.is_empty() && !rows.iter().any(|row| names::key(&row.name) == key) {
         for one in snapshot.active().filter(|one| one.former_names.iter().any(|old| names::key(old) == key)) {
+            *counts.entry(key.clone()).or_insert(0) += 1;
             rows.push(Choice {
                 id: one.id.clone(),
+                destination: Destination { folder: folder.to_owned(), revision: one.revision },
                 name: typed.trim().to_string(),
                 agent: agent_name(&one.seat_for(Part::Talks).agent),
                 reach: Reach::of(&one.scope),
@@ -107,9 +116,21 @@ pub fn choices(snapshot: &Snapshot, host: &str, folder: &Path, typed: &str, stan
         }
     }
     rows.sort_by(|a, b| a.unusable.is_some().cmp(&b.unusable.is_some()).then_with(|| names::key(&a.name).cmp(&names::key(&b.name))).then_with(|| a.place.cmp(&b.place)).then_with(|| a.id.as_str().cmp(b.id.as_str())));
-    let keys: Vec<String> = rows.iter().map(|row| names::key(&row.name)).collect();
-    for (at, row) in rows.iter_mut().enumerate() {
-        row.twin = keys.iter().enumerate().any(|(other, same)| other != at && *same == keys[at]);
+    // A disabled twin may be hidden until the whole name is typed. Keep the scope
+    // of the enabled row visible while narrowing, including in the other Project.
+    let mut places = std::collections::BTreeMap::new();
+    for row in &rows {
+        *places.entry((names::key(&row.name), row.place.clone())).or_insert(0usize) += 1;
+    }
+    for row in &mut rows {
+        let key = names::key(&row.name);
+        let collision = places[&(key.clone(), row.place.clone())] > 1;
+        row.twin = counts.get(&key).is_some_and(|count| *count > 1);
+        if collision && row.reach == Reach::Project
+            && let Some(root) = snapshot.get(&row.id).and_then(|one| one.allowed.first())
+        {
+            row.place = destination::project_tag(Path::new(&root.root), &row.place);
+        }
     }
     rows
 }
