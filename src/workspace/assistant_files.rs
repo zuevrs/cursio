@@ -2,7 +2,7 @@
 //! Thread. Result files use an explicit tree so a preview never changes cwd.
 use super::*;
 use super::assistants::Of;
-use crate::assistant_tasks::evidence::{Facts, GitWitness, WorktreeId, assess, saved::Proof};
+use crate::assistant_tasks::evidence::{Facts, GitWitness, Reach, WorktreeId, assess, saved::Proof};
 use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::evidence::saved::identity;
 use crate::assistant_tasks::record::Operation;
@@ -98,7 +98,7 @@ impl Workspace {
                 let (owner, tie, cwd) = (owner.clone(), tie.clone(), cwd.clone());
                 menu = menu.item(controls::menu_item(move |_, _| {
                     let row = controls::menu_line(label.clone(), controls::MenuLook::default(), true, theme);
-                    probe::named(row, move || key.clone())
+                    probe::named(row, || key.clone())
                 }).on_click(move |_, window, cx| {
                     owner.update(cx, |this, cx| {
                         if this.files_for_bot(pane, cx).as_ref() != Some(&(tie.clone(), cwd.clone())) {

@@ -77,11 +77,11 @@ impl Workspace {
     }
 
     fn save_persona(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.assistants.forget();
         let Some(form) = self.assistants.persona.as_mut().filter(|form| form.review) else { return };
         let role = form.role.read(cx).text().to_owned();
         let rules = form.rules.read(cx).text().to_owned();
         let result = crate::assistants::persona_save::save(&self.assistants.store, &form.id, form.seen, role, &rules);
-        self.assistants.forget();
         match result {
             Ok(()) => self.close_persona(window, cx),
             Err(fault) => {
