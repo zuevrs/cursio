@@ -23,7 +23,7 @@ mod tests {
     use crate::assistants::record::Draft;
     use crate::testkit::assistants::{of_project, personal, seat};
     use crate::wire::AgentState;
-    use gpui_kit::TestAppContext;
+    use gpui_kit::{TestAppContext, test::TestWindowExt};
 
     #[gpui_kit::test]
     fn native_offer_keeps_the_chosen_id_and_the_source_draft_across_cancel_and_refusal(cx: &mut TestAppContext) {
