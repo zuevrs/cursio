@@ -567,7 +567,7 @@ pub mod mac {
         }
     }
 
-    /// What is found at the end of a path in a window, as it stands when it is read: the number and the place of the window when it names them,
+    /// What is found at the end of a path in a window, as it stands when it is read: the verified server number and the observed frame,
     /// and the element, read for what tells one element from another (its kind, its names and its place) and for nothing more.
     #[derive(Clone, Debug)]
     pub struct Found {
@@ -600,9 +600,7 @@ pub mod mac {
     /// the element are found again by this call, as `press_element` finds them, and the press is made on the very element that `meant` was shown:
     /// nothing is looked up between the two, so that what changed since an earlier look is not pressed in the place of what was looked at.
     pub fn press_element_if(window: &Window, path: &[usize], meant: &dyn Fn(&Found) -> bool) -> Result<Pressed, String> {
-        let ax_win = find_ax_window(window)?;
-        let window_number = attr_number(ax_win.as_CFTypeRef() as AXUIElementRef, "AXWindowNumber");
-
+        let (_, ax_win) = target_pair(window)?;
         let mut current = ax_win.clone();
         for &idx in path {
             let children = attr_children(current.as_CFTypeRef() as AXUIElementRef);
@@ -620,6 +618,9 @@ pub mod mac {
             press_has_focus(&ax_win, &found, focus.as_ref(), attr_bool(app, "AXFrontmost"))
         });
         let window_frame = attr_frame(ax_win.as_CFTypeRef() as AXUIElementRef);
+        // The fresh target_pair above bound this same element to the server's number.
+        // Never turn a missing or ambiguous match into a successful press.
+        let window_number = focused.then_some(i64::from(window.id));
         if !focused || !meant(&Found { window_number, window_frame, element: identity }) {
             return Ok(Pressed::Another);
         }
@@ -642,6 +643,49 @@ pub mod mac {
         (id > 0 && aligned && exact.next().is_none()).then_some(index)
     }
 
+    // AXWindowNumber is optional on AppKit windows. A timeout, malformed value or
+    // lost permission must not count as an unsupported attribute.
+    fn optional_number(element: AXUIElementRef) -> Result<Option<i64>, String> {
+        const ATTRIBUTE_UNSUPPORTED: AXError = -25205;
+        let key = CFString::from_static_string("AXWindowNumber");
+        let mut out: CFTypeRef = std::ptr::null();
+        let err = unsafe { AXUIElementCopyAttributeValue(element, key.as_concrete_TypeRef(), &mut out) };
+        if err == ATTRIBUTE_UNSUPPORTED { return Ok(None) }
+        if err == K_AX_ERROR_SUCCESS && !out.is_null() {
+            let value = unsafe { CFType::wrap_under_create_rule(out) };
+            if let Some(n) = value.downcast::<CFNumber>().and_then(|v| v.to_i64()) {
+                return Ok(Some(n));
+            }
+        }
+        Err("Could not verify the accessibility window".to_string())
+    }
+
+    fn aligned(w: &Window, (x, y, width, height): (f64, f64, f64, f64)) -> bool {
+        let near = |a: f64, b: f64| (a - b).abs() <= 2.0;
+        w.width > 0.0 && w.height > 0.0 && width > 0.0 && height > 0.0
+            && near(x, w.x) && near(y, w.y) && near(width, w.width) && near(height, w.height)
+    }
+
+    // Only the window server can confirm that the original ID is still live.
+    // Reject even a single replacement with the same title, owner and position.
+    fn server_confirms(w: &Window, rows: &[Window]) -> bool {
+        let mut matching = rows.iter().filter(|row| row.pid == w.pid && row.layer == w.layer
+            && aligned(w, (row.x, row.y, row.width, row.height)));
+        w.id != 0 && w.pid > 0 && !w.title.trim().is_empty()
+            && matching.next().is_some_and(|one| one.id == w.id && one.title == w.title && one.app == w.app && one.alpha > 0.05)
+            && matching.next().is_none()
+    }
+
+    fn verified_index(entries: &[(Option<i64>, bool)], w: &Window, verify: impl FnOnce(usize) -> bool) -> Option<usize> {
+        if let Some(index) = unique_target(entries.iter().copied(), i64::from(w.id)) {
+            return Some(index);
+        }
+        if entries.iter().any(|(id, _)| *id == Some(i64::from(w.id))) { return None }
+        let mut matches = entries.iter().enumerate().filter(|(_, (_, same))| *same);
+        let (index, (id, _)) = matches.next()?;
+        (id.is_none() && matches.next().is_none() && verify(index)).then_some(index)
+    }
+
     fn target_pair(window: &Window) -> Result<(CFType, CFType), String> {
         if window.pid <= 0 {
             return Err(format!("{} has no process to bring to the front", window.app));
@@ -652,16 +696,18 @@ pub mod mac {
         }
         let app = unsafe { CFType::wrap_under_create_rule(app_ptr as CFTypeRef) };
         let candidates = candidates_of(&app, window)?;
-        let entries = candidates.iter().map(|one| {
+        let mut entries = Vec::with_capacity(candidates.len());
+        for one in &candidates {
             let element = one.as_CFTypeRef() as AXUIElementRef;
-            let number = attr_number(element, "AXWindowNumber");
-            let near = |a: f64, b: f64| (a - b).abs() <= 2.0;
-            let same = attr_frame(element).is_some_and(|(x, y, w, h)| {
-                near(x, window.x) && near(y, window.y) && near(w, window.width) && near(h, window.height)
-            });
-            (number, same)
-        });
-        let index = unique_target(entries, i64::from(window.id)).ok_or_else(|| format!("Cannot identify the shared window in {}", window.app))?;
+            let number = optional_number(element)?;
+            let frame = attr_frame(element);
+            entries.push((number, frame.is_some_and(|f| aligned(window, f))));
+        }
+        let index = verified_index(&entries, window, |i| {
+            let element = candidates[i].as_CFTypeRef() as AXUIElementRef;
+            attr_string(element, "AXTitle").as_deref() == Some(window.title.as_str())
+                && super::super::windows_on_screen().is_ok_and(|rows| server_confirms(window, &rows))
+        }).ok_or_else(|| format!("Cannot identify the shared window in {}", window.app))?;
         let found = candidates[index].clone();
         Ok((app, found))
     }
@@ -697,7 +743,28 @@ pub mod mac {
 
     #[cfg(test)]
     mod focus_tests {
-        use super::{press_has_focus, unique_target};
+        use super::{press_has_focus, unique_target, server_confirms, verified_index, Window};
+
+        #[test]
+        fn an_unnumbered_ax_window_requires_one_live_server_match() {
+            let w = Window { id: 7, pid: 3, app: "Reader".into(), title: "Budget".into(), layer: 0,
+                alpha: 1.0, x: 8.0, y: 0.0, width: 900.0, height: 600.0 };
+            let ax = [(None, true)];
+            let pick = |entries: &[(Option<i64>, bool)], rows: &[Window]| {
+                verified_index(entries, &w, |_| server_confirms(&w, rows))
+            };
+            let one = std::slice::from_ref(&w);
+            assert_eq!(pick(&ax, one), Some(0));
+            assert_eq!(pick(&[(None, true), (None, true)], one), None);
+            assert_eq!(pick(&[(Some(8), true)], one), None);
+            assert_eq!(pick(&[(Some(7), false), (None, true)], one), None);
+            assert_eq!(pick(&ax, &[]), None);
+            assert_eq!(pick(&ax, &[w.clone(), Window { id: 8, ..w.clone() }]), None);
+            assert_eq!(pick(&ax, &[Window { id: 8, ..w.clone() }]), None);
+            assert_eq!(pick(&ax, &[Window { pid: 4, ..w.clone() }]), None);
+            assert_eq!(pick(&ax, &[Window { title: "Other".into(), ..w.clone() }]), None);
+            assert_eq!(pick(&ax, &[Window { y: 30.0, ..w.clone() }]), None);
+        }
 
         #[test]
         fn a_window_still_selected_in_a_background_app_cannot_be_pressed() {
