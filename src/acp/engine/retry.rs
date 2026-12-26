@@ -17,6 +17,8 @@ use crate::vendors::{FailureCause, VendorId};
 /// Each Thread moves the waits a little from the other Threads' (`spread::spread`), so that Threads of one agent that failed together do not ask again together.
 mod spread;
 mod boundary;
+#[cfg(test)]
+mod pipe;
 use boundary::{has, says_any};
 use spread::{seed_of, spread};
 
@@ -45,12 +47,24 @@ pub(super) const ACTIVE_PROMPT_WAIT: Duration = Duration::from_secs(1);
 /// The code that omp's adapter gives a prompt that comes while a turn of its own runs (`RequestError.sessionBusy`: its data say `session_busy`).
 const SESSION_BUSY: i64 = -32003;
 
+/// A refusal hint can be attached to a transport error. Loss of the
+/// response takes precedence even on the short busy retry path.
+fn response_lost(failure: &Failure, text: &str) -> bool {
+    boundary::stream_drop(text) || failure.data.as_ref().and_then(|data| data.get("codexErrorInfo")).is_some_and(|info| {
+        info.as_str() == Some("responseStreamDisconnected") || info.get("responseStreamDisconnected").is_some()
+    })
+}
+
 /// Whether the agent refused the message because it is at work on a turn of its own: by the reason that omp's adapter puts in the data of the failure,
 /// or by the code with the word `busy` in what it says, or by what OpenCode 2 says of a prompt that is active (`is_active_prompt`). What it refused it did not take, so the same
 /// message may be sent again, and nothing is done twice.
 pub(super) fn is_busy_refusal(failure: &Failure) -> bool {
+    let text = words_of(failure);
+    if response_lost(failure, &text) {
+        return false;
+    }
     let reason = failure.data.as_ref().and_then(|data| data.get("reason")).and_then(Value::as_str);
-    reason == Some("session_busy") || (failure.code == SESSION_BUSY && has(&words_of(failure), "busy")) || is_active_prompt(failure)
+    reason == Some("session_busy") || (failure.code == SESSION_BUSY && has(&text, "busy")) || is_active_prompt(failure)
 }
 
 /// Whether the agent refused the message because a prompt of its session is still at work: OpenCode 2 answers `Internal error: Session already has an active ACP prompt: ses_...` (code
@@ -348,10 +362,7 @@ pub(super) fn decide(facts: &Facts) -> Verdict {
     if boundary::expired(&text) {
         return Verdict::Never(Why::SignedOut);
     }
-    let disconnected = facts.failure.data.as_ref().and_then(|data| data.get("codexErrorInfo")).is_some_and(|info| {
-        info.as_str() == Some("responseStreamDisconnected") || info.get("responseStreamDisconnected").is_some()
-    });
-    if (boundary::stream_drop(&text) || disconnected)
+    if response_lost(facts.failure, &text)
         && facts.cause.is_none_or(|cause| refused_by(cause).is_none())
     {
         return Verdict::Never(never(facts.failure, &text).unwrap_or(Why::Unknown));

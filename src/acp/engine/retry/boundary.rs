@@ -6,7 +6,16 @@ pub(super) fn expired(text: &str) -> bool {
 }
 
 pub(super) fn stream_drop(text: &str) -> bool {
-    says_any(text, &["stream disconnected before completion", "stream closed before response.completed"])
+    says_any(text, &[
+        "stream disconnected before completion",
+        "stream closed before response.completed",
+        "connection lost after write",
+        "connection reset after write",
+        "disconnected after write",
+        "disconnected before result",
+        "connection closed before response",
+        "response lost",
+    ])
 }
 
 pub(super) fn says_any(text: &str, phrases: &[&str]) -> bool {
@@ -36,7 +45,13 @@ mod tests {
 
     #[test]
     fn response_loss_and_expiry_are_distinct_from_connect_failure() {
-        for line in ["stream disconnected before completion: socket hang up", "stream closed before response.completed"] {
+        for line in [
+            "stream disconnected before completion: socket hang up",
+            "stream closed before response.completed",
+            "session busy: connection reset after write",
+            "fetch failed: disconnected before result",
+            "503: response lost",
+        ] {
             assert!(stream_drop(line));
             assert!(!expired(line));
         }

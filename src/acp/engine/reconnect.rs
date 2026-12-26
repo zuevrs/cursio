@@ -40,6 +40,9 @@ impl Engine {
         if text(params, "sessionId").is_none_or(|id| self.session.as_deref() != Some(id)) {
             return;
         }
+        // The adapter is recovering this very turn. Even if it never emits
+        // a chunk, it may already have handed the prompt to the server.
+        self.again.provider_wait();
         let number = |key: &str| params.get(key).and_then(Value::as_u64).and_then(|number| u32::try_from(number).ok());
         let words = Reconnecting::of_tries(number("attempt"), number("maxAttempts")).told();
         let standing = self.working_words().map(str::to_string);
@@ -76,6 +79,37 @@ impl Engine {
         match &self.chat.working {
             Some(chat::Event::Working { doing, .. }) => doing.as_deref(),
             _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acp::tests::{Talk, chatty, last_prompt, prompts_sent};
+
+    #[test]
+    fn only_a_reconnect_of_this_agents_live_session_blocks_outer_retry() {
+        for (command, session, blocked) in [
+            ("devin", "s1", true),
+            ("devin", "helper", false),
+            ("custom", "s1", false),
+        ] {
+            let command_line = if command == "devin" {
+                crate::vendors::VendorId::Devin.spec().default_acp_command.unwrap()
+            } else {
+                "custom acp"
+            };
+            let mut talk = Talk::new(Options { command: command_line.split_whitespace().map(str::to_string).collect(), ..chatty() });
+            talk.engine.tries_again_by(|| true, None);
+            talk.up();
+            talk.says(chat::Input::Say { text: "once".into(), files: Vec::new() });
+            talk.settle();
+            let id = last_prompt(&talk);
+            talk.hears(json!({"jsonrpc":"2.0","method":RETRY,"params":{"sessionId":session,"attempt":1}}));
+            talk.hears(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":"503 Service Unavailable"}}));
+            assert_eq!(talk.engine.waits_to_retry(), !blocked, "{command} {session}");
+            assert_eq!(prompts_sent(&talk), ["once"]);
         }
     }
 }
