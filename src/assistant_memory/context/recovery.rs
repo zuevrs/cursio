@@ -83,3 +83,42 @@ fn a_bound_receipt_cannot_hide_a_decision_from_another_key_after_restart() {
     assert_eq!(book.context(&world.all, &second).items, pending.items);
     assert!(book.context(&world.all, &work_of(&world.ola, &world.app, b.as_str())).items.is_empty());
 }
+
+#[test]
+fn review_survives_restart_without_resending_or_reviving_a_removed_version() {
+    let world = people();
+    let path = place("personal-review");
+    let memory = memory_at(&path);
+    let at = world.anchor(&world.ola, &world.app);
+    let other = world.anchor(&world.mira, &world.app);
+    let id = memory.change(|book, now| book.save(&at, "Keep drafts", None, now)).unwrap();
+    let first = work_of(&world.ola, &world.app, "first");
+    let next = work_of(&world.ola, &world.app, "next");
+    let sent = memory.read().context(&world.all, &first);
+    memory.given(&first, &sent).unwrap();
+
+    let later = memory_at(&path).with_clock(|| 3_000_000);
+    assert!(later.change(|book, now| book.reaffirm(&other, &id, 1, now)).is_err());
+    let saved = later.read();
+    assert!(saved.review(saved.get(&id).unwrap(), 3_000_000).due);
+    later.change(|book, now| book.reaffirm(&at, &id, 1, now)).unwrap();
+    let reopened = memory_at(&path).read();
+    let status = reopened.review(reopened.get(&id).unwrap(), 3_000_000);
+    assert!(status.delivered && !status.due);
+    assert_eq!(reopened.context(&world.all, &first).already, 1);
+    assert_eq!(reopened.context(&world.all, &next).items, sent.items);
+    assert!(reopened.context(&world.all, &work(&world, "third")).items.is_empty());
+
+    later.change(|book, now| book.edit(&at, &id, 1, "Archive drafts", now)).unwrap();
+    assert!(later.change(|book, now| book.reaffirm(&at, &id, 1, now)).is_err());
+    let changed = later.read();
+    assert!(!changed.review(changed.get(&id).unwrap(), 3_000_000).delivered);
+    assert_eq!(changed.context(&world.all, &next).items[0].revision, 2);
+    later.change(|book, now| book.undo(&at, &id, 2, now)).unwrap();
+    let restored = later.read().context(&world.all, &next);
+    assert_eq!(restored.items[0].revision, 3);
+    later.change(|book, _| book.remove(&id, 3)).unwrap();
+    later.given(&next, &restored).unwrap();
+    assert!(later.change(|book, now| book.undo(&at, &id, 3, now)).is_err());
+    assert!(memory_at(&path).read().context(&world.all, &next).items.is_empty());
+}

@@ -316,3 +316,16 @@ fn where_a_decision_came_from_is_kept_as_names_and_a_number_and_a_bad_place_is_r
     }
     assert_eq!(book.all().len(), 1, "a place that cannot be kept makes no decision");
 }
+
+#[test]
+fn a_damaged_earlier_version_does_not_replace_the_current_decision() {
+    let world = people();
+    let at = world.anchor(&world.ola, &world.app);
+    let mut book = empty();
+    let id = book.save(&at, "Store drafts", None, 1).unwrap();
+    book.edit(&at, &id, 1, "Store releases", 2).unwrap();
+    book.decisions[0].before[0].text = "  ".into();
+    let saved = book.get(&id).unwrap().clone();
+    assert!(matches!(book.undo(&at, &id, 2, 3), Err(Fault::Text(_))));
+    assert_eq!(book.get(&id), Some(&saved));
+}

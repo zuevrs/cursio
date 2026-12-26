@@ -5,6 +5,9 @@
 //! decision it saw (`seen`) and is refused as `Fault::Stale` when the decision has been changed since: a change made to what it was not made from would take away what another window made. Nothing here
 //! touches a disk, so every rule of what may be done is tested on data alone.
 
+#[path = "review.rs"]
+pub mod review;
+
 use super::file::{Doc, Found, Loaded};
 use super::id::DecisionId;
 use super::record::{Decision, Earlier, Mark, Proposer, Reach, Source, State};
@@ -190,6 +193,28 @@ impl Book {
         Ok(one)
     }
 
+    /// Recompute on opening the card, including after a restart. Only the
+    /// current version can explain what a new conversation will receive.
+    pub fn review(&self, one: &Decision, now: u64) -> review::Review {
+        let reviewed = one.other.get("reviewed_at").and_then(Value::as_u64).unwrap_or_default();
+        let delivered = self.marks.iter().any(|mark| mark.decision == one.id && mark.revision == one.revision);
+        review::status(one.changed.max(one.made), reviewed, delivered, now)
+    }
+
+    /// Acknowledging a reminder changes no words, scope or delivery revision.
+    pub fn reaffirm(&mut self, at: &Anchor, id: &DecisionId, seen: u64, now: u64) -> Result<(), Fault> {
+        let one = self.open_for(at, id, seen)?;
+        if !one.is_accepted() {
+            return Err(Fault::Scope("a proposal needs approval first"));
+        }
+        let reviewed = one.other.get("reviewed_at").and_then(Value::as_u64).unwrap_or_default();
+        if review::due(one.changed.max(one.made), reviewed, now) {
+            one.other.insert("reviewed_at".into(), Value::from(now));
+            self.dirty = true;
+        }
+        Ok(())
+    }
+
     /// Says yes to a proposal, as it was seen at revision `seen`. A decision that was said yes to already stays as it is.
     pub fn accept(&mut self, at: &Anchor, id: &DecisionId, seen: u64, now: u64) -> Result<(), Fault> {
         let one = self.open_for(at, id, seen)?;
@@ -264,6 +289,11 @@ impl Book {
     pub fn undo(&mut self, at: &Anchor, id: &DecisionId, seen: u64, now: u64) -> Result<(), Fault> {
         let one = self.open_for(at, id, seen)?;
         let previous = one.before.first().ok_or_else(|| Fault::Text("there is no change to take back".to_string()))?;
+        // Old files can contain history from before validation. Never
+        // restore a different spelling or silently widen malformed scope.
+        if words::clean(&previous.text)? != previous.text || words::clean_reach(previous.reach.clone())? != previous.reach {
+            return Err(Fault::Text("the earlier decision cannot be restored as saved".into()));
+        }
         if previous.text != one.text {
             let text = previous.text.clone();
             self.check_distinct(at, id, &text)?;
