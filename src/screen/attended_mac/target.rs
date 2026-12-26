@@ -6,8 +6,10 @@ pub(super) fn unique<T>(windows: &[T], id: u32, number: impl Fn(&T) -> u32) -> O
 }
 
 pub(super) fn matches_ax(id: u32, number: Option<i64>, expected: [f64; 4], observed: Option<[f64; 4]>) -> bool {
-    id != 0 && number == Some(i64::from(id))
-        && observed.is_none_or(|bounds| bounds.into_iter().zip(expected).all(|(a, b)| (a - b).abs() <= 2.0))
+    id != 0 && number == Some(i64::from(id)) && expected[2] > 0.0 && expected[3] > 0.0
+        && observed.is_some_and(|bounds| {
+            bounds[2] > 0.0 && bounds[3] > 0.0 && bounds.into_iter().zip(expected).all(|(a, b)| (a - b).abs() <= 2.0)
+        })
 }
 
 #[cfg(test)]
@@ -25,9 +27,20 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_or_invalid_geometry_cannot_authorize_an_action() {
+        let bounds = [20., 40., 500., 600.];
+        assert!(!matches_ax(42, Some(42), bounds, None));
+        for invalid in [0., -1., f64::NAN, f64::INFINITY] {
+            let frame = [20., 40., invalid, 600.];
+            assert!(!matches_ax(42, Some(42), frame, Some(frame)));
+        }
+    }
+
+    #[test]
     fn moving_needs_new_bounds_and_bounds_never_identify_a_replacement() {
         let old = [0., 0., 400., 400.];
         let now = [-800., 40., 800., 800.];
+        assert!(!matches_ax(42, Some(42), old, None));
         assert!(!matches_ax(42, Some(42), old, Some(now)));
         assert!(matches_ax(42, Some(42), now, Some(now)));
         for number in [None, Some(142), Some(-1)] {

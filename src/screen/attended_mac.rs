@@ -522,6 +522,9 @@ fn done(tree: Option<String>, evidence: Value) -> Value {
 }
 
 fn refuse(why: &Refusal, state: State) -> Value {
+    if matches!(why, Refusal::NoAccess | Refusal::NoRecording) {
+        return json!({ "ok": false, "reason": why.words(), "code": why.code() });
+    }
     json!({ "ok": false, "reason": why.words(), "evidence": { "code": why.code(), "state": state.word() } })
 }
 
@@ -1519,6 +1522,11 @@ fn handle_in(session: &mut Session, mac: &mut impl Mac, request: &Value) -> Valu
         Op::Replay => act(session, mac, &request, true),
     };
     served.unwrap_or_else(|why| {
+        if matches!(why, Refusal::NoAccess | Refusal::NoRecording | Refusal::WrongTree | Refusal::NoWindow | Refusal::Interrupted | Refusal::Expired) {
+            session.pictures.forget_all();
+            *session.mark() = None;
+            session.interlock.cell().epoch += 1;
+        }
         if matches!(request.op, Op::Act | Op::Replay) {
             // The code only: what an agent wrote never goes into the person's log.
             mac.note(&format!("attended: refused {}", why.code()));
@@ -2700,10 +2708,8 @@ fn ready(mac: &impl Mac, interlock: &Interlock, window: &Window, seen: &Look, en
 /// each with a scale that is known; and every place of the element that a person would look at is on a screen and shows this window and
 /// no other.
 fn seeable(window: &Window, seen: &Look, entry: &TreeRef, now: &Scene) -> Result<(), Refusal> {
-    let here = now
-        .windows
-        .iter()
-        .find(|one| one.id == window.id && one.pid == window.pid && one.visible())
+    let here = target::unique(&now.windows, window.id, |one| one.id)
+        .filter(|one| one.pid == window.pid && one.visible())
         .ok_or(Refusal::NoWindow)?;
     if !same_place(here, window, 0.5) {
         return Err(Refusal::Stale);
@@ -2865,7 +2871,23 @@ fn act(session: &mut Session, mac: &mut impl Mac, request: &Request, replay: boo
     let meant = |found: &Found| {
         interlock.unchanged_since(epoch) && is_the_window(&window, found.window_number, found.window_frame) && is_the_element(entry, &found.element)
     };
-    if mac.press(&window, &entry.path, &meant).map_err(Refusal::Platform)? == Pressed::Another {
+    if !mac.can_control() {
+        return Err(Refusal::NoAccess);
+    }
+    if mac.now_ms() >= armed.ends_at {
+        return Err(Refusal::Expired);
+    }
+    let pressed = mac.press(&window, &entry.path, &meant);
+    if !mac.can_control() {
+        return Err(Refusal::NoAccess);
+    }
+    if !interlock.unchanged_since(epoch) {
+        return Err(Refusal::Interrupted);
+    }
+    if mac.now_ms() >= armed.ends_at {
+        return Err(Refusal::Expired);
+    }
+    if pressed.map_err(Refusal::Platform)? == Pressed::Another {
         // Nothing was pressed: another element or window stood there, or the person came in, and then it is told as that.
         return Err(if interlock.unchanged_since(epoch) { Refusal::Stale } else { Refusal::Interrupted });
     }
@@ -2938,7 +2960,7 @@ fn resume(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resul
 /// (`allow_resume`) lets it go, and `resume` and every action still need the window's app to have the keyboard, so a window that lost it again is paused again and not worked. A person who takes the
 /// control back while the app is asked for ends it at once.
 fn bring_forward_in(session: &mut Session, mac: &mut impl Mac) -> Result<(), Refusal> {
-    let (state, _) = session.interlock.read();
+    let (state, epoch) = session.interlock.read();
     if session.armed.as_ref().is_some_and(|armed| mac.now_ms() >= armed.ends_at) {
         session.clear();
         mac.unwatch();
@@ -2960,15 +2982,33 @@ fn bring_forward_in(session: &mut Session, mac: &mut impl Mac) -> Result<(), Ref
     }
     let window = live_window(armed, mac, &session.registry)?;
     let interlock = session.interlock.clone();
-    let lease_is_live = || matches!(interlock.read().0, State::Running | State::Paused(_));
-    mac.bring_forward(&window, &lease_is_live).map_err(Refusal::Platform)?;
+    let lease_is_live = || interlock.read() == (state, epoch);
+    if !mac.can_control() {
+        return Err(Refusal::NoAccess);
+    }
+    if !lease_is_live() || mac.now_ms() >= armed.ends_at {
+        return Err(Refusal::Interrupted);
+    }
+    let raised = mac.bring_forward(&window, &lease_is_live);
     // The person's hands, or a stop, came while it was asked: nothing is gone on with, and the lease is as the person left it.
     match interlock.read().0 {
         State::Revoked => return Err(Refusal::Revoked),
         State::Idle => return Err(Refusal::Interrupted),
         State::Running | State::Paused(_) => {}
     }
-    if !has_the_keyboard(mac, &mac.front(), &window)? {
+    if !mac.can_control() {
+        return Err(Refusal::NoAccess);
+    }
+    raised.map_err(Refusal::Platform)?;
+    still_the_window(armed, mac, &session.registry, &window)?;
+    let focused = has_the_keyboard(mac, &mac.front(), &window);
+    if !mac.can_control() {
+        return Err(Refusal::NoAccess);
+    }
+    if !lease_is_live() || mac.now_ms() >= armed.ends_at {
+        return Err(Refusal::Interrupted);
+    }
+    if !focused? {
         return Err(Refusal::Platform(format!("{} did not come to the front", window.app)));
     }
     mac.note(&format!("attended: brought {} to the front at the person's word", window.app));
@@ -3054,10 +3094,13 @@ impl Mac for RealMac {
         platform::window_focused(window)
     }
     fn bring_forward(&mut self, window: &Window, wanted: &dyn Fn() -> bool) -> Result<(), String> {
-        let focused = platform::bring_forward(window)?;
+        if !wanted() || !platform::can_control() {
+            return Err("The shared window is no longer available".into());
+        }
+        let focused = platform::bring_forward(window, &|| wanted() && platform::can_control())?;
         // The system brings an app forward a moment after it says yes: the keyboard is looked at until it is this app's, for half a second at the most, and not at all once the lease is over.
         for _ in 0..FORWARD_LOOKS {
-            if !wanted() {
+            if !wanted() || !platform::can_control() {
                 return Err("The shared window is no longer available".to_string());
             }
             if platform::front().and_then(|front| front.pid) == Some(window.pid) && focused() {
@@ -3077,7 +3120,7 @@ impl Mac for RealMac {
         platform::tree(window, depth)
     }
     fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Found) -> bool) -> Result<Pressed, String> {
-        platform::press_element_if(window, path, meant)
+        platform::press_element_if(window, path, &|found| platform::can_control() && meant(found))
     }
     fn can_record(&self) -> bool {
         platform::can_record()
@@ -3880,7 +3923,7 @@ pub(crate) mod tests {
                     ..AxNode::default()
                 },
             };
-            if !meant(&found) {
+            if !self.control || !meant(&found) {
                 return Ok(Pressed::Another);
             }
             if !node.can_press {
@@ -4482,7 +4525,7 @@ pub(crate) mod tests {
     }
 
     fn code(reply: &Value) -> &str {
-        reply["evidence"]["code"].as_str().unwrap_or("")
+        reply.get("code").or_else(|| reply.get("evidence")?.get("code")).and_then(Value::as_str).unwrap_or("")
     }
 
     /// A request of the agent for the lease of `bound`, as the host writes it, with what the agent said beside it.
@@ -5234,14 +5277,31 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn lost_access_during_the_walk_requires_a_new_frame_after_recovery() {
+        let mut rig = Rig::armed(true);
+        let frame = rig.frame();
+        let request = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+        rig.fixture.while_the_path_is_walked = Some(Box::new(|fixture| fixture.control = false));
+        let denied = rig.ask(request.clone());
+        assert_eq!(code(&denied), "no_accessibility");
+        assert!(denied.get("evidence").is_none());
+        rig.fixture.control = true;
+        assert_eq!(code(&rig.ask(request)), "stale_frame");
+        assert!(rig.fixture.pressed.is_empty());
+        assert_eq!(rig.act(json!({ "ref": 5 }))["ok"], true);
+    }
+
+    #[test]
     fn a_window_that_moved_while_it_was_looked_at_is_not_acted_on() {
         let mut rig = Rig::armed(true);
-        // An act reads the windows three times: for its own look, for the check of the window, and for the screen just before the action.
+        // Finish both preview reads before scheduling movement at the final scene check.
+        let frame = rig.frame();
         let reads = rig.fixture.windows_read.get();
-        rig.fixture.window_moves_at.set(Some(reads + 3));
-        let reply = rig.act(json!({ "ref": 5 }));
+        rig.fixture.window_moves_at.set(Some(reads + 2));
+        let request = rig.request("act", json!({ "frame": frame, "selector": { "ref": 5 }, "action": "press" }));
+        let reply = rig.ask(request);
         assert_eq!(code(&reply), "stale_frame", "{reply}");
-        assert_eq!(rig.fixture.windows_read.get(), reads + 3, "it was the screen just before the action that showed the move");
+        assert_eq!(rig.fixture.windows_read.get(), reads + 2, "it was the screen just before the action that showed the move");
         assert!(rig.fixture.pressed.is_empty());
         // Where it is now is where the next look finds it.
         rig.fixture.window_moves_at.set(None);
@@ -5418,7 +5478,8 @@ pub(crate) mod tests {
             .collect();
         used.sort_unstable();
         used.dedup();
-        assert_eq!(used, ["can_control", "can_record", "capture", "front", "press_element_if", "resize", "tree", "windows"]);
+        // The host can raise the shared window and verify its focus. Bounded captures use capture::window.
+        assert_eq!(used, ["bring_forward", "can_control", "can_record", "front", "press_element_if", "resize", "tree", "window_focused", "windows"]);
         // And what it is given to do with the computer is only this. MENDED to the new fact (a screen is given as bytes and never as a file, and
         // nothing is pictured while a password may be being typed): `display_picture` is gone, `display_png` and `secure_input` are new, and
         // both only read: neither moves the mouse, types or posts anything. MENDED again for a window given as bytes: `window_png` is new and
@@ -5433,6 +5494,7 @@ pub(crate) mod tests {
         assert_eq!(
             names,
             [
+                "bring_forward",
                 "can_control",
                 "can_record",
                 "can_watch",
@@ -5450,6 +5512,7 @@ pub(crate) mod tests {
                 "unwatch",
                 "watch",
                 "watching",
+                "window_focused",
                 "window_picture",
                 "window_png",
                 "windows"
