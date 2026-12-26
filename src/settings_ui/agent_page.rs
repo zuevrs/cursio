@@ -166,7 +166,7 @@ pub(in crate::settings_ui) struct AgentPage {
     /// The Thread that Settings was opened from: its agent and the chips it holds, so that the rows of that agent say what the Thread uses. What a Thread that runs holds is what
     /// it began with, so this is taken when the window opens and again when a door of a Thread asks for the page of its agent (`Shell::open_agent_settings`), never while the page is open.
     thread: Option<(VendorId, Vec<crate::chat::Setting>)>,
-    pub(super) profile: Option<(VendorId, String)>,
+    pub(in crate::settings_ui) profile: Option<(VendorId, String)>,
     /// Whether the agents that are not installed are listed (`list`): they are folded behind one line while some agent is here, and a person who looks for one opens it.
     missing_shown: bool,
     _task: Option<Task<()>>,

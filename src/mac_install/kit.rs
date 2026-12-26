@@ -136,7 +136,7 @@ pub(crate) fn restart_after_failure(root: &Path, dmg: &Path, version: &str, fetc
     let other_tried = other.join("tried");
     update_tried::mark_at(&other_tried, old);
     let wait = |file: &Path| {
-        let until = Instant::now() + Duration::from_secs(30);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
         while !fs::read_to_string(file).is_ok_and(|s| s.ends_with('\n')) {
             assert!(Instant::now() < until, "{}", file.display());
             std::thread::sleep(Duration::from_millis(20));

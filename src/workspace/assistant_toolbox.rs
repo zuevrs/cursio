@@ -41,7 +41,7 @@ impl Workspace {
             return self.say_here(tr!("Open the assistant’s Thread and try again").to_string(), true, cx);
         }
         match kind {
-            Some(kind) => cx.emit(WorkspaceEvent::Customize(Some(*kind), Some(agent))),
+            Some(kind) => cx.emit(WorkspaceEvent::Customize(Some(kind), Some(agent))),
             None => cx.emit(WorkspaceEvent::Tools),
         }
     }
@@ -119,7 +119,7 @@ impl Workspace {
                 });
                 let (skills, commands): (Vec<_>, Vec<_>) = for_agent.partition(|item| item.kind == crate::library::NativeKind::Skill);
                 let commands = commands.into_iter().filter(|item| item.kind == crate::library::NativeKind::Command);
-                let shortcuts = names::unique(skills.iter().chain(commands.clone()).map(|item| item.name.clone()));
+                let shortcuts = names::unique(skills.iter().map(|item| item.name.clone()).chain(commands.clone().map(|item| item.name)));
                 Some((
                     shortcuts,
                     names::local_files(skills.into_iter().map(|item| (item.name, item.project_scoped))),
@@ -181,7 +181,7 @@ impl Workspace {
                         choices.push((format!("{action} · {key}"), Door::Change(key, denied)));
                     }
                 } else {
-                    rows.push(Row(tr!("Cannot read assistant restrictions. Reopen to retry.").to_string(), "access-error", None));
+                    rows.push(Row(tr!("Assistant permissions are unavailable. Reopen to retry.").to_string(), "access-error", None));
                 }
                 let sections = [
                     (tr!("MCP servers reported by this Thread"), listed.then_some(servers)),
@@ -232,14 +232,14 @@ impl Workspace {
                                     Door::Change(key, denied) => {
                                         let result = access::toggle(expected.assistant.as_str(), key, *denied);
                                         let message = match result {
-                                            Err(_) => tr!("Could not change access. Reopen and try again."),
+                                            Err(_) => tr!("Access stayed the same. Reopen and try again."),
                                             Ok(()) if *denied => tr!("Block removed. Existing permissions still apply."),
                                             Ok(()) => tr!("Blocked for this assistant"),
                                         };
                                         this.say_here(message.to_string(), result.is_err(), cx);
                                         cx.notify();
                                     }
-                                    Door::Customize(kind) => cx.emit(WorkspaceEvent::Customize(Some(*kind), Some(agent))),
+                                    Door::Customize(kind) => cx.emit(WorkspaceEvent::Customize(Some(kind), Some(agent))),
                                     Door::Tools => cx.emit(WorkspaceEvent::Tools),
                                     Door::Agent => cx.emit(WorkspaceEvent::AgentSettings(agent)),
                                     Door::Back => this.focus_current(window, cx),

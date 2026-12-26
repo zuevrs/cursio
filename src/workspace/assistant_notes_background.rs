@@ -731,7 +731,7 @@ impl Workspace {
                 .filter(|item| review::same_run(Some(*receipt), item.status.last_run.as_ref().map(|run| run.n)))
                 .and_then(|item| waiting_operation(&item.status))
         {
-            self.notes_review_request(&id, *receipt, window, cx);
+            self.notes_review_request(&id, *receipt, &op, window, cx);
         }
         // A trigger that is on wakes only while the window steps it (`delegate/wake.rs`): turning it on, or putting it back, starts that where it is not running.
         if made.is_ok() && matches!(what, Do::TurnOn | Do::Resume) {
@@ -810,7 +810,7 @@ impl Workspace {
         let review = wake.status.last_run.as_ref().map(|run| run.n).zip(waiting_operation(&wake.status)).map(|(receipt, op)| {
             let id = wake.status.id.clone();
             self.notes_button(format!("assistant-notes-wake-review-{at}"), tr!("Review request"), widgets::Kind::Primary, cx, move |this, window, cx| {
-                this.notes_review_request(&id, receipt, window, cx);
+                this.notes_review_request(&id, receipt, &op, window, cx);
             })
         });
         let changed = wake.preview.as_ref().is_ok_and(|preview| preview.differs.is_some() || preview.first == First::Paused(Pause::Changed));

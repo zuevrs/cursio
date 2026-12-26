@@ -192,8 +192,8 @@ pub(super) fn marker_for(app: &Path, version: &str) -> std::io::Result<String> {
         use std::os::unix::fs::MetadataExt as _;
         Ok(format!("{version}\n{}:{}\n", meta.dev(), meta.ino()))
     }
-    #[cfg(not(unix))]
-    Ok(format!("{version}\n"))
+    #[cfg(windows)]
+    Err(std::io::ErrorKind::Unsupported.into())
 }
 
 pub fn came_up(root: &Path, own: &str) -> bool {

@@ -13065,7 +13065,6 @@ Review the check-in for {place}. Add saves it without turning it on. Try once op
 Search assistants	Поиск ассистентов
 Search assistants again	Повторите поиск ассистентов
 Reported MCP servers	Заявленные серверы MCP
-Retry in the Thread after signing in. If the agent is unavailable, check its program and retry.	После входа повторите попытку в Треде. Если агент недоступен, проверьте его программу и повторите попытку.
 Other Threads	Другие Треды
 Latest completed task	Последняя завершённая задача
 Select a local agent program to check it.	Для проверки выберите локальную программу агента.
@@ -13164,15 +13163,15 @@ Name taken. Enter a new name in the draft.	Имя занято. Введите �
 Clear template from clipboard	Удалить шаблон из буфера обмена
 Clipboard changed. Review the template again.	Буфер обмена изменился. Проверьте шаблон ещё раз.
 Template removed from clipboard	Шаблон удалён из буфера обмена
-Check microphone access and the selected input and output in System Settings, then start a new call.	Проверьте доступ к микрофону и выбранные устройства ввода и вывода в системных настройках, затем начните новый звонок.
+Check microphone access and the selected audio devices, then start a new call.	Проверьте доступ к микрофону и выбранные устройства ввода и вывода в системных настройках, затем начните новый звонок.
 Complete sign-in in the new tab.	Завершите вход в новой вкладке.
-If you canceled, choose Sign in again. After signing in, return to the original Thread and retry. Refresh updates limits only.	Если вы отменили вход, выберите «Войти снова». После входа вернитесь в исходный тред и повторите попытку. Обновление проверяет только лимиты.
-Thread actions	Действия с тредом
-Refresh Thread report	Обновить сведения о треде
+If you canceled, choose Sign in again. After signing in, return to the original Thread and retry. Refresh updates limits only.	Если вы отменили вход, выберите «Войти снова». После входа вернитесь в исходный Тред и повторите попытку. Обновление проверяет только лимиты.
+Thread actions	Действия с Тредом
+Refresh Thread report	Обновить сведения о Треде
 Unblock	Разблокировать
-Cannot read assistant restrictions. Reopen to retry.	Не удалось прочитать ограничения ассистента. Откройте меню снова.
+Assistant permissions are unavailable. Reopen to retry.	Не удалось прочитать ограничения ассистента. Откройте меню снова.
 This assistant · Slash commands and MCP permission requests	Этот ассистент · Команды с / и запросы разрешений MCP
-Could not change access. Reopen and try again.	Не удалось изменить доступ. Откройте меню и повторите попытку.
+Access stayed the same. Reopen and try again.	Не удалось изменить доступ. Откройте меню и повторите попытку.
 Block removed. Existing permissions still apply.	Блокировка снята. Действующие разрешения сохранены.
 Blocked for this assistant	Заблокировано для этого ассистента
 Blocked in assistant settings	Заблокировано в настройках ассистента

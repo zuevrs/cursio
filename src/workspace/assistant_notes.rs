@@ -124,7 +124,7 @@ pub(super) struct Card {
     pub(super) view: View,
     /// The decisions as the file had them at the last look, and the assistants as they were then.
     pub(super) book: Book,
-    base: Rc<Snapshot>,
+    pub(super) base: Rc<Snapshot>,
     /// What wakes it, and how each stands now, as `Wake` said at the last look.
     pub(super) wakes: Vec<Wakes>,
     pub(super) expanded_wake: Option<TriggerId>,

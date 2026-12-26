@@ -628,10 +628,6 @@ fn output_active(last: Option<Instant>, now: Instant) -> bool {
 const DEVICE_CHANGED: &str = "Voice device changed";
 
 fn endpoints(host: &mut Pipe, stop: &AtomicBool) -> Result<(String, String)> {
-    #[cfg(feature = "gui")]
-    if matches!(crate::speech::standing().microphone, crate::speech::Grant::Refused | crate::speech::Grant::Restricted) {
-        return Err(DEVICE_CHANGED)
-    }
     let mut selected = |kind: &str| {
         let reply = host.exchange(json!({"type":"listDevices","kind":kind}), "deviceList", stop).map_err(|_| DEVICE_CHANGED)?;
         let devices = reply["devices"].as_array().ok_or(DEVICE_CHANGED)?;
@@ -693,6 +689,7 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
     println!("WebRTC connected");
     current(stop)?;
     host.until = Instant::now() + SECOND * 5;
+    if choice.has_access.is_some_and(|check| !check()) { return Err(DEVICE_CHANGED) }
     let (microphone, speaker) = endpoints(host, stop)?;
     choice.route.lock().map_err(|_| DEVICE_CHANGED)?.devices(&microphone, &speaker)?;
     host.until = Instant::now() + SECOND * 20;
@@ -725,6 +722,7 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
     while deadline.is_none_or(|limit| Instant::now() < limit) {
         current(stop)?;
         if checked.elapsed() >= SECOND {
+            if choice.has_access.is_some_and(|check| !check()) { return Err(DEVICE_CHANGED) }
             host.until = Instant::now() + SECOND * 2;
             verify_devices(host, stop, &microphone, &speaker)?;
             checked = Instant::now();

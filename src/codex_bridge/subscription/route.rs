@@ -6,6 +6,7 @@ use std::sync::Arc;
 #[derive(Default, Clone)]
 pub(crate) struct Choice {
     pub(super) voice: String,
+    pub(crate) has_access: Option<fn() -> bool>,
     pub(super) route: Arc<std::sync::Mutex<Route>>,
 }
 

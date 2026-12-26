@@ -334,6 +334,8 @@ impl Shell {
         direct.control = Some(WindowCall { thread: thread.clone(), call: seat.number, mark: None, until: now + Duration::from_secs(4) });
         direct.stage = Stage::Connecting;
         direct.preset = self.config.voice.subscription_voice.clone().into();
+        direct.preset.has_access = Some(|| !matches!(crate::speech::standing().microphone,
+            crate::speech::Grant::Refused | crate::speech::Grant::Restricted));
         direct.local_intro = seat.intro.take();
         seat.focus = Some(true);
         if share::command(&thread, command).is_err() { direct.fail(); }
@@ -353,6 +355,8 @@ impl Shell {
         if direct.stage != Stage::Offer { return }
         direct.stage = Stage::Connecting;
         direct.preset = self.config.voice.subscription_voice.clone().into();
+        direct.preset.has_access = Some(|| !matches!(crate::speech::standing().microphone,
+            crate::speech::Grant::Refused | crate::speech::Grant::Restricted));
         direct.local_intro = seat.intro.take();
         seat.focus = Some(true);
         direct.recipient = recipient;
