@@ -20,6 +20,8 @@
 //! WHAT IT KEEPS APART is what is easily taken for one: a run that was LEFT (nothing changed, a limit was used, the Computer was asleep) is no failure and is never told as one; a LIMIT counts runs
 //! and is never money; and spend that nobody reported is NOT NONE.
 
+mod interval;
+pub(super) use interval::save_interval;
 mod editor;
 mod review;
 mod recovery;
@@ -42,6 +44,12 @@ use crate::assistants::id::{AssistantId, BindingId, ProjectId};
 use crate::assistants::lines::agent_name;
 use crate::assistants::snapshot::Snapshot;
 use crate::design;
+
+const INSPECT: &str = tr_const!("Inspect recent Project changes and report risks and follow-up checks. Do not change files.");
+
+fn inspect_tasks() -> [&'static str; 2] {
+    [INSPECT, crate::i18n::text_for(crate::i18n::Lang::Ru, INSPECT)]
+}
 
 const CHECK_IN: &str = tr_const!("Summarize changes in this Project over the last four hours. Read only local commits and uncommitted changes. Skip generated files, formatting and repeats. If anything matters, briefly explain what changed and flag any risks in this Thread. Otherwise say nothing needs attention. Do not edit files or contact anyone.");
 
@@ -185,6 +193,11 @@ pub(super) trait Wake {
     fn original(&self, _id: &TriggerId) -> Option<crate::assistant_triggers::record::Trigger> {
         None
     }
+    /// Save a reviewed change without starting a trial or turning on the trigger.
+    fn reschedule(&self, _rule: &crate::assistant_triggers::record::Trigger, _brief: Option<&str>, _when: &'static str, _now: i64) -> Result<(), WakeFault> {
+        Err(WakeFault::Unsupported(tr!("This rule is unavailable. Reopen Background to refresh the list.")))
+    }
+
     /// The window verifies the same binding again while resolving the source of the new rule.
     fn make_bound(&self, who: &AssistantId, ask: Ask, _expected: &BindingId, now: i64) -> Result<TriggerId, WakeFault> {
         self.make(who, ask, now)
@@ -551,6 +564,10 @@ fn summary_of(wake: &Wakes, now: i64, acts: &[Do]) -> Vec<(String, Say)> {
         };
         rows.push((schedule, Say::Plain));
         rows.push((preview.folder.clone(), Say::Quiet));
+        if matches!(&preview.waits, Waits::Files { .. }) && status.looked.looks > 0 {
+            rows.push((tr_f!("File checks this session · {quiet} of {total} skipped without a request",
+                quiet = status.looked.quiet, total = status.looked.looks), Say::Quiet));
+        }
         if matches!(&preview.who, Who::Cannot(crate::assistant_triggers::door::Barred::Changed(_))) && preview.made_in.binding.is_some() {
             rows.push((tr!("If the original Thread ended, copy to draft in the same Project. Review the draft, then remove the old rule before adding its replacement.").to_string(), Say::Warn));
         }
@@ -765,7 +782,35 @@ impl Workspace {
         cx.notify();
     }
 
-    /// One trigger: its name and how it stands, the buttons that its state allows, and its lines.
+    /// An expanded rule belongs to the selected assistant, Project and original Thread.
+    fn notes_change_interval(&mut self, rule: &crate::assistant_triggers::record::Trigger, when: &'static str, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        let Some(owner) = card.whose_lines() else { return };
+        if owner.assistant != rule.assistant || owner.project != rule.project
+            || Some(&owner.binding) != rule.source.binding.as_ref()
+            || card.expanded_wake.as_ref() != Some(&rule.id)
+            || whose_of(&self.assistants.store.read(), &card.id, Some(&rule.project)).as_ref() != Some(&owner)
+        {
+            self.notes_reload();
+            if let Some(card) = self.assistants.notes.card.as_mut() {
+                card.fault = Some(tr!("The original Thread ended. Review the task in the current Thread before adding it.").to_string());
+            }
+            cx.notify();
+            return;
+        }
+        let replacement = check_in_tasks().contains(&rule.brief.trim()).then(|| tr!(INSPECT));
+        let result = self.assistants.notes.wake.reschedule(rule, replacement, when, self.notes_now());
+        self.notes_reload();
+        if let Some(card) = self.assistants.notes.card.as_mut() {
+            card.fault = result.err().map(|error| wake_fault_words(&error));
+            if card.fault.is_none() {
+                self.say_plain_here(tr!("Schedule changed. Try it once before turning it on.").to_string(), cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// A trigger and the actions available in its current state.
     fn notes_wake_block(&self, wake: &Wakes, at: usize, moment: i64, expanded: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let ink = |say: Say| match say {
@@ -857,9 +902,34 @@ impl Workspace {
             .chain([details, copy])
             .collect();
         let buttons = div().flex().flex_wrap().items_center().gap(px(design::XS)).children(acts);
-        let instructions = self.assistants.notes.card.as_ref().and_then(|card| card.inspected_rule.as_ref())
-            .filter(|rule| expanded && rule.id == wake.status.id && rule.assistant == wake.status.assistant && rule.revision == wake.status.revision)
-            .map(|rule| Self::notes_line(rule.brief.clone(), theme.text));
+        let inspected = self.assistants.notes.card.as_ref().and_then(|card| card.inspected_rule.as_ref())
+            .filter(|rule| expanded && rule.id == wake.status.id && rule.assistant == wake.status.assistant && rule.revision == wake.status.revision);
+        let instructions = inspected.map(|rule| Self::notes_line(rule.brief.clone(), theme.text));
+        let change = inspected.filter(|rule| {
+            rule.access == Access::Read && rule.tz.is_none()
+                && matches!(wake.status.said, Said::Off | Said::PausedByYou)
+                && self.assistants.notes.card.as_ref().and_then(|card| card.whose_lines())
+                    .is_some_and(|owner| owner.project == rule.project && Some(&owner.binding) == rule.source.binding.as_ref())
+                && (check_in_tasks().contains(&rule.brief.trim()) || inspect_tasks().contains(&rule.brief.trim()))
+        }).map(|rule| {
+            let options = [
+                ("hour", tr!("Hourly"), WHEN_HOURLY),
+                ("4h", tr!("Every 4 hours"), WHEN_FOUR_HOURS),
+                ("daily", tr!("Daily"), crate::assistant_triggers::event::WHEN_DAILY),
+                ("files", tr!("On file change"), WHEN_FILES),
+            ].into_iter().filter_map(|(key, label, when)| {
+                if rule.when == when { return None }
+                let saved = (*rule).clone();
+                Some(self.notes_button(format!("assistant-notes-interval-{at}-{key}"), label, widgets::Kind::Quiet, cx,
+                    move |this, _, cx| this.notes_change_interval(&saved, when, cx)))
+            }).collect::<Vec<_>>();
+            let replacement = check_in_tasks().contains(&rule.brief.trim()).then(|| {
+                Self::notes_line(tr_f!("The four-hour task will be replaced with: {task}", task = tr!(INSPECT)), theme.text)
+            });
+            let hint = tr!("Change schedule · Saves switched off and requires another trial. File changes watch src/** only.");
+            div().flex().flex_col().children(replacement).child(Self::notes_line(hint.to_string(), theme.text_dim))
+                .child(div().flex().flex_wrap().gap(px(design::XS)).children(options))
+        });
         let lines = expanded.then(|| lines_of(wake, moment)).into_iter().flatten()
             .filter(|line| !summary.contains(line))
             .map(|(words, say)| Self::notes_line(words, ink(say)));
@@ -877,21 +947,21 @@ impl Workspace {
             .child(buttons)
             .children(summary.iter().map(|(words, say)| Self::notes_line(words.clone(), ink(*say))))
             .children(instructions)
+            .children(change)
             .children(lines);
         probe::named(block, move || format!("assistant-notes-wake-{at}")).into_any_element()
     }
 
     // Read only on a press. Titles are shortened and two Projects can have the same title.
     // Include paused and inactive rules even if the original Thread has since closed.
-    fn notes_existing_check_in(&self, who: &AssistantId, project: &ProjectId) -> Option<TriggerId> {
+    fn notes_existing_check_in(&self, who: &AssistantId, project: &ProjectId, cadence: &str, tasks: &[&str]) -> Option<TriggerId> {
         let wake = &self.assistants.notes.wake;
-        let tasks = check_in_tasks();
         wake.inspect(who, self.notes_now()).into_iter()
-            .filter(|item| item.status.when == WHEN_FOUR_HOURS && item.status.said != Said::Done)
+            .filter(|item| item.status.when == cadence && item.status.said != Said::Done)
             .find_map(|item| {
                 let rule = wake.original(&item.status.id)?;
                 (&rule.assistant == who && &rule.project == project && rule.access == Access::Read
-                    && editor::same_check_in(&rule.when, &rule.brief, WHEN_FOUR_HOURS, &tasks)).then_some(rule.id)
+                    && editor::same_check_in(&rule.when, &rule.brief, cadence, tasks)).then_some(rule.id)
             })
     }
 
@@ -900,17 +970,21 @@ impl Workspace {
         if let Some(card) = self.assistants.notes.card.as_mut() {
             card.inspected_rule = self.assistants.notes.wake.original(&id);
             card.expanded_wake = Some(id);
-            card.fault = Some(tr!("This Project already has a four-hour check-in. Review its status above. Your draft is still here.").to_string());
+            card.fault = Some(tr!("This Project already has this check-in. Review its status above. Your draft is still here.").to_string());
         }
         cx.notify();
     }
 
-    fn notes_check_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn notes_check_in(&mut self, cadence: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_ref() else { return };
         let Making::Ready(project) = card.making() else { return };
-        let existing = self.notes_existing_check_in(&card.id, &project);
-        let task = tr!(CHECK_IN);
-        let choice = editor::check_in(card.when.read(cx).text(), card.what.read(cx).text(), WHEN_FOUR_HOURS, task, existing);
+        let (task, tasks) = if cadence == WHEN_FOUR_HOURS { (tr!(CHECK_IN), check_in_tasks()) } else { (tr!(INSPECT), inspect_tasks()) };
+        let existing = self.notes_existing_check_in(&card.id, &project, cadence, &tasks);
+        let schedule = card.when.read(cx).text();
+        let instructions = card.what.read(cx).text();
+        let choice = editor::choose_preset(schedule, instructions, cadence, task, existing, [
+            (WHEN_FOUR_HOURS, check_in_tasks()), (WHEN_FILES, inspect_tasks()),
+        ]);
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
         match choice {
             editor::CheckIn::Existing(id) => return self.notes_review_existing(id, cx),
@@ -920,7 +994,7 @@ impl Workspace {
             editor::CheckIn::Fill | editor::CheckIn::Review => {
                 card.fault = None;
                 if matches!(choice, editor::CheckIn::Fill) {
-                    card.when.update(cx, |field, cx| field.preset(WHEN_FOUR_HOURS, window, cx));
+                    card.when.update(cx, |field, cx| field.preset(cadence, window, cx));
                     card.what.update(cx, |field, cx| field.preset(task, window, cx));
                 }
                 let focus = card.what.read(cx).focus.clone();
@@ -955,8 +1029,8 @@ impl Workspace {
             return;
         }
         // make_bound still checks exact duplicates under the backend lock.
-        if editor::same_check_in(&when, &brief, WHEN_FOUR_HOURS, &check_in_tasks())
-            && let Some(id) = self.notes_existing_check_in(&who, &project)
+        if let Some(tasks) = [check_in_tasks(), inspect_tasks()].into_iter().find(|tasks| tasks.contains(&brief.as_str()))
+            && let Some(id) = self.notes_existing_check_in(&who, &project, &when, &tasks)
         {
             self.notes_review_existing(id, cx);
             return;
@@ -1081,8 +1155,11 @@ impl Workspace {
             return note(first_talk_words(own), "assistant-notes-wake-first");
         }
         let caption = Self::notes_line(add_words(own, place), theme.text);
-        let check_in = self.notes_button("assistant-notes-wake-check-in".to_string(), tr!("Project check-in every 4 hours"), widgets::Kind::Secondary, cx,
-            |this, window, cx| this.notes_check_in(window, cx));
+        let label = if own { tr!("Folder check-in every 4 hours") } else { tr!("Project check-in every 4 hours") };
+        let check_in = self.notes_button("assistant-notes-wake-check-in".to_string(), label, widgets::Kind::Secondary, cx,
+            |this, window, cx| this.notes_check_in(WHEN_FOUR_HOURS, window, cx));
+        let changes = self.notes_button("assistant-notes-wake-changes".to_string(), tr!("Only when src/** changes"), widgets::Kind::Secondary, cx,
+            |this, window, cx| this.notes_check_in(WHEN_FILES, window, cx));
         let when = self.notes_well(&card.when, "assistant-notes-wake-when", window, cx);
         let times: Vec<gpui_kit::AnyElement> = [
             ("weekdays", tr!("Weekdays"), WHEN_WEEKDAYS),
@@ -1096,7 +1173,7 @@ impl Workspace {
             .map(|(key, words, text)| self.notes_button(format!("assistant-notes-wake-when-{key}"), words, widgets::Kind::Quiet, cx, move |this, window, cx| this.notes_preset_when(text, window, cx)))
             .collect();
         let tasks: Vec<_> = [
-            ("inspect", tr!("Inspect changes"), tr!("Inspect recent Project changes and report risks and follow-up checks. Do not change files.")),
+            ("inspect", tr!("Inspect changes"), tr!(INSPECT)),
             ("memory", tr!("Review memory"), tr!("Review saved decisions for outdated or conflicting guidance. Suggest corrections without changing memory or files.")),
         ].into_iter().map(|(key, label, text)| {
             self.notes_button(format!("assistant-notes-wake-task-{key}"), label, widgets::Kind::Quiet, cx,
@@ -1106,24 +1183,33 @@ impl Workspace {
         let add = self.notes_button("assistant-notes-wake-add".to_string(), tr!("Add"), widgets::Kind::Primary, cx, |this, window, cx| this.notes_make_wake(window, cx));
         let schedule = card.when.read(cx).text().trim();
         let instructions = card.what.read(cx).text().trim();
+        use crate::assistant_triggers::event::Source;
+        let mut behavior = None;
         let preview = (!schedule.is_empty()).then(|| {
-            use crate::assistant_triggers::event::Source;
             let (words, ink) = match Source::parse(schedule) {
                 Ok(Source::Time(spec)) => {
+                    behavior = Some(tr!("Timed checks can request a run even without changes."));
                     let zone = crate::zone::Zone::local();
                     match crate::schedule::next_after(&spec, self.notes_now(), &zone) {
                         Some(at) => (tr_f!("If turned on now · Next: {time}", time = precise_time(&zone, at)), theme.text_dim),
                         None => (tr!("No moment is left").to_string(), theme.warn),
                     }
                 }
-                Ok(Source::Files { glob, .. }) => (tr_f!("Watch for changes in {pattern}", pattern = glob), theme.text_dim),
+                Ok(Source::Files { glob, .. }) => {
+                    behavior = Some(tr!("Unchanged files skip the request. A manual trial still asks for approval."));
+                    (tr_f!("Watch for changes in {pattern}", pattern = glob), theme.text_dim)
+                }
                 Ok(Source::Github(_)) => (tr!("Choose a time or a file change in this window.").to_string(), theme.warn),
                 Err(error) => (wake_fault_words(&error), theme.warn),
             };
             Self::notes_line(words, ink)
         });
-        let review = (schedule == WHEN_FOUR_HOURS && instructions == tr!(CHECK_IN)).then(|| {
+        let fixed = check_in_tasks().contains(&instructions);
+        let review = (fixed || inspect_tasks().contains(&instructions)).then(|| {
             Self::notes_line(tr_f!("Review the check-in for {place}. Add saves it without turning it on. Try once opens a request in the original Thread. Approve it there, review the result, then choose Turn on.", place = place), theme.text)
+        });
+        let mismatch = (fixed && schedule != WHEN_FOUR_HOURS).then(|| {
+            Self::notes_line(tr!("This task always looks back four hours. Adjust the instructions to match the schedule.").to_string(), theme.warn)
         });
         let task = (!instructions.is_empty()).then(|| Self::notes_line(instructions.to_string(), theme.text));
         let quota = crate::assistant_triggers::record::Quota::default();
@@ -1139,7 +1225,7 @@ impl Workspace {
             .bg(design::wash(&theme))
             .shaped(design::Form::Control)
             .child(caption)
-            .child(div().flex().flex_wrap().child(check_in))
+            .child(div().flex().flex_wrap().gap(px(design::XS)).child(check_in).child(changes))
             .child(div().flex().flex_wrap().items_center().gap(px(design::XS)).children(times))
             .child(when)
             .child(Self::notes_line(tr!("Task · Templates append to your instructions").to_string(), theme.text_dim))
@@ -1148,6 +1234,8 @@ impl Workspace {
             .child(Self::notes_line(tr!("Preview").to_string(), theme.text))
             .children(review)
             .children(preview)
+            .children(mismatch)
+            .children(behavior.map(|words| Self::notes_line(words.to_string(), theme.text_dim)))
             .children(task)
             .child(Self::notes_line(limits, theme.text_dim))
             .child(Self::notes_line(tr!("Add saves an inactive rule. Approving a trial or a later request may cost money.").to_string(), theme.text_dim))

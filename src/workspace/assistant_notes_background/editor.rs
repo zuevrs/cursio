@@ -83,3 +83,39 @@ mod check_in_tests {
         assert!(!matches("4h", "first with edits"));
     }
 }
+
+
+/// The two shortcuts can replace each other's untouched preview. As soon as a
+/// person edits either field the normal draft protection takes precedence.
+pub(super) fn choose_preset<T>(
+    when: &str,
+    what: &str,
+    cadence: &str,
+    task: &str,
+    existing: Option<T>,
+    presets: [(&str, [&str; 2]); 2],
+) -> CheckIn<T> {
+    let choice = check_in(when, what, cadence, task, existing);
+    if matches!(choice, CheckIn::Keep) && presets.iter().any(|(time, texts)| when == *time && texts.contains(&what)) {
+        CheckIn::Fill
+    } else {
+        choice
+    }
+}
+
+#[cfg(test)]
+mod preset_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_complete_unedited_preset_can_be_switched() {
+        let choose = |when, what, saved| choose_preset(when, what, "files", "inspect", saved,
+            [("4h", ["summary", "translated"]), ("files", ["inspect", "translated inspection"])]);
+        assert_eq!(choose("4h", "translated", None), CheckIn::Fill);
+        assert_eq!(choose("4h", "summary", Some(3)), CheckIn::Existing(3));
+        assert_eq!(choose("files", "inspect", None), CheckIn::Review);
+        assert_eq!(choose("daily", "summary", None), CheckIn::Keep);
+        assert_eq!(choose("4h", "summary ", None), CheckIn::Keep);
+        assert_eq!(choose("4h", "custom", None), CheckIn::Keep);
+    }
+}
