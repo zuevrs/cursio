@@ -660,6 +660,8 @@ fn a_thread_with_nothing_written_is_told_in_one_voice_whether_the_switch_or_the_
 
 #[gpui_kit::test]
 fn resume_keeps_an_unsent_file_in_the_replacement_field(cx: &mut TestAppContext) {
+    use crate::vendors::session_actions::{Route, Said};
+    let declared = || chat::Event::Declared { said: Said::starting(1, "codex", Route::Acp) };
     let drafts = crate::testkit::scrollsave::use_test_draft_dir("resume-field");
     let dir = folder("resume-field");
     let root = dir.join("project");
@@ -675,6 +677,7 @@ fn resume_keeps_an_unsent_file_in_the_replacement_field(cx: &mut TestAppContext)
         ws.chat_changed(5825, window, cx);
         let pane = &ws.panes[&5825];
         pane.terminal.update(cx, |term, cx| term.hears(&[
+            declared(),
             chat::Event::User { text: "previous turn".into(), queued: false, files: Vec::new() },
             chat::Event::Said { text: "reply".into(), fresh: true },
             chat::Event::Over,
@@ -711,12 +714,25 @@ fn resume_keeps_an_unsent_file_in_the_replacement_field(cx: &mut TestAppContext)
             terminal.hears(&[
                 chat::Event::Reset,
                 chat::Event::Hello {
+                    who: product.name().into(), cwd: root.to_string_lossy().into_owned(), ready: false, session: None,
+                },
+                chat::Event::Hello {
                     who: product.name().into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: Some("fresh-5825".into()),
                 },
             ], cx);
         });
         ws.chat_told(next, window, cx);
-        ws.chat_told(next, window, cx);
+        let view = ws.panes[&next].chat.as_ref().unwrap().read(cx);
+        assert!(term.read(cx).chat().unwrap().awaiting_declaration);
+        assert!(view.draft(cx).is_empty() && view.attached().is_empty());
+        assert!(ws.panes[&next].resume_draft.is_some());
+    });
+    // The declaration can be a later frame. The terminal must wake the workspace on its own.
+    with(cx, handle, &workspace, |ws, _, cx| {
+        ws.panes[&next].terminal.update(cx, |terminal, cx| terminal.hears(&[declared(), declared()], cx));
+    });
+    with(cx, handle, &workspace, |ws, _, cx| {
+        let term = ws.panes[&next].terminal.clone();
         let view = ws.panes[&next].chat.as_ref().unwrap().read(cx);
         assert!(term.read(cx).chat().unwrap().ready);
         assert!(!term.read(cx).chat().unwrap().awaiting_declaration);

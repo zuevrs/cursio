@@ -1327,6 +1327,10 @@ impl Terminal {
             .then(|| self.chat.as_ref().map(|chat| chat.who.clone()))
             .flatten();
         let old_ready = self.chat.as_ref().is_some_and(|chat| chat.ready);
+        // A replay can announce a ready session before the account declaration.
+        // Notify the pane once when the missing owner becomes known, even if the session id stays put.
+        let owner_arrived = old_ready && matches!(&event, chat::Event::Declared { .. })
+            && self.chat.as_ref().is_some_and(|chat| chat.awaiting_declaration && !chat.over);
         let old_over = self.chat.as_ref().is_some_and(|chat| chat.over);
         let old_asleep = self.chat.as_ref().is_some_and(|chat| chat.asleep);
         let old_next_run = self.chat.as_ref().is_some_and(|chat| chat.next_run);
@@ -1443,6 +1447,7 @@ impl Terminal {
             || old_session != new_session
             || old_who != new_who
             || old_ready != new_ready
+            || owner_arrived
             || old_over != new_over
             || old_asleep != new_asleep
             || old_next_run != new_next_run
