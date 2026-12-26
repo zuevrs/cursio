@@ -8,6 +8,7 @@
 //! The doors are many (a message, a retry, a turn that waited, a report of a helper); the one look is in `begin_turn`, so none is missed.
 
 use super::*;
+use crate::agents::recovery::login::installation::Profile;
 
 pub(super) mod identity;
 mod authentication;
@@ -34,7 +35,7 @@ impl Watch {
 
     pub(super) fn verified_selection(&self) -> Option<Option<&Path>> {
         let original = self.began_with.as_deref();
-        self.matches_selection(original).then_some(original)
+        (self.profile_id.matches(original) && self.matches_selection(original)).then_some(original)
     }
 
 }
@@ -70,6 +71,7 @@ pub(super) struct Watch {
     /// The folder that was put in the environment of the process that runs, as `cli::start_agent_in` told it; none when no profile was in
     /// use when it began.
     began_with: Option<PathBuf>,
+    profile_id: Profile,
     /// The folder the agent works in, which its account is asked with: a project may have an account of its own (`accounts::use_for_project_in`). None asks for the one in use alone.
     folder: Option<PathBuf>,
 }
@@ -90,7 +92,8 @@ impl Engine {
     /// Tells the engine where the account profiles are, which agent they are for and what the process that runs was begun with: an agent
     /// that has no profiles, or whose account the person set in the environment of their own, is not watched and is never begun again.
     pub(crate) fn watch_account(&mut self, base: PathBuf, product: crate::sessions::Product, began_with: Option<PathBuf>) {
-        self.account = Some(Watch { base, product, began_with, folder: None });
+        let profile_id = Profile::at(began_with.as_deref());
+        self.account = Some(Watch { base, product, began_with, folder: None, profile_id });
     }
 
     /// Tells the engine the folder the agent works in, so that the account it looks for when a turn begins is the one that the project of that folder works on, where it has an account of its own.
@@ -111,6 +114,9 @@ impl Engine {
             self.recovery.replacement(watch.began_with.as_deref(), dir.as_deref());
             // Keep the mismatch latched for the pending login, but identify the
             // running process by its own profile for all subsequent work.
+            if watch.began_with != dir {
+                watch.profile_id = Profile::at(dir.as_deref());
+            }
             watch.began_with = dir;
         }
     }
@@ -406,6 +412,7 @@ impl Engine {
             Ok(began_with) => {
                 if let Some(watch) = self.account.as_mut() && self.switching.is_some() {
                     // The explicit handover above verified this exact target.
+                    watch.profile_id = Profile::at(began_with.as_deref());
                     watch.began_with = began_with;
                 } else {
                     self.began_with(began_with);
@@ -508,7 +515,7 @@ mod profile_tests {
         std::fs::create_dir_all(&base).unwrap();
         let state = base.join("accounts.json");
         for product in [Product::Claude, Product::Codex, Product::OpenCode] {
-            let watch = Watch { base: base.clone(), product, began_with: None, folder: None };
+            let watch = Watch { base: base.clone(), product, began_with: None, folder: None, profile_id: Profile::default() };
             std::fs::write(&state, b"{").unwrap();
             assert!(watch.verified_selection().is_none());
             std::fs::write(&state, b"{}").unwrap();

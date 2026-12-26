@@ -189,6 +189,25 @@ mod recovery;
 pub(super) use recovery::Recovery;
 
 impl Engine {
+    /// Revalidate before lending the terminal and before starting a replacement.
+    /// A rejected escape must not take the normal failed-login restart route.
+    pub(crate) fn login_blocked(&mut self, same_installation: bool, out: &mut Vec<Out>) -> bool {
+        let changed = self.profile_blocked(out);
+        if !changed && same_installation {
+            return false;
+        }
+        if self.signing.take().is_some() {
+            self.window(out, chat::Event::Login { on: false });
+        }
+        if changed {
+            return true;
+        }
+        self.retry_at = None;
+        self.return_pending(out);
+        self.fatal_offering(tr!("The agent program changed. Check the program in Settings and resume this Thread.").to_string(), None, false, out);
+        true
+    }
+
     /// Check both the program that actually started and the current project selection.
     /// Keep the old queue key until the unsent messages have gone back to the field.
     pub(super) fn profile_blocked(&mut self, out: &mut Vec<Out>) -> bool {
@@ -336,6 +355,25 @@ mod login_tests {
         assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::QueueDropped { texts, .. } if texts.iter().any(|text| text == "later"))));
         assert!(!talk.sent_methods().iter().any(|method| method == "session/prompt"));
         assert_ne!(talk.engine.session.as_deref(), Some("another"));
+    }
+
+    #[test]
+    fn reusing_the_selected_profile_name_during_login_rejects_the_late_result() {
+        let scratch = crate::testkit::scratch::Scratch::new("login-same-name");
+        let base = scratch.create().join("profiles");
+        let product = crate::sessions::Product::Codex;
+        crate::accounts::add_in(&base, product, "lab", 0).unwrap();
+        crate::accounts::use_profile_in(&base, product, "lab", 0).unwrap();
+        let original = crate::accounts::profile_dir_in(&base, product, "lab");
+        std::fs::create_dir_all(&original).unwrap();
+        let mut talk = expired();
+        talk.engine.watch_account(base.clone(), product, Some(original.clone()));
+        std::fs::rename(&original, base.join("moved")).unwrap();
+        std::fs::create_dir(&original).unwrap();
+        let before = talk.sent.len();
+        talk.ev(Ev::LoginDone(Ok(())));
+        assert_eq!(talk.sent.len(), before);
+        assert!(talk.engine.queue.is_empty());
     }
 
     #[test]

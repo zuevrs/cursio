@@ -1451,6 +1451,12 @@ pub(crate) fn has_exited_unreaped(pid: crate::os_process::Pid) -> bool {
 /// it answers it) `auth/status`, and ends the program and what it started. Nothing else is said to it: no session is asked for and
 /// no prompt is sent. Gives up after `within`.
 pub fn talk_within(launch: &Launch, within: Duration) -> Reply {
+    talk_in(launch, within, None)
+}
+
+/// Use the same profile directory as the selected agent. Never change the
+/// window's environment to make a one-off handshake.
+pub(crate) fn talk_in(launch: &Launch, within: Duration, profile: Option<(&str, &Path)>) -> Reply {
     let deadline = Instant::now() + within;
     let mut command = crate::os_exec::command(&launch.program);
     command
@@ -1462,6 +1468,9 @@ pub fn talk_within(launch: &Launch, within: Duration) -> Reply {
         .env("TERM", "dumb")
         .env("NO_COLOR", "1")
         .env("PATH", path_for_agents());
+    if let Some((key, folder)) = profile {
+        command.env(key, folder);
+    }
     // A program with no terminal of its own cannot disturb ours, and its group can be ended whole.
     crate::os_process::lead_session(&mut command);
     let mut child = match spawn_until(&mut command, deadline) {

@@ -2,6 +2,9 @@
 //! original program and cannot attest to a managed account's environment.
 use std::path::Path;
 
+#[path = "login/installation.rs"]
+pub(crate) mod installation;
+
 #[derive(Default)]
 pub(crate) enum StatusRead {
     #[default]

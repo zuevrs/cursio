@@ -1,4 +1,5 @@
 use super::*;
+use crate::agents::recovery::login::installation::{Installation, login_environment};
 use crate::os_process;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
@@ -1036,9 +1037,24 @@ pub(super) fn start_agent_logged(
     backlog: &Arc<Backlog>,
     traffic: Option<&'static super::traffic::Traffic>,
 ) -> std::io::Result<Agent> {
+    start_guarded(start, tx, backlog, traffic, None)
+}
+
+/// For a login replacement check the actual launch environment before
+/// claiming a warm process or spawning anything. Preserve it on fallback.
+fn start_guarded(
+    start: &Start,
+    tx: &mpsc::Sender<Ev>,
+    backlog: &Arc<Backlog>,
+    traffic: Option<&'static super::traffic::Traffic>,
+    original: Option<&Engine>,
+) -> std::io::Result<Agent> {
     use super::traffic::Way;
     let Start { command, omp_rpc, .. } = *start;
     let mut built = agent_command(start);
+    if original.is_some_and(|engine| !engine.same_process_profile(built.account.as_deref())) {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
     // An adapter that was started ahead and asked `initialize` (`warm`) is taken in place of a spawn when it is the one this start would have made: the same line to
     // say first and the same program, folder and environment. Anything else is a start as it always was.
     let taken = if start.direct { super::warm::claim(&built, start) } else { None };
@@ -1055,7 +1071,7 @@ pub(super) fn start_agent_logged(
             let mut child = match crate::catalogue::spawn_until(&mut built.cmd, std::time::Instant::now() + std::time::Duration::from_millis(500)) {
                 Ok(child) => child,
                 // `node` or the file went away since the look: the line that was given runs, as it did before.
-                Err(_) if built.bin_dir.is_some() => return start_agent_logged(&Start { direct: false, ..*start }, tx, backlog, traffic),
+                Err(_) if built.bin_dir.is_some() => return start_guarded(&Start { direct: false, ..*start }, tx, backlog, traffic, original),
                 // A folder that is gone fails the start in the system's words about a path, which name no folder (`io_words::start_failure_in`).
                 Err(error) => return Err(crate::io_words::start_failure_in(start.cwd, error)),
             };
@@ -1507,7 +1523,7 @@ fn waited_for(rx: &mpsc::Receiver<Ev>, within: Duration, over: impl Fn() -> bool
 /// and waits for it to end: this program lends the terminal as a shell lends it to what it runs, and what comes of it is
 /// its exit status, which is 0 when they are signed in. A signal for it (Ctrl-C) is not one for this program. A way that names
 /// a program of its own (`program`) runs that one, with `args` and none of the line `command` that the agent is started with.
-fn sign_in_here(command: &[String], program: Option<&str>, cwd: &Path, args: &[String], env: &[(String, String)]) -> Result<(), String> {
+fn sign_in_here(bound: LoginTarget, command: &[String], program: Option<&str>, cwd: &Path, args: &[String], env: &[(String, String)]) -> Result<(), String> {
     // Windows has no SIGQUIT and meets Ctrl-C as a console event: no handler is registered there until M4, so nothing is put in place or back.
     // SAFETY: the handler does nothing, which is safe in one; both are set before the program is, and put back after.
     #[cfg(unix)]
@@ -1515,7 +1531,7 @@ fn sign_in_here(command: &[String], program: Option<&str>, cwd: &Path, args: &[S
         libc::signal(libc::SIGINT, left_to_the_login as *const () as libc::sighandler_t);
         libc::signal(libc::SIGQUIT, left_to_the_login as *const () as libc::sighandler_t);
     }
-    let result = run_login(command, program, cwd, args, env);
+    let result = run_login_bound(command, program, cwd, args, env, Some(bound), SIGN_IN_WITHIN, &mut || typed_ago(0));
     // SAFETY: as above.
     #[cfg(unix)]
     unsafe {
@@ -1528,6 +1544,7 @@ fn sign_in_here(command: &[String], program: Option<&str>, cwd: &Path, args: &[S
 /// The program, as it is run: with the terminal of this one, and an answer that is how it ended. It is waited for while there are
 /// signs of the person at the terminal, and given up on after `SIGN_IN_WITHIN` of none (a sign-in in a browser is as long as a
 /// person is, but not for ever).
+#[cfg(test)]
 pub(super) fn run_login(command: &[String], program: Option<&str>, cwd: &Path, args: &[String], env: &[(String, String)]) -> Result<(), String> {
     run_login_within(command, program, cwd, args, env, SIGN_IN_WITHIN, &mut || typed_ago(0))
 }
@@ -1543,12 +1560,31 @@ const GIVEN_TO_END: Duration = Duration::from_secs(2);
 /// The line that is run is `command` with `args` added to it, as the protocol's way of signing in says. A way that names a line of its own (`program`:
 /// OpenCode 1.19.0's `opencode auth login`, where the agent is started as `opencode acp`) runs that one program with `args` and none of `command`, which
 /// would put `acp` before `auth login`.
+#[cfg(test)]
 fn run_login_within(
     command: &[String],
     program: Option<&str>,
     cwd: &Path,
     args: &[String],
     env: &[(String, String)],
+    within: Duration,
+    typed: &mut dyn FnMut() -> Option<Duration>,
+) -> Result<(), String> {
+    run_login_bound(command, program, cwd, args, env, None, within, typed)
+}
+
+struct LoginTarget<'a> {
+    path: &'a Path,
+    profile: Option<(&'a str, Option<&'a Path>)>,
+}
+
+fn run_login_bound(
+    command: &[String],
+    program: Option<&str>,
+    cwd: &Path,
+    args: &[String],
+    env: &[(String, String)],
+    target: Option<LoginTarget<'_>>,
     within: Duration,
     typed: &mut dyn FnMut() -> Option<Duration>,
 ) -> Result<(), String> {
@@ -1559,15 +1595,17 @@ fn run_login_within(
             None => return Err("there is no program to run".to_string()),
         },
     };
-    let mut run = Command::new(crate::agents::on_path(program));
+    let executable = match &target {
+        Some(bound) => bound.path.to_path_buf(),
+        None => crate::agents::on_path(program),
+    };
+    let mut run = Command::new(executable);
     run.args(before).args(args).current_dir(cwd).stdin(Stdio::inherit()).stdout(Stdio::inherit()).stderr(Stdio::inherit());
     // It writes on the pane's own screen: it has no key to say a conversation by.
     run.env_remove(chat::PANE_VARIABLE);
     // And it is not a part of the session that started Cursio (b856), as the agent's own start is not.
     crate::vendors::outer_session::forget(&mut run);
-    for (name, value) in env {
-        run.env(name, value);
-    }
+    login_environment(&mut run, env, target.and_then(|bound| bound.profile));
     let mut child = run.spawn().map_err(|error| cannot_run(program, &crate::io_words::start_failure_in(cwd, error)))?;
     LOGIN.store(child.id() as i32, Ordering::Relaxed);
     let status = wait_for_login(&mut child, within, typed);
@@ -1971,6 +2009,15 @@ fn run(mut options: Options) -> i32 {
     if key.is_none() && super::list::quiet::stderr_is_a_screen() {
         super::list::quiet::say_starting(&mut err, true, &options.command, options.name.as_deref());
     }
+    // Capture the configured launcher and the card's separate login command
+    // before either a browser attempt or a PATH change can redirect the retry.
+    let card_login = crate::vendors::acp_vendor(&configured, options.name.as_deref().unwrap_or_default(), omp_rpc)
+        .and_then(|card| super::auth::terminal_line(card, &configured))
+        .map(|(program, _)| program);
+    let installation = Installation::capture(
+        configured.first().into_iter().chain(command.first()).chain(card_login.as_ref()).map(String::as_str),
+        crate::agents::on_path,
+    );
     let first = match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc) {
         Ok(agent) => agent,
         Err(error) => {
@@ -2261,6 +2308,18 @@ fn run(mut options: Options) -> i32 {
             continue;
         }
         if let Some((args, env, program)) = login {
+            let login_word = program.as_deref().or_else(|| configured.first().map(String::as_str)).unwrap_or_default();
+            let current = || installation.verified(login_word, crate::agents::on_path);
+            let folder = agent.as_ref().and_then(|running| running.account.as_deref());
+            let profile = crate::accounts::product_for_command(&configured, "").and_then(crate::accounts::env_var)
+                .map(|key| (key, folder));
+            let path = current().filter(|_| {
+                agent.is_some() && engine.same_process_profile(folder) && (folder.is_none() || profile.is_some())
+            });
+            if engine.login_blocked(path.is_some(), &mut outs) {
+                continue;
+            }
+            let Some(path) = path else { continue };
             // The terminal is the sign-in's while it goes on: in the mode it was before this program made the keys raw, with
             // no key read here, and nothing written.
             let _ = stdout.write_all(ttyio::PASTE_OFF.as_bytes());
@@ -2268,16 +2327,22 @@ fn run(mut options: Options) -> i32 {
             lend_keys();
             // `ttyio::Raw` puts the terminal (on Windows the console) back as it was when it goes.
             drop(raw.take());
-            let mut result = sign_in_here(&configured, program.as_deref(), &cwd, &args, &env);
+            let mut result = sign_in_here(LoginTarget { path, profile }, &configured, program.as_deref(), &cwd, &args, &env);
             // What the program did to the terminal is undone, and the keys are this program's again.
             ttyio::restore_now();
             raw = ttyio::Raw::on(0);
             take_keys_back();
             let _ = stdout.write_all(format!("\x1b[0m\x1b[?25h{}", ttyio::PASTE_ON).as_bytes());
             let _ = stdout.flush();
+            if engine.login_blocked(current().is_some(), &mut outs) {
+                continue;
+            }
             if result.is_ok() {
                 // The agent that was is not the one that is signed in: this is begun again, and the old one let go of.
-                match start_agent_mode(&command, &cwd, &tx, &backlog, omp_rpc).and_then(|fresh| fresh.for_same_thread(&engine)) {
+                let start = Start { command: &command, cwd: &cwd, omp_rpc, accounts: &accounts, own: &own_env, direct: true };
+                match start_guarded(&start, &tx, &backlog, super::traffic::Traffic::asked_for(), Some(&engine))
+                    .and_then(|fresh| fresh.for_same_thread(&engine))
+                {
                     Ok(fresh) => {
                         // The new one is what ends with this program before the old one is let go of.
                         AGENT.store(fresh.pid, Ordering::Relaxed);

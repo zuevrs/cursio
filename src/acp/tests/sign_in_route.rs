@@ -468,3 +468,21 @@ fn a_way_that_is_asked_for_by_its_id_goes_as_its_card_says() {
     assert_eq!((sent["method"].as_str(), &sent["params"]["methodId"]), (Some("authenticate"), &json!("gemini-api-key")));
     assert!(talk.logins.is_empty());
 }
+
+#[test]
+fn switching_profiles_before_leaving_the_browser_never_lends_the_terminal() {
+    let mut talk = signed_out(thread_of(VendorId::Codex), &[("browser", "Browser")]);
+    let scratch = crate::testkit::scratch::Scratch::new("auth-escape-selection");
+    let base = scratch.create();
+    talk.engine.watch_account(base.to_path_buf(), crate::sessions::Product::Codex, None);
+    picks_the_first_way(&mut talk);
+    let late = last_id(&talk);
+    crate::accounts::add_in(&base, crate::sessions::Product::Codex, "studio", 0).unwrap();
+    crate::accounts::use_profile_in(&base, crate::sessions::Product::Codex, "studio", 0).unwrap();
+    let before = talk.sent.len();
+    talk.says(chat::Input::SignInAtTerminal);
+    assert!(talk.logins.is_empty());
+    assert_eq!(talk.exit, Some(1));
+    talk.hears(json!({"jsonrpc": "2.0", "id": late, "result": {}}));
+    assert_eq!(talk.sent.len(), before);
+}

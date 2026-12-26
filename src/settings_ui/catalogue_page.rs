@@ -29,6 +29,7 @@ pub(super) mod profiles_card;
 pub(super) mod rows;
 
 use crate::agents::recovery::login::{StatusRead, current_status};
+use crate::agents::recovery::login::installation::{Profile, Program};
 
 const MOST_CONCURRENT_CHECKS: usize = 4;
 
@@ -43,7 +44,7 @@ pub(super) const AGENT_LIST_WORDS: &str = "agents list catalogue set up setup yo
 
 /// The agents that Sign in was pressed for. The sign-in is gone through in a tab, away from the settings, so the next time the
 /// page is opened each of them is asked again, which is how the chip learns that it is done.
-static SIGNING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static SIGNING: Mutex<Vec<(Entry, Option<std::path::PathBuf>)>> = Mutex::new(Vec::new());
 
 /// How soon the person's shell is asked again after its last answer: a login shell reads every startup file the person has, which takes seconds for some.
 const SHELL_AGAIN: std::time::Duration = std::time::Duration::from_secs(10);
@@ -285,14 +286,18 @@ impl SettingsView {
         self.catalogue.copied = None;
         self.catalogue.command = false;
         self.catalogue_ask_shell(cx);
-        self.catalogue_ask_status(false, cx);
+        let signing = SIGNING.lock().map(|mut signing| std::mem::take(&mut *signing)).unwrap_or_default();
+        let returning = signing.into_iter().filter_map(|(entry, project)| {
+            (self.front.as_ref().map(|front| &front.root) == project.as_ref()
+                && self.catalogue.entry(&entry.id) == Some(&entry)).then_some(entry.id)
+        }).collect::<Vec<_>>();
+        self.catalogue_ask_status(!returning.is_empty(), cx);
         self.catalogue_ask_runs(cx);
         self.catalogue_ask_bad(cx);
         self.catalogue_ask_health(cx);
         self.heard_ask(cx);
         self.fetch_watch(cx);
-        let signing: Vec<String> = SIGNING.lock().map(|mut signing| std::mem::take(&mut *signing)).unwrap_or_default();
-        for id in signing {
+        for id in returning {
             self.catalogue_check(&id, cx);
         }
         cx.notify();
@@ -491,6 +496,8 @@ impl SettingsView {
         self.catalogue.status_read = StatusRead::Running;
         let base = self.accounts_base();
         let home = crate::procinfo::home();
+        let project = self.front.as_ref().map(|front| front.root.clone());
+        let asked_in = project.clone();
         self.catalogue._status = Some(cx.spawn(async move |this, cx| {
             // A few at a time: an agent whose command hangs holds its own place for its time and not the commands of the agents behind it.
             let said = cx
@@ -499,14 +506,19 @@ impl SettingsView {
                     crate::firstrun::asked_a_few_at_a_time(asks, |(id, agent, program, product)| {
                         // This command inherits the default environment. It cannot
                         // report on a profile selected for a different launch.
-                        let managed = || product.is_some_and(|of| !crate::accounts::profile_matches(&base, of, None, None));
-                        let answer = if managed() { None } else { crate::firstrun::ask_signed_in_of(agent, &program, home.as_deref()) };
+                        let managed = || product.is_some_and(|of| !crate::accounts::profile_matches(&base, of, project.as_deref(), None));
+                        let file = Program::at(&program);
+                        let answer = file.as_ref().filter(|_| !managed())
+                            .and_then(|_| crate::firstrun::ask_signed_in_of(agent, &program, home.as_deref()));
+                        let answer = answer.filter(|_| file.is_some_and(|asked| asked.still_at(&program)));
                         (id, program, managed(), answer)
                     })
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if !this.catalogue.status_read.complete() {
+                if !this.catalogue.status_read.complete()
+                    || this.front.as_ref().map(|front| &front.root) != asked_in.as_ref()
+                {
                     this.catalogue_spawn_status(true, cx);
                     return;
                 }
@@ -676,6 +688,10 @@ impl SettingsView {
         let (said_so, home) = (self.catalogue.statuses.get(&id).copied().flatten() == Some(true), crate::procinfo::home());
         let own = id.clone();
         let started = self.catalogue.login_epoch.clone();
+        let base = self.accounts_base();
+        let product = account_row::product_of(&entry);
+        let project = self.front.as_ref().map(|front| front.root.clone());
+        let asked_in = project.clone();
         let task = cx.spawn(async move |this, cx| {
             let checked = cx
                 .background_executor()
@@ -686,24 +702,46 @@ impl SettingsView {
                         // on a share that is gone holds each look for half a minute and more, and the press that began this check must not wait for it.
                         let dirs = agents::search_dirs();
                         // A sign of it on this Mac (a file, a variable), or the agent's own command having said so: Check then takes an agent that lists its ways to sign in for one that is signed in.
-                        let signed_here = said_so || catalogue::signed_in_evidence(&entry, home.as_deref());
-                        catalogue::check(&entry, &dirs, &by_shell, signed_here, &|launch| {
+                        let profile = product.and_then(|of| crate::accounts::active_env_for_in(&base, of, project.as_deref(), 0));
+                        let folder = profile.as_ref().map(|(_, dir)| dir.as_path());
+                        let original = Profile::at(folder);
+                        let matches = || original.matches(folder) && product.is_none_or(|of| {
+                            crate::accounts::profile_matches(&base, of, project.as_deref(), folder)
+                        });
+                        if !matches() {
+                            return None;
+                        }
+                        let signed_here = profile.is_none() && (said_so || catalogue::signed_in_evidence(&entry, home.as_deref()));
+                        let asked = std::cell::OnceCell::new();
+                        let checked = catalogue::check(&entry, &dirs, &by_shell, signed_here, &|launch| {
+                            asked.get_or_init(|| Program::at(&launch.program));
                             crate::agent_page::setup::check_local(
                                 launch.launcher.is_some(),
                                 || catalogue::Reply::Unstarted(tr!("Select a local agent program to check it.").to_string()),
-                                || catalogue::talk(launch),
+                                || catalogue::talk_in(launch, launch.within(), profile.as_ref().map(|(key, dir)| (*key, dir.as_path()))),
                             )
-                        })
+                        });
+                        if let Some(file) = asked.into_inner() {
+                            let now = catalogue::launch_of(&entry, &agents::search_dirs(), &by_shell).ok()?;
+                            if !file.is_some_and(|was| was.still_at(&now.program)) {
+                                return None;
+                            }
+                        }
+                        matches().then_some((checked, profile.is_none()))
                     }
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.catalogue.checking.remove(&own);
-                if this.catalogue.entry(&own) == Some(&entry)
+                if let Some((checked, default_login)) = checked
+                    && this.front.as_ref().map(|front| &front.root) == asked_in.as_ref()
+                    && this.catalogue.entry(&own) == Some(&entry)
                     && this.catalogue.seen.get(&own).is_some_and(|seen| *seen != State::NotFound)
                     && std::rc::Rc::ptr_eq(&started, &this.catalogue.login_epoch)
                 {
-                    catalogue::remember(&entry, &checked);
+                    if default_login {
+                        catalogue::remember(&entry, &checked);
+                    }
                     this.catalogue.checked.insert(own.clone(), checked);
                 }
                 this.catalogue.tasks.remove(&own);
@@ -736,11 +774,12 @@ impl SettingsView {
             return;
         }
         let ways = self.catalogue.checked.get(id).map(|checked| checked.ways.clone()).unwrap_or_default();
-        let Some(line) = self.catalogue.entry(id).map(|entry| entry.sign_in_line(&ways)) else { return };
-        if let Ok(mut signing) = SIGNING.lock()
-            && !signing.iter().any(|known| known == id)
-        {
-            signing.push(id.to_string());
+        let Some(entry) = self.catalogue.entry(id) else { return };
+        let line = entry.sign_in_line(&ways);
+        if let Ok(mut signing) = SIGNING.lock() {
+            let project = self.front.as_ref().map(|front| front.root.clone());
+            signing.retain(|(known, folder)| known.id != id || *folder != project);
+            signing.push((entry.clone(), project));
         }
         cx.emit(SettingsEvent::StartChat(line));
     }

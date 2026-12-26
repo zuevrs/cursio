@@ -606,6 +606,9 @@ impl Engine {
         };
         self.enter(Phase::Auth(0));
         self.window(out, chat::Event::SignInByAgent { on: false, escape: false });
+        if self.profile_blocked(out) {
+            return;
+        }
         let name = self.who.clone();
         self.sign_in_at_terminal(&name, Some(program), args, Vec::new(), true, out);
         if let Some(signing) = self.signing.as_mut() {
