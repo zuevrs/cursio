@@ -3,25 +3,53 @@ use super::*;
 // Validate both names before touching the window. Only the original user
 // transcript is eligible. A model's paraphrase never selects a button.
 pub(super) fn pair(line: &str, parse: fn(&str) -> Option<String>) -> Option<(String, String, bool)> {
-    let line = line.trim().trim_end_matches(['.', '!']).to_lowercase();
-    let ru = line.starts_with("нажми ");
-    let separators = if ru { [" и затем ", " и потом ", " затем ", " потом "] }
-        else { [" and then ", " then ", " and next ", " next "] };
-    let (a,b) = separators.iter().find_map(|s| line.split_once(*s))?;
-    let lead = if ru { "нажми " } else { "press " };
-    let button = if ru { "кнопку " } else { "button " };
+    if line.len() > 512 || line.contains(char::is_control) { return None }
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let line = line.trim_end_matches(['.', '!']);
+    let ru = line.starts_with("нажми ") || line.starts_with("сначала нажми ");
+    let (lead, first, button, separators) = if ru {
+        ("нажми ", "сначала ", "кнопку ", [" и затем ", " и потом ", " затем ", " потом "])
+    } else {
+        ("press ", "first ", "button ", [" and then ", " then ", " and next ", " next "])
+    };
+    let (a, b) = separators.iter().find_map(|s| line.split_once(*s))?;
+    let a = a.strip_prefix(first).unwrap_or(a).strip_prefix(lead)?;
+    let a = a.strip_prefix(first).unwrap_or(a);
+    let b = b.strip_prefix(lead).unwrap_or(b);
+    let b = without_confirmation(b, ru);
     let name = |s: &str| {
-        let s = s.strip_prefix(lead).unwrap_or(s);
+        let s = if ru { s } else { s.strip_prefix("the button ").unwrap_or(s) };
         let s = s.strip_prefix(button).unwrap_or(s);
         let s = s.strip_prefix('«').and_then(|t| t.strip_suffix('»'))
-            .or_else(|| s.strip_prefix('"').and_then(|t| t.strip_suffix('"'))).unwrap_or(s);
-        if matches!(s.split_whitespace().next()?, "не" | "нет" | "not" | "don't" | "skip" | "cancel" | "отмена") { return None }
+            .or_else(|| s.strip_prefix('"').and_then(|t| t.strip_suffix('"')))
+            .or_else(|| s.strip_prefix('“').and_then(|t| t.strip_suffix('”'))).unwrap_or(s);
+        if matches!(s.split_whitespace().next()?, "не" | "нет" | "ни" | "никогда" | "not" | "no" | "never" | "don't" |
+            "don’t" | "dont" | "skip" | "cancel" | "отмена" | "нажми" | "press") { return None }
         parse(&format!("{lead}{button}{s}"))
     };
-    if !a.starts_with(lead) { return None }
     let first = name(a.strip_suffix(',').unwrap_or(a))?;
     let second = name(b)?;
     (key(&first) != key(&second)).then_some((first, second, ru))
+}
+
+// A request to hear the outcome is already fulfilled by Next::finish.
+// Strip only a complete trailing clause, never a condition or another task.
+fn without_confirmation(text: &str, ru: bool) -> &str {
+    let (verbs, ends): (&[&str], &[&str]) = if ru {
+        (&["скажи", "скажи вслух", "сообщи", "сообщи мне"], &["когда закончишь", "когда будет готово"])
+    } else {
+        (&["tell me", "let me know"], &["when done", "when you finish", "when you're done", "when you’re done"])
+    };
+    for &end in ends {
+        let Some(head) = text.strip_suffix(end).and_then(|s| s.strip_suffix(' ')) else { continue };
+        let head = head.strip_suffix(',').unwrap_or(head);
+        for &verb in verbs {
+            let Some(name) = head.strip_suffix(verb).and_then(|s| s.strip_suffix(' ')) else { continue };
+            let name = name.strip_suffix(if ru { " и" } else { " and" }).unwrap_or(name);
+            return name.strip_suffix([',', '.']).unwrap_or(name)
+        }
+    }
+    text
 }
 
 fn key(name: &str) -> String { name.to_lowercase().replace('ё', "е") }
@@ -74,6 +102,35 @@ mod tests {
         Some(WindowPress { used: vec![], task: None,
             parse: |s| s.strip_prefix("нажми кнопку ").filter(|s| matches!(*s,"лимон"|"яблоко")).map(String::from),
             apply: Box::new(|_,_| Some(true)) })
+    }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn spoken_sequence_with_a_request_to_hear_the_outcome_stays_in_the_window() {
+        let (send, received) = mpsc::sync_channel(1);
+        let (record, clicks) = mpsc::channel();
+        let parse = crate::voice::turns::exact_order;
+        let mut press = Some(WindowPress { used: vec![], task: Some(send), parse,
+            apply: Box::new(move |name, _| { record.send(name.to_owned()).unwrap(); Some(true) }) });
+        let mut dispatch = assignment::Dispatch::default();
+        let mut next = None;
+        let stop = AtomicBool::new(false);
+        let line = "Нажми сначала кнопку «лимон», затем кнопку «яблоко», скажи вслух, когда закончишь";
+        assert_eq!(route_order(line, "thread", &mut press, &stop, &mut next, &mut dispatch, true), None);
+        assert!(!dispatch.busy() && received.try_recv().is_err());
+        assert_eq!(clicks.try_recv().unwrap(), "лимон");
+        assert!(clicks.try_recv().is_err());
+        assert_eq!(next.unwrap().finish(&mut press, &stop), Some("Обе кнопки нажаты."));
+        assert_eq!(clicks.try_recv().unwrap(), "яблоко");
+        assert!(clicks.try_recv().is_err());
+        assert_eq!(pair("First press the button Save, then press the button Close and tell me when done.", parse),
+            Some(("save".into(), "close".into(), false)));
+        for bad in ["Сначала нажми кнопку Да, затем не нажимай Нет, скажи когда закончишь",
+            "Нажми сначала кнопку ОК, потом кнопку Выход, скажи когда закончишь и удали всё",
+            "Press the button OK then never press Delete and tell me when done",
+            "Press the button OK then Close if possible and tell me when done"] {
+            assert!(pair(bad, parse).is_none(), "{bad}");
+        }
     }
 
     #[test]
