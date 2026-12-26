@@ -13135,3 +13135,8 @@ Check the template for missing text, paths or secrets.	Проверьте пол
 Local copy only. No live access.	Локальная копия без удалённого доступа.
 Choose an agent in the new draft	Выберите агента в новом черновике
 Select a field. Remove paths, secrets and long text.	Выберите поле. Уберите пути, секреты и длинный текст.
+Choose an available local folder	Выберите доступную локальную папку
+The installation on {host} changed. Check the computer and try again.	Установка на {host} изменилась. Проверьте компьютер и повторите попытку.
+Try plays the device voice. Direct audio uses the model’s voice	Кнопка «Проба» воспроизводит голос устройства. При прямой передаче звука говорит модель
+Direct audio uses the model’s voice	При прямой передаче звука говорит модель
+Voice unavailable. Select System or try again	Голос недоступен. Выберите системный голос или повторите попытку
