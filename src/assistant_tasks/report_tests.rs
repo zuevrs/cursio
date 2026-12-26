@@ -97,7 +97,9 @@ fn words_are_bounded_and_a_thread_that_said_nothing_is_told_in_plain_words() {
     let (silent, other) = rig.running("press-2");
     finish(&rig, "run-a", &other, Ending::Done, "  \n ");
     let report = rig.op(&silent).report.unwrap();
-    assert_eq!((report.kind, report.text.as_str(), report.cut), (Kind::Result, "The task is done; its Thread has what it did.", false));
+    // A clean exit without an answer leaves a blocker for the owner.
+    assert_eq!((report.kind, report.cut), (Kind::Blocker, false));
+    assert_eq!(rig.op(&silent).outcome, Some(Outcome::Blocked));
 
     // Line breaks stay, as the Thread wrote them; other control characters do not reach the parent.
     let (plain, third) = rig.running("press-3");

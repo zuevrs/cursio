@@ -1473,19 +1473,31 @@ impl Workspace {
 
     /// What the Thread that handed a task out is told: one row in it, in the place where the helpers' reports stand. A conversation that is not open here cannot be told, for certain.
     fn delegate_tell_here(&mut self, job: &TellJob, cx: &mut Context<Self>) -> Result<String, Failed> {
-        // A notice that comes again with the key of one that was shown is that one: the row is there already.
-        if let Some(receipt) = self.delegate.shown.get(&job.key) {
-            return Ok(receipt.clone());
-        }
         let Some(parent) = self.delegate_parent_of(&job.to, cx) else {
             return Err(Failed::Nothing(tr!("The Thread that handed it over is not open here").to_string()));
         };
+        let tasks = self.delegate.stores.tasks.read();
+        let people = self.delegate.stores.people.read();
+        let matches = tasks.get(&job.task).is_some_and(|task| {
+            task.caller == job.to && task.id.report_key(task.round) == job.key
+                && people.sole_holder_of(&job.to.thread).is_some_and(|(owner, binding)| owner.id == task.owner && binding.project == task.project)
+        });
+        if !matches {
+            return Err(Failed::Nothing(tr!("The Thread that handed it over is not open here").to_string()));
+        }
         // A replaced pane still anchors a result about its old Thread. The details check the provider again before reading any calls.
         let child = self.delegate_pane_of(&job.link.thread, &job.link.agent, cx)
             .or_else(|| self.delegate.live.iter().find(|one| one.op == job.task && one.link == job.link).map(|one| one.pane)).unwrap_or_default();
         let Some(terminal) = self.panes.get(&parent).map(|pane| pane.terminal.clone()) else {
             return Err(Failed::Nothing(tr!("The Thread that handed it over is not open here").to_string()));
         };
+        // A restored transcript can contain the keyed row before the in-memory
+        // receipt cache is rebuilt. A matching title or text is insufficient.
+        if terminal.read(cx).chat().is_some_and(|log| standing_reports(log).contains(&job.key)) {
+            let receipt = format!("row-{parent}-{}", job.key);
+            self.delegate.shown.insert(job.key.clone(), receipt.clone());
+            return Ok(receipt);
+        }
         let (state, said) = row_words(job.kind, &job.text, job.cut);
         terminal.update(cx, |terminal, cx| terminal.chat_put(chat::Item::Report { pane: child, name: job.title.clone(), state, said: said.clone(), task_key: Some(job.key.clone()) }, cx));
         let receipt = format!("row-{parent}-{}", job.key);
@@ -1563,13 +1575,8 @@ impl Workspace {
                     && Self::assistant_provider(terminal).is_none_or(|agent| agent == one.link.agent)
             }) else {
                 one.ended = true;
-                // A pane can be reused after a result was saved but before this watcher observed it.
-                // Closing the old view must not overwrite that result with a synthetic failure.
-                let saved = self.delegate.stores.tasks.read();
-                if saved.get(&one.op).and_then(|task| task.report.as_ref()).is_some_and(|report| report.link == one.link) {
-                    continue;
-                }
-                events.push((one.link.clone(), DelegateEvent::Ended { how: Ending::Failed, words: tr!("The Thread was closed before it finished").to_string() }));
+                // Losing the view proves nothing about the provider. Watch the same
+                // conversation again when it returns through delegate_relink.
                 continue;
             };
             // A replay can briefly lose its identity. Wait for both parts before consuming any rows.
@@ -1601,13 +1608,13 @@ impl Workspace {
             }
             // How it ended: a turn that came out well is done, one that failed failed, one that was stopped could not go on, and a Thread that is over with no turn that ended (one that was cut says what it had said, and is
             // no success) said nothing of its work. The words are those of that turn alone.
-            let how = match turn.how {
+            let (footer, said) = turn.outcome(&log.items);
+            let how = match footer {
                 Some(chat::How::Fine) => Some(Ending::Done),
                 Some(chat::How::Failed) => Some(Ending::Failed),
                 Some(chat::How::Stopped) => Some(Ending::Blocked),
                 None => None,
             };
-            let said = turn.said(&log.items);
             if log.over {
                 one.ended = true;
                 match how {
@@ -1715,7 +1722,7 @@ impl Workspace {
             if first {
                 // What a run that was cut short left marked is settled from what became of the Threads (the tasks first, which adopt the Thread of a start that had no answer), and the yes's and the rules
                 // that no longer hold are taken back.
-                dispatcher.restore().ok();
+                dispatcher.restore_window().ok();
                 with_handoffs(&stores, &run, &*doors, |handoffs| {
                     handoffs.restore();
                     handoffs.refresh();
@@ -1743,10 +1750,12 @@ impl Workspace {
             return Vec::new();
         }
         let book = self.delegate.stores.tasks.read();
+        let people = self.delegate.stores.people.read();
+        let Some((_, binding)) = people.sole_holder_of(&caller.thread) else { return Vec::new() };
         let mut held: Vec<(u64, TellJob)> = book
             .all()
             .iter()
-            .filter(|task| task.owner == owner && task.caller.host == caller.host && task.caller.agent == caller.agent && task.caller.thread == caller.thread
+            .filter(|task| task.owner == owner && task.project == binding.project && task.caller.host == caller.host && task.caller.agent == caller.agent && task.caller.thread == caller.thread
                 && (task.caller.binding.is_none() || task.caller.binding == caller.binding))
             .filter(|task| task.phase == Phase::Ended && matches!(task.delivery, Delivery::Delivered { .. }))
             .filter_map(|task| {
@@ -1865,6 +1874,9 @@ impl Workspace {
             }
             if let Some(parent) = parent {
                 self.session.note_parent_pane(helper, parent);
+            }
+            if live {
+                self.delegate.live.retain(|one| one.op != id || !one.ended);
             }
             if live && !self.delegate.live.iter().any(|one| one.op == id) {
                 self.delegate.live.push(Live { op: id, pane: helper, link, worked: false, asked: None, ended: false });
