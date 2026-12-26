@@ -148,7 +148,7 @@ impl Engine {
 
     /// What the failure says its cause is, by the code, the words and the fields of the agent (`cause_of`).
     fn cause_said(&self, failure: &Failure) -> Option<FailureCause> {
-        if failure.wants_signing_in() {
+        if failure.wants_signing_in() || self.expired_session_message(failure) {
             return Some(FailureCause::SignedOut);
         }
         // An agent that says a sign-in that was never made in words alone (dsh with no key for its route) is read by its own card, and no other agent is read by those words.

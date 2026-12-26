@@ -521,7 +521,9 @@ impl Engine {
         self.command_end_stopped(&reason, out);
         // What the agent's own log said of its provider is no account of ours to rotate: the sentence is the agent's, and the card says it.
         let mut account_moved = false;
-        if state == AgentState::Error && crate::accounts::is_rate_limit_error(&said) && crate::vendors::own_log::words_of(&said).is_none() {
+        if state == AgentState::Error
+            && !result.as_ref().is_err_and(|failure| self.expired_login(failure))
+            && crate::accounts::is_rate_limit_error(&said) && crate::vendors::own_log::words_of(&said).is_none() {
             account_moved = self.note_rate_limit(&said, out);
         }
         // Where an MCP server is signed in to, when the turn was the person's asking for it (`mcp_sign_in.rs`).

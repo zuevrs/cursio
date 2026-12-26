@@ -190,8 +190,8 @@ impl Engine {
     /// Keep the old queue key until the unsent messages have gone back to the field.
     pub(super) fn profile_blocked(&mut self, out: &mut Vec<Out>) -> bool {
         let Some(watch) = self.account.as_ref() else { return false };
-        let selected = watch.selected();
-        if self.recovery.accepts(self.account_folder().as_deref(), selected.as_deref()) {
+        let original = self.account_folder();
+        if watch.verified_selection().is_some_and(|selected| self.recovery.accepts(original.as_deref(), selected)) {
             return false;
         }
         self.retry_at = None;
