@@ -95,6 +95,7 @@ impl ChatView {
         ] {
             let mut rows: Vec<AnyElement> = items.into_iter().map(|(id, icon, title, action)| {
                 let detail = match &action {
+                    Act::ReviewMemory => space.review_status.as_str(),
                     Act::Edit => space.role.as_str(),
                     Act::Agent => space.chats.iter().find(|chat| chat.here).map_or("", |chat| chat.agent.as_str()),
                     Act::Project if space.project.is_empty() => tr!("No project"),

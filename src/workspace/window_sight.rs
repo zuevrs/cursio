@@ -76,6 +76,9 @@ impl Workspace {
     /// The system said that the window can or cannot be seen, or has or has not the keyboard: the panes are told at once, so that a window that comes back asks for what it was not
     /// told of while it was away, and one that went away stops being told of each look.
     fn window_sight_moved(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if crate::notify::window_active(window) && window.is_visible() {
+            self.review_front(cx);
+        }
         if self.look_at_window(window) {
             self.tell_the_panes_where_they_stand(cx);
         }

@@ -595,6 +595,7 @@ impl Workspace {
         // What a Thread of an assistant is told with its first words is made from what the decisions are now, not from what they were when it last looked (`assistant_told.rs`).
         self.assistants.forget_decisions();
         self.notes_reload();
+        self.review_front(cx);
         // A hand-off that was made and is not read yet says what is kept now, not what was kept when it was made (`handoff_waiting.rs`).
         self.mend_waiting_hand_offs();
         if let Some(card) = self.assistants.notes.card.as_mut() {

@@ -183,6 +183,7 @@ impl Workspace {
             zone: &zone,
         });
         space.avatar = super::assistant_identity::avatar(one.id.as_str()).unwrap_or_default();
+        space.review_status = self.review_badge(tie, &decisions);
         space
     }
 
@@ -224,6 +225,7 @@ impl Workspace {
 
     /// The page is what the Thread of `pane` shows: a press on the row of its assistant. A Thread that is not up yet (the agent is still starting) is remembered, and shows its page in its first frame.
     pub(super) fn space_show(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        self.daily_review(pane, cx);
         match self.panes.get(&pane).and_then(|held| held.chat.clone()) {
             Some(chat) => chat.update(cx, |chat, cx| chat.show_space(cx)),
             None => {
@@ -248,6 +250,7 @@ impl Workspace {
             return false;
         }
         chat.update(cx, |chat, cx| chat.show_space(cx));
+        self.daily_review(pane, cx);
         true
     }
 

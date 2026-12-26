@@ -281,6 +281,7 @@ pub struct Space {
     pub today: Today,
     pub tasks: Vec<Item>,
     pub notes: Vec<Note>,
+    pub review_status: String,
     pub chats: Vec<Chat>,
     pub events: Vec<Event>,
 }
@@ -458,6 +459,7 @@ pub fn build(facts: &Facts<'_>) -> Space {
         today: Today { line, items },
         tasks,
         notes,
+        review_status: String::new(),
         chats,
         events,
     }
