@@ -15,6 +15,7 @@ const ORDER_HINT: &str = tr_const!("Drag to change the order");
 /// The account that is carried down the list: its name, which is what the store and the rows know it by. Only the card of one agent is open at a time, so it is the card's own accounts it can be let go on.
 #[derive(Clone)]
 pub(in crate::settings_ui) struct DraggedAccount {
+    product: Product,
     pub(in crate::settings_ui) name: String,
 }
 
@@ -34,19 +35,17 @@ pub(in crate::settings_ui) fn order_tip(theme: Theme) -> impl Fn(&mut Window, &m
 }
 
 impl SettingsView {
-    /// The accounts of `product` by name in the order the card draws them: the order a person put them in where there is one (the store lists them so), else the order of the last read (the one in use, the ready
-    /// ones, those close to a limit and those that are out), and the accounts that the read does not have yet after them.
-    pub(in crate::settings_ui) fn accounts_shown(&self, product: Product, infos: &[accounts::ProfileInfo]) -> Vec<String> {
-        if accounts::order::is_ordered_in(&self.catalogue.accounts.base, product) {
-            return infos.iter().map(|info| info.profile.clone()).collect();
-        }
-        let read = self.accounts_page.read.iter().flatten().find(|agent| agent.product == product);
-        let mut order: Vec<String> = read
-            .map(|agent| agent.rows.iter().map(|one| one.info.profile.clone()).filter(|profile| infos.iter().any(|info| info.profile == *profile)).collect())
-            .unwrap_or_default();
-        let rest: Vec<String> = infos.iter().map(|info| info.profile.clone()).filter(|profile| !order.contains(profile)).collect();
-        order.extend(rest);
-        order
+    /// Draw and move the same live rotation, including resets before the usage read returns.
+    pub(in crate::settings_ui) fn account_positions(&self, product: Product, infos: &[accounts::ProfileInfo], now: i64)
+        -> Vec<(usize, accounts::standing::Place, Option<accounts::tried::Skip>)>
+    {
+        let custom = accounts::order::is_ordered_in(&self.catalogue.accounts.base, product);
+        accounts::standing::placed(infos, now, custom)
+    }
+
+    fn accounts_shown(&self, product: Product, infos: &[accounts::ProfileInfo]) -> Vec<String> {
+        self.account_positions(product, infos, crate::limits::now()).into_iter()
+            .map(|(index, _, _)| infos[index].profile.clone()).collect()
     }
 
     /// The row of the account `name` of `product` made a thing to take by hand, a place to let go on and a stop of the Tab key and the arrows (`row_stop_in`) whose keys move it one place. `list` is the names of the
@@ -57,7 +56,7 @@ impl SettingsView {
         let at = format!("{}-{}", accounts::product_slug(product), probe::slug(name, || "account".to_string()));
         // Lit only while an account is carried: a drag that ended outside every row leaves nothing lit behind.
         let lit = self.catalogue.accounts.over.as_ref().is_some_and(|(of, over)| *of == product && over == name) && cx.has_active_drag();
-        let (taken, here, target, keyed) = (DraggedAccount { name: name.to_string() }, name.to_string(), name.to_string(), name.to_string());
+        let (taken, here, target, keyed) = (DraggedAccount { product, name: name.to_string() }, name.to_string(), name.to_string(), name.to_string());
         let (lit_name, drag_name) = (format!("agent-account-lit-{at}"), format!("agent-account-drag-{at}"));
         let press = div().id(SharedString::from(drag_name.clone())).w_full().child(row);
         let line = self
@@ -69,12 +68,17 @@ impl SettingsView {
             })
             // Every row hears every move of the drag: the one that has the pointer is lit and the one that had it is not.
             .on_drag_move::<DraggedAccount>(cx.listener(move |this, event: &gpui_kit::DragMoveEvent<DraggedAccount>, _, cx| {
-                let inside = event.bounds.contains(&event.event.position);
+                let inside = event.drag(cx).product == product && event.bounds.contains(&event.event.position);
                 let carried = event.drag(cx).name.clone();
                 this.account_over_moved(product, &here, &carried, inside, cx);
             }))
             .on_drop(cx.listener(move |this, carried: &DraggedAccount, _, cx| {
                 cx.stop_propagation();
+                if carried.product != product {
+                    this.catalogue.accounts.over = None;
+                    cx.notify();
+                    return;
+                }
                 this.account_drop(product, &carried.name, &target, cx);
             }))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {

@@ -6,7 +6,6 @@
 //! Droid and the others that sign in on their own screen) has the sign-in line alone, under the heading `Sign in`.
 
 use super::*;
-use crate::accounts::standing::Place;
 use crate::controls::card_kit;
 use crate::limits;
 use crate::settings_ui::accounts_page;
@@ -123,25 +122,24 @@ impl SettingsView {
             active, agent.rows.iter().filter(|one| one.info.active).map(|one| one.info.profile.as_str()),
         ));
         let rotates = crate::accounts::auto_rotate_in(&self.catalogue.accounts.base, product);
-        // In the order the person put them in, else the one the rotation tries them in where that was read, and the accounts the read does not have yet after them.
-        let order = self.accounts_shown(product, &infos);
+        let order = self.account_positions(product, &infos, now);
         let bars = crate::settings_ui::agent_card::bars_on_accounts(infos.len());
         // With two accounts or more a row can be moved: each is a stop of the keys (named by the account, so that the keyboard stays on a row that was moved), and the one that has the keyboard, else the first, is where Tab stops.
         let movable = infos.len() >= 2;
-        let stops: Rc<Vec<String>> = Rc::new(order.iter().map(|name| account_order::stop_name(product, name)).collect());
+        let stops: Rc<Vec<String>> = Rc::new(order.iter().map(|&(index, _, _)| account_order::stop_name(product, &infos[index].profile)).collect());
         let current = stops.iter().position(|name| self.stop(name, cx).is_focused(window)).unwrap_or(0);
         let rows: Vec<AnyElement> = order
             .iter()
             .enumerate()
-            .filter_map(|(at, profile)| {
-                let info = infos.iter().find(|info| info.profile == *profile)?;
-                let standing = read.and_then(|agent| agent.rows.iter().find(|one| one.info.profile == *profile));
-                let place = standing.map_or(if info.active { Place::InUse } else { Place::Later }, |one| one.place);
+            .map(|(at, &(index, place, skip))| {
+                let info = &infos[index];
+                let profile = &info.profile;
+                let standing = read.and_then(|agent| agent.rows.iter().find(|one| one.info.dir == info.dir));
                 let place = crate::settings_ui::agent_card::place_shown(place, infos.len(), rotates);
-                let skip = crate::settings_ui::agent_card::skip_shown(standing.and_then(|one| one.skip), infos.len(), rotates);
+                let skip = crate::settings_ui::agent_card::skip_shown(skip, infos.len(), rotates);
                 let said = standing.and_then(|one| one.said.as_ref());
                 let line = self.account_standing(product, info, place, said, bars, accounts_page::InOrder { movable, skip }, now, cx);
-                Some(if movable { self.account_reorderable(product, profile, (stops.clone(), at == current), line, cx) } else { line })
+                if movable { self.account_reorderable(product, profile, (stops.clone(), at == current), line, cx) } else { line }
             })
             .collect();
         let tells = limits::tells_plan_usage(product.name());

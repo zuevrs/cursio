@@ -552,7 +552,11 @@ impl SettingsView {
     /// `Accounts`.
     pub(in crate::settings_ui) fn agent_page_use_account(&mut self, product: crate::sessions::Product, name: &str, cx: &mut Context<Self>) {
         let moved = accounts::use_profile_in(&self.catalogue.accounts.base, product, name, crate::limits::now());
-        self.catalogue.accounts.said = moved.err().map(|why| (product, account_row::Said::Refused(tr_f!("The account was not switched: {why}", why = why))));
+        let outcome = match moved {
+            Ok(_) => account_row::Said::Nothing(tr!("Default account changed. Project assignments and running Threads keep their accounts.").to_string()),
+            Err(_) => account_row::Said::Refused(tr!("Could not save the default account. Check folder access and try again.").to_string()),
+        };
+        self.catalogue.accounts.said = Some((product, outcome));
         // The accounts are read again at once: the one in use is another, and so is the order of the rotation. A read that is under way began before the switch and is not shown.
         self.accounts_read_again(cx);
         cx.notify();
