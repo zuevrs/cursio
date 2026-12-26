@@ -59,11 +59,36 @@ pub fn put(request: &Request) -> Result<String, String> {
     leave(&folder(), request, "hand")
 }
 
-pub(crate) fn put_for(request: &Request, pane: u32) -> Result<String, String> {
-    leave(&folder(), request, &format!("hand-{pane}"))
+/// A caller can pin the expected assistant and conversation across pane reuse.
+/// A nested request also makes older windows reject a targeted delivery.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Target {
+    pub assistant: crate::assistants::id::AssistantId,
+    pub binding: crate::assistants::id::BindingId,
 }
 
-fn leave(dir: &Path, request: &Request, prefix: &str) -> Result<String, String> {
+impl Target {
+    pub(crate) fn matches(&self, owner: &str, caller: &crate::assistant_tasks::record::Caller) -> bool {
+        self.assistant.as_str() == owner && caller.binding.as_ref() == Some(&self.binding)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Delivery {
+    Exact { target: Target, request: Request },
+    Current(Request),
+}
+
+pub(crate) fn put_for(request: &Request, pane: u32, target: Option<&Target>) -> Result<String, String> {
+    let prefix = format!("hand-{pane}");
+    if let Some(target) = target {
+        return leave(&folder(), &Delivery::Exact { target: target.clone(), request: request.clone() }, &prefix);
+    }
+    leave(&folder(), request, &prefix)
+}
+
+fn leave(dir: &Path, request: &impl Serialize, prefix: &str) -> Result<String, String> {
     let bytes = serde_json::to_vec(request).map_err(|error| error.to_string())?;
     if bytes.len() > MOST_REQUEST {
         return Err(format!("the request is longer than {MOST_REQUEST} bytes: give the task less to go on"));
@@ -159,6 +184,27 @@ fn receive(dir: &Path, key: &str, identity: &[u8], pane: u32, check: impl FnOnce
         discard(&path);
         return Err(tr!("This request has expired").to_string());
     }
+    let mut bytes = Vec::new();
+    (&file).take(MOST_REQUEST as u64 + 1).read_to_end(&mut bytes).map_err(|error| crate::io_words::why(&error))?;
+    if bytes.len() > MOST_REQUEST {
+        discard(&path);
+        return Err("the request is too long".to_string());
+    }
+    let request = match serde_json::from_slice(&bytes) {
+        Ok(Delivery::Current(request)) => request,
+        Ok(Delivery::Exact { target, request }) => {
+            let (owner, caller): (String, crate::assistant_tasks::record::Caller) =
+                serde_json::from_slice(identity).map_err(|error| error.to_string())?;
+            if !target.matches(&owner, &caller) {
+                return Err(tr!("This request belongs to another assistant or Thread").to_string());
+            }
+            request
+        }
+        Err(error) => {
+            discard(&path);
+            return Err(format!("the request cannot be read: {error}"));
+        }
+    };
     let binding = path.with_extension("owner");
     if !atomic_file::write_new(&binding, identity, atomic_file::PRIVATE).map_err(|error| crate::io_words::why(&error))?
         && std::fs::read(&binding).map_err(|error| crate::io_words::why(&error))? != identity
@@ -166,15 +212,10 @@ fn receive(dir: &Path, key: &str, identity: &[u8], pane: u32, check: impl FnOnce
         return Err(tr!("This request belongs to another assistant or Thread").to_string());
     }
     check()?;
-    let mut bytes = Vec::new();
-    (&file).take(MOST_REQUEST as u64 + 1).read_to_end(&mut bytes).map_err(|error| crate::io_words::why(&error))?;
     // Only the reader that successfully unlinks the offer may pass it on.
     std::fs::remove_file(&path).map_err(|error| crate::io_words::why(&error))?;
     let _ = std::fs::remove_file(binding);
-    if bytes.len() > MOST_REQUEST {
-        return Err("the request is too long".to_string());
-    }
-    serde_json::from_slice(&bytes).map_err(|error| format!("the request cannot be read: {error}"))
+    Ok(request)
 }
 
 /// Where a task stands, in one word that a program can tell apart: `blocked` and `uncertain` are never `running`, and nothing is `complete` that did not say so itself.
@@ -228,9 +269,15 @@ impl Status {
 
 /// What the file of the tasks says of the task `id`, or why it cannot be said.
 pub fn status_of(tasks: &Tasks, id: &str) -> Result<Status, String> {
+    status_for(tasks, id, None)
+}
+
+pub(crate) fn status_for(tasks: &Tasks, id: &str, target: Option<&Target>) -> Result<Status, String> {
     let id = OperationId::try_from(id.to_string()).map_err(|_| "that is not the id of a task".to_string())?;
     let book = tasks.read();
-    let task = book.get(&id).ok_or_else(|| "no task has that id".to_string())?;
+    let task = book.get(&id)
+        .filter(|task| target.is_none_or(|want| want.matches(task.owner.as_str(), &task.caller)))
+        .ok_or_else(|| "no task has that id".to_string())?;
     Ok(Status {
         task: id.to_string(),
         title: one_line(&task.title),
@@ -263,12 +310,35 @@ mod tests {
     }
 
     #[test]
+    fn exact_delivery_checks_both_ids_before_claiming_the_offer() {
+        use crate::assistants::id::{AssistantId, BindingId};
+        use crate::assistant_tasks::record::Caller;
+
+        let dir = crate::testkit::scratch::fresh("hand-exact");
+        let target = Target { assistant: AssistantId::fresh(|_| false).unwrap(), binding: BindingId::fresh(|_| false).unwrap() };
+        let delivery = Delivery::Exact { target: target.clone(), request: request() };
+        let key = leave(&dir, &delivery, "hand-7").unwrap();
+        let caller = Caller { host: String::new(), agent: "fake".into(), thread: "shared".into(), binding: Some(target.binding.clone()) };
+        let identity = |owner: &str, chat: &Caller| serde_json::to_vec(&(owner, chat)).unwrap();
+        let owner = target.assistant.as_str();
+        let other = AssistantId::fresh(|_| false).unwrap();
+        let mut changed = caller.clone();
+        changed.binding = BindingId::fresh(|_| false);
+        for wrong in [identity(other.as_str(), &caller), identity(owner, &changed)] {
+            assert!(receive(&dir, &key, &wrong, 7, || panic!("wrong recipient")).is_err());
+        }
+        let right = identity(owner, &caller);
+        assert!(receive(&dir, &key, &right, 7, || Err("paused".into())).is_err());
+        assert_eq!(receive(&dir, &key, &right, 7, || Ok(())).unwrap(), request());
+    }
+
+    #[test]
     fn disconnection_cancels_unread_work_and_a_receipt_belongs_to_one_delivery() {
-        let key = put_for(&request(), 9).unwrap();
+        let key = put_for(&request(), 9, None).unwrap();
         assert_eq!(finish(&key), None);
         assert!(receive(&folder(), &key, b"one", 9, || Ok(())).is_err());
-        let next = put_for(&request(), 9).unwrap();
-        let other = put_for(&request(), 9).unwrap();
+        let next = put_for(&request(), 9, None).unwrap();
+        let other = put_for(&request(), 9, None).unwrap();
         assert_eq!(receive(&folder(), &next, b"one", 9, || Ok(())).unwrap(), request());
         let task = OperationId::fresh(|_| false).unwrap().to_string();
         acknowledge(&next, &task);

@@ -2,18 +2,19 @@
 //! a task that it was given. The command never starts anything and never says yes: it leaves the request (`assistant_hand`), asks the window to show it over the field of the Thread that asks,
 //! and tells what the window answered. The yes is a press of the person on that card, and nothing the command is given can stand in for it.
 
-use crate::assistant_hand::{self, Passage, Request};
+use crate::assistant_hand::{self, Passage, Request, Target};
 use crate::assistant_tasks::store::Tasks;
 use crate::control::{self, EXIT_REFUSED};
 use crate::open_door::{self, Asked, Door, Said};
 use std::io::Read;
 
 /// What `--help` says.
-const HELP: &str = "cursio assistant hand --title <text> [--statement <text>|-] [--access read|edit] [--folder <dir>] [--file <path>]... [--passage <source>=<text>]... [--press <key>] [--json]
+const HELP: &str = "cursio assistant hand --title <text> [--statement <text>|-] [--access read|edit] [--folder <dir>] [--file <path>]... [--passage <source>=<text>]... [--press <key>] [--assistant <id> --binding <id>] [--json]
     Asks the window to show a person work that the assistant of this Thread would hand to another agent: who would do it, what it may do, and what would go along. Nothing is started by it. The
     person says yes on the card over the field of this Thread, and only a press there starts the work. `--statement -` reads the words of the task from the standard input. `--access edit`
     means the other agent may change files in a Worktree of its own; the default, `read`, changes nothing. Says the task, which `status` is asked about. The same `--press` is the same request.
-cursio assistant status <task> [--json]
+cursio assistant status <task> [--assistant <id> --binding <id>] [--json]
+    On either command, give both IDs to require that exact assistant and Thread. They never select a different pane.
     Says where the task stands: `asked`, `waiting`, `running`, `blocked` (a question waits), `uncertain`, `stopped`, `failed`, `complete`, `withdrawn` or `dropped`, with what its Thread asks and, once it
     ended, what it said. It reads the record of the tasks and asks no window.
 ";
@@ -28,9 +29,16 @@ pub fn command(rest: &[String]) -> i32 {
         Some((verb, words)) => (verb.as_str(), words),
         None => ("--help", rest),
     };
+    let (words, target) = match targeted(words) {
+        Ok(parsed) => parsed,
+        Err(why) => {
+            eprintln!("cursio assistant: {why}");
+            return 2;
+        }
+    };
     match verb {
-        "hand" => hand(words),
-        "status" => status(words),
+        "hand" => hand(&words, target.as_ref()),
+        "status" => status(&words, target.as_ref()),
         "--help" | "-h" | "help" => {
             print!("{HELP}");
             0
@@ -40,6 +48,33 @@ pub fn command(rest: &[String]) -> i32 {
             2
         }
     }
+}
+
+fn targeted(words: &[String]) -> Result<(Vec<String>, Option<Target>), String> {
+    let mut rest = Vec::new();
+    let mut assistant = None;
+    let mut binding = None;
+    let mut args = words.iter();
+    while let Some(word) = args.next() {
+        let slot = match word.as_str() {
+            "--assistant" => &mut assistant,
+            "--binding" => &mut binding,
+            _ => {
+                rest.push(word.clone());
+                continue;
+            }
+        };
+        if slot.is_some() {
+            return Err(format!("{word} was given twice"));
+        }
+        *slot = Some(args.next().ok_or_else(|| format!("{word} needs an id"))?.clone());
+    }
+    let target = match (assistant, binding) {
+        (None, None) => None,
+        (Some(owner), Some(chat)) => Some(Target { assistant: owner.try_into()?, binding: chat.try_into()? }),
+        _ => return Err("give both --assistant and --binding".into()),
+    };
+    Ok((rest, target))
 }
 
 /// What the words of `hand` ask for.
@@ -57,7 +92,7 @@ fn read_request(words: &[String]) -> Result<(Request, bool), String> {
         let mut value = || -> Result<String, String> {
             at += 1;
             let value = words.get(at).ok_or_else(|| format!("{word} needs a value"))?;
-            if matches!(value.as_str(), "--title" | "--statement" | "--access" | "--folder" | "--file" | "--press" | "--passage" | "--json") {
+            if matches!(value.as_str(), "--title" | "--statement" | "--access" | "--folder" | "--file" | "--press" | "--passage" | "--json" | "--") {
                 return Err(format!("{word} needs a value"));
             }
             Ok(value.clone())
@@ -85,6 +120,9 @@ fn read_request(words: &[String]) -> Result<(Request, bool), String> {
     if !matches!(request.access.as_str(), "read" | "edit") {
         return Err("--access is read or edit".to_string());
     }
+    if request.folder.as_ref().is_some_and(|path| path.trim().is_empty()) || request.files.iter().any(|path| path.trim().is_empty()) {
+        return Err("--folder and --file need a path".into());
+    }
     if let Some(press) = &mut request.press {
         *press = crate::assistant_tasks::line(press, "press", false).map_err(|why| why.to_string())?;
     }
@@ -102,7 +140,7 @@ fn read_request(words: &[String]) -> Result<(Request, bool), String> {
     Ok((request, json))
 }
 
-fn hand(words: &[String]) -> i32 {
+fn hand(words: &[String], target: Option<&Target>) -> i32 {
     let (mut request, json) = match read_request(words) {
         Ok(read) => read,
         Err(why) => {
@@ -116,7 +154,15 @@ fn hand(words: &[String]) -> i32 {
     };
     let press = request.press.get_or_insert_with(|| format!("hand-{}", crate::assistant_tasks::id::run_token()));
     let press = press.clone();
-    let key = match assistant_hand::put_for(&request, pane) {
+    // A retry can reach an existing proposal before the window returns a receipt.
+    if let Some(expected) = target {
+        let book = Tasks::here().read();
+        if let Some(prior) = book.by_press(&press) && !expected.matches(prior.owner.as_str(), &prior.caller) {
+            eprintln!("cursio assistant hand: that press belongs to another assistant or Thread");
+            return EXIT_REFUSED;
+        }
+    }
+    let key = match assistant_hand::put_for(&request, pane, target) {
         Ok(key) => key,
         Err(why) => {
             eprintln!("cursio assistant hand: {why}");
@@ -126,7 +172,7 @@ fn hand(words: &[String]) -> i32 {
     let question = open_door::question(&Asked::Hand { pane, key: key.clone() });
     let answer = open_door::ask(&question);
     let accepted = assistant_hand::finish(&key);
-    resolve(answer, accepted.as_deref(), &press, |id| receipt(&Tasks::here(), &press, id, json))
+    resolve(answer, accepted.as_deref(), &press, |id| receipt(&Tasks::here(), &press, id, target, json))
 }
 
 // A lost reply can follow a committed proposal. Never send a second
@@ -146,7 +192,7 @@ fn resolve(answer: Door, accepted: Option<&str>, press: &str, confirm: impl FnOn
                 EXIT_REFUSED
             }
             other => {
-                eprintln!("cursio assistant hand: the window answered {}", other.line().trim());
+                eprintln!("cursio assistant hand: the window answered {}, retry with --press {press}", other.line().trim());
                 1
             }
         },
@@ -165,21 +211,21 @@ fn resolve(answer: Door, accepted: Option<&str>, press: &str, confirm: impl FnOn
     }
 }
 
-fn receipt(tasks: &Tasks, press: &str, answer: &str, json: bool) -> bool {
+fn receipt(tasks: &Tasks, press: &str, answer: &str, target: Option<&Target>, json: bool) -> bool {
     let book = tasks.read();
     let Some(task) = book.by_press(press) else { return false };
-    if answer != task.id.as_str() {
+    if answer != task.id.as_str() || target.is_some_and(|want| !want.matches(task.owner.as_str(), &task.caller)) {
         return false;
     }
-    say_task(task.id.as_str(), assistant_hand::standing(task.phase, task.outcome), json);
+    say_task(task.id.as_str(), assistant_hand::standing(task.phase, task.outcome), press, json);
     true
 }
 
-fn say_task(task: &str, state: &str, json: bool) {
+fn say_task(task: &str, state: &str, press: &str, json: bool) {
     if json {
-        println!("{}", serde_json::json!({ "task": task, "state": state }));
+        println!("{}", serde_json::json!({ "task": task, "state": state, "press": press }));
     } else {
-        println!("task: {task}\nstate: {state}");
+        println!("task: {task}\nstate: {state}\npress: {press}");
     }
 }
 
@@ -190,12 +236,17 @@ fn status_args(words: &[String]) -> Option<(&str, bool)> {
     (!task.starts_with("--") && ids.next().is_none()).then_some((task, json))
 }
 
-fn status(words: &[String]) -> i32 {
+fn status(words: &[String], target: Option<&Target>) -> i32 {
     let Some((task, json)) = status_args(words) else {
         eprintln!("cursio assistant status: which task? (the id that `hand` said)");
         return 2;
     };
-    match assistant_hand::status_of(&Tasks::here(), task) {
+    let tasks = Tasks::here();
+    let result = match target {
+        Some(_) => assistant_hand::status_for(&tasks, task, target),
+        None => assistant_hand::status_of(&tasks, task),
+    };
+    match result {
         Ok(status) => {
             if json {
                 println!("{}", serde_json::to_string(&status).unwrap_or_default());
@@ -237,6 +288,19 @@ mod tests {
         assert_eq!(resolve(Door::Failed(String::new()), accepted, "p", |task| task == id), 0);
         assert_ne!(resolve(Door::Failed(String::new()), None, "p", |_| panic!("lost")), 0);
         assert_eq!(resolve(Door::Nobody, None, "p", |_| panic!("offline")), EXIT_REFUSED);
+    }
+
+    #[test]
+    fn exact_target_requires_two_distinct_kinds_of_id() {
+        let owner = crate::assistants::id::AssistantId::fresh(|_| false).unwrap();
+        let chat = crate::assistants::id::BindingId::fresh(|_| false).unwrap();
+        let flags = format!("--binding {chat} --assistant {owner}");
+        let (args, target) = targeted(&words(&format!("--json {flags} task"))).unwrap();
+        assert_eq!(args, ["--json", "task"]);
+        assert_eq!(target, Some(Target { assistant: owner.clone(), binding: chat.clone() }));
+        for bad in [format!("--assistant {owner}"), format!("--binding {chat}"), format!("{flags} {flags}"), format!("--assistant {chat} --binding {owner}")] {
+            assert!(targeted(&words(&bad)).is_err());
+        }
     }
 
     #[test]
