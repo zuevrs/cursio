@@ -1518,6 +1518,8 @@ impl ChatView {
         // words over the field in the flow: under the field it would move the field up when it comes (`cache_hint_window` holds that it takes no room from the field). It gives way to the offer to
         // compact and to the spent budget, which say the same and more. (The one thing of the sort that is not moved off the field: `zone.md`.)
         let cache = self.cache_strip(asking.is_some(), cx).filter(|_| !matches!(stands, Some((over_order::Over::Compact | over_order::Over::Budget, _)))).map(clear);
+        // A handoff needs a decision even when the call takes the place of the field.
+        let handoff = matches!(stands, Some((over_order::Over::Delegate, _)));
         let stands = stands.map(|(_, strip)| strip);
         // The banner of a queued message or the goal that the field is changing (`edit_session.rs`): what the person started, nearest the card.
         let changing = self.edit_banner(asking.is_some(), cx).map(clear);
@@ -1545,9 +1547,9 @@ impl ChatView {
         // that could give the room, and a card in the flow would move the field by half its height: the cards hang over the field's top edge instead, out of the flow, so that the field
         // stays where it is whether a card stands or not.
         let call_only = voiced && calling.is_some() && asking.is_none() && !blocked;
-        let (stands, cache) = if call_only { (None, None) } else { (stands, cache) };
+        let (stands, cache) = if call_only { (stands.filter(|_| handoff), None) } else { (stands, cache) };
         let over_the_field: Vec<AnyElement> = asking.map(clear).into_iter().chain(stands).chain(cache).chain(changing).chain(handing).chain(later).chain(calling).chain(sharing).chain(hearing).collect();
-        let (in_flow, hung) = if middle { (Vec::new(), over_the_field) } else { (over_the_field, Vec::new()) };
+        let (in_flow, hung) = if middle && !call_only { (Vec::new(), over_the_field) } else { (over_the_field, Vec::new()) };
         let hung = (!hung.is_empty()).then(|| div().absolute().left(px(0.0)).w_full().bottom(relative(1.0)).flex().flex_col().children(hung).into_any_element());
         let composer = in_column(
             div()
