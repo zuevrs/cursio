@@ -178,6 +178,14 @@ impl Pipe {
             .map_err(|_| if self.media { "No voice host reply" } else { "No app server reply" })
     }
 
+    fn exchange(&mut self, message: Value, expected: &'static str, stop: &AtomicBool) -> Result<Value> {
+        current(stop)?;
+        self.send(message)?;
+        let reply = super::live::media::receive(&self.output, self.until.min(Instant::now() + SECOND * 20), stop, expected)?;
+        if reply["type"] != expected { return Err(expected) }
+        Ok(reply)
+    }
+
     fn host(&mut self, message: Value, expected: &'static str) -> Result<Value> {
         self.send(message)?;
         let reply = self.read()?;
@@ -599,7 +607,7 @@ fn output_active(last: Option<Instant>, now: Instant) -> bool {
 
 fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, items: Vec<Value>, stop: &AtomicBool, ui: Option<CallUi<'_>>, mut press: Option<WindowPress>) -> Result<()> {
     current(stop)?;
-    let end = Instant::now() + SECOND * 25;
+    let end = Instant::now() + SECOND * 45;
     // A multi-action trial needs time for the agent's own approval review.
     // The CLI, ordinary calls and short probes retain their existing budgets.
     let probe = std::env::var_os("CURSIO_VOICE_PROBE_WORDS").is_some();
@@ -617,8 +625,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     }}))?;
     let (mut accepted, mut started, mut answer) = (false,false,None);
     while !accepted || !started || answer.is_none() {
-        current(stop)?;
-        let v = server.read()?;
+        let v = super::live::media::receive(&server.output, end, stop, "Voice connection lost")?;
         if v["id"] == 8 {
             if !v["error"].is_null() {
                 eprintln!("Start rejected, code {}",v["error"]["code"].as_i64().unwrap_or_default());
@@ -641,13 +648,12 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
         }
     }
     current(stop)?;
-    host.host(json!({"type":"applyAnswer","sdp":answer}),"transportReady")?;
+    host.exchange(json!({"type":"applyAnswer","sdp":answer}),"transportReady", stop)?;
     println!("WebRTC connected");
     current(stop)?;
-    host.host(json!({"type":"openDevices","selection":{}}),"devicesOpened")?;
+    host.exchange(json!({"type":"openDevices","selection":{}}),"devicesOpened", stop)?;
     current(stop)?;
-    if end.saturating_duration_since(Instant::now()) < SECOND * 4 { return Err("Call time limit") }
-    host.host(json!({"type":"setAudioControls","controls":{"microphoneMuted":false,"speakerSuppressed":false}}),"audioControlsApplied")?;
+    host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":false,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
     if let Some((tx, _, _)) = ui { tx.send(Stage::Listening).map_err(|_| "Cancelled")?; }
     println!("Listening");
     let (mut heard,mut spoke) = (false,false);
@@ -662,6 +668,7 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
     let mut dispatch = assignment::Dispatch::default();
     dispatch.thread = tasks.cloned();
     let mut muted = false;
+    let mut playback = super::live::media::Playback::default();
     let mut next: Option<sequence::Next> = None;
     let mut dialogue = dialogue::Dialogue::default();
     let mut reported_audio = false;
@@ -759,20 +766,29 @@ fn connect(server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp:
             if probe.is_some() { println!("Thread status sent"); }
         }
         host.until = deadline.unwrap_or_else(|| Instant::now() + SECOND * 12).min(Instant::now() + SECOND * 12);
-        // The local voice is not part of the WebRTC echo reference. Do not feed
-        // a Thread reply back to the microphone as a new user instruction.
-        if muted != dispatch.reading && (!dispatch.reading || !output_active(last, Instant::now())) {
-            muted = dispatch.reading;
-            host.host(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":muted}}),"audioControlsApplied")?;
-            dispatch.muted.store(muted, Ordering::Release);
+        let state = host.exchange(json!({"type":"inspectAudio"}),"audioState", stop)?;
+        let audio = &state["state"];
+        let mic = audio["microphonePeak"].as_u64().ok_or("Missing microphone level")?;
+        let speaker = audio["speakerPeak"].as_u64().ok_or("Missing speaker level")?;
+        if playback.sample(Instant::now(), speaker, mic, muted && dispatch.reading) {
+            dispatch.interrupt();
+            next = None;
+            delegated = false;
+        }
+        // Keep WebRTC duplex. Only gate capture for external system speech,
+        // which the host cannot subtract from its echo reference.
+        let grant = playback.grant(dispatch.reading);
+        if muted != grant {
+            host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":grant,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
+            muted = grant;
+            dispatch.muted.store(grant, Ordering::Release);
             if probe.is_some() { println!("Local playback {}", if muted { "ready" } else { "released" }); }
         }
-        let state = host.host(json!({"type":"inspectAudio"}),"audioState")?;
-        if !heard && state["state"]["microphonePeak"].as_u64().unwrap_or_default() > 80 {
+        if !heard && mic > 80 {
             println!("Microphone signal");
             heard = true;
         }
-        if state["state"]["speakerPeak"].as_u64().unwrap_or_default() > 80 {
+        if speaker > 80 {
             if !spoke { println!("Speaker signal"); }
             spoke = true;
             last = Some(Instant::now());
@@ -841,7 +857,8 @@ fn start(folder: &Path, home: &Path, call: bool, stop: &AtomicBool, ui: Option<C
     let id = thread["thread"]["id"].as_str().filter(|s| !s.is_empty()).ok_or("No voice thread")?;
     account(&mut server, 6)?;
     allowance(server.rpc(7, "account/rateLimits/read", json!({}))?)?;
-    let result = connect(&mut server,&mut host,id,&session_id()?,&sdp,items,stop,ui,press);
+    let session = session_id()?;
+    let result = connect(&mut server,&mut host,id,&session,&sdp,items,stop,ui,press);
     host.until = Instant::now()+SECOND;
     let _ = host.host(json!({"type":"setAudioControls","controls":{"microphoneMuted":true,"speakerSuppressed":true}}),"audioControlsApplied");
     server.until = Instant::now()+SECOND*2;
@@ -870,6 +887,7 @@ fn perform(call: bool, stop: &AtomicBool, ui: Option<CallUi<'_>>, source: Option
     let _ = std::fs::remove_dir(&folder);
     match result {
         Ok(()) => Stage::Ended,
+        Err("Cancelled") => Stage::Ended,
         Err(stage) => { eprintln!("Codex voice: {stage}"); if stage == ACCOUNT_CHANGED { Stage::AccountChanged } else { Stage::Failed } }
     }
 }
