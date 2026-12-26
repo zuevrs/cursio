@@ -254,7 +254,7 @@ fn fingerprint(text: &str) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::assistant_find::fixtures::{World, thread};
+    use crate::testkit::assistant_find::fixtures::{World, thread};
     use crate::session_index::Who;
 
     #[test]
