@@ -804,7 +804,7 @@ impl Workspace {
         if let Some(card) = self.assistants.notes.card.as_mut() {
             card.fault = result.err().map(|error| wake_fault_words(&error));
             if card.fault.is_none() {
-                self.say_plain_here(tr!("Schedule changed. Try it once before turning it on.").to_string(), cx);
+                self.say_plain_here(tr!("Timing changed. Try it once before turning it on.").to_string(), cx);
             }
         }
         cx.notify();
@@ -926,7 +926,7 @@ impl Workspace {
             let replacement = check_in_tasks().contains(&rule.brief.trim()).then(|| {
                 Self::notes_line(tr_f!("The four-hour task will be replaced with: {task}", task = tr!(INSPECT)), theme.text)
             });
-            let hint = tr!("Change schedule · Saves switched off and requires another trial. File changes watch src/** only.");
+            let hint = tr!("Change timing · After saving, run a trial before turning it back on. Only changes in src/** count.");
             div().flex().flex_col().children(replacement).child(Self::notes_line(hint.to_string(), theme.text_dim))
                 .child(div().flex().flex_wrap().gap(px(design::XS)).children(options))
         });
@@ -1209,7 +1209,7 @@ impl Workspace {
             Self::notes_line(tr_f!("Review the check-in for {place}. Add saves it without turning it on. Try once opens a request in the original Thread. Approve it there, review the result, then choose Turn on.", place = place), theme.text)
         });
         let mismatch = (fixed && schedule != WHEN_FOUR_HOURS).then(|| {
-            Self::notes_line(tr!("This task always looks back four hours. Adjust the instructions to match the schedule.").to_string(), theme.warn)
+            Self::notes_line(tr!("This task always looks back four hours. Adjust the instructions to match that interval.").to_string(), theme.warn)
         });
         let task = (!instructions.is_empty()).then(|| Self::notes_line(instructions.to_string(), theme.text));
         let quota = crate::assistant_triggers::record::Quota::default();

@@ -280,7 +280,7 @@ pub fn check(root: &Path, app: &Path, version: &str, ours: u32, ask: impl FnOnce
 /// What the `Info.plist` of the copy says, set against what the build that was meant and the app that runs are: the version that was meant, and the identifier of the app that runs (its
 /// own when it can be read, and `IDENTIFIER` otherwise, so that another app is never put where Cursio is). Gives the program to ask.
 fn read_copy(copy: &Path, app: &Path, version: &str) -> Result<PathBuf, String> {
-    let info_path = copy.join("Contents/Info.plist");
+    let info_path = copy.join("Contents").join("Info.plist");
     if !real_folder(&copy.join("Contents")) || !info_path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
         return Err(tr!("the new Cursio has no readable Info.plist").to_string());
     }
@@ -296,7 +296,7 @@ fn read_copy(copy: &Path, app: &Path, version: &str) -> Result<PathBuf, String> 
         return Err(tr!("the new app is not Cursio").to_string());
     }
     let program = copy.join("Contents").join("MacOS").join(executable_name(&info)?);
-    if real_folder(&copy.join("Contents/MacOS")) && program.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+    if real_folder(&copy.join("Contents").join("MacOS")) && program.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
         Ok(program)
     } else {
         Err(tr!("the new Cursio has no program in it").to_string())
