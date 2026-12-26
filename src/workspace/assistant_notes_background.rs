@@ -20,6 +20,8 @@
 //! WHAT IT KEEPS APART is what is easily taken for one: a run that was LEFT (nothing changed, a limit was used, the Computer was asleep) is no failure and is never told as one; a LIMIT counts runs
 //! and is never money; and spend that nobody reported is NOT NONE.
 
+mod editor;
+
 use super::assistant_notes::{Card, dollars, outcome_words, sentence};
 use super::delegate::wake::Clock;
 use super::*;
@@ -166,6 +168,15 @@ pub(super) trait Wake {
     fn project_runs(&self, who: &AssistantId, project: &ProjectId, tasks: &[crate::assistant_tasks::record::Operation]) -> Vec<Row>;
     /// A person's press. What is refused comes back as it was said.
     fn act(&self, id: &TriggerId, what: Do, now: i64) -> Result<(), WakeFault>;
+    /// Read the original instructions only on an explicit request to copy them.
+    fn original(&self, _id: &TriggerId) -> Option<crate::assistant_triggers::record::Trigger> {
+        None
+    }
+    /// The window verifies the same binding again while resolving the source of the new rule.
+    fn make_bound(&self, who: &AssistantId, ask: Ask, _expected: &BindingId, now: i64) -> Result<TriggerId, WakeFault> {
+        self.make(who, ask, now)
+    }
+
     /// Adds the background work that `ask` says to `who`, SWITCHED OFF, and says which it is. What is refused comes back as it was said, and nothing is made then.
     fn make(&self, who: &AssistantId, ask: Ask, now: i64) -> Result<TriggerId, WakeFault> {
         let _ = (who, ask, now);
@@ -519,6 +530,9 @@ fn summary_of(wake: &Wakes, now: i64, acts: &[Do]) -> Vec<(String, Say)> {
             other => waits_words(other),
         };
         rows.push((schedule, Say::Plain));
+        if matches!(&preview.who, Who::Cannot(crate::assistant_triggers::door::Barred::Changed(_))) && preview.made_in.binding.is_some() {
+            rows.push((tr!("If the original Thread ended, copy to draft in the same Project. Review the draft, then remove the old rule before adding its replacement.").to_string(), Say::Warn));
+        }
         if let Who::Cannot(reason) = &preview.who {
             rows.push((tr_f!("It cannot run now: {why}", why = reason.words()), Say::Warn));
         }
@@ -700,6 +714,10 @@ impl Workspace {
             let id = wake.status.id.clone();
             self.notes_button(format!("assistant-notes-wake-remove-{at}"), tr!("Remove"), widgets::Kind::Quiet, cx, move |this, _, cx| this.notes_wake_remove(id.clone(), cx))
         });
+        let copy_id = wake.status.id.clone();
+        let copy = self.notes_button(format!("assistant-notes-wake-copy-{at}"), tr!("Copy to draft"), widgets::Kind::Quiet, cx, move |this, window, cx| {
+            this.notes_copy_rule(&copy_id, window, cx);
+        });
         let acts: Vec<gpui_kit::AnyElement> = actions
             .into_iter()
             .map(|what| {
@@ -708,7 +726,7 @@ impl Workspace {
                 self.notes_button(format!("assistant-notes-wake-{at}-{}", what.key()), what.words(), kind, cx, move |this, window, cx| this.notes_wake_do(id.clone(), what, window, cx))
             })
             .chain(removing)
-            .chain([details])
+            .chain([details, copy])
             .collect();
         let buttons = div().flex().flex_wrap().items_center().gap(px(design::XS)).children(acts);
         let lines = expanded.then(|| lines_of(wake, moment)).into_iter().flatten()
@@ -746,12 +764,26 @@ impl Workspace {
             return;
         }
         let wake = self.assistants.notes.wake.clone();
-        let made = wake.make(&who, Ask { project, when, brief }, self.notes_now());
-        self.notes_reload();
+        let Some(owner) = card.whose_lines() else { return };
+        let current = self.assistants.store.read();
+        if whose_of(&current, &who, Some(&project)).as_ref() != Some(&owner) {
+            if let Some(card) = self.assistants.notes.card.as_mut() {
+                card.fault = Some(tr!("The original Thread ended. Review the task in the current Thread before adding it.").to_string());
+            }
+            cx.notify();
+            return;
+        }
+        let made = wake.make_bound(&who, Ask { project, when, brief }, &owner.binding, self.notes_now());
+        if made.is_ok() {
+            self.notes_reload();
+        }
         if let Some(card) = self.assistants.notes.card.as_mut() {
             card.fault = made.as_ref().err().map(wake_fault_words);
         }
-        if made.is_ok() {
+        if let Ok(id) = made {
+            if let Some(card) = self.assistants.notes.card.as_mut() {
+                card.expanded_wake = Some(id);
+            }
             for line in [&lines.0, &lines.1] {
                 line.update(cx, |field, cx| field.clear(window, cx));
             }
@@ -801,6 +833,42 @@ impl Workspace {
         self.notes_put_lines_back(window, cx);
     }
 
+    fn notes_copy_rule(&mut self, id: &TriggerId, window: &mut Window, cx: &mut Context<Self>) {
+        let rule = self.assistants.notes.wake.original(id);
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        let Some(rule) = rule.filter(|rule| rule.assistant == card.id) else {
+            card.fault = Some(tr!("This rule is unavailable. Reopen Background to refresh the list.").to_string());
+            cx.notify();
+            return;
+        };
+        let error = if card.making() != Making::Ready(rule.project.clone()) {
+            Some(tr!("Select the original Project and talk to the assistant there first."))
+        } else if rule.tz.is_some() || !editor::can_copy(card.when.read(cx).text(), card.what.read(cx).text(), &rule.brief) || rule.when.chars().any(char::is_control) {
+            Some(tr!("Copy needs empty fields, local time and a single line of instructions."))
+        } else {
+            None
+        };
+        card.fault = error.map(str::to_string);
+        if error.is_none() {
+            card.when.update(cx, |field, cx| field.preset(&rule.when, window, cx));
+            card.what.update(cx, |field, cx| field.preset(&rule.brief, window, cx));
+            let focus = card.what.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    fn notes_task_template(&mut self, text: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        card.fault = None;
+        let line = card.what.clone();
+        let draft = editor::insert_task(line.read(cx).text(), text);
+        line.update(cx, |field, cx| field.preset(&draft, window, cx));
+        let focus = line.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
     /// A press on one of the times that are asked for most: its words are put in the line, to be read, changed and refused like anything typed there.
     fn notes_preset_when(&mut self, words: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.notes.card.as_mut() else { return };
@@ -825,12 +893,40 @@ impl Workspace {
         }
         let caption = Self::notes_line(add_words(own, place), theme.text);
         let when = self.notes_well(&card.when, "assistant-notes-wake-when", window, cx);
-        let times: Vec<gpui_kit::AnyElement> = [("weekdays", tr!("Weekdays"), WHEN_WEEKDAYS), ("hourly", tr!("Hourly"), WHEN_HOURLY), ("files", tr!("On file change"), WHEN_FILES)]
+        let times: Vec<gpui_kit::AnyElement> = [
+            ("weekdays", tr!("Weekdays"), WHEN_WEEKDAYS),
+            ("daily", tr!("Daily"), editor::DAILY),
+            ("hourly", tr!("Hourly"), WHEN_HOURLY),
+            ("4h", tr!("Every 4 hours"), editor::FOUR_HOURS),
+            ("files", tr!("On file change"), WHEN_FILES),
+        ]
             .into_iter()
             .map(|(key, words, text)| self.notes_button(format!("assistant-notes-wake-when-{key}"), words, widgets::Kind::Quiet, cx, move |this, window, cx| this.notes_preset_when(text, window, cx)))
             .collect();
+        let tasks: Vec<_> = [
+            ("inspect", tr!("Inspect changes"), tr!("Inspect recent Project changes and report risks and follow-up checks. Do not change files.")),
+            ("memory", tr!("Review memory"), tr!("Review saved decisions for outdated or conflicting guidance. Suggest corrections without changing memory or files.")),
+        ].into_iter().map(|(key, label, text)| {
+            self.notes_button(format!("assistant-notes-wake-task-{key}"), label, widgets::Kind::Quiet, cx,
+                move |this, window, cx| this.notes_task_template(text, window, cx))
+        }).collect();
         let what = self.notes_well(&card.what, "assistant-notes-wake-what", window, cx);
         let add = self.notes_button("assistant-notes-wake-add".to_string(), tr!("Add"), widgets::Kind::Primary, cx, |this, window, cx| this.notes_make_wake(window, cx));
+        let schedule = card.when.read(cx).text().trim();
+        let instructions = card.what.read(cx).text().trim();
+        let preview = (!schedule.is_empty()).then(|| {
+            use crate::assistant_triggers::event::Source;
+            let (words, ink) = match Source::parse(schedule) {
+                Ok(Source::Time(_)) => (tr_f!("Local time · {when}", when = schedule), theme.text_dim),
+                Ok(Source::Files { glob, .. }) => (tr_f!("Watch for changes in {pattern}", pattern = glob), theme.text_dim),
+                Ok(Source::Github(_)) => (tr!("Choose a time or a file change in this window.").to_string(), theme.warn),
+                Err(error) => (wake_fault_words(&error), theme.warn),
+            };
+            Self::notes_line(words, ink)
+        });
+        let task = (!instructions.is_empty()).then(|| Self::notes_line(instructions.to_string(), theme.text));
+        let quota = crate::assistant_triggers::record::Quota::default();
+        let limits = tr_f!("Read only · Up to {runs} runs per day · {minutes} min each", runs = quota.per_day, minutes = quota.minutes);
         let block = div()
             .id("assistant-notes-wake-new")
             .w_full()
@@ -842,9 +938,17 @@ impl Workspace {
             .bg(design::wash(&theme))
             .shaped(design::Form::Control)
             .child(caption)
-            .child(when)
             .child(div().flex().flex_wrap().items_center().gap(px(design::XS)).children(times))
-            .child(div().flex().items_center().gap(px(design::SM)).child(div().flex_1().min_w_0().child(what)).child(add));
+            .child(when)
+            .child(Self::notes_line(tr!("Task · Templates append to your instructions").to_string(), theme.text_dim))
+            .child(div().flex().flex_wrap().items_center().gap(px(design::XS)).children(tasks))
+            .child(what)
+            .child(Self::notes_line(tr!("Preview").to_string(), theme.text))
+            .children(preview)
+            .children(task)
+            .child(Self::notes_line(limits, theme.text_dim))
+            .child(Self::notes_line(tr!("Add saves an inactive rule. Approving a trial or a later request may cost money.").to_string(), theme.text_dim))
+            .child(div().flex().items_center().gap(px(design::XS)).child(add));
         probe::named(block, || "assistant-notes-wake-new".to_string()).into_any_element()
     }
 
