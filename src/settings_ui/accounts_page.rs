@@ -70,7 +70,7 @@ pub(super) struct Seen {
     /// What the reads of a test's window wait for after they have read, while the test holds them (`accounts_hold_reads`).
     #[cfg(all(test, feature = "offscreen"))]
     held: Option<held::Wait>,
-    sign_in: Option<(Product, PathBuf, String)>,
+    sign_in: HashMap<PathBuf, (Product, bool)>,
     sign_outs: HashMap<PathBuf, sign_out::Step>,
 }
 
@@ -171,11 +171,9 @@ impl SettingsView {
                     return;
                 }
                 if this.accounts_page.read.as_ref() != Some(&read) {
-                    if let Some((product, dir, _)) = &this.accounts_page.sign_in {
-                        if !read.iter().any(|agent| agent.product == *product && agent.rows.iter().any(|row| row.info.dir == *dir)) {
-                            this.accounts_page.sign_in = None;
-                        }
-                    }
+                    this.accounts_page.sign_in.retain(|dir, (product, _)| {
+                        read.iter().any(|agent| agent.product == *product && agent.rows.iter().any(|row| row.info.dir == *dir))
+                    });
                     this.accounts_page.read = Some(read);
                     cx.notify();
                 }
@@ -264,13 +262,12 @@ impl SettingsView {
         let current = self.catalogue.agent_page.picked_vendor();
         let profiles = self.account_names(product);
         if self.page != Page::Agents || !access::target(current, product.spec().id, dir, profiles.iter().map(|info| info.dir.as_path())) {
-            self.accounts_page.sign_in = None;
             self.accounts_read_again(cx);
             cx.notify();
             return;
         }
         self.account_switch_cancel(cx);
-        self.accounts_page.sign_in = None;
+        self.accounts_page.sign_in.remove(dir);
         let Some(sign_in) = account_row::sign_in(product, dir) else {
             self.accounts_page.sign_outs.insert(dir.to_path_buf(), sign_out::Step::Said {
                 words: tr!("Sign-in did not open. Check the folder and try again.").to_string(),
@@ -280,7 +277,7 @@ impl SettingsView {
             return;
         };
         self.accounts_page.sign_outs.remove(dir);
-        self.accounts_page.sign_in = Some((product, dir.to_owned(), sign_in.then.to_string()));
+        self.accounts_page.sign_in.insert(dir.to_owned(), (product, sign_in.runs));
         self.accounts_read_again(cx);
         cx.notify();
         cx.emit(account_row::sign_in_event(sign_in));
@@ -300,9 +297,7 @@ impl SettingsView {
         let Some(plan) = sign_out::plan_for(crate::os_shell::typed_form(), product, dir) else { return };
         let asking = matches!(self.accounts_page.sign_outs.get(dir), Some(sign_out::Step::Asking { .. }));
         let sure = matches!(self.accounts_page.sign_outs.get(dir), Some(sign_out::Step::Sure));
-        if self.accounts_page.sign_in.as_ref().is_some_and(|(of, folder, _)| *of == product && folder == dir) {
-            self.accounts_page.sign_in = None;
-        }
+        access::finish(&mut self.accounts_page.sign_in, product, dir);
         match plan {
             _ if asking => {}
             sign_out::Plan::Type(tab) => {
@@ -522,9 +517,14 @@ impl SettingsView {
             .child(SharedString::from(info.profile.clone()))
             .when(order.movable, |label| label.tooltip(account_order::order_tip(theme)));
         let title = named(label, { let name = format!("accounts-{at}-title"); move || name });
+        let origin = access::origin(self.catalogue.agent_page.profile.as_ref(), product.spec().id, &info.profile);
+        let thread = origin.then(|| named(card_kit::tail_word(&theme, tr!("Thread")), {
+            let name = format!("accounts-thread-{at}");
+            move || name
+        }));
         let place = place_words(place).map(|words| named(card_kit::tail_word(&theme, words), { let name = format!("accounts-place-{at}"); move || name }));
         // The buttons keep to the right edge where they stand beside the name and where they wrap under a name too long for the line (the auto margin takes the room that the name leaves).
-        let returning = self.accounts_page.sign_in.as_ref().filter(|(of, folder, _)| *of == product && folder == &info.dir);
+        let returning = self.accounts_page.sign_in.get(&info.dir).filter(|(of, _)| *of == product);
         let retry = returning.map(|_| {
             let name = format!("accounts-refresh-{at}");
             let folder = info.dir.clone();
@@ -533,9 +533,27 @@ impl SettingsView {
                     .tab_stop(true)
                     .key_context(controls::stop_context(SharedString::from(name.clone())))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        if this.accounts_page.sign_in.as_ref().is_some_and(|(of, path, _)| *of == product && path == &folder) {
-                            this.accounts_page.sign_in = None;
+                        if this.page == Page::Agents && this.catalogue.agent_page.picked_vendor() == Some(product.spec().id)
+                            && access::finish(&mut this.accounts_page.sign_in, product, &folder)
+                        {
                             this.accounts_read_again(cx);
+                            cx.notify();
+                        }
+                    })),
+                move || name,
+            )
+        });
+        let dismiss = returning.map(|_| {
+            let name = format!("accounts-dismiss-{at}");
+            let folder = info.dir.clone();
+            named(
+                card_kit::row_button(SharedString::from(name.clone()), tr!("Dismiss"), Kind::Quiet, theme)
+                    .tab_stop(true)
+                    .key_context(controls::stop_context(SharedString::from(name.clone())))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        if this.page == Page::Agents && this.catalogue.agent_page.picked_vendor() == Some(product.spec().id)
+                            && access::finish(&mut this.accounts_page.sign_in, product, &folder)
+                        {
                             cx.notify();
                         }
                     })),
@@ -551,6 +569,7 @@ impl SettingsView {
             .ml_auto()
             .gap_x(px(controls::XS))
             .gap_y(px(controls::XS))
+            .children(dismiss)
             .children(retry)
             .children(pick)
             .children((!sure).then_some(sign))
@@ -567,7 +586,7 @@ impl SettingsView {
                 .justify_between()
                 .gap_x(px(controls::MD))
                 .gap_y(px(controls::XS))
-                .child(div().min_w_0().flex().items_center().gap(px(controls::SM)).child(title).children(place))
+                .child(div().min_w_0().flex().items_center().gap(px(controls::SM)).child(title).children(thread).children(place))
                 .child(buttons),
             { let name = format!("agent-account-row-{at}"); move || name },
         );
@@ -577,8 +596,9 @@ impl SettingsView {
         };
         let said_line = if let Some((words, failed)) = step.map(|step| sign_out::words(step, product.name(), &info.profile)) {
             Some(note(words, if failed { theme.danger } else { theme.text_dim }, format!("accounts-sign-out-said-{at}")))
-        } else if let Some((_, _, instruction)) = returning {
-            Some(note(format!("{} {}", instruction, tr!("Retry in the Thread after signing in. If the agent is unavailable, check its program and retry.")), theme.text_dim, format!("accounts-return-{at}")))
+        } else if let Some((_, runs)) = returning {
+            let instruction = if *runs { tr!("Complete sign-in in the new tab.") } else { tr!("In the new tab press Return, then type /login.") };
+            Some(note(format!("{} {}", instruction, tr!("If you canceled, choose Sign in again. After signing in, return to the original Thread and retry. Refresh updates limits only.")), theme.text_dim, format!("accounts-return-{at}")))
         } else {
             None
         };

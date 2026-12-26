@@ -166,6 +166,7 @@ pub(in crate::settings_ui) struct AgentPage {
     /// The Thread that Settings was opened from: its agent and the chips it holds, so that the rows of that agent say what the Thread uses. What a Thread that runs holds is what
     /// it began with, so this is taken when the window opens and again when a door of a Thread asks for the page of its agent (`Shell::open_agent_settings`), never while the page is open.
     thread: Option<(VendorId, Vec<crate::chat::Setting>)>,
+    pub(super) profile: Option<(VendorId, String)>,
     /// Whether the agents that are not installed are listed (`list`): they are folded behind one line while some agent is here, and a person who looks for one opens it.
     missing_shown: bool,
     _task: Option<Task<()>>,
@@ -347,10 +348,16 @@ impl SettingsView {
         }
     }
 
+    pub(crate) fn agent_page_profile(&mut self, profile: Option<(VendorId, String)>, cx: &mut Context<Self>) {
+        self.catalogue.agent_page.profile = profile;
+        cx.notify();
+    }
+
     /// The page of one agent, asked for by a door of a Thread or of the agent's own screen (`Shell::open_agent_settings`): Agents, with this agent picked and its page from the top. Unlike
     /// a press on a row of the list it reads the agent's files again where that agent was picked already: the person may have changed a file since, and the door is a new look. The
     /// keyboard comes to the settings, as it does for the doors of the other pages. The Thread that the door was pressed in is told apart (`agent_page_thread`).
     pub fn show_agent(&mut self, vendor: VendorId, window: &mut Window, cx: &mut Context<Self>) {
+        self.catalogue.agent_page.profile = None;
         self.go(Page::Agents, window, cx);
         // The same as a press on a row of the list: what a search lit is left behind (`lit_row_moved`), and the read is asked again where the agent was the one already.
         self.agent_page_go(agent_card::Tab::Agent, Some(vendor), true, window, cx);

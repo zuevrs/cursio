@@ -70,3 +70,48 @@ fn retry_requires_the_same_assistant_and_folder_every_time() {
         assert!(target(Some(1), 1, team, [other, team].into_iter()));
     }
 }
+
+/// A return from another window only ends the reminder for that account.
+pub(super) fn finish<T: Eq, V>(
+    pending: &mut std::collections::HashMap<std::path::PathBuf, (T, V)>,
+    product: T,
+    folder: &Path,
+) -> bool {
+    if !pending.get(folder).is_some_and(|(owner, _)| *owner == product) {
+        return false;
+    }
+    pending.remove(folder);
+    true
+}
+
+#[test]
+fn cancel_retry_and_late_refresh_leave_other_accounts_pending() {
+    let team = Path::new("/claude/team");
+    let work = Path::new("/claude/work");
+    let other = Path::new("/codex/team");
+    let mut pending = std::collections::HashMap::from([(work.to_owned(), (1, true)), (other.to_owned(), (2, false))]);
+    for _ in 0..2 {
+        pending.insert(team.to_owned(), (1, true));
+        assert!(!finish(&mut pending, 2, team));
+        assert!(finish(&mut pending, 1, team));
+        assert!(!finish(&mut pending, 1, team));
+        assert_eq!(pending.len(), 2);
+    }
+    assert!(finish(&mut pending, 2, other));
+    assert!(pending.contains_key(work));
+}
+
+/// The default for new Threads can change while an older Thread is waiting.
+pub(super) fn origin<T: Eq>(source: Option<&(T, String)>, vendor: T, profile: &str) -> bool {
+    source.is_some_and(|(agent, name)| *agent == vendor && !name.is_empty() && name == profile)
+}
+
+#[test]
+fn the_original_profile_is_scoped_to_its_assistant() {
+    let source = (1, "team".to_owned());
+    assert!(origin(Some(&source), 1, "team"));
+    assert!(!origin(Some(&source), 2, "team"));
+    assert!(!origin(Some(&source), 1, "work"));
+    assert!(!origin(None, 1, "team"));
+    assert!(!origin(Some(&(1, String::new())), 1, ""));
+}
