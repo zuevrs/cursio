@@ -57,6 +57,21 @@ pub(super) fn card_over(cx: &mut TestAppContext, world: &World, pane: PaneId) ->
     cx.update(|cx| chat.read(cx).delegate_shown(cx))
 }
 
+/// The Overview covers the conversation until the person opens the current Thread.
+fn open_copy_thread(cx: &mut TestAppContext, world: &World, op: &str) {
+    let chat = chat_of(cx, world, OTHER);
+    let began = world.wires.begun().len();
+    assert!(spots(cx, world.handle, "chat-delegate").is_empty());
+    click(cx, world.handle, "assistant-space-open-thread", "assistant-space-open-thread");
+    for _ in 0..3 {
+        settle(cx, world.handle);
+    }
+    assert!(cx.update(|cx| chat.read(cx).space_view().away));
+    assert_eq!(card_over(cx, world, OTHER).unwrap().op, op);
+    assert_eq!(yes_for(world, op).state, GrantState::Offered);
+    assert_eq!(world.wires.begun().len(), began);
+}
+
 /// A press of the pointer on a control of the card that stands over the Thread in front, as a hand makes it, and what the window does about it.
 fn press_on_card(cx: &mut TestAppContext, world: &World, name: &str) {
     click(cx, world.handle, "chat-delegate", name);
@@ -176,6 +191,7 @@ fn a_copy_in_the_project_of_an_example_with_a_rule_asks_again_and_none_of_its_ru
     assert!(on_the_card.iter().all(|line| !line.contains("DELC-")), "nothing that was decided for Mira is on the card: {on_the_card:?}");
 
     // A press on the card is what hands the work over, once: the yes is a person's, and what the other agent is given has none of Mira's decision.
+    open_copy_thread(cx, world, &op);
     press_on_card(cx, world, "chat-delegate-go");
     let begun = world.wires.begun();
     assert_eq!(begun.len(), began + 1, "one more Thread, begun by the press and by nothing else");
@@ -208,7 +224,10 @@ fn a_refusal_of_what_a_copy_asked_leaves_its_example_and_her_rule_as_they_were_a
     // The copy asks, and the person looks at what would go along and does not hand it over.
     bring_to_front(cx, world, OTHER);
     let Said::Offered(op) = ask_at_the_door(cx, world, OTHER, TITLE) else { panic!("a copy asks again, whatever rule its example has") };
+    open_copy_thread(cx, world, &op);
     press_on_card(cx, world, "chat-delegate-details");
+    assert_eq!(yes_for(world, &op).state, GrantState::Offered);
+    assert_eq!(world.wires.begun().len(), began);
     press_on_card(cx, world, "chat-delegate-no");
     assert!(card_over(cx, world, OTHER).is_none(), "the card is gone");
     let task = task_of(world, &op);
