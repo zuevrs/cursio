@@ -37,12 +37,7 @@ pub(super) enum Under {
     Nothing,
 }
 
-/// One line of what Continue would change: its words, and whether it is what would fail.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct ChangeLine {
-    pub text: String,
-    pub bad: bool,
-}
+pub(super) use super::progress::ChangeLine;
 
 /// A dry run's own line (`install::would_change_for`) as an item of the list: the agent's name before it and the `would` of the dry run are left off, and so are the words that say nothing was
 /// written (the list says that once, in its header). A line that is not in that form is kept as it is.
@@ -218,10 +213,14 @@ impl WelcomeView {
             None => Some(Places::current()),
         };
         // Only a card that asks says what Continue changes: the one that the menu opens again has its switch and its note, as it had.
-        self.planned = match places {
+        let planned = match places {
             Some(places) if !self.asking && self.choice != Choice::Everyone => choice::changes(&self.choice.plan(&self.rows, self.on), &places),
             _ => Vec::new(),
         };
+        if self.folders.on_review() && !self.asking && self.planned != planned && self.on {
+            self.review_changed = true;
+        }
+        self.planned = planned;
     }
 
     /// What Continue would change for the choice and the switch as they stand, read from the disk now (`refresh_plan` keeps what the card draws): for the tests, which change the disk under it.

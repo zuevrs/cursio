@@ -64,7 +64,8 @@ mod editors;
 mod editors_tests;
 
 mod steps;
-use steps::Partial;
+mod progress;
+use progress::Partial;
 
 /// When a failure was put in front of the person, and what the Continue that answers it does with a click. A double click on Continue
 /// that fails the first time would otherwise try again, and go on, in the same gesture, before a word of why can have been read. The
@@ -470,10 +471,11 @@ pub struct WelcomeView {
     folders: Folders,
     /// Whether the person opened the first run again from Settings, which is not their first: Skip says nothing of it.
     reopened: bool,
-    /// What an apply that stopped halfway left: which lines were done and which not (`steps::partial_of`).
+    /// What an apply that stopped halfway left: which lines were done and which not (`progress::partial_of`).
     partial: Option<Partial>,
     /// Whether the plan that is read at the press is not the one the review showed: it is shown now, and the next press is the word on it.
     review_changed: bool,
+    review_details: bool,
     /// The card takes the keyboard in the next frame that is drawn: a step came whose own stop is gone.
     focus_card: bool,
 }
@@ -612,6 +614,7 @@ impl WelcomeView {
             reopened: false,
             partial: None,
             review_changed: false,
+            review_details: false,
             focus_card: false,
         };
         view.auto_choose();
@@ -875,12 +878,14 @@ impl WelcomeView {
     fn turn(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.on != on {
             self.on = on;
+            self.review_details = false;
             if !on {
                 self.failed.clear();
                 self.partial = None;
                 self.tried = false;
             }
             self.refresh_plan();
+            self.review_changed = false;
             cx.notify();
         }
     }

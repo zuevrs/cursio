@@ -31,12 +31,12 @@ pub fn switch_note() -> String {
 
 /// The words of the switch where the first run is for ONE agent (the review of the first run): the agent is named, and there is no plural.
 pub fn switch_words_of(agent: Agent) -> String {
-    tr_f!("Set up {name} so Cursio can tell me when it needs me", name = agent.title())
+    tr_f!("Enable {name} status alerts", name = agent.title())
 }
 
 /// The line under that switch, with the words of the page marked: what it edits, and where it is taken out again.
 pub fn switch_note_marked_of(agent: Agent) -> String {
-    tr_f!("Changes only {name}'s own settings; you can take it out in [Settings, Agents]", name = agent.title())
+    tr_f!("Edits {name} settings. Undo in [Settings, Agents]", name = agent.title())
 }
 
 /// The sentence of the screen that is no agent's: no program of an agent is on this computer. A PC says PC where a Mac says Mac (`os_words`). Only the window says it

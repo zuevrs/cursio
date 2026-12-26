@@ -23,21 +23,6 @@ pub(super) fn off_mark(off: bool) -> String {
     if off { format!(" ({OFF})") } else { String::new() }
 }
 
-/// What an apply that stopped halfway left: the lines of what was done by the time it stopped, and of what is not done yet.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Partial {
-    pub(super) done: Vec<String>,
-    pub(super) left: Vec<String>,
-}
-
-/// What an apply that stopped halfway left, from the lines of the plan before it and the lines of what the dry run still finds to do after it. A line that is no longer to be done was done; a
-/// line of a failure is no thing to do, and is said where the failure is said.
-pub(super) fn partial_of(before: &[ChangeLine], after: &[ChangeLine]) -> Partial {
-    let left: Vec<String> = after.iter().filter(|line| !line.bad).map(|line| line.text.clone()).collect();
-    let done = before.iter().filter(|line| !line.bad && !left.contains(&line.text)).map(|line| line.text.clone()).collect();
-    Partial { done, left }
-}
-
 impl WelcomeView {
     /// The card was opened again on a person's word (Settings, General), and not by a first start: how it ends says nothing of itself that a first start would (`skip`).
     pub fn reopen(&mut self) {
@@ -57,8 +42,9 @@ impl WelcomeView {
         match step {
             Step::Folder => self.folders.take_keyboard = true,
             Step::Review => {
-                self.review_changed = false;
                 self.refresh_plan();
+                self.review_changed = false;
+                self.review_details = false;
                 self.focus_card = true;
             }
             Step::Agent => self.focus_card = true,
@@ -133,7 +119,7 @@ impl WelcomeView {
 
     /// What the review's button does. The agent that is not here or cannot be run is looked at again and nothing else happens. Otherwise: the folder is looked at once more, the plan is read
     /// again and must be the one that was shown (else it is shown again and the press is not an apply), and then it is written once, for the chosen agent only. An apply that stops halfway
-    /// stays on the review with which lines were done and which not; the next press goes on from there, and a failure that comes again does not hold the person back.
+    /// stays on the review with which lines were done and which not; the next press goes on from there, and the switch lets the person proceed without retrying.
     pub(super) fn apply(&mut self, clicks: usize, cx: &mut Context<Self>) {
         if self.ended {
             return;
@@ -170,6 +156,7 @@ impl WelcomeView {
             // What would be done is not what was shown: it is shown now, and the next press is the person's word on that.
             self.planned = now;
             self.review_changed = true;
+            self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
             self.settling.begin(Instant::now());
             cx.notify();
             return;
@@ -186,13 +173,13 @@ impl WelcomeView {
             self.failed.retain(|(failed, _)| *failed != agent);
             self.failed.push((agent, cause_of(agent, &lines)));
         }
-        if !self.failed.is_empty() && !self.tried {
-            self.tried = true;
+        if !self.failed.is_empty() {
+            self.review_details = false;
             self.planned = choice::changes(&plan, &places);
             let after: Vec<ChangeLine> = self.planned.iter().flat_map(|change| change_lines(change, crate::procinfo::home().as_deref())).collect();
-            self.partial = Some(partial_of(&before, &after));
+            self.partial.get_or_insert_with(Partial::default).record(&before, &after);
             self.settling.begin(Instant::now());
-            self.bring_why = 2;
+            self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
             cx.notify();
             return;
         }
@@ -235,7 +222,7 @@ impl WelcomeView {
 
     /// The line that says, in the review, what stands as the review stands: nothing has changed yet, or what an apply that stopped did.
     pub(super) fn review_lead(&self, agent: Agent) -> String {
-        if !self.failed.is_empty() {
+        if !self.failed.is_empty() && !self.review_changed {
             tr_f!("Setting up {name} did not finish.", name = agent.title())
         } else if self.review_changed {
             tr!("What would be done changed since you looked. Check it, then go on.").to_string()
@@ -263,6 +250,7 @@ impl WelcomeView {
     pub(super) fn review_button(&self) -> (&'static str, bool) {
         match self.under() {
             Under::Served(_) | Under::NeedsSignIn(_) if !self.failed.is_empty() => (tr!("Try again"), false),
+            Under::Served(_) if self.on && !self.planned.is_empty() => (tr!("Set up and open"), false),
             Under::Served(_) | Under::NeedsSignIn(_) => (tr!("Open Thread"), false),
             Under::NotHere(_) | Under::Broken(_) => (tr!("Check again"), false),
             _ => (tr!("Open Thread"), true),
@@ -311,10 +299,10 @@ impl WelcomeView {
     pub(super) fn review_parts(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
         let Some(agent) = self.choice.agent() else { return Vec::new() };
-        let mut parts: Vec<AnyElement> = vec![
-            self.line(tr!("Review your setup")).pt(px(4.0)).into_any_element(),
-            self.said(self.review_lead(agent)).pt(px(2.0)).pb(px(8.0)).into_any_element(),
-        ];
+        let mut parts = Vec::new();
+        if self.review_changed || !self.failed.is_empty() {
+            parts.push(self.said(self.review_lead(agent)).pb(px(8.0)).into_any_element());
+        }
         let tile = agent_tile(theme, agent.title(), 24.0, None).into_any_element();
         parts.push(self.review_row("welcome-review-agent", tile, SharedString::from(agent.title()), SharedString::from(self.agent_state(agent, false)), Step::Agent, cx));
         if let Some(folder) = self.folders.pick.as_ref().map(|pick| pick.folder().clone()) {
@@ -363,7 +351,10 @@ impl WelcomeView {
         for (agents, cause) in by_cause(&self.failed) {
             parts.push(div().flex_none().pt(px(8.0)).text_size(px(12.5)).line_height(px(18.0)).text_color(theme.danger).child(no_widow(&failure_said(&agents, &cause))).into_any_element());
         }
-        if let Some(partial) = self.partial.clone() {
+        if !self.failed.is_empty() && matches!(self.under(), Under::Served(_)) {
+            parts.push(self.said(tr!("Retry or turn off setup to open the Thread.")).pt(px(4.0)).into_any_element());
+        }
+        if let Some(partial) = self.partial.clone().filter(|_| !self.review_changed) {
             for (header, lines) in [(tr!("Done so far:"), partial.done), (tr!("Not done yet:"), partial.left)] {
                 if lines.is_empty() {
                     continue;
@@ -381,7 +372,33 @@ impl WelcomeView {
                 );
             }
         } else if matches!(self.under(), Under::Served(_) | Under::NeedsSignIn(_)) {
-            parts.push(self.changes_for(agent));
+            let (header, lines) = self.changes_said(agent);
+            if lines.is_empty() {
+                parts.push(self.said(header).pt(px(6.0)).into_any_element());
+            } else if self.review_changed || lines.iter().any(|line| line.bad) {
+                parts.push(self.changes_for(header, lines));
+            } else {
+                let label = if self.review_details { tr!("Hide details") } else { tr!("View changes") };
+                let toggle = widgets::button("welcome-details", label, Kind::Quiet, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.review_details = !this.review_details;
+                        cx.notify();
+                    }));
+                let summary = div().flex_none().flex().flex_wrap().items_center().justify_between().pt(px(4.0));
+                let adapter = self.planned.iter().any(|change| change.adapter.is_some());
+                let note = self.planned.iter().any(|change| change.note);
+                let scope = match (adapter, note) {
+                    (true, true) => tr!("Adapter and session note"),
+                    (true, false) => tr!("Downloads an adapter"),
+                    (false, true) => tr!("Adds a session note"),
+                    (false, false) => tr!("Agent settings"),
+                };
+                let summary = summary.child(self.said(scope));
+                parts.push(summary.child(named(toggle, || "welcome-details".to_string())).into_any_element());
+                if self.review_details {
+                    parts.push(self.changes_for(header, lines));
+                }
+            }
         }
         if let Some(problem) = self.trouble.clone() {
             parts.push(div().flex_none().pt(px(8.0)).text_size(px(12.5)).text_color(theme.danger).child(SharedString::from(problem)).into_any_element());
@@ -390,9 +407,8 @@ impl WelcomeView {
     }
 
     /// What will be done for the agent, in the words and colours of the card.
-    fn changes_for(&self, agent: Agent) -> AnyElement {
+    fn changes_for(&self, header: String, lines: Vec<ChangeLine>) -> AnyElement {
         let theme = self.theme;
-        let (header, lines) = self.changes_said(agent);
         let list = div()
             .flex_none()
             .pt(px(self.gap(8.0, 14.0)))
@@ -470,6 +486,7 @@ impl WelcomeView {
             off_mark(off)
         );
         out.push_str(&format!("  line: {}\n  said: {}\n", tr!("Review your setup"), self.review_lead(agent)));
+        out.push_str(&format!("  details: {}\n", self.review_details || self.review_changed || self.partial.is_some()));
         out.push_str(&format!("  agent: {} ({})\n", agent.title(), self.agent_state(agent, true)));
         if let Some(folder) = self.folders.pick.as_ref().map(|pick| pick.folder()) {
             out.push_str(&format!("  folder: {} ({})\n", folder.name, folder.shown));
@@ -485,7 +502,7 @@ impl WelcomeView {
         for (agents, cause) in by_cause(&self.failed) {
             out.push_str(&format!("  failed: {}\n", failure_said(&agents, &cause)));
         }
-        if let Some(partial) = &self.partial {
+        if let Some(partial) = self.partial.as_ref().filter(|_| !self.review_changed) {
             for line in &partial.done {
                 out.push_str(&format!("  done: {line}\n"));
             }
@@ -511,52 +528,5 @@ impl WelcomeView {
             out.push_str(&format!("  trouble: {problem}\n"));
         }
         out
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn line(text: &str) -> ChangeLine {
-        ChangeLine { text: text.to_string(), bad: false }
-    }
-
-    fn trouble(text: &str) -> ChangeLine {
-        ChangeLine { text: text.to_string(), bad: true }
-    }
-
-    #[test]
-    fn a_line_that_is_still_to_be_done_after_the_write_is_left_and_one_that_is_not_was_done() {
-        let before = [line("make the folder ~/.agent/skills"), line("link the skill"), line("put the status in place")];
-        let after = [line("put the status in place")];
-        let partial = partial_of(&before, &after);
-        assert_eq!(partial.done, ["make the folder ~/.agent/skills", "link the skill"]);
-        assert_eq!(partial.left, ["put the status in place"]);
-    }
-
-    #[test]
-    fn a_failure_is_neither_done_nor_left_for_it_is_said_where_the_failure_is_said() {
-        let before = [line("link the skill"), line("put the status in place")];
-        let after = [line("put the status in place"), trouble("the file cannot be written")];
-        let partial = partial_of(&before, &after);
-        assert_eq!(partial.done, ["link the skill"]);
-        assert_eq!(partial.left, ["put the status in place"]);
-    }
-
-    #[test]
-    fn a_write_that_changed_nothing_leaves_every_line_and_does_none() {
-        let before = [line("link the skill"), line("put the status in place")];
-        let partial = partial_of(&before, &before);
-        assert!(partial.done.is_empty());
-        assert_eq!(partial.left, ["link the skill", "put the status in place"]);
-    }
-
-    #[test]
-    fn a_write_that_finished_everything_leaves_nothing() {
-        let before = [line("link the skill"), trouble("one more")];
-        let partial = partial_of(&before, &[]);
-        assert_eq!(partial.done, ["link the skill"]);
-        assert!(partial.left.is_empty());
     }
 }

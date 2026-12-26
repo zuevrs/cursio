@@ -43,6 +43,13 @@ fn back_keeps_the_agent_and_the_folder_through_every_step_and_writes_nothing(cx:
     let review = describe(cx, &view);
     assert_eq!(page_of(cx, &view), "review");
     assert!(review.contains("  agent: Codex (") && review.contains("  folder: beta ("), "{review}");
+    let snapshot = files_under(&home, &places);
+    click(cx, handle, &view, "welcome-details");
+    assert!(is_drawn(cx, handle, "welcome-changes"));
+    click(cx, handle, &view, "welcome-details");
+    assert!(!is_drawn(cx, handle, "welcome-changes"));
+    assert_eq!(files_under(&home, &places), snapshot);
+    assert!(heard_so_far(&heard).is_empty() && fetched().is_empty());
     // Back is one step, and the folder is where it was.
     click(cx, handle, &view, "welcome-back");
     assert_eq!(page_of(cx, &view), "folders");
@@ -353,7 +360,7 @@ fn an_agent_that_could_not_be_run_is_looked_at_again_by_the_button_of_the_review
     asked[0](Found::Done);
     cx.run_until_parked();
     let said = describe(cx, &view);
-    assert!(said.contains("  agent: Codex (") && said.contains("  folder: alpha (") && said.contains("[Open Thread]"), "{said}");
+    assert!(said.contains("  agent: Codex (") && said.contains("  folder: alpha ("), "{said}");
     assert!(heard_so_far(&heard).is_empty() && nothing_written(&home, &places) && fetched().is_empty());
     finish(&home);
 }

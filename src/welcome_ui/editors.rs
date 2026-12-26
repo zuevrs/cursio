@@ -276,7 +276,7 @@ pub fn rows(listed: &[Listed], home: Option<&Path>, usable: impl Fn(&Path) -> bo
             continue;
         }
         let spelled = real(&path);
-        if crate::welcome::folders::trial_scratch(&path) || crate::welcome::folders::trial_scratch(&spelled) {
+        if crate::welcome::folders::suggestion_scratch(&path) || crate::welcome::folders::suggestion_scratch(&spelled) {
             continue;
         }
         if spelled.parent().is_none() || real_home.as_ref() == Some(&spelled) || !seen.insert(spelled) {

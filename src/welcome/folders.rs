@@ -136,7 +136,7 @@ pub fn rows(
     let real_home = home.map(&real);
     let mut out = Vec::new();
     for one in newest_first {
-        if !tried.insert(one.cwd.as_path()) || trial_scratch(&one.cwd) {
+        if !tried.insert(one.cwd.as_path()) || suggestion_scratch(&one.cwd) {
             continue;
         }
         let path = project_of(&one.cwd).unwrap_or_else(|| one.cwd.clone());
@@ -147,7 +147,7 @@ pub fn rows(
             continue;
         }
         let spelled = real(&path);
-        if trial_scratch(&spelled) || real_home.as_ref() == Some(&spelled) || !listed.insert(spelled) {
+        if suggestion_scratch(&spelled) || real_home.as_ref() == Some(&spelled) || !listed.insert(spelled) {
             continue;
         }
         out.push(Folder {
@@ -293,7 +293,10 @@ impl Pick {
 
 #[path = "folders/trial.rs"]
 mod trial;
-pub(crate) use trial::trial_scratch;
+/// Both history and editor imports use this filter. A manual selection bypasses it.
+pub(crate) fn suggestion_scratch(path: &Path) -> bool {
+    trial::trial_scratch(path) || path.ancestors().any(|dir| crate::thread_scratch::display_name(dir).is_some())
+}
 
 #[cfg(test)]
 #[path = "folders/text_folding_tests.rs"]
@@ -364,6 +367,26 @@ mod tests {
         });
         assert_eq!(names(&found), ["scratch"]);
         assert_eq!(found[0].path, list[2].cwd);
+    }
+
+    #[test]
+    fn generated_threads_are_filtered_before_the_limit_but_manual_choices_survive() {
+        let root = crate::thread_scratch::root();
+        let generated = root.join("2026-11-23-0455-a1b2c3");
+        let now = SystemTime::now();
+        let mut history = vec![past(Product::Codex, "/work/project", 90, "", now)];
+        for i in 0..MOST {
+            let mut session = past(Product::Claude, "/work", i as u64, "", now);
+            session.cwd = root.join(format!("2026-11-23-0455-{i:06x}")).join("src");
+            history.push(session);
+        }
+        let found = rows_of(&history, now);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].path, history[0].cwd);
+        assert_eq!(found[0].agent, Some(Product::Codex));
+        assert_eq!(Folder::by_hand(&generated, None).path, generated);
+        assert!(!suggestion_scratch(&root.join("project")));
+        assert!(!suggestion_scratch(&PathBuf::from(whole("/work/2026-11-23-0455-a1b2c3"))));
     }
 
     #[test]

@@ -440,15 +440,16 @@ fn a_refusal_to_write_keeps_the_review_and_the_choice_and_skip_says_what_could_n
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn a_refusal_to_write_does_not_hold_the_person_back_the_next_press_goes_on_and_says_it(cx: &mut TestAppContext) {
+fn repeated_refusal_requires_explicit_opt_out_before_launch(cx: &mut TestAppContext) {
     let _history = History;
     let Some((home, _places, _guard, handle, view, heard, _listening)) = after_a_refusal(cx, "first-refused-go-on") else { return };
     go_on(cx, handle, &view, "welcome-review-open");
-    let heard = heard_so_far(&heard);
-    assert!(
-        matches!(heard.as_slice(), [Heard::Started { agent: Some(Agent::Claude), told: Some(told), .. }] if told.contains("Claude Code could not be set up")),
-        "the Thread opens, once, and what could not be done is said: {heard:?}"
-    );
+    assert!(heard_so_far(&heard).is_empty() && fetched().is_empty());
+    assert_eq!(page_of(cx, &view), "review");
+    click(cx, handle, &view, "welcome-switch");
+    go_on(cx, handle, &view, "welcome-review-open");
+    assert!(matches!(heard_so_far(&heard).as_slice(), [Heard::Started { agent: Some(Agent::Claude), note: false, .. }]));
+    assert!(fetched().is_empty());
     finish(&home);
 }
 
