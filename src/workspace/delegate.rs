@@ -1484,13 +1484,16 @@ impl Workspace {
         };
         let tasks = self.delegate.stores.tasks.read();
         let matches = tasks.get(&job.task).is_some_and(|task| {
-            task.caller == job.to && task.id.report_key(task.round) == job.key
+            task.phase == Phase::Ended && task.caller == job.to && task.id.report_key(task.round) == job.key
+                && !matches!(task.delivery, Delivery::Dropped { .. })
                 && task.host == job.link.host && task.executor.agent == job.link.agent
                 && task.child.as_ref().is_some_and(|child| child.native == job.link.thread)
-                && task.title == job.title && task.account.is_empty()
+                && task.title == job.title && task.host.is_empty() && task.account.is_empty()
                 && task.report.as_ref().is_some_and(|report| report.link == job.link && report.kind == job.kind
                     && report.text == job.text && report.cut == job.cut)
-                && people.sole_holder_of(&job.to.thread).is_some_and(|(owner, binding)| owner.id == task.owner && binding.project == task.project)
+                && people.sole_holder_of(&job.to.thread).is_some_and(|(owner, binding)| {
+                    owner.id == task.owner && binding.project == task.project && binding.who.account == task.account
+                })
         });
         if !matches {
             return Err(Failed::Nothing(tr!("The Thread that handed it over is not open here").to_string()));
@@ -1513,7 +1516,9 @@ impl Workspace {
         let standing = terminal.read(cx).chat().is_some_and(|log| standing_reports(log).contains(&job.key));
         if standing {
             if let Some(receipt) = self.delegate.shown.get(&job.key) {
-                return Ok(receipt.clone());
+                if child == 0 || self.delegate.evidence.has_row(parent, child) {
+                    return Ok(receipt.clone());
+                }
             }
             if job.kind == ReportKind::Result {
                 let (_, said) = row_words(job.kind, &job.text, job.cut);

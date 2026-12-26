@@ -18,7 +18,7 @@ fn begun(cx: &mut TestAppContext, world: &World) -> Vec<u64> {
     cx.update(|cx| world.ws.read(cx).voice_reports(MINE, cx))
 }
 
-/// The end of a task is told to the Thread of Mira as the door of the window tells it, under `key`.
+/// The end of a task is told to the Thread of Mira as the door of the window tells it, for its own round.
 fn told(cx: &mut TestAppContext, world: &World, op: &str, text: &str, round: u32) -> Result<String, Failed> {
     with(cx, world.handle, &world.ws, |ws, _, cx| ws.tell_round_for_test(op, round, text, ReportKind::Result, cx))
 }

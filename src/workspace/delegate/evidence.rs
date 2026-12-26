@@ -74,6 +74,10 @@ pub(super) struct Looked {
 }
 
 impl Looked {
+    pub(super) fn has_row(&self, parent: PaneId, child: PaneId) -> bool {
+        self.rows.contains_key(&(parent, child))
+    }
+
     /// Whether the Thread `parent` is told something for the row of the helper `child` that said `said`.
     fn shows(&self, parent: PaneId, child: PaneId, said: &str) -> bool {
         self.told.get(&parent).and_then(|told| told.by_pane.get(&child)).is_some_and(|one| one.said == said)
@@ -442,6 +446,10 @@ impl Workspace {
         let book = self.delegate.stores.tasks.read();
         let Some(current) = book.get(&task) else { return };
         if result.binding.task != task || current.round != round || identity(current) != origin {
+            return;
+        }
+        // A reused pane may now be showing another assistant or project.
+        if self.delegate_parent_of(&current.caller, cx) != Some(parent) {
             return;
         }
         // The look was made under the answer of its own moment, and the allowances may have said no since (the assistant was put away while git was read): what it read is not put under the row then. Where

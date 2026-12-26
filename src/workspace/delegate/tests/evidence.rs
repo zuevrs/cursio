@@ -103,6 +103,8 @@ fn put_in(file: &Path, op: &str, name: &str, path: &Path, base: &str) {
 fn report_in(file: &Path, world: &World, op: &str, text: &str) {
     let (at, link) = (world.stores.tasks.now(), serde_json::to_value(link_of(world, op)).expect("a link"));
     write_task(file, op, |task| {
+        task["phase"] = serde_json::json!("ended");
+        task["outcome"] = serde_json::json!("done");
         task["report"] = serde_json::json!({ "kind": "result", "text": text, "at": at, "link": link });
     });
 }
@@ -116,8 +118,8 @@ fn ran(cx: &mut TestAppContext, world: &World, pane: PaneId, call: &str, command
     hears(cx, world, pane, &[began, ended]);
 }
 
-/// The result of the task `op` is told in Mira's Thread as the window's own door tells it, and the looks that come of it are waited for. Where the tasks are kept in a file of the test's own (`lab`),
-/// the report is written into the record first, as the dispatcher does before it tells.
+/// Persist a new answer before delivery. A replay uses the same saved notice,
+/// including its original truncation flag and round.
 fn deliver(cx: &mut TestAppContext, world: &World, file: Option<&Path>, op: &str, title: &str, text: &str) {
     if let Some(file) = file {
         let previous = task_of(world, op);

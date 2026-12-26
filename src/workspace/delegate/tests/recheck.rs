@@ -132,6 +132,16 @@ fn a_reused_conversation_cannot_borrow_a_preview_or_a_result_across_agents_and_p
     for _ in 0..4 {
         settle(cx, world.handle);
     }
+    // The right provider and conversation in a different project cannot
+    // receive the completed task. The original project gets the same job.
+    let resume = |root: &Path| Event::Hello {
+        who: "Claude Code".into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: Some(world.session()),
+    };
+    hears(cx, &world, MINE, &[Event::Reset, resume(&other)]);
+    with(cx, world.handle, &world.ws, |ws, _, cx| {
+        assert!(matches!(ws.delegate_tell_here(&job, cx), Err(Failed::Nothing(_))));
+    });
+    hears(cx, &world, MINE, &[Event::Reset, resume(&world.root)]);
     with(cx, world.handle, &world.ws, |ws, _, cx| {
         assert!(ws.delegate_tell_here(&job, cx).is_ok());
     });

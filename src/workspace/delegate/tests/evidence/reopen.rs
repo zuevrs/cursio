@@ -227,8 +227,11 @@ fn a_worktree_made_again_at_its_path_in_the_second_of_the_result_is_gone_for_a_r
 
     // The result is shown in the Thread of the assistant from the record, as the door of the window shows it, and its line names the file that the helper changed.
     with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_row_for_test(&op, cx)).expect("the Thread of the assistant is open");
-    for _ in 0..4 {
+    for _ in 0..40 {
         settle(cx, world.handle);
+        if told_of(cx, &world, CHILD).is_some() {
+            break;
+        }
     }
     let before = told_of(cx, &world, CHILD).expect("a line");
     assert_eq!(paths_of(&before), ["src/lib.rs"], "the file of the Worktree that the task worked in");
@@ -250,8 +253,11 @@ fn a_worktree_made_again_at_its_path_in_the_second_of_the_result_is_gone_for_a_r
     restart(cx, &world);
     assert!(told_of(cx, &world, CHILD).is_none(), "no line is held for a result that was told before the restart");
     with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_row_for_test(&op, cx)).expect("the Thread of the assistant is open");
-    for _ in 0..4 {
+    for _ in 0..40 {
         settle(cx, world.handle);
+        if told_of(cx, &world, CHILD).is_some() {
+            break;
+        }
     }
     let after = told_of(cx, &world, CHILD).expect("a line");
     assert_eq!(after.result.summary.standing, Standing::Unavailable { why: Why::Gone }, "the folder that stands at the place is not the one that the task ended in, whatever the time of the result says");
