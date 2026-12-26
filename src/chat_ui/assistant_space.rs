@@ -11,6 +11,7 @@ use crate::assistant_space::{Chat, Event as Happened, Go, Ink, Item as Task, Not
 use std::rc::Rc;
 
 mod connections;
+mod overview;
 mod starter;
 mod history;
 
@@ -59,6 +60,7 @@ pub(super) struct Shown {
     pub(super) search: Option<Entity<Field>>,
     messages: Option<Rc<dyn Fn(&[String], &App) -> Option<crate::assistant_space::messages::saved::Request>>>,
     saved_search: std::cell::RefCell<Option<history::Results>>,
+    all_threads: bool,
     folded_history: std::collections::HashSet<String>,
     away: bool,
     /// The saved view was taken (once, when a page is first given).
@@ -269,6 +271,7 @@ impl ChatView {
         self.assistant_page.task_filter = None;
         self.assistant_page.saved_search.get_mut().take();
         self.assistant_page.search = None;
+        self.assistant_page.all_threads = false;
         self.assistant_page.tab = tab;
         self.page_moved(cx);
     }
@@ -470,7 +473,7 @@ impl ChatView {
                 }));
             named(button, move || format!("assistant-space-tab-{}", tab.key()))
         });
-        div().w_full().flex().flex_col().child(div().w_full().flex().items_end().children(tabs)).child(design::divider(&theme, Tone::Raised)).into_any_element()
+        div().w_full().flex().flex_col().child(div().w_full().flex().flex_wrap().items_end().children(tabs)).child(design::divider(&theme, Tone::Raised)).into_any_element()
     }
 
     /// The head of the Memory part: its title, and at the right the small control that goes to the card of the decisions (`Go::Decisions`), where the keyboard is in the line of a new one. The Overview
@@ -500,13 +503,37 @@ impl ChatView {
     /// The current conversation already has a direct link in the header.
     fn overview_threads(&self, space: &Space, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let rows: Vec<_> = space.chats.iter().enumerate()
-            .filter(|(_, chat)| !chat.here)
-            .take(crate::assistant_space::MOST_CHATS)
-            .map(|(at, chat)| self.chat_line(format!("assistant-space-chat-{at}"), chat, cx))
-            .collect();
-        div().w_full().flex().flex_col().gap(px(8.0))
+        let limit = crate::assistant_space::MOST_CHATS;
+        let expanded = self.assistant_page.all_threads;
+        let mut recent = overview::recent(&space.chats, &space.tasks, tr!("Thread"));
+        let more = recent.len() > limit;
+        if !expanded {
+            recent.truncate(limit);
+        }
+        let now = SystemTime::now();
+        let rows = recent.into_iter().map(|(at, title)| {
+            let chat = &space.chats[at];
+            let mark = glyph(assets::BOT, crate::controls::ICON_SMALL, dim(theme)).into_any_element();
+            let detail = chat.at.filter(|at| *at > 0)
+                .and_then(|at| UNIX_EPOCH.checked_add(Duration::from_secs(at)))
+                .map_or_else(|| chat.agent.clone(), |time| crate::elapsed::short_at(now, time));
+            let right = (!detail.is_empty()).then(|| (detail, dim(theme)));
+            self.page_line(format!("assistant-space-chat-{at}"), Some(mark), title, right, Some(Go::Conversation(chat.binding.clone())), cx)
+        }).collect();
+        let head = div().w_full().flex().flex_wrap().items_center().justify_between()
             .child(part_title(theme, tr!("Recent Threads")))
+            .when(more, |head| {
+                let toggle = crate::controls::chip("assistant-space-more-threads", if expanded { tr!("Show less") } else { tr!("View all") }, theme)
+                    .on(Tone::Raised)
+                    .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        view.assistant_page.all_threads = !expanded;
+                        cx.notify();
+                    }));
+                head.child(named(toggle, || "assistant-space-more-threads".to_string()))
+            });
+        div().w_full().flex().flex_col().gap(px(8.0))
+            .child(head)
             .child(lines(theme, rows))
             .into_any_element()
     }
@@ -518,9 +545,16 @@ impl ChatView {
 
         // Suggestions ask for a decision in Today. Until one is kept, an empty Memory section beneath them is misleading.
         let suggestions = space.notes.iter().any(|note| note.waits);
-        let items = starter::highlights(&space.today.items, &space.tasks,
-            |item| item.stand.asks_you() || item.stand == Stand::Working, crate::assistant_space::MOST_TODAY);
+        let items = overview::priorities(&space.today.items, &space.tasks, crate::assistant_space::MOST_TODAY);
         if !items.is_empty() {
+            let pending = items[0].stand.asks_you();
+            let heading = if items.iter().all(|item| item.stand.asks_you()) {
+                tr!("Needs you")
+            } else if recent || pending {
+                tr!("Tasks")
+            } else {
+                tr!("Today")
+            };
             let today_rows = items.into_iter().enumerate().map(|(at, item)| {
                 let name = format!("assistant-space-today-{at}");
                 if item.go == Go::Decisions {
@@ -535,8 +569,8 @@ impl ChatView {
                 .flex()
                 .flex_col()
                 .gap(px(8.0))
-                .child(part_title(theme, if recent { tr!("Tasks") } else { tr!("Today") }))
-                .when(!recent, |column| column.child(named(
+                .child(part_title(theme, heading))
+                .when(!recent && !pending, |column| column.child(named(
                     div().w_full().px(px(S2)).text_size(px(WORDS)).text_color(theme.text).child(SharedString::from(space.today.line.clone())),
                     || "assistant-space-today-line".to_string(),
                 )))
@@ -562,7 +596,7 @@ impl ChatView {
                 .child(self.nothing_words(tr!("Describe the goal and the result you want. Check Tasks for questions and progress.")))
                 .child(div().flex().child(named(div().flex_none().child(assign), || "assistant-space-assign".to_string()))).into_any_element());
         }
-        if space.chats.iter().any(|chat| !chat.here) {
+        if space.chats.iter().any(|chat| !chat.here && !chat.binding.is_empty()) {
             sections.push(self.overview_threads(space, cx));
         }
         let memory_rows: Vec<AnyElement> = space.pinned().enumerate().map(|(at, note)| self.note_line(format!("assistant-space-pinned-{at}"), note, cx)).collect();
