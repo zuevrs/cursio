@@ -213,7 +213,7 @@ impl ChatView {
         let filter = crate::controls::chip("assistant-history-scope", label, theme)
             .selected(scope != Scope::All)
             .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| window.prevent_default())
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.change_history_scope(scope.next(), window, cx);
             }));
