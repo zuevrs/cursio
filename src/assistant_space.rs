@@ -289,6 +289,7 @@ pub struct Space {
     pub older_activity: Vec<Event>,
     pub notes: Vec<Note>,
     pub review_status: String,
+    pub review_preview: Option<String>,
     pub chats: Vec<Chat>,
     pub events: Vec<Event>,
 }
@@ -553,6 +554,7 @@ pub fn build(facts: &Facts<'_>) -> Space {
         tasks, older_tasks, reports, older_activity,
         notes,
         review_status: String::new(),
+        review_preview: None,
         chats,
         events,
     }

@@ -185,7 +185,7 @@ impl Workspace {
             zone: &zone,
         });
         space.avatar = super::assistant_identity::avatar(one.id.as_str()).unwrap_or_default();
-        space.review_status = self.review_badge(tie, &decisions);
+        (space.review_status, space.review_preview) = self.review_badge(tie, &decisions);
         space
     }
 

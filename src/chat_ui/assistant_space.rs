@@ -386,6 +386,10 @@ impl ChatView {
     /// One line of a part: a mark, the words, what it says at the right and, where it leads somewhere, the arrow. A press is only asked of the window.
     #[allow(clippy::too_many_arguments)]
     fn page_line(&self, name: String, mark: Option<AnyElement>, words: String, right: Option<(String, gpui_kit::Hsla)>, go: Option<Go>, cx: &mut Context<Self>) -> AnyElement {
+        self.action_line(name, mark, words, right, go.map(Act::Open), cx)
+    }
+
+    fn action_line(&self, name: String, mark: Option<AnyElement>, words: String, right: Option<(String, gpui_kit::Hsla)>, go: Option<Act>, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let leads = go.is_some();
         let row = div()
@@ -411,12 +415,12 @@ impl ChatView {
                     .on_key_down(cx.listener(move |_, event: &KeyDownEvent, _, cx| {
                         if connections::activation(&event.keystroke.key, event.keystroke.modifiers == Default::default(), event.is_held) {
                             cx.stop_propagation();
-                            cx.emit(ChatEvent::AssistantSpace(Act::Open(target.clone())));
+                            cx.emit(ChatEvent::AssistantSpace(target.clone()));
                         }
                     }))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
-                        cx.emit(ChatEvent::AssistantSpace(Act::Open(go.clone())));
+                        cx.emit(ChatEvent::AssistantSpace(go.clone()));
                     }))
             }
             None => row,
@@ -742,6 +746,11 @@ impl ChatView {
             let mark = glyph(assets::PIN, crate::controls::ICON_SMALL, dim(theme)).into_any_element();
             sections.push(self.page_line("assistant-space-decision".into(), Some(mark), note.words.clone(),
                 Some((review(), theme.warn)), Some(Go::Decisions), cx));
+        }
+        if let Some(text) = &space.review_preview {
+            let mark = glyph(assets::RELOAD, crate::controls::ICON_SMALL, dim(theme)).into_any_element();
+            sections.push(self.action_line("assistant-space-upkeep".into(), Some(mark), text.clone(),
+                Some((tr!("Review memory").to_string(), theme.warn)), Some(Act::ReviewMemory), cx));
         }
         if !pending {
             sections.extend(result_row.take());
