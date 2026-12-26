@@ -13200,3 +13200,41 @@ Same	Совпадает
 Unsupported template version. Ask for a compatible copy.	Версия шаблона не поддерживается. Запросите совместимую копию.
 Blocked · Unblock	Заблокировано · Разблокировать
 Reopen to check access and try again.	Откройте снова, проверьте доступ и повторите попытку.
+Approval withdrawn	Одобрение отозвано
+Assistant settings changed	Настройки ассистента изменились
+Allowed Projects changed	Список разрешённых проектов изменился
+Project access lost	Доступ к проекту утрачен
+Thread or account changed	Ветка или аккаунт изменились
+Task changed or removed	Задача изменилась или удалена
+Rule ended or revoked	Правило истекло или отозвано
+Preview replaced	Предпросмотр заменён
+Last approval pending	Последнее одобрение ожидает запуска
+Request expired	Срок запроса истёк
+Preview changed	Предпросмотр изменился
+Request unavailable	Запрос недоступен
+Approval expired	Срок одобрения истёк
+Linked local Thread	Связанная локальная ветка
+Unverified source	Источник не подтверждён
+Pending requests · {count}	Ожидают решения · {count}
+Other handoffs	Другие поручения
+Request declined	Запрос отклонён
+Past decisions	Прошлые решения
+Only when src/** changes	Только при изменениях в src/**
+This Project already has this check-in. Review its status above. Your draft is still here.	В этом Проекте уже есть такая проверка. Статус указан выше. Черновик сохранён.
+Schedule changed. Try it once before turning it on.	Расписание изменено. Перед включением выполните пробную проверку.
+The four-hour task will be replaced with: {task}	Задание на четыре часа заменится следующим: {task}
+Change schedule · Saves switched off and requires another trial. File changes watch src/** only.	Изменить расписание · После сохранения правило выключится. Нужна новая проба. Отслеживаются изменения только в src/**.
+This task always looks back four hours. Adjust the instructions to match the schedule.	Задание охватывает последние четыре часа. Согласуйте инструкции с расписанием.
+Unchanged files skip the request. A manual trial still asks for approval.	Если файлы не изменились, запроса не будет. Ручная проверка потребует подтверждения.
+Timed checks can request a run even without changes.	Проверки по времени могут запросить запуск даже без изменений.
+File checks this session · {quiet} of {total} skipped without a request	Проверки файлов за сеанс · Без запроса пропущено {quiet} из {total}
+Folder check-in every 4 hours	Проверять папку каждые 4 часа
+Reviewed	Проверено
+Age limit reached	Достигнут порог давности
+On overview	На странице обзора
+Review again	Проверить снова
+Automatic review on	Автопроверка включена
+Automatic review off	Автопроверка выключена
+Every 7 days	Каждые 7 дней
+Every 24 hours	Каждые 24 часа
+Local checks catch up after sleep or restart.	После сна или перезапуска пропущенная проверка выполняется локально.
