@@ -155,9 +155,15 @@ fn a_partial_that_a_failed_recognizer_says_late_is_not_sent_and_the_phrase_goes_
     let (mut b, _, second) = waiting();
     assert!(b.at(2000, failed(second, "The recognizer would not go on")).is_empty());
     assert!(b.at(2100, words(second, "and the theme")).is_empty());
-    b.at(3500, Input::Tick);
-    let fx = b.at(5500, Input::Tick);
+    // The continuation inherits the original deadline, even after a failure.
+    assert!(b.at(2200, said(second, "And quit.")).is_empty());
+    let ignored = b.m.ignored();
+    assert!(b.at(2300, failed(second, "late")).is_empty());
+    assert_eq!(b.m.ignored(), ignored + 1);
+    assert!(b.at(2499, Input::Tick).is_empty());
+    let fx = b.at(2500, Input::Tick);
     assert!(goes(&fx, second, PHRASE), "only what was said in full goes: {fx:?}");
+    assert!(b.at(5500, Input::Tick).is_empty());
     assert!(b.at(9000, Input::Tick).is_empty());
     assert_eq!(b.submitted().len(), 1);
 }

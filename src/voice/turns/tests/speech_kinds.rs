@@ -83,12 +83,19 @@ fn a_pause_is_not_left_by_a_sentence_and_no_helper_speaks_over_one() {
     b.at(100, Input::Pause);
     assert_eq!(b.phase(), Phase::Paused(Pause::Person));
     assert!(b.at(200, announce(1, "builder is done")).is_empty(), "a conversation that stands still says nothing of its helpers");
-    let (sentence, _) = one(&b.at(300, sample(SENTENCE)));
+    // Explicit resume now gates previews too, as in Turns::sample.
+    assert!(!b.m.can_sample());
+    assert!(b.at(300, sample(SENTENCE)).is_empty());
     assert_eq!(b.phase(), Phase::Paused(Pause::Person), "a sentence of the voice is no going on");
     assert!(b.at(400, announce(2, "tester needs you")).is_empty(), "and no helper speaks over it");
-    assert!(finished(&mut b, 1500, sentence).is_empty());
+    assert!(b.at(1500, Input::Tick).is_empty());
     assert_eq!(b.phase(), Phase::Paused(Pause::Person), "the pause stands after the sentence, and nothing opens the microphone");
     assert!(b.at(1600, Input::Tick).is_empty());
+    assert!(said_so_far(&b).is_empty());
+    assert!(b.at(1700, Input::Resume).is_empty());
+    assert_eq!(b.phase(), Phase::Idle);
+    let (sentence, _) = one(&b.at(1800, sample(SENTENCE)));
+    assert!(finished(&mut b, 3000, sentence).is_empty());
     assert_eq!(said_so_far(&b), [SENTENCE]);
 }
 

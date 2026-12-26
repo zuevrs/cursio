@@ -1236,6 +1236,12 @@ impl Machine {
         if is_mic_gone(&why) {
             return self.mic_lost(id, why, now, fx);
         }
+        // A terminal transcript already owns the deadline. A trailing service error
+        // cannot revoke it or turn the same capture into a retry.
+        if cap.over && self.phase == Phase::Pending {
+            self.ignored += 1;
+            return;
+        }
         let kind = Trouble::told(&why);
         // A recognizer that heard no speech says so as a failure: it is no fault of the Mac, and it is told by what the microphone gave (`evidence`), as a talk that ended with no words is.
         let nothing_said = words_empty && kind == Trouble::NoSpeech;
