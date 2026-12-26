@@ -1660,6 +1660,7 @@ impl Workspace {
     }
 
     pub fn focus_pane(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.recover_assistant_draft(id, window, cx);
         if let Some(tab) = self.tabs.get_mut(self.active)
             && self.float.holds(tab, id) {
                 tab.focused = id;

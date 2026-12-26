@@ -1278,6 +1278,16 @@ impl ChatView {
         }
     }
 
+    pub(crate) fn can_restore_assistant_draft(&self, cx: &App) -> bool {
+        !self.draft_edited && self.empty && self.editing.is_none() && self.stash.is_none()
+            && self.held.is_empty() && self.files.is_empty() && self.draft_now(cx).is_empty()
+    }
+
+    pub(crate) fn restore_assistant_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.draft_restore(window, cx);
+        cx.notify();
+    }
+
     pub(super) fn draft_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.keep_early_remote_words(cx);
         self.restore_pending_edit(window, cx);

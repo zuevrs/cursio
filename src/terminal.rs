@@ -558,6 +558,7 @@ pub struct Terminal {
     /// Session ids known to assistants when this Thread opened, including retired bindings.
     /// The provider may announce its id after the first frame.
     assistant_sessions: std::collections::HashSet<String>,
+    assistant_store_unavailable: bool,
     /// The command that starts a fresh conversation of the agent in this pane, when the pane was started as a chat.
     chat_command: Option<String>,
     /// The command line that was given to `spawn` when the pane was made, before it is sent to the server.
@@ -965,6 +966,7 @@ impl Terminal {
             resumed_from: None,
             draft_scope: None,
             assistant_sessions: Default::default(),
+            assistant_store_unavailable: false,
             chat_command: None,
             initial_command: None,
             hold_launch: false,
@@ -1930,11 +1932,20 @@ impl Terminal {
     /// scheduled a send. Even one assistant could share this id with an ordinary Thread.
     pub(crate) fn draft_scope_for(&self, session: Option<&str>) -> Option<&str> {
         self.draft_scope.as_deref().or_else(|| {
-            if !self.assistant_sessions.contains(session?) {
+            let session = session?;
+            if !self.assistant_store_unavailable && !self.assistant_sessions.contains(session) {
                 return None;
             }
             Some(self.chat().and_then(|log| crate::vendors::by_name(&log.who)).map_or("unknown", |vendor| vendor.spec().key))
         })
+    }
+
+    pub(crate) fn awaiting_assistant_scope(&self) -> bool {
+        self.draft_scope.is_none() && self.draft_scope().is_some()
+    }
+
+    pub(crate) fn defer_assistant_scope(&mut self) {
+        self.assistant_store_unavailable = true;
     }
 
     pub(crate) fn reserve_assistant_sessions(&mut self, sessions: std::collections::HashSet<String>) {

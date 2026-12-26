@@ -286,7 +286,17 @@ impl Workspace {
                 return self.assistant_files(pane, window, cx);
             }
             if !matches!(act, SpaceAct::Viewed(_)) {
-                self.space_says(tr!("That assistant is not there any more").to_string(), cx);
+                let snapshot = self.assistants.store.read();
+                self.assistants.forget();
+                let removed = self.panes.get(&pane).and_then(|held| {
+                    let terminal = held.terminal.read(cx);
+                    let (owner, _) = terminal.draft_scope()?.split_once(':')?;
+                    AssistantId::parse(owner)
+                }).is_some_and(|id| snapshot.get(&id).is_none() && matches!(
+                    crate::assistants::opening::missing_owner(&snapshot, &id), crate::assistants::Fault::Unknown(_)
+                ));
+                let words = if removed { tr!("That assistant is not there any more") } else { tr!("Assistant unavailable. Try again.") };
+                self.space_says(words.to_string(), cx);
             }
             return;
         };

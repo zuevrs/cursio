@@ -338,7 +338,8 @@ pub(super) fn why_words(why: &Why, agent: &str) -> String {
 /// What a refusal of a use says, in the words of the window, for the assistant `name` whose agent is called `agent`.
 pub(super) fn refused_words(refused: &Refused, name: &str, agent: &str) -> String {
     match refused {
-        Refused::Assistant(_) => tr!("That assistant is not there any more").to_string(),
+        Refused::Assistant(crate::assistants::Fault::Unknown(_)) => tr!("That assistant is not there any more").to_string(),
+        Refused::Assistant(_) => tr!("Assistant unavailable. Try again.").to_string(),
         Refused::Place(_) => tr_f!("{name} is not allowed to work in this folder", name = name),
         Refused::OtherAgent { .. } => tr_f!("{name} talks with another agent now: look at it again", name = name),
         Refused::Agent(blocked) => format!("{name}: {}", why_words(&blocked.why, agent)),
@@ -409,7 +410,8 @@ impl Workspace {
             let seen = here.seen.borrow();
             match (&seen.look, seen.at) {
                 (Some(look), Some(at)) if seen.stamp == stamp && at.elapsed() < LOOK => return look.clone(),
-                (Some(look), Some(_)) if seen.stamp == stamp => Some(look.snapshot.clone()),
+                (Some(look), Some(_)) if seen.stamp == stamp
+                    && crate::assistants::opening::readable(&look.snapshot) => Some(look.snapshot.clone()),
                 _ => None,
             }
         };
@@ -670,7 +672,9 @@ impl Workspace {
     /// Legacy transfers know only a session id. They cannot establish
     /// ownership when an assistant has ever used the same local id.
     pub(super) fn plain_draft_session(&self, session: &str) -> bool {
-        self.machine.is_some() || !self.assistants_seen().snapshot.all().iter().flat_map(|one| &one.bindings)
+        if self.machine.is_some() { return true }
+        let look = self.assistants_seen();
+        crate::assistants::opening::readable(&look.snapshot) && !look.snapshot.all().iter().flat_map(|one| &one.bindings)
             .any(|tie| tie.conversation.as_deref() == Some(session))
     }
 
@@ -680,26 +684,31 @@ impl Workspace {
         if self.machine.is_some() {
             return None;
         }
-        let look = self.assistants_seen();
         let terminal = self.panes.get(&pane)?.terminal.read(cx);
-        let Some(of) = self.tie_of_pane(pane, &look.snapshot, cx) else {
-            // Different providers may have the same conversation id. Never resolve a
-            // pending Thread to the other assistant. Only recover a provider's own draft.
-            if self.assistant_waits_for_tie(pane) {
-                return terminal.draft_scope().map(str::to_string);
-            }
-            let session = terminal.session()?;
-            let agent = Self::assistant_provider(terminal)?;
-            let mut matching = look.snapshot.active().flat_map(|one| one.bindings.iter().map(move |tie| (one, tie)))
-                .filter(|(one, tie)| tie.is_active() && tie.part == Part::Talks && tie.who.host.is_empty()
-                    && tie.who.account.is_empty() && one.talks.agent == agent && tie.who.agent == agent && tie.conversation.as_deref() == Some(session));
-            let (one, tie) = matching.next()?;
-            if matching.next().is_some() || !one.check_use("", &terminal.chat()?.folder()?).is_ok_and(|clear| clear.project == tie.project) {
-                return None;
-            }
-            return Some(format!("{}:{}", one.id.as_str(), tie.project.as_str()));
-        };
-        Some(format!("{}:{}", of.assistant.as_str(), of.project.as_str()))
+        if self.assistant_waits_for_tie(pane) {
+            return terminal.draft_scope().map(str::to_string);
+        }
+        let look = self.assistants_seen();
+        let session = terminal.session()?;
+        let agent = Self::assistant_provider(terminal)?;
+        let folder = terminal.chat()?.folder()?;
+        let (id, project) = crate::assistants::reopen::draft_owner(&look.snapshot, session, agent, &folder)?;
+        Some(format!("{}:{}", id.as_str(), project.as_str()))
+    }
+
+    /// The initial chat may precede the provider's session and Project.
+    /// Retry only while the composer has no local edits or queued sends.
+    pub(super) fn recover_assistant_draft(&self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(held) = self.panes.get(&pane) else { return };
+        let Some(chat) = held.chat.as_ref() else { return };
+        let terminal = held.terminal.read(cx);
+        if !terminal.awaiting_assistant_scope() || self.assistant_waits_for_tie(pane)
+            || !chat.read(cx).can_restore_assistant_draft(cx) {
+            return;
+        }
+        let Some(scope) = self.draft_scope_of(pane, cx) else { return };
+        held.terminal.update(cx, |term, _| term.set_draft_scope(Some(scope)));
+        chat.update(cx, |chat, cx| chat.restore_assistant_draft(window, cx));
     }
 
     /// The Project that the Thread of `pane` works in, in the words that the line over the Thread and the page of the assistant say it in.
@@ -813,7 +822,9 @@ impl Workspace {
         {
             return Act::Back;
         }
-        let Some(one) = snapshot.get(&id).cloned() else { return gone() };
+        let Some(one) = snapshot.get(&id).cloned() else {
+            return Act::Refuse(refused_words(&Refused::Assistant(opening::missing_owner(&snapshot, &id)), "", ""));
+        };
         if !one.is_active() {
             return Act::Restore { id, revision: one.revision };
         }

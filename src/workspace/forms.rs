@@ -13,6 +13,7 @@ impl Workspace {
     /// it is in a pane already or nowhere. A person who is typing in the palette or in the filter of a panel, or walking the Board, is not moved away by an agent that woke up.
     pub(super) fn chat_told(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let put_elsewhere = self.keyboard_put_elsewhere(window, cx);
+        self.recover_assistant_draft(id, window, cx);
         self.chat_changed_with(id, put_elsewhere, window, cx);
     }
 
@@ -38,7 +39,12 @@ impl Workspace {
             } else if local {
                 let look = self.assistants_seen();
                 let sessions = look.snapshot.all().iter().flat_map(|one| &one.bindings).filter_map(|tie| tie.conversation.clone()).collect();
-                terminal.update(cx, |terminal, _| terminal.reserve_assistant_sessions(sessions));
+                terminal.update(cx, |terminal, _| {
+                    terminal.reserve_assistant_sessions(sessions);
+                    if !crate::assistants::opening::readable(&look.snapshot) {
+                        terminal.defer_assistant_scope();
+                    }
+                });
             }
             let chat = cx.new(|cx| ChatView::new(terminal, theme, mono, local, window, cx));
             // What `@terminal` in this chat reads: the terminal beside it (the window knows the panes; the chat does not).
