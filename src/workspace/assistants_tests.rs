@@ -95,7 +95,9 @@ pub(super) fn three_agents(ws: &Workspace) -> Vec<&'static str> {
 /// Project is the place that the disk names (`boundary::grant`), so a test that writes an allowance by hand writes that one.
 pub(super) fn project_folder(tag: &str) -> std::path::PathBuf {
     // A grant without a folder ID must match the exact spelling used by real_folder, including on Windows.
-    crate::os_fs::canonical(fresh_project(tag)).expect("the folder is there")
+    let root = crate::os_fs::canonical(fresh_project(tag)).expect("the folder is there");
+    super::assistant_sheet::recovery_tests::listed_project(&root);
+    root
 }
 
 /// The agents with these keys are found on the person's path (as the shell of the window told), and no other is: nothing is run to find out, and nothing is started.
