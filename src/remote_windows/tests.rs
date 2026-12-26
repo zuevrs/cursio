@@ -331,7 +331,7 @@ fn what_is_sent_is_counted_and_run_before_it_is_renamed_and_sending_switches_not
     let send = send_script(HOME_DIR, "9d8b40f12+0f0f0f0", 1234);
     let at = |needle: &str| send.find(needle).unwrap_or_else(|| panic!("{needle} is not in {send}"));
     // Kept in a folder of its own, counted, run, and only then made the folder of the build.
-    assert!(at("OpenStandardInput") < at("$got -ne 1234") && at("$got -ne 1234") < at("Said $e") && at("Said $e") < at("Move-Item"), "{send}");
+    assert!(at("OpenStandardInput") < at("$got -ne 1234") && at("$got -ne 1234") < at("Said $e") && at("Said $e") < at("[IO.Directory]::Move"), "{send}");
     assert!(at(".stage-") < at("OpenStandardInput"), "{send}");
     assert!(send.contains("only $got of 1234 bytes came") && send.contains(&format!("exit {SHORT}")) && send.contains(&format!("exit {NOT_THE_BUILD}")), "{send}");
     assert!(send.contains("$b = '9d8b40f12+0f0f0f0'") && send.contains("if ($s -ne $b)"), "{send}");

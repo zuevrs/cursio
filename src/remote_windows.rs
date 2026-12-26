@@ -228,6 +228,7 @@ const SAID: &str = "function Said($e) {\n\
      \x20   $p = [Diagnostics.Process]::Start($i)\n\
      \x20   $o = $p.StandardOutput.ReadToEnd() + \"`n\" + $p.StandardError.ReadToEnd()\n\
      \x20   $p.WaitForExit()\n\
+     \x20   if ($p.ExitCode -ne 0) { return $null }\n\
      \x20   ($o -split \"`r?`n\" | Where-Object { $_.Trim() } | Select-Object -Last 1)\n\
      \x20 } catch { $_.Exception.Message }\n\
      }\n";
@@ -260,6 +261,7 @@ pub fn look_script(dir: &str) -> String {
 /// connection broke, and nothing of the script ran after that) left of another build is taken away by the next send once it is a day old, as
 /// `win_install` does for the folders of its own tries: a younger one may be the try of a second window, and a link is never followed.
 pub fn send_script(dir: &str, build: &str, size: u64) -> String {
+    let stale = crate::remote_update::STALE;
     let (Some(root), Some(build)) = (root_of(dir), literal(build)) else { return refusal(CANNOT_TYPE) };
     format!(
         "{MARK}$ProgressPreference = 'SilentlyContinue'\n\
@@ -268,10 +270,9 @@ pub fn send_script(dir: &str, build: &str, size: u64) -> String {
          try {{\n\
          \x20 $r = {root}\n\
          \x20 $b = {build}\n\
-         \x20 $stage = Join-Path $r ('.stage-' + $b)\n\
+         \x20 $stage = Join-Path $r ('.stage-' + $b + '-' + [Guid]::NewGuid().ToString('N'))\n\
          \x20 New-Item -ItemType Directory -Force -Path $r | Out-Null\n\
          \x20 Get-ChildItem -LiteralPath $r -Directory -ErrorAction SilentlyContinue | Where-Object {{ $_.Name -like '.stage-*' -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $_.LastWriteTimeUtc -lt [DateTime]::UtcNow.AddDays(-1) }} | ForEach-Object {{ Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }}\n\
-         \x20 if (Test-Path -LiteralPath $stage) {{ Remove-Item -LiteralPath $stage -Recurse -Force }}\n\
          \x20 New-Item -ItemType Directory -Path $stage | Out-Null\n\
          \x20 $e = Join-Path $stage 'cursio.exe'\n\
          \x20 $in = [Console]::OpenStandardInput()\n\
@@ -283,8 +284,8 @@ pub fn send_script(dir: &str, build: &str, size: u64) -> String {
          \x20 if ($s -ne $b) {{ [Console]::Error.WriteLine($s); Remove-Item -LiteralPath $stage -Recurse -Force; exit {NOT_THE_BUILD} }}\n\
          \x20 [IO.File]::WriteAllText((Join-Path $stage '.kept'), [string][DateTime]::UtcNow.Ticks)\n\
          \x20 $d = Join-Path $r $b\n\
-         \x20 if (Test-Path -LiteralPath $d) {{ Remove-Item -LiteralPath $d -Recurse -Force }}\n\
-         \x20 Move-Item -LiteralPath $stage -Destination $d\n\
+         \x20 if (Test-Path -LiteralPath $d) {{ Remove-Item -LiteralPath $stage -Recurse -Force; exit {stale} }}\n\
+         \x20 [IO.Directory]::Move($stage, $d)\n\
          }} catch {{\n\
          \x20 [Console]::Error.WriteLine($_.Exception.Message)\n\
          \x20 if ($stage -and (Test-Path -LiteralPath $stage)) {{ Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }}\n\
@@ -298,10 +299,14 @@ pub fn send_script(dir: &str, build: &str, size: u64) -> String {
 /// file that is renamed over the old one (a pointer is never half made); and the builds that are not wanted any more are removed, unless a pointer names
 /// them or a program runs from them (Windows refuses to remove it, and it is kept for the next update).
 pub fn switch_script(dir: &str, plan: &Plan) -> String {
-    switching(dir, plan).unwrap_or_else(|| refusal(CANNOT_TYPE))
+    switching(dir, plan, None).unwrap_or_else(|| refusal(CANNOT_TYPE))
 }
 
-fn switching(dir: &str, plan: &Plan) -> Option<String> {
+pub(crate) fn switch_after_look(dir: &str, plan: &Plan, there: &crate::remote_update::There) -> String {
+    switching(dir, plan, Some(there)).unwrap_or_else(|| refusal(CANNOT_TYPE))
+}
+
+fn switching(dir: &str, plan: &Plan, snapshot: Option<&crate::remote_update::There>) -> Option<String> {
     let (root, build, file) = (root_of(dir)?, literal(&plan.build)?, literal(&plan.file)?);
     let mut script = format!(
         "{MARK}$ProgressPreference = 'SilentlyContinue'\n\
@@ -329,6 +334,23 @@ fn switching(dir: &str, plan: &Plan) -> Option<String> {
          \x20   try {{ Remove-Item -LiteralPath (Join-Path $p 'cursio.exe') -Force; Remove-Item -LiteralPath $p -Recurse -Force }} catch {{}}\n\
          \x20 }}\n"
     );
+    if let Some(there) = snapshot {
+        let stale = crate::remote_update::STALE;
+        if let Some(platform) = &there.platform {
+            let arch = literal(&platform.arch)?;
+            script.push_str(&format!("  if (($env:PROCESSOR_ARCHITECTURE -replace '^AMD64$', 'x86_64' -replace '^ARM64$', 'aarch64') -ne {arch}) {{ exit {stale} }}\n"));
+        }
+        for (link, target) in [("current", &there.current), ("previous", &there.previous)] {
+            let expected = folder_of(target.as_deref().unwrap_or(""))?;
+            script.push_str(&format!(
+                "  $f = Join-Path $r '{link}'\n  $v = if (Test-Path -LiteralPath $f) {{ (Get-Content -LiteralPath $f -TotalCount 1).Trim() }} else {{ '' }}\n  if ($v -cne {expected}) {{ exit {stale} }}\n"
+            ));
+        }
+    }
+    if plan.nothing {
+        script.push_str("} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }\nexit 0\n");
+        return Some(script);
+    }
     if plan.renew {
         script.push_str("  [IO.File]::WriteAllText((Join-Path $d '.kept'), [string][DateTime]::UtcNow.Ticks)\n");
     }
