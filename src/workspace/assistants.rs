@@ -605,7 +605,7 @@ impl Workspace {
             let session = terminal.session()?;
             let agent = Self::assistant_provider(terminal)?;
             let mut matching = look.snapshot.active().flat_map(|one| one.bindings.iter().map(move |tie| (one, tie)))
-                .filter(|(_, tie)| tie.is_active() && tie.part == Part::Talks && tie.who.host.is_empty()
+                .filter(|(one, tie)| tie.is_active() && tie.part == Part::Talks && tie.who.host.is_empty()
                     && tie.who.account.is_empty() && one.talks.agent == agent && tie.who.agent == agent && tie.conversation.as_deref() == Some(session));
             let (one, tie) = matching.next()?;
             if matching.next().is_some() || !one.check_use("", &terminal.chat()?.folder()?).is_ok_and(|clear| clear.project == tie.project) {
