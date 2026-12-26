@@ -3,13 +3,16 @@ use super::*;
 use crate::vendors::{self, customize::{Cell, Kind}};
 
 pub(crate) mod names;
+pub(crate) mod access;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Door {
     Customize(Kind),
     Tools,
     Agent,
     Back,
+    Refresh,
+    Change(String, bool),
 }
 
 struct Row(String, &'static str, Option<Door>);
@@ -38,7 +41,7 @@ impl Workspace {
             return self.say_here(tr!("Open the assistant’s Thread and try again").to_string(), true, cx);
         }
         match kind {
-            Some(kind) => cx.emit(WorkspaceEvent::Customize(Some(kind), Some(agent))),
+            Some(kind) => cx.emit(WorkspaceEvent::Customize(Some(*kind), Some(agent))),
             None => cx.emit(WorkspaceEvent::Tools),
         }
     }
@@ -90,6 +93,7 @@ impl Workspace {
             }
         }
         rows.push(Row(tr!("Cursio tools · New Threads for all agents").to_string(), "tools", Some(Door::Tools)));
+        rows.push(Row(tr!("Refresh Thread report").to_string(), "refresh", Some(Door::Refresh)));
         rows.push(Row(tr!("Back to assistant").to_string(), "back", Some(Door::Back)));
 
         let listed = names::reported(live, !log.voices.is_empty(), log.carried_by_fork, log.brief_rows.max(log.history));
@@ -103,6 +107,8 @@ impl Workspace {
         let owner = cx.entity().downgrade();
         let focus = window.focused(cx);
         cx.spawn_in(window, async move |this, cx| {
+            let id = tie.assistant.as_str().to_owned();
+            let restrictions = cx.background_executor().spawn(async move { access::blocked(&id) });
             let skills = cx.background_executor().spawn(async move {
                 let own = crate::chat_offer::own_source(&who)?;
                 let home = crate::os_paths::home_var().map(std::path::PathBuf::from)?;
@@ -113,11 +119,14 @@ impl Workspace {
                 });
                 let (skills, commands): (Vec<_>, Vec<_>) = for_agent.partition(|item| item.kind == crate::library::NativeKind::Skill);
                 let commands = commands.into_iter().filter(|item| item.kind == crate::library::NativeKind::Command);
+                let shortcuts = names::unique(skills.iter().chain(commands.clone()).map(|item| item.name.clone()));
                 Some((
+                    shortcuts,
                     names::local_files(skills.into_iter().map(|item| (item.name, item.project_scoped))),
                     names::local_files(commands.map(|item| (item.name, item.project_scoped))),
                 ))
             }).await;
+            let restrictions = restrictions.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if !this.toolbox_here(pane, &tie, cx) || window.focused(cx) != focus
                     || !Self::assistant_agent_matches(this.panes[&pane].terminal.read(cx), &tie.agent)
@@ -143,13 +152,36 @@ impl Workspace {
                 let tools = chat.filter(|_| listed).and_then(|chat| chat.assistant_tools(cx));
                 let called = chat.filter(|_| listed).map(|chat| names::unique(chat.assistant_called_servers()));
                 let commands = names::unique(log.commands.iter().filter(|_| listed).map(|command| command.name.clone()));
-                let (local_skills, local_commands) = match skills {
-                    Some((skills, commands)) => (Some(skills), Some(commands)),
-                    None => (None, None),
+                let (shortcuts, local_skills, local_commands) = match skills {
+                    Some((shortcuts, skills, commands)) => (shortcuts, Some(skills), Some(commands)),
+                    None => (Vec::new(), None, None),
                 };
                 if let Some(issue) = log.quiet_of(crate::chat::QuietKey::Tools).filter(|_| listed) {
                     rows.push(Row(issue.reason.clone(), "tools-reason", None));
                     rows.push(Row(issue.what_to_do.clone(), "tools-recovery", None));
+                }
+                let mut choices = Vec::new();
+                if let Ok(blocked) = restrictions {
+                    // A denial stays reachable after a server disappears or the agent goes offline.
+                    let mut keys = blocked.clone();
+                    keys.extend(mounted.iter().cloned());
+                    if listed {
+                        keys.extend(log.items.iter().rev().take_while(|row| !matches!(row, crate::chat::Item::Footer { .. }))
+                            .filter_map(|row| match row {
+                                crate::chat::Item::Ask(ask) if ask.what == crate::chat::AskKind::Permission => access::tool(&ask.title),
+                                crate::chat::Item::Tool(tool) => access::tool(&tool.title),
+                                _ => None,
+                            }));
+                    }
+                    keys.extend(commands.iter().map(|name| format!("/{name}")));
+                    keys.extend(shortcuts.into_iter().map(|name| format!("/{name}")));
+                    for key in keys {
+                        let denied = blocked.contains(&key);
+                        let action = if denied { tr!("Unblock") } else { tr!("Block") };
+                        choices.push((format!("{action} · {key}"), Door::Change(key, denied)));
+                    }
+                } else {
+                    rows.push(Row(tr!("Cannot read assistant restrictions. Reopen to retry.").to_string(), "access-error", None));
                 }
                 let sections = [
                     (tr!("MCP servers reported by this Thread"), listed.then_some(servers)),
@@ -162,10 +194,18 @@ impl Workspace {
                 ];
                 let popup = controls::build_menu(window, cx, Some(410.0), move |menu, _, _| {
                     let mut menu = menu.min_w(px(230.0));
-                    for Row(label, key, door) in rows {
+                    let mut actions: Vec<_> = rows.into_iter().map(|Row(label, key, door)| (label, key.to_owned(), door)).collect();
+                    if !choices.is_empty() {
+                        actions.push((tr!("This assistant · Slash commands and MCP permission requests").to_string(), "limits".to_owned(), None));
+                        actions.extend(choices.into_iter().enumerate().map(|(index, (label, door))| {
+                            (label, format!("access-{index}"), Some(door))
+                        }));
+                    }
+                    for (label, key, door) in actions {
+                        let enabled = door.is_some();
                         let item = controls::menu_item(move |_, _| {
-                            probe::named(controls::menu_line(label.clone(), Default::default(), door.is_some(), theme),
-                                move || format!("assistant-toolbox-{key}"))
+                            probe::named(controls::menu_line(label.clone(), Default::default(), enabled, theme),
+                                { let key = key.clone(); move || format!("assistant-toolbox-{key}") })
                         });
                         let Some(door) = door else {
                             menu = menu.item(item.disabled(true));
@@ -187,8 +227,19 @@ impl Workspace {
                                 if terminal.cwd.clone().or_else(|| terminal.chat().and_then(|log| log.folder())) != expected_root {
                                     return this.say_here(tr!("Open the assistant’s Thread and try again").to_string(), true, cx);
                                 }
-                                match door {
-                                    Door::Customize(kind) => cx.emit(WorkspaceEvent::Customize(Some(kind), Some(agent))),
+                                match &door {
+                                    Door::Refresh => this.assistant_toolbox(pane, window, cx),
+                                    Door::Change(key, denied) => {
+                                        let result = access::toggle(expected.assistant.as_str(), key, *denied);
+                                        let message = match result {
+                                            Err(_) => tr!("Could not change access. Reopen and try again."),
+                                            Ok(()) if *denied => tr!("Block removed. Existing permissions still apply."),
+                                            Ok(()) => tr!("Blocked for this assistant"),
+                                        };
+                                        this.say_here(message.to_string(), result.is_err(), cx);
+                                        cx.notify();
+                                    }
+                                    Door::Customize(kind) => cx.emit(WorkspaceEvent::Customize(Some(*kind), Some(agent))),
                                     Door::Tools => cx.emit(WorkspaceEvent::Tools),
                                     Door::Agent => cx.emit(WorkspaceEvent::AgentSettings(agent)),
                                     Door::Back => this.focus_current(window, cx),
