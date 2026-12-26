@@ -50,7 +50,9 @@ fn conversation(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: PaneId, r
     let terminal = ws.read_with(cx, |ws, _| ws.panes[&pane].terminal.clone());
     cx.update(|cx| terminal.update(cx, |terminal, cx| {
         terminal.status.as_mut().expect("the pane reported its session").agent = Some(agent.to_string());
-        terminal.hears(&[crate::chat::Event::Hello {
+        // A ready Hello is a replay. Without Reset the receiver must wait for the full
+        // history and cannot yet verify which folder would receive the draft.
+        terminal.hears(&[crate::chat::Event::Reset, crate::chat::Event::Hello {
             who: agent.to_string(),
             cwd: root.to_string_lossy().into_owned(),
             ready: true,
