@@ -79,6 +79,10 @@ impl Workspace {
                 foot.push(button("keep", tr!("Keep"), true, Action::AskKeep));
             }
         } else {
+            let label = if card.prefs.daily { tr!("Daily review on") } else { tr!("Daily review off") };
+            body.push(button("daily", label, card.prefs.daily, Action::Daily));
+            body.push(Self::notes_line(tr!("Check locally when this assistant opens or becomes active.").to_string(), theme.text_dim));
+            body.push(Self::notes_line(card.prefs.summary(card.tie.project.as_str(), card.now), theme.text));
             body.push(Self::notes_line(tr!("Flag decisions by age for this assistant").to_string(), theme.text));
             let mut ages = div().flex().flex_wrap().gap(px(controls::MD));
             for (days, label) in [(3, tr!("3 days")), (5, tr!("5 days")), (7, tr!("7 days")), (14, tr!("14 days")), (0, tr!("Never"))] {

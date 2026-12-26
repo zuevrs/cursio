@@ -1,5 +1,5 @@
-//! Manual review only. The memory book owns the decisions. The local preference
-//! file contains only the age and receipts for specific reviewed revisions.
+//! Local review. The memory book owns the decisions. The local preference
+//! file contains the schedule, counts and receipts for specific reviewed revisions.
 use super::*;
 use super::assistants::Of;
 use crate::assistant_memory::{book::Book, record::{Decision, Reach}, scope::Anchor, words};
@@ -9,12 +9,17 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 mod age;
+mod daily;
 mod view;
 #[cfg(test)]
 mod tests;
 
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Preferences {
+    #[serde(default)]
+    daily: bool,
+    #[serde(default)]
+    scans: BTreeMap<String, (u64, u64, usize)>,
     days: u32,
     kept: BTreeMap<String, (u64, u64)>,
 }
@@ -23,7 +28,7 @@ impl Preferences {
     fn read(path: &Path) -> Result<Self, ()> {
         match std::fs::read(path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| ()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self { days: 5, kept: BTreeMap::new() }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self { daily: false, scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() }),
             Err(_) => Err(()),
         }
     }
@@ -55,6 +60,10 @@ struct Candidate {
     due: bool,
 }
 
+fn flaggable(one: &Decision) -> bool {
+    !one.required && !pinned(one)
+}
+
 fn candidates(book: &Book, at: &Anchor, prefs: &Preferences, now: u64) -> Vec<Candidate> {
     let mut seen = std::collections::HashSet::new();
     let mut rows = Vec::new();
@@ -78,7 +87,7 @@ fn candidates(book: &Book, at: &Anchor, prefs: &Preferences, now: u64) -> Vec<Ca
         if kept.is_some_and(|time| time >= changed) {
             continue;
         }
-        let due = age::due(now, changed, kept, prefs.days, duplicate);
+        let due = flaggable(one) && age::due(now, changed, kept, prefs.days, duplicate);
         rows.push(Candidate { note: one.clone(), duplicate, on_overview: overview.contains(&one.id), due });
     }
     rows.sort_by_key(|row| (!row.due, row.note.required || pinned(&row.note), !row.duplicate, row.note.changed.max(row.note.made)));
@@ -116,6 +125,7 @@ pub(super) struct Review {
 enum Action {
     Reload,
     Toggle,
+    Daily,
     Days(u32),
     Open(usize),
     Back,
@@ -153,9 +163,9 @@ impl Workspace {
             self.review_unavailable(window, cx);
             return;
         };
-        let path = crate::config::data_dir().join("assistant-review").join(format!("{}.json", tie.assistant.as_str()));
+        let path = daily::path_for(&tie);
         let book = self.assistants.notes.memory.read();
-        let Ok(prefs) = Preferences::read(&path) else {
+        let Ok(mut prefs) = Preferences::read(&path) else {
             self.review_unavailable(window, cx);
             return;
         };
@@ -165,9 +175,16 @@ impl Workspace {
         }
         let now = self.notes_now().max(0) as u64;
         let rows = candidates(&book, &at, &prefs, now);
+        let mut next = prefs.clone();
+        next.record(&at, &book, now, &rows);
+        let failed = next != prefs && prefs.replace(&path, &next).is_err();
+        if !failed {
+            prefs = next;
+            self.assistants.pages.borrow_mut().clear();
+        }
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.review = Some(Review { pane, tie, revision, focus, name, path, prefs, rows, all: false, selected: None, asking: None, now, failed: false });
+        self.review = Some(Review { pane, tie, revision, focus, name, path, prefs, rows, all: false, selected: None, asking: None, now, failed });
         cx.notify();
     }
 
@@ -194,6 +211,11 @@ impl Workspace {
         }
         let memory = self.assistants.notes.memory.clone();
         let result = match action {
+            Action::Daily => {
+                let mut next = card.prefs.clone();
+                next.daily = !next.daily;
+                card.prefs.replace(&card.path, &next)
+            }
             Action::Days(days) => {
                 let mut next = card.prefs.clone();
                 next.days = days;
@@ -249,7 +271,7 @@ impl Workspace {
                                 .map(receipt)
                                 .collect();
                             next.kept.retain(|key, _| live.contains(key));
-                            next.kept.insert(receipt(one), (one.made, now));
+                            next.kept.insert(receipt(one), (one.made, now.max(one.changed).max(one.made)));
                             card.prefs.replace(&card.path, &next).map_err(|_| Fault::Stale { revision: one.revision })
                         }
                         Action::Forget => forget_confirmed(book, &fresh, one, matches!(card.asking, Some(Action::Forget))),

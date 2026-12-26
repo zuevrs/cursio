@@ -16,7 +16,7 @@ fn confirmation_cannot_remove_a_different_revision_or_a_neighbour() {
     let next = memory.change(|book, _| book.save(&at, "Keep test data separate", None, 1)).unwrap();
     let proposed = memory.change(|book, _| book.put_forward(&at, "Run all jobs", None, 1)).unwrap();
     memory.change(|book, _| book.save(&elsewhere, "Use a local build", None, 1)).unwrap();
-    let prefs = Preferences { days: 5, kept: BTreeMap::new() };
+    let prefs = Preferences { daily: false, scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() };
     let before = memory.read();
     assert_eq!(candidates(&before, &at, &prefs, 6 * age::DAY).len(), 2);
     let shown = before.get(&key).unwrap();
@@ -29,6 +29,10 @@ fn confirmation_cannot_remove_a_different_revision_or_a_neighbour() {
     let mut pinned_copy = shown.clone();
     pinned_copy.other.insert("pinned".to_string(), serde_json::Value::Bool(true));
     assert!(pinned(&pinned_copy));
+    assert!(!flaggable(&pinned_copy));
+    let mut mandatory = shown.clone();
+    mandatory.required = true;
+    assert!(!flaggable(&mandatory));
     assert!(memory.change(|book, _| forget_confirmed(book, &at, shown, false)).is_err());
     assert!(memory.change(|book, _| forget_confirmed(book, &elsewhere, shown, true)).is_err());
     assert!(memory.change(|book, _| forget_confirmed(book, &at, before.get(&proposed).unwrap(), true)).is_err());
@@ -59,4 +63,45 @@ fn two_assistants_and_a_stale_settings_card() {
     assert_eq!(Preferences::read(&b).unwrap().days, 5);
     assert!(initial.replace(&a, &initial).is_err());
     assert_eq!(Preferences::read(&a).unwrap().days, 0);
+}
+
+#[test]
+fn daily_restart_edit_and_interrupted_commit() {
+    let mut snapshot = fixtures::empty();
+    let draft = fixtures::of_project("Mira", "/work/example");
+    let project = draft.allowed[0].project.clone();
+    let id = snapshot.create(draft, 1).unwrap();
+    let at = Anchor::check(&snapshot, &id, &project).unwrap();
+    let memory = Memory::at(fixtures::place("daily-book"));
+    let path = fixtures::place("daily-prefs");
+    let key = memory.change(|book, _| book.save(&at, "Build locally", None, 1)).unwrap();
+    let book = memory.read();
+    let now = 6 * age::DAY;
+    let off = Preferences::read(&path).unwrap();
+    assert_eq!(off.scan(&path, &at, &book, now), Ok(false));
+    let mut on = off.clone();
+    on.daily = true;
+    off.replace(&path, &on).unwrap();
+    assert_eq!(on.scan(&path, &at, &book, now), Ok(true));
+    let saved = Preferences::read(&path).unwrap();
+    assert_eq!(saved.scans[project.as_str()].2, 1);
+    assert_eq!(saved.scan(&path, &at, &memory.read(), now), Ok(false));
+    assert_eq!(memory.read().get(&key), book.get(&key));
+    memory.change(|copy, _| copy.edit(&at, &key, book.get(&key).unwrap().revision, "Build offline", now)).unwrap();
+    let edited = memory.read();
+    assert_eq!(saved.scan(&path, &at, &edited, now), Ok(true));
+    let fresh = Preferences::read(&path).unwrap();
+    assert_eq!(fresh.scans[project.as_str()].2, 0);
+    assert_eq!(fresh.scan(&path, &at, &edited, 1), Ok(true));
+    assert_eq!(Preferences::read(&path).unwrap().scan(&path, &at, &edited, 2), Ok(false));
+    let separate = fixtures::place("daily-other");
+    assert!(!Preferences::read(&separate).unwrap().daily);
+    assert!(Preferences::read(&separate).unwrap().scans.is_empty());
+    let committed = std::fs::read(&path).unwrap();
+    std::fs::write(path.with_extension("partial"), &committed[..committed.len()/2]).unwrap();
+    assert_eq!(Preferences::read(&path).unwrap().scans[project.as_str()].0, 1);
+    std::fs::write(&path, &committed[..committed.len()/2]).unwrap();
+    assert!(Preferences::read(&path).is_err());
+    assert!(fresh.replace(&path, &off).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), &committed[..committed.len()/2]);
 }
