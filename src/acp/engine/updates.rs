@@ -346,6 +346,7 @@ impl Engine {
             // What a helper that tells its words as whole messages had open (dsh's) is said with its end: nothing else ends the last of them once the Thread's own turn is over.
             self.helper_said(child, out);
         }
+        let current_reply = self.current_reply_source(params, update);
         // The turn that a message is steered into is the one of THIS session: another session's update, and a sub-agent's, tell the id of a turn of their own.
         if child_session.is_none()
             && matches!(self.phase, Phase::Turn(_))
@@ -984,6 +985,9 @@ impl Engine {
             self.transcript.keeps_order = dialect::interleaves_media(&self.opts.command);
         }
         for mut draw in self.transcript.update(update) {
+            if current_reply && let Draw::Said { text, .. } = &draw {
+                self.again.observe_reply(text, self.agent_turn_id.as_deref());
+            }
             self.helper_card_told(&mut draw, fact.as_deref());
             self.show(draw, out);
         }
