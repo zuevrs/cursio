@@ -203,6 +203,21 @@ fn a_claim_that_was_just_made_is_left_to_whoever_made_it_whatever_the_task_layer
 }
 
 #[test]
+fn an_approved_wake_follows_its_own_result_without_waiting_out_the_start_timeout() {
+    let mut line = receipt(Stage::Claimed);
+    let mut op = ended(operation(), Outcome::Done);
+    op.report = Some(report("87"));
+    line.task = Some(task_id(12));
+    let now = line.at + 5;
+    assert_eq!(follow(&line, Some(&op), &calm(), now), None);
+    line.task = Some(op.id.clone());
+    assert_eq!(follow(&line, Some(&op), &Watched { launching: true, ..calm() }, now), None);
+    let update = follow(&line, Some(&op), &calm(), now).unwrap();
+    assert_eq!((update.stage, update.why.as_str()), (Stage::Finished, "87"));
+    assert_eq!(update.task, line.task);
+}
+
+#[test]
 fn a_task_that_the_task_layer_does_not_know_is_unproven() {
     let mut line = receipt(Stage::Running);
     line.task = Some(task_id(9));

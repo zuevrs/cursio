@@ -73,7 +73,10 @@ fn ended(task: &Operation) -> (Stage, String) {
 pub fn follow(line: &Receipt, task: Option<&Operation>, watched: &Watched, now: i64) -> Option<Update> {
     // A claim that was only just made is still being started by whoever made it, who writes what came of it: what the task layer shows half way through (a task written down and not yet said yes to)
     // is not the answer, and a second program that looked at that moment must not write it.
-    if line.stage == Stage::Claimed && (watched.launching || now - line.at <= CLAIM_GRACE) {
+    // After approval, Waiting can briefly return to Claimed while the child starts.
+    // The receipt already owns that task, so follow it without a second launch grace period.
+    let attached = task.is_some_and(|op| line.task.as_ref() == Some(&op.id));
+    if line.stage == Stage::Claimed && (watched.launching || (!attached && now - line.at <= CLAIM_GRACE)) {
         return None;
     }
     let Some(task) = task else {
