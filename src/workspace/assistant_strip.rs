@@ -69,6 +69,12 @@ impl Workspace {
     /// The section above the tabs: the heading and a row for each of `lines`, named `side-assistants` and, for each, `side-assistant-NAME`. With no line it is the heading alone where an assistant can be made
     /// (`assistants_can_be_made`), and None in the window of another Computer, where no name is left behind.
     pub(super) fn assistant_strip(&self, lines: &[Line], cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        self.assistant_strip_with(lines, cx, &mut |_, _| None)
+    }
+
+    pub(super) fn assistant_strip_with(
+        &self, lines: &[Line], cx: &mut Context<Self>, live_row: &mut LiveRow<'_>,
+    ) -> Option<gpui_kit::AnyElement> {
         // The look that these lines were made from is what finds out that another window, or the command line, wrote the file of the assistants: the lines under the results of helpers follow it, after this frame.
         self.delegate_follow_people(cx);
         if !shown(lines.len(), self.assistants_can_be_made()) {
@@ -80,7 +86,7 @@ impl Workspace {
         for (line, group) in ordered {
             let current = front.as_ref() == Some(&line.id);
             rows.push(self.assistant_row(line, group, current && !self.assistants.branches.open.contains(line.id.as_str()), cx));
-            self.branch_rows(line, &mut rows, cx);
+            self.branch_rows(line, &mut rows, live_row, cx);
         }
         if let Some(pulse) = hidden {
             rows.push(self.assistant_more_row(lines.len(), pulse, cx));
@@ -506,7 +512,25 @@ enum Action {
     More,
 }
 
+pub(super) struct LiveThread {
+    pub pane: PaneId,
+    pub assistant: AssistantId,
+    pub selected: bool,
+    pub title: String,
+    pub project: ProjectId,
+    pub binding: String,
+}
+
+impl LiveThread {
+    pub fn open(&self, workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
+        workspace.open_bound_thread(&self.assistant, &self.project, &self.binding, window, cx);
+    }
+}
+
+type LiveRow<'a> = dyn FnMut(LiveThread, &mut Context<Workspace>) -> Option<gpui_kit::AnyElement> + 'a;
+
 struct Item {
+    live: Option<PaneId>,
     key: String,
     title: String,
     detail: String,
@@ -649,7 +673,7 @@ impl Workspace {
         let home = self.assistant_in_front(cx).as_ref() == Some(&line.id)
             && focused.and_then(|id| self.panes.get(&id)?.chat.as_ref()).is_some_and(|chat| chat.read(cx).space_is_up());
         let mut rows = vec![Item {
-            key: "home".into(), title: tr!("Home").to_string(), detail: String::new(),
+            live: None, key: "home".into(), title: tr!("Home").to_string(), detail: String::new(),
             selected: home, unread: false, action: Action::Home,
         }];
         let now = crate::sessions::wall_now();
@@ -701,6 +725,7 @@ impl Workspace {
                 detail = format!("{project} · {detail}");
             }
             threads.push((at, Item {
+                live: live.filter(|_| binding.is_active()).map(|(pane, _)| *pane),
                 key: binding.id.as_str().to_owned(), title, detail,
                 selected: !home && live.is_some_and(|(id, _)| Some(*id) == focused),
                 unread: live.is_some_and(|(_, pane)| pane.attention),
@@ -719,14 +744,14 @@ impl Workspace {
         rows.extend(threads.into_iter().enumerate().filter(|(i, _)| all || indices.contains(i)).map(|(_, (_, item))| item));
         if overflow {
             rows.push(Item {
-                key: "more".into(), title: if all { tr!("Show less") } else { tr!("Show all") }.to_string(),
+                live: None, key: "more".into(), title: if all { tr!("Show less") } else { tr!("Show all") }.to_string(),
                 detail: String::new(), selected: false, unread, action: Action::More,
             });
         }
         rows
     }
 
-    fn branch_rows(&self, line: &Line, rows: &mut Vec<gpui_kit::AnyElement>, cx: &mut Context<Self>) {
+    fn branch_rows(&self, line: &Line, rows: &mut Vec<gpui_kit::AnyElement>, live_row: &mut LiveRow<'_>, cx: &mut Context<Self>) {
         let theme = self.theme;
         let slug = branch_slug(line);
         for (index, item) in self.thread_items(line, cx).into_iter().enumerate() {
@@ -738,9 +763,37 @@ impl Workspace {
                 _ => format!("assistant-{slug}-{}", item.key),
             };
             let parent = line.id.clone();
-            let action = item.action;
             let handle = self.assistants.stop_of(&key, cx);
-            let row = div().id(SharedString::from(key)).w_full().h(px(LINE)).flex_none().flex().items_center()
+            let stop = div().id(SharedString::from(key)).w_full().flex_none()
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "left" {
+                        cx.stop_propagation();
+                        let handle = this.assistants.stop_of(parent.as_str(), cx);
+                        window.focus(&handle, cx);
+                    }
+                }));
+            // Only rows surviving both levels of disclosure can take over a tab.
+            if let Some(pane) = item.live
+                && let Action::Thread(project, binding) = &item.action
+                && let Some(tab) = live_row(LiveThread {
+                    pane, assistant: id.clone(), project: project.clone(), binding: binding.clone(),
+                    selected: item.selected, title: item.title.clone(),
+                }, cx)
+            {
+                let live_name = format!("{name}-live");
+                let tab = probe::named(div().w_full().child(tab), move || live_name);
+                let child = stop.pl(px(TILE)).child(tab).on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    if let Action::Thread(project, binding) = &item.action {
+                        this.open_bound_thread(&id, project, binding, window, cx);
+                    }
+                }));
+                let child = controls::key_stop(child, &handle, name.clone(), &theme);
+                rows.push(probe::named(child, move || name).into_any_element());
+                continue;
+            }
+            let action = item.action;
+            let row = stop.h(px(LINE)).flex().items_center()
                 .pl(px(TILE + design::SM)).pr(px(design::SM)).gap(px(design::XS))
                 .shaped(Form::Control).cursor_pointer()
                 .map(|row| if item.selected { row.bg(design::picked_tab(&theme)) } else { controls::fade_fill(row, design::hover(&theme, Tone::Ground)) })
@@ -748,13 +801,6 @@ impl Workspace {
                 .child(div().flex_1().min_w_0().truncate().text_size(px(NAME)).text_color(theme.text).child(SharedString::from(item.title.clone())))
                 .tooltip(widgets::tip_with(item.title.clone(), hint, theme))
                 .child(div().max_w(px(68.0)).truncate().text_size(px(WORDS)).text_color(theme.text_dim).child(SharedString::from(item.detail)))
-                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                    if event.keystroke.key == "left" {
-                        cx.stop_propagation();
-                        let handle = this.assistants.stop_of(parent.as_str(), cx);
-                        window.focus(&handle, cx);
-                    }
-                }))
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     match &action {

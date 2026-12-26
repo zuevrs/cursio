@@ -2,6 +2,8 @@
 //! its agent is. The model (`crate::sidebar`) says what is in it and in what order; this draws it, and does what its
 //! clicks, drags and menu ask.
 
+mod conversation_rows;
+
 use super::*;
 use crate::chrome_buttons;
 use crate::design::{self, Lit, Surface, Tone};
@@ -1856,6 +1858,22 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
+        self.side_row_with_thread(row, parts, after, look, number, nest, beside, None, window, cx)
+    }
+
+    fn side_row_with_thread(
+        &self,
+        row: &Row,
+        parts: Parts,
+        after: Option<&str>,
+        look: tab_hook::RowLook,
+        number: Option<u8>,
+        nest: &crate::sidebar_nest::Nest,
+        beside: bool,
+        thread: Option<assistant_strip::LiveThread>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
         let theme = self.theme;
         // The surface the row stands on: the ground of the list, or the card that floats over the panes (the eye along the top). The connector and every band of the row are made of it.
         let surface = if beside { Tone::Ground } else { Tone::Floating };
@@ -2173,6 +2191,15 @@ impl Workspace {
             .when(look.crown != tab_hook::Crown::None, |this| this.child(Self::hook_crown(ix, look.crown, theme)))
             .when(!renaming, |this| {
                 this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    if let Some(thread) = &thread {
+                        cx.stop_propagation();
+                        if !crate::keymap::windows::secondary(&event.modifiers()) && !event.modifiers().shift && event.click_count() < 2 {
+                            this.chosen.clear();
+                            this.idle_seen_tab(ix, cx);
+                            thread.open(this, window, cx);
+                            return;
+                        }
+                    }
                     this.click_tab(ix, event.modifiers(), event.click_count() >= 2, window, cx);
                 }))
                 .on_drag(carried, {
@@ -2869,6 +2896,7 @@ impl Workspace {
         // fails in (`plugin_list.rs`).
         let own_list = if draw_rows { self.plugin_list_rows(column, window, cx) } else { None };
         let own = own_list.is_some();
+        let mut assistants = None;
         let list = if draw_rows && !own {
             let rows = self.sidebar_rows(cx);
             self.sidebar.column.set(super::tab_fan::common_column(&rows));
@@ -2906,7 +2934,65 @@ impl Workspace {
                 let machines = self.machines.read(cx);
                 (machines.chips.len(), machines.active)
             };
-            let (sections, front_away, shares) = self.sidebar_sections_drawn(&rows, with_chip, cx);
+            let (mut sections, front_away, shares) = self.sidebar_sections_drawn(&rows, with_chip, cx);
+            // What the list draws for each computer that is not in front: its own rows under its heading (`computers.rs`).
+            let fars: Vec<Option<computers::Far>> = (0..count).map(|ix| (count > 1 && ix != front).then(|| self.far_of(ix, cx))).collect();
+            // While Cmd is held the rows that a key goes to wear its number: the keys count down the list as it stands (`listed_tabs`), and with another
+            // computer open every computer's rows, in the order of the headings (`listed_stops`, b900).
+            let numbers: HashMap<model::Stop, u8> = if count > 1 {
+                self.stop_numbers_for(
+                    || {
+                        let far: Vec<Vec<u64>> = fars.iter().map(|far| far.as_ref().map_or_else(Vec::new, computers::Far::drawn_tabs)).collect();
+                        model::drawn_order(front, &model::top_to_bottom(&rows, &sections), &far)
+                    },
+                    window,
+                )
+            } else {
+                self.tab_numbers_for(|| model::top_to_bottom(&rows, &sections), window).into_iter().map(|(place, number)| (model::Stop::Own(place), number)).collect()
+            };
+            // Keep the full order for commands, range selection and numbers. Only move a
+            // row once the assistant tree has actually built its native tab controls.
+            let mut moved = std::collections::HashSet::new();
+            let mut snapshot = None;
+            assistants = self.assistant_strip_with(&assistant_lines, cx, &mut |thread, cx| {
+                let pane = thread.pane;
+                let at = rows.iter().position(|row| row.panes == 1 && self.tabs[row.place].focused == pane)?;
+                let row = &rows[at];
+                let tab = &self.tabs[row.place];
+                if moved.contains(&at) || tab.pinned || row.parent.is_some() || row.started_by.is_some()
+                    || rows.iter().any(|other| other.parent.as_ref().is_some_and(|parent| parent.tab == row.tab))
+                    || self.panes.get(&pane)?.chat.is_none() || self.sidebar.unfurled.contains(&tab.id)
+                {
+                    return None;
+                }
+                let seen = snapshot.get_or_insert_with(|| self.assistants_seen().snapshot);
+                let owner = self.tie_of_pane(pane, seen, cx)?;
+                if owner.assistant != thread.assistant || owner.project != thread.project
+                    || !conversation_rows::replaces_tab(&self.float.panes(tab), pane, owner.binding.as_ref().map(|id| id.as_str()), &thread.binding)
+                {
+                    return None;
+                }
+                let mut child = row.clone();
+                child.title.clone_from(&thread.title);
+                child.front = thread.selected;
+                let parts = Parts::resting(self.side_row_shape(row, cx));
+                let number = numbers.get(&model::Stop::Own(row.place)).copied();
+                let body = self.side_row_with_thread(
+                    &child, parts, afters[at].as_deref(), looks.get(row.place).copied().unwrap_or_default(),
+                    number, &crate::sidebar_nest::Nest::Alone, true, Some(thread), window, cx,
+                );
+                moved.insert(at);
+                Some(div().w_full().flex_none().h(px(parts.row)).when(child.front, |el| el.bg(design::picked_tab(&theme)))
+                    .child(body).into_any_element())
+            });
+            if !moved.is_empty() {
+                for section in &mut sections {
+                    for group in &mut section.groups {
+                        conversation_rows::retain_project_rows(&mut group.rows, &mut group.nest, &moved);
+                    }
+                    section.groups.retain(|group| !group.rows.is_empty() || group.hidden > 0 || group.section.is_some());
+                }
+            }
             // The past sessions of each project the list has them for, and where each stands: at the end of the group of its own tabs, or after the last group of the computer when it has none
             // (`model::past_place`; only the project in front can have none). A project whose heading is folded has none drawn (`past_blocks`).
             let pasts = if draw_rows { self.past_blocks(&sections, cx) } else { Vec::new() };
@@ -2928,21 +3014,6 @@ impl Workspace {
                     looks.iter_mut().for_each(|look| look.line = None);
                 }
             }
-            // What the list draws for each computer that is not in front: its own rows under its heading (`computers.rs`).
-            let fars: Vec<Option<computers::Far>> = (0..count).map(|ix| (count > 1 && ix != front).then(|| self.far_of(ix, cx))).collect();
-            // While Cmd is held the rows that a key goes to wear its number: the keys count down the list as it stands (`listed_tabs`), and with another
-            // computer open every computer's rows, in the order of the headings (`listed_stops`, b900).
-            let numbers: HashMap<model::Stop, u8> = if count > 1 {
-                self.stop_numbers_for(
-                    || {
-                        let far: Vec<Vec<u64>> = fars.iter().map(|far| far.as_ref().map_or_else(Vec::new, computers::Far::drawn_tabs)).collect();
-                        model::drawn_order(front, &model::top_to_bottom(&rows, &sections), &far)
-                    },
-                    window,
-                )
-            } else {
-                self.tab_numbers_for(|| model::top_to_bottom(&rows, &sections), window).into_iter().map(|(place, number)| (model::Stop::Own(place), number)).collect()
-            };
             // A beat that is in the air asks for the next frame, and one that waits for the next asks for a timer (`tab_bounce`).
             self.keep_beating(window, cx);
             self.keep_springing(window);
@@ -3509,7 +3580,7 @@ impl Workspace {
         let count = if board_count { self.funnel_count(alerts, window, cx) } else { None };
         let limits = self.list_limits_strip(&limit_lines, &limit_rows, width, window, cx);
         let standing = self.standing_strip(&standing_lines, cx);
-        let assistants = self.assistant_strip(&assistant_lines, cx);
+
         // Why the list that a plugin gives is not there, where the window's own is drawn for want of it: a strip under the rows with what to do (`plugin_list_view.rs`).
         let plugin_note = self.plugin_list_strip(cx);
         // What the buttons at the right of the foot take, with the gaps between them: what is left of the row is the room of the open field, and where that is too little for the word it says none.
@@ -3648,7 +3719,7 @@ impl Workspace {
                 // list's colour and there is no band of the raw glass, nor a second hairline, between the list and the first card.
                 .child(first)
                 .children(chip_row)
-                .children(assistants)
+                .children(assistants.or_else(|| self.assistant_strip(&assistant_lines, cx)))
                 .child(scrolling)
                 .children(plugin_note)
                 .children(standing)
