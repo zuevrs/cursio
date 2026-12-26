@@ -1587,6 +1587,7 @@ failed	не удался
 {n} request sent, the last one {state}	{n} запрос отправлен, последний {state}	{n} запроса отправлено, последний {state}	{n} запросов отправлено, последний {state}
 The newest {shown} of {total}, newest first	Последние {shown} из {total}, сначала новые
 Newest first	Сначала новые
+Oldest first	Сначала старые
 Clear	Очистить
 The whole GPU	Весь GPU
 No program used the GPU in the last second	За последнюю секунду ни одна программа не использовала GPU

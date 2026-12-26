@@ -26,17 +26,80 @@ fn belongs(caller: Option<&str>, binding: &str) -> bool {
     !binding.is_empty() && caller == Some(binding)
 }
 
+/// Change direction only after deduplication, limiting and assignment of navigation indices.
+fn ordered<T>(mut rows: Vec<T>, oldest: bool) -> Vec<T> {
+    if oldest {
+        rows.reverse();
+    }
+    rows
+}
+
+fn conversation(key: &str) -> Option<&str> {
+    key.strip_prefix("began-").or_else(|| key.strip_prefix("ended-")).filter(|id| !id.is_empty())
+}
+
+#[derive(Default)]
+struct Numbers<'a>(std::collections::BTreeMap<&'a str, usize>);
+
+impl<'a> Numbers<'a> {
+    fn record(&mut self, binding: &'a str) {
+        if !binding.is_empty() {
+            let next = self.0.len() + 1;
+            self.0.entry(binding).or_insert(next);
+        }
+    }
+
+    fn number(&self, binding: &str) -> Option<usize> {
+        self.0.get(binding).copied().filter(|_| self.0.len() > 1)
+    }
+}
+
+impl Numbers<'_> {
+    fn title(&self, title: &str, binding: &str) -> String {
+        match self.number(binding) {
+            Some(n) if title == tr!("Thread") => format!("{title} {n}"),
+            _ => title.to_owned(),
+        }
+    }
+}
+
+fn numbers(space: &Space) -> Numbers<'_> {
+    let mut ids = Numbers::default();
+    for event in space.events.iter().rev() {
+        if event.what == tr!("Thread") {
+            if let Some(binding) = conversation(&event.key) {
+                ids.record(binding);
+            }
+        }
+    }
+    for chat in &space.chats {
+        if chat.title == tr!("Thread") {
+            ids.record(&chat.binding);
+        }
+    }
+    ids
+}
+
 impl ChatView {
+    fn history_chat(&self, name: String, chat: &Chat, ids: &Numbers<'_>, cx: &mut Context<Self>) -> AnyElement {
+        let mut line = chat.clone();
+        line.title = ids.title(&chat.title, &chat.binding);
+        self.chat_line(name, &line, cx)
+    }
+
     pub(in crate::chat_ui) fn prepare_history_search(&mut self, shown: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !shown || self.assistant_page.tab != PageTab::History {
             self.assistant_page.saved_search.borrow_mut().take();
-            self.assistant_page.search = None;
+            if self.assistant_page.search.take().is_some() {
+                self.assistant_page.history_scroll.set_offset(gpui_kit::Point::default());
+            }
         } else if self.assistant_page.search.is_none() {
             let field = cx.new(|cx| Field::new(tr!("Search Threads and tasks"), self.theme, WORDS, window, cx));
             self.assistant_page.folded_history.clear();
             cx.subscribe(&field, |this, _, _: &FieldEvent, cx| {
                 this.assistant_page.saved_search.get_mut().take();
                 this.assistant_page.folded_history.clear();
+                this.assistant_page.history_scroll.set_offset(gpui_kit::Point::default());
                 cx.notify();
             }).detach();
             self.assistant_page.search = Some(field);
@@ -50,6 +113,18 @@ impl ChatView {
             clear.update(cx, |field, cx| field.clear(window, cx));
             window.focus(&clear.read(cx).focus.clone(), cx);
         });
+        let oldest = self.assistant_page.oldest_first;
+        let label = if oldest { tr!("Oldest first") } else { tr!("Newest first") };
+        let direction = crate::controls::chip("assistant-history-order", label, theme)
+            .icon(if oldest { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN })
+            .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                let page = &mut this.assistant_page;
+                page.oldest_first = !page.oldest_first;
+                page.history_scroll.set_offset(gpui_kit::Point::default());
+                cx.notify();
+            }));
         let input = field.clone();
         let row = div()
             .id("assistant-history-search")
@@ -58,6 +133,7 @@ impl ChatView {
             .child(glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint))
             .child(div().flex_1().min_w_0().child(field.clone()))
             .when(!field.read(cx).text().is_empty(), |row| row.child(named(button, || "assistant-history-clear".to_string())))
+            .child(named(direction, || "assistant-history-order".to_string()))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
                     "escape" if input.read(cx).text().is_empty() => window.focus(&this.focus, cx),
@@ -73,6 +149,7 @@ impl ChatView {
     /// Place each group at its newest event. The start of a long conversation can fall outside the event limit.
     pub(super) fn history_rows(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut rows = Vec::new();
+        let ids = numbers(space);
         let mut shown = std::collections::HashSet::new();
         let mut seen_tasks = std::collections::HashSet::new();
         for (at, event) in space.events.iter().enumerate() {
@@ -92,20 +169,26 @@ impl ChatView {
                     let work = related(&space.tasks, binding);
                     if !work.is_empty() {
                         if shown.insert(binding) {
-                            let talk = self.chat_line(name, chat, cx);
+                            let talk = self.history_chat(name, chat, &ids, cx);
                             rows.push(self.history_group(binding, talk, work, cx));
                         }
                         continue;
                     }
                 }
             }
-            rows.push(self.event_line(name, event, cx));
+            if let Some(binding) = conversation(&event.key).filter(|_| event.what == tr!("Thread")) {
+                let mut line = event.clone();
+                line.what = ids.title(&event.what, binding);
+                rows.push(self.event_line(name, &line, cx));
+            } else {
+                rows.push(self.event_line(name, event, cx));
+            }
         }
         for (index, chat) in space.chats.iter().enumerate() {
             if shown.insert(chat.binding.as_str()) {
                 let work = related(&space.tasks, &chat.binding);
                 if !work.is_empty() {
-                    let talk = self.chat_line(format!("assistant-space-chat-{index}"), chat, cx);
+                    let talk = self.history_chat(format!("assistant-space-chat-{index}"), chat, &ids, cx);
                     rows.push(self.history_group(&chat.binding, talk, work, cx));
                 }
             }
@@ -116,7 +199,7 @@ impl ChatView {
                 rows.push(self.worker_hit(index, task, cx));
             }
         }
-        rows
+        ordered(rows, self.assistant_page.oldest_first)
     }
 
     pub(crate) fn still_shows_history_hit(&self, key: &Arc<saved::Key>) -> bool {
@@ -183,9 +266,12 @@ impl ChatView {
                 pending = true;
             }
         }
+        let ids = numbers(space);
         let hits = crate::assistant_space::messages::combined(request.hits, saved_hits);
         let mut rows: Vec<_> = hits.enumerate().map(|(index, hit)| {
             let title = space.chats.iter().find(|chat| chat.binding == hit.target.binding).map(|chat| chat.title.as_str()).unwrap_or(tr!("Thread"));
+            let title = ids.title(title, &hit.target.binding);
+            let title = title.as_str();
             let source = hit.target.saved.as_ref().map(|place| place.session.as_str());
             let label = match source {
                 Some(id) => format!("{} · {}", crate::graphemes::head(title, 32), crate::graphemes::tail(id, 8)),
@@ -193,6 +279,7 @@ impl ChatView {
             };
             self.page_line(format!("assistant-history-message-{index}"), None, hit.snippet, Some((label, self.theme.text_faint)), Some(Go::Message(hit.target)), cx)
         }).collect();
+        rows = ordered(rows, self.assistant_page.oldest_first);
         if pending {
             rows.push(self.nothing_words(tr!("Searching")));
         } else if missing && rows.is_empty() {
@@ -208,14 +295,15 @@ impl ChatView {
             words.iter().all(|word| haystack.contains(word))
         };
         let mut rows = Vec::new();
+        let ids = numbers(space);
         let mut linked = std::collections::HashSet::new();
         for (index, chat) in space.chats.iter().enumerate() {
-            let found = matches(&chat.title, &chat.agent);
+            let found = matches(&ids.title(&chat.title, &chat.binding), &chat.agent);
             let mut work = related(&space.tasks, &chat.binding);
             work.retain(|(at, task)| (found || matches(&task.title, &task.executor)) && linked.insert(*at));
             if found || !work.is_empty() {
                 let binding = &chat.binding;
-                let talk = self.chat_line(format!("assistant-history-chat-{index}"), chat, cx);
+                let talk = self.history_chat(format!("assistant-history-chat-{index}"), chat, &ids, cx);
                 if work.is_empty() {
                     rows.push(talk);
                 } else {
@@ -228,6 +316,9 @@ impl ChatView {
         }
         let tasks: Vec<_> = space.tasks.iter().enumerate().filter(|(at, task)| !linked.contains(at) && matches(&task.title, &task.executor))
             .map(|(at, task)| self.worker_hit(at, task, cx)).collect();
+        let oldest = self.assistant_page.oldest_first;
+        let rows = ordered(rows, oldest);
+        let tasks = ordered(tasks, oldest);
         let mut sections = Vec::new();
         for (title, items) in [(tr!("Threads"), rows), (tr!("Tasks"), tasks), (tr!("Messages"), self.message_hits(space, words, cx))] {
             if !items.is_empty() {
@@ -260,7 +351,7 @@ impl ChatView {
             .child(div().flex_1().min_w_0().child(talk));
         div().w_full().flex().flex_col().child(head)
             .children((!folded).then(|| div().pl(px(MARK + S2)).flex().flex_col()
-                .children(work.into_iter().map(|(at, task)| self.worker_hit(at, task, cx)).collect::<Vec<_>>())))
+                .children(ordered(work, self.assistant_page.oldest_first).into_iter().map(|(at, task)| self.worker_hit(at, task, cx)).collect::<Vec<_>>())))
             .into_any_element()
     }
 
@@ -273,7 +364,32 @@ impl ChatView {
 
 #[cfg(test)]
 mod tests {
-    use super::belongs;
+    use super::{belongs, conversation, ordered, Numbers};
+
+    #[test]
+    fn direction_preserves_group_ownership_and_original_targets() {
+        let groups = vec![(7, vec![4, 2]), (11, vec![]), (15, vec![9])];
+        let flip = |rows: Vec<(usize, Vec<usize>)>| ordered(rows, true).into_iter()
+            .map(|(target, tasks)| (target, ordered(tasks, true))).collect::<Vec<_>>();
+        assert_eq!(flip(groups.clone()), [(15, vec![9]), (11, vec![]), (7, vec![2, 4])]);
+        assert_eq!(flip(flip(groups.clone())), ordered(groups, false));
+    }
+
+    #[test]
+    fn lifecycle_pairs_share_identity_even_when_one_start_is_missing() {
+        let mut ids = Numbers::default();
+        for key in ["began-a-b", "ended-a-b", "ended-", "task-a-b"] {
+            if let Some(id) = conversation(key) {
+                ids.record(id);
+            }
+        }
+        assert_eq!(ids.number("a-b"), None);
+        ids.record(conversation("ended-b").unwrap());
+        assert_ne!(ids.number("a-b"), ids.number("b"));
+        assert_eq!(ids.number("a-b"), Some(1));
+        assert_eq!(ids.number("b"), Some(2));
+        assert_eq!(ids.number(""), None);
+    }
 
     #[test]
     fn history_groups_only_exact_nonempty_callers() {

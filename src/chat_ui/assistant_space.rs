@@ -61,6 +61,8 @@ pub(super) struct Shown {
     messages: Option<Rc<dyn Fn(&[String], &App) -> Option<crate::assistant_space::messages::saved::Request>>>,
     saved_search: std::cell::RefCell<Option<history::Results>>,
     all_threads: bool,
+    oldest_first: bool,
+    history_scroll: gpui_kit::ScrollHandle,
     folded_history: std::collections::HashSet<String>,
     away: bool,
     /// The saved view was taken (once, when a page is first given).
@@ -667,7 +669,7 @@ impl ChatView {
         vec![div().w_full().flex().flex_col().gap(px(8.0)).child(self.memory_head(tr!("Add"), "assistant-space-memory-add", cx)).child(body).into_any_element()]
     }
 
-    /// What happened, the newest first: the background work, the tasks, the decisions and the conversations, and not the journal of the automations alone.
+    /// What happened, newest first by default: the background work, the tasks, the decisions and the conversations, and not the journal of the automations alone.
     fn space_history(&self, space: &Space, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
         if let Some(field) = &self.assistant_page.search {
@@ -687,6 +689,7 @@ impl ChatView {
         let proof = self.result_page(space, cx);
         let search = self.assistant_page.search.as_ref().filter(|_| proof.is_none()).map(|field| self.history_bar(field, cx));
         let top = in_column(div().w_full().px(px(margin)).flex().flex_col().child(self.space_head(space, cx)).child(self.space_tabs(space, cx)).children(search));
+        let history_visible = tab == PageTab::History && proof.is_none();
         let body = proof.unwrap_or_else(|| match tab {
             PageTab::Overview => {
                 let mut sections = self.space_overview(space, cx);
@@ -702,6 +705,7 @@ impl ChatView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .when(history_visible, |body| body.track_scroll(&self.assistant_page.history_scroll))
             .child(in_column(div().w_full().px(px(margin)).pt(px(20.0)).pb(px(28.0)).flex().flex_col().gap(px(28.0)).children(body)));
         // Keep the pane's existing focus handle reachable without its field. Search and
         // other child controls own their keys, including Return on a nonempty draft.
