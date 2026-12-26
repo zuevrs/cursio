@@ -241,8 +241,12 @@ fn a_link_that_no_sign_in_asked_for_stays_a_note_and_is_never_opened() {
 
 #[test]
 fn a_sign_in_that_worked_reads_the_models_again_and_tells_the_engine_so() {
-    let (mut bridge, _) = signing_in("anthropic", "Anthropic");
-    let (sent, told) = bridge.from_rpc(&answer("login", true, json!({"providerId": "anthropic"})));
+    let (mut bridge, login) = signing_in("anthropic", "Anthropic");
+    let id = command(&login[0])["id"].as_str().unwrap().to_owned();
+    let (late, stale) = bridge.from_rpc(&answer("login", true, json!({"providerId": "previous"})).replace("rpc_9", "rpc_0"));
+    assert!(late.is_empty());
+    assert!(updates(&stale, "omp_login_done").is_empty());
+    let (sent, told) = bridge.from_rpc(&answer("login", true, json!({"providerId": "anthropic"})).replace("rpc_9", &id));
     assert_eq!(types(&sent), vec!["get_available_models"], "a sign-in adds models");
     let ended = updates(&told, "omp_login_done");
     assert_eq!(ended.len(), 1, "{told:?}");
@@ -255,8 +259,9 @@ fn a_sign_in_that_worked_reads_the_models_again_and_tells_the_engine_so() {
 
 #[test]
 fn a_sign_in_that_failed_tells_omps_reason_changes_no_list_and_lets_the_next_one_go() {
-    let (mut bridge, _) = signing_in("cloudflare", "Cloudflare");
-    let (sent, told) = bridge.from_rpc(&failure("login", "Provider 'cloudflare' requires secret input, which is not supported in RPC mode. Use the terminal UI to log in."));
+    let (mut bridge, login) = signing_in("cloudflare", "Cloudflare");
+    let id = command(&login[0])["id"].as_str().unwrap().to_owned();
+    let (sent, told) = bridge.from_rpc(&failure("login", "Provider 'cloudflare' requires secret input, which is not supported in RPC mode. Use the terminal UI to log in.").replace("rpc_9", &id));
     assert!(sent.is_empty(), "no models were added: {sent:?}");
     let ended = updates(&told, "omp_login_done");
     assert_eq!(ended.len(), 1, "{told:?}");

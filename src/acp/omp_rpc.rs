@@ -3473,6 +3473,7 @@ struct LeaseWait {
 /// A sign-in that the window began (`omp/login`): which provider, and what the window calls it (the words of the notes that say how it goes).
 #[derive(Clone, Debug)]
 struct SignIn {
+    request: String,
     provider: String,
     name: String,
 }
@@ -5294,8 +5295,8 @@ impl OmpRpcBridge {
                                 let why = login_still_waiting(&waiting.name);
                                 to_engine.push(session_update_notice(&self.session_id, login_done_update(provider, name, Some(&why))));
                             } else {
-                                self.login = Some(SignIn { provider: provider.to_string(), name: name.to_string() });
-                                self.send_cmd(RpcCommand::Login { provider_id: provider.to_string() }, &mut to_rpc);
+                                let request = self.send_cmd(RpcCommand::Login { provider_id: provider.to_string() }, &mut to_rpc);
+                                self.login = Some(SignIn { request, provider: provider.to_string(), name: name.to_string() });
                             }
                         }
                     }
@@ -6156,6 +6157,12 @@ impl OmpRpcBridge {
             // (`omp_model_facts` replaces the facts, `config_option_update` the options). When it was the window's own, the end is told too, with omp's reason
             // where it failed, and the next one may be sent.
             "login" => {
+                // A late reply cannot resolve a newer provider's browser flow.
+                if let Some(waiting) = &self.login
+                    && resp.id.as_deref() != Some(waiting.request.as_str())
+                {
+                    return;
+                }
                 if resp.success {
                     self.send_cmd(RpcCommand::GetAvailableModels, to_rpc);
                 }

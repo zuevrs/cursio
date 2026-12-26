@@ -184,11 +184,7 @@ impl Engine {
             (Phase::Init(mine), Err(failure)) if mine == id => {
                 self.fatal(format!("the agent did not start: {}", failure.said()), out);
             }
-            (Phase::Auth(mine), Ok(_)) if mine == id => {
-                self.signed_in = true;
-                self.new_session(out);
-            }
-            (Phase::Auth(mine), Err(failure)) if mine == id => self.sign_in_failed(failure, out),
+            (Phase::Auth(_), result) => self.authentication_reply(id, result, out),
             (Phase::Session(mine), Ok(result)) if mine == id => {
                 self.session_ready(result, out);
                 self.swap_done(out);
