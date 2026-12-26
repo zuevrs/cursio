@@ -17,6 +17,7 @@ use crate::vendors::{FailureCause, VendorId};
 /// Each Thread moves the waits a little from the other Threads' (`spread::spread`), so that Threads of one agent that failed together do not ask again together.
 mod spread;
 mod boundary;
+mod receipt;
 #[cfg(test)]
 mod pipe;
 use boundary::{has, says_any};
@@ -645,6 +646,9 @@ pub(super) struct Again {
     did: bool,
     /// A provider wait acknowledges the prompt without producing an answer.
     provider_waited: bool,
+    receipt: receipt::Receipt,
+    // A delayed frame can be the first thing heard after the next send.
+    last_reply_turn: Option<String>,
     /// Whether it did so in a session that the Thread holds: its own, a helper's that it knows, or one that an update does not name. What the agent says of a session that the Thread does not hold is left
     /// out of the Thread (`Engine::updated`): it keeps the turn from being sent again (`did`), but it is no answer, and a turn that has nothing else in it was answered with nothing.
     did_here: bool,
@@ -652,18 +656,25 @@ pub(super) struct Again {
 }
 
 impl Again {
+    pub(super) fn observe_reply(&mut self, words: &str, turn: Option<&str>) {
+        self.receipt.observe(words);
+        if self.receipt.visible() {
+            self.last_reply_turn = turn.map(str::to_owned);
+        }
+    }
+
     pub(super) fn provider_wait(&mut self) {
         self.provider_waited = true;
     }
 
-    /// A turn is begun: its message is kept, and nothing of an earlier one stays.
+    /// Start with fresh evidence, retaining the last reply id only to reject late frames.
     pub(super) fn begin(&mut self, saying: &Saying) {
-        *self = Again { by: self.by, pace: self.pace, saying: Some(saying.clone()), ..Again::default() };
+        *self = Again { by: self.by, pace: self.pace, last_reply_turn: self.last_reply_turn.take(), saying: Some(saying.clone()), ..Again::default() };
     }
 
     /// The turn is over for good.
     pub(super) fn finish(&mut self) {
-        *self = Again { by: self.by, pace: self.pace, ..Again::default() };
+        *self = Again { by: self.by, pace: self.pace, last_reply_turn: self.last_reply_turn.take(), ..Again::default() };
     }
 
     /// Whether these are the words of the turn that is at work: the message that this engine itself handed the agent, which a list of what the agent holds
@@ -710,6 +721,15 @@ pub(super) fn is_work(message: &Message) -> bool {
     )
 }
 
+impl receipt::Loss {
+    fn warning(self) -> String {
+        match self {
+            Self::Partial => tr!("The reply may be incomplete. Check this Thread before sending again.").to_string(),
+            Self::Unknown => format!("{}. {}", tr!("Message may not have arrived"), tr!("Look in its Thread before sending this again")),
+        }
+    }
+}
+
 impl Engine {
     /// Makes this engine send a turn that failed in a way that may pass again by itself, when `by` says it is on (asked at each failure), at
     /// the pace that a test asks for in its environment (`Pace::of_env`).
@@ -738,8 +758,40 @@ impl Engine {
         self.chat.retrying = None;
     }
 
+    // Called after session routing, before updated replaces the steering turn id.
+    // Only the transcript can confirm that this frame actually produced words.
+    pub(super) fn current_reply_source(&self, params: &Value, update: &Value) -> bool {
+        if self.again.receipt.visible() || !matches!(self.phase, Phase::Turn(_))
+            || self.again.saying.is_none() || self.again.waiting.is_some()
+            || self.compacting || self.is_replaying() || text(update, "sessionUpdate") != Some("agent_message_chunk")
+            || child::parent_of(update).is_some() || child::helper_session_of(update).is_some()
+            || child::is_claude_helper_step(update)
+        {
+            return false;
+        }
+        let Some(session) = self.session.as_deref() else { return false };
+        if text(params, "sessionId") != Some(session) {
+            return false;
+        }
+        let Some(content) = update.get("content") else { return false };
+        if text(content, "type") != Some("text") || text(content, "text").is_none_or(|words| words.trim().is_empty()) {
+            return false;
+        }
+        let sources = [Some(params), Some(update), update.get("_meta")];
+        let turn = self.agent_turn_id.as_deref().or_else(|| sources.iter().flatten().find_map(|source| text(source, "turnId")).map(str::trim));
+        sources.into_iter().flatten().all(|source| {
+            source.get("role").is_none_or(|role| role.as_str() == Some("assistant"))
+                && source.get("sessionId").is_none_or(|id| id.as_str() == Some(session))
+                && source.get("turnId").is_none_or(|id| id.as_str().is_some_and(|id| {
+                    !id.trim().is_empty() && turn == Some(id.trim())
+                        && self.again.last_reply_turn.as_deref() != Some(id.trim())
+                }))
+        })
+    }
+
     pub(super) fn warn_uncertain(&mut self, out: &mut Vec<Out>) {
-        let text = format!("{}. {}", tr!("Message may not have arrived"), tr!("Look in its Thread before sending this again"));
+        let Some(loss) = self.again.receipt.loss() else { return };
+        let text = loss.warning();
         let shown = self.look.red(&format!("  {text}"));
         self.note(out, &shown);
         self.window(out, chat::Event::Note { text, bad: true });
@@ -878,6 +930,7 @@ impl Engine {
         if !busy {
             self.again.tried = attempt;
         }
+        self.again.receipt = receipt::Receipt::default();
         self.again.did = false;
         self.again.did_here = false;
         let id = self.next_id();
