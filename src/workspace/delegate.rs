@@ -680,6 +680,10 @@ impl Workspace {
 
     /// Only the original binding may receive a task's questions, preview and result. When two assistants claim
     /// the conversation, neither can act for it until the ambiguity is resolved.
+    pub(super) fn notice_tasks(&self) -> crate::assistant_tasks::book::Book {
+        self.delegate.stores.tasks.read()
+    }
+
     pub(super) fn delegate_parent_of(&self, caller: &Caller, cx: &gpui_kit::App) -> Option<PaneId> {
         self.delegate_parent_from(caller, &self.delegate.stores.people.read(), cx)
     }
@@ -1302,8 +1306,15 @@ impl Workspace {
         self.delegate.beginning.retain(|one| one != op);
         self.delegate.forget();
         match done {
-            Ok((id, Dispatched::Started { native, .. } | Dispatched::Already { native })) => {
+            Ok((id, dispatched)) => {
+                let fresh = matches!(&dispatched, Dispatched::Started { .. });
+                let native = match dispatched {
+                    Dispatched::Started { native, .. } | Dispatched::Already { native } => native,
+                };
                 self.delegate_note_started(&id, &native, window, cx);
+                if fresh && let Some(task) = self.notice_tasks().get(&id) {
+                    self.task_notice(task, crate::assistant_notifications::Milestone::Assigned, window, cx);
+                }
             }
             Err(refused) => {
                 self.say_here(tr_f!("The work was not begun: {why}", why = refused_words(&refused)), true, cx);
@@ -1685,26 +1696,52 @@ impl Workspace {
         }).collect();
         let work = cx.background_executor().spawn(async move {
             let dispatcher = Dispatcher::new(&stores.tasks, &stores.people, &*doors, &*doors, &run).reporting_to(&*doors);
+            let mut notices = Vec::new();
             for (link, event, captured) in events {
                 match event {
                     DelegateEvent::Asked { request, words } => {
-                        let _ = dispatcher.asked(&link, &Question { request: &request, text: &words, kind: AskKind::Question, until: None });
+                        if let Ok(crate::assistant_tasks::answer::Raised::New(route)) = dispatcher.asked(&link, &Question { request: &request, text: &words, kind: AskKind::Question, until: None }) {
+                            notices.push((route.task, Some(route.seq)));
+                        }
                     }
                     DelegateEvent::Closed { request } => {
                         let _ = dispatcher.question_closed(&link, &request);
                     }
                     DelegateEvent::Ended { how, words } => {
                         let words: String = crate::graphemes::head(&words, MOST_WORDS).to_string();
-                        if dispatcher.finished(&link, &End { how, words: &words }).is_ok() {
+                        if let Ok(result) = dispatcher.finished(&link, &End { how, words: &words }) {
+                            if result.fresh {
+                                notices.push((result.id, None));
+                            }
                             Self::delegate_collect(&stores, &link, captured);
                         }
                     }
                 }
             }
+            let tasks = stores.tasks.read();
+            notices.into_iter().filter_map(|(id, seq)| {
+                let task = tasks.get(&id)?;
+                Some((id, task.round, seq))
+            }).collect::<Vec<_>>()
         });
         cx.spawn_in(window, async move |this, cx| {
-            work.await;
-            this.update_in(cx, |this, _, cx| {
+            let notices = work.await;
+            this.update_in(cx, |this, window, cx| {
+                use crate::assistant_notifications::Milestone;
+                use crate::assistant_tasks::phase::Outcome;
+                if !notices.is_empty() {
+                    let tasks = this.notice_tasks();
+                    for (id, round, seq) in notices {
+                        let Some(task) = tasks.get(&id).filter(|task| task.round == round) else { continue };
+                        let event = match (seq, task.outcome) {
+                            (Some(n), None) => Milestone::Permission(n),
+                            (None, Some(Outcome::Done)) => Milestone::Completed,
+                            (None, Some(Outcome::Failed | Outcome::Blocked)) => Milestone::Failed,
+                            _ => continue,
+                        };
+                        this.task_notice(task, event, window, cx);
+                    }
+                }
                 this.delegate.forget();
                 cx.notify();
             })

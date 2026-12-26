@@ -216,6 +216,13 @@ impl Shell {
     fn banner_of(&self, waiting: &waiting::Waiting, cx: &App) -> (notify::Note, Option<String>) {
         // It begins with where the pane is in the window that holds it, and keeps what the pane held, for the press to find it again.
         let place = self.workspace_of(&waiting.key.0).and_then(|workspace| workspace.read(cx).banner_place_anywhere(waiting.key.1, cx));
+        let sender = self.workspace_of(&waiting.key.0)
+            .and_then(|workspace| workspace.read(cx).notice_sender(waiting.key.1, cx));
+        let mut addressed = waiting.clone();
+        if let Some(name) = sender {
+            addressed.agent = name;
+        }
+        let waiting = &addressed;
         let mut note = ask_note(waiting, place);
         if !self.config.notifications.banner_buttons || waiting.kind != waiting::Kind::Permission {
             return (note, None);

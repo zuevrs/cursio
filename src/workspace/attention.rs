@@ -31,6 +31,10 @@ impl Workspace {
             let Some(owner) = windows.iter().map(|w| w.read(cx)).find(|w| w.panes.contains_key(&id)) else { return true };
             owner
         };
+        if holder.is_a_task_thread(id) {
+            return holder.task_notice_allowed(id, kind, cx);
+        }
+        if holder.assistant_waits_for_tie(id) { return false }
         let seen = holder.assistants_seen();
         holder.assistant_of_pane(id, &seen.snapshot, cx).is_none_or(|bot| crate::notify::assistant_allowed(bot.as_str(), kind))
     }
@@ -228,7 +232,9 @@ impl Workspace {
         text: Option<String>,
         cx: &gpui_kit::App,
     ) -> Note {
-        let agent = if matches!(kind, Kind::Message | Kind::Told) { None } else { self.banner_agent(id, cx) };
+        let agent = if let Some(name) = self.assistant_tab_name(id, cx) {
+            Some(name)
+        } else if matches!(kind, Kind::Message | Kind::Told) { None } else { self.banner_agent(id, cx) };
         Note {
             machine: self.machine.clone(),
             pane: id,
