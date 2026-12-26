@@ -12844,3 +12844,184 @@ This Project	Этот Проект
 All Projects	Все Проекты
 Adding memory includes all required rules for this task. Removing notes keeps those rules.	При добавлении памяти в задачу попадают все обязательные правила. Они сохраняются при исключении заметок.
 No memory selected. Add {assistant}’s decisions for this task only.	Память не выбрана. Решения ассистента {assistant} можно добавить только для этой задачи.
+
+A request needs your approval or a matching rule.	Нужно ваше согласие или подходящее правило.
+Account selection is saved locally. Check your connection and retry the agent check.	Выбор аккаунта хранится на этом компьютере. Проверьте соединение и повторите проверку агента.
+Adapter and session note	Адаптер и заметка в начале сессии
+Add a project to choose an account for it.	Добавьте проект, чтобы выбрать для него аккаунт.
+Add saves an inactive rule. Approving a trial or a later request may cost money.	Новое правило выключено. За одобренный пробный или последующий запрос может взиматься плата.
+Adds a session note	Добавит заметку в начале сессии
+After you choose Forget, the agent asks again in this Thread. Project accounts stay the same.	После нажатия «Забыть» агент снова запросит разрешение в этом Треде. Аккаунты проектов сохранятся.
+Agent and model	Агент и модель
+All agents in this Project	Все агенты этого Проекта
+Allow control of this window?	Разрешить управление этим окном?
+Also allowed · {folder}	Также разрешён · {folder}
+Also withdraws unused approvals from this rule.	Неиспользованные разрешения по правилу тоже будут отозваны.
+App notifications	Уведомления приложения
+Applies to Codex calls. Plan limits apply. Try plays local audio only	Для звонков Codex действуют лимиты плана. Проба звучит локально
+Approval unavailable	Одобрение недоступно
+Approved by rule	Одобрено по правилу
+Approved once	Одобрено один раз
+Automation {id}	Автоматизация {id}
+Book	Книга
+Brief	Задание
+Brief and excerpts	Задание и выдержки
+Brief, excerpts and files	Задание, выдержки и файлы
+Brief, excerpts, files and decisions	Задание, выдержки, файлы и решения
+Call reply engine	Движок озвучивания ответов в звонке
+Cannot save assistant availability	Не удалось сохранить доступность ассистента
+Change avatar	Изменить аватар
+Check Piper and the audio output, then try again	Проверьте Piper и устройство вывода звука, затем повторите попытку
+Check both absolute Piper paths and the .onnx model, or select System	Проверьте оба абсолютных пути Piper и модель .onnx или выберите системный движок
+Check start	Проверить запуск
+Check the Piper executable, .onnx model and .onnx.json file, then try again	Проверьте исполняемый файл Piper, модель .onnx и файл .onnx.json, затем повторите попытку
+Check the assistant’s folder and Project access, then reopen Files.	Проверьте папку ассистента и доступ к проекту, затем снова откройте файлы.
+Choose a built-in role for this template	Выберите встроенную роль для шаблона
+Choose a time or a file change in this window.	В этом окне выберите время или изменение файлов.
+Choose a trusted executable and .onnx model with its .onnx.json file. Then select Piper	Выберите доверенную программу, модель .onnx и соседний файл .onnx.json. Затем выберите Piper
+Choose local Piper files below to enable the engine switch	Выберите файлы Piper ниже, чтобы включить переключатель движка
+Codex subscription voice	Голос по подписке Codex
+Configured Automations can also request tasks.	Настроенные автоматизации тоже могут запрашивать задачи.
+Confirm revocation	Подтвердить отзыв
+Conversation rules	Правила общения
+Copy a complete Cursio v1 role and try again	Скопируйте роль Cursio v1 целиком и повторите попытку
+Copy needs empty fields, local time and a single line of instructions.	Для копирования нужны пустые поля, местное время и одна строка инструкций.
+Copy this line	Скопировать строку
+Copy to draft	В черновик
+Could not open sign-in for this folder. Check the folder and try again.	Не удалось открыть вход для этой папки. Проверьте папку и повторите попытку.
+Could not reach the agent. {then}	Не удалось связаться с агентом. {then}
+Could not revoke. Reopen Permissions and check the rule or task.	Не удалось отозвать. Откройте разрешения и проверьте правило или задачу.
+Could not save notification settings	Не удалось сохранить настройки уведомлений
+Could not save the avatar	Не удалось сохранить аватар
+Could not save the retry. Check storage and try again.	Не удалось сохранить повторную попытку. Проверьте свободное место и попробуйте снова.
+Could not sign {account} out of {agent}. {then}	Не удалось выйти из аккаунта {account} в {agent}. {then}
+Current Project · {folder}	Текущий проект · {folder}
+Do	Управлять
+Downloads an adapter	Загрузит адаптер
+Edit in a separate Worktree	Правки в отдельном Worktree
+Edit personality	Изменить характер
+Edits {name} settings. Undo in [Settings, Agents]	Изменит настройки {name}. Отменить в разделе [Настройки, Агенты]
+Enable {name} status alerts	Включить уведомления о статусе {name}
+Every 4 hours	Каждые 4 часа
+Existing Thread only	Только существующий тред
+Expires in {time}	Срок истекает через {time}
+Finish editing before restoring another message.	Завершите редактирование, чтобы восстановить другое сообщение.
+Finish the open assistant draft first	Сначала завершите открытый черновик помощника
+Group name already exists	Группа с таким названием уже есть
+I couldn't find that item. Which visible control do you mean?	Не удалось найти элемент. Какой элемент на экране вы имеете в виду?
+If the original Thread ended, copy to draft in the same Project. Review the draft, then remove the old rule before adding its replacement.	Если исходный Тред завершён, скопируйте правило в черновик в том же Проекте. Проверьте черновик и удалите старое правило перед добавлением нового.
+Inspect changes	Проверка изменений
+Inspect recent Project changes and report risks and follow-up checks. Do not change files.	Проверь последние изменения в Проекте, опиши риски и предложи дальнейшие проверки. Не меняй файлы.
+Installed voices for Thread replies. Codex calls use a separate voice	Установленные голоса для ответов в Thread. У звонков Codex отдельный голос
+Invalid assistant ID	Некорректный идентификатор ассистента
+Lightning	Молния
+Listen in: {language}	Язык распознавания: {language}
+Local Piper files	Локальные файлы Piper
+Local time · {when}	Местное время · {when}
+Message	Сообщение
+Model file	Файл модели
+Move group	Переместить группу
+Move group to top level	Переместить группу на верхний уровень
+Move up one level	На уровень выше
+Mute notifications	Отключить уведомления
+Name and role	Имя и роль
+New Threads use the account marked In use unless the project has its own account. Running Threads keep their account.	Новые Треды используют текущий аккаунт, если у проекта нет своего. Запущенные Треды сохраняют свой аккаунт.
+New Threads use the agent’s own login unless the project has its own account.	Новые Треды используют вход самого агента, если у проекта нет своего аккаунта.
+New draft without Project or access	Новый черновик без проекта и прав доступа
+New subgroup	Новая подгруппа
+No matching decisions	Подходящих решений нет
+No pending or active handoffs	Нет ожидающих или активных передач
+No standing rules	Нет действующих правил
+No system voices found	Системные голоса не найдены
+On request	По запросу
+Only saved decisions guide new work. Memory grants no access.	Только сохранённые решения влияют на новую работу. Память не даёт прав доступа.
+Open a personal assistant to share a template	Чтобы поделиться шаблоном, откройте личного помощника
+Open the assistant’s Thread again	Снова откройте тред помощника
+Other settings changed. Review your edits and save again.	Другие настройки изменились. Проверьте правки и сохраните ещё раз.
+Permission needed	Нужно разрешение
+Permission records incomplete. Refresh to retry.	Данные о правах неполные. Обновите список.
+Permission revoked	Разрешение отозвано
+Permissions changed. Open Permissions again.	Права изменились. Снова откройте разрешения.
+Personality	Характер
+Personality and memory	Характер и память
+Piper	Piper
+Piper (local)	Piper (локально)
+Piper configuration incomplete	Настройка Piper не завершена
+Piper failed. Check the executable and model or select System	Ошибка Piper. Проверьте программу и модель или выберите системный движок
+Piper requires macOS. This computer uses system voices	Для Piper нужна macOS. Здесь используются системные голоса
+Preview current role	Посмотреть текущую роль
+Project access changed	Доступ к проекту изменился
+Project no longer listed. Select “The one in use” to clear this assignment.	Проекта больше нет в списке. Чтобы снять назначение, выберите «Используемый».
+Project selection changed. Choose the project again.	Выбранный проект или его аккаунт изменился. Выберите проект ещё раз.
+Read only	Только чтение
+Read only · Up to {runs} runs per day · {minutes} min each	Только чтение · До {runs} запусков в день · По {minutes} мин
+Refresh permissions	Обновить разрешения
+Remove required rule	Удалить обязательное правило
+Reopen the avatar menu for this assistant	Снова откройте меню аватара этого ассистента
+Reply voice: {voice}	Голос ответа: {voice}
+Requests and permissions	Запросы и разрешения
+Restore to draft	Восстановить в черновик
+Restore your unsaved edit first.	Сначала восстановите несохранённую правку.
+Retry or turn off setup to open the Thread.	Повторите попытку или отключите настройку, чтобы открыть тред.
+Review changes	Проверить изменения
+Review memory	Проверить память
+Review request	Проверить запрос
+Review saved decisions for outdated or conflicting guidance. Suggest corrections without changing memory or files.	Найди устаревшие или противоречивые указания в сохранённых решениях. Предложи исправления, не меняя память и файлы.
+Review template from clipboard	Посмотреть шаблон из буфера обмена
+Review the updated draft and attachments before sending.	Проверьте изменённый черновик и вложения перед отправкой.
+Review this bot’s role and rules before saving.	Проверьте роль и правила этого бота перед сохранением.
+Revoke approval for task {id}?	Отозвать разрешение для задачи {id}?
+Revoke this approval…	Отозвать это разрешение…
+Robot	Робот
+Role copied	Роль скопирована
+Rules for this Project	Правила этого проекта
+Running tasks will continue.	Запущенные задачи продолжат работу.
+Save your draft first.	Сначала сохраните черновик.
+Saved voice unavailable. Select another before calling	Сохранённый голос недоступен. Выберите другой перед звонком
+Search Threads, tasks and messages	Поиск по тредам, задачам и сообщениям
+Search decisions	Поиск решений
+Select the original Project and talk to the assistant there first.	Выберите исходный Проект и сначала поговорите там с ассистентом.
+Service default	По умолчанию в сервисе
+Set up and open	Настроить и открыть
+Share only a role	Отправить только роль
+Share role template	Поделиться шаблоном роли
+Share template…	Поделиться шаблоном…
+Shield	Щит
+Some messages are unavailable	Некоторые сообщения недоступны
+Star	Звезда
+Start a new Thread with {name}?	Начать новый Тред с {name}?
+Task completed	Задача выполнена
+Task failed	Задача завершилась ошибкой
+Task · Templates append to your instructions	Задача · Шаблоны дополняют ваши инструкции
+Tasks in this Project	Задачи этого проекта
+The original Thread ended. Review the task in the current Thread before adding it.	Исходный Тред завершён. Проверьте задачу в текущем Треде перед добавлением.
+These instructions go to the agent in new Threads. Keep passwords and keys out.	Агент получит эти инструкции в новых Тредах. Не вводите пароли и ключи.
+These rules cover handoffs on this Computer.	Правила действуют при передаче задач на этом компьютере.
+This assistant is paused	Работа ассистента приостановлена
+This bot changed. Copy your edits and reopen its personality to review the latest version.	Бот изменился. Скопируйте свои правки и снова откройте характер бота, чтобы увидеть последнюю версию.
+This result is no longer current. Check the task and reopen Files.	Результат устарел. Проверьте задачу и снова откройте файлы.
+This rule is unavailable. Reopen Background to refresh the list.	Правило недоступно. Заново откройте фоновую работу, чтобы обновить список.
+This task is unavailable	Задача недоступна
+Thread access unavailable	Тред недоступен
+Thread tools follow the agent’s own permissions.	Инструменты треда используют разрешения самого агента.
+Tools and skills	Инструменты и навыки
+Try a shorter passage with Piper	Попробуйте прочитать более короткий отрывок через Piper
+Try runs the configured local model. Read aloud uses the system voice	Проба запускает локальную модель. Для чтения вслух используется системный голос
+Unavailable here	Здесь недоступно
+Ungroup members	Расформировать группу
+Use Sign in again on the affected account. Finish in the agent’s tab, then return here.	Нажмите «Войти снова» у нужного аккаунта. Завершите вход во вкладке агента и вернитесь сюда.
+Use account	Выбрать аккаунт
+Use initials	Использовать инициалы
+Use role in new assistant	Создать черновик с этой ролью
+View changes	Показать изменения
+Voice unavailable. Choose Service default in Settings → Dictation and retry.	Голос недоступен. В Настройках → Диктовка выберите голос сервиса по умолчанию и повторите попытку.
+Wait for references to finish loading.	Дождитесь загрузки ссылок.
+Watch for changes in {pattern}	Следить за изменениями в {pattern}
+Which item? Say its role and name or position, for example the second button.	Какой элемент? Назовите его тип и название или позицию, например «вторая кнопка».
+Who can ask	Кто может обращаться
+You can ask in this assistant’s Threads.	Вы можете писать в тредах этого помощника.
+Your unsaved edit	Ваша несохранённая правка
+{left} uses left	Осталось применений: {left}
+{name} · {count} allowed Projects	{name} · Доступные проекты: {count}
+{project} follows the default account ({account}).	Проект {project} использует аккаунт по умолчанию ({account}).
+{project} uses {account} even at a limit. Default for new Threads: {other}.	При достижении лимита проект {project} сохраняет аккаунт {account}. Для новых Тредов по умолчанию используется {other}.
