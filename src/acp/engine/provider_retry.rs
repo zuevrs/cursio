@@ -9,7 +9,7 @@ use super::*;
 impl Engine {
     /// An update that may say that the agent waits to ask its provider again: told to the window, where the agent's card reads it.
     pub(super) fn learn_provider_retry(&mut self, update: &Value, out: &mut Vec<Out>) {
-        if !self.chat.on || self.is_replaying() {
+        if !self.chat.on || !matches!(self.phase, Phase::Turn(_)) || self.is_replaying() {
             return;
         }
         let Some(card) = self.vendor() else {
@@ -19,6 +19,7 @@ impl Engine {
         let Some(Some(wait)) = card.acp_quirks.provider_retry(update, now) else {
             return;
         };
+        self.again.provider_wait();
         let text = format!("[Retrying ({}/{}) in {}ms: {}]", wait.attempt, wait.of, wait.delay_ms, wait.reason);
         self.window(out, chat::Event::Thought { text });
     }

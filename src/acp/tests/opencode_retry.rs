@@ -74,3 +74,15 @@ fn the_end_of_a_wait_and_the_same_words_from_another_agent_tell_the_window_nothi
     let told = other.heard();
     assert!(thoughts(&told).is_empty(), "the words are OpenCode's and nobody else's: {told:?}");
 }
+
+#[test]
+fn provider_backoff_does_not_start_a_second_retry_loop() {
+    let mut talk = at_work("opencode");
+    talk.engine.tries_again_by(|| true, None);
+    talk.update(waits(2, "2020-01-01T00:00:00Z"));
+    talk.update(json!({"sessionUpdate":"session_info_update","_meta":{"opencode/retry":null}}));
+    let id = last_id(&talk);
+    talk.hears(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":"fetch failed"}}));
+    assert!(talk.engine.is_at_rest());
+    assert_eq!(prompts_sent(&talk).len(), 1);
+}

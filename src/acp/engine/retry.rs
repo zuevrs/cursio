@@ -16,6 +16,8 @@ use crate::vendors::{FailureCause, VendorId};
 
 /// Each Thread moves the waits a little from the other Threads' (`spread::spread`), so that Threads of one agent that failed together do not ask again together.
 mod spread;
+mod boundary;
+use boundary::{has, says_any};
 use spread::{seed_of, spread};
 
 /// How many times one message is sent again after its first send failed. Whatever the failure, the message goes out at most this
@@ -343,6 +345,17 @@ pub(super) fn decide(facts: &Facts) -> Verdict {
         return Verdict::Never(Why::TriesUsed);
     }
     let text = words_of(facts.failure);
+    if boundary::expired(&text) {
+        return Verdict::Never(Why::SignedOut);
+    }
+    let disconnected = facts.failure.data.as_ref().and_then(|data| data.get("codexErrorInfo")).is_some_and(|info| {
+        info.as_str() == Some("responseStreamDisconnected") || info.get("responseStreamDisconnected").is_some()
+    });
+    if (boundary::stream_drop(&text) || disconnected)
+        && facts.cause.is_none_or(|cause| refused_by(cause).is_none())
+    {
+        return Verdict::Never(never(facts.failure, &text).unwrap_or(Why::Unknown));
+    }
     // A kind that the agent said is the answer, and its words are not looked at: a reworded message is no other failure. The one kind that is
     // looked behind is a sign-in that was said of a block page of the edge: an agent says it for any 403 that met a request it had signed, and
     // that page is the edge refusing this one request (`edge_refusal`), so its words are read.
@@ -546,27 +559,6 @@ fn head(text: &str, most: usize) -> &str {
     &text[..end]
 }
 
-fn says_any(text: &str, phrases: &[&str]) -> bool {
-    phrases.iter().any(|phrase| has(text, phrase))
-}
-
-/// Whether `text` has `phrase` in it as a word or words of its own: where the phrase begins or ends with a letter, a digit or an
-/// underscore, the character next to it is none of them. `500` is not `5000`, and `econnreset` is not `econnreset_handler`.
-fn has(text: &str, phrase: &str) -> bool {
-    let is_word = |ch: char| ch.is_alphanumeric() || ch == '_';
-    let (first, last) = match (phrase.chars().next(), phrase.chars().next_back()) {
-        (Some(first), Some(last)) => (is_word(first), is_word(last)),
-        _ => return false,
-    };
-    text.match_indices(phrase).any(|(at, _)| {
-        let before = text[..at].chars().next_back();
-        let after = text[at + phrase.len()..].chars().next();
-        let glued_before = first && before.is_some_and(is_word);
-        let glued_after = last && after.is_some_and(is_word);
-        !(glued_before || glued_after)
-    })
-}
-
 // ---- the engine: the wait and the new send --------------------------------------------------------------------------------
 
 /// How the waits go: as the table says, or as a test wants them.
@@ -625,6 +617,8 @@ pub(super) struct Again {
     busy_tried: u32,
     /// Whether the agent said or did anything since the last send.
     did: bool,
+    /// A provider wait acknowledges the prompt without producing an answer.
+    provider_waited: bool,
     /// Whether it did so in a session that the Thread holds: its own, a helper's that it knows, or one that an update does not name. What the agent says of a session that the Thread does not hold is left
     /// out of the Thread (`Engine::updated`): it keeps the turn from being sent again (`did`), but it is no answer, and a turn that has nothing else in it was answered with nothing.
     did_here: bool,
@@ -632,6 +626,10 @@ pub(super) struct Again {
 }
 
 impl Again {
+    pub(super) fn provider_wait(&mut self) {
+        self.provider_waited = true;
+    }
+
     /// A turn is begun: its message is kept, and nothing of an earlier one stays.
     pub(super) fn begin(&mut self, saying: &Saying) {
         *self = Again { by: self.by, pace: self.pace, saying: Some(saying.clone()), ..Again::default() };
@@ -713,6 +711,15 @@ impl Engine {
     /// What the agent answered to the turn. The answer is given back where the turn is over, and kept where the turn is to be sent
     /// again: a wait begins, which the window is told, and nothing of the turn ends (no footer, no card, no next message).
     pub(super) fn try_again(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) -> Option<Result<Value, Failure>> {
+        // The request id stays current during backoff. A duplicate reply cannot
+        // replace the first outcome or restart its timer.
+        if self.again.waiting.is_some() {
+            return None;
+        }
+        if self.replay_blocked() {
+            self.again.finish();
+            return Some(result);
+        }
         // An agent that is at work on a turn of its own refuses the message and takes nothing of it (omp's `session_busy`, b849): it is sent again after a
         // short pause, quietly, whatever the setting for a failed turn says. It is no failure of the service, so the table below knows nothing of it.
         let result = match result {
@@ -785,8 +792,16 @@ impl Engine {
             && is_busy_refusal(failure)
     }
 
+    /// Check again at dispatch because turn metadata can arrive after the error.
+    fn replay_blocked(&self) -> bool {
+        self.agent_turn_id.is_some() || self.again.provider_waited || self.adapter.tries_over || self.cancelling.is_some()
+    }
+
     /// Time passes: a wait tells a window how long is left when the whole seconds change, and the turn is sent again when it is over.
     pub(super) fn again_tick(&mut self, out: &mut Vec<Out>) {
+        if self.again.waiting.is_some() && self.replay_blocked() {
+            return self.end_wait(out);
+        }
         let Some(wait) = self.again.waiting.as_mut() else { return };
         let Some(until) = wait.until else { return };
         if self.now < until {
@@ -801,7 +816,7 @@ impl Engine {
         let (attempt, busy) = (wait.attempt, wait.busy);
         // The agent did something while it waited: it is alive, and what it has said is not a failure to ask again after. The pause of a busy agent is the
         // other way round: what it says meanwhile is the turn of its own that made it busy, and the message goes all the same.
-        if self.again.did && !busy {
+        if !busy && (self.again.did || !self.again.by.is_some_and(|on| on())) {
             return self.end_wait(out);
         }
         self.again.waiting = None;
@@ -912,6 +927,19 @@ mod tests {
         assert_eq!(decide(&Facts { cause: Some(FailureCause::RateLimit), ..facts(&overloaded) }), Verdict::Never(Why::Limit));
         let limit = failure(INTERNAL_ERROR, "429 rate limit reached", None);
         assert_eq!(decide(&Facts { cause: Some(FailureCause::ServiceBusy), ..facts(&limit) }), EIGHT);
+    }
+
+    #[test]
+    fn expiry_and_response_loss_override_a_generic_transport_hint() {
+        let offline = failure(INTERNAL_ERROR, "fetch failed", None);
+        let lost = Facts { cause: Some(FailureCause::ConnectionLost), ..facts(&offline) };
+        assert_eq!(decide(&lost), EIGHT);
+        let expired = failure(INTERNAL_ERROR, "token_expired: fetch failed", None);
+        assert_eq!(decide(&Facts { failure: &expired, ..lost }), Verdict::Never(Why::SignedOut));
+        for info in [json!("responseStreamDisconnected"), json!({"responseStreamDisconnected":{"httpStatusCode":null}})] {
+            let dropped = Failure { code: INTERNAL_ERROR, message: "fetch failed".into(), data: Some(json!({"codexErrorInfo":info})) };
+            assert_eq!(decide(&Facts { failure: &dropped, ..lost }), Verdict::Never(Why::Unknown));
+        }
     }
 
     #[test]

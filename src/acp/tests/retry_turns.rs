@@ -656,3 +656,54 @@ fn the_screen_of_the_terminal_says_why_it_waits_and_how_to_stop() {
     assert!(talk.plain().contains("the service failed; trying again in "), "{}", talk.plain());
     assert!(talk.plain().contains("s (1 of 3)"), "{}", talk.plain());
 }
+
+#[test]
+fn a_late_turn_id_during_backoff_preserves_the_queue_until_resumed() {
+    let mut talk = thread();
+    say(&mut talk, "one");
+    say(&mut talk, "two");
+    let id = last_prompt(&talk);
+    fail(&mut talk, OVERLOADED);
+    assert!(talk.engine.waits_to_retry());
+    fail(&mut talk, OVERLOADED);
+    assert_eq!(tries(&talk.heard()).len(), 1);
+    talk.update(json!({"sessionUpdate":"session_info_update", "_meta":{"turnId":"accepted"}}));
+    pass(&mut talk, FIRST_OVER);
+    assert_eq!(prompts_sent(&talk), ["one"]);
+    assert_eq!(talk.engine.queued_words(), ["two"]);
+    say(&mut talk, "three");
+    assert_eq!(prompts_sent(&talk), ["one", "two"]);
+    talk.hears(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":OVERLOADED}}));
+    finish(&mut talk);
+    assert_eq!(prompts_sent(&talk), ["one", "two", "three"]);
+    finish(&mut talk);
+    pass(&mut talk, FIRST_OVER);
+    assert!(talk.engine.is_at_rest());
+    assert_eq!(prompts_sent(&talk), ["one", "two", "three"]);
+}
+
+#[test]
+fn codex_response_loss_and_connect_failure_have_different_replay_boundaries() {
+    let mut talk = Talk::new(Options { command: vec!["npx".into(), "-y".into(), "@agentclientprotocol/codex-acp".into()], ..chatty() });
+    talk.engine.tries_again_by(on, None);
+    talk.up();
+    talk.heard();
+    say(&mut talk, "one");
+    let id = last_prompt(&talk);
+    talk.hears(json!({"jsonrpc":"2.0","id":id,"error":{
+        "code":-32603,"message":"stream disconnected before completion: stream closed before response.completed",
+        "data":{"codexErrorInfo":"responseStreamDisconnected"}
+    }}));
+    assert!(talk.engine.is_at_rest());
+    say(&mut talk, "two");
+    let id = last_prompt(&talk);
+    talk.hears(json!({"jsonrpc":"2.0","id":id,"error":{
+        "code":-32603,"message":"Connection failed",
+        "data":{"codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":null}}}
+    }}));
+    assert!(talk.engine.waits_to_retry());
+    pass(&mut talk, FIRST_OVER);
+    assert_eq!(prompts_sent(&talk), ["one", "two", "two"]);
+    finish(&mut talk);
+    assert!(talk.engine.is_at_rest());
+}
