@@ -405,6 +405,7 @@ impl Workspace {
             task_runs: Default::default(),
             key_run: key_run::Here::from_state(&state.key_runs_allowed),
             assistants: assistants::Here::new(),
+            review: None,
             delegate: delegate::Delegate::new(crate::assistants::store::Store::here()),
             reply: None,
             reply_kept: None,

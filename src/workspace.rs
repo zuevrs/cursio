@@ -1665,6 +1665,7 @@ mod assistant_own_folder_tests;
 mod delegate;
 // What an assistant keeps in mind and what it did in the background, on a card.
 mod assistant_notes;
+mod assistant_review;
 mod assistant_notes_background;
 // What the first message of a conversation with an assistant tells of who it is and of what its person decided for it (`chat_ui::standing`).
 mod assistant_told;
@@ -3967,6 +3968,7 @@ pub struct Workspace {
     key_run: key_run::Here,
     /// The assistants that the person keeps, the sheet that makes one and the Threads that were begun for one (`assistants.rs`).
     assistants: assistants::Here,
+    review: Option<assistant_review::Review>,
     /// The work that the assistants hand to other agents, and what the window knows of it (`delegate.rs`).
     delegate: delegate::Delegate,
     /// The sheet that writes one reply for several Threads, while it is open (`reply_sheet.rs`).
@@ -4980,6 +4982,9 @@ impl Render for Workspace {
         }
         // The card of what an assistant keeps in mind and what it did (`assistant_notes.rs`): over the panes, under the menus.
         if let Some(card) = self.render_assistant_notes((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
+            root = root.child(card);
+        }
+        if let Some(card) = self.render_assistant_review((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
             root = root.child(card);
         }
         // The card of what would be handed to an assistant named with `@` (`handover_card.rs`): over the panes, under the menus.
