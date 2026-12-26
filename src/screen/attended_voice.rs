@@ -39,6 +39,8 @@ mod context;
 mod decide;
 mod find;
 mod grammar;
+mod progress;
+pub(crate) use progress::Progress;
 mod wire;
 
 /// Only consulted after the controller took the words. An interruption also
