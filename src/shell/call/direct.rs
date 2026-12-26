@@ -41,6 +41,7 @@ impl ReadingReply {
 }
 
 struct Job {
+    cancelled: Arc<AtomicBool>,
     muted: Arc<AtomicBool>,
     reading: Option<ReadingReply>,
     announced: bool,
@@ -60,6 +61,12 @@ struct Tasks {
 impl Tasks {
     fn step(&mut self, seat: &Seat, thread: &str, config: &crate::config::VoiceConfig, cx: &mut Context<Shell>) {
         let (space, pane) = (&seat.workspace, seat.pane);
+        // An interruption retires this reply, including a speaker that is already playing.
+        // Leave the actual work in its Thread and free the tap for the next turn.
+        if self.running.as_ref().is_some_and(|job| job.cancelled.load(Ordering::Acquire)) {
+            self.running = None;
+            space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
+        }
         if let Some(job) = self.running.as_mut() {
             let status = if let Some(reading) = job.reading.as_mut() {
                 reading.step(job.muted.load(Ordering::Acquire), &config.language)
@@ -123,7 +130,7 @@ impl Tasks {
         let mut tap = ReplyTap::new();
         self.count += 1;
         tap.arm(TurnId::for_direct(call, self.count), &request.words);
-        self.running = Some(Job { muted: request.muted, reading: None, announced: false, tap, attempt, notify: request.answer });
+        self.running = Some(Job { cancelled: request.cancelled, muted: request.muted, reading: None, announced: false, tap, attempt, notify: request.answer });
     }
 }
 
