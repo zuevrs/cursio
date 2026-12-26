@@ -834,7 +834,7 @@ fn prepare_server(saved: &str, folder: &Path, home: &Path) -> Result<Pipe> {
     let n = voices["voices"]["v3"].as_array().filter(|v| !v.is_empty()).ok_or("Missing V3 voices")?.len();
     println!("ChatGPT plan available. {n} V3 voices.");
     let live = voices["voices"]["v3"].as_array().ok_or("Missing voices")?;
-    if !crate::settings_ui::voice_terms_page::engine::offered(saved, live.iter().filter_map(Value::as_str)) {
+    if !super::presets::offered(saved, live.iter().filter_map(Value::as_str)) {
         return Err(VOICE_MISSING)
     }
     Ok(server)

@@ -77,6 +77,7 @@ const STEER_LINE_WITHIN: Duration = Duration::from_secs(2);
 /// The voice call of Codex itself: the requests that begin or feed one are refused at both doors of the relay, and what a call would need is built only against a synthetic server in tests.
 mod live;
 mod owner;
+pub(crate) mod presets;
 pub(crate) use owner::{ConfirmedThread, confirmed_thread, refresh_catalog};
 
 /// The pinned adapter passes this option to each private Thread. Never read or replace a supplied override.

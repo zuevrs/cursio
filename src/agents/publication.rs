@@ -19,7 +19,7 @@ pub(crate) fn publish(home: &Path, staged: &Path, wanted: &str) -> io::Result<St
         }
         // The adapter's install lock serializes publishers. A failure leaves
         // both the previous tree and its pointers available for the next run.
-        std::fs::rename(staged, target)?;
+        crate::os_fs::rename_over(staged, target)?;
         return Ok(name);
     }
     Err(io::ErrorKind::AlreadyExists.into())

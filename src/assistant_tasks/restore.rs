@@ -63,7 +63,6 @@ impl Dispatcher<'_> {
 
     /// Local report rows disappear with the window. Their durable source is the
     /// task book and the window deduplicates them by operation and round.
-    #[cfg(any(test, feature = "gui"))]
     pub(crate) fn restore_window(&self) -> Result<Restored, Fault> {
         self.restore_for(true)
     }

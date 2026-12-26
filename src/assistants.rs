@@ -53,6 +53,7 @@ pub mod derive;
 pub mod file;
 pub mod handover;
 pub mod id;
+pub mod request;
 pub mod lifecycle;
 pub mod lines;
 pub mod mentions;

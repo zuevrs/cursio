@@ -2912,7 +2912,6 @@ Cleaned {count} Worktrees of merged Tasks: {names}. {branches}	Очищено р
 The Worktree of {name} stays: {why}.	Рабочее дерево {name} остаётся: {why}.
 {count} merged Worktrees stay, as something in them would be lost: {names}.	Слитые рабочие деревья остаются, потому что в них можно что-то потерять: {count} ({names}).
 today	сегодня
-{n} day ago	{n} день назад	{n} дня назад	{n} дней назад
 {n} commit of it came after the merge	{n} коммит из него появился после слияния	{n} коммита из него появились после слияния	{n} коммитов из него появились после слияния
 its commits could not be compared with the merged pull request	его коммиты не удалось сравнить со слитым пулл-реквестом
 git would not take it away: {words}	git не стал его убирать: {words}
@@ -4415,7 +4414,6 @@ Left alone: {why}	Не тронуто: {why}
 checking…	проверяем…
 {title} was left as it was before this try	{title} оставлен в том виде, какой был до этой попытки
 {title}: what this try put in could not all be taken away again: {first}	{title}: не всё, что внесла эта попытка, удалось убрать: {first}
-{file} holds more than this try put in, so it was kept	{file} содержит не только то, что внесла эта попытка, поэтому файл оставлен
 Cursio could not be taken out of {title}	Не удалось убрать Cursio из {title}
 Cursio could not be taken out of {title} on {place}	Не удалось убрать Cursio из {title} на {place}
 Cursio could not be set up for {title}	Не удалось настроить Cursio для {title}
@@ -12081,7 +12079,6 @@ That Thread is not open here	Этот Тред здесь не открыт
 The Thread that handed it over is not open here	Тред, который передал работу, здесь не открыт
 The agent ended before it said that the Thread was there	Агент завершился раньше, чем сообщил, что Тред создан
 The Thread did not say that it was there in time	Тред не сообщил вовремя, что он создан
-The Thread was closed before it finished	Тред закрыли до того, как он закончил
 The window is closed	Окно закрыто
 The window did not say that the Thread was there	Окно не сообщило, что Тред создан
 The window did not say that the Thread was stopped	Окно не сообщило, что Тред остановлен
@@ -13045,3 +13042,6 @@ Similar wording	Похожая формулировка
 Thread offline or starting	Тред отключён или запускается
 Tidy up memory	Разобрать память
 omp returned an unreadable side answer. Try again.	Не удалось прочитать ответ omp на дополнительный вопрос. Попробуйте ещё раз.
+Review changes for bugs and missing tests	Проверять изменения на ошибки и пропущенные тесты
+Plan a change in small steps	Разбивать изменения на небольшие шаги
+Write a guide for new contributors	Писать инструкции для новых участников

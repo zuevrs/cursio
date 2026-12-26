@@ -1,5 +1,4 @@
 //! Draft changes never overwrite a person's task or silently normalize a file pattern.
-pub(super) const FOUR_HOURS: &str = "every 4h";
 pub(super) const DAILY: &str = "daily 09:00";
 
 pub(super) fn insert_task(current: &str, template: &str) -> String {

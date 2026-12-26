@@ -10,6 +10,7 @@ pub use chip_name::chip_name;
 pub(crate) mod providers;
 // Read where the window cuts the name on a chip (`chat_ui::view_hunks`) and by the tests of that rule: a build with no window has no chip to cut and leaves it unused.
 #[allow(unused_imports)]
+mod catalog;
 pub use chip_name::cut_in_middle;
 
 /// Maximum character count on a footer setting chip before truncation with an ellipsis. It is the room of a chip where no row says how much there is (the lists, the rail's
@@ -705,11 +706,10 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             .collect();
         // The rows of a provider stand together under its name (`providers`): the groups the agent told, or the provider that an id of the form `provider/model` names where the agent's card says so.
         let rows = providers::grouped(rows, who);
-        #[cfg(feature = "gui")]
         let rows = {
             let mut rows = rows;
             for row in &mut rows {
-                if let Some(title) = crate::model_line::catalog::display(&row.title, &row.value, &row.group) {
+                if let Some(title) = catalog::display(&row.title, &row.value, &row.group) {
                     let original = std::mem::replace(&mut row.title, title);
                     row.tip = Some(match row.tip.take() {
                         Some(note) => format!("{original}\n{note}"),

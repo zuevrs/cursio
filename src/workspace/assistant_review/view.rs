@@ -5,7 +5,7 @@ use crate::design;
 fn facts_of(row: &Candidate, now: u64) -> String {
     let one = &row.note;
     let mut facts = vec![
-        tr_n!(now.saturating_sub(one.changed.max(one.made)) / age::DAY, "{n} day ago", "{n} days ago")
+        crate::elapsed::ago(now.saturating_sub(one.changed.max(one.made)))
     ];
     if row.duplicate { facts.push(tr!("Similar wording").to_string()); }
     if row.on_overview || pinned(one) { facts.push(tr!("Pinned").to_string()); }

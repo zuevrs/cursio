@@ -1,6 +1,6 @@
 use super::*;
 use crate::assistant_memory::store::Memory;
-use crate::assistants::fixtures;
+use crate::testkit::assistants as fixtures;
 
 #[test]
 fn confirmation_cannot_remove_a_different_revision_or_a_neighbour() {

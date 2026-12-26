@@ -897,7 +897,7 @@ impl Workspace {
             ("weekdays", tr!("Weekdays"), WHEN_WEEKDAYS),
             ("daily", tr!("Daily"), editor::DAILY),
             ("hourly", tr!("Hourly"), WHEN_HOURLY),
-            ("4h", tr!("Every 4 hours"), editor::FOUR_HOURS),
+            ("4h", tr!("Every 4 hours"), crate::assistant_triggers::event::WHEN_FOUR_HOURS),
             ("files", tr!("On file change"), WHEN_FILES),
         ]
             .into_iter()

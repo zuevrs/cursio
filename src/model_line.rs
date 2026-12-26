@@ -3,8 +3,7 @@
 //! `workspace/card/session_rows.rs` for a session that is over) read what they know and put it through `line`, so that both say it the same way and the cut
 //! is one (`chat_options::short`, which asks `graphemes`: between whole clusters, never inside a family of emoji or a letter with its accents).
 
-#[path = "chat_ui/model_menu/catalog.rs"]
-pub(crate) mod catalog;
+
 
 use crate::chat_options::{self, Footer};
 use crate::sessions::{self, ByModel};
