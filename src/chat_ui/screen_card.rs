@@ -165,7 +165,13 @@ impl ChatView {
                 let cancel = Way::new("chat-screen-cancel", tr!("Cancel"), cx.listener(|this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Cancel, window, cx)));
                 // The press that follows the picture is the yes to it, and says so: the first press only asked for the picture.
                 let go_words = if preview.picture.is_some() { tr!("Show this screen") } else { tr!("Start showing") };
-                let go = Way::new("chat-screen-go", go_words, cx.listener(|this, _: &ClickEvent, window, cx| this.press_share(share::Intent::Share, window, cx))).main();
+                let stamp = share::with(|ui| ui.access_stamp());
+                let go = Way::new("chat-screen-go", go_words, cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    let owner = this.share_owner(cx);
+                    if share::with(|ui| ui.is_of(&owner) && ui.access_stamp() == stamp) {
+                        this.press_share(share::Intent::Share, window, cx);
+                    }
+                })).main();
                 let said = preview.notes.iter().map(|note| note_words(*note, &agent)).collect::<Vec<_>>().join(" ");
                 let warning = warns(&preview);
                 let sign = if warning { Sign::Warn } else { Sign::Info };

@@ -37,7 +37,7 @@ shot @OUT@/04_sharing_native.png
 shareevent moved 120 120 900 600
 shareevent paused typing
 sharepanel strip @OUT@/05_strip_hands_on.png
-shareevent resumed
+sharepress resume
 sharepress pause
 sharepanel strip @OUT@/06_strip_paused.png
 sharepress resume

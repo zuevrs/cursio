@@ -200,7 +200,7 @@ fn press(intent: share::Intent, cx: &mut App) {
 impl Render for Strip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let Some((live, access)) = share::with(|ui| Some((ui.live()?.clone(), ui.owner().and_then(|owner| ui.work_and_front(owner))))) else {
+        let Some((live, stamp, access)) = share::with(|ui| Some((ui.live()?.clone(), ui.access_stamp(), ui.owner().and_then(|owner| ui.work_and_front(owner))))) else {
             // The share is over and the window is about to go.
             return div().into_any_element();
         };
@@ -246,7 +246,11 @@ impl Render for Strip {
         );
         let pause = named(
             widgets::button_of("screen-strip-pause", &[tr!("Pause"), tr!("Resume")], usize::from(paused), widgets::Kind::Quiet, theme).on_click(cx.listener(
-                move |_, _: &ClickEvent, _, cx| press(if paused { share::Intent::Resume } else { share::Intent::Pause }, cx),
+                move |_, _: &ClickEvent, _, cx| {
+                    if !paused || share::with(|ui| ui.access_stamp() == stamp) {
+                        press(if paused { share::Intent::Resume } else { share::Intent::Pause }, cx);
+                    }
+                },
             )),
             || "screen-strip-pause".to_string(),
         );

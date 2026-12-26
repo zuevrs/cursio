@@ -266,7 +266,7 @@ impl ChatView {
     fn voice_head(&self, margin: f32, voice: &share::Voice, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let view = cx.entity().downgrade();
-        let name = self.addressee(cx).map_or_else(|| voice.agent.clone(), |one| one.name);
+        let name = voice.agent.clone();
         let who = div()
             .max_w(px(self.foot_width() * 0.25))
             .min_w_0()
