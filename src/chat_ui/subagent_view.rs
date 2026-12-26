@@ -35,7 +35,8 @@ const BODY_ROOM: f32 = S3;
 
 /// The view that is open: which helper it is of, and what the keyboard and the scrolling are held with.
 pub(super) struct Opened {
-    key: String,
+    pub(super) key: String,
+    pub(super) owner: (String, Option<String>),
     focus: FocusHandle,
     scroll: ScrollHandle,
     body: Entity<Body>,
@@ -76,7 +77,7 @@ impl Opened {
 }
 
 /// What the header of the panel says of a helper.
-struct Face {
+pub(super) struct Face {
     title: String,
     model: Option<String>,
     phase: Phase,
@@ -182,10 +183,10 @@ impl Render for Body {
                 .left_0()
                 .size_full(),
             )
-            .child(named(
+            .children((!parts.title.is_empty()).then(|| named(
                 div().w_full().min_w_0().text_size(px(THREAD_META)).text_color(theme.text).whitespace_normal().child(SharedString::from(parts.title)),
                 || "chat-subagent-view-full-title".to_string(),
-            ))
+            )))
             .children(note)
             .children(facts)
             .children(left_out)
@@ -198,8 +199,15 @@ impl ChatView {
     /// Opens the side view of the helper whose card has the call `key` (or, for a helper that only the roster tells of, its id): the card of the chip is put away, the Thread keeps its place
     /// under the panel, and the keyboard goes to the panel so that Escape is its own. The words of a helper whose agent keeps them in a file are asked for, once.
     pub(crate) fn open_subagent_view(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(log) = self.terminal.read(cx).chat() else { return };
+        let owner = (log.who.clone(), log.session.clone());
         // Inspecting a live helper does not acknowledge its future result.
-        if self.sub_entries(cx).iter().any(|entry| entry.key == key && entry.phase == Phase::Done) {
+        let entries = self.sub_entries(cx);
+        let selected = entries.iter().find(|entry| entry.key == key);
+        if selected.is_none() && self.card_of(log, &key).is_none() {
+            return;
+        }
+        if selected.is_some_and(|entry| entry.phase == Phase::Done) {
             self.flipped.insert(format!("subagent-seen-{key}"));
         }
         self.foot_close(cx);
@@ -209,7 +217,7 @@ impl ChatView {
         let content = Rc::new(std::cell::Cell::new(0.0));
         let height = content.clone();
         let body = cx.new(|_| Body { view, key: body_key, height });
-        self.subs.open = Some(Opened { key, focus: focus.clone(), scroll: ScrollHandle::new(), body, seen: std::cell::Cell::new(0.0), following: std::cell::Cell::new(true), content, from_list: false });
+        self.subs.open = Some(Opened { key, owner, focus: focus.clone(), scroll: ScrollHandle::new(), body, seen: std::cell::Cell::new(0.0), following: std::cell::Cell::new(true), content, from_list: false });
         // The keyboard goes to the panel when the press that opened it is over: the row that was pressed has taken it for itself as the press began.
         cx.defer_in(window, move |_, window, cx| window.focus(&focus, cx));
         cx.notify();
@@ -217,6 +225,9 @@ impl ChatView {
 
     /// Opens the side view of a row of the list: the list is put away for it, and `Back` brings it again, so that the next helper is one press away.
     pub(super) fn open_subagent_view_from_list(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.sub_entries(cx).iter().any(|entry| entry.key == key) {
+            return;
+        }
         self.open_subagent_view(key, window, cx);
         if let Some(open) = self.subs.open.as_mut() {
             open.from_list = true;
@@ -225,9 +236,23 @@ impl ChatView {
 
     /// `Back`: the panel is put away, and the list it was opened from stands again where it was. A panel that was opened from a card of the Thread has no list to go back to.
     pub(super) fn back_from_subagent_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let from_list = self.subs.open.as_ref().is_some_and(|open| open.from_list);
-        if self.close_subagent_view(window, cx) && from_list {
-            self.foot_toggle(foot_row::Slot::Chip(foot_row::Kind::Agents), cx);
+        let selected = self.subs.open.as_ref().filter(|open| open.from_list).map(|open| open.key.clone());
+        if !self.close_subagent_view(window, cx) {
+            return;
+        }
+        if let Some(key) = selected {
+            if !self.pills.foot.hold.is_open(foot_row::Kind::Agents) {
+                self.foot_toggle(foot_row::Slot::Chip(foot_row::Kind::Agents), cx);
+            }
+            // Reading a result can reorder the list. Return to the same worker.
+            let list = self.sub_listing(cx);
+            if let Some(index) = list.active.iter().chain(&list.recent).position(|entry| entry.key == key) {
+                if index >= list.active.len() + list.shown_recent(self.subs.more).len() {
+                    self.subs.more = index - list.active.len() + 1 - super::subagent_list::RECENT_FIRST;
+                }
+                let stop = self.stop_handle(&format!("subagent-row-{key}"), cx);
+                cx.defer_in(window, move |_, window, cx| window.focus(&stop, cx));
+            }
         }
     }
 
@@ -246,7 +271,10 @@ impl ChatView {
     fn ask_for_words(&mut self, key: &str, cx: &mut Context<Self>) {
         let ask = {
             let Some(log) = self.terminal.read(cx).chat() else { return };
-            let Some((ix, Item::Tool(tool))) = log.items.iter().enumerate().find(|(_, item)| matches!(item, Item::Tool(tool) if tool.id == key)) else { return };
+            let Some((ix, tool)) = self.card_of(log, key) else { return };
+            if tool.id != key && card::child_id(log, tool) != key {
+                return;
+            }
             let state = self.tree.state(&log.items, ix);
             card::read_card(self, tool, ix, state, cx).filter(|read| read.transcript).map(|read| (read.sub, tool.id.clone()))
         };
@@ -257,19 +285,35 @@ impl ChatView {
 
     /// The place of the card of the helper at `key` among the Thread's items, and the call itself.
     fn card_of<'a>(&self, log: &'a crate::chat::ChatLog, key: &str) -> Option<(usize, &'a Tool)> {
-        log.items.iter().enumerate().find_map(|(ix, item)| match item {
-            Item::Tool(tool) if tool.id == key => Some((ix, tool)),
+        // An exact child call wins. Only borrow the spawning call when the
+        // engine explicitly attributed it to this one child and no sibling.
+        let direct = log.items.iter().enumerate().rev().find_map(|(ix, item)| match item {
+            Item::Tool(tool) if tool.id == key && card::is_a_card_call(tool) => Some((ix, tool)),
+            _ => None,
+        });
+        if direct.is_some() {
+            return direct;
+        }
+        let rows = log.subagents.iter().map(|row| (row.id.as_str(), row.parent_call.as_deref()));
+        let parent = card::identity::unique_parent(rows, key)?;
+        log.items.iter().enumerate().rev().find_map(|(ix, item)| match item {
+            Item::Tool(tool) if tool.id == parent => Some((ix, tool)),
             _ => None,
         })
     }
 
     /// The header of the panel for the helper at `key`: what the list says of it (so that the row and the panel never differ), else, for a card that the list does not hold (what a
     /// session told again, a call that began others), what the card says.
-    fn view_face(&self, key: &str, cx: &App) -> Option<Face> {
+    pub(super) fn view_face(&self, key: &str, cx: &App) -> Option<Face> {
         if let Some(entry) = self.sub_entries(cx).into_iter().find(|entry| entry.key == key) {
             let says = standing_words(entry.phase, &entry.says);
+            let log = self.terminal.read(cx).chat()?;
+            let model = log.subagents.iter().find(|row| row.id == entry.sub)
+                .and_then(|row| row.glance.as_ref()?.model.as_deref())
+                .map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned)
+                .or(entry.model);
             let asks = self.helper_asks(entry.phase, entry.stop, &entry.title, &entry.sub, cx);
-            return Some(Face { title: entry.title.clone(), model: entry.model.clone(), phase: entry.phase, says, took: entry.took.clone(), stop: entry.stop.then(|| (entry.sub.clone(), entry.agent.clone())), asks });
+            return Some(Face { title: entry.title.clone(), model, phase: entry.phase, says, took: entry.took.clone(), stop: entry.stop.then(|| (entry.sub.clone(), entry.agent.clone())), asks });
         }
         let log = self.terminal.read(cx).chat()?;
         let (ix, tool) = self.card_of(log, key)?;
@@ -279,7 +323,7 @@ impl ChatView {
         let asks = self.helper_asks(read.phase, read.stop, &read.title, &read.sub, cx);
         Some(Face {
             title: read.title,
-            model: read.model.map(|line| line.label),
+            model: read.model.map(|line| line.hover.map_or(line.label, |hover| hover.model)),
             phase: read.phase,
             says,
             took: self.helper_took(ix, read.phase).map(crate::elapsed::took),
@@ -355,16 +399,30 @@ impl ChatView {
             // words the agent sends: a helper of it that has said nothing yet is not one whose words are kept back.
             let standard = tool.id.contains(":subagent:");
             let note = (!standard && !rich::has_words(&log.items, all_steps) && !log.can_steer_subagents && !log.reads_helpers).then(|| words::steps_only(&log.who));
-            let left_out = log.subagents.iter().find(|sub| sub.id == tool.id).and_then(|sub| sub.glance.as_ref()).map(|glance| glance.words_left_out).filter(|count| *count > 0).map(words::left_out);
+            let left_out = log.subagents.iter().find(|sub| sub.id == key || sub.id == read.sub).and_then(|sub| sub.glance.as_ref()).map(|glance| glance.words_left_out).filter(|count| *count > 0).map(words::left_out);
             let title = log.assigned.get(&tool.id).filter(|text| !text.trim().is_empty()).cloned()
                 .or_else(|| rich::delegated_title(&tool.title))
-                .unwrap_or(read.title);
-            return Some(Parts { title, theme, mono, note, left_out, facts: read.facts, card: Some(Steps { ix, state, steps, cut, lines: read.lines, family: read.family }) });
+                .unwrap_or_else(|| read.title.clone());
+            let title = if tool.id != key {
+                let child = log.subagents.iter().find(|row| row.id == key)?;
+                super::subagent_list::roster_task(child).into_owned()
+            } else {
+                title
+            };
+            let title = if title == read.title && crate::graphemes::middle(&title, 48) == title { String::new() } else { title };
+            let facts = read.facts.and_then(|facts| {
+                let model = card::roster_for(log, tool).and_then(|row| row.glance.as_ref()?.model.as_deref());
+                let extra = card::identity::extra_facts(&facts, model, &read.status.words);
+                (!extra.is_empty()).then_some(extra)
+            });
+            return Some(Parts { title, theme, mono, note, left_out, facts, card: Some(Steps { ix, state, steps, cut, lines: read.lines, family: read.family }) });
         }
         // A helper that only the roster tells of: what the roster says, and that nothing else is sent.
         let helper = log.subagents.iter().find(|sub| sub.id == key)?;
         let metrics = rich::subagent_metrics(helper);
-        Some(Parts { title: super::subagent_list::roster_task(helper).into_owned(), theme, mono, note: Some(words::roster_only().to_string()), left_out: None, facts: metrics, card: None })
+        let task = super::subagent_list::roster_task(helper);
+        let title = if task == super::subagent_list::roster_title(helper) { String::new() } else { task.into_owned() };
+        Some(Parts { title, theme, mono, note: Some(words::roster_only().to_string()), left_out: None, facts: metrics, card: None })
     }
 
     /// The panel over the Thread while a helper is open in it: a scrim that holds the pointer and puts the panel away when it is pressed, and at the right the panel: `Back` at its left
@@ -372,8 +430,13 @@ impl ChatView {
     pub(super) fn subagent_view_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let open = self.subs.open.as_ref()?;
         let theme = self.theme;
+        let log = self.terminal.read(cx).chat()?;
+        if log.who != open.owner.0 || log.session != open.owner.1 {
+            return None;
+        }
         // The helper is gone from the Thread (the Thread was cut back, or a session was swapped): there is nothing to show, and the panel is no panel.
         let face = self.view_face(&open.key, cx)?;
+        let child_probe = format!("chat-subagent-view-child-{}", open.key);
         open.follow();
         let wide = self.thread_width().map_or(PANEL_MOST, |width| (width * PANEL_SHARE).clamp(280.0_f32.min(width), PANEL_MOST));
         let back = {
@@ -428,13 +491,10 @@ impl ChatView {
         // The head wraps: in a narrow window, or in a language of longer words, the buttons go under `Back` and stay at the right, whole, where they would else be cut off by the edge of the panel.
         let next = if open.from_list {
             let list = self.sub_listing(cx);
-            let mut rows = list.active.iter().chain(&list.recent);
-            let first = rows.clone().next();
-            rows.find(|entry| entry.key == open.key)
-                .and_then(|_| rows.next().or(first))
-                .filter(|entry| entry.key != open.key)
-                .map(|entry| {
-                    let key = entry.key.clone();
+            let rows = list.active.iter().chain(&list.recent).map(|row| row.key.as_str());
+            card::identity::next_key(rows, &open.key)
+                .map(|next| {
+                    let key = next.to_string();
                     named(
                         thread_card::action(("chat-subagent-view-next-btn", 0), "subagent-view-next", tr!("Next"), dim(theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_subagent_view_from_list(key.clone(), window, cx))),
@@ -463,14 +523,17 @@ impl ChatView {
         // How it stands, in one quiet line: the model, how it stands in words, and how long.
         let waits = face.phase == Phase::Waiting;
         let mut meta = div().w_full().min_w_0().flex().items_center().flex_wrap().gap_x(px(S2)).text_size(px(THREAD_META)).text_color(dim(theme));
-        if let Some(model) = &face.model {
-            meta = meta.child(div().max_w_full().truncate().child(SharedString::from(model.clone())));
+        if let Some(model) = face.model.as_ref().filter(|model| !card::identity::repeated(&face.title, model)) {
+            meta = meta.child(named(
+                div().max_w_full().min_w_0().whitespace_normal().child(SharedString::from(model.clone())),
+                || "chat-subagent-view-model".to_string(),
+            ));
         }
         if waits {
             meta = meta.child(div().text_color(legible(theme.warn, theme)).child(tr!("Needs you")));
         }
         // `Needs you` is the whole of what a subagent that waits says; its other word for it (`Waiting for approval`) would say it twice.
-        if !face.says.is_empty() && !waits {
+        if !face.says.is_empty() && !waits && !face.title.trim().eq_ignore_ascii_case(face.says.trim()) {
             meta = meta.child(div().max_w_full().truncate().text_color(dim(theme)).child(SharedString::from(face.says.clone())));
         }
         if let Some(took) = &face.took {
@@ -494,13 +557,14 @@ impl ChatView {
             .p_0()
             .track_focus(&open.focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" && this.close_subagent_view(window, cx) {
+                if event.keystroke.key == "escape" {
+                    this.back_from_subagent_view(window, cx);
                     cx.stop_propagation();
                 }
             }))
             // A press inside the panel is not a press on the scrim.
             .on_mouse_down(gpui_kit::MouseButton::Left, |_: &gpui_kit::MouseDownEvent, _, cx| cx.stop_propagation())
-            .child(header)
+            .child(named(header, move || child_probe))
             .child(rule)
             .child(body);
         Some(

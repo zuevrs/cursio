@@ -270,9 +270,10 @@ impl ChatView {
                 continue;
             }
             let state = lifecycle_state(&log.items, &self.tree, at, self.tree.state(&log.items, at));
-            let sub = sub_of(tool);
+            let sub = child_id(log, tool);
             let asking = state == ToolState::Running && asks_here(&log.items, &self.tree, at);
-            standing.note(Phase::of(state, at < log.history, self.cancelled_subagents.contains(sub), asking));
+            let phase = Phase::of(state, at < log.history, self.cancelled_subagents.contains(sub), asking);
+            standing.note(super::subagent_list::reported_phase(phase, roster_for(log, tool)));
         }
         standing.words().filter(|_| standing.total() == phrase.agents)
     }
@@ -429,11 +430,17 @@ pub(super) fn model_line(kind: Option<&str>, model: Option<&str>, own: &str, tit
     let kind = kind.map(str::trim).filter(|kind| rich::tells(kind, own));
     let model = model.map(str::trim).filter(|model| !model.is_empty());
     match model {
-        Some(model) => Some(ModelLine {
-            // The same short name that the lists of the window give a model; the hover has the whole of it.
-            label: Some(crate::pricing::short_name(model)).filter(|short| !short.is_empty()).unwrap_or_else(|| model.to_string()),
-            hover: Some(Hover { model: model.to_string(), kind: kind.map(str::to_string) }),
-        }),
+        Some(model) => {
+            let short = crate::pricing::short_name(model);
+            let label = if short.is_empty() { model } else { short.as_str() };
+            if identity::repeated(title, label) || identity::repeated(title, model) {
+                return None;
+            }
+            Some(ModelLine {
+                label: label.to_string(),
+                hover: Some(Hover { model: model.to_string(), kind: kind.map(str::to_string) }),
+            })
+        }
         None => kind.filter(|kind| !title.to_lowercase().contains(&kind.to_lowercase())).map(|kind| ModelLine { label: kind.to_string(), hover: None }),
     }
 }
@@ -445,9 +452,29 @@ pub(super) fn is_a_card_call(tool: &Tool) -> bool {
     begins_a_helper(tool) && crate::acp::stage_of(&tool.title).is_none()
 }
 
-/// The id by which the agent knows the subagent that a card is: the card's own id where it is a plain call, and the part after the last `:` of `PARENT:SUBAGENT` (the id of a
-/// child of the roster) or of Codex's `SESSION:subagent:THREAD`. The roster is read by it, and so is the list of the Thread's helpers (`subagent_list`).
+pub(super) mod identity;
+
+/// Prefer the engine's exact session id before resolving a task's qualified call.
+pub(super) fn roster_for<'a>(log: &'a crate::chat::ChatLog, tool: &Tool) -> Option<&'a crate::acp::plan::Subagent> {
+    log.subagents.iter().find(|row| row.id == tool.id).or_else(|| {
+        log.subagents.iter().find(|row| identity::matches_child(&tool.id, &row.id, row.parent_call.as_deref()))
+    })
+}
+
+pub(super) fn child_id<'a>(log: &'a crate::chat::ChatLog, tool: &'a Tool) -> &'a str {
+    if let Some(row) = roster_for(log, tool) {
+        return &row.id;
+    }
+    let short = sub_of(tool);
+    // A qualified call with the same suffix under a different parent has no
+    // authority over this roster row, even before its own update arrives.
+    if log.subagents.iter().any(|row| row.id == short) { &tool.id } else { short }
+}
+
 pub(super) fn sub_of(tool: &Tool) -> &str {
+    if tool.id.contains(":subagent:") {
+        return &tool.id;
+    }
     tool.id.rsplit_once(':').map_or(tool.id.as_str(), |(_, sub)| sub)
 }
 
@@ -645,15 +672,17 @@ pub(super) fn call_at(view: &WeakEntity<ChatView>, at: usize, cx: &App) -> Optio
 /// The card at `ix` as the window reads it now: how it stands, what it says, and what it opens to. The card of the Thread and the side view of it (`subagent_view`) are drawn from it.
 pub(super) fn read_card(this: &ChatView, tool: &Tool, ix: usize, state: ToolState, cx: &App) -> Option<Read> {
     let log = this.terminal.read(cx).chat()?;
-    let sub = sub_of(tool).to_string();
+    let sub = child_id(log, tool).to_string();
     let own = log.author_of(ix);
     let state = lifecycle_state(&log.items, &this.tree, ix, state);
     let asking = state == ToolState::Running && asks_here(&log.items, &this.tree, ix);
     let phase = Phase::of(state, ix < log.history, this.cancelled_subagents.contains(&sub), asking);
+    let roster = roster_for(log, tool);
+    let phase = super::subagent_list::reported_phase(phase, roster);
     let all_steps = this.tree.steps(ix);
     let (nested, rest) = split_steps(&log.items, all_steps);
     // omp's cards are `CALL:NAME` and its roster says `NAME`; Codex's card is the child's session and its roster says the same whole id.
-    let glance = log.subagents.iter().find(|roster| roster.id == tool.id || roster.id == sub).and_then(|roster| roster.glance.as_ref());
+    let glance = roster.and_then(|row| row.glance.as_ref());
     // What the agent says it is at is its own word for it: the step it names, else what it meant to do with its last tool. Only while it works.
     let says = (phase == Phase::Working).then(|| glance.and_then(|glance| glance.stage.clone().or_else(|| glance.intent.clone()))).flatten();
     let doing = matches!(phase, Phase::Working).then(|| doing_now(&log.items, &this.tree, ix, own)).flatten();
@@ -665,7 +694,7 @@ pub(super) fn read_card(this: &ChatView, tool: &Tool, ix: usize, state: ToolStat
     // The chip reads a file that the agent keeps of a helper that is over (omp's, or Claude Code's: `Event::ReadsHelpers`), so it needs an agent that has the file, a card with
     // none of those words, and the roster's word for how the helper is.
     let can_read = ((log.can_steer_subagents || log.reads_helpers) && !rich::has_words(&log.items, all_steps))
-        .then(|| log.subagents.iter().find(|roster| roster.id == sub).is_some_and(|roster| roster.status.is_over()));
+        .then(|| roster.is_some_and(|roster| roster.status.is_over()));
     let own_card = tool.parent.is_some() || tool.id.contains(':');
     // A call that has not ended in the window's reading of it is at work, whether it waits for an answer or its state cannot be read.
     let running = matches!(phase, Phase::Working | Phase::Waiting | Phase::Unreadable);
@@ -686,7 +715,7 @@ pub(super) fn read_card(this: &ChatView, tool: &Tool, ix: usize, state: ToolStat
         status_is_the_call,
         model,
         title,
-        facts: log.helper_facts(tool, phase.is_over()),
+        facts: roster.and_then(|row| row.glance.as_ref()?.facts_words(phase.is_over() || row.status.is_over())),
         stop: log.can_steer_subagents && running && own_card,
         transcript,
         sub,
@@ -737,9 +766,10 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
         div().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(title_ink).child(SharedString::from(read.title.clone())),
         move || format!("chat-subagent-object-{ix}-{name_slug}"),
     );
-    let label = read.model.clone().map(|model| {
+    let label = read.model.clone().map(|mut model| {
+        model.label = crate::graphemes::middle(&model.label, 24);
         let probe = if model.hover.is_some() { format!("chat-subagent-model-{ix}") } else { format!("chat-subagent-kind-{ix}") };
-        let label = div().id(("subagent-model", ix)).min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(model.label.clone()));
+        let label = div().id(("subagent-model", ix)).max_w_full().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(model.label.clone()));
         // The hover is what Cursor's has, the kind and the model, and no `Edit`: no agent of ours lets the model of a running subagent be changed.
         let label = match model.hover {
             Some(hover) => {
@@ -764,7 +794,7 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
     let rolling = motion::Rolling::new(("subagent-says", ix), read.status.words.clone(), THREAD_ROW, status_ink).probe(format!("chat-subagent-says-{ix}-{says_slug}"));
     let rolling = if read.status.moving { rolling.shimmered(("subagent-shimmer", ix)) } else { rolling };
     // An open card shows the call that is at work as the last row of its strip: the line under the title does not say it again.
-    let repeats = (open || moving.is_some()) && read.status_is_the_call;
+    let repeats = ((open || moving.is_some()) && read.status_is_the_call) || read.title.trim().eq_ignore_ascii_case(read.status.words.trim());
     let status = (!read.status.words.is_empty() && !repeats).then(|| div().w_full().min_w_0().h(px(line)).line_height(px(line)).child(rolling));
 
     // The actions of the card show when the pointer is on it or the keyboard is among them, as the ways of a row of the Thread's one card do.
@@ -877,9 +907,12 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
         body_card = body_card.child(div().w_full().flex().flex_col().pl(px(SLOT + user_box::OUTDENT)).children(rows));
     }
     if open || moving.is_some() {
-        let facts = read.facts.clone().map(|facts| {
-            let slug = crate::probe::slug(&facts, || ix.to_string());
-            named(div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(facts)), move || format!("chat-subagent-facts-{ix}-{slug}")).into_any_element()
+        let facts = read.facts.as_deref().map(|facts| {
+            let slug = crate::probe::slug(facts, || ix.to_string());
+            let model = read.model.as_ref().and_then(|line| line.hover.as_ref()).map(|hover| hover.model.as_str());
+            let extra = identity::extra_facts(facts, model, &read.status.words);
+            let detail = div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(extra));
+            named(detail, move || format!("chat-subagent-facts-{ix}-{slug}")).into_any_element()
         });
         let steps = strip_body(&read.strip, read.status_is_the_call, (ix, root, depth), &tool.id, theme, mono, view, cx);
         let content = named(div().w_full().px(px(user_box::OUTDENT)).py(px(S1)).flex().flex_col().gap(px(S1)).children(facts).children(steps), move || format!("chat-tool-body-{ix}"));

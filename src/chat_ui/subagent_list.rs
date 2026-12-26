@@ -185,8 +185,16 @@ fn phase_of_roster(status: &AgentStatus, stopped: bool) -> Phase {
     }
 }
 
+/// A live call can outlast the result sent on the child's own session.
+pub(super) fn reported_phase(call: Phase, row: Option<&crate::acp::plan::Subagent>) -> Phase {
+    match row {
+        Some(row) if row.status.is_over() && !call.is_over() => phase_of_roster(&row.status, false),
+        _ => call,
+    }
+}
+
 /// What a helper that has no card is called: what it is for, else the name of its task, else the first line of what it was told, else its kind and its place.
-fn roster_title(sub: &crate::acp::plan::Subagent) -> String {
+pub(super) fn roster_title(sub: &crate::acp::plan::Subagent) -> String {
     let task = roster_task(sub);
     crate::graphemes::middle(task.lines().next().unwrap_or_default(), 80)
 }
@@ -239,18 +247,22 @@ impl ChatView {
         let cards: std::sync::Arc<Vec<usize>> = log.items.memo(CARD_CALLS, |items| {
             std::sync::Arc::new(items.iter().enumerate().filter_map(|(ix, item)| matches!(item, Item::Tool(tool) if card::is_a_card_call(tool)).then_some(ix)).collect())
         });
-        for &ix in cards.iter() {
+        // A retry may reuse a session key. Only its newest call owns the
+        // controls and transcript. Restore chronological order before arranging.
+        let mut calls = HashSet::new();
+        for &ix in cards.iter().rev() {
             let Some(Item::Tool(tool)) = log.items.get(ix) else { continue };
-            if parents.contains(tool.id.as_str()) {
+            if parents.contains(tool.id.as_str()) || !calls.insert(tool.id.as_str()) {
                 continue;
             }
-            carded.insert(card::sub_of(tool));
+            carded.insert(card::child_id(log, tool));
             // What a session told again was over before this window had it: it is in the Thread, and is no one's work now.
             if ix < log.history {
                 continue;
             }
             entries.push(self.helper_entry(log, ix, tool));
         }
+        entries.reverse();
         for sub in log.subagents.iter().filter(|sub| !tray::is_task(sub) && !carded.contains(sub.id.as_str())) {
             entries.push(self.roster_entry(log, sub, cx));
         }
@@ -277,11 +289,13 @@ impl ChatView {
 
     /// The row of a subagent that a card of the Thread stands for.
     fn helper_entry(&self, log: &crate::chat::ChatLog, ix: usize, tool: &Tool) -> Entry {
-        let sub = card::sub_of(tool).to_string();
+        let sub = card::child_id(log, tool).to_string();
         let state = card::lifecycle_state(&log.items, &self.tree, ix, self.tree.state(&log.items, ix));
         let asking = state == ToolState::Running && card::asks_here(&log.items, &self.tree, ix);
         let phase = Phase::of(state, ix < log.history, self.cancelled_subagents.contains(&sub), asking);
-        let glance = log.subagents.iter().find(|roster| roster.id == sub).and_then(|roster| roster.glance.as_ref());
+        let row = card::roster_for(log, tool);
+        let phase = reported_phase(phase, row);
+        let glance = row.and_then(|roster| roster.glance.as_ref());
         let own = log.author_of(ix);
         let says = (phase == Phase::Working).then(|| glance.and_then(|glance| glance.stage.clone().or_else(|| glance.intent.clone()))).flatten();
         let doing = matches!(phase, Phase::Working).then(|| card::doing_now(&log.items, &self.tree, ix, own)).flatten();
@@ -330,11 +344,9 @@ impl ChatView {
     /// The call that began only this subagent, read as the Thread reads its card: it is the subagent's own run where one call begins one (OpenCode's `task`, Codex's spawn), and then it says
     /// how the subagent stands, the words of its failure and how long it took, which the roster has no word for.
     fn run_of(&self, log: &crate::chat::ChatLog, sub: &crate::acp::plan::Subagent, cx: &App) -> Option<Run> {
-        let parent = sub.parent_call.as_deref()?;
-        if log.subagents.iter().filter(|other| other.parent_call.as_deref() == Some(parent)).count() != 1 {
-            return None;
-        }
-        let (ix, tool) = log.items.iter().enumerate().find_map(|(ix, item)| match item {
+        let rows = log.subagents.iter().map(|row| (row.id.as_str(), row.parent_call.as_deref()));
+        let parent = card::identity::unique_parent(rows, &sub.id)?;
+        let (ix, tool) = log.items.iter().enumerate().rev().find_map(|(ix, item)| match item {
             Item::Tool(tool) if tool.id == parent => Some((ix, tool)),
             _ => None,
         })?;
@@ -350,10 +362,8 @@ impl ChatView {
         let says = (phase == Phase::Working).then(|| glance.and_then(|glance| glance.stage.clone().or_else(|| glance.intent.clone()))).flatten();
         let why = run.as_ref().filter(|run| run.phase == Phase::Failed && phase == Phase::Failed).map(|run| run.words.clone());
         let status = card::status_of(phase, says.as_deref(), None, why.as_deref());
-        let model = glance
-            .and_then(|glance| glance.model.as_deref())
-            .map(|model| Some(crate::pricing::short_name(model)).filter(|short| !short.is_empty()).unwrap_or_else(|| model.to_string()))
-            .or_else(|| Some(sub.agent.clone()).filter(|kind| !kind.trim().is_empty()));
+        let title = roster_title(sub);
+        let model = card::model_line(Some(&sub.agent), glance.and_then(|glance| glance.model.as_deref()), &log.who, &title).map(|line| line.label);
         let at_work = matches!(phase, Phase::Working | Phase::Waiting);
         // A helper that the engine knows the way to stop carries the Stop (`Subagent::can_stop`), and one that was asked says `Stopping` until the agent says its end: there is no button then.
         let stoppable = sub.can_stop && sub.task_type.is_none() && !sub.stopping;
@@ -362,7 +372,7 @@ impl ChatView {
         Entry {
             progress: roster::progress(phase == Phase::Working && !asked, glance.and_then(|record| record.percent)),
             key: sub.id.clone(),
-            title: roster_title(sub),
+            title,
             model,
             phase,
             says: ended_words(phase, words),
@@ -409,7 +419,7 @@ impl ChatView {
             return None;
         }
         let theme = self.theme;
-        let dense = listing.working() >= DENSE_FROM;
+        let dense = listing.total() >= DENSE_FROM;
         let mut rows: Vec<AnyElement> = Vec::new();
         for (n, entry) in listing.active.iter().enumerate() {
             rows.push(self.entry_row(n, entry, dense, cx));
@@ -455,15 +465,26 @@ impl ChatView {
         let toggle = cx.entity().downgrade();
         let waiting = listing.active.iter().filter(|entry| entry.waits()).count();
         let failures = listing.recent.iter().filter(|entry| entry.phase == Phase::Failed).count();
-        let title = if waiting > 0 {
-            tr_f!("Needs you ({n})", n = waiting)
-        } else if failures > 0 {
-            tr_n!(failures, "{n} failed", "{n} failed")
-        } else if listing.active.is_empty() {
-            tr!("Recent").to_string()
-        } else {
-            tr_f!("{n} working", n = listing.working())
-        };
+        let done = listing.recent.iter().filter(|entry| entry.phase == Phase::Done).count();
+        let mut counts: Vec<String> = Vec::new();
+        if waiting > 0 {
+            counts.push(tr_f!("Needs you ({n})", n = waiting));
+        }
+        let running = listing.active.iter().filter(|entry| entry.phase == Phase::Working).count();
+        if running > 0 {
+            counts.push(tr_f!("{n} working", n = running));
+        }
+        if failures > 0 {
+            counts.push(tr_n!(failures, "{n} failed", "{n} failed"));
+        }
+        if done > 0 {
+            counts.push(tr_f!("{n} done", n = done));
+        }
+        let stopped = listing.recent.iter().filter(|entry| entry.phase == Phase::Stopped).count();
+        if stopped > 0 {
+            counts.push(tr_n!(stopped, "{n} stopped", "{n} stopped"));
+        }
+        let title = if counts.is_empty() { tr!("Recent").to_string() } else { counts.join(" · ") };
         let mut head = Head::new(("chat-subagents", 0), title)
             .press(
                 move |_: &ClickEvent, _, cx| {
@@ -520,7 +541,7 @@ impl ChatView {
             line = line.quiet();
         }
         if let Some(model) = entry.model.as_ref().filter(|_| !narrow && !entry.waits()) {
-            line = line.figures(div().max_w(px(120.0)).truncate().text_size(px(thread_card::FIGURE)).text_color(dim(theme)).child(SharedString::from(model.clone())));
+            line = line.figures(div().id(("subagent-row-model", n)).max_w(px(168.0)).truncate().tooltip(widgets::tip_of(model.clone(), None, theme)).text_size(px(thread_card::FIGURE)).text_color(dim(theme)).child(SharedString::from(crate::graphemes::middle(model, 21))));
         }
         let mut ways: Vec<AnyElement> = Vec::new();
         // The card that a press on the item opens: the key of the helper's side view.
@@ -599,7 +620,10 @@ impl ChatView {
         // A helper that waits says what it asks, where the question that the Thread asks now is its own, and carries what answers it (`helper_answers`); else it says what its phase says.
         let ask = self.helper_ask(entry, cx);
         let words = ask.as_ref().map(|ask| ask.question.clone()).filter(|question| !question.is_empty()).unwrap_or_else(|| entry.says.clone());
-        let says = (!words.is_empty() && !(dense && entry.working() && !entry.waits() && !entry.quiet)).then(|| {
+        let duplicate = ask.is_none() && (entry.title.trim().eq_ignore_ascii_case(words.trim())
+            || (entry.waits() && words == card::phase_words(entry.phase))
+            || (entry.phase == Phase::Failed && words == card::phase_words(entry.phase)));
+        let says = (!duplicate && !words.is_empty() && !(dense && entry.working() && !entry.waits() && !entry.quiet)).then(|| {
             let ink = if entry.waits() || entry.quiet { legible(theme.warn, theme) } else { dim(theme) };
             let body = div()
                 .w_full()
@@ -647,7 +671,8 @@ impl ChatView {
         let Some(key) = opens else {
             return div().w_full().flex().flex_col().child(first).children(says).children(answers).into_any_element();
         };
-        let (stop, wash) = (self.stop_handle(&format!("subagent-row-{n}"), cx), Seat::Field.hover(theme));
+        let row_stop = format!("subagent-row-{}", entry.key);
+        let (stop, wash) = (self.stop_handle(&row_stop, cx), Seat::Field.hover(theme));
         let item = div()
             .id(SharedString::from(format!("chat-subagent-item-{n}-wrap")))
             .group(item_group)
@@ -662,7 +687,7 @@ impl ChatView {
             .child(first)
             .children(says)
             .children(answers);
-        crate::controls::key_stop(item, &stop, format!("subagent-row-{n}"), &theme)
+        crate::controls::key_stop(item, &stop, row_stop, &theme)
             .role(gpui_kit::Role::Button)
             .aria_label(card::header_name(&entry.title, entry.model.as_deref(), &entry.says))
             .into_any_element()
@@ -685,6 +710,14 @@ impl ChatView {
     /// listed again, among the ended), and a `Stop all` that waits for its confirmation is dropped when the set of targets changes, so that the next press is the first of a new one and never
     /// the confirmation of helpers that began after the person was asked.
     pub(super) fn subs_settle(&mut self, cx: &App) {
+        // A removed child must not leave an invisible modal capturing Escape.
+        if let Some(open) = &self.subs.open {
+            let same_thread = self.terminal.read(cx).chat().is_some_and(|log| log.who == open.owner.0 && log.session == open.owner.1);
+            if !same_thread || self.view_face(&open.key, cx).is_none() {
+                self.subs.open = None;
+                forget_named("chat-subagent-view");
+            }
+        }
         if self.subs.cleared.is_empty() && self.subs.confirming.is_none() {
             return;
         }
@@ -775,6 +808,22 @@ mod tests {
     }
 
     /// Where the call that began a subagent is over, the subagent is over, whatever the roster went on saying.
+    #[test]
+    fn one_worker_can_fail_and_recover_while_the_other_keeps_running() {
+        let mut row = crate::acp::plan::Subagent::default();
+        for status in [AgentStatus::Failed, AgentStatus::Running, AgentStatus::Completed] {
+            row.status = status;
+            let phase = reported_phase(Phase::Working, Some(&row));
+            let list = arrange(vec![helper("first", phase), helper("second", Phase::Working)]);
+            assert_eq!(list.total(), 2);
+            assert_eq!(list.failed(), status == AgentStatus::Failed);
+            assert_eq!(list.working(), if status == AgentStatus::Running { 2 } else { 1 });
+            assert!(list.active.iter().any(|entry| entry.key == "second"));
+        }
+        assert_eq!(reported_phase(Phase::Working, None), Phase::Working);
+        assert_eq!(reported_phase(Phase::Failed, Some(&row)), Phase::Failed);
+    }
+
     #[test]
     fn a_subagent_whose_call_is_over_is_over_whatever_the_roster_says() {
         assert_eq!(phase_with_call(Phase::Working, Some(Phase::Failed)), Phase::Failed, "the call failed and the roster never said the end");
