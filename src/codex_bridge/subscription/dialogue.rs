@@ -41,7 +41,7 @@ impl Dialogue {
                 self.delegation = Some(comparable(input));
             }
             "thread/realtime/transcript/delta" if p["role"] == "user" => {
-                if self.order.words.is_empty() && !self.order.overflow {
+                if self.final_line.is_some() || self.consumed || (self.order.words.is_empty() && !self.order.overflow) {
                     if !p["delta"].as_str().is_some_and(|s| !s.trim().is_empty()) { return None }
                     self.retire();
                     self.consumed = false;
@@ -52,11 +52,11 @@ impl Dialogue {
                 return None
             }
             "thread/realtime/transcript/done" if p["role"] == "user" => {
-                if self.consumed || self.final_line.is_some() { return None }
+                if self.consumed || self.final_line.is_some() || self.order.words.is_empty() { return None }
+                if self.order.overflow { self.retire(); return None }
                 // A delayed final from an earlier stream must not replace
                 // the words of a different utterance already in progress.
-                if !self.order.words.is_empty() && !self.order.overflow
-                    && let Some(text) = p["text"].as_str().filter(|s| !s.trim().is_empty())
+                if let Some(text) = p["text"].as_str().filter(|s| !s.trim().is_empty())
                     && comparable(text) != comparable(&self.order.words) { return None }
                 let line = self.order.complete(frame, thread, session)?;
                 if line.trim().is_empty() || line.len() > 512 {
@@ -71,7 +71,7 @@ impl Dialogue {
         let delegated = self.delegation.as_ref().is_some_and(|text| !text.is_empty() && *text == comparable(line));
         let local = press.as_ref().is_some_and(|window| spoken_title(line.trim(), press).is_some()
             || sequence::pair(line, window.parse).is_some());
-        if !delegated && !assignment::explicit(line) && !local { return None }
+        if !local && (!delegated || !assignment::eligible(line)) { return None }
         self.consumed = true;
         Some((self.final_line.take()?, delegated))
     }
@@ -145,6 +145,28 @@ mod tests {
         }
         drop(dispatch);
         assert!(prior.unwrap().cancelled.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn conversation_and_retired_turns_cannot_authorize_a_follow_up() {
+        let mut d = Dialogue::default();
+        let mut dispatch = assignment::Dispatch::default();
+        let mut step = |v| d.observe(&v, "t", "s", &mut dispatch, &mut None, &None);
+        for (id, line) in ["Agent, are you there", "Агент, ты здесь?", "Cancel.", "«Open settings»"].iter().enumerate() {
+            assert!(step(delta(line)).is_none());
+            assert!(step(done(line)).is_none());
+            if id != 0 { assert!(step(delegate(id, line)).is_none()); }
+        }
+        let line = "Only include the last two changes";
+        assert!(step(delta(line)).is_none());
+        assert!(step(delegate(7, line)).is_none());
+        assert_eq!(step(done("")), Some((line.to_owned(), true)));
+        assert!(step(done(line)).is_none());
+        assert!(step(delegate(8, line)).is_none());
+        assert!(step(delta(line)).is_none());
+        assert!(step(done(line)).is_none());
+        assert!(step(delegate(8, line)).is_none());
+        assert_eq!(step(delegate(9, line)), Some((line.to_owned(), true)));
     }
 
     #[test]

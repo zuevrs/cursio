@@ -45,19 +45,26 @@ impl Status {
     }
 }
 
-pub(super) fn explicit(line: &str) -> bool { addressed(line).is_some() }
+// A form of address is part of a conversation too. It can only be
+// shortened after the model has delegated this exact live utterance.
+fn task_text(line: &str) -> &str {
+    if let Some((name, rest)) = line.split_once(char::is_whitespace)
+        && matches!(name.trim_end_matches([',', ':']).to_lowercase().as_str(), "agent" | "агент") {
+        return to_current_thread(rest.trim_start())
+    }
+    to_current_thread(line)
+}
 
-fn addressed(line: &str) -> Option<(&str, bool)> {
-    let (name, rest) = line.trim().split_once(char::is_whitespace)?;
-    let ru = match name.trim_end_matches([',', ':']).to_lowercase().as_str() {
-        "агент" => true,
-        "agent" => false,
-        _ => return None,
-    };
-    let task = rest.trim();
-    if task.is_empty() || task.len() > 512 || task.contains(char::is_control)
-        || task.starts_with(['/', '!', '@']) { return None }
-    Some((task, ru))
+pub(super) fn eligible(line: &str) -> bool {
+    if line.len() > 512 || line.contains(char::is_control) { return false }
+    let line = line.trim();
+    let task = task_text(line);
+    let bare = task.trim_matches(|c: char| c.is_whitespace() || c.is_ascii_punctuation()
+        || matches!(c, '«' | '»' | '“' | '”' | '…'));
+    !bare.is_empty() && !line.contains(['?', '？', '؟'])
+        && !task.starts_with(['"', '«', '“', '\'', '`', '/', '!', '@', '#', '$'])
+        && !matches!(bare.to_lowercase().as_str(), "agent" | "агент" | "stop" | "cancel" | "never mind"
+            | "стоп" | "отмена" | "отмени" | "остановись")
 }
 
 // The current Thread is already the addressee. Keep the actual request,
@@ -77,6 +84,7 @@ pub(super) struct Dispatch {
     pub(super) thread: Option<mpsc::SyncSender<Request>>,
     pub(super) muted: Arc<AtomicBool>,
     pub(super) reading: bool,
+    approval_reported: bool,
     pending: Option<(Receiver<Status>, bool, Arc<AtomicBool>)>,
 }
 
@@ -95,18 +103,9 @@ impl Dispatch {
     }
 
     pub(super) fn route(&mut self, line: &str, window: Option<&WindowPress>, handoff: bool) -> bool {
-        let line = line.trim();
-        let (task, ru) = match addressed(line) {
-            Some(explicit) => explicit,
-            None if handoff && !line.is_empty() && line.len() <= 512 && !line.contains(char::is_control)
-                && !line.starts_with(['/', '!', '@']) && !line.ends_with('?')
-                && !matches!(line.split_whitespace().next().unwrap_or("").trim_end_matches([',',':']).to_lowercase().as_str(), "agent" | "агент")
-                => (line, line.contains(['а','е','и','о','у','я'])),
-            _ => return false,
-        };
-        let task = to_current_thread(task);
-        if line.contains(char::is_control) || task.is_empty() || task.ends_with('?')
-            || task.trim_start_matches(['"', '«', '\'', '`', ' ']).starts_with(['/', '!', '@', '#', '$']) { return false }
+        if !handoff || !eligible(line) { return false }
+        let task = task_text(line.trim());
+        let ru = line.contains(|c| matches!(c, 'а'..='я' | 'А'..='Я' | 'Ё' | 'ё'));
         let target = match window {
             Some(w) => w.task.as_ref(),
             None => self.thread.as_ref(),
@@ -122,14 +121,16 @@ impl Dispatch {
             muted: self.muted.clone(),
             words: task.to_string(), answer, cancelled: cancelled.clone(), expires: Instant::now() + SECOND * 4,
         });
+        self.approval_reported = false;
         self.pending = Some((result, ru, cancelled));
         true
     }
 
     pub(super) fn interrupt(&mut self) {
         // Drop queued speech too. The UI may already have accepted the task.
-        if let Some((_, _, cancelled)) = self.pending.take() {
+        if let Some((reply, _, cancelled)) = self.pending.take() {
             cancelled.store(true, Ordering::Release);
+            drop(reply);
             self.reading = false;
             self.muted.store(false, Ordering::Release);
         }
@@ -142,6 +143,10 @@ impl Dispatch {
             Err(mpsc::TryRecvError::Disconnected) => Status::Refused,
             Err(mpsc::TryRecvError::Empty) => return None,
         };
+        if status == Status::Approval {
+            if self.approval_reported || self.reading { return None }
+            self.approval_reported = true;
+        }
         if status == Status::Local {
             self.reading = true;
             return None;
@@ -164,6 +169,38 @@ impl Drop for Dispatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clarification_replaces_queued_feedback_and_stays_with_its_assistant() {
+        let (first, original) = mpsc::sync_channel(1);
+        let (second, other) = mpsc::sync_channel(1);
+        let mut d = Dispatch::default();
+        d.thread = Some(first);
+        let window = WindowPress { used: vec![], parse: |_| None, apply: Box::new(|_,_| panic!()), task: Some(second) };
+        assert!(!d.route("Agent, what can you do", None, false));
+        assert!(d.route("Review the changes", None, true));
+        let old = original.try_recv().unwrap();
+        for expected in [true, false] {
+            old.answer.try_send(Status::Approval).unwrap();
+            assert_eq!(d.result().is_some(), expected);
+        }
+        old.answer.try_send(Status::Replied).unwrap();
+        d.new_turn();
+        assert!(!old.current(Instant::now()) && d.result().is_none());
+        assert!(d.route("Only the Rust files", None, true));
+        let fresh = original.try_recv().unwrap();
+        assert_eq!(fresh.words, "Only the Rust files");
+        assert!(old.answer.try_send(Status::Local).is_err());
+        assert!(other.try_recv().is_err());
+        d.new_turn();
+        drop(other);
+        assert!(d.route("Review the changes", Some(&window), true));
+        assert!(d.result().is_some() && !d.busy());
+        assert!(original.try_recv().is_err());
+        d.new_turn();
+        assert!(d.route("Review the changes", None, true));
+        assert!(original.try_recv().unwrap().current(Instant::now()));
+    }
 
     #[test]
     fn a_thread_task_can_finish_locally_without_a_window_or_sending_reply_text() {
@@ -212,6 +249,7 @@ mod tests {
         let mut d = Dispatch::default();
         for line in ["Did the agent finish?", "Агент, /exit", "Agent: ", "Agent, !cmd", "agent: a\nb"] {
             assert!(!d.submit(line, Some(&w)));
+            assert!(!d.route(line, Some(&w), true));
         }
         let natural = "Открой список и выбери второй пункт.";
         assert!(!d.route(natural,Some(&w),false));
@@ -230,18 +268,18 @@ mod tests {
         assert!(d.result().is_some());
         assert!(!d.route("Ask the agent in this Thread to /exit", Some(&w), true));
         let ask = "Агент, выбери второй и затем первый.";
-        d.submit(ask, None);
+        d.route(ask, None, true);
         assert!(receive.try_recv().is_err());
-        assert!(d.submit(ask, Some(&w)));
+        assert!(d.route(ask, Some(&w), true));
         let request = receive.try_recv().unwrap();
         assert_eq!(request.words, "выбери второй и затем первый.");
         assert!(d.result().is_none());
         request.answer.send(Status::Replied).unwrap();
         assert!(d.result().is_some());
         assert!(d.result().is_none());
-        d.submit(ask, Some(&w));
+        d.route(ask, Some(&w), true);
         assert!(receive.try_recv().is_err());
-        d.submit("Agent, open details", Some(&w));
+        d.route("Agent, open details", Some(&w), true);
         let waiting = receive.try_recv().unwrap();
         assert!(waiting.current(Instant::now()));
         assert!(!waiting.current(waiting.expires));
