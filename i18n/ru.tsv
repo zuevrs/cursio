@@ -13188,3 +13188,5 @@ Codex receives audio. Talk with agent sends tasks to this Thread. With history a
 Codex receives audio. Talk with agent also sends tasks to this Thread.	Codex получает звук. Разговор с агентом также передаёт задачи в этот Тред.
 Window control ended. Choose the window again to allow control.	Управление окном завершено. Чтобы разрешить управление, выберите окно заново.
 The Thread or its settings changed. Choose the agent again.	Тред или его настройки изменились. Выберите агента ещё раз.
+Offline · Open Thread	Нет связи · Открыть Тред
+Failed · Review in Thread	Ошибка · Подробнее в Треде
