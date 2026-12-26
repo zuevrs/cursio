@@ -48,7 +48,7 @@ pub mod answer;
 pub mod ask;
 pub mod book;
 mod brief;
-mod checkout;
+pub(crate) mod checkout;
 pub mod deliver;
 pub mod dispatch;
 pub mod evidence;

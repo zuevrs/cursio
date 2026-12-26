@@ -135,6 +135,17 @@ fn is_what_was_shown(grant: &Grant, task: &Operation, people: &Snapshot, request
         return Err(Refused::Changed("what would be started"));
     }
     folder_ok(preview, task, request.folder)?;
+    if task.access == Access::Edit {
+        let place = task.place.as_ref().ok_or(Refused::Changed("the Worktree"))?;
+        let root = Path::new(&place.path);
+        crate::assistant_tasks::checkout::belongs(Path::new(preview.folder()), root, request.folder, &place.branch)
+            .ok_or(Refused::Changed("the project or Worktree branch"))?;
+        let revision = crate::worktree::ask_within(root, &["rev-parse", "--verify", "HEAD"], std::time::Duration::from_secs(3));
+        if revision.as_deref().ok() != Some(place.commit.as_str()) {
+            return Err(Refused::Changed("the Worktree commit"));
+        }
+        preview.targets_in(request.folder).map_err(|(path, why)| Refused::Target { path, why })?;
+    }
     let from = people.get(&grant.owner).map_or("an assistant", |one| one.name.as_str());
     let expected = crate::handoff::first_prompt(from, &request.folder.to_string_lossy(), crate::handoff::Where::Inline(preview.brief()));
     if request.first_message != expected {
@@ -163,6 +174,11 @@ impl Starter for GuardedStarter<'_> {
         let Some(task) = self.tasks.read().get(request.id).cloned() else {
             return Err(Failed::Nothing("there is no such task".to_string()));
         };
+        if task.phase != crate::assistant_tasks::phase::Phase::Waiting
+            || task.start.as_ref().is_some_and(|claim| claim.key != request.key || claim.run != self.run)
+        {
+            return Err(Failed::Nothing(Refused::Changed("the start attempt").to_string()));
+        }
         let begun = self.grants.change(|book, now| {
             let grant = book.grant_for(&task.id)?.clone();
             grant.covers(&task, now)?;
