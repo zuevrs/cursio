@@ -1,6 +1,7 @@
 //! A Codex call. The separate preview never reads a Thread. Sharing recent
 //! messages takes its own press and a fresh check of the same relay on this pane.
 mod recovery;
+mod delivery;
 
 use super::*;
 use crate::codex_bridge::subscription::assignment::{Request, Status};
@@ -47,6 +48,7 @@ impl ReadingReply {
 }
 
 struct Job {
+    sent: Instant,
     cancelled: Arc<AtomicBool>,
     muted: Arc<AtomicBool>,
     reading: Option<ReadingReply>,
@@ -92,6 +94,7 @@ impl Tasks {
                 match space.read(cx).voice_outcome(pane, job.attempt, cx) {
                     Some(Outcome::NotSent) => Some(Status::Refused),
                     Some(Outcome::Unsure) => Some(Status::Check),
+                    _ if delivery::stale(job.sent, Instant::now()) => Some(Status::Check),
                     _ => events.iter().flat_map(|event| job.tap.observe(event)).find_map(|seen| match seen {
                         Seen::Replied { text, .. } => {
                             let line = crate::voice::turns::speakable(&text, 180).text;
@@ -128,18 +131,28 @@ impl Tasks {
         // These tasks belong to one confirmed Thread or window. Losing the grant drops
         // the inbox and any waiting phrase. Never continue under a new grant.
         let first = self.waiting.is_none();
-        let Some(request) = self.waiting.take().or_else(|| self.incoming.as_ref()?.try_recv().ok())
-            .or_else(|| self.window.as_ref()?.try_recv().ok()) else { return };
+        let Some(request) = self.waiting.take().or_else(|| delivery::next(self.incoming.as_ref(), self.window.as_ref())) else { return };
         if !request.current(Instant::now()) { return }
         let Some((chat, false)) = space.read(cx).voice_chat_to_say(pane, cx) else { return };
         if crate::screen::attended::thread_name(chat.entity_id().as_u64()) != thread { return }
-        if station::tool_wait_of(Agent::Codex.key(), thread).0 {
-            if first { crate::codex_bridge::subscription::assignment::trace_delivery(false); }
-            self.waiting = Some(request);
-            return;
+        let tools_pending = station::tool_wait_of(Agent::Codex.key(), thread).0;
+        // A cancelled reader can leave a live turn behind. Wait only within
+        // the original request lifetime, without steering that turn.
+        match delivery::admit(request.current(Instant::now()), tools_pending, chat.read(cx).agent_at_work(cx)) {
+            delivery::Admission::Retire => return,
+            delivery::Admission::Wait => {
+                if first && tools_pending { crate::codex_bridge::subscription::assignment::trace_delivery(false); }
+                self.waiting = Some(request);
+                return;
+            }
+            delivery::Admission::Send => {}
         }
         let call = Call(seat.number);
         space.update(cx, |ws, cx| ws.voice_tap(pane, true, cx));
+        if !request.current(Instant::now()) {
+            space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
+            return;
+        }
         let result = chat.update(cx, |chat, cx| chat.say_by_voice_placed(&request.words, false, Delivery::Turn, Some(call), cx));
         let Ok((attempt, _)) = result else {
             space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
@@ -149,7 +162,7 @@ impl Tasks {
         let mut tap = ReplyTap::new();
         self.count += 1;
         tap.arm(TurnId::for_direct(call, self.count), &request.words);
-        self.running = Some(Job { cancelled: request.cancelled, muted: request.muted, reading: None, pending: None, announced: false, tap, attempt, notify: request.answer });
+        self.running = Some(Job { sent: Instant::now(), cancelled: request.cancelled, muted: request.muted, reading: None, pending: None, announced: false, tap, attempt, notify: request.answer });
     }
 }
 
@@ -401,6 +414,8 @@ impl Shell {
                 };
                 control.mark = Some(mark.clone());
                 let (task, inbox) = mpsc::sync_channel(1);
+                direct.tasks.waiting = None;
+                direct.tasks.incoming = None;
                 direct.tasks.window = Some(inbox);
                 let action = WindowPress {
                     task: Some(task),
@@ -443,7 +458,7 @@ impl Shell {
             }
         }
         // A failed relay check or attachment also retires any active reader.
-        if !direct.busy() && direct.tasks.running.is_some() {
+        if !direct.busy() {
             direct.tasks.clear(seat, cx);
         }
         if direct.stage == Stage::Listening && let Some(thread) = owner.as_deref()
