@@ -108,6 +108,15 @@ fn says(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>
     cx.update_window(handle, |_, window, cx| chat.update(cx, |chat, cx| chat.type_text(words, window, cx))).expect("the window is open");
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| chat.update(cx, |chat, cx| chat.send_written(window, cx))).expect("the window is open");
+    // The stand-in link has no transcript producer. Model the matching
+    // user row explicitly, separately from enqueueing the request.
+    cx.update(|cx| {
+        let terminal = ws.read(cx).panes[&helper.pane].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.sends_mut().confirm_standing_for_test();
+            cx.notify();
+        });
+    });
     cx.run_until_parked();
     settle(cx, handle);
     settle(cx, handle);

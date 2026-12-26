@@ -36,9 +36,28 @@ pub(super) fn pending(sent: u64, current: Option<u64>, recorded: bool) -> bool {
     current == Some(sent) && !recorded
 }
 
+/// Tasks carry their own key. A conversation may not substitute a different
+/// key when the receipt is stored, even when both belong to the same person.
+pub(super) fn receipt_key<'a>(binding: Option<&'a str>, key: &'a str) -> Option<&'a str> {
+    match binding {
+        Some(id) if id != key => None,
+        _ if key.trim().is_empty() => None,
+        _ => Some(key),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_matching_destination_can_commit_a_receipt() {
+        assert_eq!(receipt_key(Some("a"), "b"), None);
+        assert_eq!(receipt_key(Some("a"), ""), None);
+        assert_eq!(receipt_key(None, "   "), None);
+        assert_eq!(receipt_key(Some("a"), "a"), Some("a"));
+        assert_eq!(receipt_key(None, "task"), Some("task"));
+    }
 
     #[test]
     fn late_and_repeated_receipts_leave_only_live_undelivered_revisions() {

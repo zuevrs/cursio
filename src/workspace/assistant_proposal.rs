@@ -50,6 +50,11 @@ impl Turn {
         if text.contains(reply.trim()) {
             return None;
         }
+        // A delayed end can arrive after another user row or a second answer.
+        // Never attribute a prefix of that transcript to this watch.
+        if rows.any(|row| matches!(row, Item::User { .. } | Item::Said(_) | Item::Footer { .. })) {
+            return None;
+        }
         let words = suggestion(reply)?;
         let message = log.items.iter().take(self.at + 1).filter(|row| matches!(row, Item::User { queued: false, .. })).count();
         Some((words, u32::try_from(message).ok()?))
@@ -66,7 +71,9 @@ impl Workspace {
         let Some(of) = self.tie_of_pane(pane, &look.snapshot, cx) else { return };
         let Some(one) = look.snapshot.get(&of.assistant) else { return };
         let Some(log) = self.panes.get(&pane).and_then(|p| p.terminal.read(cx).chat()) else { return };
-        if log.session.as_deref() != Some(session) { return; }
+        if log.over || log.history > at || at > log.items.len() || log.session.as_deref() != Some(session) {
+            return;
+        }
         if of.binding.is_none() || !of.host.is_empty() || one.talks.agent != of.agent || log.replays != replays {
             return;
         }
@@ -142,6 +149,10 @@ impl Workspace {
             let session = turn.session.clone();
             let agent = turn.of.agent.clone();
             let revision = turn.revision;
+            let title = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat())
+                .and_then(|log| log.title.as_deref())
+                .filter(|t| !crate::typeahead::looks_secret(t) && !crate::elicit::says_secret(t) && crate::report::redact(t) == *t)
+                .unwrap_or_default().to_owned();
             let made = self.notes_change(|book, now, snapshot, who, project| {
                 let at = super::assistant_notes::anchor_of(snapshot, who, project)?;
                 if !snapshot.sole_holder_of(&session).is_some_and(|(one, binding)|
@@ -151,7 +162,7 @@ impl Workspace {
                 }
                 let from = Source {
                     host: String::new(), agent, thread: session, message: Some(message),
-                    task: None, title: String::new(), at: now,
+                    task: None, title: title.clone(), at: now,
                 };
                 book.save(&at, &text, Some(from), now)
             }, cx);

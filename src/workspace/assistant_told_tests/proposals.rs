@@ -156,3 +156,15 @@ fn a_failed_turn_a_different_session_and_revoked_access_cannot_propose(cx: &mut 
     assert!(memory.read().all().is_empty());
     assert!(ws.read_with(cx, |ws, _| ws.assistants.notes.turns.is_empty()));
 }
+
+#[gpui_kit::test]
+fn a_delayed_end_cannot_claim_an_earlier_suggestion_from_a_batch(cx: &mut TestAppContext) {
+    let Stage { _holds, handle, ws, store, memory } = stage(cx, "suggest-batch", &[(TAB, "one")]);
+    let vera = begun(cx, handle, &ws, &store, "Vera");
+    names_the_conversation(cx, &ws, &vera, "conv-batch");
+    changed(cx, &ws);
+    let first = says(cx, handle, &ws, &vera, QUESTION);
+    answer(cx, &ws, &vera, vec![asked(&first[0]), said(ANSWER), done(How::Fine), asked(QUESTION), said(ANSWER), done(How::Fine)]);
+    assert!(memory.read().all().is_empty());
+    assert!(words_for(&store, &memory, &vera, "later").items.is_empty());
+}

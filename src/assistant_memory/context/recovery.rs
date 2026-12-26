@@ -57,3 +57,29 @@ fn personal_memory_stays_with_its_project_across_resume_and_overflow() {
     assert_eq!(elsewhere.items.len(), 1);
     assert!(elsewhere.items.iter().all(|item| !first.items.contains(item)));
 }
+
+#[test]
+fn a_bound_receipt_cannot_hide_a_decision_from_another_key_after_restart() {
+    let mut world = people();
+    let a = world.conversation_of_mira("first", "work");
+    let b = BindingId::fresh(|_| false).unwrap();
+    let path = place("bound-receipt");
+    let memory = memory_at(&path);
+    let at = world.anchor(&world.mira, &world.app);
+    memory.change(|book, now| book.save(&at, "Use metric units", None, now)).unwrap();
+    let first = Use { binding: Some(&a), ..work(&world, a.as_str()) };
+    let second = work(&world, b.as_str());
+    let pending = memory.read().context(&world.all, &first);
+    assert_eq!(pending.items.len(), 1);
+    let wrong = Use { key: b.as_str(), ..first };
+    assert!(memory.given(&wrong, &pending).is_err());
+    assert!(memory.given(&second, &pending).is_err());
+    let reopened = memory_at(&path);
+    assert_eq!(reopened.read().context(&world.all, &first), pending);
+    reopened.given(&first, &pending).unwrap();
+    memory.given(&first, &pending).unwrap();
+    let book = memory_at(&path).read();
+    assert_eq!(book.context(&world.all, &first).already, 1);
+    assert_eq!(book.context(&world.all, &second).items, pending.items);
+    assert!(book.context(&world.all, &work_of(&world.ola, &world.app, b.as_str())).items.is_empty());
+}

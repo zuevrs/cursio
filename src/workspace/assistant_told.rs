@@ -50,14 +50,28 @@ impl Workspace {
     /// model with two roles are not told the same, and the decisions that its person said yes to for it in the Project that the Thread works in, which the conversation was not told yet. None for every
     /// other Thread, which is told nothing, and in a window of another Computer, which has no assistants.
     pub(super) fn standing_of(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<Made> {
+        if self.machine.is_some() || !self.panes.contains_key(&pane) {
+            return None;
+        }
+        let snapshot = self.assistants.store.read();
+        self.make_standing(pane, &snapshot, || Rc::new(self.assistants.notes.memory.read()), cx)
+    }
+
+    /// Rendering can reuse the file stamps. Dispatch always reopens both files,
+    /// including after a same-size edit or a restored timestamp.
+    pub(super) fn standing_preview(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<Made> {
         if self.machine.is_some() {
             return None;
         }
         let look = self.assistants_seen();
-        let of = self.tie_of_pane(pane, &look.snapshot, cx)?;
-        let one = look.snapshot.get(&of.assistant)?;
+        self.make_standing(pane, &look.snapshot, || self.decisions_seen(), cx)
+    }
+
+    fn make_standing(&self, pane: PaneId, snapshot: &crate::assistants::snapshot::Snapshot, book: impl FnOnce() -> Rc<Book>, cx: &gpui_kit::App) -> Option<Made> {
+        let of = self.tie_of_pane(pane, snapshot, cx)?;
+        let one = snapshot.get(&of.assistant)?;
         let key = of.binding.as_ref().map_or("", BindingId::as_str);
-        let words = self.decisions_seen().context(&look.snapshot, &of.using(key));
+        let words = book().context(snapshot, &of.using(key));
         if words.held_back.is_some() { return None }
         // A rule typed for the assistant is not something learned from a Project. Only the latter is marked as told.
         let note = crate::acp::standing_note_for(&one.name, &one.role, &one.conversation_rules, &words.text);
@@ -89,7 +103,7 @@ impl Workspace {
         let memory = &self.assistants.notes.memory;
         let stamp = memory.stamp();
         let mut seen = self.assistants.told.borrow_mut();
-        if let Some(book) = seen.book.as_ref().filter(|_| seen.stamp == stamp) {
+        if let Some(book) = seen.book.as_ref().filter(|_| stamp.is_some() && seen.stamp == stamp) {
             return book.clone();
         }
         let book = Rc::new(memory.read());

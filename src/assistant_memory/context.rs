@@ -117,7 +117,7 @@ impl Book {
             Standing::Live => {}
             other => return Some(Held::Assistant(other)),
         }
-        let one = assistants.get(who.assistant)?;
+        let Some(one) = assistants.get(who.assistant) else { return Some(Held::NoBinding) };
         if one.host != who.host {
             return Some(Held::Computer);
         }
@@ -157,8 +157,10 @@ impl Book {
             })
             .collect();
         mine.sort_by(|a, b| b.required.cmp(&a.required).then_with(|| b.changed.cmp(&a.changed)).then_with(|| b.made.cmp(&a.made)).then_with(|| a.id.cmp(&b.id)));
+        // An alias must never consult a sibling conversation's receipts.
+        let key = who.binding.map_or(who.key, BindingId::as_str);
         let rows = mine.iter().map(|one| {
-            let sent = !who.key.is_empty() && self.was_given(who.key, &one.id, one.revision);
+            let sent = !key.is_empty() && self.was_given(key, &one.id, one.revision);
             (delivery::cost(&one.text), sent)
         });
         let delivery::Delivery { selected, already, left_out } =
@@ -196,19 +198,19 @@ impl Memory {
         if context.items.is_empty() {
             return Ok(());
         }
+        let Some(key) = delivery::receipt_key(who.binding.map(BindingId::as_str), who.key) else {
+            return Err(Fault::Scope("a conversation or task is needed to record delivery"));
+        };
         let mut recipient = Owner::of(who);
         // The first successful send can establish a binding. Only this
         // transition, to the actual id used as the delivery key, is allowed.
         if context.owner.as_ref().is_some_and(|owner| owner.binding.is_none())
-            && who.binding.is_some_and(|binding| binding.as_str() == who.key)
+            && who.binding.is_some()
         {
             recipient.binding = None;
         }
         if context.owner.as_ref() != Some(&recipient) {
             return Err(Fault::Scope("the words were made for other work than the work that began: make them again for it"));
-        }
-        if who.key.trim().is_empty() {
-            return Err(Fault::Scope("a conversation or task is needed to record delivery"));
         }
         let items: Vec<(DecisionId, u64)> = context.items.iter().map(|item| (item.decision.clone(), item.revision)).collect();
         self.change(|book, now| {
@@ -218,9 +220,9 @@ impl Memory {
                 let current = book.get(id)
                     .filter(|one| one.is_accepted() && &one.owner == who.assistant && &one.project == who.project)
                     .map(|one| one.revision);
-                delivery::pending(*revision, current, book.was_given(who.key, id, *revision))
+                delivery::pending(*revision, current, book.was_given(key, id, *revision))
             }).collect();
-            book.mark_given(who.key, who.agent, &still_there, now);
+            book.mark_given(key, who.agent, &still_there, now);
             Ok(())
         })
     }
