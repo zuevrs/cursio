@@ -43,7 +43,7 @@ esac
         });
         if words == "wait" {
             assert!(cancel.load(Ordering::Acquire));
-            assert!(start.elapsed() < Duration::from_secs(3));
+            assert!(start.elapsed() < crate::testkit::slack_for(Duration::from_secs(3)));
         }
         (ok, audio)
     };

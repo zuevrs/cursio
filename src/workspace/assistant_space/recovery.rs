@@ -254,7 +254,7 @@ impl Workspace {
 mod tests {
     use super::*;
     use crate::assistants::binding::Identity;
-    use crate::assistants::fixtures::{personal, place, store_at};
+    use crate::testkit::assistants::{personal, place, store_at};
 
     #[test]
     fn reading_home_never_creates_a_start_action_and_revisiting_drops_the_previous_owner() {

@@ -35,7 +35,11 @@ pub(super) fn suggest(path: &std::path::Path, temporary: &std::path::Path) -> bo
     if !path.is_absolute() || path.parent().is_none() {
         return false;
     }
-    if path.starts_with(temporary) || path.starts_with("/tmp") || path.starts_with("/private/tmp")
+    if path.starts_with(temporary) {
+        return false;
+    }
+    #[cfg(unix)]
+    if path.starts_with("/tmp") || path.starts_with("/private/tmp")
         || path.starts_with("/var/folders") || path.starts_with("/private/var/folders")
     {
         return false;
