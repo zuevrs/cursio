@@ -229,6 +229,7 @@ fn stop_during_an_approval_holds_then_revokes_without_input() {
     let grant = rig.grant("t1", attended::Authority::Do);
     let observed = rig.look("t1", &grant);
     assert_eq!(rig.click("t1", &grant, &observed["frame"], "Delete")["code"], "needs_approval");
+    let question = rig.question().expect("the pending approval was shown");
     let front: Arc<dyn attended::Adapter> = Arc::new(handle);
     let mic = attended::Mic { capture: "c1".into(), latest: 1 };
     let partial = json!({"kind":"partial","source":"voice","capture":"c1","seq":1,"text":"stop"});
@@ -236,7 +237,10 @@ fn stop_during_an_approval_holds_then_revokes_without_input() {
     assert_eq!(rig.fake.pauses(), 0);
     rig.controller.hear(&*front, "t1", &partial, Some(&mic));
     assert_eq!(rig.fake.pauses(), 1);
-    assert!(rig.question().is_none());
+    // The event history still contains the original question. Its withdrawal
+    // must reach the UI and its id must no longer authorize input.
+    assert!(rig.told().iter().any(|event| matches!(event, attended::Event::Withdrawn { thread, id } if thread == "t1" && id == &question)));
+    assert!(rig.controller.approve("t1", &question).is_err());
     let last = json!({"kind":"final","source":"voice","capture":"c1","text":"stop"});
     rig.controller.hear(&*front, "t1", &last, Some(&mic));
     assert!(rig.controller.lease_of("t1").is_none());

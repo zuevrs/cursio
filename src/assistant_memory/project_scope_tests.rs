@@ -211,7 +211,7 @@ fn the_next_request_is_made_of_the_accepted_words_that_fit_the_work_and_leaves_o
     assert_eq!((told.items.len(), told.already, told.left_out), (3, 0, 0));
 
     // The same words go to the next request of the same work only until they are marked as given, and then only what changed since.
-    h.memory.given(&h.using(&h.project_mira, &h.app, "work", "task-1", Some(&h.project_binding)), &told).unwrap();
+    h.memory.given(&h.using(&h.project_mira, &h.app, "work", h.project_binding.as_str(), Some(&h.project_binding)), &told).unwrap();
     let next = h.told("task-1");
     assert_eq!((next.text.as_str(), next.already), ("", 3));
     assert_eq!(request(&next, "Fix the build."), "Fix the build.", "nothing is put in front of a message that has nothing new to add");
@@ -346,7 +346,7 @@ fn a_rule_withdrawn_while_a_job_waits_is_not_what_it_is_told_and_no_later_work_i
     let rule = h.keep(&h.project_mira, &h.app, "Never publish from this Project");
     h.make_rule(&rule, true);
     let note = h.keep(&h.project_mira, &h.app, "Keep the ZIP");
-    let who = h.using(&h.project_mira, &h.app, "work", "task-1", Some(&h.project_binding));
+    let who = h.using(&h.project_mira, &h.app, "work", h.project_binding.as_str(), Some(&h.project_binding));
 
     // The words of the job were chosen, and the job waits.
     let held = h.memory.read().context(&h.store.read(), &who);
@@ -412,7 +412,7 @@ fn a_helper_that_loses_its_account_or_project_before_the_start_is_held_and_a_sta
 fn words_are_marked_as_given_only_to_the_work_that_they_were_chosen_for() {
     let h = helpers("marks");
     let zip = h.keep(&h.project_mira, &h.app, "Keep the ZIP");
-    let who = h.using(&h.project_mira, &h.app, "work", "task-1", Some(&h.project_binding));
+    let who = h.using(&h.project_mira, &h.app, "work", h.project_binding.as_str(), Some(&h.project_binding));
     let told = h.memory.read().context(&h.store.read(), &who);
     assert_eq!(told.items.len(), 1);
 
@@ -433,8 +433,10 @@ fn words_are_marked_as_given_only_to_the_work_that_they_were_chosen_for() {
     }
     assert_eq!(h.told("task-1").items.len(), 1, "so that what was not told is told at the next start");
 
-    // The same work, for any conversation or task of it, is marked; so is a context that has nothing to say, for any work.
-    h.memory.given(&Use { key: "task-2", ..who }, &told).unwrap();
+    // A task key can no longer consume a receipt for a bound conversation.
+    assert!(matches!(h.memory.given(&Use { key: "task-2", ..who }, &told), Err(Fault::Scope(_))));
+    assert_eq!(h.memory.read().given_count(&zip), 0);
+    h.memory.given(&who, &told).unwrap();
     assert_eq!(h.memory.read().given_count(&zip), 1);
     h.memory.given(&Use { account: "home", ..who }, &Context::default()).unwrap();
     assert_eq!(h.memory.read().given_count(&zip), 1);

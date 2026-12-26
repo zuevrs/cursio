@@ -587,7 +587,8 @@ fn a_helper_made_with_no_project_keeps_its_id_its_conversation_and_its_one_resul
         assert!(first[0].contains("ten lines"), "the rule that was kept goes with the first message: {first:?}");
         assert_eq!(crate::acp::after_the_note(&first[0]), Some(ASK), "and the person's own words follow it");
         assert_eq!(page_of(cx, &run, pane), PageView { tab: PageTab::Overview, away: true }, "the page gave way to her conversation");
-        assert_eq!(still_to_tell(&store, &memory, &id, &project, &binding), (0, 1), "the message took the rule: it is marked as told to this conversation");
+        // A queued message alone is not evidence that the conversation received the note.
+        assert_eq!(still_to_tell(&store, &memory, &id, &project, &binding), (1, 0));
 
         // The adapter is given what the Thread said, as its pipe carries it, and the stand-in agent answers and ends its turn.
         adapter.play(&Step::Say(first[0].clone()));
@@ -595,6 +596,18 @@ fn a_helper_made_with_no_project_keeps_its_id_its_conversation_and_its_one_resul
         assert_eq!(asked.len(), 1, "the agent was asked once: {asked:?}");
         let on_the_wire = prompt_words(&asked[0]);
         assert!(on_the_wire.contains("ten lines") && on_the_wire.contains(ASK), "what the agent was given holds the rule and the words: {on_the_wire}");
+        // This stand-in does not echo the user row. Acknowledge only after inspecting its actual prompt.
+        cx.update(|cx| {
+            let terminal = run.ws.read(cx).panes[&pane].terminal.clone();
+            terminal.update(cx, |terminal, cx| {
+                terminal.sends_mut().confirm_standing_for_test();
+                cx.notify();
+            });
+        });
+        cx.run_until_parked();
+        settle(cx, run.handle);
+        settle(cx, run.handle);
+        assert_eq!(still_to_tell(&store, &memory, &id, &project, &binding), (0, 1), "the message took the rule: it is marked as told to this conversation");
         adapter.play(&agent_tells(json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": ANSWER}})));
         adapter.play(&agent_answers("session/prompt", json!({"stopReason": "end_turn"})));
         adapter.play(&Step::Wait(15.0));

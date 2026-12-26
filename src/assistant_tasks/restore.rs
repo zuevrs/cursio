@@ -108,7 +108,11 @@ impl Dispatcher<'_> {
                 && !op.linked
                 && self.link(op, native)
             {
-                done.linked.push(op.id.clone());
+                // A recovered start is already counted under adopted. List only
+                // repairs to earlier links separately, as on a normal start.
+                if !done.adopted.contains(&op.id) {
+                    done.linked.push(op.id.clone());
+                }
             }
         }
         Ok(done)
