@@ -129,6 +129,9 @@ pub struct Grant {
     pub operation: OperationId,
     pub owner: AssistantId,
     pub project: ProjectId,
+    /// Older rows without a verified folder cannot authorize reuse across the project.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub folder: String,
     pub host: String,
     pub account: String,
     pub executor: Executor,
@@ -199,6 +202,9 @@ pub struct Rule {
     /// The tie of the assistant's working part to this project, this agent and this account. Another binding is another identity: a rule is kept under the binding and never under the assistant.
     pub binding: BindingId,
     pub project: ProjectId,
+    /// Older rows without a verified folder cannot authorize reuse across the project.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub folder: String,
     pub host: String,
     pub account: String,
     pub executor: Executor,

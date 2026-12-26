@@ -285,6 +285,7 @@ impl Book {
             task,
             preview: preview.digest().to_string(),
             brief: preview.brief_digest().to_string(),
+            folder: preview.folder().to_owned(),
             shown: Some(preview),
             standing,
             by: None,
@@ -415,6 +416,11 @@ impl Book {
             Finished::Nothing => (State::Given, Event::StartRefused, None),
             Finished::Unknown => (State::Uncertain { key: key.to_string(), at: now }, Event::StartUnproven, None),
         };
+        // Revocation can race the starter. A failed start must not restore authority that ended during the attempt.
+        let withdrawn = matches!(state, State::Given) && match &self.grants[at].by {
+            Some(By::Rule { rule }) => self.rule(rule).is_none_or(|one| !matches!(one.state, RuleState::Active | RuleState::Spent { .. })),
+            _ => false,
+        };
         let one = &mut self.grants[at];
         if matches!(state, State::Given) {
             one.tries += 1;
@@ -426,6 +432,9 @@ impl Book {
         one.changed = now;
         self.dirty = true;
         self.note(now, event, Some(operation), Some(&id), None, code);
+        if withdrawn {
+            let _ = self.revoke(&id, Why::Rule, now);
+        }
     }
 
     /// Settles a yes whose start was marked by another run of Cursio that was cut short: where the task has its Thread (`child`) the start was made, and where it has none it cannot be told. A
@@ -445,6 +454,9 @@ impl Book {
     /// no more that goes along with it, for `bounds`. The same rule again is the one that is there.
     pub fn make_rule(&mut self, from: &GrantId, bounds: Bounds, binding: BindingId, now: u64) -> Result<RuleId, Refused> {
         let grant = self.grant(from).ok_or(Refused::NoGrant)?.clone();
+        if grant.folder.is_empty() {
+            return Err(Refused::Changed("the folder"));
+        }
         if grant.by != Some(By::Person) {
             return Err(Refused::Rule("a rule is made from a yes that a person gave, not from one that a rule gave"));
         }
@@ -464,8 +476,10 @@ impl Book {
         let same = |one: &&Rule| {
             one.is_active()
                 && one.owner == grant.owner
+                && one.standing == grant.standing
                 && one.binding == binding
                 && one.project == grant.project
+                && one.folder == grant.folder
                 && one.host == grant.host
                 && one.account == grant.account
                 && one.executor == grant.executor
@@ -492,6 +506,7 @@ impl Book {
             owner: grant.owner,
             binding,
             project: grant.project,
+            folder: grant.folder,
             host: grant.host,
             account: grant.account,
             executor: grant.executor,
@@ -521,6 +536,9 @@ impl Book {
         }
         if rule.host != grant.host || rule.account != grant.account || rule.executor != grant.executor {
             return Err(Refused::Rule("the rule is for another Computer, account, agent or model"));
+        }
+        if rule.folder.is_empty() || rule.folder != grant.folder || grant.shown.as_ref().is_none_or(|shown| shown.folder() != rule.folder) {
+            return Err(Refused::Changed("the folder"));
         }
         if rule.class != grant.class {
             return Err(Refused::Rule("the rule is for another kind of asking"));
@@ -659,6 +677,12 @@ impl Grant {
             }));
         }
         if self.owner != task.owner || self.project != task.project || self.host != task.host || self.account != task.account || self.executor != task.executor || self.access != task.access {
+            return Err(Refused::Changed("what the task would run as"));
+        }
+        if !self.folder.is_empty() && self.folder != task.folder {
+            return Err(Refused::Changed("the folder"));
+        }
+        if self.class != Class::of(&task.origin) || !self.actions.covers(super::scope::Actions::of(task.access)) {
             return Err(Refused::Changed("what the task would run as"));
         }
         if task.packet.digest != self.brief {

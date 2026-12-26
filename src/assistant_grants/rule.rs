@@ -84,7 +84,7 @@ pub fn access_lost(people: &Snapshot, owner: &AssistantId, project: &ProjectId) 
 
 /// Whether the rule still holds: what `held` asks of the assistant, and the tie that the rule is kept under is still in use, for this very identity and project, and is the working part's.
 pub fn health(people: &Snapshot, rule: &Rule) -> Result<(), Why> {
-    let one = held(people, &rule.owner, &rule.project, &rule.standing)?;
+    let one = held_since(people, &rule.owner, &rule.project, &rule.standing, rule.made)?;
     let who = Identity { host: rule.host.clone(), agent: one.seat_for(Part::Works).agent.clone(), account: rule.account.clone() };
     let tied = one.bindings.iter().find(|have| have.id == rule.binding).is_some_and(|have| have.part == Part::Works && have.holds_for(&who, &rule.project).is_ok());
     if tied { Ok(()) } else { Err(Why::Binding) }

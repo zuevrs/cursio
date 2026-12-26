@@ -338,3 +338,45 @@ fn a_start_that_a_withdrawal_overtakes_begins_nothing_and_leaves_no_task_looking
     assert!(door.start(&offer.operation, &rig.here()).is_err());
     assert_eq!(rig.agents.threads(), 0);
 }
+
+#[test]
+fn a_new_project_allowance_requires_a_new_rule_and_a_persons_approval() {
+    let rig = Rig::new("reallow-rule");
+    let door = rig.door("run-a");
+    let first = offered(&rig, &door, "press-1");
+    say_yes(&rig, &door, &first).unwrap();
+    let bounds = super::book::Bounds { uses: 2, seconds: 3_600 };
+    let old = door.remember(&first.grant, bounds).unwrap();
+    taken_back_and_allowed_again(&rig, || 2_000);
+
+    let after = later(&rig, || 3_000);
+    let door = after.door(&rig, "run-b");
+    assert!(door.remember(&first.grant, bounds).is_err());
+    let fresh = offered(&rig, &door, "press-2");
+    assert!(fresh.by_rule.is_none());
+    assert_eq!(door.inspect(&old).unwrap().used, 0);
+    say_yes(&rig, &door, &fresh).unwrap();
+    let new = door.remember(&fresh.grant, bounds).unwrap();
+    assert_ne!(old, new);
+    assert_eq!(offered(&rig, &door, "press-3").by_rule, Some(new));
+}
+
+#[test]
+fn the_same_saved_digest_cannot_cover_a_changed_recipient_folder_or_access() {
+    let rig = Rig::new("scope-recheck");
+    let door = rig.door("run-a");
+    let offer = offered(&rig, &door, "press-1");
+    say_yes(&rig, &door, &offer).unwrap();
+    let grant = door.grant_of(&offer.operation).unwrap();
+    let task = work(&rig, &offer.operation);
+    assert!(grant.covers(&task, grant.made).is_ok());
+    let mut moved = task.clone();
+    moved.folder.push_str("/src");
+    assert!(grant.covers(&moved, grant.made).is_err());
+    let mut redirected = task.clone();
+    redirected.owner = make_bo(&rig);
+    assert!(grant.covers(&redirected, grant.made).is_err());
+    let mut wider = task;
+    wider.access = crate::assistant_tasks::record::Access::Edit;
+    assert!(grant.covers(&wider, grant.made).is_err());
+}

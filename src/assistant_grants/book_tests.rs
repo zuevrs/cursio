@@ -239,6 +239,18 @@ fn a_rule_is_as_narrow_as_the_yes_it_was_made_from() {
     book.offer(offering(&setup, &same, setup.preview()), &[], 110).unwrap();
     assert_eq!(book.rule_for(&same, 110), Some(rule.clone()));
 
+    let mut another = book.grant_for(&same).unwrap().clone();
+    another.owner = crate::assistants::id::AssistantId::parse(&format!("asst-{:032x}", 2)).unwrap();
+    assert!(Book::fits(book.rule(&rule).unwrap(), &another, 110).is_err());
+
+    let mut moved = setup.basics(Access::Read);
+    let sibling = setup.folder.join("src");
+    moved.folder = &sibling;
+    let other = task();
+    let preview = Preview::build(&moved, &words_only("Read", "Check the parser in this folder.")).unwrap();
+    book.offer(offering(&setup, &other, preview), &[], 110).unwrap();
+    assert_eq!(book.rule_for(&other, 110), None);
+
     // More material than the rule was made for asks again.
     setup.make("src/other.rs", "pub fn other() {}\n");
     let with_files = Preview::build(&setup.basics(Access::Read), &super::fixtures::with("Read src/parser and say whether the error handling is complete.", &[], &["src/other.rs"])).unwrap();
@@ -414,4 +426,21 @@ fn an_id_that_is_not_one_is_not_read() {
     assert!(GrantId::parse("grant-xyz").is_none());
     assert!(RuleId::parse(&format!("grant-{:032x}", 1)).is_none(), "a yes is not a rule");
     assert!(GrantId::parse(&format!("grant-{:032x}", 1)).is_some());
+}
+
+#[test]
+fn a_failed_start_cannot_restore_a_grant_after_its_rule_was_revoked() {
+    let setup = Setup::new("withdraw-during-start");
+    let mut book = book();
+    let from = given(&mut book, &setup, &task());
+    let rule = book.make_rule(&from, BOUNDS, binding(), 101).unwrap();
+    let op = task();
+    book.offer(offering(&setup, &op, setup.preview()), &[], 110).unwrap();
+    let used = book.use_rule(&rule, &op, 111).unwrap();
+    book.begin(&op, "first", "run", 112).unwrap();
+    book.revoke_rule(&rule, 113).unwrap();
+    book.finish(&op, "first", Finished::Nothing, 114);
+    assert!(matches!(book.grant(&used.id).unwrap().state, State::Revoked { why: Why::Rule, .. }));
+    assert!(book.begin(&op, "retry", "run", 115).is_err());
+    assert_eq!(book.grant(&from).unwrap().state, State::Given);
 }

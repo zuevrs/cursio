@@ -455,7 +455,7 @@ impl Handoffs<'_> {
             return Err(Refused::Rule("a task that takes the assistant's decisions along is asked for each time, so no rule is made from it"));
         }
         let people = self.people.read();
-        let owner = rule::held(&people, &grant.owner, &grant.project, &grant.standing).map_err(Refused::Ended)?;
+        let owner = rule::held_since(&people, &grant.owner, &grant.project, &grant.standing, grant.made).map_err(Refused::Ended)?;
         let who = Identity { host: grant.host.clone(), agent: owner.seat_for(Part::Works).agent.clone(), account: grant.account.clone() };
         let binding = self.people.bind(&grant.owner, Part::Works, &grant.project, &who).map_err(|fault| Refused::People(fault.to_string()))?;
         self.grants.change(|book, now| book.make_rule(from, bounds, binding, now))

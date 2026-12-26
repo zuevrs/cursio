@@ -88,10 +88,12 @@ fn really_apart(folder: &Path, tree: &Path, project: &Path, ground: &dyn Ground)
     lies_in(&folder, &tree) && !lies_in(&tree, &project) && !lies_in(&project, &tree)
 }
 
-/// A Unix asks no more than the words say here.
+/// The recorded Unix paths must still name themselves, even if a link now leads to a sibling.
 #[cfg(not(windows))]
-fn really_apart(_folder: &Path, _tree: &Path, _project: &Path, _ground: &dyn Ground) -> bool {
-    true
+fn really_apart(folder: &Path, tree: &Path, project: &Path, ground: &dyn Ground) -> bool {
+    [tree, folder].into_iter().all(|path| ground.real(path).is_ok_and(|real| real == path))
+        && !tree.starts_with(project)
+        && !project.starts_with(tree)
 }
 
 /// Where the Thread works: the project's folder for a task that only reads, and for one that changes files the Worktree that was made for it, which is a folder other than the project's.
@@ -102,7 +104,7 @@ fn folder_ok(preview: &Preview, task: &Operation, folder: &Path) -> Result<(), R
 /// `folder_ok` for the facts that it is made of, over the disk that is given.
 pub(super) fn place_ok(access: Access, project: &Path, place: Option<&Place>, folder: &Path, ground: &dyn Ground) -> Result<(), Refused> {
     match access {
-        Access::Read if folder == project => Ok(()),
+        Access::Read if folder == project && ground.real(folder).is_ok_and(|real| real == project) => Ok(()),
         Access::Read => Err(Refused::Changed("the folder")),
         Access::Edit => {
             let Some(place) = place else {
@@ -209,4 +211,45 @@ impl Starter for GuardedStarter<'_> {
     fn answer(&self, _request: &AnswerRequest<'_>) -> Result<(), Failed> {
         Err(Failed::Nothing("an answer to what a Thread asked is new material that nobody was shown, so it is not sent from here".to_string()))
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn a_link_cannot_redirect_a_read_or_an_edit_after_approval() {
+    use std::fs::{create_dir, remove_dir};
+    use std::os::unix::fs::symlink;
+
+    let root = std::env::temp_dir().join(format!("grant-links-{}", std::process::id()));
+    create_dir(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    let project = root.join("project");
+    let tree = root.join("tree");
+    let cwd = tree.join("src");
+    let other = root.join("other");
+    for path in [&project, &tree, &cwd, &other] {
+        create_dir(path).unwrap();
+    }
+    let place = Place {
+        path: tree.to_string_lossy().into_owned(),
+        cwd: cwd.to_string_lossy().into_owned(),
+        name: "task".into(),
+        branch: "task".into(),
+        from: "main".into(),
+        commit: "0123456".into(),
+    };
+    let read = || place_ok(Access::Read, &project, None, &project, &Disk);
+    let edit = || place_ok(Access::Edit, &project, Some(&place), &cwd, &Disk);
+    assert!(read().is_ok() && edit().is_ok());
+    remove_dir(&cwd).unwrap();
+    symlink(&other, &cwd).unwrap();
+    assert!(edit().is_err());
+    std::fs::remove_file(&cwd).unwrap();
+    remove_dir(&tree).unwrap();
+    create_dir(other.join("src")).unwrap();
+    symlink(&other, &tree).unwrap();
+    assert!(edit().is_err());
+    remove_dir(&project).unwrap();
+    symlink(&other, &project).unwrap();
+    assert!(read().is_err());
+    std::fs::remove_dir_all(root).unwrap();
 }
