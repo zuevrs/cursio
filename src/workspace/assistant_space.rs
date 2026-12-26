@@ -14,6 +14,7 @@
 
 use super::*;
 mod recovery;
+mod rejoin;
 pub(super) use recovery::source_is_current;
 use crate::assistant_space::messages::saved;
 use crate::assistant_space::{self as page, Chat, Facts, Go, Ink, Need, Ran, Stand, View};
@@ -504,6 +505,13 @@ impl Workspace {
         self.open_bound_thread(&tie.assistant, &tie.project, binding_id, window, cx);
     }
 
+    fn visit_saved_thread(&mut self, revision: u64, assistant: &AssistantId, binding: &crate::assistants::binding::Binding, cx: &mut Context<Self>) -> bool {
+        let result = crate::assistants::reopen::visit(&self.assistants.store, revision, assistant, binding);
+        self.assistants.forget();
+        cx.notify();
+        result.is_ok()
+    }
+
     pub(super) fn open_bound_thread(&mut self, assistant: &AssistantId, project: &crate::assistants::id::ProjectId, binding_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let snapshot = self.assistants.store.read();
         let found = snapshot.get(assistant).filter(|one| one.is_active()).and_then(|one| {
@@ -516,32 +524,37 @@ impl Workspace {
         let Some(conversation) = binding.conversation.clone() else {
             return self.space_says(tr!("That Thread has not begun").to_string(), cx);
         };
-        if binding.who.host != one.host
-            || snapshot.active().flat_map(|owner| &owner.bindings).any(|other| other.id != binding.id && other.is_active() && other.conversation.as_ref() == Some(&conversation))
-            || !binding.who.account.is_empty() || !binding.who.host.is_empty() || one.talks.agent != binding.who.agent
-            || !one.allowed.iter().any(|place| place.project == *project && one.check_use("", std::path::Path::new(&place.root)).is_ok_and(|clear| clear.project == *project))
-            || snapshot.sole_holder_of(&conversation).is_some_and(|(_, held)| held.id != binding.id)
-            || (binding.is_active() && snapshot.sole_holder_of(&conversation).is_none_or(|(_, held)| held.id != binding.id))
-            || binding.retired.is_some_and(|end| !matches!(end.why, crate::assistants::binding::Ended::Closed))
+        if self.machine.is_some() || !crate::assistants::reopen::eligible(&snapshot, assistant, &binding)
+            || self.assistant_session_row(&binding.who.agent, &conversation).is_some_and(|past| {
+                past.archived || !one.check_use("", &past.cwd).is_ok_and(|clear| clear.project == *project)
+            })
         {
             return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
         }
         let Ok(holder) = self.assistant_holder(&conversation, &binding.who.agent, cx) else {
             return self.space_says(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name), cx);
         };
+        let count = |workspace: &Workspace| {
+            workspace.panes.values().filter(|pane| {
+                Self::session_at_work(pane.terminal.read(cx)) == Some(conversation.as_str())
+            }).count()
+        };
+        let home = self.agent.as_ref().and_then(|home| home.workspace.upgrade());
+        let root = home.as_ref().map_or(&*self, |home| home.read(cx));
+        let own = self.agent.as_ref().and_then(|home| home.own);
+        let elsewhere = home.is_some() && count(root) > 0
+            || root.agent_window_workspaces().into_iter().any(|moved| Some(moved.entity_id()) != own && count(moved.read(cx)) > 0);
+        if !rejoin::unique(count(self), holder.is_some(), elsewhere) {
+            return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
+        }
         if let Some(holder) = holder {
-            let wrong_owner = if binding.is_active() {
-                self.tie_of_pane(holder, &snapshot, cx).as_ref().and_then(|held| held.binding.as_ref()) != Some(&binding.id)
-            } else {
-                self.tie_of_pane(holder, &snapshot, cx).is_some_and(|held| held.assistant != *assistant || held.project != *project)
-            };
-            if wrong_owner || !self.panes.get(&holder).and_then(|pane| pane.terminal.read(cx).chat()?.folder())
-                .is_some_and(|folder| one.check_use("", &folder).is_ok_and(|place| place.project == *project))
+            if self.holder_of_session(holder, &conversation, cx).is_some()
+                || self.assistant_waits_for_tie(holder)
+                || !self.panes.get(&holder).and_then(|pane| pane.terminal.read(cx).chat()?.folder())
+                    .is_some_and(|folder| one.check_use("", &folder).is_ok_and(|place| place.project == *project))
+                || !self.visit_saved_thread(snapshot.revision(), assistant, &binding, cx)
             {
                 return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
-            }
-            if binding.is_active() {
-                self.assistant_visited(&one.id, &binding.id, cx);
             }
             self.space_go_to(holder, window, cx);
             let tab = self.assistants.views.borrow().get(assistant).unwrap_or_default().tab;
@@ -563,9 +576,23 @@ impl Workspace {
             },
             None => None,
         };
+        let previous = self.panes.keys().copied().collect::<std::collections::HashSet<_>>();
         if let Some(opened) = self.resume_found_with(&past, line, true, false, window, cx) {
-            if binding.is_active() {
-                self.assistant_visited(&one.id, &binding.id, cx);
+            if previous.contains(&opened) {
+                return self.space_says(tr_f!("{name} could not be opened", name = one.name), cx);
+            }
+            if !self.panes.get(&opened).is_some_and(|pane| {
+                let terminal = pane.terminal.read(cx);
+                Self::session_at_work(terminal) == Some(past.id.as_str())
+                    && terminal.chat().is_none_or(|chat| {
+                        Self::assistant_agent_matches(terminal, &binding.who.agent)
+                            && chat.folder().is_some_and(|folder| one.check_use("", &folder).is_ok_and(|clear| clear.project == *project))
+                    })
+            })
+                || !self.visit_saved_thread(snapshot.revision(), assistant, &binding, cx)
+            {
+                self.close_pane_by_id(opened, window, cx);
+                return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
             }
             let tab = self.assistants.views.borrow().get(assistant).unwrap_or_default().tab;
             self.assistants.views.borrow_mut().set(assistant, View { tab, away: true });
