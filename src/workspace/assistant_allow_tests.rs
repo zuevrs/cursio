@@ -45,6 +45,31 @@ fn allowed_in(store: &Store, id: &AssistantId) -> Vec<String> {
 }
 
 #[gpui_kit::test]
+fn adding_a_project_requires_a_new_pick_and_rejects_a_stale_assistant(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store) = scene(cx, "access-add", &[(TAB, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let (one, two, id) = twins(cx, "access-add-twins", &store, &ws);
+    let other = store.create(personal("Robin")).unwrap();
+    crate::assistants::sheet::allow(&store, &id, &one).unwrap();
+    changed(cx, &ws);
+    let seen = store.read().get(&id).unwrap().revision;
+    let before = allowed_in(&store, &id);
+    with(cx, handle, &ws, |ws, window, cx| {
+        let pane = ws.tabs[ws.active].focused;
+        let at = window.mouse_position();
+        assert!(!ws.add_access_project(id.clone(), pane, seen + 1, at, window, cx));
+        assert!(ws.add_access_project(id.clone(), pane, seen, at, window, cx));
+    });
+    let (folders, pick, _) = card(cx, &ws).unwrap();
+    assert!(folders.contains(&two) && !folders.contains(&one));
+    assert!(pick.is_none());
+    with(cx, handle, &ws, |ws, window, cx| ws.leave_assistant_allow(window, cx));
+    assert_eq!(allowed_in(&store, &id), before);
+    assert!(allowed_in(&store, &other).is_empty());
+}
+
+#[gpui_kit::test]
 fn a_press_on_an_assistant_allowed_nowhere_asks_which_project_and_allows_nothing_until_allow_and_open(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
     let (opened, store) = scene(cx, "allow-card", &[(TAB, "one"), (OTHER, "two")]);

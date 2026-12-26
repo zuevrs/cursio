@@ -19,6 +19,7 @@
 //! Return on a pick, allows anything.
 
 use super::*;
+use super::assistant_access::Anchor;
 use crate::assistants::id::AssistantId;
 use crate::assistants::sheet as logic;
 use crate::design::{self, Tone, card as anatomy};
@@ -64,6 +65,9 @@ enum Chosen {
 /// The card while it is open.
 pub(super) struct Card {
     id: AssistantId,
+    // Settings adds a Project without opening a new Thread. Keep the original pane and assistant revision.
+    origin: Option<(PaneId, u64, Anchor)>,
+    binding: Option<super::assistants::Of>,
     name: String,
     pub(super) folders: Vec<PathBuf>,
     picked: Option<usize>,
@@ -127,26 +131,64 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some((name, own)) = self.assistants.store.read().get(&id).map(|one| (one.name.clone(), logic::may_settle_home(one))) else { return false };
-        let folders = self.known_projects();
-        if folders.is_empty() {
+        self.project_card(id, anchor, None, window, cx)
+    }
+
+    pub(super) fn add_access_project(&mut self, id: AssistantId, pane: PaneId, seen: u64, at: Anchor, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.project_card(id, None, Some((pane, seen, at)), window, cx)
+    }
+
+    fn project_card(
+        &mut self,
+        id: AssistantId,
+        anchor: Option<gpui_kit::Point<gpui_kit::Pixels>>,
+        origin: Option<(PaneId, u64, Anchor)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let people = self.assistants.store.read();
+        let Some(one) = people.get(&id).filter(|a| a.is_active()) else { return false };
+        let (name, own) = (one.name.clone(), logic::may_settle_home(one));
+        let adding = origin.is_some();
+        if let Some((_, seen, _)) = origin
+            && (one.revision != seen || one.allowed.is_empty() || self.machine.is_some() || one.scope.project().is_some() || !one.host.is_empty()
+                || !people.unread().is_empty() || people.found().forbids_writing().is_some()) {
+            return false;
+        }
+        let binding = origin.and_then(|(pane, _, _)| self.space_tie(pane, cx));
+        let mut folders = self.known_projects();
+        if adding {
+            folders.retain(|path| !one.allowed.iter().any(|place| std::path::Path::new(&place.root) == path.as_path()));
+        }
+        if folders.is_empty() && !adding {
             return false;
         }
         let here = self.memory_key_of(self.current_directory(cx).as_deref());
-        let picked = Card::begin_at(&folders, here.as_ref());
+        let picked = if adding { None } else { Card::begin_at(&folders, here.as_ref()) };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.assistants.allow = Some(Card { id, name, folders, picked, anchor, fault: None, focus, own, own_picked: false, asked: None, on_another: false, asking: false });
+        self.assistants.allow = Some(Card { id, origin, binding, name, folders, picked, anchor, fault: None, focus, own, own_picked: false, asked: None, on_another: false, asking: false });
         cx.notify();
         true
     }
 
     /// The card goes and the keyboard goes back to where it was: the Thread that had it keeps its draft, its selection and its files.
     pub(super) fn leave_assistant_allow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.assistants.allow.take().is_none() {
+        let Some(card) = self.assistants.allow.take() else { return };
+        if let Some((pane, _, at)) = card.origin {
+            self.return_to_access(pane, at, &card.id, window, cx);
             return;
         }
         self.focus_current(window, cx);
+        cx.notify();
+    }
+
+    fn return_to_access(&mut self, pane: PaneId, at: Anchor, id: &AssistantId, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_current(window, cx);
+        if self.tabs.get(self.active).is_some_and(|tab| tab.focused == pane)
+            && let Some(tie) = self.space_tie(pane, cx).filter(|tie| tie.assistant == *id) {
+            self.access_back(pane, at, tie.project, window, cx);
+        }
         cx.notify();
     }
 
@@ -252,7 +294,36 @@ impl Workspace {
     pub(super) fn assistant_allow_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(card) = self.assistants.allow.as_ref() else { return };
         let (id, own, folder) = (card.id.clone(), card.own_picked, card.picked_folder().cloned());
-        let allowed = if own {
+        let origin = card.origin;
+        let allowed = if let Some((pane, seen, _)) = origin {
+            let Some(path) = folder.as_ref() else {
+                if let Some(card) = self.assistants.allow.as_mut() {
+                    card.fault = Some(tr!("Choose the Project it works in").to_string());
+                }
+                cx.notify();
+                return;
+            };
+            if self.machine.is_some() || !self.tabs.get(self.active).is_some_and(|tab| tab.focused == pane)
+                || !card.binding.as_ref().is_some_and(|tie| tie.assistant == id)
+                || self.space_tie(pane, cx) != card.binding {
+                return self.leave_assistant_allow(window, cx);
+            }
+            // Recheck the assistant under the write lock. Never renew a prior grant by picking an alias.
+            use crate::assistants::{Fault, boundary};
+            self.assistants.store.change(|people, now| {
+                let one = people.get(&id).ok_or_else(|| Fault::Unknown(id.clone()))?;
+                if people.found().forbids_writing().is_some() || !people.unread().is_empty()
+                    || !one.is_active() || one.scope.project().is_some() || one.revision != seen {
+                    return Err(Fault::Stale { revision: one.revision });
+                }
+                let place = boundary::grant(&one.host, path, now).map_err(Fault::Place)?;
+                if one.allowed.iter().any(|p| p.project == place.project) {
+                    return Ok(false);
+                }
+                people.grant(&id, seen, place, now)?;
+                Ok(true)
+            })
+        } else if own {
             logic::settle_home(&self.assistants.store, &id)
         } else if let Some(folder) = folder {
             logic::allow(&self.assistants.store, &id, &folder).map(|_| true)
@@ -264,9 +335,19 @@ impl Workspace {
             return;
         };
         match allowed {
+            Ok(false) if origin.is_some() => {
+                if let Some(card) = self.assistants.allow.as_mut() {
+                    card.fault = Some(tr!("This Project is already allowed.").to_string());
+                    card.picked = None;
+                }
+                cx.notify();
+            }
             Ok(_) => {
                 self.assistants.forget();
                 self.assistants.allow = None;
+                if let Some((pane, _, at)) = origin {
+                    return self.return_to_access(pane, at, &id, window, cx);
+                }
                 self.talk_to_assistant(id.as_str(), window, cx);
                 self.focus_current(window, cx);
                 cx.notify();
@@ -428,7 +509,7 @@ impl Workspace {
         );
         let go_id = "assistant-allow-go";
         let go = probe::named(
-            widgets::button(go_id, tr!("Allow & open"), widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| { // words-allow: the label that the owner chose for this button
+            widgets::button(go_id, if card.origin.is_some() { tr!("Allow Project") } else { tr!("Allow & open") }, widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| { // words-allow: the label that the owner chose for this button
                 cx.stop_propagation();
                 this.assistant_allow_confirm(window, cx);
             })),

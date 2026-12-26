@@ -12,9 +12,27 @@ pub(super) fn trigger(key: &str) -> Option<crate::assistant_triggers::record::Tr
     (key == id.automation()).then_some(id)
 }
 
+/// A label from another assistant or Project must never identify the origin of a permission.
+pub(super) fn same_origin<A: PartialEq, P: PartialEq, I: PartialEq>(
+    expected: (&A, &P, &I), actual: (&A, &P, &I),
+) -> bool {
+    expected == actual
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switching_context_cannot_reuse_an_automation_name() {
+        let expected = (&1, &2, &3);
+        for _ in 0..3 {
+            assert!(same_origin(expected, expected));
+            assert!(!same_origin(expected, (&4, &2, &3)));
+            assert!(!same_origin(expected, (&1, &4, &3)));
+            assert!(!same_origin(expected, (&1, &2, &4)));
+        }
+    }
 
     #[test]
     fn only_a_scheduled_origin_can_resolve_a_trigger() {
