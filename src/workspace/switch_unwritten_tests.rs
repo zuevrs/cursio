@@ -660,7 +660,7 @@ fn a_thread_with_nothing_written_is_told_in_one_voice_whether_the_switch_or_the_
 
 #[gpui_kit::test]
 fn resume_keeps_an_unsent_file_in_the_replacement_field(cx: &mut TestAppContext) {
-    let drafts = crate::scrollsave::use_test_draft_dir("resume-field");
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("resume-field");
     let dir = folder("resume-field");
     let root = dir.join("project");
     std::fs::create_dir_all(&root).unwrap();
