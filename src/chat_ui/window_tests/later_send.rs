@@ -601,7 +601,8 @@ fn thread_on(cx: &mut TestAppContext, handle: AnyWindowHandle, computer: &str, i
         let terminal = cx.new(|cx| {
             let mut pane = Terminal::spawn(&line, id, Some(PathBuf::from("/w-later")), None, 100, theme.term, cx);
             pane.set_size(80, 24, 8.0, 16.0);
-            pane.hears(&[Event::Reset, hello(Some(session)), settings("sonnet", "default")], cx);
+            let said = crate::vendors::session_actions::Said::starting(1, "claude", crate::vendors::session_actions::Route::Acp);
+            pane.hears(&[Event::Reset, Event::Declared { said }, hello(Some(session)), settings("sonnet", "default")], cx);
             pane
         });
         cx.new(|cx| ChatView::new(terminal, theme, "Menlo".into(), false, window, cx))
@@ -709,4 +710,31 @@ fn a_return_of_a_computer_that_came_before_the_message_was_set_holds_nothing_on_
     })
     .unwrap();
     assert!(kept_under(drafts.path(), "chat-session:minibox:s9").is_empty(), "nothing of a message that went is left for a window after to take for one that waits");
+}
+
+#[gpui_kit::test]
+fn cancelling_after_a_move_leaves_the_new_folders_schedule_alone(cx: &mut TestAppContext) {
+    let (_drafts, _guard, handle, terminal, view) = thread(cx, "later-moved-other");
+    let state = crate::scrollsave::draft_state_dir().expect("test draft folder");
+    cx.update_window(handle, |_, window, cx| {
+        set_for(&view, "original", "in 30m", NOW, window, cx).unwrap();
+        let original = view.read(cx).draft_keys_all(cx);
+        let mut other = view.read(cx).later_item().unwrap().clone();
+        let id = other.id.clone();
+        other.id = crate::send_policy::new_id();
+        other.words = "other".into();
+        terminal.update(cx, |pane, cx| {
+            pane.hears(&[Event::Hello { who: "Claude".into(), cwd: "/other".into(), ready: true, session: Some("s1".into()) }], cx)
+        });
+        let current = view.read(cx).draft_keys_all(cx);
+        assert!(!current.is_empty() && current.iter().all(|key| !original.contains(key)));
+        later_kept::write_in(&state, &current, Some(&other)).unwrap();
+        view.update(cx, |view, cx| view.later_cancel(&id, cx));
+        assert!(later_kept::read_in(&state, &original).is_empty());
+        for key in current {
+            assert_eq!(kept_under(&state, &key), [other.id.clone()]);
+        }
+        assert_eq!(said_count(), 0);
+    })
+    .unwrap();
 }

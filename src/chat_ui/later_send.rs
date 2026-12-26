@@ -48,6 +48,8 @@ pub(super) struct Kept {
     book: Book,
     /// How often the book had changed when the file was last written.
     saved: u64,
+    /// Storage belongs to the message even if a restart changes the folder's draft owner.
+    message_keys: Vec<String>,
     /// The keys whose files were read for this Thread.
     read: Vec<String>,
     /// The pane and the session that the keys were last made for: they are asked for again only when one changed.
@@ -151,8 +153,16 @@ impl ChatView {
     pub(super) fn later_save_now(&mut self, cx: &mut Context<Self>) {
         self.later_adopt(cx);
         let Some(state) = crate::scrollsave::draft_state_dir() else { return };
-        let keys = self.draft_keys_all(cx);
-        if later_kept::write_in(&state, &keys, self.at_time.book.item()).is_ok() {
+        if self.at_time.message_keys.is_empty() {
+            self.at_time.message_keys = self.draft_keys_all(cx);
+        }
+        if self.at_time.message_keys.is_empty() {
+            return;
+        }
+        if later_kept::write_in(&state, &self.at_time.message_keys, self.at_time.book.item()).is_ok() {
+            if self.at_time.book.is_empty() {
+                self.at_time.message_keys.clear();
+            }
             self.at_time.saved = self.at_time.book.rev();
         }
     }
@@ -186,7 +196,8 @@ impl ChatView {
             return;
         }
         let Some(state) = crate::scrollsave::draft_state_dir() else { return };
-        let fresh: Vec<String> = self.draft_keys_all(cx).into_iter().filter(|key| !self.at_time.read.contains(key)).collect();
+        let keys = self.draft_keys_all(cx);
+        let fresh: Vec<String> = keys.iter().filter(|key| !self.at_time.read.contains(key)).cloned().collect();
         let mut found: Vec<Later> = Vec::new();
         for key in &fresh {
             found.extend(later_kept::read_in(&state, std::slice::from_ref(key)));
@@ -194,7 +205,8 @@ impl ChatView {
         self.at_time.read.extend(fresh);
         // What was set in another conversation of this pane is that conversation's: it stays in its own file and is not taken here.
         found.retain(|later| later.who.session.as_deref().is_none_or(|set| set == session));
-        if !found.is_empty() {
+        if !found.is_empty() && self.at_time.book.is_empty() {
+            self.at_time.message_keys = keys;
             self.at_time.book.adopt(found);
             cx.notify();
         }
@@ -317,6 +329,7 @@ impl ChatView {
             state: State::Waiting,
         };
         self.at_time.book.set(later).map_err(|fault| fault_words(&fault))?;
+        self.at_time.message_keys = self.draft_keys_all(cx);
         // The words stay for the arrow of the field, as those of a message that was said do, so that what is cancelled is never lost.
         self.files.clear();
         self.detached.clear();
@@ -341,7 +354,7 @@ impl ChatView {
         if self.at_time.book.item().is_none_or(|later| later.id != id) {
             return false;
         }
-        if self.later_overtaken(cx) {
+        if self.later_overtaken() {
             self.later_let_go_of_copy(cx);
             return false;
         }
@@ -453,7 +466,7 @@ impl ChatView {
             self.at_time.book.saw(now);
             return;
         }
-        if self.later_overtaken(cx) {
+        if self.later_overtaken() {
             self.later_let_go_of_copy(cx);
             return;
         }
@@ -477,18 +490,19 @@ impl ChatView {
 
     /// Whether another window has dealt with the message that waits here since this one wrote it: the file under every key of this Thread held it, and holds nothing of it now, so it was cancelled, taken back to
     /// be changed or said there. Where this window's own last write did not reach the disk (`later_save_now`) there is no file to look for, and the message is this window's alone.
-    fn later_overtaken(&self, cx: &App) -> bool {
+    fn later_overtaken(&self) -> bool {
         let (Some(state), Some(later)) = (crate::scrollsave::draft_state_dir(), self.at_time.book.item()) else { return false };
         if self.at_time.saved != self.at_time.book.rev() {
             return false;
         }
-        self.draft_keys_all(cx).iter().all(|key| !later_kept::read_in(&state, std::slice::from_ref(key)).iter().any(|found| found.id == later.id))
+        self.at_time.message_keys.iter().all(|key| !later_kept::read_in(&state, std::slice::from_ref(key)).iter().any(|found| found.id == later.id))
     }
 
     /// The copy of a message that another window dealt with (`later_overtaken`) goes without a word, and nothing is said from it. Nothing is written either: the file is that window's, and what it holds now (a
     /// message that was set after the cancel) is taken in as a window that has just begun takes it.
     fn later_let_go_of_copy(&mut self, cx: &mut Context<Self>) {
         self.at_time.book.overtaken();
+        self.at_time.message_keys.clear();
         self.at_time.saved = self.at_time.book.rev();
         self.at_time.read.clear();
         self.at_time.keyed = None;
