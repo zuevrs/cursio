@@ -375,3 +375,44 @@ fn a_reused_or_moved_control_spends_the_approval_without_invoking() {
         assert!(rig.fake().done.is_empty());
     }
 }
+
+#[test]
+fn the_same_runtime_id_cannot_gain_an_action_from_a_new_provider_read() {
+    let mut rig = Rig::new();
+    rig.fake().element_mut(2).patterns.invoke = false;
+    let (generation, frame) = rig.open();
+    rig.fake().element_mut(2).patterns.invoke = true;
+    assert_eq!(code(&rig.show(&generation, &frame, 2, "invoke")), "element_changed");
+    assert!(rig.fake().lit.is_none());
+    assert!(rig.fake().done.is_empty());
+    let (generation, frame) = rig.open();
+    assert!(is_ok(&rig.show(&generation, &frame, 2, "invoke")));
+    assert!(is_ok(&rig.act(&generation, &frame, 2, "invoke")));
+}
+
+#[test]
+fn an_unconfirmed_invoke_requires_observation_before_retry() {
+    let mut rig = Rig::new();
+    let (generation, frame) = rig.open();
+    assert!(is_ok(&rig.show(&generation, &frame, 2, "invoke")));
+    rig.fake().failing = Some(DoError::Failed("provider disconnected".into()));
+    assert_eq!(code(&rig.act(&generation, &frame, 2, "invoke")), "perform_failed");
+    assert_eq!(code(&rig.show(&generation, &frame, 2, "invoke")), "stale_frame");
+    rig.fake().failing = None;
+    let (generation, next) = rig.open();
+    assert!(is_ok(&rig.show(&generation, &next, 2, "invoke")));
+    assert!(is_ok(&rig.act(&generation, &next, 2, "invoke")));
+    assert_eq!(rig.fake().done.len(), 1);
+}
+
+#[test]
+fn an_ambiguous_observation_cannot_be_repaired_by_removing_one_control() {
+    let mut rig = Rig::new();
+    let duplicate = rig.fake().element_mut(2).clone();
+    rig.fake().element_mut(1).children.push(duplicate);
+    let (generation, frame) = rig.open();
+    rig.fake().element_mut(1).children.pop();
+    assert_eq!(code(&rig.show(&generation, &frame, 2, "invoke")), "ambiguous");
+    assert!(rig.fake().lit.is_none());
+    assert!(rig.fake().done.is_empty());
+}

@@ -24,6 +24,7 @@ pub(super) struct Listed {
     pub name: String,
     pub automation_id: String,
     pub rect: Option<Rect>,
+    pub actions: Vec<&'static str>,
 }
 
 /// A tree that was told to the agent: its token, the numbered elements, and where the window was.
@@ -134,7 +135,7 @@ fn actions_of(element: &Element) -> Vec<&'static str> {
 }
 
 /// An element as the agent is told of it. Whatever is empty or ordinary is left out, so that a tree is short.
-fn describe(number: usize, depth: usize, element: &Element, geometry: &Geometry) -> Value {
+fn describe(number: usize, depth: usize, element: &Element, geometry: &Geometry, actions: &[&str]) -> Value {
     let mut out = Map::new();
     out.insert("ref".into(), json!(number));
     out.insert("depth".into(), json!(depth));
@@ -159,7 +160,7 @@ fn describe(number: usize, depth: usize, element: &Element, geometry: &Geometry)
     } else if let Some(value) = element.value.as_deref().filter(|value| !value.is_empty()) {
         out.insert("value".into(), json!(said(value)));
     }
-    out.insert("actions".into(), json!(actions_of(element)));
+    out.insert("actions".into(), json!(actions));
     Value::Object(out)
 }
 
@@ -169,8 +170,16 @@ pub(super) fn list(live: &Live, geometry: &Geometry, snapshot: &Snapshot, identi
     let (mut elements, mut listed) = (Vec::new(), Vec::new());
     for (at, item) in flat.items.iter().enumerate() {
         let element = item.element;
-        listed.push(Listed { runtime_id: element.runtime_id.clone(), role: element.role.clone(), name: element.name.clone(), automation_id: element.automation_id.clone(), rect: element.rect });
-        elements.push(describe(at + 1, item.depth, element, geometry));
+        let actions = actions_of(element);
+        elements.push(describe(at + 1, item.depth, element, geometry, &actions));
+        listed.push(Listed {
+            runtime_id: element.runtime_id.clone(),
+            role: element.role.clone(),
+            name: element.name.clone(),
+            automation_id: element.automation_id.clone(),
+            rect: element.rect,
+            actions,
+        });
     }
     let size = geometry.points(geometry.window);
     let tree = json!({
@@ -192,7 +201,7 @@ pub(super) fn list(live: &Live, geometry: &Geometry, snapshot: &Snapshot, identi
 }
 
 /// Finds the element that the selector means in a tree that was just read.
-pub(super) fn resolve(selector: &Selector, frame: &Frame, snapshot: &Snapshot, identity: &Identity) -> Result<Found, Refusal> {
+pub(super) fn resolve<'a>(selector: &Selector, frame: &'a Frame, snapshot: &Snapshot, identity: &Identity) -> Result<(Found, &'a Listed), Refusal> {
     let flat = flatten(identity, &snapshot.roots);
     let element = match selector {
         Selector::Ref(number) => {
@@ -228,25 +237,28 @@ pub(super) fn resolve(selector: &Selector, frame: &Frame, snapshot: &Snapshot, i
             }
         }
     };
-    if !frame.listed.iter().any(|listed| listed.runtime_id == element.runtime_id
-        && listed.automation_id == element.automation_id
-        && listed.role == element.role && listed.name == element.name) {
+    let mut entries = frame.listed.iter().filter(|listed| listed.runtime_id == element.runtime_id);
+    let Some(entry) = entries.next() else {
+        return Err(Refusal::new("element_changed", "look again before using this element"));
+    };
+    if entry.automation_id != element.automation_id || entry.role != element.role || entry.name != element.name {
         return Err(Refusal::new("element_changed", "look again before using this element"));
     }
-    if element.runtime_id.is_empty() || flat.items.iter().filter(|item| item.element.runtime_id == element.runtime_id).count() != 1 {
+    if element.runtime_id.is_empty() || entries.next().is_some() || flat.items.iter().filter(|item| item.element.runtime_id == element.runtime_id).count() != 1 {
         return Err(Refusal::new("ambiguous", "Windows did not identify a unique element"));
     }
     let Some(rect) = element.rect.filter(|rect| !rect.is_empty()) else {
         return Err(Refusal::new("offscreen_element", "that element has no place on the screen"));
     };
-    Ok(Found {
+    let found = Found {
         owner_pid: identity.pid,
         runtime_id: element.runtime_id.clone(),
         role: element.role.clone(),
         name: element.name.clone(),
         id: element.automation_id.clone(),
         rect,
-    })
+    };
+    Ok((found, entry))
 }
 
 /// Whether the element can be asked to do the action, here and now.

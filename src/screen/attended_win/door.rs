@@ -458,6 +458,9 @@ impl<G: Gate> Door<G> {
         if elem.secure {
             return no("secret_field", "that field is typed by the person");
         }
+        if !elem.actions.iter().any(|action| action == "invoke") {
+            return no("failed", "that element did not offer a press in the last look");
+        }
         let both = json!({ "frame": frame, "selector": { "ref": elem.number }, "action": { "kind": "invoke" } });
         let shown = self.gate.call(&Self::request(&armed, "show", both.clone()));
         if !is_ok(&shown) {

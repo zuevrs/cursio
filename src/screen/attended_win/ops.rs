@@ -352,13 +352,17 @@ impl<B: Backend> Adapter<B> {
         let live = self.confirm(known, lease, None)?;
         let read = self.read(&known.identity);
         let snapshot = self.failed(lease, read)?;
-        let found = lookup::resolve(&work.selector, &known.frame, &snapshot, &known.identity)?;
+        let (found, entry) = lookup::resolve(&work.selector, &known.frame, &snapshot, &known.identity)?;
         lookup::ready(&snapshot, &known.identity, &found, &work.action)?;
         let Some(seen) = known.frame.geometry.visible(found.rect) else {
             return Err(Refusal::new("offscreen_element", "most of that element is out of sight: outside its window, or off every monitor"));
         };
-        if !known.frame.listed.iter().any(|entry| entry.runtime_id == found.runtime_id && entry.rect == Some(found.rect)) {
+        if entry.rect != Some(found.rect) {
             return Err(Refusal::new("element_changed", "the element moved since the last look"));
+        }
+        // A provider can add a pattern without moving or renaming the control.
+        if !entry.actions.contains(&work.action.word()) {
+            return Err(Refusal::new("element_changed", "look again before using this action"));
         }
         // The last look is after the tree was read, so that what changed while it was being read is seen, and it is as close to the call as it can be.
         self.confirm(known, lease, Some(&seen.parts))?;
@@ -444,20 +448,23 @@ impl<B: Backend> Adapter<B> {
             }
             self.confirm(&known, lease, None)?;
         }
+        // A failed COM call may already have changed the window. Spend the observation
+        // and bind the mode even when the provider could not confirm the outcome.
+        if done.is_ok() || matches!(done, Err(DoError::Failed(_))) {
+            if let Some(binding) = self.bindings.get_mut(lease) {
+                binding.mode = Some(mode);
+                binding.frame = None;
+            }
+            if mode == Mode::Live {
+                self.remember(&work.who.thread, &known.identity);
+            }
+        }
         match done {
             Ok(()) => {}
             Err(DoError::Gone) => return Err(self.settle(lease, Trouble::End(Refusal::new("window_gone", "that window went away before the call")))),
             Err(DoError::Changed) => return Err(Refusal::new("element_changed", "that element is no longer what it was")),
             Err(DoError::Denied) => return Err(Refusal::new("denied", "that program did not let the call through")),
             Err(DoError::Failed(why)) => return Err(Refusal::new("perform_failed", format!("the call failed: {}", said(&why)))),
-        }
-        if let Some(binding) = self.bindings.get_mut(lease) {
-            binding.mode = Some(mode);
-            // The window has changed by what was done, so the tree that was told is not the one to pick from any more.
-            binding.frame = None;
-        }
-        if mode == Mode::Live {
-            self.remember(&work.who.thread, &known.identity);
         }
         Ok(Done::new("done").evidence(json!({
             "element": lookup::evidence_of(&found, &known.frame.geometry),

@@ -74,3 +74,46 @@ fn two_presses_need_two_frames_of_the_same_thread() {
     assert!(is_ok(&door.call(&again)));
     assert_eq!(world.fake(|fake| fake.done.clone()), [(WINDOW, vec![42, 2], Do::Invoke), (WINDOW, vec![42, 2], Do::Invoke)]);
 }
+
+#[test]
+fn a_focus_only_control_needs_a_new_look_before_it_can_be_pressed() {
+    let world = Arc::new(World::new());
+    let door = super::super::platform::Looks::new(world.clone());
+    let offer = world.fake(|fake| door.offer(fake, 12));
+    let ticket = offer.windows.iter().find(|window| window.title == "Notes").expect("listed").id;
+    let picked = door.pick(ticket).expect("picked");
+    door.arm(THREAD, "patterns", &picked, true, 60).expect("armed");
+    let press = |preview: &Value| {
+        let mut request = relay_for("patterns", "act");
+        request["frame"] = preview["evidence"]["frame"].clone();
+        request["selector"] = json!({ "ref": 2 });
+        request["action"] = json!("press");
+        request
+    };
+    world.fake(|fake| fake.element_mut(2).patterns.invoke = false);
+    let look = relay_for("patterns", "preview");
+    let old = press(&door.call(&look));
+    let before = world.ops();
+    world.fake(|fake| fake.element_mut(2).patterns.invoke = true);
+    assert!(!is_ok(&door.call(&old)));
+    assert_eq!(world.ops(), before);
+    world.nothing_was_done();
+
+    let fresh = press(&door.call(&look));
+    let result = door.call(&fresh);
+    assert!(is_ok(&result), "{result}");
+    assert_eq!(result["evidence"]["acted"]["element"]["ref"], json!(2));
+    assert!(is_ok(&door.call(&relay_for("patterns", "pause"))));
+    let resume = relay_for("patterns", "resume");
+    assert!(!is_ok(&door.call(&resume)));
+    door.allow_resume();
+    assert!(is_ok(&door.call(&resume)));
+    assert!(!is_ok(&door.call(&fresh)));
+    assert!(is_ok(&door.call(&press(&door.call(&look)))));
+    door.revoke();
+    door.allow_resume();
+    assert!(!is_ok(&door.call(&resume)));
+    assert!(!is_ok(&door.call(&look)));
+    assert!(door.pick(ticket).is_err());
+    assert_eq!(world.fake(|fake| fake.done.len()), 2);
+}
