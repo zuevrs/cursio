@@ -623,11 +623,16 @@ impl Workspace {
         if self.palette.is_some() {
             self.close_palette(window, cx);
         }
-        let mut entries: Vec<Entry> = self
-            .assistant_lines(cx)
-            .iter()
-            .map(|line| Entry::assistant(line.id.as_str(), &line.name, format!("{} \u{b7} {}", whose_words(line.reach, &line.place), line.agent)))
-            .collect();
+        let mut rows: Vec<_> = self.assistant_lines(cx).into_iter().map(|line| {
+            let group = super::assistant_strip::group_for_picker(&line.id);
+            let mut context = format!("{} · {}", whose_words(line.reach, &line.place), line.agent);
+            if let Some((_, name)) = &group {
+                context = format!("{name} · {context}");
+            }
+            (group.map_or(u64::MAX, |(number, _)| number), Entry::assistant(line.id.as_str(), &line.name, context))
+        }).collect();
+        rows.sort_by_key(|(index, _)| *index);
+        let mut entries: Vec<Entry> = rows.into_iter().map(|(_, entry)| entry).collect();
         // The ones that were put away come last: a pick brings one back and opens nothing.
         let put_away = tr!("Was put away").to_string();
         entries.extend(self.assistants_seen().away.iter().map(|gone| Entry::assistant(gone.id.as_str(), &gone.name, format!("{put_away} \u{b7} {}", whose_words(gone.reach, &gone.place)))));

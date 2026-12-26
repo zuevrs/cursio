@@ -2076,6 +2076,10 @@ In the worktree {name}	В рабочем дереве {name}
 Kept by the agent in its own files	Хранится в файлах самого агента
 Told by the agent when asked	Агент сообщает по запросу
 # src/workspace/card/session_group_rows.rs
+Group	Группа
+Rename group…	Переименовать группу…
+Move to group…	Переместить в группу…
+Could not save assistant groups	Не удалось сохранить группы помощников
 New group	Новая группа
 Rename…	Переименовать…
 Ungroup all	Разгруппировать все

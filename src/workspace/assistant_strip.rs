@@ -53,6 +53,8 @@ pub(super) fn height(lines: usize, can_make: bool) -> f32 {
     TOP + HEAD + lines.min(MOST) as f32 * ROW + if lines > MOST { LINE } else { 0.0 } + AFTER
 }
 
+mod group_menu;
+mod groups;
 mod priority;
 use priority::visible_rows;
 
@@ -71,9 +73,12 @@ impl Workspace {
         }
         let front = self.assistant_in_front(cx);
         let mut rows: Vec<gpui_kit::AnyElement> = vec![self.assistant_head(cx)];
-        let selected = lines.iter().position(|line| front.as_ref() == Some(&line.id));
-        let (visible, hidden) = visible_rows(lines.iter().map(|line| line.pulse), selected);
-        rows.extend(visible.into_iter().map(|index| self.assistant_row(&lines[index], selected == Some(index), cx)));
+        let groups = group_menu::snapshot();
+        let mut ordered: Vec<_> = lines.iter().collect();
+        ordered.sort_by_key(|line| groups.group(line.id.as_str()).unwrap_or(u64::MAX));
+        let selected = ordered.iter().position(|line| front.as_ref() == Some(&line.id));
+        let (visible, hidden) = visible_rows(ordered.iter().map(|line| line.pulse), selected);
+        rows.extend(visible.into_iter().map(|index| self.assistant_row(ordered[index], groups.group(ordered[index].id.as_str()), selected == Some(index), cx)));
         if let Some(pulse) = hidden {
             rows.push(self.assistant_more_row(lines.len(), pulse, cx));
         }
@@ -117,7 +122,7 @@ impl Workspace {
     }
 
     /// One row. `front` is that the Thread or the space of this assistant has the keyboard: it is the picked row, filled as the tab in front is.
-    fn assistant_row(&self, line: &Line, front: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn assistant_row(&self, line: &Line, group: Option<u64>, front: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let stem = format!("side-assistant-{}", line.id.as_str());
         // A repair changes what a press does. Otherwise show the same state as the Thread,
@@ -185,6 +190,10 @@ impl Workspace {
         let role = (line.repair.is_none() && line.pulse != Pulse::Quiet && !line.role.trim().is_empty())
             .then(|| div().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text_dim)
                 .child(SharedString::from(format!(" · {}", line.role))));
+        let name = match group {
+            Some(number) => format!("{} · {}", line.name, group_menu::label(number)),
+            None => line.name.clone(),
+        };
         let first_line = div()
             .min_w_0()
             .flex()
@@ -192,7 +201,7 @@ impl Workspace {
             .text_size(px(NAME))
             .text_color(theme.text)
             .font_weight(crate::theme::medium())
-            .child(div().min_w_0().truncate().child(SharedString::from(line.name.clone())))
+            .child(div().min_w_0().truncate().child(SharedString::from(name)))
             .children(role)
             .children(whose.map(|whose| div().flex_none().whitespace_nowrap().child(SharedString::from(format!(" \u{b7} {whose}")))));
         let second_line = div()
@@ -329,6 +338,7 @@ impl Workspace {
     /// The menu of a row: change it, make another like it, or put it away. `revision` is what it was when the row was drawn: a change from somewhere else meanwhile is refused and said.
     pub(super) fn open_assistant_menu(&mut self, id: AssistantId, revision: u64, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
+        let (organize, source) = (this.clone(), id.clone());
         let current = self.strip_thread(&id, cx);
         let popup = crate::controls::build_menu(window, cx, Some(240.0), move |menu, _, _| {
             let (notes, notes_id) = (this.clone(), id.clone());
@@ -395,6 +405,19 @@ impl Workspace {
                     }),
                 )
                 .item(
+                    controls::menu_item(move |_, _| {
+                        let look = controls::MenuLook { icon: Some(assets::FOLDER), ..Default::default() };
+                        probe::named(controls::menu_line(tr!("Move to group\u{2026}"), look, true, theme), || "assistant-menu-group".to_string())
+                    })
+                    .on_click(move |_, window, cx| {
+                        organize.update(cx, |this, cx| {
+                            this.close_tab_menu(window, cx);
+                            this.group_from_row(&source, at, window, cx);
+                        })
+                        .ok();
+                    }),
+                )
+                .item(
                     crate::controls::menu_item(move |_, _| {
                         let look = controls::MenuLook { icon: Some(assets::ARCHIVE), ..Default::default() };
                         probe::named(controls::menu_line(tr!("Put away"), look, true, theme), || "assistant-menu-put-away".to_string())
@@ -438,4 +461,8 @@ mod tests {
         assert_eq!(height(MOST + 40, true), height(MOST + 1, true), "the section does not grow with the number of assistants");
         assert_eq!(height(1, false), height(1, true), "an assistant that is there is drawn whatever else is said");
     }
+}
+
+pub(super) fn group_for_picker(id: &AssistantId) -> Option<(u64, String)> {
+    group_menu::snapshot().group(id.as_str()).map(|n| (n, group_menu::label(n)))
 }
