@@ -60,7 +60,7 @@ impl Workspace {
             field
         };
         let role = make(tr!("What should it do?"), &one.role, window, cx);
-        let rules = make(tr!("Rules for new Threads (optional)"), &one.conversation_rules, window, cx);
+        let rules = make(tr!("Reply instructions (optional)"), &one.conversation_rules, window, cx);
         window.focus(&role.read(cx).focus.clone(), cx);
         probe::forget_named("assistant-notes");
         self.assistants.persona = Some(Persona {
@@ -160,9 +160,9 @@ impl Workspace {
         let top = self.bar_height() + design::LG;
         let mut body = div().id("persona-body").min_h_0().flex().flex_col().gap(px(controls::MD)).overflow_y_scroll()
             .child(card::head(&theme, form.original.name.clone(), [card::sub(theme.text_dim).child(if form.preview.is_some() {
-                tr!("These changes apply to new Threads in every Project this assistant can use. They grant no access.")
+                tr!("Applies on the next message in each Thread across all allowed Projects. This grants no access.")
             } else {
-                tr!("These instructions go to the agent in new Threads. Keep passwords and keys out.")
+                tr!("The agent receives these instructions with your next message. Keep passwords and keys out.")
             })]));
         for (label, field, id) in [(tr!("Role"), &form.role, "persona-role"), (tr!("Instructions for replies"), &form.rules, "persona-rules")] {
             body = body.child(card::label(&theme, label));

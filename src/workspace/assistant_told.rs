@@ -27,6 +27,7 @@ pub(super) struct Seen {
 pub(super) struct Made {
     /// The note, as it is put in front of the person's words.
     pub(super) note: String,
+    pub(super) profile: (String, Option<String>),
     /// What it told of the decisions, to be marked as told once a message has taken it: none where it told none.
     pub(super) told: Option<Told>,
 }
@@ -75,8 +76,15 @@ impl Workspace {
         if words.held_back.is_some() { return None }
         // A rule typed for the assistant is not something learned from a Project. Only the latter is marked as told.
         let note = crate::acp::standing_note_for(&one.name, &one.role, &one.conversation_rules, &words.text);
+        let profile = (
+            profile_key([
+                of.assistant.as_str(), of.project.as_str(), &of.host, &of.agent, &of.account,
+                &one.name, &one.role, &one.conversation_rules,
+            ]),
+            of.binding.as_ref().map(|id| id.as_str().to_owned()),
+        );
         let told = (!words.items.is_empty()).then(|| Told { of, words });
-        Some(Made { note, told })
+        Some(Made { note, profile, told })
     }
 
     /// A message took the note of the Thread `pane`, with the decisions in `told`: they are marked as told to the conversation that the Thread is of now (`Memory::given`). A Thread that does not hold a
@@ -110,4 +118,15 @@ impl Workspace {
         *seen = Seen { stamp, book: Some(book.clone()) };
         book
     }
+}
+
+// Bind delivery to the recipient and the saved personality. Activity, grants and
+// decision receipts can advance the record revision without changing this key.
+fn profile_key(parts: [&str; 8]) -> String {
+    let mut bytes = Vec::new();
+    for part in parts {
+        bytes.extend_from_slice(&part.len().to_le_bytes());
+        bytes.extend_from_slice(part.as_bytes());
+    }
+    crate::sha256::hex(&bytes)
 }
