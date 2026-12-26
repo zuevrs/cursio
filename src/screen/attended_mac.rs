@@ -6878,8 +6878,10 @@ pub(crate) mod tests {
     fn the_window_and_the_element_that_were_found_are_judged_by_number_kind_name_and_place() {
         let window = Fixture::new().windows[0].clone();
         let here = Some((window.x, window.y, window.width, window.height));
-        // A window that names its number is that number and no other, wherever it is; a replacement can now occupy the same bounds, so geometry alone is refused.
-        assert!(is_the_window(&window, Some(i64::from(window.id)), None));
+        // A press now requires a verified server number and the current frame. The old number alone cannot confirm the target.
+        assert!(!is_the_window(&window, Some(i64::from(window.id)), None));
+        assert!(is_the_window(&window, Some(i64::from(window.id)), here));
+        assert!(!is_the_window(&window, Some(i64::from(window.id)), here.map(|(x, y, w, h)| (x + 3.0, y, w, h))));
         assert!(!is_the_window(&window, Some(i64::from(window.id) + 1), here));
         assert!(!is_the_window(&window, None, here));
         assert!(!is_the_window(&window, None, here.map(|(x, y, width, height)| (x + 1.5, y, width, height - 1.0))));
