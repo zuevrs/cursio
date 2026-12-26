@@ -2960,7 +2960,6 @@ impl Workspace {
                 let row = &rows[at];
                 let tab = &self.tabs[row.place];
                 if moved.contains(&at) || tab.pinned || row.parent.is_some() || row.started_by.is_some()
-                    || rows.iter().any(|other| other.parent.as_ref().is_some_and(|parent| parent.tab == row.tab))
                     || self.panes.get(&pane)?.chat.is_none() || self.sidebar.unfurled.contains(&tab.id)
                 {
                     return None;
@@ -2972,18 +2971,42 @@ impl Workspace {
                 {
                     return None;
                 }
-                let mut child = row.clone();
-                child.title.clone_from(&thread.title);
-                child.front = thread.selected;
-                let parts = Parts::resting(self.side_row_shape(row, cx));
-                let number = numbers.get(&model::Stop::Own(row.place)).copied();
-                let body = self.side_row_with_thread(
-                    &child, parts, afters[at].as_deref(), looks.get(row.place).copied().unwrap_or_default(),
-                    number, &crate::sidebar_nest::Nest::Alone, true, Some(thread), window, cx,
-                );
-                moved.insert(at);
-                Some(div().w_full().flex_none().h(px(parts.row)).when(child.front, |el| el.bg(design::picked_tab(&theme)))
-                    .child(body).into_any_element())
+                let family = sections.iter().flat_map(|section| &section.groups)
+                    .find_map(|g| conversation_rows::family_at(&g.rows, &g.nest, at));
+                if family.is_none() && rows.iter().any(|other| other.parent.as_ref().is_some_and(|p| p.tab == row.tab)) {
+                    return None;
+                }
+                let family = family.unwrap_or_else(|| vec![(at, crate::sidebar_nest::Nest::Alone)]);
+                // A pinned, split or expanded helper needs its full project controls.
+                for (i, _) in family.iter().skip(1) {
+                    let child = rows.get(*i)?;
+                    let tab = self.tabs.get(child.place)?;
+                    if moved.contains(i) || tab.pinned || child.panes != 1 || self.float.panes(tab).len() != 1
+                        || self.sidebar.unfurled.contains(&tab.id) { return None }
+                }
+                let mut block = div().w_full().flex_none().flex().flex_col();
+                let mut target = Some(thread);
+                for (i, nest) in family {
+                    let mut child = rows[i].clone();
+                    if let Some(thread) = target.as_ref() {
+                        child.title.clone_from(&thread.title);
+                        child.front = thread.selected;
+                    }
+                    let parts = Parts::resting(self.side_row_shape(&rows[i], cx));
+                    let number = numbers.get(&model::Stop::Own(child.place)).copied();
+                    let body = self.side_row_with_thread(
+                        &child, parts, afters[i].as_deref(), looks.get(child.place).copied().unwrap_or_default(),
+                        number, &nest, true, target.take(), window, cx,
+                    );
+                    moved.insert(i);
+                    // A helper's normal tab click must not bubble to the assistant's Thread.
+                    let line = div().w_full().flex_none().h(px(parts.row))
+                        .when(child.front, |el| el.bg(design::picked_tab(&theme))).child(body);
+                    block = if i == at { block.child(line) } else {
+                        block.child(line.id(("assistant-helper-row", child.tab)).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.stop_propagation())))
+                    };
+                }
+                Some(block.into_any_element())
             });
             if !moved.is_empty() {
                 for section in &mut sections {
