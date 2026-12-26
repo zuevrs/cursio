@@ -7,7 +7,7 @@
 //! `Install it`) in the ink of a warning, and a press does that thing.
 //!
 //! WHEN IT IS THERE: in every window of this Mac, never in the window of another Computer (the assistants are this Mac's). With none made it is the heading alone, the word and the plus that makes the first
-//! one, so that the way in is where the person looks for it and no room is kept for rows that are not there. With some it has at most `MOST` rows, in the order of the names; the others are behind one line
+//! one, so that the way in is where the person looks for it and no room is kept for rows that are not there. With some it has at most `MOST` rows, waiting first, then unread, in name order within each group; the others are behind one line
 //! that opens the list. The section is as tall as what is drawn in it (`height`). No other place of the sidebar draws the assistants again.
 
 use super::assistants::{look_of, next_words};
@@ -20,7 +20,7 @@ use crate::assistants::lines::{Line, Pulse};
 use crate::design::{self, Form, Tone};
 use crate::rail_ui;
 
-/// How many assistants the section names: the first of them in the order of the names. A person who has more finds the rest in the list that the last line opens.
+/// How many assistants the section names: including the current assistant. A person who has more finds the rest in the list that the last line opens.
 pub(super) const MOST: usize = 4;
 
 /// How tall the row of one assistant is: its picture, and two lines.
@@ -53,12 +53,8 @@ pub(super) fn height(lines: usize, can_make: bool) -> f32 {
     TOP + HEAD + lines.min(MOST) as f32 * ROW + if lines > MOST { LINE } else { 0.0 } + AFTER
 }
 
-/// Keep the alphabetical prefix stable when a pick from the full list is beyond it.
-fn visible_rows(count: usize, selected: Option<usize>) -> impl Iterator<Item = usize> {
-    let end = count.min(MOST);
-    let pinned = selected.filter(|&index| index >= end && index < count);
-    (0..end - usize::from(pinned.is_some())).chain(pinned)
-}
+mod priority;
+use priority::visible_rows;
 
 fn can_begin(pulse: Pulse) -> bool {
     !matches!(pulse, Pulse::Working | Pulse::Waiting)
@@ -76,9 +72,10 @@ impl Workspace {
         let front = self.assistant_in_front(cx);
         let mut rows: Vec<gpui_kit::AnyElement> = vec![self.assistant_head(cx)];
         let selected = lines.iter().position(|line| front.as_ref() == Some(&line.id));
-        rows.extend(visible_rows(lines.len(), selected).map(|index| self.assistant_row(&lines[index], selected == Some(index), cx)));
-        if lines.len() > MOST {
-            rows.push(self.assistant_more_row(lines.len() - MOST, cx));
+        let (visible, hidden) = visible_rows(lines.iter().map(|line| line.pulse), selected);
+        rows.extend(visible.into_iter().map(|index| self.assistant_row(&lines[index], selected == Some(index), cx)));
+        if let Some(pulse) = hidden {
+            rows.push(self.assistant_more_row(lines.len(), pulse, cx));
         }
         let strip = div().flex_none().w_full().px(px(FOOT_SIDE)).pt(px(TOP)).pb(px(AFTER)).flex().flex_col().children(rows);
         Some(probe::named(strip, || "side-assistants".to_string()).into_any_element())
@@ -269,9 +266,9 @@ impl Workspace {
     }
 
     /// The last line, where there are more assistants than the section names: it opens the list of all of them.
-    fn assistant_more_row(&self, more: usize, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn assistant_more_row(&self, total: usize, hidden: Pulse, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let words = format!("{} · {}", tr!("Show all"), more + MOST);
+        let words = format!("{} · {}", tr!("Show all"), total);
         let row = div()
             .id("side-assistants-more")
             .w_full()
@@ -283,6 +280,7 @@ impl Workspace {
             .cursor_pointer()
             .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Ground)))
             .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text_faint).child(SharedString::from(words)))
+            .children(matches!(hidden, Pulse::Waiting | Pulse::Done).then(|| self.assistant_mark(hidden, "side-assistants-more")))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.open_assistant_list(window, cx);
@@ -417,19 +415,6 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_pick_from_overflow_keeps_the_prefix_and_appears_once() {
-        let rows = |selected| visible_rows(MOST + 8, selected).collect::<Vec<_>>();
-        let prefix = (0..MOST).collect::<Vec<_>>();
-        assert_eq!(rows(None), prefix);
-        assert_eq!(rows(Some(1)), prefix);
-        assert_eq!(rows(Some(MOST + 8)), prefix);
-        let mut picked = prefix;
-        picked[MOST - 1] = MOST + 6;
-        assert_eq!(rows(Some(MOST + 6)), picked);
-        assert_eq!(visible_rows(0, None).count(), 0);
-    }
 
     #[test]
     fn a_new_conversation_cannot_interrupt_work_or_a_question() {
