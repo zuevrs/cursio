@@ -154,6 +154,16 @@ impl ChatView {
         self.reveal(at, cx);
     }
 
+    pub(super) fn assistant_permits(&self, key: &str, cx: &App) -> bool {
+        let page = self.space_given(false, cx);
+        let target = page.as_ref().and_then(|given| given.target.as_ref());
+        let scope = self.terminal.read(cx).draft_scope().and_then(|scope| scope.split_once(':')).map(|(id, _)| id);
+        let Some(id) = target.map(|target| target.assistant.as_str()).or(scope) else {
+            return page.is_none();
+        };
+        scope.is_none_or(|owner| owner == id) && crate::workspace::assistant_toolbox::access::permits(id, key)
+    }
+
     /// What the window says of the page now, with what it shows only where the page is the one that is drawn.
     fn space_given(&self, wanted: bool, cx: &App) -> Option<Given> {
         self.space_source.as_ref().and_then(|source| source(cx, wanted))

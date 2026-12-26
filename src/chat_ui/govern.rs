@@ -689,12 +689,41 @@ pub(super) struct State {
 }
 
 impl ChatView {
+    pub(super) fn blocked_request(&self, ix: usize, cx: &App) -> bool {
+        let Some(log) = self.terminal.read(cx).chat() else { return false };
+        let Some(Item::Ask(ask)) = log.items.get(ix) else { return false };
+        if ask.what != AskKind::Permission {
+            return false;
+        }
+        let title = call_of(&log.items, ix, &ask.title).map(|tool| tool.title.as_str());
+        [Some(ask.title.as_str()), title].into_iter().flatten()
+            .filter_map(crate::workspace::assistant_toolbox::access::tool)
+            .any(|key| !self.assistant_permits(&key, cx))
+    }
+
+    pub(super) fn blocked_answer(&self, input: &chat::Input, cx: &App) -> bool {
+        if let chat::Input::Placed { input, .. } = input {
+            return self.blocked_answer(input, cx);
+        }
+        let chat::Input::Answer { ask, choice: Some(choice) } = input else { return false };
+        let Some(log) = self.terminal.read(cx).chat() else { return false };
+        log.items.iter().enumerate().rev().any(|(ix, item)| {
+            let Item::Ask(row) = item else { return false };
+            row.id == *ask && row.answer.is_none() && row.what == AskKind::Permission
+                && ask_card::plan_of(&row.offers, &row.shape.ways).reject != Some(*choice)
+                && self.blocked_request(ix, cx)
+        })
+    }
+
     /// What "Always allow" would do for the ask at item `ix`: what it would remember, and the answer that allows the call. Nothing where the
     /// ask is not a permission, is answered, or is for something that is not safe to give for the session (see `category`).
     pub(super) fn allowance(&self, ix: usize, cx: &App) -> Option<(String, usize)> {
         let log = self.terminal.read(cx).chat()?;
         let Some(Item::Ask(ask)) = log.items.get(ix) else { return None };
         if ask.what != AskKind::Permission || ask.answer.is_some() {
+            return None;
+        }
+        if self.blocked_request(ix, cx) {
             return None;
         }
         let at = allow_option(&ask.offers)?;

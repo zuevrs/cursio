@@ -289,6 +289,10 @@ impl ChatView {
     pub(super) fn offer_text(&mut self, at: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(offering) = self.offering.as_ref() else { return };
         let Some(skill) = offering.rows.get(at.unwrap_or(offering.at)).and_then(|row| self.skill_text_for(row)).cloned() else { return };
+        if self.blocked_command(&format!("/{}", skill.name), cx) {
+            self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Blocked in assistant settings"), cx));
+            return;
+        }
         let word = offering.word.range.clone();
         self.offering = None;
         let (text, selected) = {
@@ -322,6 +326,10 @@ impl ChatView {
     pub(super) fn skill_text_landed(&mut self, id: u64, read: Result<String, Refusal>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ticket) = self.skill_text.ticket.take_if(|ticket| ticket.id == id) else { return };
         let name = ticket.skill.name.clone();
+        if self.blocked_command(&format!("/{name}"), cx) {
+            self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Blocked in assistant settings"), cx));
+            return;
+        }
         let words = match read {
             Ok(words) => words,
             Err(refusal) => return self.skill_text_refused(&name, refusal, cx),

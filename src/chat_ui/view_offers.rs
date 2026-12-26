@@ -1191,6 +1191,11 @@ impl ChatView {
             return;
         };
         // An assistant is not written into the field: the window shows what would be handed over, and the words, the caret and the keyboard stay as they are (`hand_over`).
+        if let Offer::Skill(skill) = &offer
+            && self.blocked_command(&format!("/{}", skill.name), cx) {
+            self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Blocked in assistant settings"), cx));
+            return;
+        }
         if let Offer::Assistant(row) = &offer {
             self.hand_over(row, word.range.clone(), window, cx);
             return;

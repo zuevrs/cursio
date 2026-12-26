@@ -1808,6 +1808,10 @@ impl ChatView {
         // What is written on the page of an assistant goes on into its conversation, which is this Thread's own: the page gives way to the list, and no other Thread is begun (`assistant_space.rs`). It gives
         // way before anything can refuse the press, for a refusal is said in the Thread (a file that is not there, a goal that is too long) and the page stands in front of the Thread: the person
         // would find the field as it was and no word of why. Nothing of the field changes by it.
+        if self.blocked_command(self.composer.read(cx).value().as_ref(), cx) {
+            self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Blocked in assistant settings"), cx));
+            return;
+        }
         let from_page = self.space_is_up() && (!self.composer.read(cx).value().trim().is_empty() || !self.files.is_empty());
         if from_page {
             self.leave_space(cx);
@@ -2196,9 +2200,24 @@ impl ChatView {
         self.tell_as(input, Some(attempt), cx)
     }
 
+    pub(super) fn blocked_command(&self, text: &str, cx: &App) -> bool {
+        crate::workspace::assistant_toolbox::access::command(text)
+            .is_some_and(|key| !self.assistant_permits(&key, cx))
+    }
+
     fn tell_as(&mut self, input: &chat::Input, attempt: Option<Attempt>, cx: &mut Context<Self>) -> bool {
         // The spent budget of the Task stands over the field: no line of the person reaches the agent until it is answered, by whichever road it was sent. `send` has asked already and
         // `flush_held` asks again before the held lines go, so `Say again`, an offer or a slash line wait here as Return does (b2956); the sender keeps what it had.
+        let blocked = match input {
+            chat::Input::Say { text, .. } | chat::Input::SayAgain { text, .. } | chat::Input::SendNow { text, .. } => {
+                self.blocked_command(crate::chat_restart::displayed_user_text(text).as_ref(), cx)
+            }
+            _ => self.blocked_answer(input, cx),
+        };
+        if blocked {
+            self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Blocked in assistant settings"), cx));
+            return false;
+        }
         if self.words_wait() && matches!(input, chat::Input::Say { .. } | chat::Input::SayAgain { .. } | chat::Input::SendNow { .. }) {
             return false;
         }
