@@ -227,10 +227,7 @@ fn plus_list(view: WeakEntity<ChatView>, theme: Theme) -> impl Fn(PopupMenu, &mu
         #[cfg(not(all(windows, not(test))))]
         let menu = attach_window::rows(menu, &view, window, cx);
         // The tools of this Thread and, apart, those that a new Thread would be given.
-        let menu = match view.read_with(cx, |this, cx| this.tools_in_plus(cx)).ok().flatten() {
-            Some(tools) => super::tools_list::plus_rows(menu, window, &tools, view.clone()),
-            None => menu,
-        };
+        let menu = super::tools_list::plus_rows(menu, window, cx, view.clone());
         menu.min_w(px(PLUS_LIST_LEAST))
     }
 }

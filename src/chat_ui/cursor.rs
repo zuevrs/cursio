@@ -1881,16 +1881,21 @@ impl ChatView {
         if !super::strip::tools_to_say(self.tools.as_deref(), self.plain_tools.as_deref(), called.len()) {
             return None;
         }
+        Some(self.tools_snapshot(cx))
+    }
+
+    pub(super) fn tools_snapshot(&self, cx: &App) -> super::tools_list::PlusTools {
+        let called = self.tool_calls.seen();
         let term = self.terminal.read(cx);
         // What the engine said of Cursio's tools not reaching the agent, if it did (`chat::QuietKey::Tools`): the list says it on Cursio's row instead of the count of tools it would give.
         let left_out = term.chat().and_then(|log| log.quiet_of(chat::QuietKey::Tools)).map(|quiet| quiet.reason.clone());
         let who = term.chat().map(|log| log.who.clone()).unwrap_or_default();
         let folder = if self.local { term.cwd.clone() } else { None };
-        Some(super::tools_list::PlusTools {
+        super::tools_list::PlusTools {
             rows: super::tools_list::tool_rows(self.tools_level, called, left_out.as_deref()),
             next: super::initial_chat_tools(folder.as_deref(), &who).1,
             live: self.card_theme.clone(),
-        })
+        }
     }
 
     /// The strip under the card, with no card and no rule, only while it has something to say. What the Thread was given is a chip of the card's row (`given_entries`), a computer whose link is up is
