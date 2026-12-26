@@ -202,3 +202,21 @@ fn a_copy_of_another_version_does_not_stand_in_the_folder_of_this_one() {
     assert!(!wanted.exists());
     assert!(other.is_dir(), "the copy of another version is not this check's to take away");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_redirected_program_or_version_folder_never_runs_or_removes_the_other_copy() {
+    use std::os::unix::fs::symlink;
+    let world = world("mac-check-redirect", "Cursio.app", IDENTIFIER);
+    let copy = world.copy(VERSION, &info(IDENTIFIER, "cursio", VERSION), None);
+    let data = world.root.join("personal");
+    std::fs::write(&data, b"keep").unwrap();
+    symlink(&data, copy.join("Contents/MacOS/cursio")).unwrap();
+    assert!(check(&world.root, &world.app, VERSION, 1, never).is_err());
+    assert_eq!(std::fs::read(&data).unwrap(), b"keep");
+    let other = world.root.join("other");
+    std::fs::create_dir_all(other.join("Cursio.app")).unwrap();
+    symlink(&other, copy.parent().unwrap()).unwrap();
+    assert!(check(&world.root, &world.app, VERSION, 1, never).is_err());
+    assert!(other.join("Cursio.app").is_dir());
+}

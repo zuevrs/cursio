@@ -137,9 +137,19 @@ fn executable_name(info: &str) -> Result<String, String> {
     Ok(name)
 }
 
-/// Takes away the copy of `version`, so that the next try copies it again and does not meet the same folder. The folder of a version is the copy's own: nothing else is in it.
+/// A cached copy can outlive the window that made it. Never follow a redirected stage into another app.
+fn real_folder(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|meta| meta.is_dir())
+}
+
+fn whole_copy(root: &Path, app: &Path, version: &str) -> Option<PathBuf> {
+    let copy = staged(root, app, version)?;
+    (real_folder(&stage_dir(root)) && real_folder(copy.parent()?) && real_folder(&copy)).then_some(copy)
+}
+
+/// A failed check may discard only its own copy, after recovering an interrupted backup.
 fn discard(root: &Path, version: &str) {
-    if valid_version(version) {
+    if valid_version(version) && real_folder(&stage_dir(root)) && available(root).is_ok() && restore_backup(root, version).is_ok() {
         let _ = std::fs::remove_dir_all(stage_dir(root).join(version));
     }
 }
@@ -150,26 +160,94 @@ fn held_of(root: &Path, version: &str) -> Option<PathBuf> {
 }
 
 /// Puts the way back that an earlier update kept aside, for the update of `version` that the steps after it can still put back (`replace_keeping`), so that an update that is put back has taken nothing away.
-/// What an earlier try put aside is no one's any more and goes first. True where something was put aside; where it cannot be (the copy has no folder, or the disk refuses) it stays where it is, and the
-/// replacement takes it away as it always did.
-fn put_aside(root: &Path, version: &str) -> bool {
-    let Some(held) = held_of(root, version) else { return false };
-    let _ = std::fs::remove_dir_all(&held);
+fn put_aside(root: &Path, version: &str) -> std::io::Result<bool> {
+    let Some(held) = held_of(root, version) else { return Ok(false) };
+    restore_backup(root, version)?;
     let previous = previous_dir(root);
-    if !std::fs::read_dir(&previous).is_ok_and(|mut entries| entries.next().is_some()) {
-        return false;
+    if !has_backup(root)? {
+        return Ok(false);
     }
-    crate::os_fs::rename_over(&previous, &held).is_ok()
+    if held.try_exists()? {
+        std::fs::remove_dir_all(&held)?;
+    }
+    crate::os_fs::rename_over(&previous, &held)?;
+    Ok(true)
 }
 
-/// Gives the way back that `put_aside` kept for the update of `version` back to where a way back is kept: the update was put back, or its new build did not come up and the old one was. A way back that stands
-/// there now is the newer one, and is not given up for it.
-fn bring_back(root: &Path, version: &str) {
-    let Some(held) = held_of(root, version).filter(|held| held.is_dir()) else { return };
+fn has_backup(root: &Path) -> std::io::Result<bool> {
+    match std::fs::read_dir(previous_dir(root)) {
+        Ok(mut entries) => Ok(entries.next().transpose()?.is_some()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// A crash can leave the only backup in the stage. Never overwrite a newer backup.
+fn restore_backup(root: &Path, version: &str) -> std::io::Result<()> {
+    let Some(held) = held_of(root, version) else { return Ok(()) };
+    if !real_folder(&stage_dir(root)) || !real_folder(&stage_dir(root).join(version)) || !held.try_exists()? || has_backup(root)? {
+        return Ok(());
+    }
+    if !held.symlink_metadata()?.is_dir() {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
     let previous = previous_dir(root);
-    // Only a folder with nothing in it is taken away to make room: `remove_dir` refuses one that holds anything, and then the rename refuses too.
-    let _ = std::fs::remove_dir(&previous);
-    let _ = crate::os_fs::rename_over(&held, &previous);
+    if previous.try_exists()? {
+        std::fs::remove_dir(&previous)?;
+    }
+    crate::os_fs::rename_over(&held, &previous)
+}
+
+fn bring_back(root: &Path, version: &str) {
+    let _ = restore_backup(root, version);
+}
+
+fn available(root: &Path) -> Result<(), String> {
+    let pending = pending_file(root);
+    let meta = match pending.symlink_metadata() {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(crate::io_words::why(&error)),
+    };
+    // The helper waits two minutes for quit and one for launch. An abandoned marker
+    // must not disable later updates forever. Retire it before reusing the stage.
+    let age = meta.modified().ok().and_then(|time| time.elapsed().ok());
+    if meta.is_file() && age.is_some_and(|age| age.as_secs() > 300) {
+        return std::fs::remove_file(pending).map_err(|error| crate::io_words::why(&error));
+    }
+    Err(tr!("another window is putting the new Cursio in its folder, and it has not ended").to_string())
+}
+
+/// Both image installation and in-place updates sweep the stage under the same lock.
+fn prepare_sweep(root: &Path) -> Result<(), String> {
+    let why = |error| crate::io_words::why(&error);
+    // Current markers include a bundle identity. A helper may need even an empty stage
+    // for rollback. Older, version-only markers stay available for the legacy handshake.
+    if crate::os_fs::read_text_up_to(&pending_file(root), 256).is_some_and(|text| text.lines().nth(1).is_some()) {
+        available(root)?;
+    }
+    if !real_folder(&stage_dir(root)) && stage_dir(root).try_exists().map_err(why)? {
+        return Err(why(std::io::ErrorKind::InvalidData.into()));
+    }
+    let entries = match std::fs::read_dir(stage_dir(root)) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(why(error)),
+    };
+    for entry in entries {
+        let entry = entry.map_err(why)?;
+        if !entry.file_type().map_err(why)?.is_dir() {
+            continue;
+        }
+        let name = entry.file_name();
+        let Some(version) = name.to_str() else { continue };
+        let Some(held) = held_of(root, version) else { continue };
+        if held.try_exists().map_err(why)? {
+            available(root)?;
+            restore_backup(root, version).map_err(why)?;
+        }
+    }
+    Ok(())
 }
 
 /// Takes away what `put_aside` kept for the update of `version`, whose new build came up: one way back is kept, and it is the build that ran.
@@ -182,7 +260,7 @@ fn let_go(root: &Path, version: &str) {
 /// Reads what the copy of `version` says it is, and asks its program (`ask`: `says::ask`, or a test's own answer), and compares the language it speaks with `ours`. A copy that is not there, that
 /// is another app or another version than the one that was meant, or that cannot say who it is, is no build to start: it is taken away, and the words say why.
 pub fn check(root: &Path, app: &Path, version: &str, ours: u32, ask: impl FnOnce(&Path) -> Result<Said, String>) -> Result<Checked, String> {
-    let copy = staged(root, app, version).filter(|copy| copy.is_dir()).ok_or_else(|| tr_f!("the new build {version} is not in its folder", version = version))?;
+    let copy = whole_copy(root, app, version).ok_or_else(|| tr_f!("the new build {version} is not in its folder", version = version))?;
     let said = read_copy(&copy, app, version).and_then(|program| ask(&program)).and_then(|said| {
         if said.version == version {
             Ok(said)
@@ -202,7 +280,11 @@ pub fn check(root: &Path, app: &Path, version: &str, ours: u32, ask: impl FnOnce
 /// What the `Info.plist` of the copy says, set against what the build that was meant and the app that runs are: the version that was meant, and the identifier of the app that runs (its
 /// own when it can be read, and `IDENTIFIER` otherwise, so that another app is never put where Cursio is). Gives the program to ask.
 fn read_copy(copy: &Path, app: &Path, version: &str) -> Result<PathBuf, String> {
-    let info = crate::os_fs::read_text_up_to(&copy.join("Contents").join("Info.plist"), 1 << 20).ok_or_else(|| tr!("the new Cursio has no readable Info.plist").to_string())?;
+    let info_path = copy.join("Contents/Info.plist");
+    if !real_folder(&copy.join("Contents")) || !info_path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+        return Err(tr!("the new Cursio has no readable Info.plist").to_string());
+    }
+    let info = crate::os_fs::read_text_up_to(&info_path, 1 << 20).ok_or_else(|| tr!("the new Cursio has no readable Info.plist").to_string())?;
     let said = plist::string_of(&info, "CFBundleShortVersionString").unwrap_or_default();
     if said != version {
         return Err(tr_f!("the new Cursio says it is {said}, not {version}", said = if said.is_empty() { "nothing" } else { said.as_str() }, version = version));
@@ -214,5 +296,9 @@ fn read_copy(copy: &Path, app: &Path, version: &str) -> Result<PathBuf, String> 
         return Err(tr!("the new app is not Cursio").to_string());
     }
     let program = copy.join("Contents").join("MacOS").join(executable_name(&info)?);
-    if program.is_file() { Ok(program) } else { Err(tr!("the new Cursio has no program in it").to_string()) }
+    if real_folder(&copy.join("Contents/MacOS")) && program.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+        Ok(program)
+    } else {
+        Err(tr!("the new Cursio has no program in it").to_string())
+    }
 }

@@ -381,3 +381,80 @@ fn the_exchange_of_a_mac_swaps_two_folders_in_one_step() {
     let error = (Ops::system().exchange)(&a, &world.root.join("nothing")).unwrap_err();
     assert!(!cannot_exchange(&error), "{error}");
 }
+
+#[test]
+fn interrupted_before_exchange_then_duplicate_and_retry_keep_both_backups() {
+    let world = world_with_a_way_back("mac-interrupted-before");
+    let data = world.root.join("threads");
+    std::fs::write(&data, b"person").unwrap();
+    assert!(super::put_aside(&world.root, VERSION).unwrap());
+    let ops = by_renames();
+    let replaced = replace_keeping_with(&ops, &world.root, &world.app, VERSION).unwrap();
+    assert!(replace_keeping_with(&ops, &world.root, &world.app, VERSION).is_err());
+    assert_eq!(who(&world.backup()), "old");
+    undo_with(&ops, &world.root, &world.app, VERSION, &replaced).unwrap();
+    assert_eq!(who(&world.backup()), "older");
+    assert_eq!(who(&world.app), "old");
+    assert!(undo_with(&ops, &world.root, &world.app, VERSION, &replaced).is_err());
+    assert_eq!(who(&world.app), "old");
+    assert_eq!(who(&world.backup()), "older");
+    assert_eq!(std::fs::read(data).unwrap(), b"person");
+    replace_keeping_with(&ops, &world.root, &world.app, VERSION).unwrap();
+    assert_eq!(who(&world.app), "new");
+}
+
+#[test]
+fn interrupted_exchange_can_roll_back_even_when_exchange_becomes_unavailable() {
+    let world = world_with_a_way_back("mac-interrupted-exchange");
+    let ops = Ops { exchange: swapped, rename: refused };
+    let replaced = replace_keeping_with(&ops, &world.root, &world.app, VERSION).unwrap();
+    assert_eq!(replaced.previous, world.stage());
+    undo_with(&by_renames(), &world.root, &world.app, VERSION, &replaced).unwrap();
+    assert_eq!(who(&world.app), "old");
+    assert_eq!(who(&world.stage()), "new");
+    assert_eq!(who(&world.backup()), "older");
+}
+
+#[test]
+fn a_restart_in_progress_excludes_another_exchange() {
+    let world = world_with_a_way_back("mac-pending-restart");
+    let pending = super::pending_file(&world.root);
+    std::fs::write(&pending, VERSION).unwrap();
+    assert!(replace_keeping_with(&by_renames(), &world.root, &world.app, VERSION).is_err());
+    assert_eq!(who(&world.app), "old");
+    assert_eq!(who(&world.backup()), "older");
+    assert_eq!(who(&world.stage()), "new");
+    std::fs::remove_file(pending).unwrap();
+    replace_keeping_with(&by_renames(), &world.root, &world.app, VERSION).unwrap();
+}
+
+#[test]
+fn abandoned_restart_restores_the_only_backup_before_a_different_version_sweeps() {
+    let world = world_with_a_way_back("mac-abandoned-restart");
+    assert!(super::put_aside(&world.root, VERSION).unwrap());
+    let pending = super::pending_file(&world.root);
+    let file = std::fs::File::create(&pending).unwrap();
+    file.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86400)).unwrap();
+    drop(file);
+    super::prepare_sweep(&world.root).unwrap();
+    std::fs::remove_dir_all(super::stage_dir(&world.root)).unwrap();
+    assert!(!pending.exists());
+    assert_eq!(who(&world.backup()), "older");
+    assert_eq!(who(&world.app), "old");
+}
+
+#[test]
+fn an_unusable_backup_destination_stops_before_exchange_and_can_be_repaired() {
+    let world = world_with_a_way_back("mac-backup-blocked");
+    let held = held_of(&world.root, VERSION).unwrap();
+    std::fs::write(&held, b"unrelated").unwrap();
+    let ops = Ops { exchange: swapped, rename: renamed };
+    assert!(replace_keeping_with(&ops, &world.root, &world.app, VERSION).is_err());
+    assert_eq!(std::fs::read(&held).unwrap(), b"unrelated");
+    assert_eq!(who(&world.app), "old");
+    assert_eq!(who(&world.backup()), "older");
+    assert_eq!(who(&world.stage()), "new");
+    std::fs::remove_file(held).unwrap();
+    replace_keeping_with(&ops, &world.root, &world.app, VERSION).unwrap();
+    assert_eq!(who(&world.backup()), "old");
+}

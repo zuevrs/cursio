@@ -258,3 +258,44 @@ fn a_window_that_waits_for_the_stage_takes_the_copy_that_the_other_window_made_a
     assert_eq!(got, expected);
     assert!(world.log().is_empty(), "the copy that stood whole was taken, and no program was started: {:?}", world.log());
 }
+
+#[test]
+fn failed_copy_then_check_exchange_rollback_and_retry_in_a_private_folder() {
+    use super::kit::put_app;
+    use super::swap::{replace_keeping, undo};
+    use crate::win_install::says::Said;
+    let mut world = world("mac-stage-restart-retry", &[]);
+    let own = world.base.join("My Apps");
+    world.app = own.join("Cursio.app");
+    let other = world.base.join("Other Apps");
+    let image = PathBuf::from(format!("{}.contents", world.dmg.display()));
+    put_app(&own, "Cursio.app", "1.0", 1);
+    put_app(&other, "Cursio.app", "1.0", 1);
+    put_app(&image, "Cursio.app", VERSION, 1);
+    let seal = |app: &Path| app.join("Contents/_CodeSignature/CodeResources");
+    std::fs::create_dir_all(seal(&world.app).parent().unwrap()).unwrap();
+    std::fs::write(seal(&world.app), b"original").unwrap();
+    std::fs::create_dir_all(&world.root).unwrap();
+    let data = world.root.join("threads");
+    std::fs::write(&data, b"keep").unwrap();
+    let programs = |how| world.programs(Hdiutil { refuses: false, busy: 0 }, how);
+    assert!(world.stage(&programs(Ditto::Fails)).is_err());
+    assert!(!staged(&world.root, &world.app, VERSION).unwrap().exists());
+    let copy = world.stage(&programs(Ditto::Copies)).unwrap();
+    assert!(super::check(&world.root, &world.app, VERSION, 1, |_| Err("interrupted".into())).is_err());
+    assert!(!copy.exists());
+    assert_eq!(std::fs::read(seal(&world.app)).unwrap(), b"original");
+    assert!(!super::previous_dir(&world.root).exists());
+    world.stage(&programs(Ditto::Copies)).unwrap();
+    let checked = super::check(&world.root, &world.app, VERSION, 1, |_| Ok(Said { version: VERSION.into(), wire: 1 })).unwrap();
+    let replaced = replace_keeping(&world.root, &world.app, &checked.version).unwrap();
+    assert_eq!(std::fs::read(seal(&replaced.previous)).unwrap(), b"original");
+    undo(&world.root, &world.app, VERSION, &replaced).unwrap();
+    assert_eq!(std::fs::read(seal(&world.app)).unwrap(), b"original");
+    assert_eq!(world.stage(&programs(Ditto::Fails)).unwrap(), copy);
+    let again = replace_keeping(&world.root, &world.app, VERSION).unwrap();
+    assert_eq!(std::fs::read(seal(&again.previous)).unwrap(), b"original");
+    assert_eq!(std::fs::read(data).unwrap(), b"keep");
+    assert!(other.join("Cursio.app/Contents/MacOS/cursio").is_file());
+    assert!(!seal(&other.join("Cursio.app")).exists());
+}

@@ -186,15 +186,17 @@ fn its_turn(root: &Path, copy: &Path, wait: Duration) -> Turn {
 
 /// Takes away what an earlier try left that nothing holds: every stage (the folder keeps one copy, and this try is making it), and the folders that were made to attach an image at (an image that is
 /// still attached there is let go first, and a folder that is still not empty after that is left).
-pub(super) fn sweep(programs: &Programs, root: &Path) {
+pub(super) fn sweep(programs: &Programs, root: &Path) -> Result<(), String> {
+    super::prepare_sweep(root)?;
     let _ = std::fs::remove_dir_all(stage_dir(root));
-    let Ok(entries) = std::fs::read_dir(install_dir(root)) else { return };
+    let Ok(entries) = std::fs::read_dir(install_dir(root)) else { return Ok(()) };
     for entry in entries.flatten() {
         if entry.file_name().to_string_lossy().starts_with("mount-") && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             detach(programs, &entry.path());
             let _ = std::fs::remove_dir(entry.path());
         }
     }
+    Ok(())
 }
 
 /// How long a window waits for another that is putting the new build in the stage before it says so: the stage has one maker at a time, as the download has (`update_check::download`), because the
@@ -226,7 +228,7 @@ pub(super) fn stage_waiting(programs: &Programs, root: &Path, app: &Path, versio
         Turn::Busy => return Err(tr!("another window is putting the new Cursio in its folder, and it has not ended").to_string()),
         Turn::Failed(error) => return Err(made(error)),
     };
-    sweep(programs, root);
+    sweep(programs, root)?;
     let unique = format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
     let (mount, incoming) = (install_dir(root).join(format!("mount-{unique}")), stage_dir(root).join(format!(".incoming-{unique}")));
     let inside = incoming.join(copy.file_name().unwrap_or_default());

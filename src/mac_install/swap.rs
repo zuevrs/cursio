@@ -91,7 +91,17 @@ pub fn replace_keeping(root: &Path, app: &Path, version: &str) -> Result<Replace
 }
 
 pub(super) fn replace_keeping_with(ops: &Ops, root: &Path, app: &Path, version: &str) -> Result<Replaced, String> {
-    let aside = put_aside(root, version);
+    // A second press may have passed the window check before the first exchange consumed the copy.
+    let busy = || tr!("another window is putting the new Cursio in its folder, and it has not ended").to_string();
+    let _turn = crate::update_check::download::take(&super::install_dir(root)).map_err(|error| why(&error))?.ok_or_else(busy)?;
+    super::available(root)?;
+    if super::whole_copy(root, app, version).is_none() {
+        return Err(tr_f!("the new build {version} is not in its folder", version = version));
+    }
+    if !super::real_folder(app) {
+        return Err(tr_f!("the old Cursio could not be moved aside: {why}", why = why(&io::ErrorKind::NotFound.into())));
+    }
+    let aside = put_aside(root, version).map_err(|error| why(&error))?;
     let replaced = replace_with(ops, root, app, version);
     if aside && replaced.is_err() {
         bring_back(root, version);
@@ -143,6 +153,11 @@ pub fn undo(root: &Path, app: &Path, version: &str, replaced: &Replaced) -> Resu
 pub(super) fn undo_with(ops: &Ops, root: &Path, app: &Path, version: &str, replaced: &Replaced) -> Result<(), String> {
     let new = staged(root, app, version).ok_or_else(|| tr!("the version of the new Cursio is not one that can be put in a folder").to_string())?;
     let stuck = |error: io::Error| tr_f!("the old Cursio could not be put back ({why}); it is in {place}", why = why(&error), place = replaced.previous.display());
+    // After rollback previous may already name the build before the update. A repeated
+    // undo must not exchange that backup with the restored app or overwrite a later stage.
+    if replaced.previous != new && new.try_exists().map_err(stuck)? {
+        return Err(stuck(io::ErrorKind::AlreadyExists.into()));
+    }
     // The restart's last check can ask again after another attempt has swept the empty stage.
     let restage = |from: &Path| {
         if let Some(folder) = new.parent() {
@@ -161,12 +176,27 @@ pub(super) fn undo_with(ops: &Ops, root: &Path, app: &Path, version: &str, repla
             Ok(())
         }
         Err(error) if cannot_exchange(&error) => {
-            restage(app).map_err(stuck)?;
+            // A failed move to previous left the running build's backup in the stage itself.
+            // Use a free sibling, as the detached helper does, without overwriting either bundle.
+            let destination = if replaced.previous == new {
+                let moving = new.with_extension("app.moving");
+                if moving.try_exists().map_err(stuck)? {
+                    return Err(stuck(io::ErrorKind::AlreadyExists.into()));
+                }
+                (ops.rename)(app, &moving).map_err(stuck)?;
+                moving
+            } else {
+                restage(app).map_err(stuck)?;
+                new.clone()
+            };
             (ops.rename)(&replaced.previous, app).map_err(|error| {
                 // The place of the app must not stay empty: the new build, which is the one that was in it, goes back there.
-                let _ = (ops.rename)(&new, app);
+                let _ = (ops.rename)(&destination, app);
                 stuck(error)
             })?;
+            if destination != new {
+                let _ = restage(&destination);
+            }
             bring_back(root, version);
             Ok(())
         }

@@ -277,7 +277,8 @@ pub fn carry_out(out: &Outside, plan: &Plan, agreed: Agreed) -> Result<Placed, S
     let version = plan.source.version.clone().ok_or(Stop::SourceChanged)?;
     let _turn = take_stage(out)?;
     // What an earlier try left that nothing holds is taken away first, as the stage of an update does: the stage keeps one copy, and this is making it.
-    sweep(out.programs, out.root);
+    super::available(out.root).map_err(Stop::Failed)?;
+    sweep(out.programs, out.root).map_err(Stop::Failed)?;
     make_copy(out, plan, &version)?;
     let after = |stop: Stop| {
         discard(out.root, &version);
