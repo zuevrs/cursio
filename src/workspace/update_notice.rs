@@ -133,6 +133,8 @@ fn updating_word(theme: &Theme, id: impl Into<gpui_kit::ElementId>) -> gpui_kit:
 pub(super) fn forget_names() {
     probe::forget_named("update-card");
     probe::forget_named("update-list");
+    probe::forget_named("side-agent-update");
+    probe::forget_exact("side-update-list");
     probe::forget_exact("update-mark");
     probe::forget_named("update-mark-");
     probe::forget_named("whats-new");
@@ -433,6 +435,15 @@ pub(super) fn detail_drawn(rows: &[Newer]) -> String {
     match rows {
         [_] => detail(rows),
         _ => rows.iter().map(|row| format!("{} {}", row.name, row.newest).replace(' ', "\u{a0}")).collect::<Vec<_>>().join(", "),
+    }
+}
+
+fn preserve_installs(before: &[update_check::agents::AgentLook], current: &[update_check::agents::AgentLook], asked: &mut [update_check::agents::AgentLook]) {
+    for look in asked {
+        let Some(now) = current.iter().find(|item| item.key == look.key) else { continue };
+        if before.iter().any(|old| old.key == look.key && old.installed != now.installed) {
+            look.installed.clone_from(&now.installed);
+        }
     }
 }
 
@@ -843,7 +854,8 @@ impl Workspace {
     /// answer to the press. Share the daily agent pass, including its limit on failed looks and its waiting
     /// for busy agents. Never replace a pass in flight or reload an earlier record over the window's own.
     pub(super) fn check_due_agents(&mut self, now: u64, cx: &mut Context<Self>) {
-        if self.update.dirs.is_empty() || self.update.task.as_ref().is_some_and(|task| !task.is_ready())
+        if self.machine.is_some() || !self.config.check_updates() || self.update.dirs.is_empty()
+            || self.update.task.as_ref().is_some_and(|task| !task.is_ready())
             || !update_check::agents::due(&self.update.record, now)
         {
             return;
@@ -908,7 +920,7 @@ impl Workspace {
                     // agent may have started to work while the one before was looked at, so each look waits as the first did, out of the same
                     // ten minutes; a pass that has to give up leaves no trace, and the next start makes it again.
                     // The places as they are now: the shell may have said folders since the window began (`Notice::places`).
-                    let Ok(places) = this.update(cx, |this, _| this.update.places()) else { return };
+                    let Ok((places, before)) = this.update(cx, |this, _| (this.update.places(), this.update.record.agents.clone())) else { return };
                     let candidates = cx.background_executor().spawn(async move { update_check::agents::candidates(&places) }).await;
                     let (mut looks, mut ways, mut files) = (Vec::new(), Vec::new(), Vec::new());
                     for candidate in candidates {
@@ -949,7 +961,10 @@ impl Workspace {
                     // What was found is put into the record as the window has it now: what the person did while the looks went on (`Later`)
                     // is theirs and stays.
                     let _ = this.update(cx, |this, cx| {
-                        let record = update_check::agents::learn_with(this.update.record.clone(), &looks, &ways, update_check::now());
+                        // A vendor reply can predate an install in this window. Keep
+                        // its feed answer but never roll back the verified local version.
+                        let mut record = update_check::agents::learn_with(this.update.record.clone(), &looks, &ways, update_check::now());
+                        preserve_installs(&before, &this.update.record.agents, &mut record.agents);
                         this.update_learn(update_check::reread::learn_files(record, &files), true, cx);
                     });
                 }
@@ -1009,10 +1024,11 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The switch of Settings, About changed. Off: the mark goes at once and what was found is let go. On: the next start or
-    /// an explicit check asks again.
+    /// The switch of Settings, About changed. Off: the mark goes at once and what was found is let go. On: start a due agent check.
     pub(super) fn update_switched(&mut self, on: bool, cx: &mut Context<Self>) {
-        if !on {
+        if on && self.machine.is_none() {
+            self.check_due_agents(update_check::now(), cx);
+        } else if !on {
             self.update_download_forget(cx);
             self.update.forget();
             cx.notify();
@@ -1022,6 +1038,87 @@ impl Workspace {
     /// What the notice tells: the rows of the list, none when the switch is off or this is the window of another computer.
     pub(super) fn update_rows(&self) -> &[Newer] {
         if self.machine.is_some() || !self.config.check_updates() { &[] } else { &self.update.rows }
+    }
+
+    /// Keep the individual actions outside the filter and the configurable chrome.
+    /// The list button stays in reach even when the marks scroll off the edge.
+    pub(super) fn sidebar_agent_updates(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let rows = self.update_rows();
+        if !rows.iter().any(|row| row.action.agent().is_some()) {
+            return None;
+        }
+        let theme = self.theme;
+        let mut strip = div().id("side-agent-updates").flex().flex_1().min_w_0().overflow_x_scroll();
+        for row in rows {
+            let Some(key) = row.action.agent() else { continue };
+            let tail = self.sidebar_agent_tail(row, key);
+            let (icon, ink, action) = match tail {
+                Tail::Going => (assets::CALENDAR_CLOCK, theme.text, tr!("Updating")),
+                Tail::Waiting => (assets::CALENDAR_CLOCK, theme.text_dim, tr!("Waiting")),
+                Tail::Done => (assets::CHECK, theme.ok, tr!("Updated")),
+                Tail::Terminal => (assets::TERMINAL, theme.warn, tr!("Open in Terminal")),
+                Tail::Button => (assets::ARROW_DOWN, theme.text, row.action.label().unwrap_or(tr!("Updates"))),
+            };
+            let detail = self.update_versions_line(row);
+            let mut label = format!("{action} · {} · {detail}", row.name);
+            if let Some(sessions) = self.agent_update_sessions_line(key, cx) {
+                label.push_str(" · ");
+                label.push_str(&sessions);
+            }
+            let expected = row.clone();
+            let id = SharedString::from(format!("side-agent-update-{key}"));
+            let button = div()
+                .id(id.clone())
+                .role(gpui_kit::Role::Button)
+                .aria_label(SharedString::from(label.clone()))
+                .flex_none().flex().items_center().justify_center()
+                .h(px(crate::design::rhythm::CONTROL)).w(px(38.0)).shaped(Form::Tile).cursor_pointer()
+                .child(crate::welcome_ui::agent_tile(theme, &row.name, 18.0, None))
+                .child(glyph(icon, 12.0, ink))
+                .tooltip(widgets::tip_of(label, None, theme));
+            let button = controls::lit_on(button, ElementId::from(id), false, Form::Tile.corner(), Tone::Ground, &theme, window, cx)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.sidebar_agent_press(&expected, window, cx);
+                }));
+            strip = strip.child(probe::named(button, move || format!("side-agent-update-{key}")));
+        }
+
+        let list = controls::icon_button("side-update-list", assets::CHEVRON_UP, theme)
+            .tip(tr!("Updates"), None)
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_update_list(window, cx)));
+        Some(probe::named(
+            div().w_full().h(px(crate::design::rhythm::CONTROL)).flex_none().flex().items_center().px(px(6.0))
+                .child(strip).child(probe::named(list, || "side-update-list".to_string())),
+            || "side-agent-updates".to_string(),
+        ).into_any_element())
+    }
+
+    fn sidebar_agent_tail(&self, row: &Newer, key: &str) -> Tail {
+        if let Some(follow) = self.update.follows.iter().find(|follow| follow.key == key) {
+            return match &follow.stage {
+                update_check::follow::Stage::Over(update_check::follow::Ending::Took { .. }) => Tail::Done,
+                update_check::follow::Stage::Over(_) => Tail::Terminal,
+                update_check::follow::Stage::Typed => Tail::Waiting,
+                _ => Tail::Going,
+            };
+        }
+        self.update_tail(row)
+    }
+
+    fn sidebar_agent_press(&mut self, expected: &Newer, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = expected.action.agent() else { return };
+        let Some(at) = self.update_rows().iter().position(|row| row == expected) else { return };
+        match self.sidebar_agent_tail(expected, key) {
+            Tail::Terminal if !self.agent_update_waits(key) => self.update_terminal_press(at, window, cx),
+            Tail::Button if self.agent_update_button(key) && matches!(expected.action, Action::RunLine { .. }) => {
+                self.update_press(at, window, cx);
+            }
+            _ => {
+                self.update_card_done();
+                self.open_update_list(window, cx);
+            }
+        }
     }
 
     /// How many newer things the mark stands for: the bar has the mark while there is one.
@@ -1756,6 +1853,45 @@ mod entry_tests;
 #[cfg(test)]
 mod room_tests {
     use super::*;
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn the_sidebar_list_follows_the_last_offer_in_a_narrow_window(cx: &mut gpui_kit::TestAppContext) {
+        use crate::workspace::popover_kit::click;
+        use crate::workspace::update_rows_tests::{boxes, drawn, look, open, record};
+        use gpui_kit::AppContext as _;
+        let (_guard, handle, workspace, _) = open(cx, 720.0, "side-offer", record("", vec![look("claude", "2.1.2", "2.1.9")]), true);
+        assert!(drawn(&boxes(cx, handle), "side-agent-update-claude"));
+        click(cx, handle, "", "side-update-list");
+        assert!(drawn(&boxes(cx, handle), "update-list-row-claude"));
+        workspace.update(cx, |ws, cx| ws.update_learn(record("", vec![look("claude", "2.1.9", "2.1.9")]), false, cx));
+        let after = boxes(cx, handle);
+        assert!(!drawn(&after, "side-agent-update-claude") && !drawn(&after, "update-list"));
+    }
+
+    #[test]
+    fn an_install_during_a_pass_keeps_its_version_and_the_next_offer() {
+        use update_check::agents::AgentLook;
+        let look = |installed: &str, newest: &str| AgentLook { key: "claude".into(), installed: installed.into(), newest: newest.into() };
+        let mut asked = [look("2.1.1", "2.1.4")];
+        preserve_installs(&[look("2.1.1", "2.1.2")], &[look("2.1.2", "2.1.2")], &mut asked);
+        assert_eq!(asked, [look("2.1.2", "2.1.4")]);
+        let mut next = [look("2.1.4", "2.1.4")];
+        preserve_installs(&asked, &asked, &mut next);
+        assert_eq!(next[0].installed, "2.1.4");
+    }
+
+    #[test]
+    fn duplicate_observations_leave_one_action_and_none_after_install() {
+        use update_check::agents::AgentLook;
+        let agent = AgentLook { key: "claude".into(), installed: "2.1.2".into(), newest: "2.1.9".into() };
+        let mut record = Record { agents: vec![agent.clone(), agent], ..Record::default() };
+        assert_eq!(agent_rows(&record).len(), 1);
+        for agent in &mut record.agents {
+            agent.installed.clone_from(&agent.newest);
+        }
+        assert!(agent_rows(&record).is_empty());
+    }
 
     /// MENDED to the new fact (design62_blocks_cards_look, his A949e): the versions no longer stand beside a short name in a full list (`versions_beside` is gone: they stand under the
     /// name at every width, so a name is never cut for them either, which is what the old pin was for); what is pinned here instead is the other half of the block's rule, that the list

@@ -97,6 +97,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.agent_update_busy(key) {
+            return;
+        }
         let line: String = line.into();
         let folder = self.current_directory(cx).or_else(crate::procinfo::home);
         // The jump to a newer major line (`vendors::update_feed::Major`) is typed and left: Return is never pressed for it, whatever the person allowed for the other lines.
@@ -175,7 +178,7 @@ impl Workspace {
     /// and so is a tab that was followed.
     pub(super) fn agent_update_in_place(&mut self, key: &'static str, line: &'static str, before: Option<String>, cx: &mut Context<Self>) -> bool {
         let Some(vendor) = crate::vendors::by_key(key) else { return false };
-        if self.update.runs.iter().any(|run| run.key == key && run.state.is_running()) {
+        if self.agent_update_busy(key) {
             return false;
         }
         self.update.follows.retain(|follow| follow.key != key);
@@ -212,7 +215,7 @@ impl Workspace {
         }
         match &came {
             run::State::Done { now } => {
-                self.agent_update_took(key, now);
+                self.agent_update_took(key, now, cx);
                 self.agent_update_noted(key, &Ending::Took { now: now.clone() }, cx);
                 let moments = self.update.done_shown;
                 self.update.runs[at].settle = Some(cx.spawn(async move |this, cx| {
@@ -317,6 +320,7 @@ impl Workspace {
     fn agent_update_settled(&mut self, key: &'static str, cx: &mut Context<Self>) {
         let Some(at) = self.update.runs.iter().position(|run| run.key == key && matches!(run.state, run::State::Done { .. })) else { return };
         self.update.runs.remove(at);
+        self.update_reread(cx);
         let record = self.update.record.clone();
         self.update.learn(record);
         if self.update_rows().is_empty() {
@@ -534,7 +538,7 @@ impl Workspace {
         }
         let ending = follow::ending(self.update.follows[at].before.as_deref(), read);
         match &ending {
-            Ending::Took { now } => self.agent_update_took(self.update.follows[at].key, now),
+            Ending::Took { now } => self.agent_update_took(self.update.follows[at].key, now, cx),
             // A line that ended in a tab and left the agent where it was is no more to be offered for this version than one that ended here (`agent_update_stuck`): the pair is kept, and the row is the
             // Terminal's with the words that say so.
             Ending::DidNotTake { .. } => self.agent_update_stuck(self.update.follows[at].key),
@@ -576,7 +580,7 @@ impl Workspace {
     fn agent_update_polled(&mut self, pane: PaneId, read: Result<String, String>, cx: &mut Context<Self>) -> bool {
         let Some(at) = self.update.follows.iter().position(|follow| follow.pane == pane) else { return false };
         let Some(now) = follow::poll_took(self.update.follows[at].before.as_deref(), read) else { return true };
-        self.agent_update_took(self.update.follows[at].key, &now);
+        self.agent_update_took(self.update.follows[at].key, &now, cx);
         self.agent_update_to(at, Stage::Over(Ending::Took { now }), cx);
         cx.notify();
         false
@@ -584,7 +588,10 @@ impl Workspace {
 
     /// The agent is on another version than the check found: its look in the record and its row say the new one, and the file is written. The row
     /// stays in the list (with its sentence) until the person has seen it, and the rows are made again from the record after that.
-    fn agent_update_took(&mut self, key: &str, now: &str) {
+    fn agent_update_took(&mut self, key: &str, now: &str, cx: &mut Context<Self>) {
+        // The installer can change which copy the shell finds. Use the same
+        // catalogue refresh as a completed command in a visible Terminal.
+        cx.emit(WorkspaceEvent::CommandEnded);
         if let Some(look) = self.update.record.agents.iter_mut().find(|look| look.key == key) {
             look.installed = now.to_string();
         }
@@ -683,6 +690,12 @@ impl Workspace {
         let name = crate::vendors::by_key(key)?.spec().display_name;
         let running = self.agents(cx).iter().any(|agent| agent.name == name && agent.outside.is_none() && agent.gone.is_none());
         running.then(|| tr!("Open sessions keep the old version until they restart.").to_string())
+    }
+
+    fn agent_update_busy(&self, key: &str) -> bool {
+        self.agent_update_waits(key)
+            || self.update.runs.iter().any(|run| run.key == key && run.state.is_running())
+            || self.update.follows.iter().any(|follow| follow.key == key && !follow.stage.is_over())
     }
 
     /// Whether the row of the agent with this key is one that `Update all` has not come to yet.

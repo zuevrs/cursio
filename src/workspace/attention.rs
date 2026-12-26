@@ -539,9 +539,18 @@ impl Workspace {
         let idle = self.config.agent_idle_anywhere();
         let every = Duration::from_millis(if idle == 0 { 1000 } else { (idle * 500).clamp(250, 1000) });
         self._quiet = Some(cx.spawn_in(window, async move |this, cx| {
+            // A window can stay open for days. Share the existing wakeup and
+            // the manual check's daily deadline, backoff and single task.
+            let mut last_check = Instant::now();
             loop {
                 cx.background_executor().timer(every).await;
-                let looked = this.update_in(cx, |this, window, cx| this.look_for_quiet(window, cx));
+                let looked = this.update_in(cx, |this, window, cx| {
+                    if last_check.elapsed() >= Duration::from_secs(300) {
+                        last_check = Instant::now();
+                        this.check_due_agents(crate::update_check::now(), cx);
+                    }
+                    this.look_for_quiet(window, cx);
+                });
                 if looked.is_err() {
                     break;
                 }
