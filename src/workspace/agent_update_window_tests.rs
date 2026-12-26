@@ -383,6 +383,19 @@ fn a_second_press_follows_the_new_tab_and_the_tab_before_it_is_only_a_tab(cx: &m
 
 #[cfg(unix)]
 #[gpui_kit::test]
+fn a_running_installer_keeps_its_tab_on_a_repeat_press(cx: &mut TestAppContext) {
+    let scene = open(cx, "repeat-running");
+    press(cx, &scene, 0);
+    let (pane, terminal) = the_tab(cx, &scene);
+    in_front(cx, &terminal, "claude");
+    let tabs = scene.2.read_with(cx, |ws, _| ws.tabs.len());
+    press(cx, &scene, 0);
+    assert_eq!(scene.2.read_with(cx, |ws, _| ws.tabs.len()), tabs);
+    assert_eq!(follows(cx, &scene), [("claude", pane, Stage::Running)]);
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
 fn the_window_follows_no_tab_it_did_not_open_for_an_update(cx: &mut TestAppContext) {
     let scene = open(cx, "others");
     let before = scene.2.read_with(cx, |ws, _| ws.panes.get(&1).map(|pane| pane.terminal.clone())).expect("the tab of the test");

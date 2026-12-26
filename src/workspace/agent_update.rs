@@ -97,7 +97,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.agent_update_busy(key) {
+        // A fresh tab can supersede a pending line or version read. Keep following a live installer.
+        if self.agent_update_run_busy(key) || self.update.follows.iter().any(|follow| follow.key == key && follow.stage == Stage::Running) {
             return;
         }
         let line: String = line.into();
@@ -692,10 +693,12 @@ impl Workspace {
         running.then(|| tr!("Open sessions keep the old version until they restart.").to_string())
     }
 
+    fn agent_update_run_busy(&self, key: &str) -> bool {
+        self.agent_update_waits(key) || self.update.runs.iter().any(|run| run.key == key && run.state.is_running())
+    }
+
     fn agent_update_busy(&self, key: &str) -> bool {
-        self.agent_update_waits(key)
-            || self.update.runs.iter().any(|run| run.key == key && run.state.is_running())
-            || self.update.follows.iter().any(|follow| follow.key == key && !follow.stage.is_over())
+        self.agent_update_run_busy(key) || self.update.follows.iter().any(|follow| follow.key == key && !follow.stage.is_over())
     }
 
     /// Whether the row of the agent with this key is one that `Update all` has not come to yet.
