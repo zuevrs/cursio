@@ -182,7 +182,14 @@ impl Controller {
                 plain["voice"] = Value::Object(voice.clone());
             }
             voice.insert("can_replay".to_string(), json!(kept));
-            if desk.is_at_rest(thread, now) {
+            // Distinguish outstanding input from an unknown activity report.
+            if lease.is_some() && (desk.acting == Some(desk.epoch)
+                || desk.voice_press == Some(desk.epoch)
+                || desk.slate.pending.as_ref().is_some_and(|ask| now < ask.expires_ms)
+                || desk.slate.ticket.as_ref().is_some_and(|ticket| now < ticket.expires_ms))
+            {
+                voice.insert("working".to_string(), json!(true));
+            } else if desk.is_at_rest(thread, now) {
                 // Nothing is in motion: the front does not take the first words of an order for a person who speaks over the agent at work. What the host did not say is not said here either.
                 voice.insert("working".to_string(), json!(false));
             }
