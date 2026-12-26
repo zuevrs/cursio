@@ -115,6 +115,27 @@ pub(crate) fn card_of(log: &ChatLog, command: Option<&str>) -> Option<&'static V
     vendors::acp_vendor(&command.map(agent_words).unwrap_or_default(), &log.who, omp_rpc)
 }
 
+/// A successful read or a live record identifies the active link even if the
+/// launcher was a wrapper. Before the first probe use the CLI's adapter choice.
+/// Keep this inference local to the panel, away from fork permissions.
+fn own_link(log: &ChatLog, command: Option<&str>) -> bool {
+    if !log.btw.topics.is_empty() || log.btw.history.as_ref().is_some_and(|list| list.why.is_none() && !list.lasting) {
+        return true;
+    }
+    if let Some((prefix, program)) = command.and_then(|line| line.split_once(" -- ")) {
+        let explicit = line::tokens(prefix).iter().any(|word| line::plain(word) == "--omp-rpc");
+        let agent: Vec<_> = line::tokens(program).iter().map(|word| line::plain(word)).collect();
+        if vendors::pi::is_rpc_line(&agent) {
+            return false;
+        }
+        if crate::acp::omp_rpc::resolve_omp_rpc_command(&agent, explicit).is_some() {
+            return true;
+        }
+        return vendors::acp_vendor(&agent, &log.who, false).and_then(|card| card.side).is_some_and(|way| way.answers_itself);
+    }
+    card_of(log, command).and_then(|card| card.side).is_some_and(|way| way.answers_itself)
+}
+
 /// How a side of a Thread is answered when one may be asked: in a fork of its session that another program reads (`Plan`), or by the agent itself, over the program that holds the
 /// Thread (omp's `btw`, `SideWay::answers_itself`), where nothing is forked, started or copied.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,7 +150,7 @@ pub(crate) enum Way {
 /// is the sentence in the place of the answer); every other Thread has the fork (`offer`).
 pub(crate) fn offer_way(thread: &Thread) -> Result<Way, Why> {
     if let Some(log) = thread.log
-        && card_of(log, thread.command).and_then(|card| card.side).is_some_and(|way| way.answers_itself)
+        && own_link(log, thread.command)
     {
         return asked_of_itself(log).map(|()| Way::Own);
     }

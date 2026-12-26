@@ -113,7 +113,21 @@ impl Topic {
     /// belongs. The oldest go when there are more than `MOST_TURNS`.
     fn put(&mut self, turn: Turn) {
         match self.turns.binary_search_by_key(&turn.n, |had| had.n) {
-            Ok(at) => self.turns[at] = turn,
+            // The response to btw can repeat its initial checkpoint after streaming began.
+            // A stale running snapshot must neither rewind text nor reopen a finished turn.
+            Ok(at) => {
+                let old = &mut self.turns[at];
+                if turn.status.over() {
+                    *old = turn;
+                } else if !old.status.over() {
+                    if turn.answer.starts_with(&old.answer) {
+                        old.answer = turn.answer;
+                    }
+                    if old.question.is_empty() {
+                        old.question = turn.question;
+                    }
+                }
+            }
             Err(at) => self.turns.insert(at, turn),
         }
         if self.turns.len() > MOST_TURNS {
@@ -163,11 +177,26 @@ pub struct Log {
 }
 
 impl Log {
+    /// Only a live, definitive refusal rules out a new question. A history
+    /// command can fail separately and a temporary model failure is retryable.
+    pub(crate) fn unavailable(&self) -> Option<&str> {
+        self.refused.as_ref().filter(|failure| failure.lasting).map(|failure| failure.why.as_str())
+            .or_else(|| self.history.as_ref().filter(|list| list.lasting).and_then(|list| list.why.as_deref()))
+    }
+
     /// The log as a telling again of the session leaves it (`Event::Reset`). What the window holds stays, for a card that is open has it and nothing tells it again; but the link may
     /// have been down while omp went on (an answer ended, a question was taken), so the topics here may be older than omp's. `again` moves, and a card that sees it asks omp for the
     /// topics once more: omp lists a running record with its partial answer so that a host that reconnects can rebuild its view.
     pub fn told_again(&mut self) -> Log {
         let mut kept = std::mem::take(self);
+        // A replacement process may have a different command set. Keep the
+        // sequence numbers for pending questions but probe the new link again.
+        if let Some(previous) = &mut kept.refused {
+            previous.lasting = false;
+        }
+        if let Some(previous) = &mut kept.history {
+            previous.lasting = false;
+        }
         kept.again += 1;
         kept.changes += 1;
         kept
@@ -292,3 +321,36 @@ pub fn why_of(text: &str) -> Option<String> {
 
 #[cfg(test)]
 mod twins_tests;
+
+#[cfg(test)]
+mod checkpoint_tests {
+    use super::*;
+
+    #[test]
+    fn replay_during_stream_and_after_completion() {
+        let mut log = Log::default();
+        let checkpoint = Turn { question: "q".into(), ..Turn::default() };
+        log.turn("r", checkpoint.clone(), None);
+        log.turn("r", Turn { answer: "part".into(), ..checkpoint.clone() }, None);
+        log.turn("r", checkpoint.clone(), None);
+        assert_eq!(log.topic("r").unwrap().latest().unwrap().answer, "part");
+        log.turn("r", Turn { answer: "full".into(), status: Status::Complete, ..checkpoint.clone() }, None);
+        log.turn("r", checkpoint, None);
+        let topic = log.topic("r").unwrap();
+        assert!(!topic.running());
+        assert_eq!(topic.latest().unwrap().answer, "full");
+        log.turn("r", Turn { n: 1, question: "next".into(), ..Turn::default() }, None);
+        assert!(log.topic("r").unwrap().running());
+    }
+
+    #[test]
+    fn absence_is_scoped_to_the_live_link() {
+        let mut log = Log::default();
+        log.refuse_with(None, "busy".into(), false);
+        assert!(log.unavailable().is_none());
+        log.refuse_with(None, "unsupported".into(), true);
+        assert!(log.unavailable().is_some());
+        let next = log.told_again();
+        assert!(next.unavailable().is_none());
+    }
+}

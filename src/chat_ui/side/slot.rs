@@ -117,6 +117,20 @@ impl ChatView {
     /// side now (`side_offer`), or the window could not start the pane, nothing is asked and the line that says why is the answer, for the Thread's own quiet line. A Thread of an agent
     /// that answers a side question itself (`Way::Own`, omp's `btw`) is asked in the panel of that question (`ask_btw`) and no fork is made.
     pub(crate) fn ask_beside(&mut self, question: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        // A live refusal from the adapter wins over launch hints. Leave the
+        // draft in the composer. Opening an empty card still reads history.
+        if question.trim().len() > crate::chat::btw::MOST_QUESTION
+            && (self.btw_is_open() || matches!(self.side_offer(cx), Ok(Way::Own)))
+        {
+            return Err(tr!("Shorten the side question and try again.").to_string());
+        }
+        if !question.trim().is_empty()
+            && self.side.open.is_none()
+            && let Some(log) = self.terminal.read(cx).chat()
+            && let Some(reason) = log.btw.unavailable()
+        {
+            return Err(reason.to_owned());
+        }
         if !self.side_is_open()
             && let Some(why) = self.side_refusal(cx)
         {

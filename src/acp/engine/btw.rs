@@ -17,8 +17,12 @@ const NOT_OMP: &str = tr_const!("omp's side questions are not available in this 
 const OLD_OMP: &str = tr_const!("This omp has no side questions. They came with omp 18.6.3.");
 
 /// Whether omp's refusal of a command is the one it gives for a command it has not got (`Unknown command: btw`): that is an omp before 18.6.3.
-fn is_unknown_command(error: &str) -> bool {
-    error.to_ascii_lowercase().contains("unknown command")
+fn is_unknown_command(error: &str, command: &str) -> bool {
+    let error = error.trim();
+    error.eq_ignore_ascii_case("unknown command")
+        || error.split_once(':').is_some_and(|(kind, name)| {
+            kind.trim().eq_ignore_ascii_case("unknown command") && name.trim().eq_ignore_ascii_case(command)
+        })
 }
 
 /// The time of a record, in milliseconds since 1970: a whole number, or one that a program that writes numbers as decimals wrote with a fraction.
@@ -43,18 +47,19 @@ fn turn_of(n: usize, row: &Value) -> side::Turn {
 /// The questions of a record as omp's `btw_record` says it: the record itself is the opening question and `followUps` are the questions that went on from it, in order. The
 /// newest `MOST_TURNS` are the ones that are told, each with its number.
 fn turns_of(record: &Value) -> Vec<side::Turn> {
-    let mut turns = vec![turn_of(0, record)];
-    if let Some(follow_ups) = record.get("followUps").and_then(Value::as_array) {
-        turns.extend(follow_ups.iter().enumerate().map(|(at, row)| turn_of(at + 1, row)));
-    }
-    let skipped = turns.len().saturating_sub(side::MOST_TURNS);
-    turns.split_off(skipped)
+    let rest = record.get("followUps").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let skip = (rest.len() + 1).saturating_sub(side::MOST_TURNS);
+    std::iter::once(record).chain(rest).enumerate().skip(skip).map(|(n, row)| turn_of(n, row)).collect()
 }
 
 impl Engine {
     /// A side question from the window: sent to omp, which answers it from the session as it stands. A topic that it goes on from is named by omp's own id, and nothing that is not
     /// one is sent. Where the Thread is not one of omp's own protocol the window is told so at once, for no answer would come.
     pub(super) fn ask_btw(&mut self, question: String, topic: Option<String>, out: &mut Vec<Out>) {
+        if question.trim().len() > side::MOST_QUESTION {
+            self.window(out, chat::Event::BtwRefused { topic, why: tr!("Shorten the side question and try again.").to_string(), lasting: false });
+            return;
+        }
         let question = side::clean(question.trim(), side::MOST_QUESTION);
         let question = question.trim();
         if question.is_empty() {
@@ -66,7 +71,7 @@ impl Engine {
             return;
         }
         if topic.as_deref().is_some_and(|id| !side::is_id(id)) {
-            self.window(out, chat::Event::BtwRefused { topic: None, why: tr!("That topic is gone.").to_string(), lasting: false });
+            self.window(out, chat::Event::BtwRefused { topic, why: tr!("That topic is gone.").to_string(), lasting: false });
             return;
         }
         out.push(Out::Agent(notice("omp/btw", json!({"question": question, "recordId": topic}))));
@@ -103,8 +108,10 @@ impl Engine {
 
     /// `btw_record`: the topic as it is.
     pub(super) fn btw_record_told(&mut self, update: &Value, out: &mut Vec<Out>) {
-        if let Some(record) = update.get("record") {
-            self.tell_record(record, out);
+        if update.get("record").and_then(|record| self.tell_record(record, out)).is_none() {
+            self.window(out, chat::Event::BtwRefused {
+                topic: None, why: tr!("omp returned an unreadable side answer. Try again.").to_string(), lasting: false,
+            });
         }
     }
 
@@ -128,7 +135,7 @@ impl Engine {
             }
         }
         // An omp that has no list says so in its own word for an unknown command, which is no reason to show: the sentence of the question that it refuses says it.
-        let why = text(update, "error").filter(|error| !is_unknown_command(error)).and_then(side::why_of);
+        let why = text(update, "error").filter(|error| !is_unknown_command(error, "get_btw_history")).and_then(side::why_of);
         self.window(out, chat::Event::BtwHistory { order, why, lasting: false });
     }
 
@@ -138,7 +145,7 @@ impl Engine {
     pub(super) fn btw_refused_told(&mut self, update: &Value, out: &mut Vec<Out>) {
         let topic = text(update, "recordId").filter(|id| side::is_id(id)).map(str::to_string);
         let error = text(update, "error").unwrap_or_default();
-        let lasting = is_unknown_command(error);
+        let lasting = is_unknown_command(error, "btw");
         let why = if lasting {
             tr!(OLD_OMP).to_string()
         } else {
@@ -148,5 +155,79 @@ impl Engine {
             }
         };
         self.window(out, chat::Event::BtwRefused { topic, why, lasting });
+    }
+}
+
+#[cfg(test)]
+mod lifecycle {
+    use super::*;
+    use crate::acp::omp_rpc::OmpRpcBridge;
+    use crate::acp::wire::Message;
+
+    #[test]
+    fn side_frames_during_a_prompt_and_retry() {
+        let mut options = crate::acp::tests::chatty();
+        options.omp_rpc = true;
+        let mut engine = Engine::new(options);
+        let mut out = Vec::new();
+        let mut bridge = OmpRpcBridge::new();
+        bridge.streaming = true;
+        let mut log = chat::ChatLog::default();
+        log.apply(chat::Event::Started);
+        log.apply(chat::Event::Working { doing: None, secs: 0 });
+        let before = log.items.len();
+        engine.ask_btw("why?".into(), None, &mut out);
+        let [Out::Agent(ask)] = out.as_slice() else { panic!("question left the side channel") };
+        let (sent, updates) = bridge.from_engine(ask);
+        assert!(updates.is_empty());
+        let [line] = sent.as_slice() else { panic!("expected one side command") };
+        let request: Value = serde_json::from_str(line).unwrap();
+        assert_eq!(request["type"], "btw");
+        let id = &request["id"];
+        let mut accept = |frame: Value| {
+            let (commands, updates) = bridge.from_rpc(&frame.to_string());
+            assert!(commands.is_empty());
+            for message in updates {
+                let Message::Notice { params, .. } = message else { panic!("main prompt ended") };
+                let mut events = Vec::new();
+                engine.updated(&params, &mut events);
+                for event in events {
+                    let Out::Chat(event) = event else { panic!("unexpected agent traffic") };
+                    log.apply(event);
+                }
+            }
+        };
+        let start = json!({"id":"r1","question":"why?","status":"running","answer":""});
+        accept(json!({"type":"btw_record","record":start}));
+        accept(json!({"type":"btw_delta","recordId":"r1","delta":"one"}));
+        accept(json!({"type":"response","command":"btw","id":id,"success":true,"data":{"record":start}}));
+        accept(json!({"type":"btw_record","record":{"id":"r1","question":"why?","status":"complete","answer":"one two"}}));
+        assert_eq!(log.btw.topic("r1").unwrap().latest().unwrap().answer, "one two");
+        assert!(bridge.streaming);
+        assert_eq!(log.items.len(), before);
+        assert!(log.working.is_some());
+
+        out.clear();
+        engine.ask_btw("next?".into(), Some("r1".into()), &mut out);
+        let [Out::Agent(follow)] = out.as_slice() else { panic!("missing follow-up") };
+        let (frames, _) = bridge.from_engine(follow);
+        let next: Value = serde_json::from_str(&frames[0]).unwrap();
+        let (_, events) = bridge.from_rpc(&json!({"type":"response","command":"btw","id":next["id"],"success":false,"error":"busy"}).to_string());
+        let [Message::Notice { params, .. }] = events.as_slice() else { panic!("missing refusal") };
+        assert_eq!(params["update"]["recordId"], "r1");
+        assert!(!is_unknown_command(params["update"]["error"].as_str().unwrap(), "btw"));
+        assert!(!is_unknown_command("model failed: unknown command in tool", "btw"));
+        assert!(is_unknown_command("Unknown command: btw", "btw"));
+        let (retry, _) = bridge.from_engine(follow);
+        let again: Value = serde_json::from_str(&retry[0]).unwrap();
+        assert_ne!(again["id"], next["id"]);
+        assert_eq!(again["recordId"], next["recordId"]);
+        out.clear();
+        engine.cancel_btw(Some("r1".into()), &mut out);
+        let [Out::Agent(cancel)] = out.as_slice() else { panic!("missing stop") };
+        let (stop, _) = bridge.from_engine(cancel);
+        let cancel: Value = serde_json::from_str(&stop[0]).unwrap();
+        assert_eq!(cancel["type"], "btw_cancel");
+        assert!(bridge.streaming);
     }
 }

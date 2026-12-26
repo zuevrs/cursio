@@ -82,3 +82,21 @@ fn every_other_card_has_the_fork_as_before_and_the_ones_with_no_way_have_none() 
         }
     }
 }
+
+#[test]
+fn the_adapter_of_a_wrapped_program_can_answer_while_busy() {
+    let mut log = log_of("local wrapper", true, false);
+    log.apply(Event::Started);
+    for line in [
+        "cursio acp -- wrapper --mode rpc-ui",
+        "cursio acp -- wrapper --mode=rpc",
+        "cursio acp --omp-rpc -- wrapper",
+    ] {
+        assert_eq!(offer_way(&bare(&log, Some(line))), Ok(Way::Own));
+    }
+    for line in ["cursio acp -- pi --mode rpc", "cursio acp -- wrapper -- --omp-rpc"] {
+        assert_ne!(offer_way(&bare(&log, Some(line))), Ok(Way::Own));
+    }
+    log.btw.listed(Vec::new(), None, false);
+    assert_eq!(offer_way(&bare(&log, None)), Ok(Way::Own));
+}

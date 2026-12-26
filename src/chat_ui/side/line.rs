@@ -63,7 +63,7 @@ pub(super) fn tokens(line: &str) -> Vec<String> {
 }
 
 /// A word without the quotes that were written round it, to be compared with the words of a card.
-fn plain(word: &str) -> String {
+pub(super) fn plain(word: &str) -> String {
     for quote in ['"', '\''] {
         if let Some(inner) = word.strip_prefix(quote).and_then(|rest| rest.strip_suffix(quote)) {
             return inner.to_string();
