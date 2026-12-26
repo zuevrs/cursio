@@ -1558,17 +1558,26 @@ impl Guard {
         let risk = if matches!(request.op, Op::Stop | Op::Pause | Op::Resume) {
             None
         } else {
-            self.gate(&request, facts, now)?
+            self.gate(&request, facts, now).inspect_err(|_| {
+                // A failed live check invalidates queued input even if focus returns.
+                // A permit from an earlier turn cannot cancel the current one.
+                if matches!(request.op, Op::Act | Op::Replay) && epoch == self.epoch {
+                    self.flush();
+                }
+            })?
         };
+        if let Some(risk) = risk
+            && !self.is_approved(&request, risk, now)
+        {
+            return Err(Reason::ApprovalNeeded);
+        }
         if epoch != self.epoch {
             return Err(Reason::Flushed);
         }
-        // What can not be taken back is done once for each yes, and the yes is used up by doing it.
-        if let Some(risk) = risk {
-            if !self.is_approved(&request, risk, now) {
-                return Err(Reason::ApprovalNeeded);
-            }
-            self.approved = None;
+        // Even a plain click can move keyboard focus without changing the frame.
+        // Another input needs its own decision against the resulting window.
+        if matches!(request.op, Op::Act | Op::Replay) {
+            self.flush();
         }
         if request.op == Op::Act {
             self.remember_acted(&request, facts);

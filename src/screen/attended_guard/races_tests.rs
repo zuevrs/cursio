@@ -338,3 +338,37 @@ fn two_agents_that_ask_for_the_window_at_once_leave_one_lease_and_the_other_none
     assert_eq!(denied(with_the_word), Reason::NoLease, "and the word of the other lease is no use");
     assert!(guard.decide(&minimal(Op::Act), &facts(), NOW + 3).is_allowed(), "the lease that was given is still good");
 }
+
+#[test]
+fn a_click_retires_queued_keys_and_questions_but_allows_the_next_step() {
+    let mut guard = held();
+    let click = allowed(&mut guard, Op::Act, NOW);
+    let typing = doing(Op::Act, keys(&["a"]));
+    let Verdict::Allow(queued) = guard.decide(&typing, &facts(), NOW) else { panic!() };
+    assert_eq!(denied(guard.decide(&sends(), &facts(), NOW)), Reason::ApprovalNeeded);
+    let ask = guard.pending(NOW).unwrap();
+    let step = guard.execute(click, &facts(), NOW).unwrap();
+    guard.delivered(step);
+    assert_eq!(guard.approve(ask.id, Channel::Screen, NOW), Err(Reason::NoAsk));
+    assert_eq!(denied_of(guard.execute(queued, &facts(), NOW)), Reason::Flushed);
+    let Verdict::Allow(next) = guard.decide(&typing, &facts(), NOW) else { panic!() };
+    let step = guard.execute(next, &facts(), NOW).unwrap();
+    guard.delivered(step);
+}
+
+#[test]
+fn returning_to_the_same_window_does_not_restore_queued_clicks() {
+    for changed in [
+        host_with(|window| window.foreground = false),
+        host_with(|window| window.frame = "resized".into()),
+        found(Target { reachable: false, ..Target::plain() }),
+    ] {
+        let mut guard = held();
+        let click = allowed(&mut guard, Op::Act, NOW);
+        let keys = allowed(&mut guard, Op::Act, NOW);
+        assert!(guard.execute(keys, &changed, NOW).is_err());
+        assert_eq!(denied_of(guard.execute(click, &facts(), NOW)), Reason::Flushed);
+        let fresh = allowed(&mut guard, Op::Act, NOW);
+        assert!(guard.execute(fresh, &facts(), NOW).is_ok());
+    }
+}
