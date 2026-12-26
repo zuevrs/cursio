@@ -199,6 +199,30 @@ fn a_helper_asked_for_aloud_waits_for_the_press_on_its_card_through_the_whole_co
     assert_eq!((s.voice.borrow().said.len(), spoken().len()), (1, 2), "nothing was said aloud but the answer, and no more words went to a Thread");
 }
 
+#[gpui_kit::test]
+fn leaving_a_voice_offer_for_later_and_reopening_it_keeps_the_same_decision(cx: &mut TestAppContext) {
+    let s = scene(cx, "Claude Code", true);
+    let root = project("hand-recover");
+    records_in(&s, cx);
+    assistant_in(&s, cx, PANE, "Mira", &root, None);
+    s.begin(cx, false);
+    let Said::Offered(op) = the_tool_asks(&s, cx, PANE, &root, "Check the parser") else { panic!("expected an offer") };
+    s.press(cx, 1000, CallPanelEvent::End);
+    let before = card_in(&s, cx, PANE).expect("pending after the call");
+    press_card(&s, cx, "chat-delegate-later");
+    assert!(card_in(&s, cx, PANE).is_none());
+    assert!(waits(&task_of(&s, cx, &op)));
+    press_card(&s, cx, "assistant-space-open-thread");
+    press_card(&s, cx, "chat-foot-chip-agents");
+    press_card(&s, cx, "chat-delegate-show-0");
+    let recovered = card_in(&s, cx, PANE).expect("reopened for review");
+    assert_eq!((recovered.op, recovered.digest), (op.clone(), before.digest));
+    assert!(tasks_of(&s, cx).iter().all(waits));
+    press_card(&s, cx, "chat-delegate-go");
+    assert_eq!(tasks_of(&s, cx).len(), 1);
+    assert!(task_of(&s, cx, &op).child.is_some());
+}
+
 /// Two assistants are called Mira, one in each of two Projects, each in a Thread of its own. The conversation is with the first and stands still when the person goes to the second; the last words of the
 /// recognizer come late and are nobody's; a conversation of the second that begins after the first ended is not spoken to by what the first's recognizer says late. Each card hands over its own work, in its own
 /// Project, with its own model, to its own Thread, and a card that was not pressed waits as it was.

@@ -163,7 +163,8 @@ impl ChatView {
     /// What the window says, with the saved view taken the first time that there is something to take it for. Only the frame asks (`space_up`).
     fn page_now(&mut self, cx: &App) -> Option<Given> {
         let wanted = !self.assistant_page.restored || !self.assistant_page.away;
-        let given = self.space_given(wanted, cx);
+        // Keep the binding and saved tab while the composer owns a decision, even after a call ends.
+        let given = self.space_given(wanted && !self.delegate_pending(cx), cx);
         let target = given.as_ref().and_then(|page| page.target.clone());
         if self.assistant_page.target != target {
             self.assistant_page.confirmation.cancel();

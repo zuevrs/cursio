@@ -385,6 +385,7 @@ impl Workspace {
                     this.say_for(target, tr!("Message skipped: finish the draft in this Thread first").to_string(), true, SETTLED, cx);
                     return;
                 }
+                this.space_conversation(target, &sendable.to, cx);
                 let accepted = chat.update(cx, |chat, cx| {
                     if keyboard_here {
                         chat.add_text(&message, window, cx);

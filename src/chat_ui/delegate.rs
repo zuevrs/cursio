@@ -214,6 +214,13 @@ impl ChatView {
         self.delegate.source.as_ref().map(|source| source(cx)).unwrap_or_default()
     }
 
+    /// Only a decision that would actually be drawn takes precedence over the assistant page.
+    pub(super) fn delegate_pending(&self, cx: &App) -> bool {
+        let view = self.delegation(cx);
+        view.offers.iter().any(|offer| !self.delegate.later.contains(&offer.key))
+            || view.keep.as_ref().is_some_and(|keep| !self.delegate.kept.contains(&keep.grant))
+    }
+
     /// The card over the field, or none where none stands (a question of the agent's has the place, or one of the kinds that come first in `over_order` does). The tray of a chip stands over it
     /// and not over its words, so the box of the card is measured: the Thread is drawn again where that box changed, and where the card is gone.
     pub(super) fn delegate_strip(&mut self, asking: bool, cx: &mut Context<Self>) -> Option<AnyElement> {

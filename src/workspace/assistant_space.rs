@@ -235,6 +235,15 @@ impl Workspace {
         }
     }
 
+    /// A draft can arrive before the first frame restores the page. Cancel the queued
+    /// request for Overview as well as leaving a page already on screen.
+    pub(super) fn space_conversation(&mut self, pane: PaneId, assistant: &AssistantId, cx: &mut Context<Self>) {
+        self.assistants.asked.borrow_mut().remove(&pane);
+        let tab = self.assistants.views.borrow().get(assistant).unwrap_or_default().tab;
+        self.assistants.views.borrow_mut().set(assistant, View { tab, away: true });
+        self.space_leave(pane, cx);
+    }
+
     /// The conversation is what the Thread of `pane` shows.
     pub(super) fn space_leave(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         if let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) {
@@ -509,9 +518,7 @@ impl Workspace {
     fn space_open_conversation(&mut self, pane: PaneId, tie: &super::assistants::Of, binding_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         // The row of the Thread that this page stands in, before its agent has said which conversation it is, names no tie: it can only mean going on into this Thread.
         if binding_id.is_empty() {
-            let tab = self.assistants.views.borrow().get(&tie.assistant).unwrap_or_default().tab;
-            self.assistants.views.borrow_mut().set(&tie.assistant, View { tab, away: true });
-            return self.space_leave(pane, cx);
+            return self.space_conversation(pane, &tie.assistant, cx);
         }
         self.open_bound_thread(&tie.assistant, &tie.project, binding_id, window, cx);
     }
@@ -605,9 +612,7 @@ impl Workspace {
                 self.close_pane_by_id(opened, window, cx);
                 return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
             }
-            let tab = self.assistants.views.borrow().get(assistant).unwrap_or_default().tab;
-            self.assistants.views.borrow_mut().set(assistant, View { tab, away: true });
-            self.space_leave(opened, cx);
+            self.space_conversation(opened, assistant, cx);
             self.focus_pane(opened, window, cx);
         } else {
             self.space_says(tr_f!("{name} could not be opened", name = one.name), cx);
