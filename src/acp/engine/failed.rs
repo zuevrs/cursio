@@ -167,7 +167,8 @@ impl Engine {
     /// Check before busy and transport retries. A signed-out response can
     /// contain an incidental retry hint, even after the agent did some work.
     pub(super) fn retry_unless_signed_out(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) -> Option<Result<Value, Failure>> {
-        if result.as_ref().is_err_and(|failure| self.expired_login(failure)) {
+        // During backoff let try_again discard duplicate replies before interpreting their errors.
+        if self.again.waiting.is_none() && result.as_ref().is_err_and(|failure| self.expired_login(failure)) {
             self.again.finish();
             return Some(result);
         }

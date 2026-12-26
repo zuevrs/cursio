@@ -2076,6 +2076,10 @@ impl Engine {
     }
 
     pub(super) fn gone(&mut self, code: Option<i32>, out: &mut Vec<Out>) {
+        // EOF carries no receipt. A refused prompt still in backoff was never accepted.
+        if matches!(self.phase, Phase::Turn(_)) && self.again.sent_words().is_some() && self.again.waiting.is_none() && self.cancelling.is_none() {
+            self.warn_uncertain(out);
+        }
         // A start that was being counted was the ended process's.
         self.restarting = None;
         // The door was for the process that ended, and what the tool that asks the person held for it is no longer asked for.
