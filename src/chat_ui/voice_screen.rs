@@ -26,9 +26,7 @@ const HEAD: f32 = 36.0;
 const RING_GAP: f32 = 3.0;
 /// How wide the lists are at the least: their rows are short, and a list that is no wider than they are looks cut.
 const LIST_LEAST: f32 = 220.0;
-/// How much of the window's height the picture may take, as a share of it, and the least it is given.
-const PICTURE_SHARE: f32 = 0.52;
-const PICTURE_LEAST: f32 = 140.0;
+mod layout;
 
 // ---- what the screen says (pure) ---------------------------------------------------------------------------------------------
 
@@ -196,10 +194,27 @@ impl ChatView {
         self.screen_call().is_some() || self.call.as_ref().is_some_and(|model| matches!(model.what, What::Call { .. }))
     }
 
-    /// What the middle of the screen shows, where it is up: the screen stands and a conversation is tied to the Thread. Where it is up the middle takes the place of the list and holds the
-    /// question that the person is asked about a step.
+    /// Keep a screen decision reachable even while reading. Other decisions need the Thread.
     pub(super) fn voice_middle_state(&self, cx: &Context<Self>) -> Option<share::Voice> {
-        self.voice_state(cx).filter(|_| self.in_conversation())
+        let voice = self.voice_state(cx)?;
+        self.show_call_picture(&voice, cx).then_some(voice)
+    }
+
+    fn show_call_picture(&self, voice: &share::Voice, cx: &App) -> bool {
+        if self.screen_call().is_none() {
+            return false;
+        }
+        if voice.asking.is_some() {
+            return true;
+        }
+        let reading = self.call_transcript_open() || self.find.is_open() || self.link_ask.is_some()
+            || self.terminal.read(cx).chat().is_none_or(|log| log.asked().is_some());
+        match self.call.as_ref().map(|model| &model.what) {
+            Some(What::Call { snapshot }) => call_stage::takes_middle(
+                snapshot.phase, snapshot.ask_waits, reading || self.call_shown.contains(&snapshot.call.0),
+            ),
+            _ => !reading,
+        }
     }
 
     /// The head of the screen and, where a conversation is tied to the Thread, its middle: none where the screen is not up (and then what it held is let go of).
@@ -211,8 +226,8 @@ impl ChatView {
         };
         forget_named("voice-");
         let head = self.voice_head(margin, &voice, cx);
-        if !self.in_conversation() {
-            // No conversation has begun: the person has the head to pause, stop or change the window from, and the Thread keeps its list. No picture is held for it.
+        if !self.show_call_picture(&voice, cx) {
+            // The Thread is visible: the person has the head to pause, stop or change the window from, and the Thread keeps its list. No picture is held for it.
             give_back(keep(&owner, None).1, window, cx);
             return Some((head, None));
         }
@@ -252,7 +267,7 @@ impl ChatView {
         let view = cx.entity().downgrade();
         let name = self.addressee(cx).map_or_else(|| voice.agent.clone(), |one| one.name);
         let who = div()
-            .flex_none()
+            .max_w(px(self.foot_width() * 0.25))
             .min_w_0()
             .flex()
             .items_center()
@@ -305,9 +320,20 @@ impl ChatView {
         // Reopening the menu after granting control counts as taking over the mouse.
         // Ask for control and focus together only when the person chooses that row.
         let handoff = if self.can_hand_over_share(call) { share::with(|ui| ui.work_and_front(&owner)) } else { None };
-        let rows = access_rows(view, voice, handoff, theme);
+        let rows = access_rows(view, voice, call, handoff, theme);
         let access_button = named(widgets::list_button("voice-access-list", access_button, Anchor::TopRight, rows, tip), || "voice-access".to_string());
 
+        let scope = voice.scope.clone();
+        let paused = voice.paused.is_some();
+        let label = if paused { tr!("Resume") } else { tr!("Pause") };
+        let pause = self.voice_chip("voice-toggle-button", label, theme.text, cx)
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                let Some(now) = this.voice_state(cx) else { return };
+                let owner = this.share_owner(cx);
+                if now.scope == scope && now.paused.is_some() == paused && share::with(|ui| ui.call_of(&owner)) == call {
+                    this.voice_command(if paused { share::Command::Resume } else { share::Command::Pause }, window, cx);
+                }
+            }));
         let line = div()
             .w_full()
             .h(px(HEAD))
@@ -319,11 +345,11 @@ impl ChatView {
             .gap(px(S3))
             .text_size(px(THREAD_META))
             .text_color(theme.text)
-            .child(who)
-            .child(divide)
+            .when(self.foot_width() >= 500.0, |row| row.child(who).child(divide))
             .child(target)
             .child(div().flex_1().min_w_0())
-            .child(access_button);
+            .child(access_button)
+            .child(named(pause, || "voice-toggle".to_string()));
         named(in_column(line), || "voice-head".to_string()).into_any_element()
     }
 
@@ -349,11 +375,12 @@ impl ChatView {
     fn voice_middle(&self, margin: f32, voice: &share::Voice, owner: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let dim = dim(theme);
+        let height = f32::from(crate::scale::viewport(window).height);
+        let preview = layout::preview_height(height, voice.asking.is_some());
         let mut middle = div().flex_1().min_h_0().w_full().px(px(margin)).flex().flex_col().items_center().justify_center().gap(px(S3)).overflow_hidden();
-        middle = match voice.frame.as_ref() {
+        middle = match voice.frame.as_ref().filter(|_| preview > 0.0) {
             Some(frame) => {
-                let height = f32::from(crate::scale::viewport(window).height);
-                let room = (self.foot_width().max(1.0), (height * PICTURE_SHARE).max(PICTURE_LEAST));
+                let room = (self.foot_width().max(1.0), preview);
                 let size = picture_size(frame, room);
                 let source = crate::picture_cache::source_of_bytes(&image_of(owner, frame, window, cx));
                 let words = move || div().size_full().flex().items_center().justify_center().text_size(px(THREAD_META)).text_color(dim).child(tr!("The picture could not be drawn")).into_any_element();
@@ -366,10 +393,12 @@ impl ChatView {
                 }
                 middle.child(named(picture, || "voice-picture".to_string()))
             }
+            None if voice.asking.is_some() => middle,
             None => middle.child(named(div().text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(waiting_words(voice))), || "voice-wait".to_string())),
         };
         if let Some(done) = voice.done.as_ref().filter(|_| voice.asking.is_none()) {
             let line = div()
+                .max_w_full()
                 .flex_none()
                 .flex()
                 .items_center()
@@ -377,7 +406,7 @@ impl ChatView {
                 .text_size(px(THREAD_META))
                 .text_color(dim)
                 .child(glyph(done_glyph(done), crate::controls::ICON_SMALL, dim))
-                .child(SharedString::from(done_words(done)));
+                .child(div().min_w_0().truncate().child(SharedString::from(done_words(done))));
             middle = middle.child(named(line, || "voice-done".to_string()));
         }
         if let Some(ask) = voice.asking.clone() {
@@ -396,9 +425,17 @@ fn ring_of(ring: &share::Ring, theme: Theme) -> AnyElement {
     named(at, || "voice-ring".to_string()).into_any_element()
 }
 
-/// One row of the list of the access control: its words, a mark where it is how things stand, and what it asks of the share. A row that cannot be asked stands dimmed.
-fn access_row(view: &WeakEntity<ChatView>, name: &'static str, words: String, current: bool, enabled: bool, command: share::Command, theme: Theme) -> PopupMenuItem {
-    let (shown, view) = (SharedString::from(words), view.clone());
+/// A menu can outlive its target. Check the recipient call and scope again on press.
+struct AccessMenu {
+    view: WeakEntity<ChatView>,
+    scope: Option<share::Scope>,
+    call: Option<u64>,
+}
+
+fn access_row(menu: &AccessMenu, name: &'static str, words: String, current: bool, enabled: bool, command: share::Command, theme: Theme) -> PopupMenuItem {
+    let shown = SharedString::from(words);
+    let AccessMenu { view, scope, call } = menu;
+    let (view, scope, call) = (view.clone(), scope.clone(), *call);
     crate::controls::menu_item(move |_, _| {
         let mark = if current { glyph(assets::CHECK, crate::controls::ICON_SMALL, theme.text).into_any_element() } else { div().size(px(crate::controls::ICON_SMALL)).into_any_element() };
         let row = div().id(name).w_full().flex().items_center().gap(px(S2)).text_size(px(MENU_WORDS)).child(mark).child(shown.clone());
@@ -406,7 +443,20 @@ fn access_row(view: &WeakEntity<ChatView>, name: &'static str, words: String, cu
     })
     .disabled(!enabled)
     .on_click(move |_, window, cx| {
-        view.update(cx, |this, cx| this.voice_command(command.clone(), window, cx)).ok();
+        view.update(cx, |this, cx| {
+            let Some(current) = this.voice_state(cx) else { return };
+            let owner = this.share_owner(cx);
+            if current.scope != scope || share::with(|ui| ui.call_of(&owner)) != call {
+                return;
+            }
+            if matches!(command, share::Command::Access(share::Reach::Work))
+                && (current.paused.is_some() || current.scope.as_ref().is_none_or(|scope| scope.is_display()))
+            {
+                return;
+            }
+            this.voice_command(command.clone(), window, cx);
+        })
+        .ok();
     })
 }
 
@@ -421,9 +471,10 @@ pub(super) fn front_words(voice: &share::Voice) -> Option<String> {
 
 /// The list that the access control opens: to work or to look alone (the person's own press is the right to work), to switch to the app of the window that is shown, to pause or go on, and to stop
 /// showing. A whole screen is never given the right to work, and has no app to switch to.
-fn access_rows(view: WeakEntity<ChatView>, voice: &share::Voice, handoff: Option<share::Command>, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+fn access_rows(view: WeakEntity<ChatView>, voice: &share::Voice, call: Option<u64>, handoff: Option<share::Command>, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let (reach, paused) = (voice.access, voice.paused.is_some());
-    let can_work = !voice.scope.as_ref().is_some_and(|scope| scope.is_display());
+    let view = AccessMenu { view, scope: voice.scope.clone(), call };
+    let can_work = !paused && voice.scope.as_ref().is_some_and(|scope| !scope.is_display());
     let front = front_words(voice);
     move |menu, _, _| {
         let (pause_words, pause) = if paused { (tr!("Resume"), share::Command::Resume) } else { (tr!("Pause"), share::Command::Pause) };

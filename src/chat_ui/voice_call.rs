@@ -338,12 +338,19 @@ impl ChatView {
             return None;
         }
         self.voice_agent(cx)?;
+        if let Some(one) = self.addressee(cx).filter(|one| !one.name.trim().is_empty()) {
+            return Some(one.name);
+        }
         let who = self.terminal.read(cx).chat().map(|log| log.who.clone())?;
         Some(crate::vendors::by_name(&who).map_or(who, |id| id.spec().display_name.to_string()))
     }
 
     /// A row of the microphone's menu was pressed: the window is asked for the conversation (`shell/call.rs`), and the way of the row is the way that the wave begins by from now on.
     pub(super) fn converse(&mut self, hands_free: bool, cx: &mut Context<Self>) {
+        // An overflow row or a context menu can outlive the frame that offered it.
+        if self.call_is_on() || self.voice_menu_agent(cx).is_none() {
+            return;
+        }
         render::call_way_chosen(hands_free);
         cx.emit(ChatEvent::Converse { hands_free });
     }

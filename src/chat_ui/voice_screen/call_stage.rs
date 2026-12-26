@@ -3,22 +3,31 @@
 use super::*;
 use crate::voice::turns::Phase;
 
-fn takes_middle(phase: Phase, ask_waits: bool, reading: bool) -> bool {
+pub(super) fn takes_middle(phase: Phase, ask_waits: bool, reading: bool) -> bool {
     !ask_waits && !reading && !matches!(phase, Phase::Ended(_) | Phase::Paused(_) | Phase::Editing)
 }
 
 impl ChatView {
     /// The caller gives a live window its own middle first. Only the render context knows the share owner's entity id.
     pub(in crate::chat_ui) fn call_stage(&self, cx: &App) -> Option<AnyElement> {
+        forget_named("chat-call-stage");
+        forget_named("chat-call-wave");
+        forget_named("chat-call-status");
         let model = self.call.as_ref()?;
         let reading = self.call_transcript_open() || self.find.is_open();
         let mut levels: &[f32] = &[];
+        let status;
         let mut caption = None;
         match &model.what {
             What::Call { snapshot } => {
                 if !takes_middle(snapshot.phase, snapshot.ask_waits, reading || self.call_shown.contains(&snapshot.call.0)) {
                     return None;
                 }
+                status = if snapshot.phase == Phase::Listening && !snapshot.listening && !snapshot.muted {
+                    tr!("Not listening")
+                } else {
+                    crate::call_panel::stage_word(snapshot)
+                };
                 if snapshot.listening && !snapshot.muted {
                     levels = &snapshot.levels;
                 }
@@ -28,7 +37,9 @@ impl ChatView {
                 }
             }
             #[cfg(target_os = "macos")]
-            What::Direct { stage: crate::codex_bridge::subscription::Stage::Listening, .. } if !reading => {}
+            What::Direct { stage: crate::codex_bridge::subscription::Stage::Listening, .. } if !reading => {
+                status = tr!("Voice call");
+            }
             _ => return None,
         }
         if self.link_ask.is_some() || self.terminal.read(cx).chat().is_none_or(|log| log.asked().is_some()) {
@@ -48,11 +59,13 @@ impl ChatView {
                 }))
                 .into_any_element()
         };
+        let recipient = self.addressee(cx).filter(|one| !one.name.trim().is_empty())
+            .map_or_else(|| model.agent.clone(), |one| one.name);
         let name = div()
             .max_w_full()
             .truncate()
             .font_weight(crate::theme::medium())
-            .child(SharedString::from(model.agent.clone()));
+            .child(SharedString::from(recipient));
         let mut middle = div()
             .flex_1()
             .min_h_0()
@@ -65,8 +78,12 @@ impl ChatView {
             .gap(px(S3))
             .overflow_hidden()
             .text_color(theme.text)
-            .child(wave)
-            .child(name);
+            .child(named(div().flex().items_center().child(wave), || "chat-call-wave".to_string()))
+            .child(name)
+            .child(named(
+                div().max_w_full().truncate().text_size(px(THREAD_META)).text_color(dim(theme)).child(status),
+                || "chat-call-status".to_string(),
+            ));
         if let Some(words) = caption.filter(|words| !words.trim().is_empty()) {
             middle = middle.child(
                 div()
@@ -77,7 +94,7 @@ impl ChatView {
                     .child(SharedString::from(words.to_owned())),
             );
         }
-        Some(middle.into_any_element())
+        Some(named(middle, || "chat-call-stage".to_string()).into_any_element())
     }
 }
 
