@@ -267,7 +267,7 @@ fn hand_over_with(cx: &mut TestAppContext, control: &str, direct: bool) {
         #[cfg(target_os = "macos")]
         if direct {
             let mut active = local;
-            active.what = crate::call_panel::What::Direct { call: 71, stage: crate::codex_bridge::subscription::Stage::Listening, history: false, window: false };
+            active.what = crate::call_panel::What::Direct { mic: Default::default(), call: 71, stage: crate::codex_bridge::subscription::Stage::Listening, history: false, window: false };
             return active;
         }
         let _ = direct;

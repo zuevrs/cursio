@@ -1109,6 +1109,8 @@ impl Shell {
         #[cfg(target_os = "macos")]
         if let Some(direct) = &self.talk.direct {
             match event {
+                CallPanelEvent::DirectMute { call, muted } => return self.direct_mute(*call, *muted, cx),
+                CallPanelEvent::Retry => return self.direct_retry(window, cx),
                 CallPanelEvent::DirectTask => return self.direct_begin(false, true, window, cx),
                 CallPanelEvent::DirectWindow => return self.direct_window(window, cx),
                 CallPanelEvent::Direct => return self.direct_begin(false, false, window, cx),
@@ -1126,7 +1128,7 @@ impl Shell {
         }
         match event {
             #[cfg(target_os = "macos")]
-            CallPanelEvent::Direct | CallPanelEvent::DirectTask | CallPanelEvent::DirectWithHistory | CallPanelEvent::DirectWindow => {}
+            CallPanelEvent::Direct | CallPanelEvent::DirectTask | CallPanelEvent::DirectWithHistory | CallPanelEvent::DirectWindow | CallPanelEvent::DirectMute { .. } => {}
             CallPanelEvent::TalkDown => self.call_talk(true, window, cx),
             CallPanelEvent::TalkUp => self.call_talk(false, window, cx),
             CallPanelEvent::Listen => self.call_do(window, cx, |turns, now| turns.listen(now)),

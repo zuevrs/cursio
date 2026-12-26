@@ -1194,6 +1194,30 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let phase = words.iter().copied().find(|word| *word != "nogear").unwrap_or("ready");
                     let off = phase == "off";
                     let (model, gear) = call_gear_seed(phase, !words.contains(&"nogear"));
+                    // Render the subscription strip with no microphone, account or backend.
+                    #[cfg(target_os = "macos")]
+                    let model = {
+                        use crate::codex_bridge::subscription::{Mic, Stage};
+                        let mut shown = model;
+                        let stage = match phase {
+                            "offer" | "window-offer" => Some(Stage::Offer),
+                            "connecting" => Some(Stage::Connecting),
+                            "audio" | "muted" => Some(Stage::Listening),
+                            "failed" => Some(Stage::Failed),
+                            "lost" => Some(Stage::WindowLost),
+                            "ended" => Some(Stage::Ended),
+                            _ => None,
+                        };
+                        if let Some(stage) = stage {
+                            let muted = phase == "muted";
+                            shown.what = crate::call_panel::What::Direct {
+                                call: 71, stage, mic: Mic { requested: muted, applied: muted },
+                                history: false, window: phase == "window-offer",
+                            };
+                            shown.elapsed = matches!(stage, Stage::Listening | Stage::Ended).then_some(std::time::Duration::from_secs(15));
+                        }
+                        shown
+                    };
                     let _ = window.update(cx, |_, _, cx| {
                         if let Some(workspace) = front(&shell, cx) {
                             workspace.update(cx, |workspace, cx| {

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChanged, VoiceUnavailable, DeviceUnavailable }
+pub(crate) enum Stage { Offer, Connecting, Listening, Failed, Ended, AccountChanged, VoiceUnavailable, DeviceUnavailable, WindowLost }
 
 pub(crate) mod assignment;
 mod sequence;
@@ -25,7 +25,32 @@ pub(crate) struct WindowPress {
     pub apply: Box<dyn FnMut(&str, &AtomicBool) -> Option<bool> + Send>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Mic {
+    pub requested: bool,
+    pub applied: bool,
+}
+
+#[derive(Default)]
+struct Capture {
+    requested: AtomicBool,
+    applied: AtomicBool,
+}
+
+impl Capture {
+    fn apply<E>(&self, manual: bool, playback: bool, current: &mut bool, host: impl FnOnce(bool) -> std::result::Result<(), E>) -> std::result::Result<(), E> {
+        let gate = manual || playback;
+        if *current != gate {
+            host(gate)?;
+            *current = gate;
+        }
+        self.applied.store(manual, Ordering::Release);
+        Ok(())
+    }
+}
+
 pub(crate) struct Preview {
+    capture: Arc<Capture>,
     stop: Arc<AtomicBool>,
     events: Receiver<Stage>,
     attach: mpsc::SyncSender<WindowPress>,
@@ -81,14 +106,27 @@ impl Preview {
     fn launch(saved: Choice, source: Option<String>, press: Option<WindowPress>, tasks: Option<mpsc::SyncSender<assignment::Request>>) -> Option<Self> {
         if crate::flavour::scripted() || !available() { return None }
         let stop = Arc::new(AtomicBool::new(false));
+        let capture = Arc::new(Capture::default());
+        let input = capture.clone();
         let flag = stop.clone();
         let (tx, events) = mpsc::channel();
         let (attach, grants) = mpsc::sync_channel(1);
         std::thread::Builder::new().name("Codex voice preview".into()).spawn(move || {
-            let stage = perform(&saved, true, &flag, Some((&tx, &grants, tasks.as_ref())), source.as_deref(), press);
+            let stage = perform(&saved, true, &flag, Some((&tx, &grants, tasks.as_ref(), &input)), source.as_deref(), press);
             let _ = tx.send(stage);
         }).ok()?;
-        Some(Self { stop, events, attach })
+        Some(Self { stop, events, attach, capture })
+    }
+
+    pub(crate) fn mic(&self) -> Mic {
+        Mic {
+            requested: self.capture.requested.load(Ordering::Acquire),
+            applied: self.capture.applied.load(Ordering::Acquire),
+        }
+    }
+
+    pub(crate) fn mute(&self, muted: bool) {
+        self.capture.requested.store(muted, Ordering::Release);
     }
 
     pub(crate) fn next(&self) -> Option<Stage> {
@@ -612,7 +650,7 @@ impl Handover {
     }
 }
 
-type CallUi<'a> = (&'a mpsc::Sender<Stage>, &'a Receiver<WindowPress>, Option<&'a mpsc::SyncSender<assignment::Request>>);
+type CallUi<'a> = (&'a mpsc::Sender<Stage>, &'a Receiver<WindowPress>, Option<&'a mpsc::SyncSender<assignment::Request>>, &'a Capture);
 
 // Only a diagnostic call has a lifetime budget. The handshake and each
 // transport exchange keep separate deadlines even when the call stays up.
@@ -652,7 +690,7 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
     let deadline = call_deadline(Instant::now(), ui.is_none() || probe, long);
     server.until = end;
     host.until = end;
-    let tasks = ui.and_then(|(_, _, tasks)| tasks);
+    let tasks = ui.and_then(|(_, _, tasks, _)| tasks);
     let instruction = if press.as_ref().is_some_and(|w| w.task.is_some()) || tasks.is_some() { WINDOW_CALL } else { CONVERSATION };
     println!("Starting Codex Voice V3");
     server.send(json!({"id":8,"method":"thread/realtime/start","params":{
@@ -700,7 +738,7 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
     let mut checked = Instant::now();
     current(stop)?;
     host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":false,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
-    if let Some((tx, _, _)) = ui { tx.send(Stage::Listening).map_err(|_| "Cancelled")?; }
+    if let Some((tx, _, _, _)) = ui { tx.send(Stage::Listening).map_err(|_| "Cancelled")?; }
     println!("Listening");
     let (mut heard,mut spoke) = (false,false);
     let mut last = None;
@@ -713,6 +751,8 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
     let mut speech_id = 98u64;
     let mut dispatch = assignment::Dispatch::default();
     dispatch.thread = tasks.cloned();
+    let probe_input = Capture::default();
+    let input = ui.map_or(&probe_input, |(_, _, _, input)| input);
     let mut muted = false;
     let mut playback = super::live::media::Playback::default();
     let mut next: Option<sequence::Next> = None;
@@ -784,7 +824,7 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
             println!("Window result sent");
         }
         // Drain events received before the grant, then accept only a new turn.
-        if drained && !window && let Some((_, grants, _)) = ui && let Ok(grant) = grants.try_recv() {
+        if drained && !window && let Some((_, grants, _, _)) = ui && let Ok(grant) = grants.try_recv() {
             window = true;
             press = Some(grant);
             handover.grant();
@@ -819,17 +859,21 @@ fn connect(choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, se
         let audio = &state["state"];
         let mic = audio["microphonePeak"].as_u64().ok_or("Missing microphone level")?;
         let speaker = audio["speakerPeak"].as_u64().ok_or("Missing speaker level")?;
-        if playback.sample(Instant::now(), speaker, mic, muted && dispatch.reading) {
+        let manual = input.requested.load(Ordering::Acquire);
+        if !manual && playback.sample(Instant::now(), speaker, mic, muted && dispatch.reading) {
             dispatch.interrupt();
             next = None;
             dialogue.retire();
         }
-        // Keep WebRTC duplex. Only gate capture for external system speech,
-        // which the host cannot subtract from its echo reference.
+        // Keep WebRTC duplex while honoring manual mute and local playback,
+        // including when either one ends before the other.
         let grant = playback.grant(dispatch.reading);
-        if muted != grant || dispatch.muted.load(Ordering::Acquire) != grant {
-            host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":grant,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
-            muted = grant;
+        input.apply(manual, grant, &mut muted, |gate| {
+            host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":gate,"speakerSuppressed":false}}),"audioControlsApplied", stop)?;
+            Ok::<(), &'static str>(())
+        })?;
+        // Permission for local playback is independent of the person's mute switch.
+        if dispatch.muted.load(Ordering::Acquire) != grant {
             dispatch.muted.store(grant, Ordering::Release);
             if probe.is_some() { println!("Local playback {}", if muted { "ready" } else { "released" }); }
         }
@@ -1233,7 +1277,7 @@ mod tests {
         assert_eq!(v["approvalPolicy"], "untrusted");
         let flag = Arc::new(AtomicBool::new(false));
         let (_, events) = mpsc::channel();
-        drop(Preview { stop: flag.clone(), events, attach: mpsc::sync_channel(1).0 });
+        drop(Preview { capture: Arc::default(), stop: flag.clone(), events, attach: mpsc::sync_channel(1).0 });
         assert!(current(&flag).is_err());
     }
 

@@ -64,6 +64,8 @@ pub enum CallPanelEvent {
     #[cfg(target_os = "macos")]
     DirectWindow,
     #[cfg(target_os = "macos")]
+    DirectMute { call: u64, muted: bool },
+    #[cfg(target_os = "macos")]
     DirectTask,
 }
 
@@ -129,7 +131,7 @@ pub enum What {
     /// A conversation that is going.
     Call { snapshot: Box<Snapshot> },
     #[cfg(target_os = "macos")]
-    Direct { call: u64, stage: crate::codex_bridge::subscription::Stage, history: bool, window: bool },
+    Direct { call: u64, mic: crate::codex_bridge::subscription::Mic, stage: crate::codex_bridge::subscription::Stage, history: bool, window: bool },
 }
 
 // ---- the words of the strip ---------------------------------------------------------------------------------------------------

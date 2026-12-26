@@ -15,7 +15,7 @@ pub(super) fn action(stage: Stage, mic: Mic, history: bool, window: bool) -> Act
         Stage::Offer => Action::Offer { history: history && !window, window },
         Stage::Connecting => Action::Cancel,
         Stage::Listening => Action::Talk { muted: mic.requested },
-        Stage::Failed | Stage::VoiceUnavailable | Stage::AccountChanged | Stage::WindowLost => Action::Retry,
+        Stage::Failed | Stage::VoiceUnavailable | Stage::AccountChanged | Stage::DeviceUnavailable | Stage::WindowLost => Action::Retry,
         Stage::Ended => Action::Close,
     }
 }
@@ -26,7 +26,7 @@ mod tests {
 
     #[test]
     fn recovery_needs_another_choice_even_if_the_previous_window_is_still_visible() {
-        for failure in [Stage::Failed, Stage::AccountChanged, Stage::VoiceUnavailable, Stage::WindowLost] {
+        for failure in [Stage::Failed, Stage::AccountChanged, Stage::VoiceUnavailable, Stage::DeviceUnavailable, Stage::WindowLost] {
             assert_eq!(action(failure, Mic::default(), true, true), Action::Retry);
             assert_eq!(action(Stage::Offer, Mic::default(), true, true), Action::Offer { history: false, window: true });
             assert_eq!(action(Stage::Offer, Mic::default(), false, false), Action::Offer { history: false, window: false });

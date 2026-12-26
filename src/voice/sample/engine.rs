@@ -19,4 +19,3 @@ pub(crate) fn engine(mac: bool, disabled: bool, binary: &str, model: &str) -> En
         Engine::Piper
     }
 }
-

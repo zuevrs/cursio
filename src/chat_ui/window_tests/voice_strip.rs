@@ -155,7 +155,7 @@ fn a_press_for_codex_voice_does_not_send_the_draft_or_start_the_thread_call(cx: 
         (Stage::Offer, "call-local", CallPanelEvent::Begin),
     ] {
         let mut shown = model("Codex", snapshot(Phase::Idle));
-        shown.what = What::Direct { call: 9, stage, history: button == "call-codex-history", window: button == "call-codex-window" };
+        shown.what = What::Direct { mic: Default::default(), call: 9, stage, history: button == "call-codex-history", window: button == "call-codex-window" };
         show(cx, handle, &view, Some(shown));
         cx.update_window(handle, |_, window, cx| {
             drawn_in(window, cx, 860.0);

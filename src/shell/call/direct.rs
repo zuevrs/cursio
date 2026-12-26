@@ -228,7 +228,7 @@ impl Direct {
     }
 
     pub(super) fn what(&self, call: u64) -> What {
-        What::Direct { call, stage: self.stage, window: self.stage == Stage::Offer && self.offer.is_some(), history: self.stage == Stage::Offer && self.context.is_some() }
+        What::Direct { call, mic: self.channel.as_ref().map(Preview::mic).unwrap_or_default(), stage: self.stage, window: self.stage == Stage::Offer && self.offer.is_some(), history: self.stage == Stage::Offer && self.context.is_some() }
     }
 
     pub(super) fn busy(&self) -> bool { matches!(self.stage, Stage::Connecting | Stage::Listening) }
@@ -318,6 +318,47 @@ impl Shell {
         }
     }
 
+    pub(super) fn direct_mute(&mut self, call: u64, muted: bool, cx: &mut Context<Self>) {
+        if self.talk.seat.as_ref().is_some_and(|seat| seat.number == call)
+            && let Some(direct) = &self.talk.direct
+            && direct.stage == Stage::Listening
+            && let Some(channel) = &direct.channel
+        {
+            channel.mute(muted);
+            self.call_refresh(self.call_clock(), cx);
+        }
+    }
+
+    pub(super) fn direct_retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.direct_here(window, cx) {
+            self.end_call(window, cx);
+            return;
+        }
+        let Some(direct) = self.talk.direct.as_ref() else { return };
+        if !matches!(direct.stage, Stage::Failed | Stage::AccountChanged | Stage::VoiceUnavailable | Stage::WindowLost) {
+            return;
+        }
+        let now = self.call_clock();
+        self.call_leave_line(now, cx);
+        let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return };
+        let fresh = Direct::new(direct.owner.clone());
+        std::mem::replace(direct, fresh).restore_local(seat);
+        self.talk.seats += 1;
+        seat.number = self.talk.seats;
+        seat.focus = None;
+        seat.attended = false;
+        seat.carry = None;
+        seat.wall = (std::time::SystemTime::now(), now);
+        seat.begun = None;
+        seat.over = None;
+        seat.closed = false;
+        seat.followed = None;
+        seat.handed.clear();
+        self.direct_offer_context(now, window, cx);
+        self.call_beat_on(window, cx);
+        self.call_refresh(now, cx);
+    }
+
     // Bind the visible offer to the original view-only grant. Never transfer
     // consent to a different share, even if its window title is identical.
     pub(super) fn direct_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -327,7 +368,10 @@ impl Shell {
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return };
         if direct.stage != Stage::Offer { return }
         let Some(command) = direct.offer.take() else { return };
-        if !share::with(|ui| ui.bind_window_call(&thread, &command, seat.number)) { return }
+        if !share::with(|ui| ui.bind_window_call(&thread, &command, seat.number)) {
+            self.window_lost(now, cx);
+            return;
+        }
         direct.checking = None;
         direct.context = None;
         direct.checked = None;
@@ -338,7 +382,10 @@ impl Shell {
             crate::speech::Grant::Refused | crate::speech::Grant::Restricted));
         direct.local_intro = seat.intro.take();
         seat.focus = Some(true);
-        if share::command(&thread, command).is_err() { direct.fail(); }
+        if share::command(&thread, command).is_err() {
+            self.window_lost(now, cx);
+            return;
+        }
         self.call_refresh(now, cx);
         self.call_beat_on(window, cx);
     }
@@ -372,6 +419,18 @@ impl Shell {
         self.call_beat_on(window, cx);
     }
 
+    fn window_lost(&mut self, now: Instant, cx: &mut Context<Self>) -> bool {
+        if let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) {
+            direct.fail();
+            direct.tasks.clear(seat, cx);
+            direct.stage = Stage::WindowLost;
+            if seat.begun.is_some() && seat.over.is_none() { seat.over = Some(now); }
+        }
+        self.call_carry_ends();
+        self.call_refresh(now, cx);
+        false
+    }
+
     pub(super) fn direct_tick(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.call_carry_follows(window, cx);
         if !self.direct_here(window,cx) {
@@ -398,14 +457,12 @@ impl Shell {
             let handed = share::with(|ui| ui.handed_to(&control.thread) && ui.live().is_some_and(|live|
                 live.reach == share::Reach::Work && live.listening && live.paused.is_none() && !live.scope.is_display()));
             if !control.current() || (!handed && (direct.channel.is_some() || now >= control.until)) {
-                self.end_call(window, cx);
-                return false;
+                return self.window_lost(now, cx);
             }
             if handed && control.mark.is_none() {
                 let owner = control.thread.clone();
                 let Some(mark) = station::tool_wait_of(Agent::Codex.key(), &owner).1 else {
-                    self.end_call(window, cx);
-                    return false;
+                    return self.window_lost(now, cx);
                 };
                 control.mark = Some(mark.clone());
                 let (task, inbox) = mpsc::sync_channel(1);
@@ -428,6 +485,7 @@ impl Shell {
         }
         direct.check(seat, now, cx);
         if let Some(stage) = direct.channel.as_ref().and_then(Preview::next) {
+            let silenced = direct.channel.as_ref().is_some_and(|channel| channel.mic().requested || channel.mic().applied);
             direct.stage = stage;
             if stage == Stage::Listening {
                 direct.recovery.listening();
@@ -441,7 +499,7 @@ impl Shell {
                 direct.channel = None;
                 direct.checking = None;
                 direct.checked = None;
-                if direct.recovery.retry(stage == Stage::Failed, direct.control.is_some() || outstanding) {
+                if !silenced && direct.recovery.retry(stage == Stage::Failed, direct.control.is_some() || outstanding) {
                     direct.stage = Stage::Connecting;
                     if direct.context.is_some() {
                         if !direct.ask(seat, now, cx) { direct.fail() }
