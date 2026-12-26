@@ -251,12 +251,15 @@ impl Dispatcher<'_> {
         }
         match self.finder.find(&self.lookup(op, Some(&start.key), None)) {
             Found::Live { native } | Found::Resting { native, .. } => {
-                self.record(op, &native)?;
+                self.record(op, &start.key, &native)?;
                 Ok(Dispatched::Already { native })
             }
             // Not found, or not asked: nothing can be proven, and the task is left for a person to settle.
             _ => {
-                self.tasks.change(|book, now| book.start_unproven(&op.id, "a restart cut the start short and no Thread of it could be found", now))?;
+                self.tasks.change(|book, now| {
+                    book.check_start(&op.id, &start.key)?;
+                    book.start_unproven(&op.id, "a restart cut the start short and no Thread of it could be found", now)
+                })?;
                 Err(Fault::Phase { id: op.id.clone(), phase: Phase::Uncertain, doing: "started" }.into())
             }
         }
@@ -268,12 +271,18 @@ impl Dispatcher<'_> {
     }
 
     /// Writes down that the Thread `native` is the task's and links it. A Thread that cannot be the task's (its parent, or another task's) is not taken: the task is left not sure.
-    pub(super) fn record(&self, op: &Operation, native: &str) -> Result<bool, Refused> {
-        let written = self.tasks.change(|book, now| book.started(&op.id, Child { native: native.to_string(), started: now }, now));
+    pub(super) fn record(&self, op: &Operation, key: &str, native: &str) -> Result<bool, Refused> {
+        let written = self.tasks.change(|book, now| {
+            book.check_start(&op.id, key)?;
+            book.started(&op.id, Child { native: native.to_string(), started: now }, now)
+        });
         match written {
             Ok(()) => Ok(self.link(op, native)),
             Err(fault @ (Fault::OwnThread | Fault::ChildTaken | Fault::Text(_))) => {
-                let _ = self.tasks.change(|book, now| book.start_unproven(&op.id, &fault.to_string(), now));
+                let _ = self.tasks.change(|book, now| {
+                    book.check_start(&op.id, key)?;
+                    book.start_unproven(&op.id, &fault.to_string(), now)
+                });
                 Err(Refused::Unproven(super::one_line(&fault.to_string())))
             }
             Err(fault) => Err(fault.into()),
@@ -295,7 +304,10 @@ impl Dispatcher<'_> {
     /// Everything after the try is claimed. Any refusal here says the try came to nothing, for certain, and the task goes on waiting.
     fn carry_out(&self, op: &Operation, gated: &Gated, key: &str, here: &Here<'_>) -> Result<Dispatched, Refused> {
         let nothing = |refused: Refused| {
-            let _ = self.tasks.change(|book, now| book.start_refused(&op.id, &refused.to_string(), now));
+            let _ = self.tasks.change(|book, now| {
+                book.check_start(&op.id, key)?;
+                book.start_refused(&op.id, &refused.to_string(), now)
+            });
             refused
         };
         let (folder, place) = self.place(op, gated, here).map_err(nothing)?;
@@ -303,6 +315,7 @@ impl Dispatcher<'_> {
             let identity = super::evidence::WorktreeId::of(Path::new(&place.path))
                 .ok_or_else(|| nothing(Refused::Isolation(format!("could not verify Worktree {}", place.name))))?;
             self.tasks.change(|book, now| {
+                book.check_start(&op.id, key)?;
                 book.placed(&op.id, place, now)?;
                 let at = book.slot(&op.id)?;
                 book.op_mut(at).tree = Some(identity);
@@ -332,16 +345,23 @@ impl Dispatcher<'_> {
                 return Err(nothing(Refused::Isolation("could not verify the Worktree or its starting commit".into())));
             }
         }
+        let current = self.task(&op.id)?;
+        if current.phase != Phase::Waiting || current.start.as_ref().is_none_or(|mark| mark.key != key || mark.run != self.run) {
+            return Err(Fault::NotClaimed(op.id.clone()).into());
+        }
         match self.starter.start(&request) {
             Ok(started) => {
                 self.authority.spent(op, &last.grant);
-                let linked = self.record(op, &started.native)?;
+                let linked = self.record(op, key, &started.native)?;
                 Ok(Dispatched::Started { native: started.native, linked })
             }
             Err(Failed::Nothing(why)) => Err(nothing(Refused::NotStarted(super::one_line(&why)))),
             Err(Failed::Unknown(why)) => {
                 self.authority.spent(op, &last.grant);
-                let _ = self.tasks.change(|book, now| book.start_unproven(&op.id, &why, now));
+                let _ = self.tasks.change(|book, now| {
+                    book.check_start(&op.id, key)?;
+                    book.start_unproven(&op.id, &why, now)
+                });
                 Err(Refused::Unproven(super::one_line(&why)))
             }
         }

@@ -344,3 +344,19 @@ fn an_edit_result_cannot_return_through_another_tasks_folder() {
     std::fs::rename(kept, root).unwrap();
     assert!(super::dispatch::in_scope(&first, root, false));
 }
+
+#[test]
+fn a_delayed_starter_cannot_bind_a_child_to_the_next_attempt() {
+    let rig = Rig::new("dispatch-old-reply");
+    let id = rig.waiting("first");
+    let old = rig.world.tasks.change(|book, now| book.claim(&id, "lost", &Limits::default(), now)).unwrap();
+    let before = rig.op(&id);
+    let next = rig.dispatcher("next");
+    next.restore().unwrap();
+    next.reconcile(&id, super::recover::Choice::NotStarted).unwrap();
+    rig.world.tasks.change(|book, now| book.claim(&id, "next", &Limits::default(), now)).unwrap();
+    let current = rig.op(&id);
+    assert!(matches!(next.record(&before, &old.key, "late"), Err(Refused::Fault(Fault::NotClaimed(_)))));
+    assert_eq!(rig.op(&id), current);
+    assert!(rig.agents.seen().is_empty());
+}

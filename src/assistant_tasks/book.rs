@@ -91,6 +91,27 @@ impl Book {
         self.operations.iter().filter(move |one| one.caller.host == host && one.caller.agent == agent && one.caller.thread == thread)
     }
 
+    /// Replies from the starter arrive outside the lock. Only the claim that
+    /// issued the request can record a Thread, a refusal or a Worktree.
+    pub(super) fn check_start(&self, id: &OperationId, key: &str) -> Result<(), Fault> {
+        let task = &self.operations[self.slot(id)?];
+        if task.start.as_ref().is_some_and(|mark| mark.key == key) {
+            Ok(())
+        } else {
+            Err(Fault::NotClaimed(id.clone()))
+        }
+    }
+
+    /// A delayed acknowledgement must never settle the next round's notice.
+    pub(super) fn check_report(&self, id: &OperationId, key: &str) -> Result<(), Fault> {
+        let task = &self.operations[self.slot(id)?];
+        if id.report_key(task.round) == key {
+            Ok(())
+        } else {
+            Err(Fault::NotClaimed(id.clone()))
+        }
+    }
+
     /// The index of the task `id`, or why there is none.
     pub(super) fn slot(&self, id: &OperationId) -> Result<usize, Fault> {
         self.operations.iter().position(|one| &one.id == id).ok_or_else(|| Fault::Unknown(id.clone()))

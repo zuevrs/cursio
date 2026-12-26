@@ -13,7 +13,7 @@ use super::evidence::WorktreeId;
 use super::id::OperationId;
 use super::phase::Phase;
 use super::ports::{Failed, Notice};
-use super::record::{Caller, Delivery, Link};
+use super::record::{Delivery, Link};
 use super::refusal::Refused;
 #[cfg(any(test, not(feature = "gui")))]
 use super::steer::Actor;
@@ -60,81 +60,131 @@ pub struct Sweep {
     pub unsure: Vec<OperationId>,
 }
 
+/// A confirmed cancellation is durable in the task itself. Its row is local
+/// to the caller, with a different key from any later successful result.
+#[cfg(any(test, feature = "gui"))]
+pub(crate) fn stopped_row(task: &super::record::Operation) -> Option<(String, Link)> {
+    if task.phase != Phase::Interrupted || task.reason != Some(super::phase::Reason::Stopped) || task.stopping.is_some() {
+        return None;
+    }
+    let child = task.child.as_ref()?;
+    let link = Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread: child.native.clone() };
+    Some((task.id.stop_key(task.stops), link))
+}
+
 impl Dispatcher<'_> {
-    /// The Thread `from` of a task ended as `end` says. The task ends and its result is owed; it is told to the conversation that handed the task out right away, and where that cannot be done
-    /// it stays owed. The same event again is the same end: an end is the Thread's, not a turn's, so one that comes after a follow-up took the task up again is that round's end, and the source of
-    /// the events says each end once. Which folder the Worktree of the task is, as the disk names it, is asked as the Thread ends and kept with the result: it is the folder that the result is of, whatever
-    /// is made at its path later (`WorktreeId`).
+    /// Synchronous sources report the current round of the Thread.
     pub fn finished(&self, from: &Link, end: &End<'_>) -> Result<Finished, Refused> {
         let id = self.task_of(from)?;
+        let task = self.task(&id)?;
+        self.finished_for(from, &id.report_key(task.round), end)
+    }
+
+    /// Keep the key observed by the watcher across background evidence collection.
+    /// A delayed footer from a previous round cannot finish a follow-up.
+    pub(crate) fn finished_for(&self, from: &Link, key: &str, end: &End<'_>) -> Result<Finished, Refused> {
+        let id = self.task_of(from)?;
+        let task = self.task(&id)?;
+        if id.report_key(task.round) != key {
+            return Err(Fault::NotClaimed(id).into());
+        }
         // Ask Git outside the book's write lock. An unverified return cannot
         // supply a folder for a successful result.
-        let task = self.task(&id)?;
         let tree = task.place.as_ref().and_then(|place| {
             let cwd = std::path::Path::new(&place.cwd);
             if super::dispatch::in_scope(&task, cwd, false) { WorktreeId::of_task(&task) } else { None }
         });
-        let fresh = self.tasks.change(|book, now| book.finish(&id, end.how, end.words, now, tree))?;
-        let told = self.deliver(&id)?;
+        let fresh = self.tasks.change(|book, now| {
+            book.check_report(&id, key)?;
+            book.finish(&id, end.how, end.words, now, tree)
+        })?;
+        let told = self.deliver_for(&id, Some(key))?;
         Ok(Finished { id, fresh, told })
     }
 
     /// Tells the conversation that handed the task `id` out what became of it, once. A result that was told is answered as it was; one that is being told, or whose fate cannot be told, is
     /// not told again.
+    #[cfg(any(test, not(feature = "gui")))]
     pub fn deliver(&self, id: &OperationId) -> Result<Told, Refused> {
-        let telling = match self.tasks.change(|book, now| book.claim_delivery(id, self.run, now)) {
-            Ok(DeliveryClaim::Already { receipt }) => return Ok(Told::Already { receipt }),
-            Ok(DeliveryClaim::Tell(telling)) => telling,
+        self.deliver_for(id, None)
+    }
+
+    fn deliver_for(&self, id: &OperationId, key: Option<&str>) -> Result<Told, Refused> {
+        let (claim, mark) = match self.tasks.change(|book, now| {
+            if let Some(key) = key {
+                book.check_report(id, key)?;
+            }
+            let claim = book.claim_delivery(id, self.run, now)?;
+            Ok((claim, book.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?.delivery.clone()))
+        }) {
+            Ok(pair) => pair,
             Err(Fault::Delivering { .. }) => return Ok(Told::Busy),
             Err(Fault::DeliveryUnproven) => return Ok(Told::Unproven { why: "it cannot be told whether the conversation has it".to_string() }),
             Err(fault) => return Err(fault.into()),
         };
+        let telling = match claim {
+            DeliveryClaim::Already { receipt } => return Ok(Told::Already { receipt }),
+            DeliveryClaim::Tell(telling) => telling,
+        };
         let report = &telling.report;
         let notice = Notice { to: &telling.to, task: &telling.task, title: &telling.title, key: &telling.key, kind: report.kind, text: &report.text, cut: report.cut, link: &report.link };
-        match self.parent.tell(&notice) {
-            Ok(receipt) => {
-                self.tasks.change(|book, now| book.delivered(id, &receipt, now))?;
-                Ok(Told::Delivered { receipt: super::one_line(&receipt) })
+        let reply = self.parent.tell(&notice);
+        self.tasks.change(|book, now| {
+            book.check_report(id, &telling.key)?;
+            let current = book.get(id).ok_or_else(|| Fault::Unknown(id.clone()))?;
+            if let Delivery::Delivered { receipt, .. } = &current.delivery {
+                return Ok(Told::Already { receipt: receipt.clone() });
             }
-            Err(Failed::Nothing(why)) => {
-                let _ = self.tasks.change(|book, now| book.delivery_refused(id, &why, now));
-                Ok(Told::Waiting { why: super::one_line(&why) })
+            if current.delivery != mark {
+                return Err(Fault::NotClaimed(id.clone()));
             }
-            Err(Failed::Unknown(why)) => {
-                let _ = self.tasks.change(|book, now| book.delivery_unproven(id, &why, now));
-                Ok(Told::Unproven { why: super::one_line(&why) })
+            match reply {
+                Ok(receipt) => {
+                    book.delivered(id, &receipt, now)?;
+                    Ok(Told::Delivered { receipt: super::one_line(&receipt) })
+                }
+                Err(Failed::Nothing(why)) => {
+                    book.delivery_refused(id, &why, now)?;
+                    Ok(Told::Waiting { why: super::one_line(&why) })
+                }
+                Err(Failed::Unknown(why)) => {
+                    book.delivery_unproven(id, &why, now)?;
+                    Ok(Told::Unproven { why: super::one_line(&why) })
+                }
             }
-        }
+        }).map_err(Into::into)
     }
 
     /// Tells every result that is owed, oldest first, each on its own: the order the tasks ended in does not matter, and a conversation that refuses (it is closed) is not asked again for its other
     /// results in this pass. Asked when a conversation opens, and once when Cursio starts.
     pub fn deliver_owed(&self) -> Result<Sweep, Fault> {
-        let mut owed: Vec<(u64, OperationId, Caller)> = self
-            .tasks
-            .read()
-            .all()
-            .iter()
+        let book = self.tasks.read();
+        let mut owed: Vec<_> = book.all().iter()
             .filter(|one| one.phase == Phase::Ended && one.delivery == Delivery::Owed)
-            .filter_map(|one| one.report.as_ref().map(|report| (report.at, one.id.clone(), one.caller.clone())))
+            .filter_map(|one| one.report.as_ref().map(|report| (report.at, one)))
             .collect();
         owed.sort_by_key(|left| left.0);
         let mut sweep = Sweep::default();
-        let mut closed: Vec<Caller> = Vec::new();
-        for (_, id, caller) in owed {
-            if closed.contains(&caller) {
+        let mut closed = Vec::new();
+        for (_, task) in owed {
+            let id = task.id.clone();
+            // The same provider session can be rebound. A refusal for the
+            // previous holder must not defer the current holder's result.
+            let address = (&task.caller, &task.owner, &task.project, &task.account);
+            if closed.contains(&address) {
                 sweep.waiting.push(id);
                 continue;
             }
-            match self.deliver(&id) {
+            let key = id.report_key(task.round);
+            match self.deliver_for(&id, Some(&key)) {
                 Ok(Told::Delivered { .. }) => sweep.delivered.push(id),
                 Ok(Told::Waiting { .. }) => {
-                    closed.push(caller);
+                    closed.push(address);
                     sweep.waiting.push(id);
                 }
                 Ok(Told::Unproven { .. }) => sweep.unsure.push(id),
                 Ok(Told::Already { .. } | Told::Busy) => {}
-                Err(Refused::Fault(Fault::Phase { .. } | Fault::Choice(_) | Fault::Unknown(_))) => {}
+                Err(Refused::Fault(Fault::Phase { .. } | Fault::Choice(_) | Fault::Unknown(_) | Fault::NotClaimed(_))) => {}
                 Err(Refused::Fault(fault)) => return Err(fault),
                 Err(_) => sweep.waiting.push(id),
             }

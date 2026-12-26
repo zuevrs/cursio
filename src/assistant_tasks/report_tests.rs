@@ -428,3 +428,103 @@ fn an_end_withdraws_the_questions_the_task_still_had_and_an_unproven_stop_ends_w
     assert_eq!((task.phase, task.outcome, task.reason), (Phase::Ended, Some(Outcome::Done), None));
     assert!(task.stopping.is_none());
 }
+
+#[test]
+fn delayed_results_cannot_close_a_follow_up_or_acknowledge_its_delivery() {
+    let rig = Rig::new("report-reopen");
+    let (id, native) = rig.running("first");
+    let (other, sibling) = running_for(&rig, "parent-2", "other");
+    let first = id.report_key(0);
+    let next = id.report_key(1);
+    let end = End { how: Ending::Done, words: "first" };
+    let run = rig.dispatcher("before");
+    run.finished_for(&child(&native), &first, &end).unwrap();
+    rig.agents.set(&native, Standing::Resting(Some("first".into())));
+    let follow = FollowUp { id: &id, by: Actor::Person, press: "next", text: "continue" };
+    run.follow_up(&follow, &rig.here()).unwrap();
+
+    let restarted = rig.dispatcher("after");
+    restarted.restore().unwrap();
+    let active = rig.op(&id);
+    assert!(restarted.finished_for(&child(&native), &first, &end).is_err());
+    assert!(restarted.finished_for(&child(&sibling), &next, &end).is_err());
+    assert_eq!(rig.op(&id), active);
+    assert_eq!(rig.op(&other).phase, Phase::Running);
+
+    rig.parent.close(&active.caller.thread, true);
+    let result = End { how: Ending::Done, words: "second" };
+    assert!(matches!(restarted.finished_for(&child(&native), &next, &result).unwrap().told, Told::Waiting { .. }));
+    assert!(!restarted.finished_for(&child(&native), &next, &result).unwrap().fresh);
+    rig.world.tasks.change(|book, now| {
+        book.claim_delivery(&id, "after", now)?;
+        Ok(())
+    }).unwrap();
+    assert!(matches!(rig.op(&id).delivery, Delivery::Sending { .. }));
+    rig.parent.close(&active.caller.thread, false);
+    let reopened = rig.dispatcher("reopened");
+    reopened.restore_window().unwrap();
+    assert_eq!(reopened.deliver_owed().unwrap().delivered, vec![id.clone()]);
+    assert_eq!(reopened.deliver_owed().unwrap(), Sweep::default());
+    assert_eq!(keys(&rig.parent.heard()), vec![first, next]);
+    assert_eq!(rig.agents.seen().len(), 2);
+    assert_eq!(rig.agents.messages().len(), 1);
+}
+
+#[test]
+fn a_confirmed_stop_is_replayable_only_for_the_interrupted_task() {
+    let rig = Rig::new("report-cancel");
+    let (id, native) = rig.running("first");
+    let (other, _) = rig.running("other");
+    let run = rig.dispatcher("first");
+    run.stop(&id, Actor::Person).unwrap();
+    let stopped = rig.op(&id);
+    let row = super::report::stopped_row(&stopped).unwrap();
+    assert_eq!(row, (id.stop_key(stopped.stops), child(&native)));
+    assert_ne!(row.0, id.report_key(stopped.round));
+    assert!(super::report::stopped_row(&rig.op(&other)).is_none());
+    for name in ["second", "third"] {
+        let next = rig.dispatcher(name);
+        next.restore_window().unwrap();
+        assert_eq!(super::report::stopped_row(&rig.op(&id)), Some(row.clone()));
+        assert!(next.finished_for(&child(&native), &id.report_key(stopped.round), &done("late")).is_err());
+    }
+    assert!(rig.parent.heard().is_empty());
+    assert_eq!(rig.agents.stops().len(), 1);
+    assert_eq!(rig.agents.seen().len(), 2);
+}
+
+#[test]
+fn an_old_parent_reply_cannot_acknowledge_the_next_notice_in_flight() {
+    use super::ports::{Failed, Notice, Parent};
+    use super::store::Tasks;
+
+    struct Delayed<'a>(&'a Tasks);
+    impl Parent for Delayed<'_> {
+        fn tell(&self, notice: &Notice<'_>) -> Result<String, Failed> {
+            // The first window disappears after inserting its row. Another
+            // window proves it arrived and starts telling the next result.
+            self.0.change(|book, now| {
+                let id = notice.task;
+                assert!(book.delivery_cut_short(id, "new", now)?);
+                book.delivered(id, "verified", now)?;
+                book.claim_follow(id, "new", "continued", "continue", now)?;
+                book.follow_sent(id, "continued", now)?;
+                book.finish(id, Ending::Done, "next", now, None)?;
+                book.claim_delivery(id, "new", now)?;
+                Ok(())
+            }).unwrap();
+            Ok("late".into())
+        }
+    }
+
+    let rig = Rig::new("report-late-reply");
+    let (id, native) = rig.running("first");
+    let parent = Delayed(&rig.world.tasks);
+    let old = rig.dispatcher("old").reporting_to(&parent);
+    let got = old.finished_for(&child(&native), &id.report_key(0), &done("first"));
+    assert!(matches!(got, Err(Refused::Fault(Fault::NotClaimed(_)))));
+    let current = rig.op(&id);
+    assert_eq!(current.round, 1);
+    assert!(matches!(current.delivery, Delivery::Sending { run, .. } if run == "new"));
+    assert_eq!(rig.agents.seen().len(), 1);
+}
