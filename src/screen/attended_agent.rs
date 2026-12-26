@@ -99,6 +99,8 @@ struct Thread {
     frames: Frames,
     journal: Journal,
     /// Which binding this is: a Thread that is bound again is another, though it has the same word, and what was asked of the one is not for the other.
+    recipient: u64,
+    /// Refreshed on each action and interruption, even within the same binding.
     ticket: u64,
 }
 
@@ -149,7 +151,7 @@ impl Attended {
         let id = vendors::by_key(agent).ok_or_else(|| format!("`{}` is not an agent that Cursio has a card for", request::clean(agent, 40)))?;
         let caps = capabilities::discover(id, initialize)?;
         let ticket = self.bindings.fetch_add(1, Ordering::Relaxed) + 1;
-        self.threads().insert(thread.to_string(), Thread { caps: caps.clone(), origin, frames: Frames::default(), journal: Journal::default(), ticket });
+        self.threads().insert(thread.to_string(), Thread { caps: caps.clone(), origin, frames: Frames::default(), journal: Journal::default(), recipient: ticket, ticket });
         for gap in caps.gaps() {
             self.tally().lacked(gap);
         }
@@ -269,13 +271,13 @@ impl Attended {
             }
             return reply::missing(&Refused::new("no_images", "the agent of this Thread takes no pictures: the tree says what the window shows"), &lacks);
         }
-        let hide = {
+        let (hide, recipient) = {
             let threads = self.threads();
             let Some(held) = threads.get(&request.thread).filter(|held| held.ticket == ticket) else {
                 return reply::refusal(&unbound());
             };
             match held.frames.picture(frame, request.window.as_deref(), request.generation.as_deref(), images::MOST_PER_FRAME) {
-                Ok(hide) => hide,
+                Ok(hide) => (hide, held.recipient),
                 Err(refused) => return reply::refusal(&refused),
             }
         };
@@ -302,7 +304,7 @@ impl Attended {
         match images::check(&said, bound, hide.needs_a_word()) {
             Ok(image) => {
                 // The core took its time, and the Thread may not be the one that asked: nothing goes out to a Thread that was bound again, let go of or made to look again meanwhile.
-                if let Err(why) = self.hands_over(request, frame, ticket, &hide) {
+                if let Err(why) = self.hands_over(request, frame, ticket, recipient, &hide) {
                     give_back(why);
                     return reply::refusal(&stale_recipient());
                 }
@@ -333,15 +335,15 @@ impl Attended {
     }
 
     /// Whether the picture of `frame` may go to the Thread that asked for it, and, when it may, counts it for the frame in the same turn of the lock. The Thread has to be the
-    /// binding that asked (`ticket`) and still hold the frame, of this window and this generation, with what is to be hidden in it as it was and not pictured more than the few
+    /// binding that asked (`recipient`) and still hold the frame, of this window and this generation, with what is to be hidden in it as it was and not pictured more than the few
     /// times. A window that was paused or given back, an agent that was switched or a Thread that ended while the picture was made leaves one of these not so: the reason is that the picture
     /// is for another binding (`Cause::Recipient`) or for a frame that is not the one that is held (`Cause::Stale`).
-    fn hands_over(&self, request: &Request, frame: &str, ticket: u64, hide: &Hide) -> Result<(), Cause> {
+    fn hands_over(&self, request: &Request, frame: &str, ticket: u64, recipient: u64, hide: &Hide) -> Result<(), Cause> {
         let mut threads = self.threads();
-        let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) else {
+        let Some(held) = threads.get_mut(&request.thread).filter(|held| held.recipient == recipient) else {
             return Err(Cause::Recipient);
         };
-        let same = held.frames.picture(frame, request.window.as_deref(), request.generation.as_deref(), images::MOST_PER_FRAME).is_ok_and(|now| now == *hide);
+        let same = held.ticket == ticket && held.frames.picture(frame, request.window.as_deref(), request.generation.as_deref(), images::MOST_PER_FRAME).is_ok_and(|now| now == *hide);
         if !same {
             return Err(Cause::Stale);
         }
@@ -418,7 +420,7 @@ impl Attended {
         if held.journal.is_empty() {
             return reply::refusal(&Refused::new("nothing_done", "nothing was carried out in this Thread yet: there is nothing to make a recipe of"));
         }
-        held.frames.forget();
+        held.invalidate(&self.bindings);
         let mut evidence = Map::new();
         evidence.insert("recipe".into(), held.journal.recipe());
         reply::answer(true, "the recipe is made and nothing is run: it goes with this share, so keep it; when the person shares the window of the new build, preview it and act step by step", evidence)

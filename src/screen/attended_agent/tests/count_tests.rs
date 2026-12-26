@@ -10,9 +10,10 @@ fn requests_refusals_frames_and_pictures_are_counted_by_what_they_were() {
     let rig = Rig::new();
     let (frame, _) = rig.look();
     rig.call(json!({ "op": "preview", "frame": frame, "image": {} }));
+    // Showing uses the current preview. A completed press retires it.
+    rig.call(json!({ "op": "show", "frame": frame, "selector": { "id": "b2" }, "action": { "kind": "press" } }));
     rig.call(json!({ "op": "act", "frame": frame, "selector": { "id": "b1" }, "action": { "kind": "press" } }));
     rig.call(json!({ "op": "act", "frame": "frame-9", "selector": { "id": "b1" }, "action": { "kind": "press" } }));
-    rig.call(json!({ "op": "show", "frame": frame, "selector": { "id": "b2" }, "action": { "kind": "press" } }));
     rig.call(json!({ "op": "act", "frame": frame, "selector": { "role": "button", "x": 1 }, "action": { "kind": "press" } }));
     rig.call(json!({ "op": "bogus" }));
     let counts = rig.attended.counts();

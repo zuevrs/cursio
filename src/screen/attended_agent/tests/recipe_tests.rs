@@ -67,9 +67,10 @@ fn a_recipe_is_run_in_the_window_of_a_new_build_after_a_new_look() {
     assert_eq!(code(&old), "look_first", "the frame of the old build was let go of when the recipe was made: a look comes first");
     assert_eq!(rig.desk.presses(), 1);
 
-    let (fresh, tree) = rig.look();
-    assert_eq!(tree["generation"], "gen-2");
+    // Every step consumes its observation, including when replaying on another build.
     for step in made["steps"].as_array().cloned().unwrap_or_default() {
+        let (fresh, tree) = rig.look();
+        assert_eq!(tree["generation"], "gen-2");
         let said = rig.call(json!({ "op": "act", "frame": fresh, "selector": step["selector"], "action": step["action"] }));
         assert_eq!(said["ok"], true, "{step}: {said}");
     }
