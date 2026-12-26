@@ -784,16 +784,15 @@ impl SettingsView {
     fn agent_page_sign_in_first(&self, row: &Listed<'_>, stand: Stand) -> Option<(SignInSaid, String)> {
         let (agent, name) = (row.agent, row.agent.title());
         let check = agent.spec().first_screen.signed_in;
-        let seen_by_files = self.agent_signed_in_by_files(agent);
         let unseen = || (SignInSaid::Unseen, tr_f!("Cursio cannot see whether {name} is signed in.", name = name));
         match self.catalogue_status_of(&row.entry.id) {
-            Some(Some(true)) => Some((SignInSaid::Signed, tr!("Signed in.").to_string())),
+            // The catalogue checks the default program and can answer from files.
+            // A managed profile has its own environment and needs a scoped reply.
+            Some(Some(true)) if super::catalogue_page::account_row::product_of(row.entry).is_some() => Some(unseen()),
+            Some(Some(true)) if check.command.is_some() && stand != Stand::SignIn => Some((SignInSaid::Signed, tr!("Signed in.").to_string())),
             _ if stand == Stand::SignIn => None,
             Some(Some(false)) => Some((SignInSaid::NotSigned, tr!("Not signed in.").to_string())),
-            _ if seen_by_files => Some((
-                SignInSaid::Signed,
-                crate::os_words::by_system(|| tr_f!("Signed in. A sign-in of {name} was found on this Mac.", name = name), || tr_f!("Signed in. A sign-in of {name} was found on this PC.", name = name)),
-            )),
+            Some(Some(true)) => Some(unseen()),
             Some(None) => Some(unseen()),
             None => check.command.is_none().then(unseen),
         }

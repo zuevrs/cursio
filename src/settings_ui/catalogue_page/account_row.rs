@@ -367,6 +367,11 @@ impl SettingsView {
     /// The press that answers the question of `account_switch_ask`: the account becomes the one in use from the next start of the agent. Nothing that runs is moved.
     fn account_switch_confirm(&mut self, cx: &mut Context<Self>) {
         let Some((product, profile)) = self.catalogue.accounts.switching.take() else { return };
+        if self.page != crate::settings_ui::Page::Agents || self.catalogue.agent_page.picked_vendor() != Some(product.spec().id) {
+            self.accounts_read_again(cx);
+            cx.notify();
+            return;
+        }
         if !self.account_names(product).iter().any(|info| info.profile == profile && !info.active) {
             cx.notify();
             return;
