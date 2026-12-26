@@ -901,7 +901,17 @@ impl<R: Recognizer> Shared<R> {
 
     /// The talk is let go of (`Talk::cancel`).
     pub fn cancel(&self) {
-        self.post(Event::Cancel);
+        // A busy recognizer may already have queued a final or a restart.
+        // Revoke both before it drains. Release native buffers outside the lock.
+        let discarded = {
+            let mut inbox = locked(&self.inbox);
+            inbox.sound = Duration::ZERO;
+            let pending = std::mem::take(&mut inbox.events);
+            inbox.push(Event::Cancel);
+            pending
+        };
+        drop(discarded);
+        self.run();
     }
 
     /// The microphone was taken away (`Talk::lost`).
@@ -2519,6 +2529,28 @@ mod tests {
         shared.answer(1, Answer::Final { text: "hello".to_string(), covered: None });
         assert_eq!(shared.with(|talk| (talk.rec.requests[0].blocks.clone(), talk.rec.ended.clone())), (vec![1, 2], vec![1]));
         assert_eq!(*locked(&told), vec![Told::Said("hello".to_string())]);
+    }
+
+    #[test]
+    fn cancellation_supersedes_a_queued_final_and_does_not_affect_the_next_talk() {
+        let (old, told) = talk_that_is_shared(|_| {});
+        old.with(|talk| talk.start(Instant::now()).expect("first start"));
+        old.with(|_| {
+            old.sound(1, BLOCK);
+            old.stop();
+            old.answer(1, Answer::Final { text: "obsolete".into(), covered: None });
+            old.cancel();
+            old.cancel();
+        });
+        let (next, heard) = talk_that_is_shared(|_| {});
+        next.with(|talk| talk.start(Instant::now()).expect("next start"));
+        old.answer(1, Answer::Final { text: "late".into(), covered: None });
+        next.sound(2, BLOCK);
+        next.stop();
+        next.answer(1, Answer::Final { text: "fresh".into(), covered: None });
+        assert!(locked(&told).is_empty());
+        assert_eq!(old.with(|talk| talk.rec.cancelled.clone()), vec![1]);
+        assert_eq!(*locked(&heard), vec![Told::Said("fresh".into())]);
     }
 
     #[test]

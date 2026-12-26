@@ -45,12 +45,13 @@ pub fn system_language() -> Option<Tag> {
     Tag::parse(&language.LanguageTag().ok()?.to_string())
 }
 
-/// Waits for an operation of Windows that is not done yet, no longer than `within`, by looking at its status (`AsyncStatus`: 0 started, 1 completed) and never blocking on it. Whether it completed.
-fn completed(status: impl Fn() -> Option<i32>, within: Duration) -> bool {
+/// Waits for an operation of Windows that is not done yet, no longer than `within`, by looking at its status (`AsyncStatus`: 0 started, 1 completed) and never blocking on it.
+/// AsyncStatus::Error (3) is terminal too. GetResults carries the HRESULT, including permission refusal.
+fn ready_for_results(status: impl Fn() -> Option<i32>, within: Duration) -> bool {
     let until = Instant::now() + within;
     loop {
         match status() {
-            Some(1) => return true,
+            Some(1 | 3) => return true,
             Some(0) if Instant::now() < until => std::thread::sleep(LOOK),
             _ => return false,
         }
@@ -93,7 +94,7 @@ impl Listening {
         let constraint: ISpeechRecognitionConstraint = topic.cast().map_err(fail)?;
         self.recognizer.Constraints().map_err(fail)?.Append(&constraint).map_err(fail)?;
         let compiling = self.recognizer.CompileConstraintsAsync().map_err(fail)?;
-        if !completed(|| compiling.Status().ok().map(|status| status.0), OPEN_LIMIT) {
+        if !ready_for_results(|| compiling.Status().ok().map(|status| status.0), OPEN_LIMIT) {
             return Err(Trouble::Slow(Slow::Start));
         }
         let compiled = compiling.GetResults().map_err(fail)?.Status().map_err(fail)?;
@@ -131,10 +132,10 @@ impl Listening {
 
         let (tell, language) = (self.told.clone(), name.to_string());
         let done = TypedEventHandler::<SpeechContinuousRecognitionSession, SpeechContinuousRecognitionCompletedEventArgs>::new(move |_, args| {
-            let status = args.as_ref().and_then(|args| args.Status().ok()).map(|status| status.0);
-            let event = match status.and_then(|status| Trouble::from_status(status, &language)) {
-                Some(trouble) => Event::Trouble(trouble),
-                None => Event::Ended,
+            let event = match args.as_ref().map(|args| args.Status()) {
+                Some(Ok(status)) => Trouble::from_status(status.0, &language).map_or(Event::Ended, Event::Trouble),
+                Some(Err(error)) => Event::Trouble(Trouble::from_code(error.code().0, &language)),
+                None => Event::Trouble(Trouble::Unavailable),
             };
             let _ = tell.send(event);
             Ok(())
@@ -143,7 +144,7 @@ impl Listening {
 
         self.session = Some(session.clone());
         let starting = session.StartAsync().map_err(fail)?;
-        if !completed(|| starting.Status().ok().map(|status| status.0), OPEN_LIMIT) {
+        if !ready_for_results(|| starting.Status().ok().map(|status| status.0), OPEN_LIMIT) {
             return Err(Trouble::Slow(Slow::Start));
         }
         starting.GetResults().map_err(fail)?;
@@ -214,5 +215,20 @@ impl Recognizer for Listening {
 impl Drop for Listening {
     fn drop(&mut self) {
         self.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_operations_have_results_even_at_the_deadline() {
+        for status in [1, 3] {
+            assert!(ready_for_results(|| Some(status), Duration::ZERO));
+        }
+        for status in [Some(0), Some(2), None] {
+            assert!(!ready_for_results(|| status, Duration::ZERO));
+        }
     }
 }

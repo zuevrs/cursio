@@ -71,6 +71,18 @@ mod tests {
     }
 
     #[test]
+    fn startup_longer_than_the_lookback_preserves_the_onset_once() {
+        let mut held = filled(2500, 25);
+        let onset = held.take(Duration::from_millis(250));
+        for piece in 25..35 {
+            held.push(piece, PIECE);
+        }
+        let audio: Vec<_> = onset.into_iter().chain(held.take(Duration::from_millis(2500))).collect();
+        assert_eq!(audio, (22..35).collect::<Vec<_>>());
+        assert!(held.take(Duration::MAX).is_empty());
+    }
+
+    #[test]
     fn what_is_held_is_the_newest_stretch_and_the_oldest_is_let_go_of() {
         let mut held = filled(500, 10);
         assert!(held.held() >= Duration::from_millis(500) && held.held() < Duration::from_millis(600), "{:?}", held.held());

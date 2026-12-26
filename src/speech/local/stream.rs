@@ -58,12 +58,12 @@ pub fn stream() -> (Stream, Reader) {
 impl Stream {
     /// A block of the first channel of the microphone, `rate` samples to the second, from -1 to 1. Whether anything still takes the sound: no, once the microphone was closed or the reader is gone.
     pub fn push(&self, rate: f64, block: &[f32]) -> bool {
+        let mut inner = self.0.held();
+        if inner.closed || inner.dropped || inner.lost.is_some() {
+            return false;
+        }
         if !rate.is_finite() || rate < 1.0 {
             return true;
-        }
-        let mut inner = self.0.held();
-        if inner.closed || inner.dropped {
-            return false;
         }
         let Inner { samples, squeeze, lost, .. } = &mut *inner;
         // A microphone that changes its rate in the middle of a talk (another one was plugged in) goes on with the new rate.
@@ -92,7 +92,7 @@ impl Stream {
     /// The device went away: the reader is told so, after what was given before it.
     pub fn lose(&self, why: &str) {
         let mut inner = self.0.held();
-        if inner.lost.is_none() {
+        if !inner.closed && !inner.dropped && inner.lost.is_none() {
             inner.lost = Some(why.to_string());
         }
         drop(inner);
@@ -149,6 +149,26 @@ mod tests {
                 other => return (all, other),
             }
         }
+    }
+
+    #[test]
+    fn late_callbacks_cannot_extend_a_lost_capture_or_fault_its_replacement() {
+        let (old, mut first) = stream();
+        let callback = old.clone();
+        let block = tone(16_000.0, 0.1);
+        assert!(old.push(16_000.0, &block));
+        old.lose("gone");
+        let (new, mut second) = stream();
+        assert!(!callback.push(16_000.0, &block));
+        assert!(new.push(16_000.0, &block));
+        new.close();
+        callback.lose("late");
+        new.lose("after stop");
+        let (before, loss) = drain(&mut first);
+        assert_eq!(before.len(), 1600);
+        assert_eq!(loss, Err(Lost("gone".into())));
+        let (samples, end) = drain(&mut second);
+        assert_eq!((samples.len(), end), (1600, Ok(Flow::End)));
     }
 
     #[test]

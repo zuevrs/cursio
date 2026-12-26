@@ -1057,6 +1057,14 @@ mod system {
     }
 
     impl super::local::live::Mic for Open {
+        fn lost(&self) -> Option<String> {
+            // SAFETY: reads the running flag while this handle owns the engine.
+            if self.closed.get() || unsafe { self.engine.isRunning() } {
+                return None;
+            }
+            Some(tr!(MIC_GONE).to_string())
+        }
+
         fn close(&self) {
             if self.closed.replace(true) {
                 return;
@@ -1082,6 +1090,9 @@ mod system {
         if !may_ask() {
             return Err(tr!(NOT_BUNDLED).to_string());
         }
+        if microphone_status() != AVAuthorizationStatus::Authorized {
+            return Err(tr!(MICROPHONE_OFF).to_string());
+        }
         // SAFETY: the engine is made, tapped and started on this thread; the tap runs on the audio thread and does nothing but hand the sound on.
         let engine = unsafe { AVAudioEngine::new() };
         let over = Arc::new(AtomicBool::new(false));
@@ -1093,7 +1104,9 @@ mod system {
             // SAFETY: the buffer is live for the call.
             let buffer = unsafe { buffer.as_ref() };
             first_channel(buffer, |rate, samples| {
-                stream.push(rate, samples);
+                if !stream.push(rate, samples) {
+                    return;
+                }
                 if let Some(keep) = &keep {
                     keep.push(rate, samples);
                 }
@@ -1448,6 +1461,9 @@ mod system {
     }
 
     pub fn listen(settings: &Settings, sink: Sink, processing: bool) -> Result<Listening, String> {
+        if microphone_status() != AVAuthorizationStatus::Authorized {
+            return Err(tr!(MICROPHONE_OFF).to_string());
+        }
         let talk = talking(settings, sink.clone())?;
         // The first request is begun before the microphone is, so that nothing it hears is given to no one.
         talk.with(|talk| talk.start(Instant::now()))?;
@@ -1601,6 +1617,15 @@ mod system {
                 mic.close();
                 return Err(tr!(MIC_GONE).to_string());
             }
+            // Anchor the onset to adoption. Creating the recognizer can take longer
+            // than the requested lookback. The tap keeps a separate bounded startup tail.
+            let onset = {
+                let mut taps = mic.taps.lock().unwrap_or_else(PoisonError::into_inner);
+                match &mut taps.sound {
+                    Tapped::Held(held) => held.take(preroll),
+                    Tapped::Fed(_) => unreachable!("a watch transfers its microphone once"),
+                }
+            };
             let talk = match talking(settings, sink.clone()) {
                 Ok(talk) => talk,
                 Err(why) => {
@@ -1613,11 +1638,18 @@ mod system {
                 mic.close();
                 return Err(why);
             }
+            // Device changes during recognizer startup invalidate this adoption.
+            // SAFETY: the watch still owns the live engine.
+            if !unsafe { mic.engine.isRunning() } {
+                mic.close();
+                talk.cancel();
+                return Err(tr!(MIC_GONE).to_string());
+            }
             {
                 // What was heard before goes first and what is heard after follows it, in one step that the tap waits for, so that none of it is out of order.
                 let mut taps = mic.taps.lock().unwrap_or_else(PoisonError::into_inner);
                 if let Tapped::Held(held) = &mut taps.sound {
-                    for piece in held.take(preroll) {
+                    for piece in onset.into_iter().chain(held.take(KEPT)) {
                         let length = length_of(&piece);
                         talk.sound(piece, length);
                     }
@@ -1707,7 +1739,10 @@ mod system {
         if !may_ask() {
             return Err(tr!(NOT_BUNDLED).to_string());
         }
-        // SAFETY: as in `listen`: the engine is made, tapped and started on this thread; the tap runs on the audio thread and does nothing but keep the sound or hand it on.
+        if microphone_status() != AVAuthorizationStatus::Authorized {
+            return Err(tr!(MICROPHONE_OFF).to_string());
+        }
+        // SAFETY: as in `listen`, the engine and tap are installed on this thread.
         let engine = capture_engine(true);
         let taps = Arc::new(Mutex::new(Taps { sound: Tapped::Held(Preroll::new(KEPT)), levels: sink }));
         let over = Arc::new(AtomicBool::new(false));

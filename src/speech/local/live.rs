@@ -122,6 +122,10 @@ pub fn held_host() -> Option<Arc<Host>> {
 pub trait Mic {
     /// Closes it: nothing more comes from it. Closing it again is no harm.
     fn close(&self);
+    /// The device stopped while the capture was still open.
+    fn lost(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The words for a fault of the ear, or for a stop that nobody is waiting for.
@@ -162,6 +166,13 @@ impl Live {
 }
 
 impl Ear for Live {
+    fn lost(&self) -> Option<String> {
+        let why = self.mic.lost()?;
+        self.stream.lose(&why);
+        self.mic.close();
+        Some(why)
+    }
+
     /// The microphone is closed and the ear reads what is left, has the last piece answered and says the words: they are not cut short by the key being let go.
     fn stop(&self) {
         self.close_the_microphone();
