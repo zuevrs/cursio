@@ -46,7 +46,9 @@ fn without_confirmation(text: &str, ru: bool) -> &str {
         for &verb in verbs {
             let Some(name) = head.strip_suffix(verb).and_then(|s| s.strip_suffix(' ')) else { continue };
             let name = name.strip_suffix(if ru { " и" } else { " and" }).unwrap_or(name);
-            return name.strip_suffix([',', '.']).unwrap_or(name)
+            // Speech recognition may use a semicolon before the same request to hear the outcome.
+            // Accept it only at this verified boundary, never within a title or before another action.
+            return name.strip_suffix([',', '.', ';']).unwrap_or(name)
         }
     }
     text
@@ -123,6 +125,13 @@ mod tests {
         assert_eq!(next.unwrap().finish(&mut press, &stop), Some("Обе кнопки нажаты."));
         assert_eq!(clicks.try_recv().unwrap(), "яблоко");
         assert!(clicks.try_recv().is_err());
+        // A live transcript used this boundary and needlessly sent both presses to the Thread.
+        assert_eq!(pair("Нажми сначала кнопку «лимон», затем кнопку «яблоко»; скажи вслух, когда закончишь.", parse),
+            Some(("лимон".into(), "яблоко".into(), true)));
+        assert_eq!(pair("Press button Apply then button Close; let me know when done.", parse),
+            Some(("apply".into(), "close".into(), false)));
+        assert!(pair("Press button Apply then button Close; send it and tell me when done.", parse).is_none());
+        assert!(pair("Нажми кнопку Да, затем кнопку Нет; скажи вслух, если получилось.", parse).is_none());
         assert_eq!(pair("First press the button Save, then press the button Close and tell me when done.", parse),
             Some(("save".into(), "close".into(), false)));
         for bad in ["Сначала нажми кнопку Да, затем не нажимай Нет, скажи когда закончишь",
