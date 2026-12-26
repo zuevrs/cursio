@@ -1045,6 +1045,7 @@ impl Ran {
 }
 
 struct Session {
+    initial_tree: Option<u64>,
     armed: Option<Armed>,
     interlock: Arc<Interlock>,
     registry: Registry,
@@ -1205,6 +1206,7 @@ fn lock_session() -> MutexGuard<'static, Session> {
 impl Session {
     fn new(interlock: Arc<Interlock>) -> Session {
         Session {
+            initial_tree: None,
             armed: None,
             interlock,
             registry: Registry::new(),
@@ -2122,6 +2124,16 @@ fn element_evidence(entry: &TreeRef, node: &AxNode, window: &Window) -> Value {
     })
 }
 
+// AppKit can populate the zoom button's auxiliary group asynchronously on
+// the first AX traversal. That changes subsequent reference numbers even in
+// an otherwise static window. Never drop nodes from the frame comparison.
+fn pending_window_controls(roots: &[AxNode]) -> bool {
+    roots.iter().any(|node| {
+        node.subrole.as_deref() == Some("AXZoomButton")
+            && node.children.iter().any(|child| child.role == "AXGroup" && child.children.is_empty())
+    })
+}
+
 fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Result<Value, Refusal> {
     let interlock = session.interlock.clone();
     let armed = gate(session, mac, request, false)?;
@@ -2130,8 +2142,23 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
         return preview_display(session, mac, request, &armed, epoch);
     }
     let window = live_window(&armed, mac, &session.registry)?;
-    let seen = look(&armed, mac, &window, epoch)?;
+    let mut seen = look(&armed, mac, &window, epoch)?;
     still_the_window(&armed, mac, &session.registry, &window)?;
+    // Settle only a new, unbound observation. A selector, a picture and
+    // every press must still refer to the exact frame the caller saw.
+    if session.initial_tree != Some(epoch) && request.frame.is_none() && request.selector.is_none() && request.image.is_none() {
+        if pending_window_controls(&seen.roots) {
+            mac.settle_window_controls(&interlock, epoch);
+            if !interlock.unchanged_since(epoch) {
+                return Err(Refusal::Interrupted);
+            }
+            let current = gate(session, mac, request, false)?;
+            still_the_window(&current, mac, &session.registry, &window)?;
+            seen = look(&current, mac, &window, epoch)?;
+            still_the_window(&current, mac, &session.registry, &window)?;
+        }
+        session.initial_tree = Some(epoch);
+    }
     let mut evidence = json!({
         "state": State::Running.word(),
         "window": armed.window,
@@ -3062,6 +3089,7 @@ trait Mac {
     /// When the process began, in microseconds since 1970, or `None` if it cannot be asked (it is gone, or not let be asked).
     fn started(&self, pid: i32) -> Option<u64>;
     fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String>;
+    fn settle_window_controls(&mut self, _lock: &Interlock, _epoch: u64) {}
     /// Presses the element at the end of `path` in the window, but only if `meant` says that what is found there at that moment is the one
     /// that was looked at: a path says where to look, and nothing says that what stands at its end now is what stood there before.
     fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Found) -> bool) -> Result<Pressed, String>;
@@ -3146,6 +3174,12 @@ impl Mac for RealMac {
     }
     fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String> {
         platform::tree(window, depth)
+    }
+    fn settle_window_controls(&mut self, lock: &Interlock, epoch: u64) {
+        for _ in 0..15 {
+            if !lock.unchanged_since(epoch) { break }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
     fn press(&mut self, window: &Window, path: &[usize], meant: &dyn Fn(&Found) -> bool) -> Result<Pressed, String> {
         platform::press_element_if(window, path, &|found| platform::can_control() && meant(found))
@@ -3546,6 +3580,7 @@ pub(crate) mod tests {
     mod display;
     mod given_up;
     mod handoff;
+    mod initial_tree;
     mod making;
     mod moved;
     mod window;
@@ -3619,6 +3654,7 @@ pub(crate) mod tests {
         after_the_last_check: Option<Change>,
         /// What happens inside the next press, while the platform has the window and walks the path to the element, before it asks whether that is what was meant: the last moment
         /// there is for a person's hands (or a pause from the controller) to come in.
+        during_first_look: Option<Change>,
         while_the_path_is_walked: Option<Change>,
         /// A change that comes while a picture of a window is being made: a window closed, moved, resized or given to another process under it.
         while_pictured: Option<Change>,
@@ -3747,6 +3783,7 @@ pub(crate) mod tests {
                 ax_numbers: true,
                 pressed_objects: Vec::new(),
                 after_the_last_check: None,
+                during_first_look: None,
                 while_the_path_is_walked: None,
                 while_pictured: None,
                 secure: Some(false),
@@ -3934,6 +3971,9 @@ pub(crate) mod tests {
         }
         fn started(&self, pid: i32) -> Option<u64> {
             self.started.get(&pid).copied()
+        }
+        fn settle_window_controls(&mut self, _: &Interlock, _: u64) {
+            if let Some(change) = self.during_first_look.take() { change(self); }
         }
         fn tree(&self, window: &Window, _depth: usize) -> Result<Vec<AxNode>, String> {
             self.trees_read.set(self.trees_read.get() + 1);
