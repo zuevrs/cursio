@@ -13263,3 +13263,20 @@ Copy requires approved decisions without sensitive text.	Для копирова
 Add to draft	Добавить в черновик
 From Thread {number}	Из треда {number}
 Open History again to check the result and destination.	Снова откройте историю, чтобы проверить результат и текущий тред.
+Access changed. Reopen to review and retry.	Доступ изменился. Откройте список заново и проверьте настройки.
+Reopen the saved Thread to verify the assistant and Project.	Откройте сохранённый тред заново для проверки ассистента и проекта.
+MCP permission requests	Запросы разрешений MCP
+Skill shortcuts	Команды навыков
+Slash commands	Слеш-команды
+Blocked · Restore inheritance	Заблокировано · Вернуть наследование
+Inherited · Block	Наследуется · Заблокировать
+Inherited	Наследуется
+No matching shortcuts or requests	Подходящих команд и запросов нет
+Confirm removing all assistant blocks	Подтвердить снятие всех запретов ассистента
+Reset to inherited access…	Вернуть наследуемые права…
+Launch tools are read-only here. Skills share their slash command.	Инструменты запуска доступны только для просмотра. Для одноимённых навыков действует общая команда.
+Search tools and shortcuts…	Поиск инструментов и команд…
+Inherited access follows agent rules and approvals	При наследовании действуют правила и подтверждения агента
+Filter by name or server	Фильтр по имени или серверу
+Access conflict or save failure. Reopen to retry.	Конфликт прав или ошибка сохранения. Откройте список заново.
+Enabled at launch	Включено при запуске
