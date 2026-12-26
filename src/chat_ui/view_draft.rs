@@ -2219,7 +2219,8 @@ impl ChatView {
         // The spent budget of the Task stands over the field: no line of the person reaches the agent until it is answered, by whichever road it was sent. `send` has asked already and
         // `flush_held` asks again before the held lines go, so `Say again`, an offer or a slash line wait here as Return does (b2956); the sender keeps what it had.
         let blocked = match input {
-            chat::Input::Say { text, .. } | chat::Input::SayAgain { text, .. } | chat::Input::SendNow { text, .. } => {
+            chat::Input::Say { text, .. } | chat::Input::SayAgain { text, .. } | chat::Input::SendNow { text, .. }
+            | chat::Input::SendNowStopping { text, .. } => {
                 self.blocked_command(crate::chat_restart::displayed_user_text(text).as_ref(), cx)
             }
             _ => self.blocked_answer(input, cx),

@@ -88,11 +88,17 @@ pub(super) fn servers_of(tools: &[&str]) -> Vec<(String, Vec<String>)> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Mounts {
     servers: Vec<(String, Vec<String>)>,
+    // The presentation groups by common prefixes, which cannot identify a permission.
+    wire_names: std::collections::BTreeSet<String>,
     /// The place of the note among the items: looked at again before it is used, for a note that goes at the first `Hello` is no longer there.
     at: Option<usize>,
 }
 
 impl Mounts {
+    pub(crate) fn toolbox_wire_names(&self) -> impl Iterator<Item = &str> {
+        self.wire_names.iter().map(String::as_str)
+    }
+
     pub(crate) fn toolbox_entries(&self) -> &[(String, Vec<String>)] {
         &self.servers
     }
@@ -119,12 +125,14 @@ impl Mounts {
 
     /// One fact is taken in. Whether it said anything that was not known: a fact that comes again changes nothing.
     pub(super) fn take(&mut self, tools: &[String]) -> bool {
+        self.wire_names.extend(tools.iter().cloned());
         let tools: Vec<&str> = tools.iter().map(String::as_str).collect();
         servers_of(&tools).into_iter().fold(false, |news, (server, own)| self.add_server(server, own) | news)
     }
 
     /// What another Thread's log said is taken in as well (the rows that the replay is told behind a preview have their own log). Whether anything was new.
     pub(super) fn merge(&mut self, other: Mounts) -> bool {
+        self.wire_names.extend(other.wire_names);
         other.servers.into_iter().fold(false, |news, (server, own)| self.add_server(server, own) | news)
     }
 

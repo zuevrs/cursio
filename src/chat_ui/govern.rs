@@ -705,12 +705,16 @@ impl ChatView {
         if let chat::Input::Placed { input, .. } = input {
             return self.blocked_answer(input, cx);
         }
-        let chat::Input::Answer { ask, choice: Some(choice) } = input else { return false };
+        let (ask, choice) = match input {
+            chat::Input::Answer { ask, choice: Some(choice) } => (ask, Some(*choice)),
+            chat::Input::Pick { ask, .. } | chat::Input::Reply { ask, .. } => (ask, None),
+            _ => return false,
+        };
         let Some(log) = self.terminal.read(cx).chat() else { return false };
         log.items.iter().enumerate().rev().any(|(ix, item)| {
             let Item::Ask(row) = item else { return false };
             row.id == *ask && row.answer.is_none() && row.what == AskKind::Permission
-                && ask_card::plan_of(&row.offers, &row.shape.ways).reject != Some(*choice)
+                && choice.is_none_or(|at| ask_card::plan_of(&row.offers, &row.shape.ways).reject != Some(at))
                 && self.blocked_request(ix, cx)
         })
     }
