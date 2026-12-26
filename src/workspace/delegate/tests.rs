@@ -343,18 +343,42 @@ impl Workspace {
     pub(crate) fn delegate_told_for_test(&mut self, op: &str, key: &str, text: &str, cx: &mut Context<Self>) -> Result<String, Failed> {
         let id = OperationId::try_from(op.to_string()).expect("the id of a task");
         let task = self.delegate.stores.tasks.read().get(&id).cloned().expect("the task is kept");
-        let thread = task.child.as_ref().map(|child| child.native.clone()).unwrap_or_default();
-        let job = TellJob {
-            to: task.caller.clone(),
-            task: id,
-            title: task.title.clone(),
-            key: key.to_string(),
-            kind: ReportKind::Result,
-            text: text.to_string(),
-            cut: false,
-            link: Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread },
+        // Some callers label notices independently. Repeated labels for one
+        // operation denote the same round even after a different notice.
+        let labels = self.delegate.notice_rounds.entry(op.to_string()).or_default();
+        let round = if key == id.report_key(task.round + 1) {
+            task.round + 1
+        } else if let Some(at) = labels.iter().position(|label| label == key) {
+            task.round + at as u32
+        } else {
+            labels.push(key.to_string());
+            task.round + labels.len() as u32 - 1
         };
-        self.delegate_tell_here(&job, cx)
+        self.tell_round_for_test(op, round, text, ReportKind::Result, cx)
+    }
+
+    /// The dispatcher writes the round before it calls the door. Give the door
+    /// that snapshot without changing what the next restart will read.
+    fn tell_round_for_test(&mut self, op: &str, round: u32, text: &str, kind: ReportKind, cx: &mut Context<Self>) -> Result<String, Failed> {
+        let mut operations = self.delegate_tasks_for_test();
+        let task = operations.iter_mut().find(|task| task.id.as_str() == op).expect("a saved task");
+        task.round = round;
+        task.phase = Phase::Ended;
+        task.outcome = Some(if kind == ReportKind::Result { Outcome::Done } else { Outcome::Blocked });
+        task.report = Some(crate::assistant_tasks::record::Report {
+            kind, text: text.to_string(), at: self.delegate.stores.tasks.now(), cut: false,
+            link: Link {
+                host: task.host.clone(), agent: task.executor.agent.clone(),
+                thread: task.child.as_ref().expect("a started task").native.clone(),
+            },
+        });
+        let file = crate::testkit::scratch::fresh("delegate-notice").join("tasks.json");
+        let doc = serde_json::json!({ "version": 1, "operations": operations });
+        std::fs::write(&file, doc.to_string()).expect("the notice is persisted");
+        let original = std::mem::replace(&mut self.delegate.stores.tasks, Tasks::at(file));
+        let result = self.delegate_row_for_test(op, cx);
+        self.delegate.stores.tasks = original;
+        result
     }
 
     /// The Thread of the task `op` ends its turn well and says `words`, as the look at that Thread finds it (`delegate_look_after`) and the records are told (`delegate_report`): the result is kept, and the
@@ -791,9 +815,15 @@ fn two_threads_that_end_out_of_order_are_told_each_for_its_own_task_and_a_duplic
 #[gpui_kit::test]
 fn a_result_is_one_row_in_the_thread_that_handed_the_work_over_and_a_thread_that_is_not_open_is_told_nothing(cx: &mut TestAppContext) {
     let world = world(cx, "delegate-row");
+    let op = begin_by_press(cx, &world, "Check the parser");
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.delegate_ended_for_test(&op, "Three inputs fail.", window, cx));
+    for _ in 0..4 {
+        settle(cx, world.handle);
+    }
+    let task = task_of(&world, &op).id;
+    let key = task.report_key(0);
     let before = items_of(cx, &world, MINE).len();
-    let (_, caller) = cx.update(|cx| world.ws.read(cx).delegate_caller(MINE, cx)).expect("Mira's Thread");
-    let task = OperationId::fresh(|_| false).expect("an id");
+    let (_, caller) = cx.update(|cx| world.ws.read(cx).delegate_caller(MINE, cx)).expect("the original Thread");
     let job = |to: Caller, text: &str, key: &str| TellJob {
         to,
         task: task.clone(),
@@ -805,19 +835,29 @@ fn a_result_is_one_row_in_the_thread_that_handed_the_work_over_and_a_thread_that
         link: Link { host: String::new(), agent: "codex".to_string(), thread: "child-1".to_string() },
     };
 
-    let receipt = with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_tell_here(&job(caller.clone(), "Three inputs fail.", "report-1"), cx));
+    for wrong in [task.report_key(1), "report-1".to_string()] {
+        let rejected = with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_tell_here(&job(caller.clone(), "Three inputs fail.", &wrong), cx));
+        assert!(matches!(rejected, Err(Failed::Nothing(_))));
+    }
+    let mut unrelated = job(caller.clone(), "Three inputs fail.", &key);
+    unrelated.link.thread = "child-2".into();
+    let rejected = with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_tell_here(&unrelated, cx));
+    assert!(matches!(rejected, Err(Failed::Nothing(_))));
+    assert_eq!(items_of(cx, &world, MINE).len(), before);
+
+    let receipt = with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_tell_here(&job(caller.clone(), "Three inputs fail.", &key), cx));
     assert!(receipt.is_ok(), "{receipt:?}");
     let rows = items_of(cx, &world, MINE);
     assert_eq!(rows.len(), before + 1, "one row");
     assert!(matches!(rows.last(), Some(Item::Report { name, said, .. }) if name == "Check the parser" && said.contains("Three inputs fail")), "{:?}", rows.last());
 
     // The same notice again (a late or doubled event) is that row: the same receipt, and no second row.
-    let again = with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_tell_here(&job(caller.clone(), "Three inputs fail.", "report-1"), cx));
+    let again = with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_tell_here(&job(caller.clone(), "Three inputs fail.", &key), cx));
     assert_eq!(again, receipt, "the same notice is answered as it was");
     assert_eq!(items_of(cx, &world, MINE).len(), before + 1, "and is not shown twice");
 
     let gone = Caller { thread: "a-conversation-that-is-not-open-here".to_string(), ..caller };
-    let refused = with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_tell_here(&job(gone, "Nobody hears this.", "report-2"), cx));
+    let refused = with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_tell_here(&job(gone, "Three inputs fail.", &key), cx));
     assert!(matches!(refused, Err(Failed::Nothing(_))), "told to a Thread that is not here, for certain nothing: {refused:?}");
     assert_eq!(items_of(cx, &world, MINE).len(), before + 1, "no row for it");
 }

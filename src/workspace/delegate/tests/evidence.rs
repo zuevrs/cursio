@@ -118,22 +118,18 @@ fn ran(cx: &mut TestAppContext, world: &World, pane: PaneId, call: &str, command
 
 /// The result of the task `op` is told in Mira's Thread as the window's own door tells it, and the looks that come of it are waited for. Where the tasks are kept in a file of the test's own (`lab`),
 /// the report is written into the record first, as the dispatcher does before it tells.
-fn deliver(cx: &mut TestAppContext, world: &World, file: Option<&Path>, op: &str, title: &str, key: &str, text: &str) {
+fn deliver(cx: &mut TestAppContext, world: &World, file: Option<&Path>, op: &str, title: &str, text: &str) {
     if let Some(file) = file {
+        let previous = task_of(world, op);
+        if previous.report.is_some() {
+            write_task(file, op, |task| task["round"] = serde_json::json!(previous.round + 1));
+        }
         report_in(file, world, op, text);
     }
-    let (_, caller) = cx.update(|cx| world.ws.read(cx).delegate_caller(MINE, cx)).expect("Mira's Thread");
-    let job = TellJob {
-        to: caller,
-        task: OperationId::try_from(op.to_string()).expect("the id of a task"),
-        title: title.to_string(),
-        key: key.to_string(),
-        kind: ReportKind::Result,
-        text: text.to_string(),
-        cut: false,
-        link: link_of(world, op),
-    };
-    let told = with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_tell_here(&job, cx));
+    let task = task_of(world, op);
+    assert_eq!(task.title, title);
+    assert_eq!(task.report.as_ref().map(|one| one.text.as_str()), Some(text));
+    let told = with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_row_for_test(op, cx));
     assert!(told.is_ok(), "{told:?}");
     for _ in 0..4 {
         settle(cx, world.handle);
@@ -314,8 +310,8 @@ fn the_line_under_a_result_is_made_of_the_files_and_checks_of_that_task_alone(cx
     ran(cx, &world, SECOND, "call-b", "cargo test --release", None);
 
     // The second ends first, and each is told for its own task.
-    deliver(cx, &world, Some(&file), &second, "Second check", "report-b", "The second is done.");
-    deliver(cx, &world, Some(&file), &first, "First check", "report-a", "The first is done.");
+    deliver(cx, &world, Some(&file), &second, "Second check", "The second is done.");
+    deliver(cx, &world, Some(&file), &first, "First check", "The first is done.");
 
     let one = told_of(cx, &world, CHILD).expect("the first result has a line");
     let two = told_of(cx, &world, SECOND).expect("the second result has a line");
@@ -343,7 +339,7 @@ fn the_rows_of_a_thread_that_did_not_do_the_task_are_no_checks_of_it(cx: &mut Te
     let hello = Event::Hello { who: "Codex".into(), cwd: world.root.to_string_lossy().into_owned(), ready: true, session: Some("another-conversation".into()) };
     hears(cx, &world, CHILD, &[Event::Reset, hello]);
     ran(cx, &world, CHILD, "call-x", "cargo test --release", Some(101));
-    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "Done.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "Done.");
 
     let told = told_of(cx, &world, CHILD).expect("the result has a line");
     let checks = &told.result.summary.checks;
@@ -367,7 +363,7 @@ fn a_result_that_comes_again_is_one_line_and_one_result_and_the_line_stands_unde
         terminal.update(cx, |terminal, cx| terminal.chat_put(Item::Report { task_key: None, pane: CHILD, name: "Old helper".into(), state: crate::wire::AgentState::Done, said: "Old words.".into() }, cx));
     });
 
-    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "Three inputs fail.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "Three inputs fail.");
     let first = told_of(cx, &world, CHILD).expect("a line");
     let rows = reports(cx, &world);
     assert_eq!(rows.len(), 2, "the old row and the result");
@@ -376,7 +372,7 @@ fn a_result_that_comes_again_is_one_line_and_one_result_and_the_line_stands_unde
     assert!(!drawn.contains(&format!("chat-evidence-{}", rows[0])), "and not under a row that only has the same helper: {drawn:?}");
 
     // The same notice again, late or doubled: the same row, no new look, and the result that was taken in stays as it is.
-    deliver(cx, &world, None, &op, "Check the parser", "report-a", "Three inputs fail.");
+    deliver(cx, &world, None, &op, "Check the parser", "Three inputs fail.");
     assert_eq!(reports(cx, &world).len(), 2, "no second row");
     assert!(Rc::ptr_eq(&told_of(cx, &world, CHILD).expect("a line").result, &first.result), "nothing was made again");
 
@@ -387,7 +383,7 @@ fn a_result_that_comes_again_is_one_line_and_one_result_and_the_line_stands_unde
     assert_eq!(cx.update(|cx| world.ws.read(cx).delegate_evidence_held()), 1, "one result for one task");
 
     // The helper answers again under another notice: the line moves to that row, and the row before it says what it said and nothing of what stands now.
-    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-b", "Fixed.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "Fixed.");
     let rows = reports(cx, &world);
     assert_eq!(rows.len(), 3);
     let drawn = lines(cx, &world);
@@ -404,7 +400,7 @@ fn the_details_open_by_a_press_and_lead_to_the_file_and_to_the_card_of_the_comma
     put_in(&file, &op, "only", &trees[0], &base);
     std::fs::write(trees[0].join("a.txt"), "one\ntwo\n").expect("a file");
     ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
-    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "Three inputs fail.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "Three inputs fail.");
     let at = reports(cx, &world)[0];
 
     assert!(!lines(cx, &world).iter().any(|name| name.starts_with(&format!("chat-evidence-file-{at}-"))), "the rows are behind the button until it is pressed");
@@ -458,7 +454,7 @@ fn what_is_out_of_date_is_said_so_and_a_press_for_a_place_that_the_result_does_n
     put_in(&file, &op, "only", &trees[0], &base);
     std::fs::write(trees[0].join("a.txt"), "one\ntwo\n").expect("a file");
     ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
-    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "Three inputs fail.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "Three inputs fail.");
     let told = told_of(cx, &world, CHILD).expect("a line");
     assert!(!matches!(told.result.summary.standing, Standing::Stale { .. }), "it stands as it was seen: {:?}", told.result.summary.standing);
 
@@ -494,11 +490,10 @@ fn what_is_out_of_date_is_said_so_and_a_press_for_a_place_that_the_result_does_n
 
 #[gpui_kit::test]
 fn a_task_with_no_worktree_says_what_its_thread_ran_and_no_files(cx: &mut TestAppContext) {
-    let world = world(cx, "evidence-read");
-    go_on_into_the_conversation(cx, &world);
+    let (world, file) = lab(cx, "evidence-read");
     let op = begin_by_press(cx, &world, "Check the parser");
     ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
-    deliver(cx, &world, None, &op, "Check the parser", "report-a", "Three inputs fail.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "Three inputs fail.");
 
     let told = told_of(cx, &world, CHILD).expect("a line");
     assert_eq!(told.result.summary.files.files, 0, "a task that only reads has no files of its own");
@@ -523,18 +518,8 @@ fn a_task_with_no_worktree_says_what_its_thread_ran_and_no_files(cx: &mut TestAp
     assert!(drawn.contains(&format!("chat-evidence-check-{at}-0")), "the command that failed is a row of the details: {drawn:?}");
 
     // A notice that says what stops a helper is no result: nothing is looked at for it.
-    let blocked = TellJob {
-        to: cx.update(|cx| world.ws.read(cx).delegate_caller(MINE, cx)).expect("Mira's Thread").1,
-        task: OperationId::try_from(op.clone()).expect("an id"),
-        title: "Check the parser".into(),
-        key: "blocker-1".into(),
-        kind: ReportKind::Blocker,
-        text: "Which parser?".into(),
-        cut: false,
-        link: link_of(&world, &op),
-    };
     let held = cx.update(|cx| world.ws.read(cx).delegate_evidence_held());
-    with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_tell_here(&blocked, cx)).expect("told");
+    with(cx, world.handle, &world.ws, |ws, _, cx| ws.tell_round_for_test(&op, 1, "Which parser?", ReportKind::Blocker, cx)).expect("told");
     for _ in 0..3 {
         settle(cx, world.handle);
     }
@@ -556,7 +541,7 @@ fn the_file_of_a_task_that_changes_files_opens_at_its_first_changed_line_in_its_
     assert_eq!((begun[0].access, begun[0].folder.as_path()), (Access::Edit, Path::new(&task_of(&world, &op).place.expect("a Worktree").cwd)), "the helper began in its Worktree");
     change_line(&tree, "src/lib.rs", 9, "changed");
     ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
-    deliver(cx, &world, Some(&file), &op, "Fix the parser", "report-a", "Three inputs fail.");
+    deliver(cx, &world, Some(&file), &op, "Fix the parser", "Three inputs fail.");
     let at = reports(cx, &world)[0];
 
     let (row, named) = file_of(cx, &world, CHILD, "src/lib.rs");
@@ -594,8 +579,8 @@ fn a_file_with_the_same_name_in_two_worktrees_is_read_from_the_worktree_of_the_r
     change_line(&two, "src/lib.rs", 9, "changed by the second");
     ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
     ran(cx, &world, SECOND, "call-a", "cargo build --release", Some(1));
-    deliver(cx, &world, Some(&file), &first, "Fix the first thing", "report-a", "The first is done.");
-    deliver(cx, &world, Some(&file), &second, "Fix the second thing", "report-b", "The second is done.");
+    deliver(cx, &world, Some(&file), &first, "Fix the first thing", "The first is done.");
+    deliver(cx, &world, Some(&file), &second, "Fix the second thing", "The second is done.");
     write_to_mira(cx, &world, "which of the two is right");
     show_the_project_tree(cx, &world);
 
@@ -623,7 +608,7 @@ fn a_worktree_that_is_closed_between_the_details_and_the_press_opens_nothing_and
     let tree = tree_of(&world, &op);
     change_line(&tree, "src/lib.rs", 9, "changed");
     ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
-    deliver(cx, &world, Some(&file), &op, "Fix the parser", "report-a", "Three inputs fail.");
+    deliver(cx, &world, Some(&file), &op, "Fix the parser", "Three inputs fail.");
     let at = reports(cx, &world)[0];
     let (row, _) = file_of(cx, &world, CHILD, "src/lib.rs");
     write_to_mira(cx, &world, "a question that is half written");
@@ -661,7 +646,7 @@ fn an_assistant_that_is_put_away_between_the_details_and_the_press_reads_no_file
     let op = begin_edit(cx, &world, "Fix the parser");
     let tree = tree_of(&world, &op);
     change_line(&tree, "src/lib.rs", 9, "changed");
-    deliver(cx, &world, Some(&file), &op, "Fix the parser", "report-a", "One file changed.");
+    deliver(cx, &world, Some(&file), &op, "Fix the parser", "One file changed.");
     let at = reports(cx, &world)[0];
     let (row, _) = file_of(cx, &world, CHILD, "src/lib.rs");
     write_to_mira(cx, &world, "a question that is half written");
@@ -694,10 +679,10 @@ fn an_assistant_that_is_put_away_between_the_details_and_the_press_reads_no_file
 #[gpui_kit::test]
 fn an_assistant_that_is_put_away_between_the_details_and_the_press_brings_no_thread_forward_for_a_command_and_the_same_press_does_when_it_is_brought_back(cx: &mut TestAppContext) {
     let _drafts = crate::testkit::scrollsave::use_test_draft_dir("evidence-away-command");
-    let (world, _file) = lab(cx, "evidence-away-command");
+    let (world, file) = lab(cx, "evidence-away-command");
     let op = begin_by_press(cx, &world, "Check the parser");
     ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
-    deliver(cx, &world, None, &op, "Check the parser", "report-a", "Three inputs fail.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "Three inputs fail.");
     let (_, spot) = command_of(cx, &world, CHILD);
     write_to_mira(cx, &world, "a question that is half written");
     let press = |cx: &mut TestAppContext| asks(cx, &world, MINE, EvidenceAct::Go { pane: CHILD, spot: spot.clone() });
@@ -719,10 +704,10 @@ fn an_assistant_that_is_put_away_between_the_details_and_the_press_brings_no_thr
 
 #[gpui_kit::test]
 fn a_task_that_only_reads_shows_nothing_of_its_thread_while_the_assistant_may_not_be_used_and_what_it_showed_when_it_may(cx: &mut TestAppContext) {
-    let (world, _file) = lab(cx, "evidence-away-reads");
+    let (world, file) = lab(cx, "evidence-away-reads");
     let op = begin_by_press(cx, &world, "Check the parser");
     ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
-    deliver(cx, &world, None, &op, "Check the parser", "report-a", "Three inputs fail.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "Three inputs fail.");
     assert_eq!(told_of(cx, &world, CHILD).expect("a line").result.details.checks.rows.len(), 1, "the command of its Thread is listed while the assistant may be used");
 
     // The assistant is put away and the details are looked at again: a task with no Worktree is held to the allowance as a task that changes files is, and what its Thread ran is not shown.
@@ -751,7 +736,7 @@ fn a_worktree_that_was_made_again_under_the_name_of_the_one_that_was_taken_away_
     let op = begin_by_press(cx, &world, "Check the parser");
     put_in(&file, &op, "only", &trees[0], &base);
     std::fs::write(trees[0].join("a.txt"), "one\ntwo\n").expect("a file");
-    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "One file changed.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "One file changed.");
     assert_eq!(paths_of(&told_of(cx, &world, CHILD).expect("a line")), ["a.txt"], "the files of the Worktree that the task worked in");
 
     // The result is a good while old. Its Worktree is taken away, and a task that came later is given a Worktree of the same name in the same place, with a file of its own.
@@ -773,7 +758,7 @@ fn a_worktree_made_again_at_the_same_path_is_gone_for_a_result_that_was_looked_a
     let op = begin_by_press(cx, &world, "Check the parser");
     put_in(&file, &op, "only", &trees[0], &base);
     std::fs::write(trees[0].join("a.txt"), "one\ntwo\n").expect("a file");
-    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "One file changed.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "One file changed.");
     assert_eq!(paths_of(&told_of(cx, &world, CHILD).expect("a line")), ["a.txt"], "the files of the Worktree that the task worked in");
     let was = WorktreeId::of(&trees[0]);
 
@@ -801,7 +786,7 @@ fn a_worktree_made_again_at_the_same_path_between_the_details_and_the_press_open
     let op = begin_by_press(cx, &world, "Check the parser");
     put_in(&file, &op, "only", &trees[0], &base);
     std::fs::write(trees[0].join("a.txt"), "one\ntwo\n").expect("a file");
-    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "One file changed.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "One file changed.");
     assert_eq!(paths_of(&told_of(cx, &world, CHILD).expect("a line")), ["a.txt"], "the files of the Worktree that the task worked in");
     let (_, spot) = file_of(cx, &world, CHILD, "a.txt");
     let was = WorktreeId::of(&trees[0]);
@@ -832,7 +817,7 @@ fn an_assistant_put_away_has_the_line_under_its_result_taken_back_at_once_and_br
     let op = begin_edit(cx, &world, "Fix the parser");
     let tree = tree_of(&world, &op);
     change_line(&tree, "src/lib.rs", 9, "changed");
-    deliver(cx, &world, Some(&file), &op, "Fix the parser", "report-a", "One file changed.");
+    deliver(cx, &world, Some(&file), &op, "Fix the parser", "One file changed.");
     let drawn = told_of(cx, &world, CHILD).expect("a line");
     assert_eq!(paths_of(&drawn), ["src/lib.rs"], "the file that the task changed is told");
     assert!(!matches!(drawn.result.summary.standing, Standing::Unavailable { .. }), "{:?}", drawn.result.summary.standing);
@@ -912,8 +897,8 @@ fn a_folder_or_a_file_that_leads_somewhere_else_between_the_details_and_the_pres
     let (one, two) = (tree_of(&world, &first), tree_of(&world, &second));
     change_line(&one, "src/lib.rs", 3, "changed by the first");
     change_line(&two, "src/lib.rs", 9, "changed by the second");
-    deliver(cx, &world, Some(&file), &first, "Fix the first thing", "report-a", "The first is done.");
-    deliver(cx, &world, Some(&file), &second, "Fix the second thing", "report-b", "The second is done.");
+    deliver(cx, &world, Some(&file), &first, "Fix the first thing", "The first is done.");
+    deliver(cx, &world, Some(&file), &second, "Fix the second thing", "The second is done.");
     asks(cx, &world, MINE, EvidenceAct::Look(CHILD));
     asks(cx, &world, MINE, EvidenceAct::Look(SECOND));
     let ((_, of_first), (_, of_second)) = (file_of(cx, &world, CHILD, "src/lib.rs"), file_of(cx, &world, SECOND, "src/lib.rs"));
@@ -958,8 +943,8 @@ fn a_command_leads_to_the_thread_that_ran_it_and_never_to_the_one_that_has_the_s
     // Both Threads ran a command with the same call id, which is all that a call is told by: the card is the one of the Thread that the row is of.
     ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
     ran(cx, &world, SECOND, "call-a", "cargo build --release", Some(1));
-    deliver(cx, &world, Some(&file), &first, "Fix the first thing", "report-a", "The first is done.");
-    deliver(cx, &world, Some(&file), &second, "Fix the second thing", "report-b", "The second is done.");
+    deliver(cx, &world, Some(&file), &first, "Fix the first thing", "The first is done.");
+    deliver(cx, &world, Some(&file), &second, "Fix the second thing", "The second is done.");
     write_to_mira(cx, &world, "which of the two is right");
 
     for (child, tab) in [(CHILD, 1), (SECOND, 2), (CHILD, 1)] {

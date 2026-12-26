@@ -124,12 +124,20 @@ fn a_reused_conversation_cannot_borrow_a_preview_or_a_result_across_agents_and_p
         assert_eq!(who, bo);
         let wrong = Caller { binding: caller.binding, ..job.to.clone() };
         assert!(ws.delegate_parent_of(&wrong, cx).is_none());
+        assert!(matches!(ws.delegate_tell_here(&job, cx), Err(Failed::Nothing(_))), "a preview has no helper result");
+    });
+    assert_eq!(yes(cx, &world).op, offered.op);
+    assert_eq!(world.wires.begun().len(), 1);
+    with(cx, world.handle, &world.ws, |ws, window, cx| ws.delegate_ended_for_test(&offered.op, &job.text, window, cx));
+    for _ in 0..4 {
+        settle(cx, world.handle);
+    }
+    with(cx, world.handle, &world.ws, |ws, _, cx| {
         assert!(ws.delegate_tell_here(&job, cx).is_ok());
     });
     assert!(items_of(cx, &world, MINE).iter().any(|item| matches!(item, Item::Report { said, .. } if said.contains("Mira's result"))));
     assert!(!items_of(cx, &world, OTHER).iter().any(|item| matches!(item, Item::Report { .. })));
-    assert_eq!(yes(cx, &world).op, offered.op);
-    assert_eq!(world.wires.begun().len(), 1);
+
 }
 
 #[gpui_kit::test]

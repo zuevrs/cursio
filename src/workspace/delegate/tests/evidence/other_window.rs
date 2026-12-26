@@ -28,7 +28,7 @@ fn an_assistant_that_another_window_puts_away_has_the_line_under_its_result_held
     let op = begin_edit(cx, &world, "Fix the parser");
     let tree = tree_of(&world, &op);
     change_line(&tree, "src/lib.rs", 9, "changed");
-    deliver(cx, &world, Some(&file), &op, "Fix the parser", "report-a", "One file changed.");
+    deliver(cx, &world, Some(&file), &op, "Fix the parser", "One file changed.");
     let drawn = told_of(cx, &world, CHILD).expect("a line");
     assert_eq!(paths_of(&drawn), ["src/lib.rs"], "the file that the task changed is told");
 

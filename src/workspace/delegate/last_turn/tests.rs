@@ -156,3 +156,9 @@ fn a_missing_boundary_does_not_transfer_an_answer_to_the_next_request() {
     assert_eq!(last_turn(&rows[..3], 0).outcome(&rows[..3]), (None, None));
     assert_eq!(last_turn(&rows, 0).outcome(&rows), (Some(How::Stopped), None));
 }
+
+#[test]
+fn a_clean_silent_follow_up_has_its_own_completion_but_no_inherited_words() {
+    let rows = [user("first"), said("answer"), footer(How::Fine), user("second"), footer(How::Fine)];
+    assert_eq!(last_turn(&rows, 0).outcome(&rows), (Some(How::Fine), None));
+}

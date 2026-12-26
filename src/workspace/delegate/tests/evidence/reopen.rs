@@ -72,14 +72,14 @@ fn the_answer_to_a_follow_up_stands_from_its_own_first_look_and_not_from_where_t
     put_in(&file, &op, "only", &trees[0], &base);
     std::fs::write(trees[0].join("a.txt"), "one\n").expect("a file");
     ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
-    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "Three inputs fail.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "Three inputs fail.");
     let first = told_of(cx, &world, CHILD).expect("a line");
     assert!(!matches!(first.result.summary.standing, Standing::Stale { .. }), "the first answer stands as it was seen: {:?}", first.result.summary.standing);
 
     // The helper is followed up and works on, as it was asked to: its Worktree is not where the first answer left it, and the answer to the follow-up is a result of its own.
     std::fs::write(trees[0].join("a.txt"), "one\ntwo\nthree\n").expect("a file");
     std::fs::write(trees[0].join("b.txt"), "four\n").expect("a file");
-    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-b", "Fixed.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "Fixed.");
     let second = told_of(cx, &world, CHILD).expect("a line");
     let mut paths = paths_of(&second);
     paths.sort();
@@ -105,7 +105,7 @@ fn a_result_that_the_thread_tells_again_when_it_comes_back_from_its_history_is_n
     put_in(&file, &op, "only", &trees[0], &base);
     std::fs::write(trees[0].join("a.txt"), "one\n").expect("a file");
     ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
-    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "Three inputs fail.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "Three inputs fail.");
     let first = told_of(cx, &world, CHILD).expect("a line");
     assert!(!matches!(first.result.summary.standing, Standing::Stale { .. }), "it stands as it was seen: {:?}", first.result.summary.standing);
 
@@ -121,7 +121,7 @@ fn a_result_that_the_thread_tells_again_when_it_comes_back_from_its_history_is_n
 
     // The Thread of the assistant comes back from its history and tells the row of the same result again, with the report that the record still holds: it is the same result, and it is not made to
     // stand by being told once more.
-    deliver(cx, &world, None, &op, "Check the parser", "report-a-again", "Three inputs fail.");
+    deliver(cx, &world, None, &op, "Check the parser", "Three inputs fail.");
     assert!(on_another_commit(cx), "a result that is told again as the very same one is still out of date");
 }
 
@@ -136,7 +136,7 @@ fn a_command_that_nobody_told_the_end_of_has_no_result_told_and_only_one_that_a_
     hears(cx, &world, CHILD, &[began("call-a", "cargo test --release"), Event::Resumed { loaded: true, told: 1 }]);
     let stopped = Event::ToolEnded { id: "call-b".into(), title: "cargo clippy".into(), ok: false, details: Vec::new(), stopped: true };
     hears(cx, &world, CHILD, &[began("call-b", "cargo clippy"), stopped]);
-    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "Stopped before the end.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "Stopped before the end.");
 
     let told = told_of(cx, &world, CHILD).expect("a line");
     let checks = &told.result.summary.checks;
@@ -160,7 +160,7 @@ fn after_a_restart_a_result_that_is_told_is_looked_at_from_the_record_the_worktr
     put_in(&file, &op, "only", &trees[0], &base);
     std::fs::write(trees[0].join("a.txt"), "one\n").expect("a file");
     ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
-    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "Three inputs fail.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "Three inputs fail.");
     assert!(told_of(cx, &world, CHILD).is_some(), "the result was looked at before");
 
     // Cursio starts again. Nothing of what was looked at is kept, and nothing of it is made up: a result that was told before gets no line until it is told again (not supported).
@@ -180,7 +180,7 @@ fn after_a_restart_a_result_that_is_told_is_looked_at_from_the_record_the_worktr
     });
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(100);
     crate::os_fs::set_modified(&trees[0].join("a.txt"), later).expect("the file is given a later time");
-    deliver(cx, &world, None, &op, "Check the parser", "report-b", CUT);
+    deliver(cx, &world, None, &op, "Check the parser", CUT);
 
     let told = told_of(cx, &world, CHILD).expect("a result that is told after the restart is looked at");
     let (checks, claims) = (&told.result.summary.checks, &told.result.details.claims);
@@ -275,12 +275,14 @@ fn two_projects_that_name_the_same_file_call_and_round_keep_each_result_to_its_o
     std::fs::write(tree_b.join("src/parser.rs"), "fn parse() {}\nfn one() {}\nfn two() {}\nfn three() {}\n").expect("a file");
     ran(cx, &world, CHILD, "call-1", "cargo test --release", Some(101));
     ran(cx, &world, SECOND, "call-1", "cargo test --release", None);
-    // Every task numbers its rounds from one, so both results come with the same number and are told apart by the task that each belongs to.
-    let key = |task: &str| OperationId::try_from(task.to_string()).expect("the id of a task").report_key(1);
+    let key = |op: &str| {
+        let task = task_of(&world, op);
+        task.id.report_key(task.round)
+    };
     let (key_one, key_two) = (key(&one), key(&two));
     assert_ne!(key_one, key_two, "the first round of one task is not the first round of another");
-    deliver(cx, &world, Some(&file), &one, "First check", &key_one, "The first is done.");
-    deliver(cx, &world, Some(&file), &two, "Second check", &key_two, "The second is done.");
+    deliver(cx, &world, Some(&file), &one, "First check", "The first is done.");
+    deliver(cx, &world, Some(&file), &two, "Second check", "The second is done.");
 
     let (first, second) = (told_of(cx, &world, CHILD).expect("a line"), told_of(cx, &world, SECOND).expect("a line"));
     assert_eq!((paths_of(&first), paths_of(&second)), (vec!["src/parser.rs".to_string()], vec!["src/parser.rs".to_string()]), "the same name in both");
@@ -315,7 +317,7 @@ fn an_earlier_claim_that_is_opened_after_the_worktree_moved_on_and_the_thread_wa
     put_in(&file, &op, "only", &trees[0], &base);
     std::fs::write(trees[0].join("a.txt"), "one\n").expect("a file");
     ran(cx, &world, CHILD, "call-a", "cargo test --release", Some(101));
-    deliver(cx, &world, Some(&file), &op, "Check the parser", "report-a", "All tests pass.");
+    deliver(cx, &world, Some(&file), &op, "Check the parser", "All tests pass.");
     let first = told_of(cx, &world, CHILD).expect("a line");
     assert!(matches!(first.result.details.claims[0].verdict, Verdict::Contradicted { .. }), "the command that failed is what the claim is held against: {:?}", first.result.details.claims);
 
@@ -361,8 +363,8 @@ fn a_file_that_was_taken_away_or_replaced_after_the_look_is_not_opened_for_the_r
         std::fs::write(trees[0].join(name), "of the first\n").expect("a file");
     }
     std::fs::write(trees[1].join("link.txt"), "of the second\n").expect("a file");
-    deliver(cx, &world, Some(&file), &one, "First check", "report-a", "The first is done.");
-    deliver(cx, &world, Some(&file), &two, "Second check", "report-b", "The second is done.");
+    deliver(cx, &world, Some(&file), &one, "First check", "The first is done.");
+    deliver(cx, &world, Some(&file), &two, "Second check", "The second is done.");
     let (first, second) = (told_of(cx, &world, CHILD).expect("a line"), told_of(cx, &world, SECOND).expect("a line"));
     assert_eq!(opened(cx, &world, CHILD, &first, "kept.txt"), Some(trees[0].join("kept.txt")), "a file that is where the result said it is opens");
     assert_eq!(opened(cx, &world, SECOND, &second, "link.txt"), Some(trees[1].join("link.txt")), "and the other task's file of the same name is the other task's");

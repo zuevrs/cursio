@@ -19,19 +19,8 @@ fn begun(cx: &mut TestAppContext, world: &World) -> Vec<u64> {
 }
 
 /// The end of a task is told to the Thread of Mira as the door of the window tells it, under `key`.
-fn told(cx: &mut TestAppContext, world: &World, text: &str, key: &str) -> Result<String, Failed> {
-    let (_, caller) = cx.update(|cx| world.ws.read(cx).delegate_caller(MINE, cx)).expect("Mira's Thread");
-    let job = TellJob {
-        to: caller,
-        task: OperationId::fresh(|_| false).expect("an id"),
-        title: TITLE.to_string(),
-        key: key.to_string(),
-        kind: ReportKind::Result,
-        text: text.to_string(),
-        cut: false,
-        link: Link { host: String::new(), agent: "codex".to_string(), thread: "child-1".to_string() },
-    };
-    with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_tell_here(&job, cx))
+fn told(cx: &mut TestAppContext, world: &World, op: &str, text: &str, round: u32) -> Result<String, Failed> {
+    with(cx, world.handle, &world.ws, |ws, _, cx| ws.tell_round_for_test(op, round, text, ReportKind::Result, cx))
 }
 
 /// A question of the Thread of a task, numbered `id` by the agent.
@@ -66,7 +55,8 @@ fn looks(cx: &mut TestAppContext, world: &World) {
 #[gpui_kit::test]
 fn the_end_of_a_task_that_is_told_to_the_thread_is_news_to_its_conversation_once_and_what_stood_there_before_it_is_not(cx: &mut TestAppContext) {
     let world = world(cx, "news-end");
-    told(cx, &world, "Two inputs fail.", "report-0").expect("the end is told");
+    let op = begin_by_press(cx, &world, TITLE);
+    told(cx, &world, &op, "Two inputs fail.", 0).expect("the end is told");
 
     // A conversation begins with what the Thread holds known to it: that is no news.
     let known = begun(cx, &world);
@@ -75,7 +65,7 @@ fn the_end_of_a_task_that_is_told_to_the_thread_is_news_to_its_conversation_once
     assert!(fresh.is_empty(), "what stood there when it began is no news: {fresh:?}");
 
     // The end of a task that comes while it is on is news, in the words of its row, and once.
-    told(cx, &world, "Three inputs fail: the empty one, the long one and the odd one.", "report-1").expect("the end is told");
+    told(cx, &world, &op, "Three inputs fail: the empty one, the long one and the odd one.", 1).expect("the end is told");
     let (known, fresh) = news(cx, &world, MINE, &known);
     assert_eq!(fresh.len(), 1, "{fresh:?}");
     assert!(fresh[0].1.starts_with(TITLE) && fresh[0].1.contains("Three inputs fail"), "the task and its words: {:?}", fresh[0].1);
@@ -83,13 +73,13 @@ fn the_end_of_a_task_that_is_told_to_the_thread_is_news_to_its_conversation_once
     assert!(again.is_empty(), "the next beat does not tell it again: {again:?}");
 
     // The same notice again, late or doubled, is the row that stands: nothing more is news.
-    told(cx, &world, "Three inputs fail: the empty one, the long one and the odd one.", "report-1").expect("the same notice is the same row");
+    told(cx, &world, &op, "Three inputs fail: the empty one, the long one and the odd one.", 1).expect("the same notice is the same row");
     assert!(news(cx, &world, MINE, &known).1.is_empty(), "a notice that comes twice is one row and one piece of news");
 
     // A conversation that takes the place of this one begins from what the Thread holds then, so the end that was heard is not news to it, and the next one is.
     let second = begun(cx, &world);
     assert!(news(cx, &world, MINE, &second).1.is_empty(), "the end that the first conversation heard is not news to the second");
-    told(cx, &world, "The long one fails too.", "report-2").expect("the end is told");
+    told(cx, &world, &op, "The long one fails too.", 2).expect("the end is told");
     let (_, fresh) = news(cx, &world, MINE, &second);
     assert!(fresh.len() == 1 && fresh[0].1.contains("The long one fails too"), "and what comes after is: {fresh:?}");
 

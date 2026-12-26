@@ -58,6 +58,13 @@ impl LastTurn {
         if self.how != Some(How::Fine) {
             return (self.how, self.said(items));
         }
+        // A separate accepted request and its own clean footer can complete
+        // silently. An empty answer, a question or a missing boundary cannot.
+        if self.from > 0 && items.get(self.from).is_some_and(is_taken) && is_footer(&items[self.from - 1])
+            && !items[self.from..].iter().any(|item| matches!(item, Item::Said(_) | Item::Ask(_)))
+        {
+            return (self.how, None);
+        }
         let mut evidence = verdict::Evidence::default();
         for (index, item) in items.iter().enumerate().skip(self.from) {
             match item {

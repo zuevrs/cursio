@@ -307,7 +307,7 @@ fn a_result_that_is_put_back_is_no_news_to_a_conversation_that_went_through_the_
     assert!(news(cx, &world, MINE, &known).1.is_empty(), "and so it stays");
 
     // A result that comes after, even in the same words, is another row, and is news once.
-    with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_told_for_test(&op, "report-after", &words, cx)).expect("the end is told");
+    with(cx, world.handle, &world.ws, |ws, _, cx| ws.tell_round_for_test(&op, 1, &words, ReportKind::Result, cx)).expect("the end is told");
     assert_eq!(results_in(cx, &world, MINE).len(), 2, "two rows that say the same");
     let (known, fresh) = news(cx, &world, MINE, &known);
     assert_eq!(fresh.len(), 1, "the new one is news, and the one that was put back is not: {fresh:?}");

@@ -516,6 +516,8 @@ pub(super) struct Delegate {
     watching: bool,
     /// The results that were shown in a Thread, by the key of the notice and what it was told that it was shown as: a notice that comes again is the same row.
     shown: HashMap<String, String>,
+    #[cfg(test)]
+    notice_rounds: HashMap<String, Vec<String>>,
     /// The conversation that each Thread was looked at for, for results that it is owed and for children that it handed work to: a look is made when a Thread says its conversation. A Thread that is made
     /// anew for a conversation that was open before (a tab that was closed and is opened again) has its look of its own, for the Thread that held it before is gone and took with it what was tied to it.
     told: HashMap<gpui_kit::EntityId, Conversation>,
@@ -556,6 +558,8 @@ impl Delegate {
             live: Vec::new(),
             watching: false,
             shown: HashMap::new(),
+            #[cfg(test)]
+            notice_rounds: HashMap::new(),
             told: HashMap::new(),
             evidence: evidence::Looked::default(),
             stopped: HashSet::new(),
@@ -685,8 +689,9 @@ impl Workspace {
             return None;
         }
         let pane = self.delegate_pane_of(&caller.thread, &caller.agent, cx)?;
-        let (_, binding) = people.sole_holder_of(&caller.thread)?;
-        (binding.who.host == caller.host && binding.who.agent == caller.agent && caller.binding.as_ref().is_none_or(|id| id == &binding.id)).then_some(pane)
+        let tie = self.tie_of_pane(pane, people, cx)?;
+        let binding = tie.binding?;
+        (tie.host == caller.host && tie.agent == caller.agent && caller.binding.as_ref().is_none_or(|id| id == &binding)).then_some(pane)
     }
 
     /// Whether the pane `pane` holds the Thread of a task that an assistant's Thread handed out, ended or not: work that no person sat down to begin.
@@ -1473,17 +1478,29 @@ impl Workspace {
 
     /// What the Thread that handed a task out is told: one row in it, in the place where the helpers' reports stand. A conversation that is not open here cannot be told, for certain.
     fn delegate_tell_here(&mut self, job: &TellJob, cx: &mut Context<Self>) -> Result<String, Failed> {
-        let Some(parent) = self.delegate_parent_of(&job.to, cx) else {
+        let people = self.delegate.stores.people.read();
+        let Some(parent) = self.delegate_parent_from(&job.to, &people, cx) else {
             return Err(Failed::Nothing(tr!("The Thread that handed it over is not open here").to_string()));
         };
         let tasks = self.delegate.stores.tasks.read();
-        let people = self.delegate.stores.people.read();
         let matches = tasks.get(&job.task).is_some_and(|task| {
             task.caller == job.to && task.id.report_key(task.round) == job.key
+                && task.host == job.link.host && task.executor.agent == job.link.agent
+                && task.child.as_ref().is_some_and(|child| child.native == job.link.thread)
+                && task.title == job.title && task.account.is_empty()
+                && task.report.as_ref().is_some_and(|report| report.link == job.link && report.kind == job.kind
+                    && report.text == job.text && report.cut == job.cut)
                 && people.sole_holder_of(&job.to.thread).is_some_and(|(owner, binding)| owner.id == task.owner && binding.project == task.project)
         });
         if !matches {
             return Err(Failed::Nothing(tr!("The Thread that handed it over is not open here").to_string()));
+        }
+        // A duplicate during replay is already acknowledged. Only restoration
+        // may put it back after the transcript settles, without announcing it.
+        if self.delegate.settling.iter().any(|one| one.pane == parent) {
+            if let Some(receipt) = self.delegate.shown.get(&job.key) {
+                return Ok(receipt.clone());
+            }
         }
         // A replaced pane still anchors a result about its old Thread. The details check the provider again before reading any calls.
         let child = self.delegate_pane_of(&job.link.thread, &job.link.agent, cx)
@@ -1493,7 +1510,15 @@ impl Workspace {
         };
         // A restored transcript can contain the keyed row before the in-memory
         // receipt cache is rebuilt. A matching title or text is insufficient.
-        if terminal.read(cx).chat().is_some_and(|log| standing_reports(log).contains(&job.key)) {
+        let standing = terminal.read(cx).chat().is_some_and(|log| standing_reports(log).contains(&job.key));
+        if standing {
+            if let Some(receipt) = self.delegate.shown.get(&job.key) {
+                return Ok(receipt.clone());
+            }
+            if job.kind == ReportKind::Result {
+                let (_, said) = row_words(job.kind, &job.text, job.cut);
+                self.delegate_note_result(parent, child, &job.task, &said, cx);
+            }
             let receipt = format!("row-{parent}-{}", job.key);
             self.delegate.shown.insert(job.key.clone(), receipt.clone());
             return Ok(receipt);
@@ -1614,6 +1639,10 @@ impl Workspace {
                 Some(chat::How::Failed) => Some(Ending::Failed),
                 Some(chat::How::Stopped) => Some(Ending::Blocked),
                 None => None,
+            };
+            let said = match (how, said) {
+                (Some(Ending::Done), None) => Some(tr!("Done").to_string()),
+                (_, words) => words,
             };
             if log.over {
                 one.ended = true;
@@ -1816,7 +1845,7 @@ impl Workspace {
         for job in held {
             let (state, said) = row_words(job.kind, &job.text, job.cut);
             if standing.contains(&job.key) {
-                self.delegate.shown.entry(job.key.clone()).or_insert_with(|| format!("row-{pane}-{}", job.key));
+                let _ = self.delegate_tell_here(&job, cx);
                 continue;
             }
             // The row went with the telling: the notice that was shown stands for no row now, and the one that comes again is told as it was the first time.
