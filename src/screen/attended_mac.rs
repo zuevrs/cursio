@@ -86,6 +86,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 mod capture;
+mod target;
 
 // ---- the words of the door -------------------------------------------------------------------------------
 
@@ -1547,9 +1548,9 @@ fn pick_window(session: &mut Session, mac: &impl Mac, window: u32) -> Result<Bou
     let windows = mac.windows().map_err(Refusal::Platform)?;
     let (identity, found) = the_window(mac, &windows, window)?;
     // The yes is to the window that the person chose. A number that is another process's by now, of whatever app, is not that window, and a choice that could not tell who the window was is
-    // no choice to say yes to: nothing is registered or bound for it, and the person chooses again. A number that nothing was chosen for is bound as it always was.
-    if let Some(chosen) = session.choice().as_ref().filter(|chosen| chosen.window == window)
-        && chosen.identity != Some(identity)
+    // no choice to say yes to: nothing is registered or bound for it, and the person chooses again. Direct host bindings are possible only when there is no pending choice.
+    if let Some(chosen) = session.choice().as_ref()
+        && (chosen.window != window || chosen.identity != Some(identity))
     {
         return Err(Refusal::Replaced);
     }
@@ -1566,7 +1567,7 @@ fn pick_window(session: &mut Session, mac: &impl Mac, window: u32) -> Result<Bou
 /// The window that has this number as the system lists it, and who it is: the number, the process behind it and when that process began. Not one that is off the screen, one that is Cursio's own,
 /// one that has a twin (the system could not tell which of the two is meant), or one whose process cannot be asked when it began (it could not be told from another that came to have its pid).
 fn the_window<'a>(mac: &impl Mac, windows: &'a [Window], window: u32) -> Result<(Identity, &'a Window), Refusal> {
-    let found = windows.iter().find(|one| one.id == window && one.visible()).ok_or(Refusal::NoWindow)?;
+    let found = target::unique(windows, window, |one| one.id).filter(|one| one.visible()).ok_or(Refusal::NoWindow)?;
     if is_cursio_window(found, mac.own_pid()) {
         return Err(Refusal::OwnWindow);
     }
@@ -1677,7 +1678,11 @@ fn window_lost_in(session: &mut Session, mac: &impl Mac) -> Option<String> {
         }
         Err(Refusal::Mismatch(_)) => Some(REPLACED_WORDS.to_string()),
         Err(Refusal::NoWindow) => {
-            let taken = mac.windows().is_ok_and(|windows| windows.iter().any(|one| one.id == identity.window && one.pid != identity.pid));
+            let taken = mac.windows().is_ok_and(|windows| {
+                windows.iter().any(|one| {
+                    one.id == identity.window && (one.pid != identity.pid || mac.started(one.pid).is_some_and(|start| start != identity.started))
+                })
+            });
             if taken {
                 return Some(REPLACED_WORDS.to_string());
             }
@@ -1940,9 +1945,8 @@ fn live_window(armed: &Armed, mac: &impl Mac, registry: &Registry) -> Result<Win
         return Err(Refusal::Scope);
     }
     let windows = mac.windows().map_err(Refusal::Platform)?;
-    let found = windows
-        .iter()
-        .find(|one| one.id == armed.identity.window && one.pid == armed.identity.pid && one.visible())
+    let found = target::unique(&windows, armed.identity.window, |one| one.id)
+        .filter(|one| one.pid == armed.identity.pid && one.visible())
         .ok_or(Refusal::NoWindow)?
         .clone();
     if is_cursio_window(&found, mac.own_pid()) {
@@ -2001,7 +2005,11 @@ struct Look {
 }
 
 fn look(armed: &Armed, mac: &impl Mac, window: &Window, epoch: u64) -> Result<Look, Refusal> {
-    let roots = mac.tree(window, MOST_TREE_DEPTH).map_err(Refusal::Platform)?;
+    let result = mac.tree(window, MOST_TREE_DEPTH);
+    if !mac.can_control() {
+        return Err(Refusal::NoAccess);
+    }
+    let roots = result.map_err(Refusal::Platform)?;
     if !is_of_window(&roots, window) {
         return Err(Refusal::WrongTree);
     }
@@ -2111,6 +2119,7 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
     }
     let window = live_window(&armed, mac, &session.registry)?;
     let seen = look(&armed, mac, &window, epoch)?;
+    still_the_window(&armed, mac, &session.registry, &window)?;
     let mut evidence = json!({
         "state": State::Running.word(),
         "window": armed.window,
@@ -2139,12 +2148,20 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
             if shows_a_password(&seen.roots) {
                 return Err(Refusal::SecretInView);
             }
-            evidence["image"] = picture_of_window(session, mac, &armed, &window, epoch)?;
+            evidence["image"] = picture_of_window(session, mac, &armed, &window, &seen, epoch)?;
         }
     }
     if !interlock.unchanged_since(epoch) {
         session.pictures.forget_all();
         return Err(Refusal::Interrupted);
+    }
+    if request.image.is_some() && !mac.can_record() {
+        session.pictures.forget_all();
+        return Err(Refusal::NoRecording);
+    }
+    if !mac.can_control() {
+        session.pictures.forget_all();
+        return Err(Refusal::NoAccess);
     }
     Ok(done(Some(seen.outline), evidence))
 }
@@ -2261,13 +2278,18 @@ fn screen_picture(session: &Session, mac: &mut impl Mac, armed: &Armed, fit: Fit
     not_typing(mac)?;
     let screen = screen_now(session, armed, mac)?;
     let wanted = || session.interlock.unchanged_since(epoch);
-    let png = mac.display_png(&screen, fit.side, fit.bytes, &wanted).map_err(|why| not_pictured(why, &wanted))?;
+    let captured = mac.display_png(&screen, fit.side, fit.bytes, &wanted);
+    if !mac.can_record() {
+        return Err(Refusal::NoRecording);
+    }
+    let png = captured.map_err(|why| not_pictured(why, &wanted))?;
     let (width, height) = checked_picture(&png, fit)?;
     if mac.now_ms() >= armed.ends_at {
         return Err(Refusal::Expired);
     }
     screen_now(session, armed, mac)?;
     not_typing(mac)?;
+    window_permissions(mac)?;
     Ok(json!({ "mime": "image/png", "width": width, "height": height, "data": crate::mcp::base64(&png) }))
 }
 
@@ -2288,7 +2310,11 @@ fn peek_in(session: &mut Session, mac: &mut impl Mac, id: u32, warned: bool) -> 
     // The picture is for the person alone and is made before any lease for the screen is armed, so what ends it is a change of the lease that stands (a pause, a stop, a take-back, another arm).
     let (interlock, before) = (session.interlock.clone(), session.interlock.read());
     let wanted = move || interlock.read() == before;
-    let png = mac.display_png(&screen, fit.side, fit.bytes, &wanted).map_err(|why| not_pictured(why, &wanted))?;
+    let captured = mac.display_png(&screen, fit.side, fit.bytes, &wanted);
+    if !mac.can_record() {
+        return Err(Refusal::NoRecording);
+    }
+    let png = captured.map_err(|why| not_pictured(why, &wanted))?;
     let (width, height) = checked_picture(&png, fit)?;
     if config_token(&mac.displays().map_err(Refusal::Platform)?) != generation {
         return Err(Refusal::DisplayChanged);
@@ -2357,13 +2383,25 @@ fn shows_a_password(roots: &[AxNode]) -> bool {
 /// No picture is wider than this many pixels: a person's screen at about a pixel to a point, and no more than an agent can use.
 const WIDEST_PICTURE: u32 = 1280;
 
+/// Recheck both grants after the capture tool returns, including on failure.
+fn window_permissions(mac: &impl Mac) -> Result<(), Refusal> {
+    if !mac.can_control() {
+        return Err(Refusal::NoAccess);
+    }
+    if !mac.can_record() {
+        return Err(Refusal::NoRecording);
+    }
+    Ok(())
+}
+
 /// A picture of the approved window, given only while the window is the one that was looked at. The system pictures a window by its number
 /// and gives whatever has that number at that moment, so the window is found again just before the picture is made and again just after it:
 /// the same process behind the number, the creation the host was given, and the place and size that the look had. A window that was closed,
 /// that came to be another process's, or that was moved or resized while its elements were read or its picture was made is not the window
 /// that was looked at: what was made of it is taken away at once, and nothing of it is kept or given. The lease is asked while the picture is being made (`epoch` is the one of the look): a lease
 /// that is stopped, held back or taken back ends the program that makes it, and nothing is waited for.
-fn picture_of_window(session: &mut Session, mac: &mut impl Mac, armed: &Armed, window: &Window, epoch: u64) -> Result<Value, Refusal> {
+fn picture_of_window(session: &mut Session, mac: &mut impl Mac, armed: &Armed, window: &Window, seen: &Look, epoch: u64) -> Result<Value, Refusal> {
+    not_typing(mac)?;
     still_the_window(armed, mac, &session.registry, window)?;
     let made = match make_picture(session, mac, window, epoch) {
         Ok(made) => made,
@@ -2374,7 +2412,18 @@ fn picture_of_window(session: &mut Session, mac: &mut impl Mac, armed: &Armed, w
         }
         Err(other) => return Err(other),
     };
-    if let Err(why) = still_the_window(armed, mac, &session.registry, window) {
+    if let Err(why) = (|| {
+        still_the_window(armed, mac, &session.registry, window)?;
+        not_typing(mac)?;
+        let again = look(armed, mac, window, epoch)?;
+        if shows_a_password(&again.roots) {
+            return Err(Refusal::SecretInView);
+        }
+        if again.frame != seen.frame {
+            return Err(Refusal::Stale);
+        }
+        window_permissions(mac)
+    })() {
         let _ = std::fs::remove_file(&made.path);
         return Err(why);
     }
@@ -2408,7 +2457,11 @@ fn make_picture(session: &mut Session, mac: &mut impl Mac, window: &Window, epoc
     let widest = (window.width.round() as u32).clamp(1, WIDEST_PICTURE);
     let interlock = session.interlock.clone();
     let wanted = move || interlock.unchanged_since(epoch);
-    mac.window_picture(window, &out, widest, &wanted).map_err(|why| not_pictured(why, &wanted))?;
+    let captured = mac.window_picture(window, &out, widest, &wanted);
+    if let Err(reason) = window_permissions(mac).and_then(|()| captured.map_err(|why| not_pictured(why, &wanted))) {
+        let _ = std::fs::remove_file(&out);
+        return Err(reason);
+    }
     let Some((width, height)) = png_header(&out) else {
         let _ = std::fs::remove_file(&out);
         return Err(Refusal::Platform("the picture is not a PNG".into()));
@@ -2448,7 +2501,9 @@ fn window_bytes(session: &Session, mac: &mut impl Mac, armed: &Armed, window: &W
     still_the_window(armed, mac, &session.registry, window)?;
     // The lease is asked while the picture is being made: one that is stopped, held back or taken back ends the program that makes it (and what it had written is taken away) at once.
     let wanted = || session.interlock.unchanged_since(epoch);
-    let png = match mac.window_png(window, fit.side, fit.bytes, &wanted) {
+    let captured = mac.window_png(window, fit.side, fit.bytes, &wanted);
+    window_permissions(mac)?;
+    let png = match captured {
         Ok(png) => png,
         // A picture that the system could not make of a window that has gone is a refusal in the word for the window, and not the system's.
         Err(why) => {
@@ -2470,6 +2525,7 @@ fn window_bytes(session: &Session, mac: &mut impl Mac, armed: &Armed, window: &W
     if again.frame != seen.frame {
         return Err(Refusal::Stale);
     }
+    window_permissions(mac)?;
     Ok(json!({ "mime": "image/png", "width": width, "height": height, "data": crate::mcp::base64(&png) }))
 }
 
@@ -2600,17 +2656,9 @@ fn places(frame: (f64, f64, f64, f64)) -> Option<[(f64, f64); 5]> {
     Some([at(0.5, 0.5), at(0.25, 0.25), at(0.75, 0.25), at(0.25, 0.75), at(0.75, 0.75)])
 }
 
-/// Whether the window that the platform found for the press is the one that was approved. One that names its number is the window with that
-/// number and no other; one that does not is told by where it is. The platform takes the nearest window of the app when the one it is asked for
-/// is gone, so that a window that closed would leave its place in the app to the next.
+/// A sibling can occupy exactly the old bounds while AX walks the path.
 fn is_the_window(window: &Window, number: Option<i64>, frame: Option<(f64, f64, f64, f64)>) -> bool {
-    match number {
-        Some(number) => number == i64::from(window.id),
-        None => frame.is_some_and(|(x, y, width, height)| {
-            let near = |a: f64, b: f64| (a - b).abs() <= 2.0;
-            near(x, window.x) && near(y, window.y) && near(width, window.width) && near(height, window.height)
-        }),
-    }
+    target::matches_ax(window.id, number, [window.x, window.y, window.width, window.height], frame.map(|(x, y, w, h)| [x, y, w, h]))
 }
 
 /// Whether the element found at the end of the path is the one that was looked at: the same kind, the same name and the same place, to within
@@ -6766,11 +6814,11 @@ pub(crate) mod tests {
     fn the_window_and_the_element_that_were_found_are_judged_by_number_kind_name_and_place() {
         let window = Fixture::new().windows[0].clone();
         let here = Some((window.x, window.y, window.width, window.height));
-        // A window that names its number is that number and no other, wherever it is; one that does not is told by where it is.
+        // A window that names its number is that number and no other, wherever it is; a replacement can now occupy the same bounds, so geometry alone is refused.
         assert!(is_the_window(&window, Some(i64::from(window.id)), None));
         assert!(!is_the_window(&window, Some(i64::from(window.id) + 1), here));
-        assert!(is_the_window(&window, None, here));
-        assert!(is_the_window(&window, None, here.map(|(x, y, width, height)| (x + 1.5, y, width, height - 1.0))));
+        assert!(!is_the_window(&window, None, here));
+        assert!(!is_the_window(&window, None, here.map(|(x, y, width, height)| (x + 1.5, y, width, height - 1.0))));
         assert!(!is_the_window(&window, None, here.map(|(x, y, width, height)| (x + 3.0, y, width, height))));
         assert!(!is_the_window(&window, None, None));
         // An element is the one that was looked at by its kind, its name and its place, to within half a point.

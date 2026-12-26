@@ -148,14 +148,15 @@ fn choosing_again_is_the_way_back_after_a_window_was_refused() {
 }
 
 #[test]
-fn only_the_window_that_was_chosen_is_held_to_it_and_a_number_that_nothing_was_chosen_for_is_bound_as_it_always_was() {
+fn a_pending_choice_cannot_be_bypassed_by_binding_another_number() {
     let mut fixture = Fixture::new();
     fixture.add_window(42, 7002, FIXTURE_STARTED + 10);
     let mut session = Session::new(Arc::new(Interlock::new()));
     assert!(bind_in(&mut session, &fixture, FIXTURE_WINDOW).is_ok(), "nothing was chosen: bound as before");
 
     pressed(&session, &fixture, FIXTURE_WINDOW, Some(FIXTURE_PID));
-    assert!(bind_in(&mut session, &fixture, 42).is_ok(), "the window that was not the one that was chosen is not held to it");
+    // A pending choice now binds the yes even if another valid number is submitted.
+    assert!(matches!(bind_in(&mut session, &fixture, 42), Err(Refusal::Replaced)));
     assert!(bind_in(&mut session, &fixture, FIXTURE_WINDOW).is_ok(), "and the one that was chosen, unchanged, is bound");
 }
 

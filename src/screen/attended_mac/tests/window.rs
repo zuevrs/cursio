@@ -591,3 +591,28 @@ fn what_the_link_of_the_mac_asks_for_a_window_is_answered_with_a_picture_that_th
         assert!(!said.to_string().contains("\"image\"") && !said.to_string().contains("fixture-secret-value"), "{what}: {said}");
     }
 }
+
+#[test]
+fn revoked_during_capture_discards_bytes_and_a_fresh_authorized_retry_uses_the_same_window() {
+    for recording in [true, false] {
+        let mut rig = Rig::armed(false);
+        a_canvas(&mut rig);
+        rig.fixture.while_pictured = Some(Box::new(move |fixture| {
+            if recording {
+                fixture.record = false;
+            } else {
+                fixture.control = false;
+            }
+        }));
+        let denied = pictured(&mut rig, the_bound());
+        assert_eq!(code(&denied), if recording { "no_recording" } else { "no_accessibility" });
+        assert!(denied.get("evidence").is_none());
+        rig.fixture.control = true;
+        rig.fixture.record = true;
+        rig.fixture.move_window(FIXTURE_WINDOW, 20.0);
+        rig.fixture.displays[0].scale = 1.0;
+        assert_eq!(pictured(&mut rig, the_bound())["ok"], true);
+        assert_eq!(rig.fixture.pictured_ids, [FIXTURE_WINDOW, FIXTURE_WINDOW]);
+        assert!(rig.fixture.pictured_screens.is_empty());
+    }
+}
