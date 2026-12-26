@@ -27,7 +27,7 @@ use crate::screen::attended_ui::Controller as _;
 use crate::unpoisoned::Locked as _;
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 /// What the window knows of a Thread that the host cannot: the agent that runs in it (the key of its card), what that agent said when it began, and whether a person is at it.
@@ -52,6 +52,7 @@ struct Seen {
 /// The one task that is open: the assembly that the Go made, the strip's bridge to it and the Thread it is for.
 struct Task {
     serial: u64,
+    blocks: Arc<AtomicUsize>,
     thread: String,
     live: Arc<Live>,
     bridge: Arc<Bridge>,
@@ -91,14 +92,22 @@ pub struct Station {
 }
 
 /// What the policy asks of the screen: the Thread that is open in front of the person, and whether the window of the lease is in front too.
+// Each queued hold blocks work until it reaches the controller. A stop
+// keeps its block for the rest of this task, even if another Go follows.
 struct Looking {
+    blocks: Arc<AtomicUsize>,
+    facts: Arc<ThreadFacts>,
     station: Weak<Station>,
     platform: Arc<dyn Platform>,
 }
 
 impl Sight for Looking {
     fn selected(&self) -> Option<String> {
-        self.station.upgrade()?.seen.locked().selected.clone()
+        let station = self.station.upgrade()?;
+        let seen = station.seen.locked();
+        let thread = seen.selected.as_ref()?;
+        let current = seen.threads.get(thread)?;
+        (Arc::ptr_eq(current, &self.facts) && self.blocks.load(Ordering::SeqCst) == 0).then(|| thread.clone())
     }
 
     fn foreground(&self) -> bool {
@@ -178,10 +187,23 @@ impl Station {
             }
             seen.selected = thread.map(str::to_string);
         }
-        let away = self.task.locked().as_ref().filter(|task| thread != Some(task.thread.as_str())).map(|task| (task.live.clone(), task.thread.clone()));
-        if let Some((live, thread)) = away {
-            (self.run)(Box::new(move || live.hold(&thread)));
-        }
+        self.queue_hold(thread);
+    }
+
+    fn queue_hold(&self, except: Option<&str>) {
+        let job = {
+            let task = self.task.locked();
+            let Some(task) = task.as_ref().filter(|task| except != Some(task.thread.as_str())) else { return };
+            task.blocks.fetch_add(1, Ordering::SeqCst);
+            let blocks = task.blocks.clone();
+            let live = task.live.clone();
+            let thread = task.thread.clone();
+            move || {
+                live.hold(&thread);
+                blocks.fetch_sub(1, Ordering::SeqCst);
+            }
+        };
+        (self.run)(Box::new(job));
     }
 
     /// The platform's word of the lease is taken into the controller's: the person's own input, a window that lost the focus, a lease that was revoked. It is called often, and what changes
@@ -205,7 +227,9 @@ impl Station {
     /// call while nothing is open, is refused and reaches no window.
     pub fn relay(&self, sender: &str, arguments: &Value) -> Value {
         let known = self.seen.locked().threads.get(sender).cloned();
-        let live = self.task.locked().as_ref().filter(|task| task.thread == sender && known.as_ref().is_some_and(|facts| Arc::ptr_eq(facts, &task.facts))).map(|task| task.live.clone());
+        let live = self.task.locked().as_ref().filter(|task| {
+            task.thread == sender && task.blocks.load(Ordering::SeqCst) == 0 && known.as_ref().is_some_and(|facts| Arc::ptr_eq(facts, &task.facts))
+        }).map(|task| task.live.clone());
         match live {
             Some(live) => live.call(sender, arguments),
             None => closed(),
@@ -380,7 +404,8 @@ impl Station {
     }
 
     fn open_for(&self, owner: &str, facts: &Arc<ThreadFacts>) -> Result<Task, String> {
-        let policy = GuardPolicy::new(Arc::new(Looking { station: self.me.clone(), platform: self.platform.clone() }));
+        let blocks = Arc::new(AtomicUsize::new(0));
+        let policy = GuardPolicy::new(Arc::new(Looking { blocks: blocks.clone(), facts: facts.clone(), station: self.me.clone(), platform: self.platform.clone() }));
         let live = Live::open(Consent::when(true), Some(policy.clone()), self.platform.clone(), self.agent.clone()).map_err(|refusal| refusal.reason)?;
         live.look_after_steps();
         policy.attach(live.controller());
@@ -399,7 +424,7 @@ impl Station {
                 station.finish(serial);
             }
         });
-        Ok(Task { serial, thread: owner.to_string(), live, bridge, facts: facts.clone() })
+        Ok(Task { serial, blocks, thread: owner.to_string(), live, bridge, facts: facts.clone() })
     }
 
     /// Closes what is open: the lease is taken back, the Thread is let go, the doors are shut and nothing is left behind. Only the task `serial` names: an end that was
@@ -447,8 +472,16 @@ impl ui::Controller for Station {
             // What the person was shown of a screen goes with the card that showed it, and a stop is the card cancelled.
             self.forget_preview();
         }
+        if matches!(request, ui::Request::Pause) {
+            return self.queue_hold(None);
+        }
         // Everything else is about a share that is open. What is pressed when none is open is not a yes to anything.
-        let bridge = self.task.locked().as_ref().map(|task| task.bridge.clone());
+        let bridge = self.task.locked().as_ref().map(|task| {
+            if matches!(request, ui::Request::Stop(_)) {
+                task.blocks.fetch_add(1, Ordering::SeqCst);
+            }
+            task.bridge.clone()
+        });
         match (bridge, &request) {
             (Some(bridge), _) => bridge.request(request),
             (None, ui::Request::Listen(_)) => self.face.with(&mut |strip| strip.apply(ui::Event::Listening(false))),

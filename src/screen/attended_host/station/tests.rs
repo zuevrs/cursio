@@ -395,3 +395,46 @@ fn the_poll_takes_the_platforms_word_that_the_person_used_the_window_or_took_it_
     scene.settle();
     assert!(!scene.is_open() && !scene.station.is_open(), "a revoked lease is over: {:?}", scene.step());
 }
+
+#[test]
+fn queued_holds_and_stop_protect_the_window_before_the_worker_runs() {
+    let scene = scene();
+    scene.thread(THREAD);
+    scene.thread(OTHER);
+    scene.station.select(Some(THREAD));
+    scene.go(THREAD);
+    scene.station.request(ui::Request::Work { scope: window() });
+    scene.settle();
+    let live = attended::live().unwrap();
+    let lease = live.controller().lease_facts(THREAD).unwrap().id;
+    let preview = json!({ "op": "preview" });
+    let refused = || {
+        let count = scene.machine.asked.locked().len();
+        assert!(said(&scene.station.relay(THREAD, &preview)).1);
+        assert_eq!(count, scene.machine.asked.locked().len());
+    };
+    for _ in 0..2 {
+        scene.thread(THREAD);
+        scene.station.select(Some(THREAD));
+        assert!(!said(&scene.station.relay(THREAD, &preview)).1);
+        assert_eq!(live.controller().lease_facts(THREAD).unwrap().id, lease);
+    }
+    scene.station.select(Some(OTHER));
+    scene.station.select(Some(THREAD));
+    refused();
+    scene.settle();
+    assert!(live.controller().lease_facts(THREAD).unwrap().paused);
+    scene.station.request(ui::Request::Resume);
+    scene.settle();
+    assert!(!said(&scene.station.relay(THREAD, &preview)).1);
+    scene.station.request(ui::Request::Pause);
+    refused();
+    scene.station.request(ui::Request::Stop(ui::EndWhy::Person));
+    let pause = scene.queue.locked().remove(0);
+    pause();
+    refused();
+    scene.settle();
+    assert!(!scene.is_open());
+    scene.go(THREAD);
+    assert_ne!(attended::live().unwrap().controller().lease_facts(THREAD).unwrap().id, lease);
+}

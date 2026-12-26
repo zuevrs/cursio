@@ -839,3 +839,30 @@ fn a_window_that_is_shared_is_not_a_display_and_the_display_is_not_in_its_lease(
     assert_eq!(fx.screen.asked.locked().len(), asked, "nothing was asked of the platform");
     assert!(fx.screen.pressed().is_empty());
 }
+
+#[test]
+fn returning_before_the_hold_runs_does_not_restore_the_frame() {
+    let fx = fixture();
+    fx.thread(THREAD);
+    fx.thread(OTHER);
+    fx.station.select(Some(THREAD));
+    fx.works_the_first_build(THREAD, IN_THREAD, &["Save"]);
+    let frame = fx.look(IN_THREAD)["frame"].clone();
+    let before = fx.screen.pressed();
+    let arms = fx.screen.arms.locked().len();
+    assert!(fx.presses(IN_OTHER, &frame, "Open").1);
+    fx.station.select(Some(OTHER));
+    fx.station.select(Some(THREAD));
+    assert!(fx.presses(IN_THREAD, &frame, "Open").1);
+    fx.settle();
+    fx.press(ui::Intent::Resume);
+    assert!(fx.presses(IN_THREAD, &frame, "Open").1);
+    assert_eq!(fx.screen.pressed(), before);
+
+    let fresh = fx.look(IN_THREAD)["frame"].clone();
+    fx.thread(THREAD);
+    fx.station.select(Some(THREAD));
+    assert!(!fx.presses(IN_THREAD, &fresh, "Open").1);
+    assert_eq!(fx.screen.pressed().len(), before.len() + 1);
+    assert_eq!(fx.screen.arms.locked().len(), arms);
+}

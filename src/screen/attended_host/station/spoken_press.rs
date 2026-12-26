@@ -82,7 +82,7 @@ impl Station {
         };
         let Some(known) = known else { return Some(false) };
         // The task is the Go that the window said of the Thread when it was pressed, for that Thread and that agent: a task of another Thread, or of an agent that was switched since, is nobody's here.
-        let task = self.task.locked().as_ref().filter(|task| task.thread == thread && Arc::ptr_eq(&task.facts, &known)).map(|task| (task.live.clone(), task.serial));
+        let task = self.task.locked().as_ref().filter(|task| task.thread == thread && task.blocks.load(Ordering::SeqCst) == 0 && Arc::ptr_eq(&task.facts, &known)).map(|task| (task.live.clone(), task.serial));
         let Some((live, serial)) = task else { return Some(false) };
         // The words were heard under one yes. The lease that the Thread holds now is that one or it is not, and where it is not nothing is bound in its place.
         let Some(lease) = live.controller().lease_facts(thread).map(|facts| facts.id).filter(|id| mcp::mark_of(id) == mark) else { return Some(false) };
@@ -104,7 +104,7 @@ impl Station {
             seen.selected.as_deref() == Some(thread) && seen.threads.get(thread).is_some_and(|facts| Arc::ptr_eq(facts, known))
         };
         in_front
-            && self.task.locked().as_ref().is_some_and(|task| task.serial == serial && task.thread == thread)
+            && self.task.locked().as_ref().is_some_and(|task| task.serial == serial && task.thread == thread && task.blocks.load(Ordering::SeqCst) == 0)
             && live.controller().lease_facts(thread).is_some_and(|facts| facts.id == lease && !facts.paused)
     }
 }
