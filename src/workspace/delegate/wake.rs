@@ -400,6 +400,12 @@ struct OfferDoor<'a> {
 
 impl Door for OfferDoor<'_> {
     fn stand(&self, trigger: &Trigger) -> Result<Stand, Barred> {
+        // A new conversation of the same assistant cannot approve a rule made by the previous one.
+        if trigger.source.binding.is_some() && !super::super::assistant_space::source_is_current(
+            &self.stores.people.read(), &trigger.assistant, &trigger.project, &trigger.source,
+        ) {
+            return Err(Barred::Changed(tr!("The original Thread ended. Set up this rule in a new Thread").to_string()));
+        }
         let dispatcher = Dispatcher::new(&self.stores.tasks, &self.stores.people, &Idle, &Idle, self.run);
         TaskDoor { dispatcher: &dispatcher, here: self.wheres.here(&trigger.assistant) }.stand(trigger)
     }

@@ -136,6 +136,25 @@ fn open_runs(watch: &Watch) -> usize {
 }
 
 #[gpui_kit::test]
+fn an_ended_conversation_cannot_leave_its_approval_in_a_new_thread(cx: &mut TestAppContext) {
+    use crate::workspace::assistant_notes_background::Do;
+    use crate::workspace::assistant_space::source_is_current;
+    let world = world(cx, "wake-closed-source");
+    let watch = watching(cx, &world);
+    let rule = watch.triggers.read().get(&watch.trigger).unwrap().clone();
+    let people = &world.stores.people;
+    assert!(source_is_current(&people.read(), &rule.assistant, &rule.project, &rule.source));
+    people.close_binding(&watch.mira, rule.source.binding.as_ref().unwrap()).unwrap();
+    assert!(!source_is_current(&people.read(), &rule.assistant, &rule.project, &rule.source));
+    let before = world.stores.tasks.read().all().len();
+    world.ws.read_with(cx, |ws, _| {
+        let _ = ws.assistants.notes.wake.act(&watch.trigger, Do::Try, MOMENT + 5);
+    });
+    assert_eq!(world.stores.tasks.read().all().len(), before);
+    assert!(world.wires.begun().is_empty());
+}
+
+#[gpui_kit::test]
 fn a_try_on_the_card_is_a_preview_on_the_thread_and_later_and_no_leave_nothing_begun(cx: &mut TestAppContext) {
     let world = world(cx, "wake-no");
     open_mira(cx, &world);

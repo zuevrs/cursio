@@ -13,6 +13,8 @@
 //! was in front and after Cursio was started again. A draft in the field is the Thread's own and is kept the way every draft is.
 
 use super::*;
+mod recovery;
+pub(super) use recovery::source_is_current;
 use crate::assistant_space::messages::saved;
 use crate::assistant_space::{self as page, Chat, Facts, Go, Ink, Need, Ran, Stand, View};
 use crate::assistant_tasks::id::OperationId;
@@ -298,6 +300,9 @@ impl Workspace {
                 Some(caller) => {
                     self.space_go_to(caller, window, cx);
                     self.space_leave(caller, cx);
+                }
+                None if Stand::of(&task) == Stand::NeedsYou(Need::Yes) && task.caller.binding.is_some() => {
+                    self.recover_proposal(pane, tie, &task, window, cx);
                 }
                 None => self.space_says(tr!("The Thread that wrote it is not open here").to_string(), cx),
             },

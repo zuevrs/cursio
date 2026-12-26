@@ -12056,6 +12056,8 @@ Handing to {name}…	Передаём агенту {name}…
 Hand to {name}	Передать: {name}
 Less	Меньше
 What will it get?	Что он получит?
+The original Thread ended	Исходный Тред завершён
+The original Thread ended. Set up this rule in a new Thread	Исходный Тред завершён. Создайте это правило в новом Треде
 Don't hand over	Не передавать
 Hand this to {name}?	Передать это агенту {name}?
 {assistant} asks: “{title}”.	{assistant} просит: “{title}”.

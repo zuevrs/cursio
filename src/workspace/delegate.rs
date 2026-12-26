@@ -1174,7 +1174,7 @@ impl Workspace {
         with_handoffs(&self.delegate.stores, &self.delegate.run, &Idle, |handoffs| handoffs.take_back(id))
     }
 
-    fn delegate_decline(&mut self, op: &str, cx: &mut Context<Self>) {
+    pub(super) fn delegate_decline(&mut self, op: &str, cx: &mut Context<Self>) {
         let Ok(id) = OperationId::try_from(op.to_string()) else { return };
         let said = self.delegate_take_back(&id);
         self.delegate.extras.remove(op);
