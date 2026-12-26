@@ -22,8 +22,8 @@ fn the_tool_lists_only_what_an_agent_may_say() {
     assert_eq!(schema["additionalProperties"], false);
     assert_eq!(schema["required"], json!(["op"]));
     let said: Vec<&String> = schema["properties"].as_object().map(|map| map.keys().collect()).unwrap_or_default();
-    // The title of a single button is also a way to ask for a press.
-    assert_eq!(said, ["op", "button", "scope", "frame", "selector", "action", "image"]);
+    // A verified selector action can request the next observation in its receipt.
+    assert_eq!(said, ["op", "button", "scope", "frame", "selector", "action", "return_observation", "image"]);
     for host_key in ["v", "thread", "lease", "window", "generation"] {
         assert!(schema["properties"].get(host_key).is_none(), "{host_key} is the host's to say");
     }

@@ -461,3 +461,44 @@ fn a_field_that_loses_its_mask_during_the_press_keeps_its_value_private() {
     assert_eq!(answer["evidence"]["result"]["target"]["protected"], true);
     assert!(!answer.to_string().contains("private-after-redraw"));
 }
+
+#[test]
+fn the_next_step_can_use_a_requested_fresh_observation_but_never_the_receipt_frame() {
+    let rig = Rig::new();
+    looking_after(&rig, json!({"status":"changed"}), Some(shown(&rig.desk)));
+    let (frame, _) = rig.look();
+    let mut first = press(&frame, save());
+    first["return_observation"] = true.into();
+    let done = rig.call(first);
+    assert_eq!(done["evidence"]["next"], "check_goal", "{done}");
+    let fresh = done["tree"]["frame"].as_str().expect("a new, scoped preview");
+    assert_ne!(fresh, frame);
+    assert_ne!(fresh, "frame-after");
+    for old in [&frame[..], "frame-after"] {
+        assert!(rig.call_error(press(old, save())).1);
+    }
+    assert_eq!(rig.desk.presses(), 1);
+    assert!(!rig.call_error(press(fresh, save())).1);
+    assert_eq!(rig.desk.presses(), 2);
+    assert_eq!(rig.desk.asked("preview").len(), 2);
+}
+
+#[test]
+fn no_follow_up_look_on_missing_or_unconfirmed_observations() {
+    let rig = Rig::new();
+    let (frame, _) = rig.look();
+    for invalid in [json!({"op":"preview","return_observation":true}),
+        json!({"op":"act","return_observation":true,"selector":save(),"action":{"kind":"press"}})] {
+        assert!(rig.call_error(invalid).1);
+    }
+    assert_eq!(rig.desk.presses(), 0);
+    looking_after(&rig, json!({"status":"unverified"}), None);
+    let mut step = press(&frame, save());
+    step["return_observation"] = true.into();
+    let (done, err) = rig.call_error(step);
+    assert!(err);
+    assert_eq!(done["evidence"]["next"], "stop_unverified");
+    assert!(done.get("tree").is_none());
+    assert_eq!(rig.desk.asked("preview").len(), 1);
+    assert_eq!(rig.desk.presses(), 1);
+}

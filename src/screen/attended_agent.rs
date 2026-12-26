@@ -412,7 +412,7 @@ impl Attended {
             && said.get("ok").and_then(Value::as_bool) == Some(true)
         {
             let lease = request.lease.as_deref().unwrap_or_default();
-            let (before, step) = {
+            let (before, step, next_ticket) = {
                 let mut threads = self.threads();
                 // The old action was sent. It must not be replayed or shown as a result of a new binding.
                 let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) else {
@@ -424,7 +424,7 @@ impl Attended {
                 let before = held.frames.of(frame, request.window.as_deref(), request.generation.as_deref()).ok().cloned();
                 // A preview begun before the action finished cannot authorize the next step.
                 held.invalidate(&self.bindings);
-                (before, held.progress.sent(lease))
+                (before, held.progress.sent(lease), held.ticket)
             };
             // The step was carried out: the agent is told what it came to, which is that the window changed or did not, or that nobody looked.
             let result = after::of(&raw, request, before.as_ref(), &node, alike);
@@ -438,6 +438,21 @@ impl Attended {
             said["evidence"]["step"] = step.into();
             said["evidence"]["next"] = next.into();
             after::attach(&mut said, result);
+            // The verification tree is private to the core. Give the caller a normal,
+            // separately validated preview while the step gate still excludes another press.
+            // A failed look never changes the receipt of the already dispatched action.
+            if request.return_observation && next == "check_goal" {
+                let look = Request {
+                    op: Op::Preview, frame: None, selector: None, action: None,
+                    image: None, return_observation: false, ..request.clone()
+                };
+                if self.threads().get(&request.thread).is_some_and(|held| held.ticket == next_ticket) {
+                    let mut preview = self.look(&look, next_ticket);
+                    if preview["ok"] == true && preview["tree"].is_object() && preview["tree"]["truncated"] != true {
+                        said["tree"] = preview["tree"].take();
+                    }
+                }
+            }
         }
         said
     }

@@ -23,8 +23,8 @@ pub(super) const MOST_VALUE: usize = 2_000;
 /// The longest reason that an act gives the person, who reads it on their screen before they approve.
 pub(super) const MOST_EXPLAIN: usize = 400;
 
-/// The keys of boundary v1 and of its one extension (`image`), which stands for a picture of a frame the agent already has the tree of.
-const KEYS: [&str; 11] = ["v", "op", "thread", "lease", "window", "generation", "frame", "selector", "action", "scope", "image"];
+/// The keys of boundary v1 and of its optional picture and follow-up observation.
+const KEYS: [&str; 12] = ["v", "op", "thread", "lease", "window", "generation", "frame", "selector", "action", "scope", "image", "return_observation"];
 
 /// The keys that say where something is. A selector says what an element IS; a place is the platform's to know, and a recipe made from places breaks at the next build.
 pub(super) const PLACES: [&str; 12] =
@@ -171,6 +171,7 @@ pub(super) struct Request {
     pub action: Option<Action>,
     pub scope: Scope,
     pub image: Option<ImageAsk>,
+    pub return_observation: bool,
 }
 
 /// Why a request got no further: a short code that a program can read, and a sentence that an agent can.
@@ -339,7 +340,12 @@ pub(super) fn read(request: &Value) -> Result<Request, Refused> {
     let action = map.get("action").map(action).transpose()?;
     let image = map.get("image").map(image).transpose()?;
     let scope = map.get("scope").map(scope).transpose()?.unwrap_or(Scope::Window);
-    let request = Request { op, thread, lease, window, generation, frame, selector, action, scope, image };
+    let return_observation = match map.get("return_observation") {
+        None => false,
+        Some(Value::Bool(want)) if op == Op::Act && scope == Scope::Window => *want,
+        _ => return Err(Refused::new("malformed", "return_observation is a boolean for one window action")),
+    };
+    let request = Request { op, thread, lease, window, generation, frame, selector, action, scope, image, return_observation };
     needs(&request)?;
     Ok(request)
 }
