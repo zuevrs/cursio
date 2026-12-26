@@ -94,6 +94,22 @@ mod tests {
             "type":"handoff_request","handoff_id":id.to_string(),"input_transcript":text}}})
     }
 
+    #[cfg(feature = "gui")]
+    #[test]
+    fn short_window_sequence_does_not_wait_for_or_repeat_a_thread_handoff() {
+        let line = "Сначала нажми кнопку «Обзор», потом кнопку «Помощь» и скажи, когда закончишь.";
+        let mut dialogue = Dialogue::default();
+        let mut dispatch = assignment::Dispatch::default();
+        let mut next = None;
+        let press = Some(WindowPress { used: vec![], task: None, parse: crate::voice::turns::exact_order,
+            apply: Box::new(|_, _| unreachable!()) });
+        let mut accept = |frame| dialogue.observe(&frame, "t", "s", &mut dispatch, &mut next, &press);
+        assert!(accept(delta(line)).is_none());
+        assert_eq!(accept(done("")), Some((line.to_owned(), false)));
+        assert!(accept(delegate(1, line)).is_none());
+        assert!(accept(done(line)).is_none());
+    }
+
     #[test]
     fn long_call_with_early_and_late_delegation_and_interrupted_readings() {
         let (send, receive) = mpsc::sync_channel(1);
