@@ -324,7 +324,7 @@ mod login_tests {
         let mut talk = expired();
         let scratch = crate::testkit::scratch::Scratch::new("login-replacement");
         let base = scratch.create();
-        talk.engine.watch_account(base.clone(), crate::sessions::Product::Codex, None);
+        talk.engine.watch_account(base.to_path_buf(), crate::sessions::Product::Codex, None);
         talk.engine.began_with(Some(base.join("another")));
         let before = talk.sent.len();
         talk.ev(Ev::LoginDone(Ok(())));
