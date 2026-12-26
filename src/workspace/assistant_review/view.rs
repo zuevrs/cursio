@@ -79,14 +79,15 @@ impl Workspace {
                 foot.push(button("keep", tr!("Keep"), true, Action::AskKeep));
             }
         } else {
-            let label = if card.prefs.daily { tr!("Daily review on") } else { tr!("Daily review off") };
-            body.push(button("daily", label, card.prefs.daily, Action::Daily));
-            body.push(Self::notes_line(tr!("Check locally when this assistant opens or becomes active.").to_string(), theme.text_dim));
+            let (daily, threshold) = card.prefs.setting(card.tie.project.as_str());
+            let label = if daily { tr!("Daily review on") } else { tr!("Daily review off") };
+            body.push(button("daily", label, daily, Action::Daily));
+            body.push(Self::notes_line(tr!("Check this Project locally every 24 hours. Missed checks run on reopen.").to_string(), theme.text_dim));
             body.push(Self::notes_line(card.prefs.summary(card.tie.project.as_str(), card.now), theme.text));
-            body.push(Self::notes_line(tr!("Flag decisions by age for this assistant").to_string(), theme.text));
+            body.push(Self::notes_line(tr!("Flag decisions by age in this Project").to_string(), theme.text));
             let mut ages = div().flex().flex_wrap().gap(px(controls::MD));
             for (days, label) in [(3, tr!("3 days")), (5, tr!("5 days")), (7, tr!("7 days")), (14, tr!("14 days")), (0, tr!("Never"))] {
-                ages = ages.child(button(&format!("days-{days}"), label, days == card.prefs.days, Action::Days(days)));
+                ages = ages.child(button(&format!("days-{days}"), label, days == threshold, Action::Days(days)));
             }
             body.push(ages.flex_none().into_any_element());
             body.push(Self::notes_line(tr!("Similar decisions can still appear. Nothing is removed automatically.").to_string(), theme.text_dim));

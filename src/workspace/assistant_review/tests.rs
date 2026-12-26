@@ -16,7 +16,7 @@ fn confirmation_cannot_remove_a_different_revision_or_a_neighbour() {
     let next = memory.change(|book, _| book.save(&at, "Keep test data separate", None, 1)).unwrap();
     let proposed = memory.change(|book, _| book.put_forward(&at, "Run all jobs", None, 1)).unwrap();
     memory.change(|book, _| book.save(&elsewhere, "Use a local build", None, 1)).unwrap();
-    let prefs = Preferences { daily: false, scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() };
+    let prefs = Preferences { projects: BTreeMap::new(), scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() };
     let before = memory.read();
     assert_eq!(candidates(&before, &at, &prefs, 6 * age::DAY).len(), 2);
     let shown = before.get(&key).unwrap();
@@ -80,7 +80,7 @@ fn daily_restart_edit_and_interrupted_commit() {
     let off = Preferences::read(&path).unwrap();
     assert_eq!(off.scan(&path, &at, &book, now), Ok(false));
     let mut on = off.clone();
-    on.daily = true;
+    on.configure(project.as_str(), true, 5);
     off.replace(&path, &on).unwrap();
     assert_eq!(on.scan(&path, &at, &book, now), Ok(true));
     let saved = Preferences::read(&path).unwrap();
@@ -94,8 +94,17 @@ fn daily_restart_edit_and_interrupted_commit() {
     assert_eq!(fresh.scans[project.as_str()].2, 0);
     assert_eq!(fresh.scan(&path, &at, &edited, 1), Ok(true));
     assert_eq!(Preferences::read(&path).unwrap().scan(&path, &at, &edited, 2), Ok(false));
+    // A worker that finishes after opt-out cannot restore its old consent.
+    let queued = Preferences::read(&path).unwrap();
+    let mut cancelled = queued.clone();
+    cancelled.configure(project.as_str(), false, 5);
+    queued.replace(&path, &cancelled).unwrap();
+    assert_eq!(queued.scan(&path, &at, &edited, 2 * age::DAY), Err(()));
+    assert_eq!(cancelled.scan(&path, &at, &edited, 2 * age::DAY), Ok(false));
+    assert_eq!(memory.read().get(&key), edited.get(&key));
+    cancelled.replace(&path, &queued).unwrap();
     let separate = fixtures::place("daily-other");
-    assert!(!Preferences::read(&separate).unwrap().daily);
+    assert!(!Preferences::read(&separate).unwrap().setting(project.as_str()).0);
     assert!(Preferences::read(&separate).unwrap().scans.is_empty());
     let committed = std::fs::read(&path).unwrap();
     std::fs::write(path.with_extension("partial"), &committed[..committed.len()/2]).unwrap();

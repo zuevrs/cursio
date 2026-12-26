@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 mod age;
 mod daily;
+mod settings;
 mod view;
 #[cfg(test)]
 mod tests;
@@ -17,7 +18,7 @@ mod tests;
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Preferences {
     #[serde(default)]
-    daily: bool,
+    projects: BTreeMap<String, (bool, u32)>,
     #[serde(default)]
     scans: BTreeMap<String, (u64, u64, usize)>,
     days: u32,
@@ -28,7 +29,7 @@ impl Preferences {
     fn read(path: &Path) -> Result<Self, ()> {
         match std::fs::read(path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| ()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self { daily: false, scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self { projects: BTreeMap::new(), scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() }),
             Err(_) => Err(()),
         }
     }
@@ -36,7 +37,10 @@ impl Preferences {
     fn replace(&self, path: &Path, next: &Self) -> Result<(), ()> {
         let folder = path.parent().ok_or(())?;
         crate::atomic_file::make_private_folders(folder).map_err(|_| ())?;
-        let _turn = crate::install::hold(path);
+        let turn = crate::install::hold(path);
+        if turn.gave_up() {
+            return Err(());
+        }
         if Self::read(path)? != *self {
             return Err(());
         }
@@ -72,7 +76,10 @@ fn candidates(book: &Book, at: &Anchor, prefs: &Preferences, now: u64) -> Vec<Ca
     let mut notes: Vec<_> = book.of(at.assistant(), at.project()).filter(|one| one.is_accepted()).collect();
     notes.sort_by_key(|one| (std::cmp::Reverse(one.changed.max(one.made)), one.id.as_str().to_string()));
     let overview: Vec<_> = notes.iter().take(crate::assistant_space::MOST_PINNED).map(|one| one.id.clone()).collect();
-    notes.sort_by_key(|one| !(one.required || pinned(one)));
+    let retained = |one: &Decision| {
+        prefs.kept.get(&receipt(one)).is_some_and(|&(made, time)| made == one.made && time >= one.changed.max(one.made))
+    };
+    notes.sort_by_key(|one| !(one.required || pinned(one) || retained(one)));
     for one in notes {
         let agent = match &one.reach {
             Reach::Project => None,
@@ -82,12 +89,11 @@ fn candidates(book: &Book, at: &Anchor, prefs: &Preferences, now: u64) -> Vec<Ca
         // variations without conflating different paths or numeric values.
         let key = words::key(&one.text);
         let duplicate = !seen.insert((agent, age::wording(&key)));
-        let kept = prefs.kept.get(&receipt(one)).filter(|(made, _)| *made == one.made).map(|(_, time)| *time);
-        let changed = one.changed.max(one.made);
-        if kept.is_some_and(|time| time >= changed) {
+        if retained(one) {
             continue;
         }
-        let due = flaggable(one) && age::due(now, changed, kept, prefs.days, duplicate);
+        let changed = one.changed.max(one.made);
+        let due = flaggable(one) && age::due(now, changed, None, prefs.setting(at.project().as_str()).1, duplicate);
         rows.push(Candidate { note: one.clone(), duplicate, on_overview: overview.contains(&one.id), due });
     }
     rows.sort_by_key(|row| (!row.due, row.note.required || pinned(&row.note), !row.duplicate, row.note.changed.max(row.note.made)));
@@ -164,7 +170,7 @@ impl Workspace {
             return;
         };
         let path = daily::path_for(&tie);
-        let book = self.assistants.notes.memory.read();
+        let book = self.assistants.notes.memory.inspect();
         let Ok(mut prefs) = Preferences::read(&path) else {
             self.review_unavailable(window, cx);
             return;
@@ -213,12 +219,15 @@ impl Workspace {
         let result = match action {
             Action::Daily => {
                 let mut next = card.prefs.clone();
-                next.daily = !next.daily;
+                let project = card.tie.project.as_str();
+                let (enabled, days) = next.setting(project);
+                next.configure(project, !enabled, days);
                 card.prefs.replace(&card.path, &next)
             }
             Action::Days(days) => {
                 let mut next = card.prefs.clone();
-                next.days = days;
+                let project = card.tie.project.as_str();
+                next.configure(project, next.setting(project).0, days);
                 card.prefs.replace(&card.path, &next)
             }
             Action::Toggle => {
