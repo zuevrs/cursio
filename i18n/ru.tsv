@@ -13234,3 +13234,14 @@ Automatic review off	Автопроверка выключена
 Every 7 days	Каждые 7 дней
 Every 24 hours	Каждые 24 часа
 Local checks catch up after sleep or restart.	После сна или перезапуска пропущенная проверка выполняется локально.
+Topic name	Название темы
+Memory changed. Check the topics and Project access, then try again.	Память изменилась. Проверьте темы и доступ к проекту, затем повторите попытку.
+Choose a different topic name.	Выберите другое название темы.
+Use 1 to 48 characters on one line.	Введите от 1 до 48 символов в одну строку.
+Couldn’t save topics. Check storage and try again.	Не удалось сохранить темы. Проверьте хранилище и повторите попытку.
+Can’t read topics. Decisions are shown without groups.	Не удалось прочитать темы. Решения показаны без группировки.
+New topic	Новая тема
+Remove “{topic}” across Projects? Its decisions will move to Ungrouped.	Удалить тему «{topic}» во всех проектах? Все её решения перейдут в группу без темы.
+Remove topic	Удалить тему
+Move to topic	Переместить в тему
+When the task ended	На момент завершения задачи
