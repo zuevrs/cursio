@@ -279,3 +279,23 @@ fn repeated_address_reviews_one_recipient_and_preserves_literal_text(cx: &mut Te
     assert_eq!(events[0].words, "check `use @Kit here` me@Kit");
     cx.update(|cx| assert_eq!(view.read(cx).draft(cx), draft));
 }
+
+#[gpui_kit::test]
+fn spaced_names_can_be_completed_and_ambiguity_can_be_resolved_without_losing_the_group(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = window_with_twins(cx, "at-spaced-choice");
+    let (heard, _subscription) = told(cx, &view);
+    let draft = format!("@Kit @\"{TWIN_NAME}\" check");
+    type_all(cx, handle, &view, &draft);
+    cx.update_window(handle, |_, window, cx| {
+        assert!(view.update(cx, |view, cx| view.review_mentions(window, cx)));
+        assert_eq!(view.read(cx).draft(cx), draft);
+    }).unwrap();
+    assert!(heard.borrow().is_empty());
+    for typed in [format!("@\"{TWIN_NAME}"), format!("@\"{TWIN_NAME}\"")] {
+        type_all(cx, handle, &view, &format!("check {typed}"));
+        choose_at(cx, handle, &view, 1);
+    }
+    let events = heard.borrow();
+    assert_eq!(events.len(), 2);
+    assert!(events.iter().all(|event| event.assistant == "a-project" && event.words == "check"));
+}

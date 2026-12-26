@@ -97,6 +97,11 @@ pub(super) fn namings(draft: &str) -> Vec<Naming> {
 }
 
 pub(super) fn chosen_word(draft: &str, range: &std::ops::Range<usize>) -> bool {
+    // The list can finish an open quote. Submit still requires a complete address.
+    if range.end == draft.len() && draft.get(range.clone()).is_some_and(|s| s.starts_with("@\"") && !s[2..].contains('"')) {
+        let closed = format!("{draft}\"");
+        return candidates(&closed).iter().any(|word| word.at == range.start && word.at + word.word.len() == closed.len());
+    }
     candidates(draft).iter().any(|word| word.at == range.start && word.at + word.word.len() == range.end)
 }
 
@@ -201,7 +206,7 @@ impl ChatView {
         }
         let words = without(&draft, &spans).trim().to_string();
         let (selection, files) = (self.bar_words().unwrap_or_default(), self.attached());
-        if let Some(why) = row.cannot.as_ref() {
+        if let Some(why) = row.cannot.as_ref().filter(|_| !words.is_empty() || !selection.is_empty() || !files.is_empty()) {
             self.terminal.update(cx, |terminal, cx| terminal.note(why, cx));
             return;
         }

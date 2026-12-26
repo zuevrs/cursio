@@ -269,3 +269,24 @@ fn each_delivery_removes_all_its_addresses_and_keeps_unfinished_recipients(cx: &
         assert_eq!(view.draft(cx), "check `@Kit`");
     })).unwrap();
 }
+
+#[gpui_kit::test]
+fn submit_and_completion_agree_on_spaced_group_recipients(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = window_with_helpers(cx, "at-spaced-submit");
+    let (heard, _subscription) = told(cx, &view);
+    let draft = "@Mira @\"Helper two\" check";
+    type_all(cx, handle, &view, draft);
+    cx.update_window(handle, |_, window, cx| {
+        assert!(view.update(cx, |view, cx| view.review_mentions(window, cx)));
+    }).unwrap();
+    for tail in ["@\"Helper tw", "@\"Helper two\""] {
+        type_all(cx, handle, &view, &format!("@Mira check {tail}"));
+        choose(cx, handle, &view, "Helper two");
+    }
+    let events = heard.borrow();
+    assert_eq!(events.len(), 3);
+    for group in events.iter() {
+        assert_eq!(group.iter().map(|one| (one.assistant.as_str(), one.words.as_str())).collect::<Vec<_>>(),
+            [("a-mira", "check"), ("a-helper", "check")]);
+    }
+}

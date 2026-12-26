@@ -45,6 +45,15 @@ pub fn word_at(text: &str, cursor: usize) -> Option<Word> {
         return None;
     }
     let before = &text[..cursor];
+    if let Some(start) = before.rfind("@\"") {
+        let tail = &before[start + 2..];
+        let typed = tail.strip_suffix('"').unwrap_or(tail);
+        if before[..start].chars().next_back().is_none_or(char::is_whitespace)
+            && !typed.contains(['"', '@', '\n', '\r', '`'])
+        {
+            return Some(Word { kind: Kind::File, range: start..cursor, typed: typed.to_string() });
+        }
+    }
     let start = before.rfind(char::is_whitespace).map_or(0, |at| at + before[at..].chars().next().map_or(1, char::len_utf8));
     let word = &before[start..];
     if let Some(typed) = word.strip_prefix('/') {
