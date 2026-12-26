@@ -10,6 +10,9 @@
 
 use super::*;
 
+// Native voice IDs are OS strings and cannot contain NUL. Never serialize this menu action.
+const PIPER: &str = "\0piper";
+
 impl Shell {
     /// A choice of the gear was made. A conversation that has not begun has no gear, so a choice that comes then is nobody's.
     pub(super) fn call_chose(&mut self, choice: &CallChoice, window: &mut Window, cx: &mut Context<Self>) {
@@ -26,9 +29,30 @@ impl Shell {
                 }
             }
             CallChoice::Voice(id) => {
-                self.pick(&Pick::SpeechVoice(id.clone()), window, cx);
-                // A voice that is picked is heard once, where the call is quiet: what is picked is what the next reply will sound like. Where something is being said, heard or put together it
-                // is the next reply's and nothing is said over it (`Hear the voice` is there for a moment that is quiet).
+                let voice = &self.config.voice;
+                let local = crate::settings_ui::reply_engine(voice) != crate::settings_ui::ReplyEngine::System;
+                let saved = if id == PIPER {
+                    if crate::settings_ui::voice_terms_page::engine::engine(cfg!(target_os = "macos"), false, &voice.piper_binary, &voice.piper_model) != crate::settings_ui::ReplyEngine::Piper {
+                        return;
+                    }
+                    self.picks(&[Pick::PiperDisabled(false)], window, cx)
+                } else {
+                    if id.contains('\0') {
+                        return;
+                    }
+                    let mut changes = vec![Pick::SpeechVoice(id.clone())];
+                    if local {
+                        changes.push(Pick::PiperDisabled(true));
+                    }
+                    self.picks(&changes, window, cx)
+                };
+                if !saved {
+                    return;
+                }
+                #[cfg(target_os = "macos")]
+                if let Some(turns) = self.talk.turns.as_mut() {
+                    turns.reply_voice(&self.config.voice);
+                }
                 if self.call_is_quiet() {
                     self.call_hear(window, cx);
                 }
@@ -62,7 +86,11 @@ impl Shell {
     /// person's are in the making it says so and says nothing.
     fn call_hear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let chosen = crate::voice::sample::chosen_in(&self.config.voice);
-        let voice_language = self.talk.voices.borrow().as_ref().and_then(|voices| voices.iter().find(|voice| voice.id == chosen.voice).map(|voice| voice.language.clone()));
+        let voice_language = if crate::settings_ui::reply_engine(&self.config.voice) == crate::settings_ui::ReplyEngine::Piper {
+            None
+        } else {
+            self.talk.voices.borrow().as_ref().and_then(|voices| voices.iter().find(|voice| voice.id == chosen.voice).map(|voice| voice.language.clone()))
+        };
         // The person's own language where dictation has one, and the window's where it is the system's.
         let code = self.call_language();
         let language = if code.trim().is_empty() { (if crate::i18n::english() { "en" } else { "ru" }).to_string() } else { code };
@@ -90,11 +118,22 @@ impl Shell {
         let voice = &self.config.voice;
         let known = self.talk.voices.borrow();
         let worded = |options: Vec<(SharedString, String)>| options.into_iter().map(|(label, value)| (label.to_string(), value)).collect::<Vec<_>>();
+        use crate::settings_ui::ReplyEngine;
+        let engine = crate::settings_ui::reply_engine(voice);
+        let mut voices = worded(crate::settings_ui::voice_options(known.as_deref().unwrap_or_default(), &voice.speech_voice));
+        let mut selected = voice.speech_voice.clone();
+        if cfg!(target_os = "macos") && (!voice.piper_binary.is_empty() || !voice.piper_model.is_empty()) {
+            let label = if engine == ReplyEngine::Incomplete { tr!("Piper configuration incomplete") } else { tr!("Piper (local)") };
+            voices.insert(1, (label.to_string(), PIPER.to_string()));
+            if engine != ReplyEngine::System {
+                selected = PIPER.to_string();
+            }
+        }
         Some(Gear {
             language: voice.language.clone(),
             languages: worded(crate::settings_ui::language_options(&voice.language)),
-            voice: voice.speech_voice.clone(),
-            voices: worded(crate::settings_ui::voice_options(known.as_deref().unwrap_or_default(), &voice.speech_voice)),
+            voice: selected,
+            voices,
             speed: voice.speech_rate,
             can_hear: turns.can_sample(),
         })

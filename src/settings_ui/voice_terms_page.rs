@@ -272,3 +272,117 @@ impl SettingsView {
         }
     }
 }
+
+pub(crate) mod engine;
+
+pub(crate) fn reply_engine(voice: &config::VoiceConfig) -> engine::Engine {
+    engine::engine(cfg!(target_os = "macos"), voice.piper_disabled, &voice.piper_binary, &voice.piper_model)
+}
+
+pub(super) const ENGINE_TITLE: &str = tr_const!("Call reply engine");
+pub(super) const ENGINE_WORDS: &str = "call reply speech voice engine synthesis tts system local piper subscription";
+
+impl SettingsView {
+    pub(super) fn reply_engine_row(&self, cx: &mut Context<Self>) -> Item {
+        use engine::Engine;
+        let voice = &self.config.voice;
+        let configured = !voice.piper_binary.is_empty() || !voice.piper_model.is_empty();
+        let state = reply_engine(voice);
+        let hint = match state {
+            Engine::Incomplete => tr!("Check both absolute Piper paths and the .onnx model, or select System"),
+            Engine::Unsupported => tr!("Piper requires macOS. This computer uses system voices"),
+            Engine::Piper => tr!("Try runs the configured local model. Read aloud uses the system voice"),
+            Engine::System if cfg!(target_os = "macos") && !configured =>
+                tr!("Choose local Piper files below to enable the engine switch"),
+            Engine::System => tr!("Installed voices for Thread replies. Codex calls use a separate voice"),
+        };
+        let control = if cfg!(target_os = "macos") && configured {
+            self.segments_said("voice-engine", &[(tr_const!("System"), true), (tr_const!("Piper"), false)],
+                voice.piper_disabled, Pick::PiperDisabled, cx)
+        } else {
+            div().child(tr!("System"))
+        };
+        let color = if matches!(state, Engine::Incomplete | Engine::Unsupported) { self.theme.warn } else { self.theme.text_dim };
+        self.calm_told(ENGINE_TITLE, Some((hint.to_string(), color)), ENGINE_WORDS, control)
+    }
+}
+
+pub(super) const PLAN_TITLE: &str = tr_const!("Codex subscription voice");
+
+impl SettingsView {
+    pub(super) fn subscription_voice_row(&self, cx: &mut Context<Self>) -> Item {
+        let saved = self.config.voice.subscription_voice.clone();
+        let mut options = vec![(SharedString::from(tr!("Service default")), String::new())];
+        for &name in engine::PRESETS {
+            let mut label = name.to_string();
+            label[..1].make_ascii_uppercase();
+            options.push((SharedString::from(label), name.to_string()));
+        }
+        let stale = !engine::offered(&saved, engine::PRESETS.iter().copied());
+        if stale {
+            options.push((SharedString::from(tr!("Unavailable")), saved.clone()));
+        }
+        let hint = if stale {
+            tr!("Saved voice unavailable. Select another before calling")
+        } else {
+            tr!("Applies to Codex calls. Plan limits apply. Try plays local audio only")
+        };
+        let control = self.choices("voice-subscription", options, saved, Pick::SubscriptionVoice, cx);
+        self.calm_told(PLAN_TITLE, Some((hint.to_string(), if stale { self.theme.warn } else { self.theme.text_dim })), ENGINE_WORDS, control)
+    }
+}
+
+#[cfg(test)]
+mod call_preferences_tests {
+    use crate::config::Config;
+    use crate::config_edit::{Pick, apply};
+
+    #[test]
+    fn changing_the_call_engine_preserves_the_model_and_the_two_voice_identities() {
+        let original = "[voice]\npiper_binary = '/opt/piper'\npiper_model = '/voices/a.onnx'\nspeech_voice = 'missing.id'\n";
+        let saved = apply(original, &Pick::PiperFile(true, "/voices/a.onnx".into()).changes()).unwrap();
+        let saved = apply(&saved, &Pick::SubscriptionVoice("cove".into()).changes()).unwrap();
+        let profile = Config::parse(&saved).unwrap().voice;
+        assert!(profile.piper_disabled);
+        assert_eq!(profile.speech_voice, "missing.id");
+        assert_eq!(profile.subscription_voice, "cove");
+        let restored = apply(&saved, &Pick::PiperDisabled(false).changes()).unwrap();
+        let profile = Config::parse(&restored).unwrap().voice;
+        assert!(!profile.piper_disabled);
+        assert_eq!(profile.piper_model, "/voices/a.onnx");
+        assert_eq!(profile.piper_binary, "/opt/piper");
+    }
+}
+
+pub(super) const PIPER_TITLE: &str = tr_const!("Local Piper files");
+
+impl SettingsView {
+    pub(super) fn piper_files_row(&self, cx: &mut Context<Self>) -> Item {
+        let choose = |id: &'static str, label: &'static str, model: bool, cx: &mut Context<Self>| {
+            named(
+                widgets::button(id, label, Kind::Secondary, self.theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.choose_piper_file(model, cx))),
+                move || id.to_string(),
+            )
+        };
+        let buttons = div().flex().flex_wrap().gap(px(controls::SM))
+            .child(choose("voice-piper-program", tr!("Program"), false, cx))
+            .child(choose("voice-piper-model", tr!("Model file"), true, cx));
+        let hint = tr!("Choose a trusted executable and .onnx model with its .onnx.json file. Then select Piper");
+        self.calm_told(PIPER_TITLE, Some((hint.to_string(), self.theme.text_dim)), ENGINE_WORDS, buttons)
+    }
+
+    fn choose_piper_file(&mut self, model: bool, cx: &mut Context<Self>) {
+        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true, directories: false, multiple: false, prompt: Some(tr!("Choose").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            let Some(text) = path.to_str().filter(|_| path.is_absolute()) else { return };
+            // Picking a file never enables execution. The profile keeps its
+            // other path and the explicit System override in the same write.
+            let _ = this.update(cx, |this, cx| this.pick(Pick::PiperFile(model, text.to_owned()), cx));
+        }).detach();
+    }
+}
