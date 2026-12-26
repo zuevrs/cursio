@@ -15,7 +15,7 @@
 use super::Fault;
 use super::book::Book;
 use super::limits::{self, Active, Caps, Held};
-use super::record::{Cause, Missed, Receipt, Skip, Stage, State, TriggerId};
+use super::record::{Cause, Cursor, Missed, Receipt, Skip, Stage, State, TriggerId};
 use serde_json::Map;
 
 /// What a wake is told when the trigger is not the one it was made from. Nothing is written for it, and the event is taken at the next look at the trigger as it is.
@@ -73,6 +73,15 @@ pub enum Decision {
     Held(Held),
     /// The trigger is not in a state to wake (switched off, paused or done): nothing is written.
     Quiet(&'static str),
+}
+
+impl Cursor {
+    /// Reset the trial period and file watch, keeping the last consumed tick across a clock rollback.
+    /// Editing the schedule itself clears that boundary in Book::edit.
+    pub(super) fn restart(&mut self, now: i64) {
+        let handled = self.handled.map_or(now, |last| last.max(now));
+        *self = Self { seq: self.seq, counted_from: self.seq, handled: Some(handled), ..Self::default() };
+    }
 }
 
 impl Book {
@@ -227,7 +236,10 @@ impl Book {
         let total = before.as_ref().map_or(count, |missed| missed.count.saturating_add(count));
         let from = before.as_ref().map_or(due, |missed| missed.from);
         let words = format!("{total} time{} passed while the computer was off, asleep or Cursio was not running; none was run", if total == 1 { "" } else { "s" });
-        let merge = self.latest_of(id).filter(|last| last.stage == Stage::Skipped && last.skip == Some(Skip::Missed)).map(|last| last.n);
+        // A pause or disable ends the offer. Keep the previous period visible in history.
+        let merge = before.as_ref().and_then(|missed| self.latest_of(id).filter(|last| {
+            last.stage == Stage::Skipped && last.skip == Some(Skip::Missed) && last.cause == Cause::Time { due: missed.to }
+        })).map(|last| last.n);
         match merge.and_then(|n| self.receipt_slot(id, n)) {
             Some(slot) => {
                 let line = self.receipt_mut(slot);

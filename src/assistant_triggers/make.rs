@@ -245,7 +245,7 @@ impl Book {
         let one = self.trigger_mut(at);
         one.approved = Some(stand);
         one.state = State::Enabled { since: now };
-        one.cursor = Cursor { seq: one.cursor.seq, counted_from: one.cursor.seq, handled: Some(now), ..Cursor::default() };
+        one.cursor.restart(now);
         one.revision += 1;
         one.changed = now;
         Ok(())
@@ -293,7 +293,7 @@ impl Book {
         let one = self.trigger_mut(at);
         one.approved = Some(stand);
         one.state = State::Enabled { since: now };
-        one.cursor = Cursor { seq: one.cursor.seq, counted_from: one.cursor.seq, handled: Some(now), ..Cursor::default() };
+        one.cursor.restart(now);
         one.revision += 1;
         one.changed = now;
         Ok(())

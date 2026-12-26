@@ -377,3 +377,34 @@ fn the_list_is_the_newest_rows_in_a_fixed_order_and_no_more_than_it_may_be() {
     let tied = newest(vec![row(5, "b".into()), row(5, "a".into()), row(9, "c".into())], 10);
     assert_eq!(tied.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), vec!["c", "a", "b"], "rows of one moment come in the order of their ids");
 }
+
+#[test]
+fn separate_sleep_periods_survive_resume_and_clock_rollback_in_history() {
+    let rig = Rig::new("sleep-periods");
+    let id = armed(&rig, "every 1h");
+    let due = T0 + 4 * HOUR;
+    assert_eq!(stepped(&rig, due + 900).missed, 1);
+    let first = rig.receipt(&id, 2);
+    rig.run(|process| process.driver.pause(&id, due + 901)).unwrap();
+
+    // The clock is corrected while paused. Both workers reopen the book.
+    rig.run(|process| process.driver.resume(&id, due - HOUR)).unwrap();
+    assert!(stepped(&rig, due).woke.is_empty());
+    assert_eq!(rig.book().get(&id).unwrap().cursor.seq, 2);
+    assert_eq!(stepped(&rig, due + HOUR + 900).missed, 1);
+    assert_eq!(rig.receipt(&id, 2), first);
+    let rows = history(&rig);
+    for n in [2, 3] {
+        assert_eq!(row_of(&rows, &id, n).outcome, Outcome::Asleep);
+    }
+    let next = due + 2 * HOUR;
+    let status = rig.run(|process| process.driver.statuses(next - 1)).remove(0);
+    assert_eq!(status.missed.unwrap().count, 1);
+    assert_eq!(status.last.unwrap().n, 3);
+    assert_eq!(started(&stepped(&rig, next)), vec![4]);
+    assert!(stepped(&rig, next).woke.is_empty());
+    rig.end(&rig.task_of(&id, 4), How::Done("completed"));
+    assert_eq!(rig.run(|process| process.driver.settle(next + 1)), 1);
+    assert_eq!(row_of(&history(&rig), &id, 4).outcome, Outcome::Finished);
+    assert!(rig.run(|process| process.driver.statuses(next + 2)).remove(0).missed.is_none());
+}
