@@ -168,3 +168,16 @@ fn a_denied_follow_up_is_an_error_and_pause_retires_its_frame() {
     assert_eq!(rig.call(old)["evidence"]["code"], "look_first");
     assert_eq!(rig.desk.asked("act").len(), 2);
 }
+
+#[test]
+fn pending_approval_blocks_dispatch_but_allows_stop() {
+    let rig = Rig::new();
+    let gate = rig.attended.threads().get(&rig.host.thread).unwrap().progress.gate.clone();
+    let pending = gate.lock().unwrap();
+    let refused = rig.call(json!({"op":"act","button":"Save"}));
+    assert_eq!(refused["evidence"]["code"], "busy");
+    assert!(rig.desk.asked("act").is_empty());
+    assert_eq!(rig.call(json!({"op":"stop"}))["ok"], true);
+    assert_eq!(rig.attended.frames_of(&rig.host.thread), 0);
+    drop(pending);
+}

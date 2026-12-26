@@ -28,6 +28,7 @@
 //!   and where it was seen, the element that was worked as it is now and what came and went. It is never answered with a bare yes.
 
 mod after;
+mod progress;
 pub(crate) mod capabilities;
 mod counts;
 mod images;
@@ -96,6 +97,7 @@ pub(crate) enum Origin {
 struct Thread {
     caps: Capabilities,
     origin: Origin,
+    progress: progress::Steps,
     frames: Frames,
     journal: Journal,
     /// Which binding this is: a Thread that is bound again is another, though it has the same word, and what was asked of the one is not for the other.
@@ -151,7 +153,7 @@ impl Attended {
         let id = vendors::by_key(agent).ok_or_else(|| format!("`{}` is not an agent that Cursio has a card for", request::clean(agent, 40)))?;
         let caps = capabilities::discover(id, initialize)?;
         let ticket = self.bindings.fetch_add(1, Ordering::Relaxed) + 1;
-        self.threads().insert(thread.to_string(), Thread { caps: caps.clone(), origin, frames: Frames::default(), journal: Journal::default(), recipient: ticket, ticket });
+        self.threads().insert(thread.to_string(), Thread { caps: caps.clone(), origin, progress: progress::Steps::default(), frames: Frames::default(), journal: Journal::default(), recipient: ticket, ticket });
         for gap in caps.gaps() {
             self.tally().lacked(gap);
         }
@@ -175,16 +177,20 @@ impl Attended {
 
     /// One request of boundary v1, and its answer.
     pub(crate) fn handle(&self, request: &Value) -> Value {
+        self.handle_at(request, None)
+    }
+
+    fn handle_at(&self, request: &Value, expected: Option<u64>) -> Value {
         let began = Instant::now();
         let (op, answer) = match request::read(request) {
-            Ok(read) => (read.op.word(), self.run(&read)),
+            Ok(read) => (read.op.word(), self.run(&read, expected)),
             Err(refused) => ("unread", reply::refusal(&refused)),
         };
         self.tally().seen(op, &answer, began.elapsed());
         answer
     }
 
-    fn run(&self, request: &Request) -> Value {
+    fn run(&self, request: &Request, expected: Option<u64>) -> Value {
         if request.op.takes_power_away() {
             // The window is given back or paused for any Thread, bound or not; what was looked at is not trusted when the agent goes on.
             self.forget(&request.thread);
@@ -193,6 +199,9 @@ impl Attended {
         let Some((origin, ticket)) = self.threads().get(&request.thread).map(|held| (held.origin, held.ticket)) else {
             return reply::refusal(&unbound());
         };
+        if expected.is_some_and(|seen| seen != ticket) {
+            return reply::refusal(&Refused::new("stale", "the Thread changed during the lookup"));
+        }
         if request.op.needs_a_person() && origin != Origin::Person {
             return reply::refusal(&Refused::new("bot", "a bot looks and prepares: pointing, acting and going on are for a Thread that a person is at"));
         }
@@ -373,12 +382,26 @@ impl Attended {
                 return reply::refusal(&Refused::new("protected", "a password or a secret is typed by the person, never by an agent"));
             }
         }
+        // Never hold the thread table across approval. Pause and stop must still get through.
+        let gate = {
+            let threads = self.threads();
+            let Some(held) = threads.get(&request.thread).filter(|held| held.ticket == ticket) else {
+                return reply::refusal(&unbound());
+            };
+            held.progress.gate.clone()
+        };
+        let Ok(_permit) = gate.try_lock() else {
+            return reply::refusal(&Refused::new("busy", "wait for the pending step and inspect its outcome before continuing"));
+        };
+        if !self.threads().get(&request.thread).is_some_and(|held| held.ticket == ticket) {
+            return reply::refusal(&unbound());
+        }
         let raw = self.ask_core(to_core(request, Some(&node)));
         let mut said = reply::from_core(&raw);
         if let Some(action) = action
             && said.get("ok").and_then(Value::as_bool) == Some(true)
         {
-            let before = {
+            let (before, step) = {
                 let mut threads = self.threads();
                 // The old action was sent. It must not be replayed or shown as a result of a new binding.
                 let Some(held) = threads.get_mut(&request.thread).filter(|held| held.ticket == ticket) else {
@@ -390,10 +413,13 @@ impl Attended {
                 let before = held.frames.of(frame, request.window.as_deref(), request.generation.as_deref()).ok().cloned();
                 // A preview begun before the action finished cannot authorize the next step.
                 held.invalidate(&self.bindings);
-                before
+                (before, held.progress.sent(request.lease.as_deref().unwrap_or_default()))
             };
             // The step was carried out: the agent is told what it came to, which is that the window changed or did not, or that nobody looked.
-            after::attach(&mut said, after::of(&raw, request, before.as_ref(), &node, alike));
+            let mut result = after::of(&raw, request, before.as_ref(), &node, alike);
+            result["step"] = step.into();
+            result["next"] = progress::next(result["status"].as_str(), result.get("why").is_some()).into();
+            after::attach(&mut said, result);
         }
         said
     }

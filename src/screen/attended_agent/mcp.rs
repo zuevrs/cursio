@@ -128,7 +128,7 @@ pub(crate) fn tool() -> Value {
     // What an agent must do for a button the person names goes first, with the call itself, because a client may cut a long description at its end and a model reads the top of it with most care.
     let button = format!("The title of the button the person named, as they gave it. Only with op act and by itself: {NAMED_PRESS}.");
     let description = format!(
-        "Work in the one window the person has given you, while they watch. For explicitly requested button presses, call once per title in the requested order: {NAMED_PRESS}, replacing Save with the exact title. \
+        "Work in the one window the person has given you, while they watch. For a goal in ordinary language, preview first and choose one enabled control from the current tree at a time. Ask for clarification before acting on uncertain intent or ambiguous controls. For explicitly requested button presses, call once per title in the requested order: {NAMED_PRESS}, replacing Save with the exact title. \
             Each call looks again in the shared window and requests approval for one press. Wait for its result before calling for the next requested title. \
             Stop on error, pending approval, interruption, a gone window or an unverified outcome. Never retry a sent press. \
             After the last press report only observed outcomes. Never infer navigation from a label change or repeat the window title. \
@@ -137,7 +137,9 @@ pub(crate) fn tool() -> Value {
             Point with op show: the person sees the element, and nothing is done to it. Act with op act, naming the frame you looked at: the person approves \
             it on their screen, and may say no. A step that was carried out is answered with what it came to in evidence.result: status is changed, unchanged, gone \
             (the window is not there any more) or unverified (nobody looked after it, and why); where the window was seen again, target is the element you worked as it is \
-            now, and appeared and gone list what came and went in the window. After a step that worked the window, look again before the next. \
+            now, and appeared and gone list what came and went in the window. Report progress using result.step (sent count in this share) and the observed effect. When next is check_goal, verify the requested outcome from target and changes or preview again. \
+            Only if work remains, preview again and resolve the next control from scratch. Stop on any other next value, lost focus, changed window, refusal or interruption. \
+            Never retry a sent step or resume without the person asking. Tell the person what was verified and what remains uncertain, in their language, without tool names. \
             Say what an element is by its role and name (or the id the tree gave it), never by where it is. In another build of the app, look first and name each step by role and name: \
             where two are alike you are told and nothing is done until you say which, with index. \
             pause and stop give the window back at once; resume goes on, and you look again. replay makes a recipe of the steps you did, for another build: \
@@ -282,7 +284,7 @@ fn named_press(attended: &Attended, host: &Host, arguments: &Value, go_on: &dyn 
     if !go_on() {
         return Err(Refused::new("cancelled", "the press was taken back before it was sent: nothing was done"));
     }
-    Ok(attended.handle(&compose(host, &act)?))
+    Ok(attended.handle_at(&compose(host, &act)?, Some(ticket)))
 }
 
 /// The same named press for a command that the person gave in words, with no model between the words and the window: the answer of boundary v1, as the second call of the press gave it
