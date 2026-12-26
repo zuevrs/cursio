@@ -19,6 +19,7 @@ impl ChatView {
             }
         }
         // Where nothing of the window's goes in front of the words, an assistant's Thread says who it is (`standing.rs`).
+        self.refresh_standing(true, cx);
         self.take_up_the_standing();
     }
 

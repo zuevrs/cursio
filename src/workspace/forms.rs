@@ -143,8 +143,10 @@ impl Workspace {
                     workspace.read(cx).space_messages(id, words, cx)
                 }));
                 chat.set_space_source(std::rc::Rc::new(move |cx: &gpui_kit::App, wanted: bool| paged.upgrade()?.read(cx).space_of(id, wanted, cx)));
-                chat.set_standing_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
-                    let made = standing_here.upgrade()?.read(cx).standing_of(id, cx)?;
+                chat.set_standing_source(std::rc::Rc::new(move |cx: &gpui_kit::App, dispatch| {
+                    let owner = standing_here.upgrade()?;
+                    let workspace = owner.read(cx);
+                    let made = if dispatch { workspace.standing_of(id, cx) } else { workspace.standing_preview(id, cx) }?;
                     // Once a message has taken the note, the window marks what it told of the decisions as told (`Workspace::standing_sent`).
                     let sent = made.told.map(|told| {
                         let here = standing_here.clone();

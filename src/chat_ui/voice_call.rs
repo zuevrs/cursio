@@ -154,6 +154,7 @@ impl ChatView {
         let words = super::view_draft::with_indent(words);
         let words = words.as_str();
         // The brief of a restart goes with the first message that is told, as the typed way has it, and goes back where it was if the line did not take the message.
+        self.take_up_the_pointer(cx);
         let saved_prelude = self.restart_prelude.clone();
         let outbound = crate::chat_restart::take_prelude(&mut self.restart_prelude, words);
         // Into a turn that is at work a message goes as the field's own steer does: told as one that waits at the end of the strip, and then taken in at the place it has there.

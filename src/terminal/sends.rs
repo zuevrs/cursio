@@ -186,12 +186,37 @@ pub(crate) struct Sends {
     accepted: VecDeque<Sent>,
     /// What the rows show and the Thread has not shown the turn of as over.
     held: VecDeque<Held>,
+    // Keep the result even when a completed row has already left the book.
+    standing_attempt: Option<(Attempt, bool)>,
     next_seq: u64,
     /// Counts every change of what is open, so that the view writes the file when it moved and not otherwise.
     rev: u64,
 }
 
 impl Sends {
+    pub(crate) fn follow_standing(&mut self, attempt: Attempt) {
+        self.standing_attempt = Some((attempt, false));
+    }
+
+    /// Supply the missing transcript acknowledgement in stand-in window tests.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn confirm_standing_for_test(&mut self) {
+        if let Some((_, taken)) = &mut self.standing_attempt {
+            *taken = true;
+        }
+    }
+
+    pub(crate) fn standing_taken(&self, attempt: Attempt) -> Option<bool> {
+        if self.standing_attempt == Some((attempt, true)) {
+            return Some(true);
+        }
+        match self.standing_of(attempt) {
+            Some((Standing::Sending | Standing::Accepted, _)) => None,
+            _ => Some(false),
+        }
+    }
+
+
     /// How often what is open has changed.
     pub(crate) fn rev(&self) -> u64 {
         self.rev
@@ -346,6 +371,9 @@ impl Sends {
             let (_, accepted, place) = *each;
             let sent = if accepted { &mut self.accepted[place] } else { &mut self.kept[place] };
             if standing.is_taken() {
+                if self.standing_attempt == Some((sent.attempt, false)) {
+                    self.standing_attempt = Some((sent.attempt, true));
+                }
                 last_shown = last_shown.max(row.unwrap_or(0));
                 leaving.push((accepted, place, row.filter(|_| standing == Standing::Taken)));
                 changed = true;

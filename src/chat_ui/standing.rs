@@ -11,7 +11,7 @@
 use super::*;
 
 /// How the Thread asks the window what its assistant is told: none for a Thread that is no assistant's.
-pub type Source = std::rc::Rc<dyn Fn(&App) -> Option<StandingNote>>;
+pub type Source = std::rc::Rc<dyn Fn(&App, bool) -> Option<StandingNote>>;
 
 impl ChatView {
     /// Gives the Thread the window's answer to whose Thread it is, in the words of the note. A Thread with none is nobody's.
@@ -22,12 +22,24 @@ impl ChatView {
     /// Asks the window what the note is, in each frame until it has gone with a message, and keeps it: a message is said from places where the window is being changed, and what it says is not read
     /// from there. Where the note went in front of a message, the window is told so, once, when what it is being changed for is over.
     pub(super) fn look_for_standing(&mut self, cx: &mut Context<Self>) {
-        if self.standing.is_done() {
+        self.refresh_standing(false, cx);
+    }
+
+    pub(super) fn refresh_standing(&mut self, dispatch: bool, cx: &mut Context<Self>) {
+        if self.standing.is_done() || self.standing.waiting(|attempt| {
+            self.terminal.read(cx).sends().standing_taken(attempt)
+        }) {
             return;
         }
-        let answer = self.standing_source.clone().and_then(|source| source(cx));
+        let answer = self.standing_source.clone().and_then(|source| source(cx, dispatch));
         if let Some(sent) = self.standing.look(answer, &mut self.restart_prelude) {
             cx.defer(move |cx| sent(cx));
+        }
+    }
+
+    pub(super) fn follow_standing(&mut self, attempt: crate::session::Attempt, cx: &mut Context<Self>) {
+        if self.standing.track(attempt, &self.restart_prelude) {
+            self.terminal.update(cx, |terminal, _| terminal.sends_mut().follow_standing(attempt));
         }
     }
 

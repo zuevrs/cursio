@@ -20,7 +20,7 @@ fn bare_note(name: &str, role: &str) -> String {
 /// The Thread is asked whose it is, as the window asks it at each frame, and answers with `note`: the note of an assistant, or none for a Thread that is nobody's.
 fn belongs_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, note: Option<String>) {
     cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |view, _| view.set_standing_source(Rc::new(move |_: &gpui_kit::App| note.clone().map(StandingNote::of))));
+        view.update(cx, |view, _| view.set_standing_source(Rc::new(move |_: &gpui_kit::App, _| note.clone().map(StandingNote::of))));
         window.render_frame(cx);
     })
     .unwrap();
@@ -31,7 +31,7 @@ fn belongs_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Ch
 fn belongs_by(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, answer: &Rc<RefCell<Option<StandingNote>>>) {
     let answer = answer.clone();
     cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |view, _| view.set_standing_source(Rc::new(move |_: &gpui_kit::App| answer.borrow().clone())));
+        view.update(cx, |view, _| view.set_standing_source(Rc::new(move |_: &gpui_kit::App, _| answer.borrow().clone())));
         window.render_frame(cx);
     })
     .unwrap();
@@ -203,6 +203,12 @@ fn the_window_is_told_once_that_the_note_went_and_not_before_a_message_took_it(c
     assert_eq!(told.get(), 0, "no message has taken the note: the window is not told that it went");
     pressed(cx, handle, &view, "check the parser", &[], "enter");
     frame(cx, handle);
+    assert_eq!(told.get(), 0);
+    cx.update(|cx| _terminal.update(cx, |terminal, cx| {
+        terminal.sends_mut().confirm_standing_for_test();
+        cx.notify();
+    }));
+    frame(cx, handle);
     assert_eq!(told.get(), 1, "the message took it: the window is told, once");
     pressed(cx, handle, &view, "and the lexer", &[], "enter");
     frame(cx, handle);
@@ -221,5 +227,11 @@ fn a_message_that_waits_for_the_agent_has_not_taken_the_note_until_the_agent_is_
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&up(), cx)));
     frame(cx, handle);
     assert_eq!(said_so().len(), 1, "the agent is up and the words went: {:?}", said_so());
+    assert_eq!(told.get(), 0);
+    cx.update(|cx| terminal.update(cx, |terminal, cx| {
+        terminal.sends_mut().confirm_standing_for_test();
+        cx.notify();
+    }));
+    frame(cx, handle);
     assert_eq!(told.get(), 1, "now the window is told that the note went");
 }

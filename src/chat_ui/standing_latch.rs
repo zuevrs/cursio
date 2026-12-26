@@ -32,9 +32,29 @@ pub(super) struct Latch {
     taken: bool,
     /// A message took it: it is not told again while this Thread stays open.
     gone: bool,
+    flight: Option<crate::session::Attempt>,
 }
 
 impl Latch {
+    pub(super) fn track(&mut self, attempt: crate::session::Attempt, prelude: &Option<String>) -> bool {
+        if self.taken && self.flight.is_none() && prelude.is_none() {
+            self.flight = Some(attempt);
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn waiting(&mut self, receipt: impl FnOnce(crate::session::Attempt) -> Option<bool>) -> bool {
+        let Some(attempt) = self.flight else { return false };
+        let Some(taken) = receipt(attempt) else { return true };
+        self.flight = None;
+        if !taken {
+            *self = Self::default();
+        }
+        false
+    }
+
+
     /// Whether there is nothing more to look at: the note went with a message.
     pub(super) fn is_done(&self) -> bool {
         self.gone
@@ -44,7 +64,7 @@ impl Latch {
     /// words, the answer is what it says now, put in the place of what stood there, and none (the Thread is no assistant's any more) takes it back out. When the words that stand there are none, a
     /// message took it, and what is to be done now is given back, once.
     pub(super) fn look(&mut self, answer: Option<StandingNote>, prelude: &mut Option<String>) -> Option<Rc<dyn Fn(&mut App)>> {
-        if self.gone {
+        if self.gone || self.flight.is_some() {
             return None;
         }
         if !self.taken {
@@ -94,6 +114,28 @@ impl Latch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_attempt_rearms_with_the_current_recipient_and_a_late_result_is_ignored() {
+        let (mut latch, mut prelude) = (Latch::default(), None);
+        latch.look(Some(doing("first")), &mut prelude);
+        latch.take_up(&mut prelude);
+        let first = crate::session::Attempt::next();
+        assert!(!latch.track(first, &prelude));
+        prelude.take();
+        assert!(latch.track(first, &prelude));
+        assert!(latch.waiting(|_| None));
+        assert!(!latch.waiting(|_| Some(false)));
+        assert!(latch.look(Some(doing("second")), &mut prelude).is_none());
+        latch.take_up(&mut prelude);
+        assert_eq!(prelude.take().as_deref(), Some("second"));
+        let retry = crate::session::Attempt::next();
+        assert!(latch.track(retry, &prelude));
+        assert!(latch.waiting(|id| (id == first).then_some(true)));
+        assert!(!latch.waiting(|id| (id == retry).then_some(true)));
+        assert!(latch.look(None, &mut prelude).is_some());
+        assert!(latch.look(None, &mut prelude).is_none());
+    }
 
     /// A note with something to do once it has gone.
     fn doing(words: &str) -> StandingNote {

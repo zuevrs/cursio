@@ -208,6 +208,7 @@ impl ChatView {
         self.sends_adopt(cx);
         let sent = self.request_record(origin, attempt, words, chips, files, again, cx);
         self.terminal.update(cx, |terminal, _| terminal.follow_send(sent));
+        self.follow_standing(attempt, cx);
         self.sends_save_now(cx);
     }
 
@@ -604,8 +605,13 @@ impl ChatView {
             cx.notify();
             return;
         }
-        let taken = self.tell_followed(&chat::Input::Say { text: with_indent(&told.text), files: told.files }, attempt, cx);
+        // The retry record contains only the person's own words.
+        self.take_up_the_pointer(cx);
+        let saved = self.restart_prelude.clone();
+        let text = crate::chat_restart::take_prelude(&mut self.restart_prelude, &with_indent(&told.text));
+        let taken = self.tell_followed(&chat::Input::Say { text, files: told.files }, attempt, cx);
         if !taken {
+            self.restart_prelude = saved;
             // The line did not take it (the Thread says why, in its own note): the old record is still the only one, and the card stays.
             self.sends_save_now(cx);
             cx.notify();
@@ -616,6 +622,7 @@ impl ChatView {
             terminal.follow_send(retry);
         });
         self.sends_save_now(cx);
+        self.follow_standing(attempt, cx);
         self.recall.push(&sent.words, &sent.files);
         let waits = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || waiting_at_end(log) > 0);
         let from_end = !self.list.read(cx).is_scrolled_up();
