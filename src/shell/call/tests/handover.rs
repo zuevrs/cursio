@@ -48,8 +48,18 @@ pub(super) fn records_in(s: &Scene, cx: &mut TestAppContext) {
     ask(cx, &s.o, |shell, _, cx| shell.local().update(cx, |workspace, _| workspace.delegate_on_records_for_test()));
 }
 
+pub(super) fn project_hello(s: &Scene, pane: PaneId, root: &Path) -> Event {
+    Event::Hello {
+        who: s.who.clone(),
+        cwd: root.to_string_lossy().into_owned(),
+        ready: true,
+        session: Some(synthetic_session(&s.who, s.number * 10 + pane)),
+    }
+}
+
 /// The Thread in `pane` is the Thread of the assistant `name` of the Project at `root`; `model` is what a person chose for the agent that does its work.
 pub(super) fn assistant_in(s: &Scene, cx: &mut TestAppContext, pane: PaneId, name: &str, root: &Path, model: Option<&str>) {
+    s.agent_says(cx, pane, vec![project_hello(s, pane, root)]);
     let (name, root, model) = (name.to_string(), root.to_path_buf(), model.map(str::to_string));
     ask(cx, &s.o, move |shell, _, cx| {
         shell.local().update(cx, |workspace, cx| workspace.assistant_thread_for_test(pane, &name, &root, model.as_deref(), cx));

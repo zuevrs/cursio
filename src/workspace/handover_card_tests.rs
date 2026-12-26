@@ -45,6 +45,20 @@ fn works_in(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: PaneId, root:
     cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = Some(root.to_path_buf())));
 }
 
+fn conversation(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: PaneId, root: &Path, agent: &str, session: &str) {
+    pane_says(cx, ws, pane, session, AgentState::Done);
+    let terminal = ws.read_with(cx, |ws, _| ws.panes[&pane].terminal.clone());
+    cx.update(|cx| terminal.update(cx, |terminal, cx| {
+        terminal.status.as_mut().expect("the pane reported its session").agent = Some(agent.to_string());
+        terminal.hears(&[crate::chat::Event::Hello {
+            who: agent.to_string(),
+            cwd: root.to_string_lossy().into_owned(),
+            ready: true,
+            session: Some(session.to_string()),
+        }], cx);
+    }));
+}
+
 /// A window with a Thread (`SOURCE`) and another (`HELD`) in a Project of this test's own, the agent claude on the path, and Mira, a Project assistant of that Project that talks with it.
 fn world(cx: &mut TestAppContext, tag: &str) -> (super::tab_list_rows_tests::Opened, Store, PathBuf, AssistantId) {
     let (opened, store) = scene(cx, tag, &[(SOURCE, "one"), (HELD, "two")]);
@@ -185,12 +199,32 @@ fn an_assistant_that_was_changed_meanwhile_is_shown_again_as_it_is_and_receives_
 }
 
 #[gpui_kit::test]
+fn the_same_session_in_another_folder_cannot_receive_the_draft(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let (opened, store, root, id) = world(cx, "wrong-folder");
+    let (_guard, handle, ws, _clock) = opened;
+    tie(&store, &id, &root, "claude", "conv-away");
+    conversation(cx, &ws, HELD, &project_folder("handover-away"), "claude", "conv-away");
+    changed(cx, &ws);
+    with(cx, handle, &ws, |ws, window, cx| ws.select_tab_at(0, window, cx));
+    settle(cx);
+    let before = counts(cx, &ws);
+    let said = handing(&id, "check this", "", &[]);
+    with(cx, handle, &ws, |ws, window, cx| ws.show_handover(SOURCE, said.clone(), window, cx));
+    assert!(card_is_open(cx, &ws));
+    with(cx, handle, &ws, |ws, window, cx| ws.confirm_handover(window, cx));
+    settle(cx);
+    assert_eq!(ws.read_with(cx, |ws, _| ws.active), 0);
+    assert_eq!(counts(cx, &ws), before);
+}
+
+#[gpui_kit::test]
 fn a_hand_over_to_an_assistant_whose_thread_is_open_goes_to_that_thread_and_begins_no_second_agent(cx: &mut TestAppContext) {
     let _no_path = NoProgramsOnPath::new();
     let (opened, store, root, id) = world(cx, "front");
     let (_guard, handle, ws, _clock) = opened;
     tie(&store, &id, &root, "claude", "conv-1");
-    pane_says(cx, &ws, HELD, "conv-1", AgentState::Done);
+    conversation(cx, &ws, HELD, &root, "claude", "conv-1");
     changed(cx, &ws);
     with(cx, handle, &ws, |ws, window, cx| ws.select_tab_at(0, window, cx));
     settle(cx);
@@ -244,7 +278,7 @@ fn the_list_of_at_has_the_assistants_of_this_folder_by_name_and_tells_twins_and_
 
     // The Thread of an assistant is never offered itself: what is said there is said to it.
     tie(&store, &mira, &root, "claude", "conv-own");
-    pane_says(cx, &ws, HELD, "conv-own", AgentState::Done);
+    conversation(cx, &ws, HELD, &root, "claude", "conv-own");
     changed(cx, &ws);
     let own = rows(cx, HELD, "");
     assert!(own.iter().all(|row| row.id != mira.as_str()) && names(&own).contains(&"Wren".to_string()), "{:?}", names(&own));
@@ -303,12 +337,7 @@ fn the_list_the_card_and_the_hand_over_are_alike_for_three_agents_and_each_goes_
     for (key, pane) in keys.iter().zip([HELD, THIRD, FOURTH]) {
         let id = store.create(Draft { talks: seat(key), ..of_project(&format!("Helper {key}"), &root.to_string_lossy()) }).expect("made");
         tie(&store, &id, &root, key, &format!("conv-{key}"));
-        pane_says(cx, &ws, pane, &format!("conv-{key}"), AgentState::Done);
-        // The session must belong to this provider. The common pane fixture always reports Claude.
-        let terminal = ws.read_with(cx, |ws, _| ws.panes[&pane].terminal.clone());
-        cx.update(|cx| terminal.update(cx, |terminal, _| {
-            terminal.status.as_mut().unwrap().agent = Some((*key).to_string());
-        }));
+        conversation(cx, &ws, pane, &root, key, &format!("conv-{key}"));
         ids.push(id);
     }
     changed(cx, &ws);

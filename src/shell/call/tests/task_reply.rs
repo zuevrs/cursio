@@ -331,7 +331,7 @@ fn a_result_that_goes_from_the_thread_with_a_telling_of_its_session_comes_back_f
     assert_eq!(s.heard_aloud().len(), before + 1, "once");
 
     // The session of the Thread is told again from its beginning, as it is when the window finds the link to its pane again: the row that the window made is no part of what the agent tells.
-    s.agent_says(cx, PANE, vec![Event::Reset, hello(&s.who, s.number * 10 + PANE)]);
+    s.agent_says(cx, PANE, vec![Event::Reset, super::handover::project_hello(&s, PANE, &root)]);
     assert_eq!(s.seat_is(cx), Some(PANE), "the conversation goes through the telling");
     assert!(!has_the_end(&s, cx, PANE, "Check the parser in A", whole), "the telling has no row that the window made");
     s.at(cx, 4000);

@@ -641,11 +641,11 @@ impl Workspace {
             }
         }
         facts.push(line(tr!("Rules and memory are checked again at send time. This review grants no access.").to_string(), theme.text_dim));
-        if parcel.selection.is_empty() && !parcel.words.trim().is_empty() {
-            facts.push(fact(tr!("Message"), shown("handover-words", &parcel.message())));
+        if !parcel.words.trim().is_empty() {
+            facts.push(fact(tr!("Message"), shown("handover-words", parcel.words.trim())));
         }
         if !parcel.selection.is_empty() {
-            facts.push(fact(tr!("Message"), shown("handover-selection", &parcel.message())));
+            facts.push(fact(tr!("Selection"), shown("handover-selection", &handover::quoted(&parcel.selection))));
         }
         if !parcel.files.is_empty() {
             let rows: Vec<gpui_kit::AnyElement> = parcel
