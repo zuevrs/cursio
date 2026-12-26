@@ -226,11 +226,34 @@ pub(crate) fn recover(vendor: VendorId, dirs: &[PathBuf], line: &[String], curre
     }
     crate::catalogue::forget_version_of(current);
     let bytes = serde_json::to_vec(&path).ok()?;
+    // Serialize selection and its final probe. A failed launch must not
+    // become the default for the next Thread or the next retry.
+    static SELECTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = SELECTING.lock().ok()?;
+    let previous = match std::fs::symlink_metadata(&file) {
+        Ok(info) if info.is_file() && info.len() <= 32768 => Some(std::fs::read(&file).ok()?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        _ => return None,
+    };
+    let invalidate = || {
+        SELECTION.fetch_add(1, std::sync::atomic::Ordering::Release);
+        crate::agents::kept_programs::kept_ask_again();
+    };
     crate::atomic_file::write(&file, &bytes, crate::atomic_file::PRIVATE).ok()?;
-    SELECTION.fetch_add(1, std::sync::atomic::Ordering::Release);
-    crate::agents::kept_programs::kept_ask_again();
-    let launched = crate::agents::find(binary, &dirs)?;
-    (launched == path && read(&launched).ok()? == version).then_some(version)
+    invalidate();
+    if crate::agents::find(binary, &dirs).as_deref() == Some(path.as_path()) && read(&path).ok().as_ref() == Some(&version) {
+        return Some(version);
+    }
+    // Preserve a different selection made by another window meanwhile.
+    if std::fs::read(&file).ok().as_ref() == Some(&bytes) {
+        if let Some(previous) = previous {
+            let _ = crate::atomic_file::write(&file, &previous, crate::atomic_file::PRIVATE);
+        } else {
+            let _ = std::fs::remove_file(&file);
+        }
+        invalidate();
+    }
+    None
 }
 
 fn resolve_ending(next: Next) -> Next {
