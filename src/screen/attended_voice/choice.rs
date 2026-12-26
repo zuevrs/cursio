@@ -21,15 +21,46 @@ pub(super) fn parse(text: &str) -> Option<Choice> {
     simple(phrase)
 }
 
+fn role_of(noun: &str) -> Option<&'static str> {
+    Some(match noun {
+        "button" | "кнопка" | "кнопку" => "button",
+        "field" | "поле" => "textfield",
+        "link" | "ссылка" | "ссылку" => "link",
+        "tab" | "вкладку" | "вкладка" => "tab",
+        _ => return None,
+    })
+}
+
 fn simple(mut phrase: &str) -> Option<Choice> {
-    for prefix in [
+    // Only peel complete conversational fragments at the edges. Keep
+    // unknown verbs, conditions and negations intact for the Thread.
+    const LEADS: &[&str] = &[
         "please ", "пожалуйста ", "а ", "теперь ", "now ", "and then ", "then ", "нет ", "no ", "i meant ",
         "я имел в виду ", "я имела в виду ", "can you ", "could you ", "можешь ",
-        "show me ", "show ", "where is ", "wheres ", "покажи мне ", "покажи ", "где тут ", "где ", "the ",
-    ] {
-        if let Some(rest) = phrase.strip_prefix(prefix) {
+        "подскажи ", "мне ", "the ",
+    ];
+    const POINTING: &[&str] = &[
+        "show me ", "show ", "where is ", "wheres ", "покажи мне ", "покажи ", "где тут ", "где здесь ",
+        "где находится ", "где ", "point out ", "point to ", "highlight ", "help me find ", "where can i find ",
+        "подсвети ", "укажи на ",
+    ];
+    let mut pointing = false;
+    loop {
+        if let Some(rest) = POINTING.iter().find_map(|lead| phrase.strip_prefix(lead)) {
+            pointing = true;
             phrase = rest;
+        } else if let Some(rest) = LEADS.iter().find_map(|lead| phrase.strip_prefix(lead)) {
+            phrase = rest;
+        } else {
+            break;
         }
+    }
+    // A trailing courtesy could be part of a real title. Require a role
+    // at the end before interpreting a label in front of it.
+    if let Some(head) = phrase.strip_suffix(" please").or_else(|| phrase.strip_suffix(" пожалуйста"))
+        && head.rsplit(' ').next().and_then(role_of).is_some()
+    {
+        phrase = head;
     }
     if matches!(phrase, "it" | "that one" | "that" | "ее" | "его" | "это" | "ее покажи" | "его покажи") {
         return Some(Choice::Pending);
@@ -49,13 +80,21 @@ fn simple(mut phrase: &str) -> Option<Choice> {
         }
     }
     let (noun, label) = phrase.split_once(' ').unwrap_or((phrase, ""));
-    let role = match noun {
-        "button" | "кнопка" | "кнопку" => "button",
-        "field" | "поле" => "textfield",
-        "link" | "ссылка" | "ссылку" => "link",
-        "tab" | "вкладку" | "вкладка" => "tab",
-        "error" | "ошибка" | "ошибку" if ordinal.is_some() => "error",
-        _ => return None,
+    let (role, label) = if let Some(role) = role_of(noun) {
+        (role, label)
+    } else if ordinal.is_some() && matches!(noun, "error" | "ошибка" | "ошибку") {
+        ("error", label)
+    } else {
+        let (label, noun) = phrase.rsplit_once(' ')?;
+        let role = role_of(noun)?;
+        // An imperative ending in a role belongs to the planner. Only
+        // interpret a preposed name in an explicit pointing request.
+        if !pointing || label.split_whitespace().any(|word| matches!(word,
+            "how" | "to" | "click" | "press" | "open" | "delete" | "как" | "нажать" | "нажми" | "открой" | "удали"
+        )) {
+            return None;
+        }
+        (role, label)
     };
     let name = label.strip_prefix("called ").or_else(|| label.strip_prefix("с названием ")).unwrap_or(label);
     if name.split_whitespace().any(|w| matches!(w, "and" | "then" | "or" | "и" | "или" | "потом" | "затем" | "не" | "not")) {

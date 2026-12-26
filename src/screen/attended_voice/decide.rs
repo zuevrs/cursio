@@ -150,7 +150,7 @@ fn is_stale(ctx: &Context, said: &Said) -> bool {
     if !said.capture.is_empty() && !ctx.capture.is_empty() && said.capture != ctx.capture {
         return true;
     }
-    if said.kind == Kind::Partial && said.seq != 0 && ctx.latest != 0 && said.seq < ctx.latest {
+    if said.seq != 0 && said.seq < ctx.latest {
         return true;
     }
     if let Some(at) = said.at_ms {

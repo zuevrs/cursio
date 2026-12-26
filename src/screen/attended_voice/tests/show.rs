@@ -207,3 +207,64 @@ fn clarify_correct_and_interrupt_with_only_current_frame_references() {
     host["seen"]["tree"]["children"][2]["ref"] = json!("e8");
     assert_eq!(asked(&host, "теперь кнопку retry")["request"]["selector"], json!({"ref":"e8"}));
 }
+
+#[test]
+fn conversational_pointing_rechecks_the_changed_window() {
+    let mut host = seeing(tree());
+    for text in ["Could you please point out the Save button?", "Где здесь, пожалуйста, кнопка Save?"] {
+        let reply = asked(&host, text);
+        assert_eq!(reply["request"]["selector"], json!({"ref":"e1"}), "{text}");
+        assert_eq!(reply["request"]["op"], "show");
+    }
+    host["lease"]["frame"] = json!("f2");
+    let next = "Now could you highlight the Retry button please?";
+    assert_eq!(asked(&host, next)["request"]["op"], "preview");
+    host["seen"]["frame"] = json!("f2");
+    host["seen"]["tree"]["children"][2]["ref"] = json!("fresh");
+    assert_eq!(asked(&host, next)["request"]["selector"], json!({"ref":"fresh"}));
+    host["lease"]["thread"] = json!("t2");
+    assert!(asked(&host, next).get("request").is_none());
+    host["lease"]["thread"] = json!("t1");
+    host["lease"]["left_ms"] = json!(0);
+    assert!(asked(&host, next).get("request").is_none());
+}
+
+#[test]
+fn ambiguous_reference_and_malformed_children_never_point() {
+    for extra in [json!({"ref":"e1","role":"link"}), json!({"children":{}})] {
+        let mut frame = tree();
+        frame["children"].as_array_mut().unwrap().push(extra);
+        assert_eq!(asked(&seeing(frame), "Please highlight the Save button")["code"], "ambiguous");
+    }
+}
+
+#[test]
+fn interruption_never_reuses_a_target_or_resumes_the_window() {
+    let host = seeing(tree());
+    for text in ["Wait, please, a moment", "Погоди, пожалуйста, минутку"] {
+        assert!(interrupts_reply(text));
+        assert_eq!(asked(&host, text)["request"]["op"], "pause");
+    }
+    for text in ["do not wait a moment", "не погоди минутку", "stop the build"] {
+        assert!(!interrupts_reply(text));
+        assert_eq!(asked(&host, text)["route"], "pass");
+    }
+}
+
+#[test]
+fn free_goals_pass_whole_and_old_finals_cannot_resume_a_newer_hold() {
+    let mut host = seeing(tree());
+    for text in ["I need the settings opened and then the profile checked", "Хочу увидеть профиль после перехода в настройки"] {
+        let reply = asked(&host, text);
+        assert_eq!(reply["route"], "pass");
+        assert_eq!(reply["consume"], false);
+        assert!(reply.get("request").is_none());
+    }
+    host["lease"]["paused"] = true.into();
+    host["voice"] = json!({"capture":"c1", "latest":4});
+    let mut command = said(&host, "resume");
+    command["utterance"]["seq"] = 3.into();
+    assert_eq!(handle(&command)["why"], "stale");
+    command["utterance"]["seq"] = 4.into();
+    assert_eq!(handle(&command)["request"]["op"], "resume");
+}

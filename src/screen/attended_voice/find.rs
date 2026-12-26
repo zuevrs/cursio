@@ -88,9 +88,15 @@ pub(super) fn target(tree: &Value, role: &str, name: &str, ordinal: Option<usize
     let mut stack = vec![(tree, 0usize)];
     let mut visited = 0;
     let mut matches = Vec::new();
+    let mut references = std::collections::HashSet::new();
     while let Some((node, depth)) = stack.pop() {
         visited += 1;
         let map = node.as_object().ok_or(Miss::Ambiguous)?;
+        if let Some(reference) = reference_of(map)
+            && !references.insert(reference)
+        {
+            return Err(Miss::Ambiguous);
+        }
         let actual = crate::fold::lower(node["role"].as_str().unwrap_or_default());
         let fits = if role == "error" {
             kind_of(map).is_some()
@@ -102,7 +108,8 @@ pub(super) fn target(tree: &Value, role: &str, name: &str, ordinal: Option<usize
         })) {
             matches.push(reference_of(map).ok_or(Miss::Ambiguous)?);
         }
-        if let Some(children) = node["children"].as_array() {
+        if let Some(value) = map.get("children") {
+            let children = value.as_array().ok_or(Miss::Ambiguous)?;
             if (!children.is_empty() && depth >= MOST_DEPTH) || visited + stack.len() + children.len() > MOST_NODES {
                 return Err(Miss::Ambiguous);
             }

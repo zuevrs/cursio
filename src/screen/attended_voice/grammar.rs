@@ -208,12 +208,15 @@ pub(super) fn classify(words: &[String]) -> Option<Intent> {
         return Some(Intent::Stop);
     }
     let core = core(words)?;
-    if is_one_of(&core, STOP) {
+    // Allow courtesy inside a complete interruption. Never generalize
+    // activation, replay or resume this way.
+    let interruption: Vec<_> = core.iter().copied().filter(|w| !matches!(*w, "please" | "пожалуйста")).collect();
+    if is_one_of(&interruption, STOP) {
         return Some(Intent::Stop);
     }
     // A partial interruption must still hold the window immediately. Only the final
     // utterance distinguishes a temporary hold from a request to revoke access.
-    if is_one_of(&core, &["pause", "hang on", "wait a second", "секунду", "погоди ка", "подожди", "погоди", "поставь на паузу", "пауза", "wait", "hold on", "pause control"]) {
+    if is_one_of(&interruption, &["wait a moment", "погоди минутку", "pause", "hang on", "wait a second", "секунду", "погоди ка", "подожди", "погоди", "поставь на паузу", "пауза", "wait", "hold on", "pause control"]) {
         return Some(Intent::Pause);
     }
     if is_one_of(&core, SHOW_ERROR) {

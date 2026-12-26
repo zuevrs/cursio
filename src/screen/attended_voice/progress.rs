@@ -38,7 +38,7 @@ impl Progress {
             return false;
         }
         self.latest = sequence;
-        self.verified = label.is_some();
+        self.verified = false;
         self.since = Some(now);
         let Some(label) = label else { return false };
         if label.trim().is_empty() || label.len() > 80 || !label.chars().all(|c| c.is_alphanumeric() || c == ' ') {
@@ -46,11 +46,12 @@ impl Progress {
         }
         let title = label.to_lowercase();
         let lower = request.to_lowercase();
-        lower.match_indices(&title).any(|(at, matched)| {
+        self.verified = lower.match_indices(&title).any(|(at, matched)| {
             let before = lower[..at].chars().next_back();
             let after = lower[at + matched.len()..].chars().next();
             !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
-        })
+        });
+        self.verified
     }
 
     /// A slow tool is still outstanding. Give one status update, keeping the
@@ -85,6 +86,7 @@ mod tests {
         let mut next = Progress::default();
         next.begin(12, now);
         assert!(!next.observe(13, Some("Orchid"), "Δ42", now));
+        assert!(!next.single_step());
         assert!(next.observe(14, Some("Δ42"), "Δ42", now));
     }
 
