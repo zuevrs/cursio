@@ -111,6 +111,21 @@ fn a_save_that_takes_nothing_back_leaves_what_waits_and_its_yes_still_hands_over
 #[gpui_kit::test]
 fn a_declined_edit_cannot_authorize_the_read_that_replaces_it(cx: &mut TestAppContext) {
     let world = world(cx, "handoff-retry-read");
+    // Edits require a committed base even when the person will decline the preview.
+    let git = crate::disk::git().expect("the edit fixture needs Git");
+    let run = |args: &[&str]| {
+        let mut command = std::process::Command::new(&git);
+        command.current_dir(&world.root).args(args);
+        let output = crate::testkit::git::hermetic(&mut command).output().unwrap();
+        assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    };
+    run(&["init", "-q", "-b", "main"]);
+    let run_id = cx.update(|cx| world.ws.read(cx).delegate.run.clone());
+    let isolated = || with_handoffs(&world.stores, &run_id, &*world.wires, |handoffs| handoffs.isolation(&world.root, Access::Edit, ""));
+    assert!(isolated().is_err(), "an unborn branch cannot supply a Worktree");
+    run(&["add", "--", "src/parser.rs"]);
+    run(&["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "parser"]);
+    isolated().expect("the committed parser can be isolated");
     let edit = Proposal { access: Access::Edit, ..proposal("Review the parser", &[]) };
     propose(cx, &world, edit).unwrap();
     settle(cx, world.handle);

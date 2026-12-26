@@ -104,6 +104,7 @@ struct StartJob {
 }
 
 /// What a stop is told.
+#[derive(Clone, PartialEq, Eq)]
 struct StopJob {
     id: OperationId,
     /// What this try is known by: the same key again is the same stop.
@@ -525,7 +526,7 @@ pub(super) struct Delegate {
     /// What was made of the tasks whose results were told in a Thread: the line under a result (`evidence.rs`).
     evidence: evidence::Looked,
     /// The stops that were made, by the key of each: a stop that comes again is that one, and cancels nothing a second time.
-    stopped: HashSet<String>,
+    stopped: HashMap<String, StopJob>,
     /// Whether the tasks were looked at once since this window began, as they are when Cursio starts again.
     restored: bool,
     /// How many times each Thread (by its Terminal) had been told from its beginning when it was last said to be there (`ChatLog::replays`): a higher count now is a replay.
@@ -563,7 +564,7 @@ impl Delegate {
             notice_rounds: HashMap::new(),
             told: HashMap::new(),
             evidence: evidence::Looked::default(),
-            stopped: HashSet::new(),
+            stopped: HashMap::new(),
             restored: false,
             replayed: HashMap::new(),
             settling: Vec::new(),
@@ -1529,13 +1530,14 @@ impl Workspace {
     }
 
     /// Stops the work of the Thread with this conversation, and no other: what it is doing is cancelled, and the Thread and its folder stay. Only a Thread of this Computer, run as this window's own
-    /// account, is stopped from here, and only the one that the task began with the agent that it was begun with; the same key again is the same stop.
+    /// account, is stopped from here, and only the one that the task began with the agent that it was begun with; only an identical request can replay the completed stop.
     fn delegate_stop_here(&mut self, job: &StopJob, cx: &mut Context<Self>) -> Result<(), Failed> {
         if !job.host.is_empty() || !job.account.is_empty() {
             return Err(Failed::Nothing(tr!("That Thread is not on this Computer").to_string()));
         }
-        if self.delegate.stopped.contains(&job.key) {
-            return Ok(());
+        let wrong_thread = || Failed::Nothing(tr!("That is not the Thread that the task began").to_string());
+        if let Some(done) = self.delegate.stopped.get(&job.key) {
+            return (done == job).then_some(()).ok_or_else(wrong_thread);
         }
         let tasks = self.delegate.stores.tasks.read();
         let current = tasks.get(&job.id).is_some_and(|task| {
@@ -1544,7 +1546,7 @@ impl Workspace {
                 && task.executor.agent == job.agent && task.host == job.host && task.account == job.account
         });
         if !current || self.delegate.live.iter().any(|one| one.op == job.id && (one.link.thread != job.native || one.link.agent != job.agent)) {
-            return Err(Failed::Nothing(tr!("That is not the Thread that the task began").to_string()));
+            return Err(wrong_thread());
         }
         let Some(pane) = self.delegate_pane_of(&job.native, &job.agent, cx) else {
             return Err(Failed::Nothing(tr!("That Thread is not open here").to_string()));
@@ -1553,7 +1555,7 @@ impl Workspace {
             return Err(Failed::Nothing(tr!("That Thread is not open here").to_string()));
         };
         terminal.update(cx, |terminal, _| terminal.send_chat(&chat::Input::Cancel));
-        self.delegate.stopped.insert(job.key.clone());
+        self.delegate.stopped.insert(job.key.clone(), job.clone());
         Ok(())
     }
 

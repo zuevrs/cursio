@@ -78,6 +78,7 @@ struct Inside {
 #[derive(Default)]
 struct Wires {
     inside: Mutex<Inside>,
+    delay_stop: bool,
 }
 
 impl Wires {
@@ -120,6 +121,9 @@ impl Starter for Wires {
 
     fn stop(&self, request: &StopRequest<'_>) -> Result<(), Failed> {
         lock(&self.inside).stopped.push(request.native.to_string());
+        if self.delay_stop {
+            return Err(Failed::Unknown("Still waiting for the window".into()));
+        }
         Ok(())
     }
 }
@@ -960,24 +964,36 @@ fn a_stop_that_the_window_is_asked_for_cancels_only_the_thread_that_the_task_beg
     let op = begin_by_press(cx, &world, "Check the parser");
     let task = task_of(&world, &op);
     let id = task.id.clone();
-    let job = |key: &str, host: &str, account: &str, agent: &str, native: &str| StopJob {
-        id: id.clone(),
-        key: key.to_string(),
-        host: host.to_string(),
-        account: account.to_string(),
-        agent: agent.to_string(),
-        native: native.to_string(),
-    };
+    let key = id.stop_key(1);
     let ask = |cx: &mut TestAppContext, job: StopJob| with(cx, world.handle, &world.ws, move |ws, _, cx| ws.delegate_stop_here(&job, cx));
+    let target = StopJob {
+        id: id.clone(),
+        key: key.clone(),
+        host: task.host,
+        account: task.account,
+        agent: task.executor.agent,
+        native: task.child.unwrap().native,
+    };
+    assert!(matches!(ask(cx, target.clone()), Err(Failed::Nothing(_))), "a predictable key alone cannot stop work");
 
-    assert!(matches!(ask(cx, job("stop-1", "another-computer", "", "codex", "child-1")), Err(Failed::Nothing(_))), "a Thread of another Computer is not stopped from here");
-    assert!(matches!(ask(cx, job("stop-1", "", "another-account", "codex", "child-1")), Err(Failed::Nothing(_))), "nor one of another account");
-    assert!(matches!(ask(cx, job("stop-1", "", "", "gemini", "child-1")), Err(Failed::Nothing(_))), "nor one that another agent runs");
-    assert!(matches!(ask(cx, job("stop-1", "", "", "codex", "child-2")), Err(Failed::Nothing(_))), "nor another Thread than the one that the task began");
-    assert!(matches!(ask(cx, job("stop-2", "", "", "codex", "no-such-thread")), Err(Failed::Nothing(_))), "nor one that is not open here");
+    // Delay the window's reply so the real dispatcher leaves its claim in the ledger for delivery here.
+    let delayed = Wires { delay_stop: true, ..Wires::default() };
+    let run = cx.update(|cx| world.ws.read(cx).delegate.run.clone());
+    assert!(with_handoffs(&world.stores, &run, &delayed, |handoffs| handoffs.stop(&id)).is_err());
+    let waiting = task_of(&world, &op);
+    assert_eq!(waiting.phase, Phase::Uncertain);
+    assert_eq!(waiting.stopping.unwrap().key, key);
+    assert_eq!(delayed.stopped(), vec![target.native.clone()]);
+    let rejected = |cx: &mut TestAppContext, job| matches!(ask(cx, job), Err(Failed::Nothing(_)));
+    assert!(rejected(cx, StopJob { host: "another-computer".into(), ..target.clone() }), "a remote Thread");
+    assert!(rejected(cx, StopJob { account: "another-account".into(), ..target.clone() }), "another account");
+    assert!(rejected(cx, StopJob { agent: "gemini".into(), ..target.clone() }), "another agent");
+    assert!(rejected(cx, StopJob { native: "child-2".into(), ..target.clone() }), "another Thread");
+    assert!(rejected(cx, StopJob { key: "stale".into(), ..target.clone() }), "a stale attempt");
     assert!(cx.update(|cx| world.ws.read(cx).delegate.stopped.is_empty()), "none of those was a stop");
 
-    assert!(ask(cx, job("stop-1", "", "", "codex", "child-1")).is_ok(), "the Thread that the task began is stopped");
-    assert!(ask(cx, job("stop-1", "", "", "codex", "child-1")).is_ok(), "the same stop again is that stop");
+    assert!(ask(cx, target.clone()).is_ok(), "the Thread that the task began is stopped");
+    assert!(ask(cx, target.clone()).is_ok(), "the same stop again is that stop");
+    assert!(rejected(cx, StopJob { native: "child-2".into(), ..target }), "a replay must match the original Thread");
     assert_eq!(cx.update(|cx| world.ws.read(cx).delegate.stopped.len()), 1, "it was made once");
 }
