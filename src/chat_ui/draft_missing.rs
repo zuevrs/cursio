@@ -151,8 +151,10 @@ impl ChatView {
             return false;
         }
         let weights = view_draft::draft_weights(&held);
+        // A missing file took no place when the draft was loaded. Recheck
+        // capacity on each retry, in draft order, as each path returns.
         for path in &held {
-            if let Some(&(size, lines)) = weights.get(path) {
+            if self.room_for(path) && let Some(&(size, lines)) = weights.get(path) {
                 self.replace_missing(path, size, lines);
             }
         }

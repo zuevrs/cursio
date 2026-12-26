@@ -155,7 +155,7 @@ impl ChatView {
     pub(super) fn owned_drafts(&self, machine: &str, keys: &mut Vec<String>, cx: &App) {
         let term = self.terminal.read(cx);
         let Some(log) = term.chat() else { keys.clear(); return };
-        let Some(state) = scrollsave::draft_state_dir() else { return };
+        let Some(state) = scrollsave::draft_state_dir() else { keys.clear(); return };
         let agent = term.agent_card().map_or(log.who.as_str(), |vendor| vendor.key);
         if agent.is_empty() { keys.clear(); return }
         let session = term.session().unwrap_or_default();
@@ -164,6 +164,9 @@ impl ChatView {
         } else if let Some(account) = remote_account(log) {
             Some(account)
         } else {
+            // The new connection may declare the same account after a
+            // profile switch. Rebuild its keys and ownership checks then.
+            self.draft_owner.bound.borrow_mut().take();
             self.pending_draft(&state, cx);
             keys.clear();
             return;
@@ -258,9 +261,9 @@ impl ChatView {
     pub(super) fn pending_draft(&self, state: &Path, cx: &App) -> Option<String> {
         if !self.awaiting_remote_account(cx) { return None }
         let mut pending = self.draft_owner.pending.borrow_mut();
-        if pending.is_none() {
-            let pane = self.terminal.read(cx).pane_id();
-            let base = format!("chat-pane:{}:{pane}", self.draft_machine(cx));
+        let pane = self.terminal.read(cx).pane_id();
+        let base = format!("chat-pane:{}:{pane}", self.draft_machine(cx));
+        if !pending.as_ref().is_some_and(|slot| pending_keys(&base).any(|key| key == *slot)) {
             *pending = pending_keys(&base).find(|key| !has_data(state, key));
         }
         pending.clone()
@@ -402,5 +405,29 @@ mod tests {
         assert_eq!(read(&profile("two")).as_deref(), Some("two"));
         assert_eq!(read(key).as_deref(), Some("old"));
         assert!(owner(state, key).is_none());
+    }
+
+    #[test]
+    fn two_children_and_two_accounts_keep_their_files_after_reopening() {
+        let scratch = crate::testkit::scratch::Scratch::new("child-draft-owners");
+        let state = scratch.create();
+        let key = |child, account| {
+            let session = format!("chat-session:host:/bot/{child}");
+            scoped(state, &session, remote_id("codex", "/work", account))
+        };
+        for (child, account) in [("main", "a"), ("child", "a"), ("child", "b")] {
+            let draft = scrollsave::ChatDraft {
+                text: format!("{child}-{account}"),
+                files: vec![format!("/{account}/{child}")],
+                ..Default::default()
+            };
+            scrollsave::write_chat_draft_in(state, &[key(child, account)], &draft).unwrap();
+        }
+        for (child, account) in [("child", "b"), ("main", "a"), ("child", "a"), ("child", "b")] {
+            let draft = scrollsave::read_chat_draft_in(state, &[key(child, account)]).unwrap();
+            assert_eq!(draft.text, format!("{child}-{account}"));
+            assert_eq!(draft.files, [format!("/{account}/{child}")]);
+        }
+        assert!(scrollsave::read_chat_draft_in(state, &[key("main", "b")]).is_none());
     }
 }

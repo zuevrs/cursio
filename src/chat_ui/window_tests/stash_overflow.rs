@@ -137,18 +137,22 @@ fn the_key_pressed_again_puts_the_files_aside_and_brings_them_back_without_losin
 }
 
 #[gpui_kit::test]
-fn a_file_that_is_gone_since_is_told_and_takes_no_room_from_the_files_that_wait(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+fn an_unavailable_file_blocks_retry_without_taking_a_place_from_overflow(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
     let dir = crate::testkit::scratch::dir("stash-overflow-gone");
     let all = files_named(&dir, "g", 10);
     view.update(cx, |view, _| view.stash = Some(Stash { text: "words".into(), files: all.iter().map(|path| attached_file(path)).collect(), ..Default::default() }));
     std::fs::remove_file(&all[1]).unwrap();
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.stash_key(window, cx))).unwrap();
     let there: Vec<String> = all.iter().enumerate().filter(|(at, _)| *at != 1).map(|(_, path)| path.clone()).collect();
-    assert_eq!(cx.update(|cx| view.read(cx).attached()), there[..8].to_vec(), "eight files that are there come");
+    // The vanished path now blocks a partial send until restored or removed.
+    assert_eq!(cx.update(|cx| view.read(cx).attached()), all[..9].to_vec());
     assert_eq!(slot(cx, &view), Some((String::new(), there[8..].to_vec())), "the ninth that is there is aside, and the one that is gone is not");
-    let told = not_attached(&terminal, cx);
-    assert_eq!(told.len(), 2, "the file that is gone and the one that waits are told: {told:?}");
-    assert!(told[0].contains("g02.txt"), "the file that is gone is told by its name: {told:?}");
-    assert_eq!(told[1], "1 file was not attached: a message can carry up to 8 files");
+    assert!(view.update(cx, |view, cx| view.refuses_missing(cx)));
+    std::fs::write(&all[1], "back").unwrap();
+    assert!(view.update(cx, |view, cx| view.refuses_missing(cx)), "the field is full");
+    assert!(view.update(cx, |view, _| view.is_missing(&all[1])));
+    view.update(cx, |view, _| { view.files.pop(); });
+    assert!(!view.update(cx, |view, cx| view.refuses_missing(cx)));
+    assert_eq!(view.update(cx, |view, _| view.attached()), all[..8]);
 }

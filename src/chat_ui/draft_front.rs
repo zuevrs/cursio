@@ -90,6 +90,11 @@ fn split(saved: &ChatDraft) -> Option<Split> {
     let from = saved.text.len() - own.len();
     let (mut in_front, mut in_field) = (Vec::new(), Vec::new());
     for chip in &saved.chips {
+        // The stored offsets are UTF-8 bytes. Reject a broken boundary
+        // before subtracting the prefix from either end of a chip.
+        if saved.text.get(chip.start..chip.end).is_none() {
+            return None;
+        }
         if chip.end <= front_text.len() {
             in_front.push(chip.clone());
         } else if chip.start >= from {
@@ -183,6 +188,15 @@ mod tests {
         let mut all = aside.as_ref().map(|aside| aside.files.clone()).unwrap_or_default();
         all.extend(field.files.iter().cloned());
         all
+    }
+
+    #[test]
+    fn invalid_byte_ranges_cannot_move_a_token_across_the_reply_boundary() {
+        let mut saved = kept(("β", &["first"]), ("own", &["second"]));
+        for (start, end) in [(1, 2), (5, 3), (4, usize::MAX)] {
+            saved.chips = vec![SavedChip { start, end, id: "x".into(), label: "x".into() }];
+            assert!(split(&saved).is_none());
+        }
     }
 
     #[test]

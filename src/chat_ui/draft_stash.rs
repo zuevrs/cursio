@@ -144,9 +144,8 @@ impl ChatView {
         cx.notify();
     }
 
-    /// What is in the slot comes back into the field, with its chips, its files, its pictures and its caret or selection as they stood. Where the keyboard is it stays. A file that is gone since is
-    /// not put back as a chip of no size (the agent could not read it): it is told in the words that attaching a file that is gone has. The files past what a message carries stay in the slot
-    /// (`stash_files_back`), so that none is let go of for want of room and the slot is empty only once every file has been in the field. Whether there was something to bring.
+    /// What is in the slot comes back into the field, with its chips, its files, its pictures and its caret or selection as they stood. Where the keyboard is it stays.
+    /// Missing files block sending until repaired or removed. Overflow stays in the slot.
     pub(super) fn stash_bring(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(Stash { text, chips, files, selected, offers }) = self.stash.take() else { return false };
         self.let_go_of_chip_marks();
@@ -167,11 +166,8 @@ impl ChatView {
         true
     }
 
-    /// The files that were put aside join the files of the field in their order, each as it was (a chip of an `@` mention keeps its pill). What is gone since, or cannot be opened, is not put
-    /// back and is told as attaching it would tell it (the first few by name, the rest counted). The files that the field has no room for (a message carries `MOST_FILES`, the elements their own
-    /// most) are not let go of: they are told as attaching them would tell it, and they stay in the slot, in their order, with no words of their own (the words are in the field now), to come
-    /// into the field once the message that is written is sent, as the rest of the draft did. A file that the field has already is one, and takes no second place. A file whose folder does not
-    /// answer in a moment (`metadata_in_time`) is not known to be gone: it was attached once, and it comes back as it was put aside, so that a share that is away does not cost the draft its files.
+    /// Keep unavailable paths as missing cards so a retry cannot send a
+    /// partial reply. Files past the limit stay in order for the next field.
     fn stash_files_back(&mut self, files: Vec<Attached>, cx: &mut Context<Self>) {
         let (mut said, mut more, mut no_room, mut no_room_elements) = (0, 0, 0, 0);
         // What the field has no room for waits here: the slot was taken for this transfer, so these files are in no other place until it is done.
@@ -182,12 +178,12 @@ impl ChatView {
             }
             let path = Path::new(&file.path);
             let gone = match metadata_in_time(path) {
-                Ok(meta) if !meta.is_file() => continue,
+                Ok(meta) if !meta.is_file() => Some(std::io::ErrorKind::InvalidInput.into()),
                 Ok(_) => std::fs::File::open(path).err(),
-                Err(error) if error.kind() == std::io::ErrorKind::TimedOut => None,
                 Err(error) => Some(error),
             };
             if let Some(error) = gone {
+                self.keep_missing(file.path.clone());
                 if said < view_offers::REFUSALS_SAID {
                     said += 1;
                     let words = not_attached_words(&called_in_words(path), &crate::io_words::why_at(path, &error));

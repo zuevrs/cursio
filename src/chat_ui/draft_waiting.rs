@@ -4,13 +4,19 @@
 
 use crate::scrollsave::{ChatDraft, SavedChip};
 
+/// A recovered attempt can be retried directly only with positive evidence
+/// that it never left. Recheck the oldest owned record at click time.
+pub(super) fn retry_allowed(not_sent: bool, first: Option<&str>, requested: &str) -> bool {
+    not_sent && first == Some(requested)
+}
+
 /// `saved` with the messages that waited in front of it, or none where there is nothing to put in front. `words` are the messages as one text of paragraphs in the order they were sent (`merged_waiting`);
 /// `chips` are the places of the pictures that stand in them, counted from the start of `words`; `files` are the files that came with the messages, in the order they were sent, which stand before the
 /// files that the draft has, each once.
 ///
 /// The draft's own words follow `words` after a blank line, as they were; a draft with nothing but blanks keeps them after `words` without one. A chip of the draft moves by the bytes that came in front of
-/// its words, behind the chips of `words`. The mark of what stood in front of the words (`Front`) described the draft as it was, and no longer fits the words that came before it: it is let go of, and
-/// a reader that finds more files than a field takes puts the ones that find no room aside (`draft_front::place`), so that none is lost with it.
+/// its words, behind the chips of `words`.
+/// Keep the queue boundary when it protects the reply's files on overflow.
 pub(super) fn put_first(saved: ChatDraft, words: &str, chips: Vec<SavedChip>, files: &[String]) -> Option<ChatDraft> {
     let mut all: Vec<String> = Vec::new();
     for path in files.iter().chain(&saved.files) {
@@ -43,7 +49,31 @@ pub(super) fn put_first(saved: ChatDraft, words: &str, chips: Vec<SavedChip>, fi
     let mut places = chips;
     places.extend(std::mem::take(&mut draft.chips).into_iter().map(|chip| SavedChip { start: chip.start + moved, end: chip.end + moved, ..chip }));
     draft.chips = places;
-    draft.front = None;
+    // With attachments on both sides, an overflow must split before
+    // the reply, even after several handovers. A stale boundary cannot
+    // establish ownership of any part of the old draft.
+    draft.front = if files.is_empty() || draft.files.iter().all(|path| files.contains(path)) {
+        None
+    } else {
+        let mut front = crate::scrollsave::Front { text: words.to_owned(), files: Vec::new() };
+        for path in files {
+            if !front.files.contains(path) {
+                front.files.push(path.clone());
+            }
+        }
+        if let Some(old) = draft.front.take()
+            && (old.text.is_empty() || own == old.text
+                || own.strip_prefix(&old.text).is_some_and(|tail| tail.starts_with("\n\n")))
+            && draft.files[front.files.len()..].starts_with(&old.files)
+        {
+            if !old.text.is_empty() {
+                front.text.push_str("\n\n");
+                front.text.push_str(&old.text);
+            }
+            front.files.extend(old.files);
+        }
+        Some(front)
+    };
     Some(draft)
 }
 
@@ -158,6 +188,48 @@ mod tests {
         assert_eq!(after.front, None);
         assert_eq!(after.text, "first\n\naside\n\nown");
         assert_eq!(after.files, ["/w/a.txt", "/w/b.txt"], "no file is let go of with it");
+    }
+
+    #[test]
+    fn two_switches_keep_queue_order_and_reply_files_separate() {
+        let saved = draft("reply", &["mine"]);
+        let once = put_first(saved, "β", vec![chip(0, 2, "b")], &names(&["b"])).unwrap();
+        let twice = put_first(once, "a", vec![], &names(&["a", "a"])).unwrap();
+        let rules = super::super::draft_front::Rules {
+            most: 1, is_pick: &|_| false, room_for_pick: &|_| false, here: &|_| true,
+        };
+        let (field, aside) = super::super::draft_front::place(twice, &rules);
+        assert_eq!(field, draft("reply", &["mine"]));
+        let aside = aside.unwrap();
+        assert_eq!(aside.text, "a\n\nβ");
+        assert_eq!(aside.files, ["a", "b"]);
+        assert_eq!(aside.chips, [chip(3, 5, "b")]);
+    }
+
+    #[test]
+    fn back_to_back_failures_then_a_lost_receipt_freeze_the_same_attempt() {
+        let mut pending = [("one", true), ("two", true)];
+        let mut sent = Vec::new();
+        for (request, failed_before_write) in [("two", false), ("one", true), ("one", false), ("one", false), ("two", false)] {
+            let Some(&(id, known)) = pending.first() else { break };
+            if retry_allowed(known, Some(id), request) {
+                sent.push(id);
+                pending[0].1 = failed_before_write;
+            }
+        }
+        assert_eq!(sent, ["one", "one"]);
+        assert_eq!(pending, [("one", false), ("two", true)]);
+    }
+
+    #[test]
+    fn only_the_first_definite_failure_can_go_again() {
+        for first in [None, Some("other"), Some("one")] {
+            assert!(!retry_allowed(false, first, "one"));
+            assert!(!retry_allowed(true, first, "two"));
+        }
+        assert!(retry_allowed(true, Some("one"), "one"));
+        assert!(!retry_allowed(true, Some("two"), "one"));
+        assert!(retry_allowed(true, Some("two"), "two"));
     }
 
     #[test]
