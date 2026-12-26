@@ -388,7 +388,7 @@ impl Workspace {
         let Some(task) = self.delegate.stores.tasks.read().get(&id).cloned() else { return };
         let Some(child) = task.child.as_ref() else { return };
         let link = Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread: child.native.clone() };
-        self.delegate_report(vec![(link, DelegateEvent::Ended { how: Ending::Done, words: words.to_string() })], window, cx);
+        self.delegate_report(vec![(link, DelegateEvent::Ended { key: id.report_key(task.round), how: Ending::Done, words: words.to_string() })], window, cx);
     }
 
     /// The result that the records keep of the task `op`, as the window's door shows it in the Thread that handed the task out (`delegate_tell_here`): under the key that a notice of it has (`OperationId::report_key`),
@@ -796,7 +796,7 @@ fn two_threads_that_end_out_of_order_are_told_each_for_its_own_task_and_a_duplic
     assert_eq!((link_of(&world, &first).thread.as_str(), link_of(&world, &second).thread.as_str()), ("child-1", "child-2"));
 
     let end = |cx: &mut TestAppContext, op: &str, words: &str| {
-        let events = vec![(link_of(&world, op), DelegateEvent::Ended { how: Ending::Done, words: words.to_string() })];
+        let events = vec![(link_of(&world, op), DelegateEvent::Ended { key: OperationId::try_from(op.to_string()).unwrap().report_key(0), how: Ending::Done, words: words.to_string() })];
         with(cx, world.handle, &world.ws, |ws, window, cx| ws.delegate_report(events, window, cx));
         for _ in 0..3 {
             settle(cx, world.handle);
@@ -925,6 +925,20 @@ fn stop_on_the_row_of_one_thread_stops_that_task_only_and_what_the_thread_says_a
     assert_eq!(world.wires.stopped(), vec!["child-1".to_string()], "the work of that Thread was stopped, and no other's");
     assert_eq!(task_of(&world, &first).phase, Phase::Interrupted, "the task says that it was stopped");
     assert_eq!(task_of(&world, &second).phase, Phase::Running, "the other task goes on");
+
+    let stopped = task_of(&world, &first);
+    let key = stopped.id.stop_key(stopped.stops);
+    let count = |cx: &mut TestAppContext, pane| {
+        items_of(cx, &world, pane).iter().filter(|item| matches!(item,
+            Item::Report { task_key: Some(have), .. } if have == &key
+        )).count()
+    };
+    assert_eq!(count(cx, MINE), 1);
+    assert_eq!(count(cx, CHILD), 0);
+    for _ in 0..2 {
+        with(cx, world.handle, &world.ws, |ws, _, cx| ws.delegate_restore_results(MINE, cx));
+        assert_eq!(count(cx, MINE), 1);
+    }
 
     // What the stopped Thread says as it comes to rest is no result of the task: nothing is told.
     hears(cx, &world, CHILD, &[Event::Done { how: How::Stopped, words: String::new(), secs: 1 }]);

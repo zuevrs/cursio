@@ -459,6 +459,7 @@ struct Starting {
 /// A Thread that was begun for a task and is looked after: asked of when it asks, told of when it ends.
 #[derive(Clone, Debug)]
 struct Live {
+    report_key: String,
     op: OperationId,
     pane: PaneId,
     link: Link,
@@ -592,6 +593,23 @@ fn ask_key(task: &str, seq: u32) -> u64 {
 
 // Reject stale helper links before counting the newest results for replay.
 // Check again at the door against the current records, even for cached receipts.
+fn stopped_job(task: &crate::assistant_tasks::record::Operation) -> Option<TellJob> {
+    if !task.host.is_empty() || !task.account.is_empty() {
+        return None;
+    }
+    let (key, link) = crate::assistant_tasks::report::stopped_row(task)?;
+    Some(TellJob {
+        to: task.caller.clone(),
+        task: task.id.clone(),
+        title: task.title.clone(),
+        key,
+        kind: ReportKind::Blocker,
+        text: tr!("Stopped").to_string(),
+        cut: false,
+        link,
+    })
+}
+
 fn current_report(task: &crate::assistant_tasks::record::Operation, link: &Link) -> bool {
     task.host.is_empty() && task.account.is_empty() && task.host == link.host
         && task.executor.agent == link.agent
@@ -1353,7 +1371,7 @@ impl Workspace {
         if let Some(parent) = self.delegate_parent_of(&task.caller, cx) {
             self.session.note_parent_pane(pane, parent);
         }
-        self.delegate.live.push(Live { op: id.clone(), pane, link, worked: false, asked: None, ended: false });
+        self.delegate.live.push(Live { report_key: id.report_key(task.round), op: id.clone(), pane, link, worked: false, asked: None, ended: false });
         // The look that waited for the Thread to say its name may have ended with that: the Thread is looked after from here on.
         self.delegate_watch(window, cx);
     }
@@ -1387,6 +1405,8 @@ impl Workspace {
                     }
                     this.delegate_watch(window, cx);
                     this.say_here(refused_words(&refused), true, cx);
+                } else if let Some(job) = this.delegate.stores.tasks.read().get(&target).and_then(stopped_job) {
+                    let _ = this.delegate_tell_here(&job, cx);
                 }
                 cx.notify();
             })
@@ -1522,11 +1542,13 @@ impl Workspace {
         };
         let tasks = self.delegate.stores.tasks.read();
         let matches = tasks.get(&job.task).is_some_and(|task| {
-            task.phase == Phase::Ended && task.caller == job.to && task.id.report_key(task.round) == job.key
-                && !matches!(task.delivery, Delivery::Dropped { .. })
-                && task.title == job.title && current_report(task, &job.link)
+            let result = task.phase == Phase::Ended && task.id.report_key(task.round) == job.key
+                && !matches!(task.delivery, Delivery::Dropped { .. }) && current_report(task, &job.link)
                 && task.report.as_ref().is_some_and(|report| report.kind == job.kind
-                    && report.text == job.text && report.cut == job.cut)
+                    && report.text == job.text && report.cut == job.cut);
+            let stopped = stopped_job(task).is_some_and(|row| row.key == job.key && row.link == job.link
+                && row.kind == job.kind && row.text == job.text && !job.cut);
+            (result || stopped) && task.caller == job.to && task.title == job.title
                 && people.sole_holder_of(&job.to.thread).is_some_and(|(owner, binding)| {
                     owner.id == task.owner && binding.project == task.project && binding.who.account == task.account
                 })
@@ -1688,12 +1710,12 @@ impl Workspace {
             if log.over {
                 one.ended = true;
                 match how {
-                    Some(how) => events.push((one.link.clone(), DelegateEvent::Ended { how, words: said.unwrap_or_default() })),
-                    None => events.push((one.link.clone(), DelegateEvent::Ended { how: Ending::Failed, words: said.unwrap_or_else(|| tr!("The Thread ended before it finished a turn").to_string()) })),
+                    Some(how) => events.push((one.link.clone(), DelegateEvent::Ended { key: one.report_key.clone(), how, words: said.unwrap_or_default() })),
+                    None => events.push((one.link.clone(), DelegateEvent::Ended { key: one.report_key.clone(), how: Ending::Failed, words: said.unwrap_or_else(|| tr!("The Thread ended before it finished a turn").to_string()) })),
                 }
             } else if let Some(how) = how.filter(|_| one.worked && log.working.is_none() && log.asked().is_none() && log.ready) {
                 one.ended = true;
-                events.push((one.link.clone(), DelegateEvent::Ended { how, words: said.unwrap_or_default() }));
+                events.push((one.link.clone(), DelegateEvent::Ended { key: one.report_key.clone(), how, words: said.unwrap_or_default() }));
             }
         }
         if !events.is_empty() {
@@ -1728,10 +1750,10 @@ impl Workspace {
                     DelegateEvent::Closed { request } => {
                         let _ = dispatcher.question_closed(&link, &request);
                     }
-                    DelegateEvent::Ended { how, words } => {
+                    DelegateEvent::Ended { key, how, words } => {
                         let words: String = crate::graphemes::head(&words, MOST_WORDS).to_string();
                         let (how, words, snapshot) = evidence::handoff(&stores, &link, how, words, captured.as_ref());
-                        if let Ok(result) = dispatcher.finished(&link, &End { how, words: &words }) {
+                        if let Ok(result) = dispatcher.finished_for(&link, &key, &End { how, words: &words }) {
                             if result.fresh {
                                 notices.push((result.id, None));
                             }
@@ -1823,8 +1845,11 @@ impl Workspace {
         });
         cx.spawn_in(window, async move |this, cx| {
             work.await;
-            this.update_in(cx, |this, _, cx| {
+            this.update_in(cx, |this, window, cx| {
                 this.delegate.forget();
+                if first && this.delegate_restore_later(pane, cx) {
+                    this.delegate_watch(window, cx);
+                }
                 cx.notify();
             })
             .ok();
@@ -1848,8 +1873,13 @@ impl Workspace {
             .iter()
             .filter(|task| task.owner == owner && task.project == binding.project && task.caller.host == caller.host && task.caller.agent == caller.agent && task.caller.thread == caller.thread
                 && (task.caller.binding.is_none() || task.caller.binding == caller.binding))
-            .filter(|task| task.phase == Phase::Ended && matches!(task.delivery, Delivery::Delivered { .. }))
             .filter_map(|task| {
+                if let Some(job) = stopped_job(task) {
+                    return Some((task.changed, job));
+                }
+                if task.phase != Phase::Ended || !matches!(task.delivery, Delivery::Delivered { .. }) {
+                    return None;
+                }
                 let report = task.report.as_ref()?;
                 if !current_report(task, &report.link) {
                     return None;
@@ -1945,7 +1975,7 @@ impl Workspace {
     /// the two says its conversation first, the other is found when it does. Says whether there are any to look after.
     fn delegate_relink(&mut self, tasks: &crate::assistant_tasks::book::Book, session: &str, pane: PaneId, cx: &mut Context<Self>) -> bool {
         // Either side may have opened first. Their agents may even have given the two sides the same id.
-        let mine: Vec<(OperationId, Link, bool, Caller)> = tasks
+        let mine: Vec<(OperationId, u32, Link, bool, Caller)> = tasks
             .all()
             .iter()
             .filter_map(|task| {
@@ -1954,13 +1984,13 @@ impl Workspace {
                     return None;
                 }
                 let link = Link { host: task.host.clone(), agent: task.executor.agent.clone(), thread: child.native.clone() };
-                Some((task.id.clone(), link, matches!(task.phase, Phase::Running | Phase::NeedsAnswer), task.caller.clone()))
+                Some((task.id.clone(), task.round, link, matches!(task.phase, Phase::Running | Phase::NeedsAnswer), task.caller.clone()))
             })
             .collect();
         let mut watch = false;
         let stores = &self.delegate.stores;
         let people = std::cell::LazyCell::new(|| stores.people.read());
-        for (id, link, live, caller) in mine {
+        for (id, round, link, live, caller) in mine {
             let parent = self.delegate_parent_from(&caller, &people, cx);
             let Some(helper) = self.delegate_pane_of(&link.thread, &link.agent, cx) else { continue };
             if parent != Some(pane) && helper != pane {
@@ -1973,7 +2003,7 @@ impl Workspace {
                 self.delegate.live.retain(|one| one.op != id || !one.ended);
             }
             if live && !self.delegate.live.iter().any(|one| one.op == id) {
-                self.delegate.live.push(Live { op: id, pane: helper, link, worked: false, asked: None, ended: false });
+                self.delegate.live.push(Live { report_key: id.report_key(round), op: id, pane: helper, link, worked: false, asked: None, ended: false });
                 watch = true;
             }
         }
@@ -1985,7 +2015,7 @@ impl Workspace {
 enum DelegateEvent {
     Asked { request: String, words: String },
     Closed { request: String },
-    Ended { how: Ending, words: String },
+    Ended { key: String, how: Ending, words: String },
 }
 
 /// A thing that goes along, as the Thread draws it.
