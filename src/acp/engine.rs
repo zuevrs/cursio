@@ -1880,6 +1880,10 @@ impl Engine {
     }
 
     fn enter(&mut self, phase: Phase) {
+        // The HTTP key, scope and catalog belong to the process we are retiring.
+        if phase == Phase::Asleep {
+            self.doorway.shut();
+        }
         // The agent is begun again (after a sign-in at the terminal, or the fall back of omp): that is another start, and what was said of
         // the characters that it drops is said once more (`still_starting`).
         if matches!(phase, Phase::Init(_)) {

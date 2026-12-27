@@ -246,6 +246,50 @@ fn codex_thread() -> Thread {
     Thread { talk, events, url: url_of(&server), key: key_of(&server) }
 }
 
+#[test]
+fn restarting_codex_replaces_the_door_and_recovers_from_a_failed_connection_for_the_same_session() {
+    for (load, method) in [(true, "session/load"), (false, "session/resume")] {
+        let mut talk = Talk::new(codex_with(vec![cursio_server(&["mcp", "--panes"])]));
+        let mut caps = json!({"mcpCapabilities":{"http":true}});
+        caps["loadSession"] = json!(load);
+        if !load {
+            caps["sessionCapabilities"] = json!({"resume": {}});
+        }
+        up_with(&mut talk, caps.clone());
+        let old = servers_of(&talk).remove(0);
+        talk.hears(json!({"jsonrpc":"2.0","id":2,"result":{"sessionId":"original"}}));
+        talk.engine.reads_servers_by(|_| vec![cursio_server(&["mcp", "--read-only"])]);
+        for refused in [true, false] {
+            talk.says(chat::Input::RestartAgent);
+            assert_eq!(talk.sent.last().unwrap()["method"], "initialize");
+            let init = last_id(&talk);
+            talk.hears(json!({"jsonrpc":"2.0","id":init,"result":{"protocolVersion":1,"agentCapabilities":caps}}));
+            let load_request = talk.sent.last().unwrap();
+            assert_eq!(load_request["method"], method);
+            assert_eq!(load_request["params"]["sessionId"], "original");
+            let servers = load_request["params"]["mcpServers"].as_array().unwrap();
+            assert_eq!(servers.len(), 1);
+            let current = &servers[0];
+            assert_eq!(current["type"], "http");
+            assert!(key_of(current) != key_of(&old));
+            assert_eq!(knock(&url_of(current), Some(&key_of(&old)), &json!({"jsonrpc":"2.0","method":"tools/list","id":7})).0, 401);
+            assert!(!tools_of(&url_of(current), &key_of(current)).iter().any(|name| name == "pane_send"));
+            if refused {
+                let id = last_id(&talk);
+                talk.hears(refuses_servers(id));
+                let retry = talk.sent.last().unwrap();
+                assert_eq!(retry["method"], method);
+                assert_eq!(retry["params"]["sessionId"], "original");
+                assert_eq!(retry["params"]["mcpServers"], json!([]));
+            }
+            let id = last_id(&talk);
+            talk.hears(json!({"jsonrpc":"2.0","id":id,"result":{}}));
+            assert!(prompts_sent(&talk).is_empty());
+            assert_eq!(talk.sent_methods().iter().filter(|m| m.as_str() == "session/new").count(), 1);
+        }
+    }
+}
+
 /// What the window was told when the session came up: the notes and the footer's words, and the screen's line.
 fn up_told(talk: &mut Talk) -> Vec<chat::Event> {
     let mut told = talk.heard();

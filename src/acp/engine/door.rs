@@ -27,6 +27,8 @@ use crate::vendors::{ToolsDoor, VendorSpec};
 pub(super) struct Doorway {
     /// The door of this Thread, while the agent's process lives.
     door: Option<crate::mcp_http::Door>,
+    /// A list change can precede the matching thread/resume reply on the private relay.
+    catalog_retry: Option<(Duration, u8)>,
     /// The agent said in `initialize` that it takes a tool server at an address, or said nothing of one and its card says that it takes one all the same.
     takes_an_address: bool,
     /// The tools are given as an address: the card says so, or a program was refused by an agent that takes an address.
@@ -59,6 +61,7 @@ impl Doorway {
     /// Lets go of the door: the agent's process is over, or is begun again, or the agent said no to what it was given.
     pub(super) fn shut(&mut self) {
         self.door = None;
+        self.catalog_retry = None;
     }
 
     /// Forgets what the old process said: the one that is begun again says it anew.
@@ -212,11 +215,26 @@ impl Engine {
     }
 
     /// A Codex connection reads a changed catalog lazily. Request that read without a prompt or a new connection.
-    pub(crate) fn refresh_window_catalog(&self, socket: &std::path::Path, profile: Option<&std::path::Path>) {
-        if self.doorway.door.as_ref().is_some_and(crate::mcp_http::Door::take_notice)
-            && let Some(owner) = self.codex_thread_for(self.runs, profile, || crate::codex_bridge::confirmed_thread(socket, profile))
-        {
+    pub(crate) fn refresh_window_catalog(&mut self, socket: &std::path::Path, profile: Option<&std::path::Path>) {
+        // The wake tick can arrive during load. Leave the notice on this door until Hello is ready.
+        if !matches!(self.phase, Phase::Idle | Phase::Turn(_)) || !self.doorway.is_open() || self.servers_refused {
+            return;
+        }
+        let changed = self.doorway.door.as_ref().is_some_and(crate::mcp_http::Door::take_notice);
+        let attempts = if changed {
+            0
+        } else if let Some((due, attempts)) = self.doorway.catalog_retry && self.now >= due {
+            attempts
+        } else {
+            return;
+        };
+        // Never cache the owner or a socket. The relay checks the generation again at dispatch.
+        if let Some(owner) = self.codex_thread_for(self.runs, profile, || crate::codex_bridge::confirmed_thread(socket, profile)) {
+            self.doorway.catalog_retry = None;
             crate::codex_bridge::refresh_catalog(socket, profile, &owner);
+        } else {
+            // A shared relay never confirms. Bound private socket probes even if it stays unavailable.
+            self.doorway.catalog_retry = (attempts < 4).then(|| (self.now + Duration::from_secs(1 << attempts), attempts + 1));
         }
     }
 
@@ -506,6 +524,31 @@ mod tests {
         assert_eq!(servers.as_array().map(Vec::len), Some(1), "{servers}");
         assert_eq!(servers[0]["name"], "cursio", "{servers}");
         assert!(alone.doorway_is_open());
+    }
+
+    #[test]
+    fn catalog_retry_waits_for_restore_and_expires_with_its_own_door() {
+        let mut engine = engine();
+        engine.opts.mcp_servers = vec![cursio_server()];
+        engine.door_servers();
+        let socket = std::path::Path::new("unused");
+        // No account is bound. The owner check must decline before any socket read.
+        engine.doorway.catalog_retry = Some((Duration::ZERO, 0));
+        engine.enter(Phase::Session(8));
+        engine.refresh_window_catalog(socket, None);
+        assert_eq!(engine.doorway.catalog_retry, Some((Duration::ZERO, 0)));
+        engine.enter(Phase::Idle);
+        engine.refresh_window_catalog(socket, None);
+        let pending = engine.doorway.catalog_retry.unwrap();
+        assert!(pending.0 > engine.now);
+        engine.refresh_window_catalog(socket, None);
+        assert_eq!(engine.doorway.catalog_retry, Some(pending));
+        engine.now = pending.0;
+        engine.refresh_window_catalog(socket, None);
+        assert!(engine.doorway.catalog_retry.is_some_and(|(due, _)| due > engine.now));
+        engine.enter(Phase::Asleep);
+        assert!(engine.doorway.catalog_retry.is_none());
+        assert!(!engine.doorway_is_open());
     }
 
     fn cursio_server() -> McpServerSpec {

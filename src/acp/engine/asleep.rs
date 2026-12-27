@@ -125,6 +125,8 @@ impl Engine {
         let folder = tidy_home(&self.opts.cwd);
         let known = self.session.clone();
         self.window(out, chat::Event::Hello { who: self.who.clone(), cwd: folder, ready: true, session: known });
+        let tools = self.tools_quiet().map(|(_, state)| state);
+        self.set_quiet(out, chat::QuietKey::Tools, tools);
         if self.told.as_ref().is_some_and(|told| told.state.is_some()) {
             self.tell(Told::default(), out);
         }

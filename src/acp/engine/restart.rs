@@ -102,6 +102,10 @@ impl Engine {
 
     /// The tool servers that the agent is asked for at its next session request, read from where the person keeps them now.
     fn read_servers_anew(&mut self) {
+        // A transport failure suppresses retries in that process. An explicit restart
+        // can try the current list again, still bounded by this Thread's tool scope.
+        self.servers_refused = false;
+        self.doorway = Default::default();
         if let Some(read) = self.servers_by {
             self.opts.mcp_servers = read(self.opts.tools);
         }
