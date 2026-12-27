@@ -171,3 +171,55 @@ fn replacing_a_watched_file_with_its_old_timestamp_is_compared_by_content() {
         assert_eq!(now, seen(&root, GLOB).unwrap());
     }
 }
+
+#[test]
+fn a_literal_prefix_respects_ignored_ancestors_and_nested_exceptions() {
+    let root = project("ancestor-rules");
+    std::fs::create_dir(root.join(".git")).unwrap();
+    write(&root, ".gitignore", "/packages/private/\n");
+    write(&root, "packages/.gitignore", "/shared/*.rs\n!/shared/public.rs\n");
+    write(&root, "packages/shared/public.rs", "visible");
+    write(&root, "packages/shared/internal.rs", "ignored");
+    write(&root, "packages/private/lib.rs", "ignored");
+    let before = seen(&root, "packages/shared/*.rs").unwrap();
+    assert_eq!(before.files, 1);
+    assert_eq!(seen(&root, "packages/private/*.rs").unwrap().files, 0);
+    write(&root, "packages/shared/internal.rs", "edited");
+    assert_eq!(seen(&root, "packages/shared/*.rs").unwrap(), before);
+    write(&root, "packages/.gitignore", "");
+    assert_eq!(seen(&root, "packages/shared/*.rs").unwrap().files, 2);
+}
+
+#[test]
+fn a_file_in_place_of_the_watch_folder_is_an_incomplete_scan_until_repaired() {
+    let root = project("blocked-prefix");
+    write(&root, "src/main.rs", "saved");
+    let mut cache = Cache::default();
+    let mut scan = || Disk.look(&root, GLOB, &mut cache);
+    let before = scan().unwrap();
+    std::fs::rename(root.join("src"), root.join("parked")).unwrap();
+    write(&root, "src", "unrelated");
+    assert!(matches!(scan(), Err(Trouble::Unreadable(_))));
+    std::fs::remove_file(root.join("src")).unwrap();
+    std::fs::rename(root.join("parked"), root.join("src")).unwrap();
+    assert_eq!(scan().unwrap(), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_a_literal_prefix_cannot_redirect_the_watch_to_another_project_subtree() {
+    let root = project("prefix-link");
+    write(&root, "real/data/item.rs", "local");
+    std::os::unix::fs::symlink(root.join("real"), root.join("alias")).unwrap();
+    assert!(matches!(seen(&root, "alias/data/*.rs"), Err(Trouble::Unreadable(_))));
+    assert_eq!(seen(&root, "real/data/*.rs").unwrap().files, 1);
+}
+
+#[test]
+fn an_explicit_dot_folder_does_not_opt_in_its_hidden_descendants() {
+    let root = project("dot-prefix");
+    write(&root, ".tools/rules/a.rs", "visible");
+    write(&root, ".tools/rules/.private/b.rs", "hidden");
+    assert_eq!(seen(&root, ".tools/rules/**/*.rs").unwrap().files, 1);
+    assert_eq!(seen(&root, "**/*.rs").unwrap().files, 0);
+}

@@ -2,6 +2,16 @@ use std::fs::Metadata;
 use std::io::{self, Read};
 use std::path::Path;
 
+pub(super) fn redirected(meta: &Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x400 != 0 // FILE_ATTRIBUTE_REPARSE_POINT
+    }
+    #[cfg(not(windows))]
+    meta.is_symlink()
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Stamp {
     pub(super) len: u64,

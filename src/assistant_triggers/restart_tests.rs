@@ -133,6 +133,14 @@ fn disk_burst_after_sleep_retries_only_a_proven_non_start() {
     assert!(matches!(run(&[3615, 3620]).as_slice(), [(_, Woke::Refused { n: Some(2), .. })]));
     assert_eq!(rig.receipt(&id, 2).stage, super::record::Stage::Failed);
     assert_eq!(run(&[3690, 3695]), vec![(id.clone(), Woke::Started { n: 3 })]);
+    let book = rig.book();
+    let trigger = book.get(&id).unwrap();
+    let task = rig.task(&rig.task_of(&id, 3));
+    assert_eq!(task.owner, trigger.assistant);
+    assert_eq!(task.project, trigger.project);
+    assert_eq!(task.caller, trigger.source);
+    assert_eq!(task.folder, trigger.folder);
+    assert!(run(&[3695, 3700]).is_empty());
     rig.end(&rig.task_of(&id, 3), How::Done("checked"));
     assert!(run(&[3700, 3705]).is_empty());
     write(b"omega");

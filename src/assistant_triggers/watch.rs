@@ -96,32 +96,62 @@ fn content(path: &Path, stamp: &stamp::Stamp, at: u128, read: &mut u64) -> Resul
     Ok(crate::sha256::hex(&bytes))
 }
 
+// A literal dot directory can be named without making a wildcard below it
+// include hidden files. On Windows the hidden attribute matters as well.
+fn hidden(entry: &ignore::DirEntry) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if entry.metadata().is_ok_and(|meta| meta.file_attributes() & 2 != 0) {
+            return true;
+        }
+    }
+    entry.file_name().as_encoded_bytes().first() == Some(&b'.')
+}
+
 impl Eyes for Disk {
     fn look(&self, folder: &Path, glob: &str, cache: &mut Cache) -> Result<Seen, Trouble> {
         let began = Instant::now();
         let root = crate::os_fs::canonical(folder).map_err(|error| Trouble::Missing(format!("the project's folder cannot be opened: {}", crate::io_words::why(&error))))?;
         let below = schedule::glob_folder(glob);
-        let start = if below.is_empty() {
-            root.clone()
-        } else {
-            match crate::os_fs::canonical(root.join(below)) {
-                Ok(real) if real.starts_with(&root) => real,
-                Ok(_) => return Err(Trouble::Unreadable(format!("`{below}` leads out of the project's folder, so it is not looked at"))),
-                // A folder that is not there yet has no files in it: that is a look like any other, and the day it appears is a change.
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    cache.files.clear();
-                    return Ok(Seen { fingerprint: crate::sha256::hex(b""), files: 0 });
+        let mut builder = ignore::WalkBuilder::new(&root);
+        builder.follow_links(false).git_global(false).parents(false).require_git(false).sort_by_file_name(|first, second| first.cmp(second));
+        let mut levels = 0;
+        if !below.is_empty() {
+            // Validate each component before opening the next. Canonicalizing the whole
+            // prefix would silently redirect a watch through a link inside the project.
+            let mut start = root.clone();
+            let invalid = || {
+                let error = std::io::Error::from(std::io::ErrorKind::NotADirectory);
+                Trouble::Unreadable(format!("`{below}` cannot be looked at: {}", crate::io_words::why(&error)))
+            };
+            for component in Path::new(below).components() {
+                let std::path::Component::Normal(name) = component else {
+                    return Err(invalid());
+                };
+                start.push(name);
+                levels += 1;
+                match start.symlink_metadata() {
+                    Ok(meta) if meta.is_dir() && !stamp::redirected(&meta) => {}
+                    Ok(_) => return Err(invalid()),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        cache.files.clear();
+                        return Ok(Seen { fingerprint: crate::sha256::hex(b""), files: 0 });
+                    }
+                    Err(error) => return Err(Trouble::Unreadable(format!("`{below}` cannot be looked at: {}", crate::io_words::why(&error)))),
                 }
-                Err(error) => return Err(Trouble::Unreadable(format!("`{below}` cannot be looked at: {}", crate::io_words::why(&error)))),
             }
-        };
-        let mut builder = ignore::WalkBuilder::new(&start);
-        builder.max_depth(Some(depth(glob))).follow_links(false).git_global(false).parents(false).sort_by_file_name(|first, second| first.cmp(second));
-        if start != root {
-            // The walk starts below the project's top folder, whose own `.gitignore` still says what is left out of the files below it.
-            builder.current_dir(&root);
-            let _ = builder.add_ignore(root.join(".gitignore"));
+            // Let the walker apply each ancestor's rules at its own directory.
+            // Prune siblings before descent, even when the prefix itself is ignored.
+            let explicit_hidden = below.split('/').any(|name| name.starts_with('.'));
+            builder.hidden(!explicit_hidden).filter_entry(move |entry| {
+                if start.starts_with(entry.path()) {
+                    return true;
+                }
+                entry.path().starts_with(&start) && (!explicit_hidden || !hidden(entry))
+            });
         }
+        builder.max_depth(Some(levels + depth(glob)));
         let walk = builder.build();
         let (mut text, mut files, mut walked, mut read) = (String::new(), 0usize, 0usize, 0u64);
         let mut kept = BTreeMap::new();
