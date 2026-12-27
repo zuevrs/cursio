@@ -511,7 +511,7 @@ mod replay_tests {
         assert_eq!(rig.op(&other).delivery, Delivery::Owed);
         let heard = rig.parent.heard();
         assert_eq!(heard.len(), 1);
-        assert_eq!((&heard[0].task, heard[0].to.as_str(), heard[0].kind), (&ready, "side", Kind::Blocker));
+        assert_eq!((&heard[0].task, heard[0].to.as_str(), heard[0].kind), (&ready, "side", super::super::record::Kind::Blocker));
 
         rig.parent.close("main", false);
         assert_eq!(next.deliver_owed().unwrap().delivered, vec![other.clone()]);
