@@ -22,7 +22,8 @@ impl Preferences {
 
     pub(super) fn pending(&self, project: &str, now: u64, revision: u64) -> bool {
         let last = self.scans.get(project).map(|&(time, rev, _)| (time, rev));
-        self.setting(project).0 && super::age::needs_scan(last, now, revision, self.weekly.contains(project))
+        self.setting(project).0 && (super::later::expired(&self.delays, project, now)
+            || super::age::needs_scan(last, now, revision, self.weekly.contains(project)))
     }
 }
 
@@ -34,7 +35,7 @@ mod tests {
     #[test]
     fn opt_in_catch_up_cancel_and_reenable_are_project_local() {
         let mut prefs = Preferences {
-            weekly: Default::default(), projects: Default::default(), scans: Default::default(), days: 5, kept: Default::default()
+            delays: Default::default(), weekly: Default::default(), projects: Default::default(), scans: Default::default(), days: 5, kept: Default::default()
         };
         prefs.kept.insert("a/1/1".into(), (1, 2));
         assert!(!prefs.pending("a", DAY, 1));
@@ -58,7 +59,7 @@ mod tests {
     #[test]
     fn different_intervals_sleep_and_edited_versions() {
         let mut prefs = Preferences {
-            weekly: Default::default(), projects: Default::default(), scans: Default::default(), days: 5, kept: Default::default()
+            delays: Default::default(), weekly: Default::default(), projects: Default::default(), scans: Default::default(), days: 5, kept: Default::default()
         };
         prefs.configure("a", true, 0);
         prefs.configure("b", true, 14);

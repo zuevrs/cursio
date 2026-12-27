@@ -93,6 +93,14 @@ pub(super) fn answer_ok(text: &str) -> Result<(), Fault> {
 }
 
 impl Book {
+    /// A native id can recur across providers. Even an exact provider match
+    /// is ambiguous if two operations claim the same conversation.
+    pub(super) fn owns_card(&self, id: &OperationId, from: &super::record::Link) -> bool {
+        let mut claims = self.operations.iter().filter(|op| op.host == from.host && op.executor.agent == from.agent
+            && op.child.as_ref().is_some_and(|child| child.native == from.thread));
+        claims.next().is_some_and(|op| &op.id == id) && claims.next().is_none()
+    }
+
     /// The questions that wait for an answer in the conversation `who`: those of the tasks that this very Thread handed out, and of no other Thread's.
     #[cfg(any(test, not(feature = "gui")))]
     pub fn questions_for(&self, who: &Caller) -> Vec<Route> {
@@ -130,10 +138,15 @@ impl Book {
             return Err(Fault::Text("the request id of a question has to be one plain line".to_string()));
         }
         let one = &self.operations[at];
-        if one.child.is_none() || !matches!(one.phase, Phase::Running | Phase::NeedsAnswer) {
+        if one.child.is_none() || one.stopping.is_some() || !matches!(one.phase, Phase::Running | Phase::NeedsAnswer) {
             return Err(Fault::Phase { id: id.clone(), phase: one.phase, doing: "asked a question of" });
         }
         if let Some(live) = one.live_ask(request) {
+            // A replay cannot inherit the text route of an approval, or
+            // substitute another question while an earlier send is in doubt.
+            if live.kind != ask.kind || live.text != clean(ask.text) || live.until != ask.until {
+                return Err(Fault::NoQuestion);
+            }
             return Ok(Raise::Again { seq: live.seq });
         }
         let seq = one.asks.iter().map(|have| have.seq).max().unwrap_or(0) + 1;
@@ -190,7 +203,7 @@ impl Book {
         }
         match &ask.state {
             AskState::Open => {}
-            AskState::Answered { digest: have, .. } if have == digest => return Ok(AnswerClaim::Already),
+            AskState::Answered { by: sender, digest: have, .. } if sender == by && have == digest => return Ok(AnswerClaim::Already),
             AskState::Answered { .. } => return Err(Fault::QuestionClosed("it was answered already")),
             AskState::Expired { .. } => return Err(Fault::QuestionClosed("it ran out of time")),
             AskState::Withdrawn { .. } => return Err(Fault::QuestionClosed("the Thread does not wait for it any more")),
@@ -200,7 +213,7 @@ impl Book {
         if ask.until.is_some_and(|until| until <= now) {
             return Err(Fault::QuestionClosed("it ran out of time"));
         }
-        if one.phase != Phase::NeedsAnswer {
+        if one.phase != Phase::NeedsAnswer || one.stopping.is_some() {
             return Err(Fault::Phase { id: id.clone(), phase: one.phase, doing: "answered" });
         }
         let slot = self.ask_slot(at, request, seq)?;

@@ -31,6 +31,7 @@
 
 #[cfg(test)]
 mod isolation;
+mod recipient;
 
 use super::book::Book;
 use super::record::{Decision, Reach as Narrowed};
@@ -50,7 +51,7 @@ pub struct Decided {
     assistants: Store,
 }
 
-/// What a hand-off is told: the records, and the assistant that they were bound to where the Project has more than one of its own.
+/// What a hand-off is told: the records, and the assistant identified by the source Thread.
 type Told = (Vec<Record>, Option<Helper>);
 
 impl Decided {
@@ -71,7 +72,7 @@ impl Decided {
         let assistants = self.assistants.read();
         // A file that cannot be read is not an empty one: what it holds may be a rule, so the hand-off says so and stops, and does not go on as if nothing were kept. Which assistant is the Project's
         // own cannot be told from the assistants, so it matters only if something was said yes to for the Project, and that the decisions say.
-        if let Some(fault) = assistants.found().forbids_writing() {
+        if let Some(fault) = recipient::directory_fault(&assistants) {
             let book = self.memory.read();
             if let Some(unreadable) = book.found().forbids_writing() {
                 return Err(Unread { why: unreadable.to_string() });
@@ -79,29 +80,13 @@ impl Decided {
             return if book.all().iter().any(|one| &one.project == project && one.is_accepted()) { Err(Unread { why: fault.to_string() }) } else { Ok((Vec::new(), None)) };
         }
         let own: Vec<&Assistant> = assistants.active().filter(|one| matches!(&one.scope, Scope::Project { project: owned } if owned == project)).collect();
-        // A known Thread belonging to a personal assistant, another Project
-        // or a retired binding must not fall through to the sole Project owner.
-        if let Some(thread) = ask.thread.as_deref() {
-            let foreign = assistants.all().iter().any(|assistant| {
-                assistant.bindings.iter().any(|binding| {
-                    binding.conversation.as_deref() == Some(thread)
-                        && (!binding.is_active() || &binding.project != project || !own.iter().any(|one| one.id == assistant.id))
-                })
-            });
-            if foreign && !own.is_empty() {
-                return self.of_no_one_alone(&assistants, &own, project);
-            }
+        if own.is_empty() {
+            return Ok((Vec::new(), None));
         }
-        // One assistant of its own is the whole memory of the Project, whatever Thread asks. With more than one, the words are those of the assistant whose Thread the work comes from, found by the
-        // conversation that the Thread says, in the bindings that are in use now, and never by a guess.
-        let (owner, helper) = match own.as_slice() {
-            [] => return Ok((Vec::new(), None)),
-            [only] => (*only, None),
-            several => match tied_to(several, project, ask.thread.as_deref()) {
-                Some(one) => (one, Some(Helper { name: one.name.clone(), role: one.role.trim().to_string() })),
-                None => return self.of_no_one_alone(&assistants, several, project),
-            },
+        let Some((owner, attributed)) = recipient::resolve(&assistants, &own, project, ask.thread.as_deref()) else {
+            return self.of_no_one_alone(&assistants, &own, project);
         };
+        let helper = attributed.then(|| Helper { name: owner.name.clone(), role: owner.role.trim().to_string() });
         let owner = owner.id.clone();
         // An assistant that may not work in the Project any more tells nothing, and the card does not say that nothing was written down for it: what it wrote waits for it to be back.
         if standing(&assistants, &owner, project) != Standing::Live {
@@ -122,7 +107,7 @@ impl Decided {
     fn told_of(&self, owner: &AssistantId, ask: &Ask) -> Result<Vec<Record>, Unread> {
         let Some(project) = ask.project.as_ref() else { return Ok(Vec::new()) };
         let assistants = self.assistants.read();
-        if let Some(fault) = assistants.found().forbids_writing() {
+        if let Some(fault) = recipient::directory_fault(&assistants) {
             return Err(Unread { why: fault.to_string() });
         }
         if standing(&assistants, owner, project) != Standing::Live {
@@ -197,17 +182,6 @@ fn applying(book: &Book, owner: &AssistantId, project: &ProjectId, ask: &Ask, un
         return Err(Unread { why: "a required rule cannot be included in full".to_string() });
     }
     Ok(offered)
-}
-
-/// The one of `several` that has the conversation `thread` of `project` in a binding in use: whose Thread that is. None where none has it (an ordinary Thread, one of another assistant's, or one that has not said
-/// its conversation yet) and where more than one has it (the store gives a conversation to one binding of an agent, but another agent may use the same id): whose it is cannot be told, and none is guessed.
-fn tied_to<'a>(several: &[&'a Assistant], project: &ProjectId, thread: Option<&str>) -> Option<&'a Assistant> {
-    let thread = thread?;
-    let mut tied = several.iter().copied().filter(|one| one.bindings.iter().any(|binding| binding.is_active() && &binding.project == project && binding.conversation.as_deref() == Some(thread)));
-    match (tied.next(), tied.next()) {
-        (Some(one), None) => Some(one),
-        _ => None,
-    }
 }
 
 /// One decision as a hand-off reads it.

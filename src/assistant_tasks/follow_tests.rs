@@ -287,6 +287,43 @@ fn a_menu_press_is_bound_to_the_source_even_when_two_conversations_show_identica
 }
 
 #[test]
+fn closing_the_caller_prevents_a_saved_follow_up_from_reaching_the_worker() {
+    use crate::assistants::{agent::Part, binding::Identity};
+    use super::fixtures::case;
+
+    let rig = Rig::new("closed-follow");
+    let people = &rig.world.people;
+    let project = crate::assistants::id::ProjectId::of("", &rig.world.root);
+    let mut offer = case(&rig.world, "bound");
+    let who = Identity { host: offer.caller.host.clone(), agent: offer.caller.agent.clone(), account: super::fixtures::ACCOUNT.into() };
+    let original = people.bind(&rig.world.owner, Part::Talks, &project, &who).unwrap();
+    people.attach_conversation(&rig.world.owner, &original, &offer.caller.thread).unwrap();
+    offer.caller.binding = Some(original.clone());
+    let old = rig.waiting_as(&offer);
+    let next = rig.dispatcher("next");
+    next.dispatch(&old, &rig.here()).unwrap();
+    let caller = rig.op(&old).caller;
+    people.close_binding(&rig.world.owner, &original).unwrap();
+    let request = FollowUp { by: Actor::Parent(&caller), ..say(&old, "again", "Check the remaining warnings") };
+    assert!(matches!(next.follow_up(&request, &rig.here()), Err(Refused::ForeignThread)));
+    assert!(rig.agents.messages().is_empty() && rig.op(&old).follows.is_empty());
+}
+
+#[test]
+fn a_replayed_result_cannot_resume_a_different_worker() {
+    let rig = Rig::new("follow-moved");
+    let (id, native) = rig.running("review");
+    rig.ended(&id, Outcome::Done);
+    with_result(&rig, &id, &native, Delivery::Delivered { at: 12, receipt: "received".into() });
+    let mut book = rig.book();
+    let at = book.slot(&id).unwrap();
+    book.op_mut(at).report.as_mut().unwrap().link.thread.push_str("-reused");
+    let saved = book.get(&id).unwrap().clone();
+    assert!(matches!(book.claim_follow(&id, "retry", "more", "Inspect the call sites", 20), Err(Fault::Choice(_))));
+    assert_eq!(book.get(&id), Some(&saved));
+}
+
+#[test]
 fn only_the_delivered_result_in_its_bound_conversation_can_seed_a_reply() {
     let rig = Rig::new("follow-source");
     let (id, native) = rig.running("map");

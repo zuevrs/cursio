@@ -421,9 +421,10 @@ impl Workspace {
             }
         }
         match Stand::of(&task) {
-            Stand::NeedsYou(Need::Answer) => match helper {
-                Some(helper) => self.task_jump(helper, window, cx),
-                None => self.space_says(tr!("The Thread that asked is not open here").to_string(), cx),
+            Stand::NeedsYou(Need::Answer) => {
+                if caller != Some(pane) || !self.open_task_question(pane, &task, helper, window, cx) {
+                    self.space_says(tr!("The Thread that asked is not open here").to_string(), cx);
+                }
             },
             Stand::NeedsYou(_) => match caller {
                 Some(caller) => self.task_jump(caller, window, cx),
@@ -648,7 +649,7 @@ impl Workspace {
         self.focus_pane(pane, window, cx);
     }
 
-    fn single_local_session(&self, session: &str, found: bool, cx: &gpui_kit::App) -> bool {
+    pub(super) fn single_local_session(&self, session: &str, found: bool, cx: &gpui_kit::App) -> bool {
         let count = |workspace: &Workspace| {
             workspace.panes.values().filter(|pane| {
                 Self::session_at_work(pane.terminal.read(cx)) == Some(session)

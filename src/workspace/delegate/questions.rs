@@ -32,15 +32,30 @@ impl Pending {
 pub(super) struct Watch {
     saved: Option<Option<Pending>>,
     writing: bool,
+    replaying: bool,
 }
 
 impl Watch {
+    /// Replaying a quiet transcript proves neither receipt nor withdrawal.
+    /// Wait for a live card or progress in the resumed turn.
+    pub fn reattached(waiting: bool) -> Self {
+        Self { replaying: waiting, ..Self::default() }
+    }
+
+    pub fn snapshot(&mut self, card: Option<&Ask>, ready: bool, progressed: bool) -> Option<Option<Pending>> {
+        if self.replaying && !progressed && card.is_none_or(|ask| ask.shape.later) {
+            return None;
+        }
+        self.replaying = false;
+        self.observe(card, ready)
+    }
+
     pub fn writing(&self) -> bool {
         self.writing
     }
 
     pub fn started() -> Self {
-        Self { saved: Some(None), writing: false }
+        Self { saved: Some(None), ..Self::default() }
     }
 
     pub fn observe(&mut self, card: Option<&Ask>, ready: bool) -> Option<Option<Pending>> {
@@ -112,6 +127,29 @@ mod tests {
     }
 
     #[test]
+    fn idle_replay_cannot_retire_a_question_before_the_worker_returns() {
+        let prompt = card(613, Card::Question);
+        let mut before = Watch::started();
+        let held = before.snapshot(Some(&prompt), true, true).unwrap();
+        before.complete(held.clone(), true);
+
+        let mut restart = Watch::reattached(true);
+        assert!(restart.snapshot(None, true, false).is_none());
+        assert_eq!(restart.snapshot(Some(&prompt), true, false), Some(held.clone()));
+        restart.complete(held, true);
+        assert!(restart.snapshot(Some(&prompt), true, true).is_none());
+        assert_eq!(restart.snapshot(None, true, true), Some(None));
+        restart.complete(None, true);
+        assert!(restart.snapshot(None, true, true).is_none());
+
+        // The reply landed before the crash but the book still held the card.
+        let mut after = Watch::reattached(true);
+        assert_eq!(after.snapshot(None, true, true), Some(None));
+        after.complete(None, true);
+        assert!(after.snapshot(None, true, true).is_none());
+    }
+
+    #[test]
     fn cancellation_during_an_uncertain_write_rechecks_the_book() {
         let mut watch = Watch::started();
         let card = card(811, Card::Plan);
@@ -151,9 +189,128 @@ impl Workspace {
             let tasks = self.delegate.stores.tasks.read();
             let Some(task) = tasks.child_of_thread("", agent, session) else { return false };
             return self.delegate_pane_of(session, agent, cx) == Some(child)
+                && self.task_worker_session(task) == Some(session)
+                && self.delegate_may_read(&task.id)
+                && (task.phase != super::Phase::NeedsAnswer || self.question_worker(task, child, cx))
                 && self.question_parent(task, &self.delegate.stores.people.read(), cx) == Some(parent);
         }
         let _ = self.delegation_of(parent, cx);
         self.delegate.seen.borrow().families.get(&child) == Some(&parent)
+    }
+}
+
+/// An explicit model must still be the one serving this card. An agent
+/// default is resolved inside the session, without a caller-side override.
+fn same_worker(expected: (&str, &str, Option<&str>), live: (&str, &str, Option<&str>)) -> bool {
+    let (agent, session, model) = expected;
+    !agent.is_empty() && !session.is_empty() && agent == live.0 && session == live.1
+        && model.is_none_or(|id| !id.is_empty() && live.2 == Some(id))
+}
+
+#[cfg(test)]
+mod route_tests {
+    use super::same_worker;
+
+    #[test]
+    fn only_the_recorded_worker_can_continue_the_pending_request() {
+        let job = ("compute", "east-45", Some("tools/long"));
+        assert!(same_worker(job, job));
+        for other in [
+            ("speech", "east-45", Some("tools/long")),
+            ("compute", "east-54", Some("tools/long")),
+            ("compute", "east-45", Some("short")),
+            ("compute", "east-45", None),
+        ] {
+            assert!(!same_worker(job, other));
+        }
+        let default = ("compute", "east-45", None);
+        assert!(same_worker(default, job));
+        assert!(!same_worker(default, ("speech", "east-45", None)));
+    }
+}
+
+/// Resume uses the same confinement and model selection as the approved start.
+#[cfg(feature = "gui")]
+pub(super) fn worker_line(agent: &str, model: Option<&str>, access: super::Access, line: String) -> Result<String, String> {
+    use super::{Access, Cards};
+    let card = crate::vendors::by_key(agent).ok_or_else(|| tr_f!("{agent} is not an agent that Cursio knows", agent = agent))?;
+    let mode = Cards::mode_for(agent, access)?.id;
+    let start = crate::agents::StartLine::Thread(line);
+    let line = match crate::profiles::line_with(start, card, model, None, Some(mode)) {
+        // Keep the exact mode on the line for the power check. Only a task that was approved for editing may use the adapter's other preset id.
+        Ok((line, true)) if access == Access::Edit && card.spec().acp_quirks.task_edit_alias(mode).is_some() => {
+            line.replacen(" -- ", " --task-edit -- ", 1)
+        }
+        Ok((line, _)) => line,
+        Err(why) => return Err(why),
+    };
+    Ok(line)
+}
+
+#[cfg(feature = "gui")]
+impl Workspace {
+    fn question_worker(&self, task: &crate::assistant_tasks::record::Operation, pane: PaneId, cx: &gpui_kit::App) -> bool {
+        let Some(child) = &task.child else { return false };
+        let Some(terminal) = self.panes.get(&pane).map(|pane| pane.terminal.read(cx)) else { return false };
+        let Some((agent, session)) = Self::assistant_provider(terminal).zip(terminal.session()) else { return false };
+        let Some(log) = terminal.chat() else { return false };
+        let model = log.settings.iter().find(|setting| setting.category == "model" || setting.id == "model");
+        let target = (task.executor.agent.as_str(), child.native.as_str(), task.executor.model.as_deref());
+        same_worker(target, (agent, session, model.map(|setting| setting.current.as_str()))) && !log.over
+    }
+
+    /// Only the live ACP request accepts input. A restored title never
+    /// becomes a prompt or an approval, even when the provider reuses ids.
+    pub(in crate::workspace) fn open_task_question(
+        &mut self,
+        parent: PaneId,
+        task: &crate::assistant_tasks::record::Operation,
+        helper: Option<PaneId>,
+        window: &mut super::Window,
+        cx: &mut super::Context<Self>,
+    ) -> bool {
+        use crate::assistant_grants::authority::Covering;
+        use super::{Cards, Dispatcher, Idle};
+
+        if self.machine.is_some() || !task.host.is_empty() || !task.account.is_empty()
+            || self.question_parent(task, &self.delegate.stores.people.read(), cx) != Some(parent)
+            || self.recheck_executor(&task.owner, &task.executor).is_err()
+        {
+            return false;
+        }
+        let Some(session) = self.task_worker_session(task) else { return false };
+        let stores = &self.delegate.stores;
+        let cover = Covering { grants: &stores.grants, people: &stores.people };
+        let dispatcher = Dispatcher::new(&stores.tasks, &stores.people, &Idle, &Idle, &self.delegate.run).granting(&cover).metered(&Idle);
+        let Ok(folder) = dispatcher.question_folder(task, &self.delegate_where(&task.owner).here()) else { return false };
+        let grants = stores.grants.read();
+        let Ok(grant) = grants.grant_for(&task.id) else { return false };
+        if crate::assistant_grants::guard::bound(grant, task, &stores.people.read(), &Cards).is_err() {
+            return false;
+        }
+        if let Some(helper) = helper {
+            if !self.question_worker(task, helper, cx) {
+                return false;
+            }
+            self.task_jump(helper, window, cx);
+            return true;
+        }
+
+        let agent = &task.executor.agent;
+        if self.assistant_holder(session, agent, cx) != Ok(None) || !self.single_local_session(session, false, cx) {
+            return false;
+        }
+        let Some(past) = self.assistant_session_row(agent, session) else { return false };
+        if past.archived || past.cwd != folder || self.thread_marks(agent, session, Some(past.at)).1 {
+            return false;
+        }
+        let Some(entry) = self.assistant_entry(agent) else { return false };
+        let Some(resume) = entry.resume_line(session) else { return false };
+        let Ok(line) = worker_line(agent, task.executor.model.as_deref(), task.access, resume) else { return false };
+        let past = past.clone();
+        let Some(opened) = self.resume_found_with(&past, Some(line), true, false, window, cx) else { return false };
+        self.session.note_parent_pane(opened, parent);
+        self.delegate.forget();
+        true
     }
 }

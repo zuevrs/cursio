@@ -11,12 +11,20 @@ fn controls(roots: &[Element]) -> Vec<&Element> {
     items
 }
 
+/// The action may replace all descendants or change the title. The UIA
+/// provider at the approved HWND must still be the one we addressed.
+fn same_root(before: &Snapshot, after: &Snapshot, target: &Found, window: u64) -> bool {
+    let ([old], [new]) = (before.roots.as_slice(), after.roots.as_slice()) else { return false };
+    old.window == window && new.window == window && old.pid == target.owner_pid && new.pid == target.owner_pid
+        && old.native == new.native && !old.runtime_id.is_empty() && old.runtime_id == new.runtime_id
+}
+
 /// ValuePattern is addressed directly and need not own focus. Never accept
 /// an unrelated focus transfer as confirmation of an edit.
 fn confirms(prior: &[&Element], after: &Snapshot, target: &Found, action: &Do, window: u64) -> Option<bool> {
     if matches!(action, Do::Invoke) {
         // Invoke may remove the entire group. Only the provider can acknowledge it.
-        return Some(!after.roots.is_empty() && clear_focus(after));
+        return Some(clear_focus(after));
     }
     let items = controls(&after.roots);
     let mut matches = items.iter().copied().filter(|item| item.runtime_id == target.runtime_id);
@@ -112,9 +120,15 @@ pub(super) fn settled(
         if !active() {
             return false;
         }
+        if matches!(action, Do::Invoke) && !same_root(before, &tree, target, original.window) {
+            return false;
+        }
         let Some(ready) = confirms(&prior, &tree, target, action, original.window) else { return false };
         if ready {
-            if previous.as_ref() == Some(&tree) {
+            // Focus and edits have an explicit postcondition checked on every
+            // read. A changing status label elsewhere need not settle too.
+            // Invoke has no such postcondition, so require a stable tree.
+            if previous.is_some() && (!matches!(action, Do::Invoke) || previous.as_ref() == Some(&tree)) {
                 return active();
             }
             previous = Some(tree);
@@ -235,5 +249,79 @@ mod tests {
         let result = verified(send, || observe(&selected, &fresh, Do::SetValue("緑".into()), &[written.clone(), written]));
         assert!(result.is_ok());
         assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn navigation_can_replace_children_but_cannot_confirm_another_provider() {
+        let mut root = field();
+        root.role = "Window".into();
+        root.native = root.window;
+        root.runtime_id = vec![40, 73];
+        let mut button = field();
+        button.role = "Button".into();
+        button.patterns = Patterns { invoke: true, ..Default::default() };
+        let mut target = bind(&button);
+        target.ancestors.push(Ancestor::from(&root));
+        root.children.push(button);
+        let before = Snapshot { roots: vec![root] };
+        let mut next = before.clone();
+        let child = &mut next.roots[0].children[0];
+        child.runtime_id.push(12);
+        child.name = "承認する".into();
+        child.focused = true;
+        let result = |tree: &Snapshot| observe(&before, &target, Do::Invoke, &[tree.clone(), tree.clone()]);
+        for replace in [
+            (|root: &mut Element| root.runtime_id.push(4)) as fn(&mut Element),
+            |root| root.pid += 1,
+            |root| root.native += 1,
+            |root| root.window += 1,
+        ] {
+            let mut swapped = next.clone();
+            replace(&mut swapped.roots[0]);
+            assert!(!result(&swapped));
+        }
+        assert!(result(&next));
+        let mut fresh = bind(&next.roots[0].children[0]);
+        fresh.ancestors = target.ancestors.clone();
+        assert!(!observe(&next, &target, Do::Invoke, &[next.clone(), next.clone()]));
+        assert!(observe(&next, &fresh, Do::Invoke, &[next.clone(), next.clone()]));
+    }
+
+    #[test]
+    fn edit_and_focus_follow_the_bound_field_while_unrelated_content_changes() {
+        let mut root = field();
+        root.runtime_id.push(1);
+        root.role = "Window".into();
+        let mut status = field();
+        status.runtime_id.push(2);
+        root.children = vec![status, field()];
+        let mut target = bind(&root.children[1]);
+        target.ancestors.push(Ancestor::from(&root));
+        let before = Snapshot { roots: vec![root] };
+        let mut first = before.clone();
+        first.roots[0].children[1].focused = true;
+        let mut second = first.clone();
+        second.roots[0].children.reverse();
+        second.roots[0].children[1].name.push('λ');
+        assert!(observe(&before, &target, Do::Focus, &[first, second.clone()]));
+        let mut focused = bind(&second.roots[0].children[0]);
+        focused.ancestors = target.ancestors;
+        let write = Do::SetValue("নদী".into());
+        let mut updated = second.clone();
+        updated.roots[0].children[0].edit_before = Some("নদী".into());
+        let mut later = updated.clone();
+        later.roots[0].children[1].name.push('π');
+        for change in [
+            (|node: &mut Element| node.enabled = false) as fn(&mut Element),
+            |node| node.focused = false,
+            |node| node.patterns.read_only = true,
+            |node| node.password = true,
+            |node| node.runtime_id.push(5),
+        ] {
+            let mut invalid = later.clone();
+            change(&mut invalid.roots[0].children[0]);
+            assert!(!observe(&second, &focused, write.clone(), &[updated.clone(), invalid]));
+        }
+        assert!(observe(&second, &focused, write, &[updated, later]));
     }
 }

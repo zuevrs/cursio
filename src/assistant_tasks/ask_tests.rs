@@ -39,6 +39,10 @@ fn a_duplicate_event_is_one_question_and_an_id_that_is_used_again_is_a_new_one()
     let route = rig.asking(&native, "7", AskKind::Question);
     let ask = Question { request: "7", text: "Which of the two parsers do you mean?", kind: AskKind::Question, until: None };
     assert_eq!(rig.dispatcher("run-b").asked(&child(&native), &ask).unwrap(), Raised::Again(route));
+    let replaced = Question { kind: AskKind::Access, ..ask };
+    assert!(rig.dispatcher("other").asked(&child(&native), &replaced).is_err());
+    let changed = Question { text: "Which other project?", ..ask };
+    assert!(rig.dispatcher("other").asked(&child(&native), &changed).is_err());
     assert_eq!(rig.op(&id).asks.len(), 1);
 
     rig.dispatcher("run-a").answer(&say(&id, "7", 1, "the first one"), &rig.here()).unwrap();
@@ -102,6 +106,9 @@ fn the_conversation_that_handed_the_task_out_may_answer_and_no_other_thread_may(
     let reply = Say { id: &id, by: Actor::Parent(&owner), request: "1", seq: 1, text: "the first parser" };
     assert_eq!(rig.dispatcher("run-a").answer(&reply, &rig.here()).unwrap(), Answered::Sent);
     assert!(matches!(&rig.op(&id).asks[0].state, AskState::Answered { by, .. } if by == "assistant"), "the history says who answered");
+    let changed = Say { by: Actor::Person, ..reply };
+    assert!(rig.dispatcher("next").answer(&changed, &rig.here()).is_err());
+    assert_eq!(rig.agents.answers().len(), 1);
 }
 
 #[test]
@@ -355,4 +362,41 @@ fn what_an_agent_says_is_kept_as_one_bounded_piece_and_its_request_id_exactly() 
     let refused = rig.dispatcher("run-a").asked(&child(&native), &odd).unwrap_err();
     assert!(matches!(refused, Refused::Fault(Fault::Text(_))), "{refused}");
     assert_eq!(rig.op(&id).asks.len(), 1);
+}
+
+#[test]
+fn reentry_uses_the_approved_worker_and_does_not_restart_or_resend() {
+    use crate::assistants::lifecycle::Edit;
+    use crate::assistants::record::Seat;
+
+    let rig = Rig::new("ask-resume-worker");
+    let (id, native) = rig.running("invoke-worker");
+    let route = rig.asking(&native, "part-a", AskKind::Question);
+    let held = rig.op(&id);
+    assert_ne!(held.executor.agent, held.caller.agent);
+    assert!(held.executor.model.is_some());
+    let doors = rig.dispatcher("next");
+    assert!(doors.question_folder(&held, &rig.here()).is_ok());
+
+    // Removing an explicit choice must not turn a pending reply into a
+    // request for whichever default happens to be selected after restart.
+    let set = |model| {
+        let works = Seat { agent: held.executor.agent.clone(), model };
+        let edit = Edit { works: Some(Some(works)), ..Edit::default() };
+        rig.world.people.change(|snapshot, now| snapshot.edit(&rig.world.owner, edit, snapshot.revision(), now)).unwrap();
+    };
+    set(None);
+    let reply = say(&id, &route.request, route.seq, "include the boundary");
+    assert!(doors.question_folder(&held, &rig.here()).is_err());
+    assert!(doors.answer(&reply, &rig.here()).is_err());
+    assert_eq!(rig.op(&id).asks[0].state, AskState::Open);
+    assert!(rig.agents.answers().is_empty());
+
+    set(held.executor.model.clone());
+    assert_eq!(doors.answer(&reply, &rig.here()).unwrap(), Answered::Sent);
+    assert_eq!(rig.dispatcher("again").answer(&reply, &rig.here()).unwrap(), Answered::Already);
+    assert_eq!(rig.agents.answers().len(), 1);
+    assert_eq!(rig.op(&id).phase, Phase::Running);
+    assert_eq!(rig.agents.sessions(), 1);
+    assert!(doors.question_folder(&held, &rig.here()).is_err());
 }

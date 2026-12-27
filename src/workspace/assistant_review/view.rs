@@ -19,7 +19,7 @@ fn origin_of(one: &Decision) -> String {
     facts.push(match &one.source {
         None => tr!("Written here").to_string(),
         Some(source) => {
-            let origin = if source.title.is_empty() { tr!("Thread") } else { source.title.as_str() };
+            let origin = super::super::assistant_proposal::provenance::public_title(&source.title).unwrap_or(tr!("Thread"));
             let mut label = format!("{} · {} · {}", tr!("Source"), source.agent, origin);
             if let Some(message) = source.message {
                 label.push_str(&format!(" #{message}"));
@@ -57,6 +57,7 @@ fn facts_of(row: &Candidate, card: &Review) -> String {
         crate::elapsed::ago(now.saturating_sub(one.changed.max(one.made)))
     ];
     facts.push(format!("v{}", one.revision));
+    if row.sleeping { facts.push(tr!("Snoozed").to_string()); }
     if row.reviewed { facts.push(tr!("Reviewed").to_string()); }
     if row.due && row.aged {
         let days = now.saturating_sub(one.changed.max(one.made)) / age::DAY;
@@ -92,15 +93,35 @@ impl Workspace {
         let theme = self.theme;
         let mut button = |id: &str, label: &'static str, primary: bool, action: Action| {
             let kind = if primary { widgets::Kind::Primary } else { widgets::Kind::Quiet };
+            let identity = card.identity.clone();
             self.notes_button(format!("assistant-review-{id}"), label, kind, cx, move |this, window, cx| {
-                this.review_act(action, window, cx);
+                if this.review.as_ref().is_some_and(|current| std::rc::Rc::ptr_eq(&current.identity, &identity)) {
+                    this.review_act(action, window, cx);
+                }
             })
         };
+        let can_open = |one: &Decision| matches!(crate::assistant_memory::source::way(&owners.snapshot, one, ""),
+            crate::assistant_memory::source::Way::Open { .. });
         let mut body = Vec::new();
         let mut foot = Vec::new();
         if card.failed {
             body.push(Self::notes_line(tr!("Memory changed or couldn’t be saved. Reload to review it again.").to_string(), theme.text));
+            foot.push(button("topics", tr!("Memory"), false, Action::Topics));
             foot.push(button("reload", tr!("Reload"), true, Action::Reload));
+        } else if let Some(Action::Offer(i)) = card.asking {
+            let one = card.offers.get(i)?;
+            body.push(Self::notes_line(tr!("Use this proposal for future work?").to_string(), theme.text));
+            body.push(Self::notes_line(location(card, one), theme.text_dim));
+            body.push(decision_text(one));
+            foot.push(button("back", tr!("Back"), false, Action::Back));
+            if can_open(one) {
+                body.push(button("offer-source", tr!("Open Thread"), false, Action::OfferSource(i)));
+            }
+            if flaggable(one) {
+                foot.push(button("reject", tr!("Reject"), false, Action::Reject(i)));
+                foot.push(button("accept", tr!("Accept"), true, Action::Accept(i)));
+            }
+            body.push(button("delay-offer", tr!("Snooze for a day"), false, Action::DelayOffer(i)));
         } else if let Some(Action::Restore(i)) = card.asking {
             let one = card.retired.get(i)?;
             body.push(Self::notes_line(tr!("Restore this decision for future work in its original scope?").to_string(), theme.text));
@@ -158,6 +179,16 @@ impl Workspace {
                 body.push(Self::notes_line(facts_of(copy, card), theme.text_dim));
                 body.push(decision_text(&copy.note));
             }
+            if can_open(one) {
+                body.push(button("source", tr!("Open Thread"), false, Action::Source(i)));
+            }
+            if !one.before.is_empty() {
+                body.push(Self::notes_line(tr!("Previous versions").to_string(), theme.text));
+                for earlier in &one.before {
+                    body.push(Self::notes_line(crate::elapsed::ago(card.now.saturating_sub(earlier.at)), theme.text_dim));
+                    body.push(Self::notes_line(earlier.text.clone(), theme.text));
+                }
+            }
             if matches!(card.asking, Some(Action::Keep)) {
                 body.push(Self::notes_line(tr!("Keep marks this version as reviewed until it changes.").to_string(), theme.text_dim));
                 foot.push(button("cancel", tr!("Cancel"), false, Action::Back));
@@ -171,7 +202,10 @@ impl Workspace {
                 if !one.required && !pinned(one) {
                     foot.push(button("forget", tr!("Forget"), false, Action::Ask));
                 }
-                if card.rows[i].reviewed {
+                if card.rows[i].due {
+                    body.push(button("later", tr!("Snooze for a day"), false, Action::Later));
+                }
+                if card.rows[i].reviewed || card.rows[i].sleeping {
                     foot.push(button("reopen", tr!("Review again"), true, Action::Reopen));
                 } else {
                     foot.push(button("keep", tr!("Keep"), true, Action::AskKeep));
@@ -179,13 +213,23 @@ impl Workspace {
             }
         } else {
             let (daily, threshold) = card.prefs.setting(card.tie.project.as_str());
-            if !card.all && card.rows.iter().any(|row| !row.due) {
+            body.push(button("topics", tr!("Review topic files"), false, Action::Topics));
+            let visible = |one: &Decision| card.all || !card.prefs.asleep(one, card.now);
+            let mut offers = card.offers.iter().enumerate().filter(|(_, one)| visible(one)).peekable();
+            if offers.peek().is_some() {
+                body.push(Self::notes_line(tr!("Proposals").to_string(), theme.text));
+                for (i, one) in offers {
+                    body.push(Self::notes_line(location(card, one), theme.text_dim));
+                    body.push(decision_text(one));
+                    body.push(button(&format!("offer-{i}"), tr!("Review"), false, Action::AskOffer(i)));
+                }
+            } else if card.rows.is_empty() || (!card.all && !card.rows.iter().any(|row| row.due)) {
+                body.push(Self::notes_line(tr!("No decisions need review in this Project.").to_string(), theme.text));
+            }
+            if !card.all && (card.rows.iter().any(|row| !row.due) || card.offers.iter().any(|one| !visible(one))) {
                 body.push(button("all", tr!("Review other decisions"), false, Action::Toggle));
             } else if card.all {
                 body.push(button("due", tr!("Show flagged decisions"), false, Action::Toggle));
-            }
-            if card.rows.is_empty() || (!card.all && !card.rows.iter().any(|row| row.due)) {
-                body.push(Self::notes_line(tr!("No decisions need review in this Project.").to_string(), theme.text));
             }
             let mut group = None;
             for (i, candidate) in card.rows.iter().enumerate().filter(|(_, row)| row.due || card.all) {

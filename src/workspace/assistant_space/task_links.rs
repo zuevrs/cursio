@@ -19,6 +19,17 @@ impl Workspace {
         (chat.read(cx).space_owner() == Some(tie.assistant.as_str())).then(|| chat.clone())
     }
 
+    // Delivery and draft actions can run after replay, without a press on
+    // the task page. Resolve the live folder and unique session there too.
+    pub(in crate::workspace) fn task_recipient(&self, people: &crate::assistants::snapshot::Snapshot,
+        task: &Operation, cx: &gpui_kit::App) -> Option<PaneId>
+    {
+        if !task.host.is_empty() || !task.account.is_empty() || self.delegate.stores.people.still(task).is_err() {
+            return None;
+        }
+        self.caller_pane(people, &task.owner, &task.project, &task.caller, cx)
+    }
+
     pub(super) fn assistant_task_destination(&self, task: &Operation, source: bool, cx: &gpui_kit::App) -> Option<PaneId> {
         if self.machine.is_some() || !task.host.is_empty() || !task.account.is_empty() || !task.caller.host.is_empty() {
             return None;
@@ -26,13 +37,48 @@ impl Workspace {
         let people = self.assistants.store.read();
         let book = self.delegate.stores.tasks.read();
         // Apply the same read grant as report files to this exact operation.
-        if book.get(&task.id) != Some(task) || self.delegate.stores.people.still(task).is_err() {
+        if book.get(&task.id) != Some(task) {
             return None;
         }
         if source {
-            return self.caller_pane(&people, &task.owner, &task.project, &task.caller, cx);
+            return self.task_recipient(&people, task, cx);
         }
-        let (agent, session) = {
+        if !source_is_current(&people, &task.owner, &task.project, &task.caller)
+            || self.delegate.stores.people.still(task).is_err() {
+            return None;
+        }
+        let session = self.task_worker_session(task)?;
+        let agent = task.executor.agent.as_str();
+        let pane = self.assistant_holder(session, agent, cx).ok()??;
+        if !self.single_local_session(session, true, cx) || self.tab_of_pane(pane).is_none() {
+            return None;
+        }
+        let held = self.panes.get(&pane).filter(|held| held.shows_chat() && held.chat.is_some())?;
+        let terminal = held.terminal.read(cx);
+        let folder = terminal.chat()?.folder()?;
+        let past = self.assistant_session_row(agent, session);
+        if self.thread_marks(agent, session, past.map(|row| row.at)).1 {
+            return None;
+        }
+        if !self.is_a_task_thread(pane) {
+            return None;
+        }
+        let expected = task.place.as_ref().map_or(task.folder.as_str(), |place| place.cwd.as_str());
+        let target = Session { agent, thread: session, folder: Path::new(expected) };
+        let live = Session { agent: Self::assistant_provider(terminal)?, thread: terminal.session()?, folder: &folder };
+        if !target.matches(live, past.map(|row| (row.archived, row.cwd.as_path()))) {
+            return None;
+        }
+        Some(pane)
+    }
+
+    pub(in crate::workspace) fn task_worker_session<'a>(&self, task: &'a Operation) -> Option<&'a str> {
+        let people = self.assistants.store.read();
+        let book = self.delegate.stores.tasks.read();
+        if book.get(&task.id) != Some(task) {
+            return None;
+        }
+        let session = {
             let child = task.child.as_ref()?;
             // A worker session cannot double as an assistant conversation.
             // Work bindings keep a bounded list, so check every surviving claim.
@@ -63,29 +109,9 @@ impl Workspace {
             if !sole_claim(&task.id, claims) {
                 return None;
             }
-            (task.executor.agent.as_str(), child.native.as_str())
+            child.native.as_str()
         };
-        let pane = self.assistant_holder(session, agent, cx).ok()??;
-        if !self.single_local_session(session, true, cx) || self.tab_of_pane(pane).is_none() {
-            return None;
-        }
-        let held = self.panes.get(&pane).filter(|held| held.shows_chat() && held.chat.is_some())?;
-        let terminal = held.terminal.read(cx);
-        let folder = terminal.chat()?.folder()?;
-        let past = self.assistant_session_row(agent, session);
-        if self.thread_marks(agent, session, past.map(|row| row.at)).1 {
-            return None;
-        }
-        if !self.is_a_task_thread(pane) {
-            return None;
-        }
-        let expected = task.place.as_ref().map_or(task.folder.as_str(), |place| place.cwd.as_str());
-        let target = Session { agent, thread: session, folder: Path::new(expected) };
-        let live = Session { agent: Self::assistant_provider(terminal)?, thread: terminal.session()?, folder: &folder };
-        if !target.matches(live, past.map(|row| (row.archived, row.cwd.as_path()))) {
-            return None;
-        }
-        Some(pane)
+        Some(session)
     }
 
     pub(super) fn caller_pane(&self, people: &crate::assistants::snapshot::Snapshot, owner: &AssistantId,
@@ -130,7 +156,7 @@ impl Workspace {
             self.single_local_session(&caller.thread, false, cx)).then(|| binding.id.clone())
     }
 
-    pub(super) fn task_jump(&mut self, to: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn task_jump(&mut self, to: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let from = self.tabs.get(self.active).map(|tab| (tab.id, tab.focused));
         if from.is_some_and(|(_, pane)| pane == to) {
             if let Some(chat) = self.panes.get(&to).and_then(|held| held.chat.clone()) {

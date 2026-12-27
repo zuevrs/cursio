@@ -183,6 +183,35 @@ impl Dispatcher<'_> {
         Ok(Gated { cleared: permit.cleared, grant })
     }
 
+    /// Reopening a pending card can reconnect an executor. Check the original
+    /// approval and working directory without claiming another start.
+    pub(crate) fn question_folder(&self, op: &Operation, here: &Here<'_>) -> Result<PathBuf, Refused> {
+        let now = self.tasks.now();
+        if op.phase != Phase::NeedsAnswer || op.stopping.is_some() || op.child.is_none()
+            || !op.asks.iter().any(|ask| ask.state == super::record::AskState::Open
+                && ask.until.is_none_or(|until| until > now))
+        {
+            return Err(Fault::NoQuestion.into());
+        }
+        // A provider can reuse a conversation after its binding was retired.
+        if op.caller.binding.is_some()
+            && !self.people.read().sole_holder_of(&op.caller.thread)
+                .is_some_and(|(owner, binding)| super::recover::supervised_by(op, &owner.id, binding))
+        {
+            return Err(Refused::ForeignThread);
+        }
+        let gated = self.gate(op, here)?;
+        let folder = match (&op.place, op.access) {
+            (None, Access::Read) => gated.cleared.folder,
+            (Some(place), Access::Edit) if in_scope(op, Path::new(&place.cwd), false) => PathBuf::from(&place.cwd),
+            _ => return Err(Refused::Isolation(op.folder.clone())),
+        };
+        if self.task(&op.id)? != *op {
+            return Err(Fault::NoQuestion.into());
+        }
+        Ok(folder)
+    }
+
     /// Says yes to a task that was proposed: the rules are asked, and the grant that covers it is written in the task. Nothing is started. The same yes again changes nothing.
     pub fn approve(&self, id: &OperationId, here: &Here<'_>) -> Result<(), Refused> {
         let op = self.task(id)?;

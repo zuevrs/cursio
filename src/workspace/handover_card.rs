@@ -411,11 +411,27 @@ impl Workspace {
                     return;
                 }
                 this.space_conversation(target, &sendable.to, cx);
+                let workspace = cx.weak_entity();
                 let accepted = chat.update(cx, |chat, cx| {
                     if keyboard_here {
                         chat.add_text(&message, window, cx);
                     } else {
                         chat.add_text_apart(&message, window, cx);
+                    }
+                    if !files.is_empty() {
+                        let preview = review.preview.clone();
+                        chat.handover_check = Some(std::rc::Rc::new(move |cx, paths| {
+                            let Some(owner) = workspace.upgrade() else { return false };
+                            let ws = owner.read(cx);
+                            let mut destination = false;
+                            let approved = ws.handover_now(source, &preview.cover.id, cx, |snapshot, folder, facts| {
+                                destination = ws.tie_of_pane(target, snapshot, cx).is_some_and(|of| {
+                                    of.assistant == preview.cover.id && &of.project == preview.project_id()
+                                });
+                                handover::verify_draft(snapshot, &preview, folder, facts, paths)
+                            });
+                            destination && approved.is_ok()
+                        }));
                     }
                     chat.attach(&files, cx);
                     if !chat.handover_matches(&message, &handing.files, cx) {

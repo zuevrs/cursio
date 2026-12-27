@@ -12,6 +12,7 @@ mod age;
 mod batch;
 mod compare;
 mod daily;
+mod later;
 mod retire;
 mod settings;
 mod sweep;
@@ -20,6 +21,7 @@ mod view;
 mod tests;
 
 #[derive(Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Preferences {
     #[serde(default)]
     projects: BTreeMap<String, (bool, u32)>,
@@ -27,6 +29,8 @@ struct Preferences {
     scans: BTreeMap<String, (u64, u64, usize)>,
     #[serde(default)]
     weekly: std::collections::BTreeSet<String>,
+    #[serde(default)]
+    delays: later::Delays,
     days: u32,
     kept: BTreeMap<String, (u64, u64)>,
 }
@@ -35,7 +39,7 @@ impl Preferences {
     fn read(path: &Path) -> Result<Self, ()> {
         match std::fs::read(path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| ()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self { weekly: Default::default(), projects: BTreeMap::new(), scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self { delays: Default::default(), weekly: Default::default(), projects: BTreeMap::new(), scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() }),
             Err(_) => Err(()),
         }
     }
@@ -70,6 +74,29 @@ fn receipt(one: &Decision) -> String {
     format!("{}/{}/{}", one.project.as_str(), one.id.as_str(), one.revision)
 }
 
+fn offered(one: &Decision) -> bool {
+    one.state == crate::assistant_memory::record::State::Proposed
+}
+
+fn resolve_offer(book: &mut Book, at: &Anchor, one: &Decision, action: Action, prefs: &Preferences, path: &Path,
+                 now: u64) -> Result<(), crate::assistant_memory::Fault> {
+    let stale = || crate::assistant_memory::Fault::Stale { revision: one.revision };
+    if !readable(book) || !offered(one) || &one.owner != at.assistant() || &one.project != at.project()
+        || book.get(&one.id) != Some(one) || one.revision >= u64::MAX - 1 || book.revision() >= u64::MAX - 1
+    {
+        return Err(stale());
+    }
+    match action {
+        Action::DelayOffer(_) => prefs.defer(path, one, now).map_err(|_| stale()),
+        Action::Reject(_) if flaggable(one) => book.remove(&one.id, one.revision).map(|_| ()),
+        Action::Accept(_) if flaggable(one) && crate::assistant_memory::source::fingerprints(one).is_ok()
+            && words::clean(&one.text)? == one.text && words::clean_reach(one.reach.clone())? == one.reach
+            && one.source.clone().map(words::clean_source).transpose()? == one.source =>
+            book.accept(at, &one.id, one.revision, now),
+        _ => Err(stale()),
+    }
+}
+
 struct Candidate {
     note: Decision,
     peer: Option<(String, String)>,
@@ -78,6 +105,7 @@ struct Candidate {
     due: bool,
     reviewed: bool,
     aged: bool,
+    sleeping: bool,
 }
 
 fn flaggable(one: &Decision) -> bool {
@@ -115,8 +143,9 @@ fn classify(mut notes: Vec<&Decision>, at: &Anchor, prefs: &Preferences, now: u6
         }
         let changed = one.changed.max(one.made);
         let aged = age::due(now, changed, None, prefs.setting(at.project().as_str()).1, false);
-        let due = !reviewed && flaggable(one) && (aged || peer.is_some());
-        rows.push(Candidate { note: one.clone(), reviewed, aged, peer, similar, on_overview: overview.contains(&one.id), due });
+        let sleeping = prefs.asleep(one, now);
+        let due = !sleeping && !reviewed && flaggable(one) && (aged || peer.is_some());
+        rows.push(Candidate { note: one.clone(), sleeping, reviewed, aged, peer, similar, on_overview: overview.contains(&one.id), due });
     }
     rows.sort_by_key(|row| (!row.due, row.note.required || pinned(&row.note), row.peer.is_none(), row.similar, row.note.changed.max(row.note.made)));
     rows
@@ -144,7 +173,9 @@ pub(super) struct Review {
     topics: Option<BTreeMap<String, String>>,
     positions: BTreeMap<String, usize>,
     rows: Vec<Candidate>,
+    offers: Vec<Decision>,
     retired: Vec<Decision>,
+    identity: std::rc::Rc<()>,
     batch: batch::Batch,
     all: bool,
     selected: Option<usize>,
@@ -155,6 +186,15 @@ pub(super) struct Review {
 
 #[derive(Clone, Copy)]
 enum Action {
+    Topics,
+    Source(usize),
+    OfferSource(usize),
+    Later,
+    AskOffer(usize),
+    Offer(usize),
+    Accept(usize),
+    Reject(usize),
+    DelayOffer(usize),
     Reload,
     Check(usize),
     Preview,
@@ -178,7 +218,8 @@ enum Action {
 
 impl Review {
     fn same_topics(&self, book: &Book, at: &Anchor) -> bool {
-        self.topics == super::assistant_notes::review_topics(at.assistant(), book.of(at.assistant(), at.project()))
+        self.topics.is_some()
+            && self.topics == super::assistant_notes::review_topics(at.assistant(), book.of(at.assistant(), at.project()))
     }
 }
 
@@ -227,10 +268,15 @@ impl Workspace {
         let topics = if unreadable { None } else {
             super::assistant_notes::review_topics(at.assistant(), book.of(at.assistant(), at.project()))
         };
+        let offers = if unreadable { Vec::new() } else {
+            book.of(at.assistant(), at.project()).filter(|one| offered(one)).cloned().collect()
+        };
         let retired = if unreadable { Vec::new() } else { retire::retired(&book, &at) };
         let mut next = prefs.clone();
-        next.record(&at, &book, now, &rows);
-        let failed = unreadable || (next != prefs && prefs.replace(&path, &next).is_err());
+        if !unreadable && topics.is_some() {
+            next.record(&at, &book, now, &rows);
+        }
+        let failed = unreadable || topics.is_none() || (next != prefs && prefs.replace(&path, &next).is_err());
         if !failed {
             prefs = next;
             self.assistants.pages.borrow_mut().clear();
@@ -238,7 +284,10 @@ impl Workspace {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let positions = rows.iter().enumerate().map(|(i, row)| (receipt(&row.note), i)).collect();
-        self.review = Some(Review { pane, tie, revision, focus, name, path, prefs, topics, positions, rows, retired, batch: Default::default(), all: false, selected: None, asking: None, now, failed });
+        self.review = Some(Review {
+            pane, tie, revision, focus, name, path, prefs, topics, positions, rows, offers, retired,
+            identity: Default::default(), batch: Default::default(), all: false, selected: None, asking: None, now, failed,
+        });
         cx.notify();
     }
 
@@ -263,6 +312,12 @@ impl Workspace {
         };
         if matches!(action, Action::Reload) {
             self.load_review(card.pane, card.tie, window, cx);
+            return;
+        }
+        if matches!(action, Action::Topics) {
+            self.close_review(window, cx);
+            self.open_assistant_notes_in(card.tie.assistant, super::assistant_notes::View::Decisions,
+                Some(&card.tie.project), window, cx);
             return;
         }
         if card.failed {
@@ -305,6 +360,44 @@ impl Workspace {
                 self.review = Some(card);
                 cx.notify();
                 return;
+            }
+            Action::Source(i) | Action::OfferSource(i) => {
+                let shown = match action {
+                    Action::Source(_) if card.selected == Some(i) => card.rows.get(i).map(|row| &row.note),
+                    Action::OfferSource(_) if matches!(card.asking, Some(Action::Offer(j)) if j == i) => card.offers.get(i),
+                    _ => None,
+                };
+                let book = memory.inspect();
+                let Some(one) = shown.filter(|one| readable(&book) && book.get(&one.id) == Some(*one)
+                    && card.same_topics(&book, &at)) else {
+                    self.load_review(card.pane, card.tie, window, cx);
+                    return;
+                };
+                self.close_review(window, cx);
+                self.open_assistant_notes_in(card.tie.assistant, super::assistant_notes::View::Decisions,
+                    Some(&card.tie.project), window, cx);
+                self.return_to_decision(one, window, cx);
+                return;
+            }
+            Action::AskOffer(i) if card.offers.get(i).is_some() && card.selected.is_none() && !card.batch.confirming => {
+                card.asking = Some(Action::Offer(i));
+                self.review = Some(card);
+                cx.notify();
+                return;
+            }
+            Action::Accept(i) | Action::Reject(i) | Action::DelayOffer(i) => {
+                memory.change(|book, now| {
+                    let stale = || crate::assistant_memory::Fault::Stale { revision: card.revision };
+                    let (fresh, _, _) = self.review_anchor(card.pane, &card.tie, cx)
+                        .filter(|(_, _, revision)| *revision == card.revision).ok_or_else(stale)?;
+                    if !matches!(card.asking, Some(Action::Offer(j)) if j == i)
+                        || !card.same_topics(book, &fresh) || Preferences::read(&card.path).ok().as_ref() != Some(&card.prefs)
+                    {
+                        return Err(stale());
+                    }
+                    let one = card.offers.get(i).ok_or_else(stale)?;
+                    resolve_offer(book, &fresh, one, action, &card.prefs, &card.path, now)
+                }).map_err(|_| ())
             }
             Action::AskRestore(i) if card.retired.get(i).is_some() && card.selected.is_none() && !card.batch.confirming => {
                 card.asking = Some(Action::Restore(i));
@@ -392,15 +485,21 @@ impl Workspace {
                         || Preferences::read(&card.path).ok().as_ref() != Some(&card.prefs) {
                         return Err(Fault::Stale { revision: one.revision });
                     }
-                    if !row.reviewed && row.peer.is_some() && !candidates(book, &fresh, &card.prefs, now).iter()
+                    if !row.reviewed && !row.sleeping && row.peer.is_some() && !candidates(book, &fresh, &card.prefs, now).iter()
                         .any(|current| current.note == *one && current.peer == row.peer)
                     {
                         return Err(Fault::Stale { revision: one.revision });
                     }
                     match action {
-                        Action::Reopen if row.reviewed => {
+                        Action::Later if row.due && card.asking.is_none() => {
+                            card.prefs.defer(&card.path, one, now).map_err(|_| Fault::Stale { revision: one.revision })
+                        }
+                        Action::Reopen if row.reviewed || row.sleeping => {
                             let mut next = card.prefs.clone();
                             next.kept.remove(&receipt(one));
+                            if let Some(entries) = next.delays.get_mut(one.project.as_str()) {
+                                entries.remove(&receipt(one));
+                            }
                             next.scans.remove(one.project.as_str());
                             card.prefs.replace(&card.path, &next).map_err(|_| Fault::Stale { revision: one.revision })
                         }
@@ -429,13 +528,14 @@ impl Workspace {
             card.topics = None;
             card.positions.clear();
             card.rows.clear();
+            card.offers.clear();
             card.retired.clear();
             card.selected = None;
             self.review = Some(card);
             cx.notify();
             return;
         }
-        if matches!(action, Action::Forget | Action::Retire | Action::Restore(_)) {
+        if matches!(action, Action::Accept(_) | Action::Reject(_) | Action::Forget | Action::Retire | Action::Restore(_)) {
             self.assistants.forget_decisions();
             self.notes_reload();
             self.mend_waiting_hand_offs();

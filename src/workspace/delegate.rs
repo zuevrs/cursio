@@ -739,7 +739,6 @@ impl Workspace {
     }
 
     pub(super) fn delegate_follow_here(&self, pane: PaneId, source: &crate::assistant_tasks::follow::FollowSource, cx: &gpui_kit::App) -> bool {
-        use crate::assistant_tasks::evidence::Reach;
         let people = self.delegate.stores.people.read();
         let Some(tie) = self.tie_of_pane(pane, &people, cx) else { return false };
         if tie.assistant.as_str() != source.owner || !tie.host.is_empty() || !tie.account.is_empty()
@@ -756,8 +755,8 @@ impl Workspace {
         let Some(report) = task.follow_result(&source.thread, key) else { return false };
         let (_, words) = row_words(report.kind, &report.text, report.cut);
         task.owner == tie.assistant && task.project == tie.project && task.caller.binding == tie.binding
-            && self.delegate_parent_from(&task.caller, &people, cx) == Some(pane)
-            && current_report(task, &report.link) && self.delegate.stores.people.still(task).is_ok()
+            && self.task_recipient(&people, task, cx) == Some(pane)
+            && current_report(task, &report.link)
             && crate::sha256::hex(words.as_bytes()) == source.revision
     }
 
@@ -1568,24 +1567,8 @@ impl Workspace {
             let _ = back.send(Err(nothing(tr_f!("{agent} cannot be started as a Thread here", agent = job.agent))));
             return;
         };
-        let Some(card) = crate::vendors::by_key(&job.agent) else {
-            let _ = back.send(Err(nothing(tr_f!("{agent} is not an agent that Cursio knows", agent = job.agent))));
-            return;
-        };
-        let mode = match Cards::mode_for(&job.agent, job.access) {
-            Ok(mode) => mode.id,
-            Err(why) => {
-                let _ = back.send(Err(nothing(why)));
-                return;
-            }
-        };
-        let start = crate::agents::StartLine::Thread(entry.start_line());
-        let line = match crate::profiles::line_with(start, card, job.model.as_deref(), None, Some(mode)) {
-            // Keep the exact mode on the line for the power check. Only a task that was approved for editing may use the adapter's other preset id.
-            Ok((line, true)) if job.access == Access::Edit && card.spec().acp_quirks.task_edit_alias(mode).is_some() => {
-                line.replacen(" -- ", " --task-edit -- ", 1)
-            }
-            Ok((line, _)) => line,
+        let line = match questions::worker_line(&job.agent, job.model.as_deref(), job.access, entry.start_line()) {
+            Ok(line) => line,
             Err(why) => {
                 let _ = back.send(Err(nothing(why)));
                 return;
@@ -1662,6 +1645,7 @@ impl Workspace {
             let stopped = stopped_job(task).is_some_and(|row| row.key == job.key && row.link == job.link
                 && row.kind == job.kind && row.text == job.text && !job.cut);
             (result || stopped) && task.caller == job.to && task.title == job.title
+                && self.task_recipient(&people, task, cx) == Some(parent)
                 && people.sole_holder_of(&job.to.thread).is_some_and(|(owner, binding)| {
                     crate::assistant_tasks::recover::supervised_by(task, &owner.id, binding)
                 })
@@ -1790,7 +1774,7 @@ impl Workspace {
             }
             // Exit can erase the card without answering it. Let finish withdraw
             // the persisted request in the same write as the blocker.
-            if let Some(card) = one.asked.observe(log.asked(), !log.over && (log.ready || log.working.is_some())) {
+            if let Some(card) = one.asked.snapshot(log.asked(), !log.over && (log.ready || log.working.is_some()), log.working.is_some() || turn.how.is_some()) {
                 events.push((one.link.clone(), DelegateEvent::Card { id: one.op.clone(), key: one.report_key.clone(), pane: one.pane, card }));
             }
             // A successful footer while the book still waits would be recorded as blocked.
@@ -2142,7 +2126,7 @@ impl Workspace {
                 self.delegate.live.retain(|one| one.op != id || (!one.ended && one.pane == helper && one.report_key == key));
             }
             if live && !self.delegate.live.iter().any(|one| one.op == id) {
-                self.delegate.live.push(Live { report_key: id.report_key(round), op: id, pane: helper, link, worked: false, asked: questions::Watch::default(), ended: false });
+                self.delegate.live.push(Live { report_key: id.report_key(round), op: id.clone(), pane: helper, link, worked: false, asked: questions::Watch::reattached(tasks.get(&id).is_some_and(|task| task.phase == Phase::NeedsAnswer)), ended: false });
                 watch = true;
             }
         }

@@ -29,7 +29,7 @@ pub(super) mod profiles_card;
 pub(super) mod rows;
 
 use crate::agents::recovery::login::{StatusRead, current_status};
-use crate::agents::recovery::login::installation::{Profile, Program};
+use crate::agents::recovery::login::installation::{Profile, Program, live_status};
 
 const MOST_CONCURRENT_CHECKS: usize = 4;
 
@@ -248,6 +248,23 @@ impl CataloguePage {
         self.merged.entries.iter().find(|entry| entry.id == id)
     }
 
+    pub(super) fn invalidate_login(&mut self, product: crate::sessions::Product) {
+        self.login_epoch = std::rc::Rc::new(());
+        // A batch already running must discard its pre-login reply.
+        let _ = self.status_read.request(true);
+        for entry in self.merged.entries.iter().filter(|entry| account_row::product_of(entry) == Some(product)) {
+            self.statuses.remove(&entry.id);
+            self.checked.remove(&entry.id);
+            catalogue::forget_login(entry);
+        }
+    }
+
+    pub(super) fn account_program(&self, product: crate::sessions::Product) -> &[String] {
+        self.merged.entries.iter()
+            .find(|entry| !entry.own && account_row::product_of(entry) == Some(product))
+            .map_or(&[], |entry| entry.command.as_slice())
+    }
+
     /// What it takes to ask the agent of `product` one thing out of the way of the window: the words of its command and how it is started, from the entry a Thread starts it by (the
     /// built-in one before an agent of your own with the same name). The reason in a line where the list has none for it or its program is not found.
     pub(super) fn launch_for(&self, product: crate::sessions::Product) -> Result<(Vec<String>, catalogue::Launch), String> {
@@ -255,6 +272,10 @@ impl CataloguePage {
         let entry = entry.ok_or_else(|| tr!("it is not in the list of agents").to_string())?;
         Ok((entry.command.clone(), catalogue::launch_of(entry, &crate::agents::search_dirs_within(), &self.by_shell)?))
     }
+}
+
+fn status_command(program: &std::path::Path, args: &[&str]) -> (crate::firstrun::Ran, String) {
+    crate::firstrun::run_said(program, args, std::time::Duration::from_secs(8))
 }
 
 impl SettingsView {
@@ -495,7 +516,6 @@ impl SettingsView {
         }
         self.catalogue.status_read = StatusRead::Running;
         let base = self.accounts_base();
-        let home = crate::procinfo::home();
         let project = self.front.as_ref().map(|front| front.root.clone());
         let asked_in = project.clone();
         self.catalogue._status = Some(cx.spawn(async move |this, cx| {
@@ -507,10 +527,9 @@ impl SettingsView {
                         // This command inherits the default environment. It cannot
                         // report on a profile selected for a different launch.
                         let managed = || product.is_some_and(|of| !crate::accounts::profile_matches(&base, of, project.as_deref(), None));
-                        let file = Program::at(&program);
-                        let answer = file.as_ref().filter(|_| !managed())
-                            .and_then(|_| crate::firstrun::ask_signed_in_of(agent, &program, home.as_deref()));
-                        let answer = answer.filter(|_| file.is_some_and(|asked| asked.still_at(&program)));
+                        let answer = if managed() { None } else {
+                            live_status(&program, &crate::firstrun::check_of(agent), status_command)
+                        };
                         (id, program, managed(), answer)
                     })
                 })
@@ -696,8 +715,11 @@ impl SettingsView {
     fn catalogue_spawn_check(&mut self, entry: Entry, recovery: Option<super::accounts_page::Recovery>, cx: &mut Context<Self>) {
         let id = entry.id.clone();
         let by_shell = self.catalogue.by_shell.clone();
-        // The agent's own command having said so, and the person's home: what the window knows without a look at a disk.
-        let (said_so, home) = (self.catalogue.statuses.get(&id).copied().flatten() == Some(true), crate::procinfo::home());
+        // A custom adapter may use a different installation. Only ask
+        // the built-in CLI on an explicit check of its default login.
+        let card = crate::vendors::by_name(&entry.name).map(|vendor| vendor.spec())
+            .filter(|spec| !entry.own && self.config.program_of(spec.key).is_none_or(|line| catalogue::program_words(line).is_err()))
+            .map(|spec| (spec.tui_binary, spec.first_screen.signed_in));
         let own = id.clone();
         let started = self.catalogue.login_epoch.clone();
         let base = self.accounts_base();
@@ -713,7 +735,6 @@ impl SettingsView {
                         // The folders that programs are looked for in are named, and a sign of the agent on this Mac is looked for, here and not on the thread that draws the window: a home or a folder
                         // on a share that is gone holds each look for half a minute and more, and the press that began this check must not wait for it.
                         let dirs = agents::search_dirs();
-                        // A sign of it on this Mac (a file, a variable), or the agent's own command having said so: Check then takes an agent that lists its ways to sign in for one that is signed in.
                         let profile = product.and_then(|of| crate::accounts::active_env_for_in(&base, of, project.as_deref(), 0));
                         let folder = profile.as_ref().map(|(_, dir)| dir.as_path());
                         let original = Profile::at(folder);
@@ -725,7 +746,16 @@ impl SettingsView {
                         if !matches() {
                             return None;
                         }
-                        let signed_here = profile.is_none() && (said_so || catalogue::signed_in_evidence(&entry, home.as_deref()));
+                        let signed_here = profile.is_none() && card.is_some_and(|(binary, check)| {
+                            if check.command.is_none() {
+                                return catalogue::signed_in_evidence(&entry, crate::procinfo::home().as_deref());
+                            }
+                            agents::find(binary, &dirs)
+                                .and_then(|path| live_status(&path, &check, status_command)) == Some(true)
+                        });
+                        if !matches() {
+                            return None;
+                        }
                         let asked = std::cell::OnceCell::new();
                         let checked = catalogue::check(&entry, &dirs, &by_shell, signed_here, &|launch| {
                             asked.get_or_init(|| Program::at(&launch.program));
@@ -753,6 +783,8 @@ impl SettingsView {
                     && this.catalogue.seen.get(&own).is_some_and(|seen| *seen != State::NotFound)
                     && std::rc::Rc::ptr_eq(&started, &this.catalogue.login_epoch)
                 {
+                    // An older status must not override this scoped handshake.
+                    this.catalogue.statuses.remove(&own);
                     if default_login {
                         catalogue::remember(&entry, &checked);
                     }

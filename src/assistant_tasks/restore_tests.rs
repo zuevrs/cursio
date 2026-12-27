@@ -213,6 +213,10 @@ fn link_repair_leaves_a_reassigned_conversation_alone_and_repairs_its_peer() {
     let old = rig.waiting_as(&offer);
     people.close_binding(&rig.world.owner, &original).unwrap();
     let replacement = people.bind(&rig.world.owner, Part::Talks, &project, &who).unwrap();
+    assert!(people.attach_conversation(&rig.world.owner, &replacement, &offer.caller.thread).is_err());
+    // Retired local sessions stay reserved. Open the sibling under a
+    // different provider session, as the real binding store requires.
+    offer.caller.thread = "reopened-review".into();
     people.attach_conversation(&rig.world.owner, &replacement, &offer.caller.thread).unwrap();
     assert_ne!(original, replacement);
     offer.caller.binding = Some(replacement);
@@ -230,6 +234,23 @@ fn link_repair_leaves_a_reassigned_conversation_alone_and_repairs_its_peer() {
     assert!(rig.world.read_people().owner_of_task(old.as_str()).is_none());
     assert!(rig.dispatcher("again").restore_window().unwrap().linked.is_empty());
     assert_eq!(rig.agents.seen().len(), starts);
+
+    // The closed caller cannot pass its private result to the sibling.
+    rig.world.tasks.change(|book, now| {
+        for id in [&old, &current] {
+            book.finish(id, super::deliver::Ending::Done, id.as_str(), now, None)?;
+        }
+        Ok(())
+    }).unwrap();
+    let sweep = rig.dispatcher("delivery").deliver_owed().unwrap();
+    assert_eq!(sweep.waiting, vec![old.clone()]);
+    assert_eq!(sweep.delivered, vec![current.clone()]);
+    assert_eq!(rig.op(&old).delivery, super::record::Delivery::Owed);
+    assert!(rig.dispatcher("retry").deliver_owed().unwrap().delivered.is_empty());
+    let heard = rig.parent.heard();
+    assert_eq!(heard.len(), 1);
+    assert_eq!(heard[0].task, current);
+    assert_eq!(heard[0].to, offer.caller.thread);
 }
 
 #[test]
@@ -256,4 +277,47 @@ fn the_loss_of_one_worker_with_an_open_request_survives_multiple_reopens() {
     assert_eq!(missing_row(&rig.op(&id)), Some(row));
     assert_eq!(rig.op(&other), sibling);
     assert!(rig.agents.answers().is_empty() && rig.agents.messages().is_empty());
+}
+
+#[test]
+fn an_unbound_result_cannot_enter_a_newly_registered_conversation() {
+    use crate::assistants::{agent::Part, binding::Identity};
+
+    let rig = Rig::new("claimed-address");
+    let people = &rig.world.people;
+    let project = crate::assistants::id::ProjectId::of("", &rig.world.root);
+    let (id, _) = rig.running("prior");
+    let caller = rig.op(&id).caller;
+    assert!(caller.binding.is_none());
+    let who = Identity { host: caller.host.clone(), agent: caller.agent.clone(), account: super::fixtures::ACCOUNT.into() };
+    let original = people.bind(&rig.world.owner, Part::Talks, &project, &who).unwrap();
+    people.attach_conversation(&rig.world.owner, &original, &caller.thread).unwrap();
+    rig.world.tasks.change(|book, now| book.finish(&id, super::deliver::Ending::Done, "saved", now, None)).unwrap();
+    let check = |run: &str| {
+        assert_eq!(rig.dispatcher(run).deliver_owed().unwrap().waiting, vec![id.clone()]);
+        assert!(rig.parent.heard().is_empty());
+    };
+    check("open");
+    people.close_binding(&rig.world.owner, &original).unwrap();
+    check("closed");
+}
+
+#[test]
+fn revoked_read_access_blocks_a_saved_result_before_the_parent_is_contacted() {
+    let rig = Rig::new("owed-read");
+    let (id, _) = rig.running("compare");
+    rig.world.tasks.change(|book, now| {
+        book.finish(&id, super::deliver::Ending::Done, "private findings", now, None)?;
+        Ok(())
+    }).unwrap();
+    let before = rig.op(&id);
+    let seen = rig.world.read_people().get(&before.owner).unwrap().revision;
+    rig.world.people.revoke_project(&before.owner, seen, &before.project).unwrap();
+    for run in ["restart", "reopen"] {
+        let next = rig.dispatcher(run);
+        next.restore_window().unwrap();
+        assert_eq!(next.deliver_owed().unwrap().waiting, vec![id.clone()]);
+        assert!(rig.parent.heard().is_empty());
+        assert_eq!(rig.op(&id), before);
+    }
 }

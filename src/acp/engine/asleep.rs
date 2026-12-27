@@ -436,7 +436,11 @@ mod transport_tests {
         talk.up();
         send(&mut talk, "inspect");
         talk.update(said("fragment"));
+        talk.update(crate::acp::tests::call("read-path", "Inspect", "read", "in_progress"));
+        send(&mut talk, "review later");
+        assert_eq!(talk.engine.queued_words(), ["review later"]);
         talk.ev(Ev::Gone(None));
+        assert_eq!(talk.engine.queued_words(), ["review later"]);
         let events = talk.heard();
         assert!(events.iter().any(|e| matches!(e, chat::Event::Said { text, .. } if text == "fragment")));
         assert!(!events.iter().any(|e| matches!(e, chat::Event::Done { how: chat::How::Fine, .. })));
@@ -471,6 +475,34 @@ mod transport_tests {
             assert!(back.engine.is_at_rest());
         }
         assert_eq!(prompts_sent(&talk), ["inspect"]);
+    }
+
+    #[test]
+    fn late_replay_cannot_take_the_first_chunk_of_a_fresh_send() {
+        let mut back = Talk::new(Options { resume: Some("s1".into()), ..chatty() });
+        up_with(&mut back, json!({"loadSession":true}));
+        let load = last_id(&back);
+        let chunk = |turn: &str, words: &str| {
+            let mut update = said(words);
+            update["turnId"] = json!(turn);
+            update
+        };
+        in_session(&mut back, "s1", chunk("previous", "partial"));
+        in_session(&mut back, "s1", chunk("later", "another"));
+        back.hears(json!({"jsonrpc":"2.0","id":load,"result":{}}));
+        assert!(prompts_sent(&back).is_empty());
+        back.heard();
+        send(&mut back, "resume work");
+        let mut thought = chunk("previous", "late thought");
+        thought["sessionUpdate"] = json!("agent_thought_chunk");
+        back.update(thought);
+        back.update(chunk("previous", "late answer"));
+        back.update(chunk("current", "fresh"));
+        assert_eq!(back.engine.agent_turn_id.as_deref(), Some("current"));
+        let events = back.heard();
+        assert!(events.iter().any(|e| matches!(e, chat::Event::Said { text, .. } if text == "fresh")));
+        assert!(!events.iter().any(|e| matches!(e, chat::Event::Said { text, .. } if text == "late answer")));
+        assert_eq!(prompts_sent(&back), ["resume work"]);
     }
 
     #[test]

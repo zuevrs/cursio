@@ -143,7 +143,7 @@ impl std::fmt::Display for Mismatch {
     }
 }
 
-pub(super) fn valid_session(session: &str) -> bool {
+pub(crate) fn valid_session(session: &str) -> bool {
     session_name::valid(session, MOST_CONVERSATION)
 }
 

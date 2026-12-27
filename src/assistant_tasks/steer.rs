@@ -122,6 +122,10 @@ impl Dispatcher<'_> {
         {
             return Err(Refused::Isolation(format!("the Worktree {} that was made for this task is not there any more", place.name)));
         }
+        // The finder may have outlived the caller binding or project.
+        if !self.return_allowed(&op) {
+            return Err(Refused::ForeignThread);
+        }
         let sending = match self.tasks.change(|book, now| {
             let current = book.get(ask.id).ok_or_else(|| Fault::Unknown(ask.id.clone()))?;
             // The finder may block while a card is answered or a retry finishes.
@@ -241,11 +245,7 @@ impl Dispatcher<'_> {
             if task.id.report_key(task.round) != key || !matches!(task.phase, super::phase::Phase::Running | super::phase::Phase::NeedsAnswer) {
                 return Ok(None);
             }
-            if task.host != link.host || task.executor.agent != link.agent
-                || task.child.as_ref().is_none_or(|child| child.native != link.thread)
-                || book.all().iter().any(|other| other.id != *id && other.host == link.host && other.executor.agent == link.agent
-                    && other.child.as_ref().is_some_and(|child| child.native == link.thread))
-            {
+            if task.stopping.is_some() || !book.owns_card(id, link) {
                 return Err(Fault::NoQuestion);
             }
             // Only retire open cards. A send whose outcome is unknown still

@@ -1768,6 +1768,9 @@ impl ChatView {
     pub(super) fn detach(&mut self, at: usize, cx: &mut Context<Self>) {
         if at < self.files.len() {
             let file = self.files.remove(at);
+            if self.files.is_empty() {
+                self.handover_check = None;
+            }
             // The card of a file that was not there is taken off with it: the message may go again (`draft_missing`).
             self.missing.forget(&file.path);
             let left = self.files.iter().map(|left| left.path.clone()).collect();

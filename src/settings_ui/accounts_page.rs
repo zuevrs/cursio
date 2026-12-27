@@ -78,6 +78,7 @@ pub(super) struct Seen {
     stale: std::collections::HashSet<PathBuf>,
     /// Folder identities from the snapshot that supplied the rows. No stat on each paint.
     identities: HashMap<PathBuf, Profile>,
+    selected: HashMap<Product, Profile>,
     sign_outs: HashMap<PathBuf, sign_out::Step>,
 }
 
@@ -165,20 +166,21 @@ impl SettingsView {
         #[cfg(all(test, feature = "offscreen"))]
         let held = self.accounts_page.held.clone();
         self.accounts_page.reading = Some(cx.spawn(async move |this, cx| {
-            let (read, pending, stale, identities) = cx
+            let (read, pending, stale, identities, selections) = cx
                 .background_executor()
                 .spawn(async move {
                     let read = read_all(&base);
                     let mut identities = HashMap::new();
+                    let mut selections = HashMap::new();
                     let mut pending = HashMap::new();
                     let mut stale = std::collections::HashSet::new();
                     for agent in &read {
-                        let selected = std::cell::OnceCell::new();
+                        let selected = selection(&base, agent.product, project.as_deref());
+                        selections.insert(agent.product, selected);
                         for row in &agent.rows {
                             let folder = &row.info.dir;
                             identities.insert(folder.clone(), Profile::at(Some(folder)));
                             if let Some(attempt) = reminder::load(&base, accounts::product_slug(agent.product), folder) {
-                                let selected = *selected.get_or_init(|| selection(&base, agent.product, project.as_deref()));
                                 if !attempt.current(folder, selected) {
                                     stale.insert(folder.clone());
                                 }
@@ -191,7 +193,7 @@ impl SettingsView {
                     if let Some(wait) = held {
                         let _ = wait.await;
                     }
-                    (read, pending, stale, identities)
+                    (read, pending, stale, identities, selections)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -200,9 +202,29 @@ impl SettingsView {
                     this.accounts_read(cx);
                     return;
                 }
+                // A catalogue answer is local to the account that was
+                // selected when the adapter was asked. Reopening Settings
+                // may recover a default answer from the process cache.
+                for (&product, &selected) in &selections {
+                    let prior = this.accounts_page.selected.get(&product).copied().unwrap_or_default();
+                    if prior != selected {
+                        this.catalogue.invalidate_login(product);
+                    }
+                }
+                this.accounts_page.selected = selections;
                 if this.accounts_page.read.as_ref() != Some(&read) || this.accounts_page.sign_in != pending
                     || this.accounts_page.stale != stale || this.accounts_page.identities != identities
                 {
+                    // A confirmation and the result of a previous logout
+                    // belong to the folder that was displayed at the time.
+                    let page = &mut this.accounts_page;
+                    let old_ids = &page.identities;
+                    let old_logins = &page.sign_in;
+                    page.sign_outs.retain(|dir, step| {
+                        matches!(step, sign_out::Step::Asking { .. })
+                            || (old_ids.get(dir) == identities.get(dir) && identities.contains_key(dir)
+                                && old_logins.get(dir) == pending.get(dir))
+                    });
                     this.accounts_page.identities = identities;
                     this.accounts_page.stale = stale;
                     this.accounts_page.sign_in = pending;
@@ -315,7 +337,7 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        let Some((sign_in, attempt)) = account_row::sign_in(product, dir).and_then(|login| {
+        let Some((sign_in, attempt)) = account_row::sign_in(product, dir, self.catalogue.account_program(product)).and_then(|login| {
             let attempt = reminder::start(&base, slug, dir, login.runs, selected, expected)?;
             Some((login, attempt))
         }) else {
@@ -330,6 +352,7 @@ impl SettingsView {
         self.account_switch_cancel(cx);
         self.accounts_page.sign_outs.remove(dir);
         self.accounts_page.stale.remove(dir);
+        self.catalogue.invalidate_login(product);
         self.accounts_page.sign_in.insert(dir.to_owned(), (product, attempt));
         self.accounts_read_again(cx);
         cx.notify();
@@ -339,7 +362,7 @@ impl SettingsView {
     /// `Sign out` on an account. Where the agent signs out on its own screen or with a line of its own program, one press types that in a new tab for the person to run, as `Sign in again` does.
     /// Where Cursio signs out itself, over the agent's own protocol, the first press asks (the line under the account says what the next one does, and `Cancel` takes it back) and the second signs
     /// out. A press while the agent is being asked does nothing.
-    fn account_sign_out(&mut self, product: Product, profile: &str, dir: &std::path::Path, cx: &mut Context<Self>) {
+    fn account_sign_out(&mut self, product: Product, profile: &str, dir: &std::path::Path, shown: Profile, cx: &mut Context<Self>) {
         if self.page != Page::Agents || self.catalogue.agent_page.picked_vendor() != Some(product.spec().id)
             || !self.account_names(product).iter().any(|info| info.profile == profile && info.dir == dir)
         {
@@ -347,17 +370,27 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        let Some(plan) = sign_out::plan_for(crate::os_shell::typed_form(), product, dir) else { return };
+        let current = self.accounts_page.identities.get(dir).copied().unwrap_or(shown);
+        let expected = self.accounts_page.sign_in.get(dir).map(|(_, attempt)| *attempt);
+        if !current.confirmed(shown, dir)
+            || reminder::load(&self.accounts_base(), accounts::product_slug(product), dir) != expected
+        {
+            self.account_sign_out_cancel(dir, cx);
+            self.accounts_read_again(cx);
+            return;
+        }
+        let Some(plan) = sign_out::plan_for_program(crate::os_shell::typed_form(), product, dir, self.catalogue.account_program(product)) else { return };
         let asking = matches!(self.accounts_page.sign_outs.get(dir), Some(sign_out::Step::Asking { .. }));
         let sure = matches!(self.accounts_page.sign_outs.get(dir), Some(sign_out::Step::Sure));
         match plan {
             _ if asking => {}
             sign_out::Plan::Type(tab) => {
+                self.catalogue.invalidate_login(product);
                 self.accounts_page.sign_outs.insert(dir.to_path_buf(), sign_out::Step::Said { words: tab.then.clone(), failed: false });
                 cx.emit(SettingsEvent::TypeInNewTab(tab.line));
                 cx.notify();
             }
-            sign_out::Plan::Ask { typed } if sure => self.account_sign_out_ask(product, profile.to_string(), dir.to_path_buf(), typed, cx),
+            sign_out::Plan::Ask { typed } if sure => self.account_sign_out_ask(product, profile.to_string(), dir.to_path_buf(), typed, shown, cx),
             sign_out::Plan::Ask { .. } => {
                 self.accounts_page.sign_outs.insert(dir.to_path_buf(), sign_out::Step::Sure);
                 cx.notify();
@@ -375,7 +408,7 @@ impl SettingsView {
 
     /// Asks the agent to sign out of the account whose folder is `dir`, out of the way of the window, and says what came of it. Where the agent cannot be run, does not say it can or says no, the line is
     /// typed in a new tab instead (and the line under the account gives only the next step), so that the press never ends with nothing to do.
-    fn account_sign_out_ask(&mut self, product: Product, profile: String, dir: PathBuf, typed: sign_out::Tab, cx: &mut Context<Self>) {
+    fn account_sign_out_ask(&mut self, product: Product, profile: String, dir: PathBuf, typed: sign_out::Tab, shown: Profile, cx: &mut Context<Self>) {
         use crate::acp::SignedOut;
         let (agent, Some(var)) = (product.name(), accounts::env_var(product)) else { return };
         let before = self.accounts_page.sign_in.get(&dir).copied();
@@ -385,11 +418,30 @@ impl SettingsView {
             let said = match launched {
                 Ok((command, launch)) => {
                     let within = launch.within() + SIGN_OUT_WITHIN;
-                    Ok(cx.background_executor().spawn(async move { crate::acp::sign_out_within(&command, &launch, (var, &folder), within) }).await)
+                    let Some(result) = cx.background_executor().spawn(async move {
+                        shown.matches(Some(&folder)).then(|| crate::acp::sign_out_within(&command, &launch, (var, &folder), within))
+                    }).await else {
+                        let _ = this.update(cx, |this, cx| {
+                            this.accounts_page.sign_outs.remove(&dir);
+                            this.accounts_read_again(cx);
+                            cx.notify();
+                        });
+                        return;
+                    };
+                    Ok(result)
                 }
                 Err(why) => Err(why),
             };
             let _ = this.update(cx, |this, cx| {
+                if !shown.matches(Some(&dir)) || this.accounts_page.sign_in.get(&dir).copied() != before {
+                    this.accounts_page.sign_outs.remove(&dir);
+                    this.accounts_read_again(cx);
+                    cx.notify();
+                    return;
+                }
+                if matches!(&said, Ok(SignedOut::Done)) {
+                    this.catalogue.invalidate_login(product);
+                }
                 let step = match said {
                     Ok(SignedOut::Done) => {
                         if let Some((of, attempt)) = before
@@ -496,7 +548,7 @@ impl SettingsView {
         );
         // `Sign out` stands beside it where the agent's card knows a way to do it; where Cursio asked and waits for the second press, `Cancel` stands before it and `Sign in again` gives way: the
         // question is only whether to sign out.
-        let plan = sign_out::plan_for(crate::os_shell::typed_form(), product, &dir);
+        let plan = sign_out::plan_for_program(crate::os_shell::typed_form(), product, &dir, self.catalogue.account_program(product));
         let sure = matches!(step, Some(sign_out::Step::Sure));
         let out = plan.as_ref().map(|_| {
             let out_name = format!("accounts-sign-out-{at}");
@@ -506,7 +558,7 @@ impl SettingsView {
                 .disabled(busy)
                 .on_click({
                     let (dir, profile) = (dir.clone(), info.profile.clone());
-                    cx.listener(move |this, _: &ClickEvent, _, cx| this.account_sign_out(product, &profile, &dir, cx))
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.account_sign_out(product, &profile, &dir, shown, cx))
                 });
             named(if sure { button.danger() } else { button }, move || out_name)
         });

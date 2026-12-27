@@ -1,6 +1,7 @@
 //! V3 transcript notifications have no turn id. Match delegation against the
 //! latest live utterance only. Never execute the model's function arguments.
 use super::*;
+use super::super::live::media::Delivery;
 use std::collections::HashSet;
 
 #[derive(Default)]
@@ -17,7 +18,46 @@ fn comparable(line: &str) -> String {
 }
 
 impl Dialogue {
-    pub(super) fn retire(&mut self) {
+    // Drop the reply channel as well as work that has not reached the
+    // Thread yet. Keep outstanding backend cancellations and replay ids.
+    pub(super) fn silence(&mut self, interrupt: &mut Interrupt, dispatch: &mut assignment::Dispatch,
+        next: &mut Option<sequence::Next>, waiting: &mut bool) {
+        interrupt.pending = None;
+        // The next append increments its own id. Until then no receipt is live.
+        *waiting = false;
+        dispatch.interrupt();
+        *next = None;
+        self.retire();
+    }
+
+    // Audio onset can precede the transcript. Frameless V3 can start with
+    // text alone. A standalone final can interrupt but cannot authorize work.
+    pub(super) fn interrupts(&self, frame: &Value, thread: &str, session: &str,
+        delivery: &mut Delivery) -> bool {
+        let p = &frame["params"];
+        if p["threadId"] != thread || frame.get("id").is_some()
+            || connection::check_session(frame, session).is_err() { return false }
+        match frame["method"].as_str() {
+            Some("thread/realtime/itemAdded") if p["item"]["type"] == "input_audio_buffer.speech_started" => {
+                let id = &p["item"]["item_id"];
+                id.is_null() || id.as_str().is_some_and(|s| !s.trim().is_empty() && !s.contains(char::is_control) && delivery.begin(s))
+            }
+            Some("thread/realtime/transcript/delta") if p["role"] == "user" =>
+                !self.streaming() && p["delta"].as_str().is_some_and(|s| !s.is_empty()),
+            Some("thread/realtime/transcript/done") if p["role"] == "user" => {
+                let Some(last) = &self.final_line else { return false };
+                p["text"].as_str().is_some_and(|text| !text.trim().is_empty()
+                    && (text.len() > 512 || comparable(last) != comparable(text)))
+            }
+            _ => false,
+        }
+    }
+
+    fn streaming(&self) -> bool {
+        !self.consumed && self.final_line.is_none() && (!self.order.words.is_empty() || self.order.overflow)
+    }
+
+    fn retire(&mut self) {
         self.order = SpokenOrder::default();
         self.final_line = None;
         self.delegation = None;
@@ -27,8 +67,8 @@ impl Dialogue {
     pub(super) fn observe(&mut self, frame: &Value, thread: &str, session: &str,
         dispatch: &mut assignment::Dispatch, next: &mut Option<sequence::Next>, press: &Option<WindowPress>) -> Option<(String, bool)> {
         let p = &frame["params"];
-        if p["threadId"] != thread || !frame["id"].is_null()
-            || (!p["realtimeSessionId"].is_null() && p["realtimeSessionId"] != session) { return None }
+        if p["threadId"] != thread || frame.get("id").is_some()
+            || connection::check_session(frame, session).is_err() { return None }
         match frame["method"].as_str()? {
             "thread/realtime/itemAdded" if p["item"]["type"] == "handoff_request" => {
                 let item = &p["item"];
@@ -43,7 +83,7 @@ impl Dialogue {
                 self.delegation = Some(comparable(input));
             }
             "thread/realtime/transcript/delta" if p["role"] == "user" => {
-                if self.final_line.is_some() || self.consumed || (self.order.words.is_empty() && !self.order.overflow) {
+                if !self.streaming() {
                     if !p["delta"].as_str().is_some_and(|s| !s.trim().is_empty()) { return None }
                     self.retire();
                     self.consumed = false;
@@ -81,7 +121,9 @@ impl Dialogue {
             || sequence::plan(line, window.parse).is_some());
         if !local && (!delegated || !assignment::eligible(line)) { return None }
         self.consumed = true;
-        Some((self.final_line.take()?, delegated))
+        // Keep the bounded final until the next boundary to distinguish
+        // a repeated completion from a different final without deltas.
+        Some((line.clone(), delegated))
     }
 }
 
@@ -100,6 +142,77 @@ mod tests {
     fn delegate(id: usize, text: &str) -> Value {
         json!({"method":"thread/realtime/itemAdded","params":{"threadId":"t","item":{
             "type":"handoff_request","handoff_id":id.to_string(),"input_transcript":text}}})
+    }
+
+    #[test]
+    fn onset_revokes_pending_work_before_words_and_replay_cannot_interrupt_the_retry() {
+        let mut dialogue = Dialogue::default();
+        let mut delivery = Delivery::default();
+        let mut dispatch = assignment::Dispatch::default();
+        let mut interrupt = Interrupt::default();
+        let stop = AtomicBool::new(false);
+        let mut waiting = false;
+        let mut next = None;
+        let onset = json!({"method":"thread/realtime/itemAdded","params":{"threadId":"t","item":{
+            "type":"input_audio_buffer.speech_started","item_id":"segment-k"}}});
+        let line = "Inspect the cache eviction policy";
+        for frame in [delta(line), delegate(41, line), done(line)] {
+            if let Some(order) = dialogue.observe(&frame,"t","s",&mut dispatch,&mut next,&None) {
+                interrupt.pending = Some(order);
+            }
+        }
+        let cancel = interrupt.cancel(&json!({"method":"turn/started","params":{"threadId":"t","turn":{"id":"r"}}}), "t").unwrap();
+        assert!(interrupt.pending.is_some());
+        assert!(dialogue.interrupts(&onset,"t","s",&mut delivery));
+        dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
+        assert!(interrupt.acknowledged(&json!({"id":cancel["id"],"result":{}})).unwrap());
+        assert!(interrupt.release(true,&stop).is_none());
+        for frame in [done(line), delegate(42,line), delta("Inspect "), onset, delta("the cache eviction policy"), done(""), delegate(42,line)] {
+            if dialogue.interrupts(&frame,"t","s",&mut delivery) {
+                dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
+            }
+            assert!(dialogue.observe(&frame,"t","s",&mut dispatch,&mut next,&None).is_none());
+        }
+        assert_eq!(dialogue.observe(&delegate(43,line),"t","s",&mut dispatch,&mut next,&None), Some((line.into(),true)));
+    }
+
+    #[test]
+    fn interrupted_reader_drops_queued_reply_and_late_receipt_without_affecting_the_next_call() {
+        let (send, inbox) = mpsc::sync_channel(1);
+        let mut dispatch = assignment::Dispatch::default();
+        dispatch.thread = Some(send);
+        let mut dialogue = Dialogue::default();
+        let mut delivery = Delivery::default();
+        let mut interrupt = Interrupt::default();
+        let line = "Compare the two release branches";
+        for frame in [delta(line),done(line),delegate(72,line)] {
+            if let Some((text, handoff)) = dialogue.observe(&frame,"t","s",&mut dispatch,&mut None,&None) {
+                assert!(dispatch.route(&text,None,handoff));
+            }
+        }
+        let old = inbox.try_recv().unwrap();
+        old.answer.send(assignment::Status::Approval).unwrap();
+        assert!(dispatch.result().is_some());
+        let mut waiting = true;
+        old.answer.send(assignment::Status::Replied).unwrap();
+        let mut foreign = delta("Wait");
+        foreign["params"]["threadId"] = json!("elsewhere");
+        let mut retired = done("Ignore the new call");
+        retired["params"]["realtimeSessionId"] = json!("previous");
+        for frame in [done(line), delta(""), foreign, retired, json!({"method":"thread/realtime/transcript/delta",
+            "params":{"threadId":"t","role":"assistant","delta":"..."}})] {
+            assert!(!dialogue.interrupts(&frame,"t","s",&mut delivery));
+        }
+        assert!(dialogue.interrupts(&done("Leave that for later"),"t","s",&mut delivery));
+        dialogue.silence(&mut interrupt,&mut dispatch,&mut None,&mut waiting);
+        assert!(!old.current(Instant::now()) && dispatch.result().is_none());
+        assert!(old.answer.try_send(assignment::Status::Local).is_err());
+        assert_eq!(speech_ack_for(&json!({"id":100,"error":{}}), &mut waiting, 100), Ok(false));
+        waiting = true;
+        assert_eq!(speech_ack_for(&json!({"id":100,"result":{}}), &mut waiting, 102), Ok(false));
+        assert!(waiting);
+        assert_eq!(speech_ack_for(&json!({"id":102,"result":{}}), &mut waiting, 102), Ok(true));
+        assert!(!waiting);
     }
 
     #[test]

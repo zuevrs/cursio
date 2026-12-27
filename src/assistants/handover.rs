@@ -92,6 +92,7 @@ pub struct Preview {
     /// What could not be confirmed of the agent (it may still be used): the card says that the start finds out.
     pub unconfirmed: bool,
     source: Cleared,
+    reviewed: (Cover, Parcel),
     attachments: Option<Vec<Attachment>>,
 }
 
@@ -101,38 +102,116 @@ impl Preview {
     }
 }
 
-/// The displayed path alone cannot distinguish a redirected link or a replacement.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Keep the original open so deleting and recreating a name cannot recycle its
+/// number while a review or a handed draft is live.
+#[derive(Clone, Debug)]
 struct Attachment {
+    selected: File,
     target: std::path::PathBuf,
     identity: (u64, u64),
     modified: std::time::SystemTime,
+    #[cfg(unix)]
+    changed: (i64, i64),
+    _held: std::sync::Arc<std::fs::File>,
+}
+
+impl PartialEq for Attachment {
+    fn eq(&self, other: &Self) -> bool {
+        #[cfg(unix)]
+        if self.changed != other.changed {
+            return false;
+        }
+        self.selected == other.selected && self.target == other.target
+            && self.identity == other.identity && self.modified == other.modified
+    }
+}
+
+impl Eq for Attachment {}
+
+fn inspect(file: &File, source: &Cleared, owner: &super::record::Assistant) -> Option<Attachment> {
+    let path = Path::new(&file.path);
+    if !path.is_absolute() || path.components().any(|part| part == std::path::Component::ParentDir) {
+        return None;
+    }
+    let target = crate::os_fs::canonical(path).ok()?;
+    if !target.starts_with(&source.root)
+        || owner.check_use("", path.parent()?).ok()?.project != source.project
+        || owner.check_use("", target.parent()?).ok()?.project != source.project {
+        return None;
+    }
+    let before = target.symlink_metadata().ok()?;
+    if !before.is_file() || before.len() != file.bytes {
+        return None;
+    }
+    #[cfg(unix)]
+    let identity = crate::os_fs::file_identity(&before)?;
+    #[cfg(windows)]
+    let local = |meta: &std::fs::Metadata| {
+        use std::os::windows::fs::MetadataExt;
+        // Reparse points, offline files and recall-on-access placeholders.
+        meta.file_attributes() & (0x400 | 0x1000 | 0x40000 | 0x400000) == 0
+    };
+    #[cfg(windows)]
+    let identity = {
+        if !local(&before) {
+            return None;
+        }
+        crate::os_query::file_identity(&target)?
+    };
+
+    // A metadata-only lookup can succeed for an unreadable file. Never follow
+    // a link substituted between resolving the selection and opening it.
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(crate::os_fs::O_NONBLOCK | 0x20000000); // O_NOFOLLOW_ANY
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    let mut held = options.open(&target).ok()?;
+    let meta = held.metadata().ok()?;
+    if !meta.is_file() || meta.len() != file.bytes || crate::os_fs::canonical(path).ok()? != target {
+        return None;
+    }
+    #[cfg(unix)]
+    if crate::os_fs::file_identity(&meta)? != identity || crate::os_fs::file_identity(&target.symlink_metadata().ok()?)? != identity {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        if !local(&meta)
+            || crate::os_query::held_identity(&held)? != identity || crate::os_query::file_identity(&target)? != identity {
+            return None;
+        }
+    }
+    if file.bytes > 0 {
+        use std::io::Read;
+        held.read_exact(&mut [0]).ok()?;
+    }
+    let modified = meta.modified().ok()?;
+    if modified != before.modified().ok()? {
+        return None;
+    }
+    #[cfg(unix)]
+    let changed = {
+        use std::os::unix::fs::MetadataExt;
+        (meta.ctime(), meta.ctime_nsec())
+    };
+    Some(Attachment {
+        selected: file.clone(), target, identity, modified,
+        #[cfg(unix)]
+        changed,
+        _held: held.into(),
+    })
 }
 
 fn attachments(parcel: &Parcel, source: &Cleared, owner: &super::record::Assistant) -> Option<Vec<Attachment>> {
-    parcel.files.iter().map(|file| {
-        let path = Path::new(&file.path);
-        if !path.is_absolute() {
-            return None;
-        }
-        let target = crate::os_fs::canonical(path).ok()?;
-        if !target.starts_with(&source.root) {
-            return None;
-        }
-        let parent = target.parent()?;
-        if owner.check_use("", parent).ok()?.project != source.project {
-            return None;
-        }
-        let meta = std::fs::metadata(&target).ok()?;
-        if !meta.is_file() || meta.len() != file.bytes {
-            return None;
-        }
-        #[cfg(unix)]
-        let identity = crate::os_fs::file_identity(&meta)?;
-        #[cfg(windows)]
-        let identity = crate::os_query::file_identity(&target)?;
-        Some(Attachment { target, identity, modified: meta.modified().ok()? })
-    }).collect()
+    parcel.files.iter().map(|file| inspect(file, source, owner)).collect()
 }
 
 /// Why nothing is handed over.
@@ -189,7 +268,7 @@ pub fn show(snapshot: &Snapshot, id: &AssistantId, host: &str, folder: &Path, pa
     }
     let (cover, source, unconfirmed) = cover_now(snapshot, id, host, folder, facts)?;
     let attachments = attachments(&parcel, &source, snapshot.get(id).ok_or(Stop::Changed)?);
-    Ok(Preview { cover, parcel, unconfirmed, source, attachments })
+    Ok(Preview { reviewed: (cover.clone(), parcel.clone()), cover, parcel, unconfirmed, source, attachments })
 }
 
 /// What a press on the card may go on with: the message, the files and the folder that the assistant works in, as they were checked at that moment.
@@ -205,18 +284,49 @@ pub struct Sendable {
 /// The answer to a press on the card: `snapshot` is a read of the file made NOW (not the one the card was made from), and so are `folder` and `facts`. It says yes only for what was shown: the
 /// assistant and what the card said of it are as they were, it may still be used in this folder, and there is something to hand over.
 pub fn confirm(snapshot: &Snapshot, shown: &Preview, host: &str, folder: &Path, facts: &Facts) -> Result<Sendable, Stop> {
+    if shown.cover != shown.reviewed.0 || shown.parcel != shown.reviewed.1 {
+        return Err(Stop::Changed);
+    }
     if shown.parcel.is_empty() {
         return Err(Stop::Empty);
     }
-    let (cover, cleared, unconfirmed) = cover_now(snapshot, &shown.cover.id, host, folder, facts)?;
-    if cover != shown.cover || cleared != shown.source || (unconfirmed && !shown.unconfirmed) {
+    verify(snapshot, shown, host, folder, facts, |_| true)?;
+    Ok(Sendable {
+        to: shown.cover.id.clone(),
+        cleared: shown.source.clone(),
+        message: shown.parcel.message(),
+        files: shown.parcel.files.clone(),
+    })
+}
+
+/// A handed draft can outlive startup. Removing a chip must let the person
+/// recover without silently blessing a replacement of any remaining file.
+pub(crate) fn verify_draft(snapshot: &Snapshot, shown: &Preview, folder: &Path, facts: &Facts, paths: &[String]) -> Result<(), Stop> {
+    // A changed spelling must not turn a reviewed attachment into an
+    // unchecked one. Only deliberate omissions can narrow the original list.
+    let mut selected = shown.reviewed.1.files.iter();
+    for path in paths {
+        if !selected.any(|file| &file.path == path) {
+            return Err(Stop::Changed);
+        }
+    }
+    verify(snapshot, shown, "", folder, facts, |file| paths.contains(&file.path))
+}
+
+fn verify(snapshot: &Snapshot, shown: &Preview, host: &str, folder: &Path, facts: &Facts, retained: impl Fn(&File) -> bool) -> Result<(), Stop> {
+    let (cover, cleared, unconfirmed) = cover_now(snapshot, &shown.reviewed.0.id, host, folder, facts)?;
+    if cover != shown.reviewed.0 || cleared != shown.source || (unconfirmed && !shown.unconfirmed) {
         return Err(Stop::Changed);
     }
     let owner = snapshot.get(&cover.id).ok_or(Stop::Changed)?;
-    let current = attachments(&shown.parcel, &cleared, owner)
-        .ok_or(Stop::Refused(Refused::Place(super::boundary::Denied::NotAllowed)))?;
-    if shown.attachments.as_ref() != Some(&current) {
-        return Err(Stop::Changed);
+    let denied = || Stop::Refused(Refused::Place(super::boundary::Denied::NotAllowed));
+    for original in shown.attachments.as_ref().ok_or_else(denied)? {
+        if retained(&original.selected) {
+            let current = inspect(&original.selected, &cleared, owner).ok_or_else(denied)?;
+            if &current != original {
+                return Err(Stop::Changed);
+            }
+        }
     }
-    Ok(Sendable { to: cover.id, cleared, message: shown.parcel.message(), files: shown.parcel.files.clone() })
+    Ok(())
 }

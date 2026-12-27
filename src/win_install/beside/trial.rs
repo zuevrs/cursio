@@ -24,7 +24,7 @@ pub(super) fn clear(install: &Install) -> io::Result<()> {
     std::fs::remove_file(install.root().join(TRIAL))
 }
 
-fn candidate_id(install: &Install, target: &str) -> io::Result<String> {
+pub(super) fn candidate_id(install: &Install, target: &str) -> io::Result<String> {
     let (disk, file) = recovery::identity(&install.stub())?;
     Ok(format!("trial-1 {disk} {file} {}", recovery::binding(install, target)?))
 }
@@ -35,6 +35,9 @@ pub(super) fn prepare(install: &Install, record: &[u8], target: &str) -> io::Res
     let mut bytes = candidate_id(install, target)?.into_bytes();
     bytes.push(b'\n');
     bytes.extend_from_slice(record);
+    if bytes.len() as u64 > recovery::MAX_RECORD || decode(install, &bytes)?.1.target != target {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
     let path = install.root().join(TRIAL);
     let previous = recovery::read(install, TRIAL)?;
     if let Some(failed) = recovery::read(install, FAILED)? {
@@ -119,27 +122,52 @@ pub(super) fn inspect(
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Startup::Normal),
         Err(error) => return Err(error),
     };
+    // A replacement may keep the timestamp on coarse file systems.
+    let Some(bytes) = recovery::read(install, TRIAL)? else { return Ok(Startup::Normal) };
     if install.running.as_ref().is_some_and(|(ran, _)| ran == version) && !failed_since(modified) {
         return Ok(Startup::Normal);
     }
     let _writer = install.writer()?;
-    let Some(bytes) = recovery::read(install, TRIAL)? else { return Ok(Startup::Normal) };
-    if path.symlink_metadata()?.modified()? != modified {
+    if recovery::read(install, TRIAL)?.as_ref() != Some(&bytes) || path.symlink_metadata()?.modified()? != modified {
         return Ok(Startup::Normal);
     }
     let invalid = || io::Error::from(io::ErrorKind::InvalidData);
-    let (record, recovery::Snapshot { source, target, older, .. }) = decode(install, &bytes)?;
-    if target != version {
+    let (running, _) = install.running.as_ref().ok_or_else(invalid)?;
+    let now = checked_pointers(install)?;
+    // A user may already have selected another build and removed the
+    // abandoned target. Only a pending return needs the source window.
+    if now.ran.as_ref() != Some(running) {
         return Ok(Startup::Normal);
     }
-    let (running, _) = install.running.as_ref().ok_or_else(invalid)?;
     let failed = recovery::read(install, FAILED)?;
+    if running != version && failed.is_none() {
+        return Ok(Startup::Normal);
+    }
+    let (record, recovery::Snapshot { source, target, older, cut }) = decode(install, &bytes)?;
+    if target != version || (running != source && running != target) {
+        return Ok(Startup::Normal);
+    }
     if failed.as_ref().is_some_and(|receipt| receipt != &bytes) {
         return Err(invalid());
     }
-    let now = checked_pointers(install)?;
-    if now.ran.as_deref() == Some(source) && running == source && failed.is_some() {
+    let back = (!older.is_empty()).then_some(older);
+    let kept = way_back_text(source, back).ok_or_else(invalid)?;
+    // A different handoff can select the same versions with another history.
+    // Never drain its receipt on behalf of this trial.
+    if recovery::read(install, recovery::RECEIPT)?.is_some_and(|pending| pending != record) {
+        return Err(invalid());
+    }
+    if running == source && failed.is_some() {
+        let previous = if cut { Some(kept.as_bytes().to_vec()) } else { back.and_then(pointer_text).map(String::into_bytes) };
+        if now.current != pointer_text(source).map(String::into_bytes)
+            || (now.previous != previous && now.previous.as_deref() != Some(kept.as_bytes()))
+        {
+            return Err(invalid());
+        }
         recovery::recover(install)?;
+        if checked_pointers(install)?.previous != previous {
+            return Err(invalid());
+        }
         std::fs::remove_file(install.root().join(FAILED))?;
         let _ = clear(install);
         return Ok(Startup::Restored);
@@ -147,7 +175,6 @@ pub(super) fn inspect(
     if running != target || now.current != pointer_text(target).map(String::into_bytes) || now.way_back.as_deref() != Some(source) {
         return Ok(Startup::Normal);
     }
-    let kept = way_back_text(source, (!older.is_empty()).then_some(older)).ok_or_else(invalid)?;
     if now.previous != pointer_text(source).map(String::into_bytes) && now.previous.as_deref() != Some(kept.as_bytes()) {
         return Err(invalid());
     }

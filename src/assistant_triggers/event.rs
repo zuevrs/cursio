@@ -195,6 +195,11 @@ pub(super) fn stable_change(pending: &mut Option<(String, i64)>, fingerprint: &s
     debounce == 0
 }
 
+/// A rollback starts observation again instead of waiting for a future wall clock.
+pub(super) fn retry_pending(settled: i64, now: i64, delay: i64) -> bool {
+    now >= settled && now.saturating_sub(settled) < delay
+}
+
 /// The key of a change of files: the start of its fingerprint, which is of the CONTENT of the files and nothing else.
 pub fn files_key(fingerprint: &str) -> String {
     format!("files:{}", fingerprint.get(..24).unwrap_or(fingerprint))

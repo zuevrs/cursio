@@ -190,3 +190,94 @@ fn a_suspended_worker_cannot_dispatch_a_claim_already_closed_by_another_window()
     assert_eq!(rig.agents.asked(), asked);
     assert_eq!(rig.last(&id), before);
 }
+
+#[test]
+fn a_quiet_watch_losing_approval_stops_before_reading_the_project() {
+    let rig = Rig::new("quiet-approval");
+    let id = rig.trigger(r#"on file_changed "reports/*.csv" debounce 10s"#);
+    rig.run(|process| rig.arm(process, &id, T0));
+    rig.world.triggers.change(|book| {
+        let at = book.slot(&id)?;
+        book.trigger_mut(at).approved = None;
+        Ok(())
+    }).unwrap();
+    let before = (rig.sight.looks(), rig.agents.asked());
+    let step = rig.run(|process| process.driver.step(T0 + 17));
+    assert!(matches!(step.woke.as_slice(), [(watch, Woke::Refused { n: None, .. })] if watch == &id));
+    assert!(!rig.book().get(&id).unwrap().is_enabled());
+    assert_eq!((rig.sight.looks(), rig.agents.asked()), before);
+    rig.run(|process| {
+        process.driver.resume(&id, T0 + 30).unwrap();
+        rig.sight.fail(super::super::watch::Trouble::TooBroad("scan limit".into()));
+        let paused = process.driver.step(T0 + 40);
+        assert!(matches!(paused.woke.as_slice(), [(watch, Woke::Quiet(_))] if watch == &id));
+        assert_eq!(process.driver.step(T0 + 400).looks, 0);
+    });
+}
+
+#[test]
+fn reopening_a_window_cannot_accelerate_a_failed_file_launch_into_a_pause() {
+    use super::super::fixtures::Reply;
+    use super::super::record::{Pause, State};
+
+    let rig = Rig::new("watch-retry-clock");
+    let id = rig.trigger(r#"on file_changed "notes/*.txt" debounce 5s"#);
+    rig.run(|process| rig.arm(process, &id, T0));
+    rig.sight.files("original");
+    rig.run(|process| process.driver.step(T0 + 5));
+    rig.agents.script([Reply::Nothing("launch refused"); crate::runs::GUARD_AFTER]);
+    let before = rig.agents.asked();
+    for attempt in 0..crate::runs::GUARD_AFTER {
+        let start = T0 + 20 + attempt as i64 * (super::TROUBLE_BACKOFF + 10);
+        rig.sight.files("latest");
+        rig.run(|process| {
+            assert!(process.driver.step(start).woke.is_empty());
+            assert!(matches!(process.driver.step(start + 5).woke.as_slice(), [(_, Woke::Refused { n: Some(_), .. })]));
+        });
+        rig.run(|process| {
+            for offset in [6, 12, 19] {
+                assert!(process.driver.step(start + offset).woke.is_empty());
+            }
+        });
+        assert_eq!(rig.agents.asked(), before + attempt + 1);
+    }
+    assert!(matches!(rig.book().get(&id).unwrap().state, State::Paused { why: Pause::Failures, .. }));
+    let resumed = T0 + 1800;
+    rig.run(|process| {
+        process.driver.resume(&id, resumed).unwrap();
+        process.driver.step(resumed);
+        rig.sight.files("next");
+        assert!(process.driver.step(resumed + 6).woke.is_empty());
+        assert!(matches!(process.driver.step(resumed + 12).woke.as_slice(), [(_, Woke::Started { .. })]));
+    });
+}
+
+#[test]
+fn a_late_scope_refusal_belongs_to_the_approval_that_made_the_claim() {
+    use super::super::door::{Barred, Launched};
+    use super::super::fixtures::time_want;
+    use super::super::record::Stage;
+    use super::{Caps, Decision};
+
+    let rig = Rig::new("late-scope");
+    let id = rig.trigger("every 23m");
+    rig.run(|process| rig.arm(process, &id, T0));
+    let mut book = rig.book();
+    let due = T0 + 23 * 60;
+    let want = time_want(&book, &id, due);
+    let Decision::Go(grant) = book.decide(&want, &Caps::default(), due).unwrap() else { panic!() };
+    let update = super::super::settle::follow(book.receipt(&id, grant.n).unwrap(), None, &Default::default(),
+        due + super::super::settle::CLAIM_GRACE + 1).unwrap();
+    book.apply(&update, due + 1000).unwrap();
+    let refused = Launched::Refused(Barred::Scope("permission withdrawn".into()));
+    let mut current = book.clone();
+    current.landed(&id, grant.n, &refused, due + 1001).unwrap();
+    assert!(!current.get(&id).unwrap().is_enabled());
+
+    let approved = book.get(&id).unwrap().approved.clone().unwrap();
+    book.pause(&id, super::Pause::Manual, "", due + 1001).unwrap();
+    book.resume(&id, approved, due + 1002).unwrap();
+    book.landed(&id, grant.n, &refused, due + 1003).unwrap();
+    assert!(book.get(&id).unwrap().is_enabled());
+    assert_eq!(book.receipt(&id, grant.n).unwrap().stage, Stage::Skipped);
+}

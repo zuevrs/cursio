@@ -277,3 +277,30 @@ fn mislabeled_audio_fails_before_output_and_a_fresh_reply_has_its_own_samples() 
     assert!(!later.socket.lock().unwrap().stopped);
     assert_eq!(later.receive.try_recv().unwrap().unwrap(), [17, 93, 0, 0, 4, 231]);
 }
+
+// Hold the driver's queue until the test returns it or the speaker drops it.
+pub(in crate::voice::turns::speak::service) struct Output {
+    pub(super) samples: Vec<u8>,
+    pub(super) playing: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+impl Output {
+    pub(super) fn at_rate(_: u32) -> Option<Self> {
+        Some(Self { samples: Vec::new(), playing: Default::default() })
+    }
+
+    pub(super) fn push(&mut self, pcm: &[u8]) -> bool {
+        self.samples.extend_from_slice(pcm);
+        self.playing.set(true);
+        true
+    }
+
+    pub(super) fn busy(&self) -> bool { self.playing.get() }
+    pub(super) fn failed(&self) -> bool { false }
+}
+
+impl Drop for Output {
+    fn drop(&mut self) {
+        self.playing.set(false);
+    }
+}

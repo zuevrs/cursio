@@ -1,6 +1,7 @@
 //! One HTTP transaction on a literal IPv4 loopback address. No resolver, proxy,
 //! credentials, redirects, retries or read-until-close audio.
 use super::{Connection, Duration, Instant, TcpStream};
+use std::cell::Cell;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Mutex;
@@ -31,18 +32,26 @@ pub(super) fn post(port: u16, body: String, until: Instant, socket: &Mutex<Conne
     stream.write_all(request.as_bytes()).ok()?;
     if socket.lock().ok()?.stopped || Instant::now() >= until { return None; }
     stream.write_all(body.as_bytes()).ok()?;
-    let result = recording(BufReader::new(Timed(stream, until)));
+    let started = Cell::new(false);
+    let result = decode(BufReader::new(Timed { stream, until, started: &started }), &started);
     socket.lock().ok()?.stream.take();
     Some(result)
 }
 
-struct Timed(TcpStream, Instant);
+struct Timed<'a> {
+    stream: TcpStream,
+    until: Instant,
+    started: &'a Cell<bool>,
+}
 
-impl Read for Timed {
+impl Read for Timed<'_> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let left = self.1.checked_duration_since(Instant::now()).ok_or(std::io::ErrorKind::TimedOut)?;
-        self.0.set_read_timeout(Some(left))?;
-        self.0.read(buf)
+        let left = self.until.checked_duration_since(Instant::now()).ok_or(std::io::ErrorKind::TimedOut)?;
+        // Some engines flush headers before cold synthesis. Only shorten
+        // the idle timeout once the first audio bytes have actually arrived.
+        let timeout = if self.started.get() { left.min(Duration::from_secs(5)) } else { left };
+        self.stream.set_read_timeout(Some(timeout))?;
+        self.stream.read(buf)
     }
 }
 
@@ -55,16 +64,21 @@ fn line(reader: &mut impl BufRead, budget: &mut usize) -> Option<String> {
     String::from_utf8(value.to_vec()).ok()
 }
 
-pub(super) fn recording(mut reader: impl BufRead) -> Result<Vec<u8>, ResponseError> {
+#[cfg(test)]
+pub(super) fn recording(reader: impl BufRead) -> Result<Vec<u8>, ResponseError> {
+    decode(reader, &Cell::new(false))
+}
+
+fn decode(mut reader: impl BufRead, started: &Cell<bool>) -> Result<Vec<u8>, ResponseError> {
     let mut budget = MAX_METADATA;
     let status = line(&mut reader, &mut budget).ok_or(ResponseError::InvalidAudio)?;
     let mut parts = status.split(' ');
     if !matches!(parts.next(), Some("HTTP/1.1" | "HTTP/1.0")) { return Err(ResponseError::InvalidAudio); }
     if parts.next() != Some("200") { return Err(ResponseError::Rejected); }
-    samples(reader, budget).ok_or(ResponseError::InvalidAudio)
+    samples(reader, budget, started).ok_or(ResponseError::InvalidAudio)
 }
 
-fn samples(mut reader: impl BufRead, mut budget: usize) -> Option<Vec<u8>> {
+fn samples(mut reader: impl BufRead, mut budget: usize, started: &Cell<bool>) -> Option<Vec<u8>> {
     let mut length = None;
     let mut chunked = false;
     let mut audio = false;
@@ -104,9 +118,13 @@ fn samples(mut reader: impl BufRead, mut budget: usize) -> Option<Vec<u8>> {
             }
             size
         };
-        if size > MAX_PCM - pcm.len() { return None; }
+        if size > MAX_PCM - pcm.len() || (!chunked && size % 2 != 0) { return None; }
         let start = pcm.len();
         pcm.resize(start + size, 0);
+        if start == 0 {
+            if reader.fill_buf().ok()?.is_empty() { return None; }
+            started.set(true);
+        }
         reader.read_exact(&mut pcm[start..]).ok()?;
         if !chunked { break; }
         if !line(&mut reader, &mut budget)?.is_empty() { return None; }
@@ -122,4 +140,28 @@ fn samples(mut reader: impl BufRead, mut budget: usize) -> Option<Vec<u8>> {
 pub(in crate::voice::turns::speak) fn container(bytes: &[u8]) -> bool {
     matches!(bytes.get(..4), Some(b"RIFF" | b"RF64" | b"OggS" | b"fLaC" | b"FORM" | b"caff" | b".snd"))
         || bytes.starts_with(b"ID3")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn headers_do_not_start_the_idle_budget_and_invalid_lengths_never_wait_for_body() {
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: audio/pcm\r\n";
+        for (framing, body, started, unread) in [
+            ("Content-Length: 3", "abc", false, "abc"),
+            ("Content-Length: 16", "", false, ""),
+            ("Content-Length: 16", "abc", true, ""),
+            ("Transfer-Encoding: chunked", "f\r\n", false, ""),
+            ("Transfer-Encoding: chunked", "2\r\nxy\r\n", true, ""),
+        ] {
+            let wire = format!("{head}{framing}\r\n\r\n{body}");
+            let active = Cell::new(false);
+            let mut reader = wire.as_bytes();
+            assert!(decode(&mut reader, &active).is_err());
+            assert_eq!(active.get(), started);
+            assert_eq!(reader, unread.as_bytes());
+        }
+    }
 }

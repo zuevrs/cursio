@@ -32,7 +32,30 @@ pub(super) fn identity(path: &std::path::Path) -> io::Result<(u64, u64)> {
     id.ok_or_else(|| io::ErrorKind::InvalidData.into())
 }
 
+// A version folder can be reused by setup before the first child starts.
+// Record the selected files before moving either pointer.
+fn switch_owner(install: &Install, source: &str, target: &str) -> io::Result<String> {
+    let stamp = |path: &std::path::Path| -> io::Result<String> {
+        let meta = path.symlink_metadata()?;
+        if !meta.is_file() || meta.len() == 0 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let (disk, file) = identity(path)?;
+        let changed = meta.modified()?.duration_since(std::time::UNIX_EPOCH).map_err(io::Error::other)?.as_nanos();
+        Ok(format!("{disk:x}:{file:x}:{:x}:{changed:x}", meta.len()))
+    };
+    let program = |version| install.local_program(version).ok_or(io::ErrorKind::NotFound);
+    let from = stamp(&program(source)?)?;
+    let to = stamp(&program(target)?)?;
+    let stub = stamp(&install.stub())?;
+    let (volume, root) = identity(install.root())?;
+    Ok(format!("restart-2 {volume:x}:{root:x} {from} {to} {stub}"))
+}
+
 pub(super) fn remember(install: &Install, before: &Pointers, target: &str) -> io::Result<Vec<u8>> {
+    if !same_install(install) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
     let source = before.ran.as_deref().ok_or(io::ErrorKind::InvalidData)?;
     if install.running.as_ref().is_none_or(|(ran, _)| !ran.eq_ignore_ascii_case(source)) {
         return Err(io::ErrorKind::InvalidData.into());
@@ -42,19 +65,21 @@ pub(super) fn remember(install: &Install, before: &Pointers, target: &str) -> io
     // restoring it, including the case where there is no older build.
     let cut = before.previous.as_deref().and_then(read_pointer).is_some_and(|first| first.eq_ignore_ascii_case(source));
     let layout = if cut { "cut" } else { "plain" };
-    let text = format!("{}\n{source}\n{target}\n{older}\n{layout}\n", binding(install, source)?);
+    let text = format!("{}\n{source}\n{target}\n{older}\n{layout}\n", switch_owner(install, source, target)?);
     if !write_new(&install.root().join(RECEIPT), text.as_bytes(), Mode::Usual)? {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
     Ok(text.into_bytes())
 }
 
+pub(super) const MAX_RECORD: u64 = 512;
+
 pub(super) fn read(install: &Install, name: &str) -> io::Result<Option<Vec<u8>>> {
     match install.root().join(name).symlink_metadata() {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
         // Five bounded ASCII fields. Refuse a redirected or unrelated file.
-        Ok(meta) if !meta.is_file() || meta.len() > 512 => Err(io::ErrorKind::InvalidData.into()),
+        Ok(meta) if !meta.is_file() || meta.len() > MAX_RECORD => Err(io::ErrorKind::InvalidData.into()),
         Ok(_) => install.read_record(name),
     }
 }
@@ -131,7 +156,21 @@ pub(super) fn snapshot<'a>(install: &Install, bytes: &'a [u8]) -> io::Result<Sna
     if lines.next() != Some("") || lines.next().is_some() || source.eq_ignore_ascii_case(target) {
         return Err(invalid());
     }
-    if owner != binding(install, source)? {
+    // Earlier trials carry the target and launcher identities in their
+    // outer record. A standalone old receipt lacks that proof.
+    if !same_install(install) {
+        return Err(invalid());
+    }
+    if owner.starts_with("restart-1 ") {
+        if owner != binding(install, source)? {
+            return Err(invalid());
+        }
+        let expected = super::trial::candidate_id(install, target)?;
+        let trial = read(install, super::trial::TRIAL)?.ok_or_else(invalid)?;
+        if trial.strip_prefix(expected.as_bytes()).and_then(|tail| tail.strip_prefix(b"\n")) != Some(bytes) {
+            return Err(invalid());
+        }
+    } else if owner != switch_owner(install, source, target)? {
         return Err(invalid());
     }
     Ok(Snapshot { source, target, older, cut })

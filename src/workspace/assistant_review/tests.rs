@@ -16,7 +16,7 @@ fn confirmation_cannot_remove_a_different_revision_or_a_neighbour() {
     let next = memory.change(|book, _| book.save(&at, "Keep test data separate", None, 1)).unwrap();
     let proposed = memory.change(|book, _| book.put_forward(&at, "Run all jobs", None, 1)).unwrap();
     memory.change(|book, _| book.save(&elsewhere, "Use a local build", None, 1)).unwrap();
-    let prefs = Preferences { weekly: Default::default(), projects: BTreeMap::new(), scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() };
+    let prefs = Preferences { delays: Default::default(), weekly: Default::default(), projects: BTreeMap::new(), scans: BTreeMap::new(), days: 5, kept: BTreeMap::new() };
     let before = memory.read();
     assert_eq!(candidates(&before, &at, &prefs, 6 * age::DAY).len(), 2);
     let shown = before.get(&key).unwrap();
@@ -358,4 +358,70 @@ fn a_neighbour_edit_cannot_postpone_a_weekly_review_or_supply_a_comparison() {
     let after = Preferences::read(&prefs_path).unwrap();
     assert_eq!(after.scans[first.as_str()].2, 1);
     assert!(!after.scans.contains_key(second.as_str()));
+}
+
+#[test]
+fn proposals_share_the_schedule_but_never_join_a_retirement_batch() {
+    let mut snapshot = fixtures::empty();
+    let draft = fixtures::of_project("Rowan", "/work/atlas");
+    let project = draft.allowed[0].project.clone();
+    let owner = snapshot.create(draft, 1).unwrap();
+    let neighbor = snapshot.create(fixtures::of_project("Uma", "/work/atlas"), 1).unwrap();
+    let at = Anchor::check(&snapshot, &owner, &project).unwrap();
+    let other = Anchor::check(&snapshot, &neighbor, &project).unwrap();
+    let path = fixtures::place("offer-settings");
+    let memory = Memory::at(fixtures::place("offer-notes"));
+    let key = memory.change(|book, _| book.put_forward(&at, "Store traces locally", None, 41)).unwrap();
+    let second = memory.change(|book, _| book.put_forward(&at, "Limit image exports", None, 43)).unwrap();
+    let foreign = memory.change(|book, _| book.put_forward(&other, "Limit image exports", None, 43)).unwrap();
+    let start = 10 * age::DAY;
+    let off = Preferences::read(&path).unwrap();
+    let mut on = off.clone();
+    on.configure(project.as_str(), true, 5);
+    on.set_weekly(project.as_str(), true);
+    off.replace(&path, &on).unwrap();
+    let before = memory.read();
+    assert!(candidates(&before, &at, &on, start).is_empty());
+    assert_eq!(on.scan(&path, &at, &before, start), Ok(true));
+    let fresh = Preferences::read(&path).unwrap();
+    assert_eq!(fresh.scans[project.as_str()].2, 2);
+    let shown = before.get(&key).unwrap();
+    assert!(memory.change(|book, _| resolve_offer(book, &other, shown, Action::Reject(0), &fresh, &path, start)).is_err());
+    memory.change(|book, _| resolve_offer(book, &at, shown, Action::DelayOffer(0), &fresh, &path, start)).unwrap();
+    assert!(fresh.defer(&path, shown, start + 1).is_err());
+    let saved = Preferences::read(&path).unwrap();
+    assert_eq!(saved.scan(&path, &at, &memory.read(), start), Ok(true));
+    let reopened = Preferences::read(&path).unwrap();
+    assert_eq!(reopened.scans[project.as_str()].2, 1);
+    assert_eq!(reopened.scan(&path, &at, &memory.read(), start + age::DAY - 1), Ok(false));
+    assert_eq!(reopened.scan(&path, &at, &memory.read(), start + age::DAY), Ok(true));
+    let ready = Preferences::read(&path).unwrap();
+    assert_eq!(ready.scans[project.as_str()].2, 2);
+    assert_eq!(memory.read().get(&key), Some(shown));
+    memory.change(|book, _| resolve_offer(book, &at, shown, Action::Reject(0), &ready, &path, start + age::DAY)).unwrap();
+    assert!(memory.change(|book, _| resolve_offer(book, &at, shown, Action::Reject(0), &ready, &path, start)).is_err());
+    let after = memory.read();
+    assert!(after.get(&key).is_none());
+    assert_eq!(after.get(&foreign), before.get(&foreign));
+    assert_eq!(after.get(&second), before.get(&second));
+    let mut tampered = after.get(&second).unwrap().clone();
+    tampered.text.push_str(" with unrelated additions");
+    assert!(memory.change(|book, _| resolve_offer(book, &at, &tampered, Action::Accept(1), &ready, &path, start)).is_err());
+    assert_eq!(memory.read().get(&second), before.get(&second));
+}
+
+#[test]
+fn unknown_schedule_fields_survive_a_failed_scan_and_manual_recovery() {
+    let path = fixtures::place("review-edited-preferences");
+    let prefs = Preferences::read(&path).unwrap();
+    prefs.replace(&path, &prefs).unwrap();
+    let original = std::fs::read(&path).unwrap();
+    let mut edited: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    edited["another_editor"] = serde_json::Value::Bool(true);
+    let bytes = serde_json::to_vec(&edited).unwrap();
+    std::fs::write(&path, &bytes).unwrap();
+    assert!(prefs.replace(&path, &Preferences::default()).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    std::fs::write(&path, original).unwrap();
+    assert!(prefs.replace(&path, &prefs).is_ok());
 }

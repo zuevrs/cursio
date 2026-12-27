@@ -259,3 +259,80 @@ fn a_hand_off_that_waits_is_made_again_from_the_words_of_the_assistant_it_was_ma
     let now = brief();
     assert!(now.contains("- Mira's note on the diffs and the tests\n") && now.contains("- Never publish from this Project\n") && !now.contains("installer"), "{now}");
 }
+
+#[test]
+fn a_bound_thread_keeps_its_attribution_through_archive_restore_and_narrowing() {
+    let p = pair("recipient-recovery");
+    let note = p.keep(&p.mira, "Preserve the index");
+    p.rule(&p.nika, "Check the checksum");
+    let excluded = p.keep(&p.mira, "Keep a local copy");
+    let left = BTreeSet::from([excluded.as_str().to_string()]);
+    let first = p.picked(Some("conv-mira"), &left);
+    assert_eq!(carried(&first), [(Kind::Memory, "Preserve the index")]);
+    let file = crate::testkit::scratch::fresh("recipient-narrow").join("brief.md");
+    let text = format!("## Decisions\n\n{}", first.section().unwrap());
+    crate::atomic_file::write(&file, text.as_bytes(), crate::atomic_file::PRIVATE).unwrap();
+    let mut waiting = Waiting::new(ask_in(&p.app, Some("conv-mira")), left.clone(), first.clone());
+    waiting.holds(&file, &text);
+    p.away(&p.nika);
+    assert_eq!(p.picked(Some("conv-mira"), &left).key(), first.key());
+    let blocked = p.from(Some("conv-nika"));
+    assert!(blocked.unread().is_some() && blocked.section().is_none());
+    let seen = p.store.read().get(&p.nika).unwrap().revision;
+    p.store.restore(&p.nika, seen, None).unwrap();
+    assert_eq!(carried(&p.from(Some("conv-nika"))), [(Kind::Constraint, "Check the checksum")]);
+    let at = Anchor::check(&p.store.read(), &p.mira, &p.app).unwrap();
+    let seen = p.memory.read().get(&note).unwrap().revision;
+    let reach = super::record::Reach::Agent { agent: "claude".into() };
+    p.memory.change(|book, now| book.narrow(&at, &note, seen, reach, now)).unwrap();
+    let retry = p.picked(Some("conv-mira"), &left);
+    assert_eq!(waiting.mend(&p.keeper), 1);
+    assert_eq!(waiting.mend(&p.keeper), 0);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("## Decisions\n\n{NONE_RECORDED}"));
+    assert!(retry.unread().is_none() && retry.section().is_none());
+    assert_ne!(retry.key(), first.key());
+    assert_eq!(whose(&retry), whose(&first));
+}
+
+#[test]
+fn sibling_threads_lose_access_when_their_folder_is_replaced_and_recover_together() {
+    use crate::assistants::boundary::grant;
+    use crate::assistants::opening::{remember, save_session};
+    use crate::assistants::record::Scope;
+
+    let root = crate::testkit::scratch::fresh("recipient-root");
+    let folder = root.join("source");
+    let moved = root.join("moved");
+    std::fs::create_dir(&folder).unwrap();
+    let access = grant("", &folder, 1).unwrap();
+    let app = access.project.clone();
+    let store = store_at(&place("recipient-siblings"));
+    let owner = store.create(Draft {
+        scope: Scope::Project { project: app.clone() },
+        allowed: vec![access],
+        ..personal("Integrator")
+    }).unwrap();
+    let at = store.clear(&owner, "", &folder).unwrap();
+    let who = Identity { agent: "claude".into(), ..Identity::default() };
+    let main = remember(&store, &owner, &at, &who, "primary-check").unwrap();
+    save_session(&store, &owner, &at, &who, "secondary-check", Some(&main)).unwrap();
+    let memory = memory_at(&file_of("recipient-siblings"));
+    let anchor = Anchor::check(&store.read(), &owner, &app).unwrap();
+    memory.change(|book, now| book.save(&anchor, "Retain the manifest", None, now)).unwrap();
+    let keeper = Decided::new(memory, store);
+    let read = |thread| recall::pick_from(&keeper, &ask_in(&app, Some(thread)), &BTreeSet::new());
+    let first = read("primary-check");
+    assert_eq!(whose(&first).unwrap().0, "Integrator");
+    assert_eq!(carried(&first), [(Kind::Memory, "Retain the manifest")]);
+    assert_eq!(read("secondary-check").key(), first.key());
+    std::fs::rename(&folder, &moved).unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    for thread in ["primary-check", "secondary-check"] {
+        assert!(read(thread).section().is_none());
+    }
+    std::fs::remove_dir(&folder).unwrap();
+    std::fs::rename(&moved, &folder).unwrap();
+    for thread in ["secondary-check", "primary-check"] {
+        assert_eq!(read(thread).key(), first.key());
+    }
+}

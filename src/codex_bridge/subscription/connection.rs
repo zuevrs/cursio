@@ -115,6 +115,14 @@ pub(super) const STOP: u64 = 9;
 const REMOTE: Duration = Duration::from_secs(45);
 pub(super) const TRANSPORT: Duration = Duration::from_secs(20);
 
+// Transcript notifications omit the session. If present, an invalid
+// identity must fail just as it would during the initial handshake.
+pub(super) fn check_session(frame: &Value, session: &str) -> Result<()> {
+    let id = &frame["params"]["realtimeSessionId"];
+    if !id.is_null() && id != session { return Err("Voice session changed") }
+    Ok(())
+}
+
 // Codex submits the operation before returning the empty RPC response.
 // The matching session and thread must both be established before applying
 // the SDP. Progress never resets the remote budget.
@@ -131,9 +139,7 @@ pub(super) fn negotiate(
     loop {
         let v = next(end)?;
         let p = &v["params"];
-        if let Some(value) = p.get("realtimeSessionId") && !value.is_null() && value != session {
-            return Err("Voice session changed")
-        }
+        check_session(&v, session)?;
         if v["id"] == START {
             if accepted || v.get("method").is_some() || v.get("error").is_some() || !v["result"].is_object() {
                 return Err("Realtime start declined")
@@ -179,9 +185,7 @@ pub(super) fn check_pending(
         match output.try_recv() {
             Ok(frame) => {
                 if pending.len() >= BACKLOG { return Err("Voice setup overflow") }
-                if let Some(id) = frame["params"]["realtimeSessionId"].as_str() && id != session {
-                    return Err("Voice session changed")
-                }
+                check_session(&frame, session)?;
                 super::event(&frame, thread)?;
                 pending.push_back(frame);
             }
@@ -345,6 +349,25 @@ mod tests {
         release.send(()).unwrap();
         assert!(receipt.recv_timeout(crate::testkit::slack_for(Duration::from_secs(2))).is_ok());
         assert_eq!(writes.recv_timeout(crate::testkit::slack_for(Duration::from_secs(2))), Err(mpsc::RecvTimeoutError::Disconnected));
+    }
+
+    #[test]
+    fn setup_and_live_frames_reject_ambiguous_session_ownership_before_delivery() {
+        let (send, input) = mpsc::channel();
+        let mut pending = VecDeque::new();
+        let mut frame = json!({"method":"thread/realtime/transcript/delta",
+            "params":{"threadId":"lake","role":"user","delta":"Continue"}});
+        for id in [json!("previous"), json!(false), json!({"id":"current"}), json!(["current"])] {
+            frame["params"]["realtimeSessionId"] = id;
+            assert!(check_session(&frame, "current").is_err());
+            send.send(frame.clone()).unwrap();
+            assert!(check_pending(&input, &mut pending, "lake", "current").is_err());
+            assert!(pending.is_empty());
+        }
+        frame["params"]["realtimeSessionId"] = json!("current");
+        send.send(frame.clone()).unwrap();
+        check_pending(&input, &mut pending, "lake", "current").unwrap();
+        assert_eq!(pending.pop_front(), Some(frame));
     }
 
     #[test]

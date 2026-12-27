@@ -532,3 +532,33 @@ fn rehosting_the_leaf_or_its_group_in_a_sibling_hwnd_cancels_the_call() {
         assert!(rig.fake().done.is_empty());
     }
 }
+
+#[test]
+fn a_new_page_requires_a_fresh_semantic_choice_and_permission_to_act_on_it() {
+    let mut rig = Rig::new();
+    let (generation, frame) = rig.open();
+    assert!(is_ok(&rig.show(&generation, &frame, 2, "invoke")));
+    let receipt = rig.act(&generation, &frame, 2, "invoke");
+    assert!(is_ok(&receipt));
+    let mut replacement = rig.fake().element_mut(2).clone();
+    replacement.runtime_id.push(81);
+    replacement.name = "Προβολή 記録".into();
+    replacement.enabled = false;
+    let choose = by(json!({ "role": replacement.role, "name": replacement.name }), kind("invoke"));
+    let old = std::mem::replace(rig.fake().element_mut(2), replacement.clone());
+    rig.fake().element_mut(1).children.reverse();
+    assert!(!is_ok(&rig.call(&choose("show", &generation, &frame))));
+    let (generation, disabled) = rig.open();
+    assert_eq!(code(&rig.call(&choose("show", &generation, &disabled))), "disabled_element");
+    let children = &mut rig.fake().element_mut(1).children;
+    let next = children.iter_mut().find(|item| item.runtime_id == replacement.runtime_id).unwrap();
+    next.enabled = true;
+    next.focused = true;
+    assert!(!is_ok(&rig.call(&choose("show", &generation, &disabled))));
+    let (generation, fresh) = rig.open();
+    assert!(is_ok(&rig.call(&choose("show", &generation, &fresh))));
+    let done = rig.call(&choose("act", &generation, &fresh));
+    assert!(is_ok(&done), "{done}");
+    assert_eq!(done["evidence"]["element"]["name"], replacement.name);
+    assert_eq!(rig.fake().done, vec![(WINDOW, old.runtime_id, Do::Invoke), (WINDOW, replacement.runtime_id, Do::Invoke)]);
+}

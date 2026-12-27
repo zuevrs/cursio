@@ -815,6 +815,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             current(stop)?;
             match pending.pop_front().map_or_else(|| server.output.try_recv(), Ok) {
                 Ok(v) => {
+                    connection::check_session(&v, session)?;
                     if let Some(id) = v["id"].as_i64() && v.get("method").is_none()
                         && let Some(connection) = &mut catalog
                         && connection::catalog_reply(connection, choice, id, &v, Instant::now())? {
@@ -826,14 +827,6 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                         }
                         continue;
                     }
-                    if let Some(id) = v["params"]["realtimeSessionId"].as_str() && id != session {
-                        return Err("Voice session changed")
-                    }
-                    if v["id"].is_null() && v["method"] == "thread/realtime/transcript/delta" && v["params"]["role"] == "user"
-                        && v["params"]["threadId"] == thread && v["params"]["delta"].as_str().is_some_and(|s| !s.trim().is_empty()) {
-                        interrupt.pending = None;
-                        if waiting { speech_id += 2; waiting = false; }
-                    }
                     if let Some(request) = interrupt.cancel(&v, thread) {
                         server.send(request, stop)?;
                         if probe.is_some() { println!("Turn cancelling"); }
@@ -843,14 +836,11 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                         if probe.is_some() { println!("Turn cancelled"); }
                     } else {
                         event(&v,thread)?;
-                        // Scope the finite loopback verdict to the latest utterance.
-                        // A VAD notification never authorizes or routes work.
-                        let item = &v["params"]["item"];
-                        if ui.is_none() && v["method"] == "thread/realtime/itemAdded"
-                            && v["params"]["threadId"] == thread && item["type"] == "input_audio_buffer.speech_started"
-                            && let Some(id) = item["item_id"].as_str()
-                            && delivery.begin(id) {
-                            signals = Signals::default();
+                        if dialogue.interrupts(&v, thread, session, &mut delivery) {
+                            dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
+                            if ui.is_none() && v["method"] == "thread/realtime/itemAdded" {
+                                signals = Signals::default();
+                            }
                         }
                         signals.observe(&v);
                         if handover.observe(&v) && (press.is_some() || tasks.is_some())
@@ -891,11 +881,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             window = true;
             press = Some(grant);
             handover.grant();
-            if waiting { speech_id += 2; waiting = false; }
-            dialogue.retire();
-            interrupt.pending = None;
-            dispatch.interrupt();
-            next = None;
+            dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
         }
         let ready = interrupt.release(drained, stop);
         if let Some((text, handoff)) = ready && !dispatch.busy() && next.is_none()
@@ -926,11 +912,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         // Mute suppresses microphone interruptions, not incoming audio.
         current(stop)?;
         if playback.sample(Instant::now(), speaker, if manual { 0 } else { mic }, muted && dispatch.reading) {
-            interrupt.pending = None;
-            if waiting { speech_id += 2; waiting = false; }
-            dispatch.interrupt();
-            next = None;
-            dialogue.retire();
+            dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
         }
         // Keep WebRTC duplex while honoring manual mute and local playback,
         // including when either one ends before the other.

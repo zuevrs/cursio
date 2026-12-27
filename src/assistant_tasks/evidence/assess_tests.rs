@@ -550,3 +550,60 @@ fn reopened_files_require_the_reported_branch_even_at_the_same_commit() {
     git(&repo.root, &["worktree", "remove", "--force", location]);
     std::fs::remove_dir_all(repo.root).unwrap();
 }
+
+#[test]
+fn nested_rename_reopens_with_both_preimages_and_the_original_check_result() {
+    use super::saved::{FIELD, ProjectTree, Proof};
+    use crate::gitops::return_edits::Target;
+    let Some(repo) = tree("rename-batch") else { return };
+    let scratch = crate::testkit::scratch::Scratch::new("rename-worker");
+    let worker = scratch.create().canonicalize().unwrap().join("checkout");
+    let location = worker.to_str().unwrap();
+    git(&repo.root, &["worktree", "add", "-qb", "topic", location, "HEAD"]);
+    let mut task = reporting("move", "Done", clock() + 100);
+    task.folder = repo.root.join("src").display().to_string();
+    let place = task.place.as_mut().unwrap();
+    place.path = location.into();
+    place.cwd = worker.join("src").display().to_string();
+    place.branch = "topic".into();
+    place.commit = repo.base.clone();
+    task.tree = WorktreeId::of_task(&task);
+    let source = "src/lib.rs";
+    let moved = "src/nested/core.rs";
+    let extra = "src/nested/check.rs";
+    std::fs::create_dir(worker.join("src/nested")).unwrap();
+    git(&worker, &["mv", source, moved]);
+    write(&worker, extra, "fn check() {}\n");
+    let rows = [ran("verify", "cargo check", ToolState::Done, vec![Detail::Exit(1)])];
+    let result = assess(&task, clock(), &Open::default(), &ProjectTree(&task), &with_thread("thread-move", &rows));
+    assert_eq!(result.summary.files.renamed, 1);
+    let proof = Proof::collect(&task, &result).unwrap();
+    task.other.insert(FIELD.into(), serde_json::to_value(proof).unwrap());
+    let proof = Proof::read(&task).unwrap();
+    let inspect = || assess(&task, clock(), &Open::default(), &ProjectTree(&task), &Facts { folder: task.tree, ..Default::default() });
+    let fresh = inspect();
+    assert!(fresh.summary.gaps.contains(&Gap::NoChecks));
+    assert_eq!((proof.checks.failed, proof.checks.passed), (1, 0));
+    let safe = |name: &str| name.starts_with("src/");
+    assert!(fresh.transfer_paths(&task, &proof, |name| name != source).is_none());
+    let paths = fresh.transfer_paths(&task, &proof, safe).unwrap();
+    assert!(paths.iter().any(|name| name == source));
+    write(&worker, source, "replacement");
+    assert!(fresh.transfer_paths(&task, &proof, safe).is_none());
+    std::fs::remove_file(worker.join(source)).unwrap();
+    let mut other = task.clone();
+    other.child.as_mut().unwrap().native.push_str("-other");
+    assert!(Proof::read(&other).is_none());
+    assert!(fresh.transfer_paths(&other, &proof, safe).is_none());
+
+    let branch = git(&repo.root, &["branch", "--show-current"]);
+    let target = Target { project: &repo.root, worker: &worker, branch: &branch, base: &repo.base, paths: &paths };
+    let shown = target.review().unwrap();
+    write(&worker, extra, "fn newer() {}\n");
+    assert!(!target.apply(&shown.fingerprint, || true));
+    assert!(inspect().transfer_paths(&task, &proof, safe).is_none());
+    assert!(repo.root.join(source).is_file());
+    assert!(!repo.root.join(moved).exists());
+    git(&repo.root, &["worktree", "remove", "--force", location]);
+    std::fs::remove_dir_all(repo.root).unwrap();
+}

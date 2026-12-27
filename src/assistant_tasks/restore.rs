@@ -151,10 +151,8 @@ impl Dispatcher<'_> {
         for op in self.tasks.read().all() {
             if let Some(Child { native, .. }) = &op.child
                 && !op.linked
-                && op.caller.binding.as_ref().map_or(!window, |_| {
-                    self.people.read().sole_holder_of(&op.caller.thread)
-                        .is_some_and(|(owner, binding)| super::recover::supervised_by(op, &owner.id, binding))
-                })
+                && (!window || op.caller.binding.is_some())
+                && self.return_allowed(op)
                 && self.link(op, native)
             {
                 // A recovered start is already counted under adopted. List only
@@ -201,6 +199,11 @@ impl Dispatcher<'_> {
         }
         for op in self.tasks.read().all() {
             if op.phase != Phase::Ended || super::deliver::worker_report(op).is_none() || !matches!(op.delivery, Delivery::Unproven { .. }) {
+                continue;
+            }
+            // A receipt lookup also discloses the operation and round.
+            if !self.return_allowed(op) {
+                done.undelivered.push(op.id.clone());
                 continue;
             }
             match self.parent.shown(&op.caller, &op.id.report_key(op.round)) {
@@ -364,7 +367,7 @@ impl Dispatcher<'_> {
         })?;
         if adopted {
             let op = self.task(id)?;
-            if let Some(child) = &op.child {
+            if let Some(child) = &op.child && self.return_allowed(&op) {
                 self.link(&op, &child.native);
             }
         }

@@ -13469,3 +13469,15 @@ Keep draft and reload	Сохранить черновик и обновить
 Account removed. Could not close the assistant’s Threads: {why}	Аккаунт удалён. Не удалось отвязать Треды ассистентов: {why}
 The update failed to start. Cursio reopened the previous version.	Обновление не запустилось. Cursio снова открыл предыдущую версию.
 Cursio could not finish update recovery. Close Cursio and reopen it to try again.	Не удалось завершить восстановление после обновления. Закройте Cursio и откройте его снова, чтобы повторить попытку.
+Proposal	Предложение
+Proposals	Предложения
+Snooze for a day	Отложить на сутки
+Use this proposal for future work?	Использовать это предложение в дальнейшей работе?
+Accept	Принять
+Previous versions	Предыдущие версии
+Review topic files	Проверить файлы тем
+Attachment review expired. Remove the files and hand them over again.	Проверка вложений устарела. Удалите файлы из черновика и передайте их заново.
+Send the attached draft when the Thread is ready.	Отправьте черновик с вложениями, когда Тред будет готов.
+Inspect failed checks in the task Thread before applying.	Перед применением изучите неудачные проверки в Треде задачи.
+Verify the Worktree before applying. No passing check was recorded for these changes.	Проверьте рабочее дерево перед применением. Для этих изменений нет данных об успешных проверках.
+The Worktree changed after review. Compare the current diff and request a fresh result before applying.	После проверки рабочее дерево изменилось. Сравните текущие изменения и запросите новый результат перед применением.

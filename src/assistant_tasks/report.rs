@@ -72,6 +72,21 @@ pub(crate) fn stopped_row(task: &super::record::Operation) -> Option<(String, Li
 }
 
 impl Dispatcher<'_> {
+    pub(super) fn return_allowed(&self, task: &Operation) -> bool {
+        if self.people.still(task).is_err() {
+            return false;
+        }
+        let caller = &task.caller;
+        let people = self.people.read();
+        // A headless address has no binding. It must not be used once the
+        // provider session has been claimed, even by a retired conversation.
+        if caller.binding.is_none() {
+            return people.owner_of_conversation(&caller.host, &caller.agent, &caller.thread).is_none();
+        }
+        people.sole_holder_of(&caller.thread)
+            .is_some_and(|(owner, binding)| super::recover::supervised_by(task, &owner.id, binding))
+    }
+
     pub(super) fn verified_return(&self, task: &Operation) -> Option<WorktreeId> {
         let place = task.place.as_ref()?;
         self.people.still(task).ok()?;
@@ -141,6 +156,11 @@ impl Dispatcher<'_> {
         let round = id.report_key(saved.round);
         if key.is_some_and(|expected| expected != round) {
             return Err(Fault::NotClaimed(id.clone()).into());
+        }
+        // A restart may outlive either the original conversation or its
+        // folder allowance. Refuse before marking a send or exposing text.
+        if saved.delivery == Delivery::Owed && !self.return_allowed(&saved) {
+            return Ok(Told::Waiting { why: "the original conversation cannot receive this result".into() });
         }
         if saved.delivery == Delivery::Owed && saved.access == Access::Edit
             && saved.host.is_empty() && saved.outcome == Some(super::phase::Outcome::Done)

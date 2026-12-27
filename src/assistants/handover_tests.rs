@@ -226,3 +226,124 @@ fn a_same_tick_regrant_after_restart_needs_a_fresh_card() {
     let next = card(&reopened, &id, &folder);
     assert!(confirm(&store.read(), &next, "", &folder, &facts).is_ok());
 }
+
+#[test]
+fn the_review_belongs_to_one_recipient_and_one_selection_until_send() {
+    use super::handover::verify_draft;
+    let (store, one, _, id) = world("file-dispatch");
+    let sibling = store.create(personal("Editor")).unwrap();
+    store.allow_folder(&sibling, 1, &one).unwrap();
+    let shown = card(&store, &id, &one);
+    let facts = Facts::default();
+    let snapshot = store.read();
+    let mut switched = shown.clone();
+    switched.cover = show(&snapshot, &sibling, "", &one, shown.parcel.clone(), &facts).unwrap().cover;
+    assert_eq!(confirm(&snapshot, &switched, "", &one, &facts), Err(Stop::Changed));
+    let mut omitted = shown.clone();
+    omitted.parcel.files.clear();
+    assert_eq!(confirm(&snapshot, &omitted, "", &one, &facts), Err(Stop::Changed));
+
+    let ready = confirm(&snapshot, &shown, "", &one, &facts).unwrap();
+    assert_eq!(ready.to, id);
+    let paths = vec![ready.files[0].path.clone()];
+    let path = PathBuf::from(&paths[0]);
+    let saved = path.metadata().unwrap().modified().unwrap();
+    let dispatch = || verify_draft(&store.read(), &shown, &one, &facts, &paths);
+    assert!(dispatch().is_ok());
+    let unexpected = vec![one.join("different").to_string_lossy().into_owned()];
+    assert_eq!(verify_draft(&snapshot, &shown, &one, &facts, &unexpected), Err(Stop::Changed));
+    std::fs::rename(&path, one.join("original")).unwrap();
+    std::fs::write(&path, b"edited").unwrap();
+    std::fs::File::options().write(true).open(&path).unwrap().set_modified(saved).unwrap();
+    assert_eq!(path.metadata().unwrap().modified().unwrap(), saved);
+    assert_eq!(dispatch(), Err(Stop::Changed));
+    assert_eq!(confirm(&snapshot, &shown, "", &one, &facts), Err(Stop::Changed));
+    assert!(verify_draft(&snapshot, &shown, &one, &facts, &[]).is_ok());
+    let fresh = show(&snapshot, &id, "", &one, shown.parcel.clone(), &facts).unwrap();
+    for _ in 0..2 {
+        assert!(verify_draft(&snapshot, &fresh, &one, &facts, &paths).is_ok());
+    }
+    store.revoke_project(&id, snapshot.get(&id).unwrap().revision, fresh.project_id()).unwrap();
+    assert!(verify_draft(&store.read(), &fresh, &one, &facts, &paths).is_err());
+    assert!(show(&store.read(), &sibling, "", &one, shown.parcel, &facts).is_ok());
+}
+
+#[test]
+fn a_placeholder_cannot_become_an_approved_empty_file_or_a_relative_reference() {
+    let (store, one, _, id) = world("empty-chip");
+    let facts = Facts::default();
+    let path = one.join("empty");
+    let mut draft = Parcel::default();
+    draft.files.push(File { path: path.to_str().unwrap().into(), bytes: 0 });
+    let missing = show(&store.read(), &id, "", &one, draft.clone(), &facts).unwrap();
+    std::fs::File::create(&path).unwrap();
+    assert!(confirm(&store.read(), &missing, "", &one, &facts).is_err());
+    let saved = show(&store.read(), &id, "", &one, draft.clone(), &facts).unwrap();
+    assert!(confirm(&store.read(), &saved, "", &one, &facts).is_ok());
+    for name in [PathBuf::from("empty"), one.join("src/../empty"), one.join("src")] {
+        draft.files[0].path = name.to_string_lossy().into_owned();
+        let invalid = show(&store.read(), &id, "", &one, draft.clone(), &facts).unwrap();
+        assert!(confirm(&store.read(), &invalid, "", &one, &facts).is_err());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn redirecting_a_parent_after_startup_invalidates_the_draft() {
+    use super::handover::verify_draft;
+    let (store, one, two, id) = world("redirect-draft");
+    let facts = Facts::default();
+    let shown = card(&store, &id, &one.join("src"));
+    let paths = vec![shown.parcel.files[0].path.clone()];
+    let dispatch = || verify_draft(&store.read(), &shown, &one.join("src"), &facts, &paths);
+    assert!(dispatch().is_ok());
+    std::fs::rename(one.join("src"), one.join("saved")).unwrap();
+    std::fs::write(two.join("src/notes.md"), b"secret").unwrap();
+    std::os::unix::fs::symlink(two.join("src"), one.join("src")).unwrap();
+    assert!(dispatch().is_err());
+    std::fs::remove_file(one.join("src")).unwrap();
+    std::fs::rename(one.join("saved"), one.join("src")).unwrap();
+    assert!(dispatch().is_ok());
+}
+
+#[test]
+fn the_draft_needs_a_local_source_and_a_readable_file_on_the_last_press() {
+    use super::handover::verify_draft;
+    let (store, one, _, id) = world("last-read");
+    let shown = card(&store, &id, &one);
+    let facts = Facts::default();
+    let snapshot = store.read();
+    let paths = vec![shown.parcel.files[0].path.clone()];
+    let path = PathBuf::from(&paths[0]);
+    assert!(show(&snapshot, &id, "", std::path::Path::new(""), shown.parcel.clone(), &facts).is_err());
+    assert!(confirm(&snapshot, &shown, "another-host", &one, &facts).is_err());
+    let check = || verify_draft(&snapshot, &shown, &one, &facts, &paths);
+    assert!(check().is_ok());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let saved = path.metadata().unwrap().permissions();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0)).unwrap();
+        let unreadable = std::fs::File::open(&path).is_err();
+        let blocked = check().is_err();
+        std::fs::set_permissions(&path, saved).unwrap();
+        assert!(!unreadable || blocked);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Hold the writer first. A review has to be able to read, even when
+        // asking for the size and file number is allowed.
+        let parcel = shown.parcel.clone();
+        drop(shown);
+        let writer = std::fs::OpenOptions::new().write(true).share_mode(0).open(&path).unwrap();
+        let locked = show(&snapshot, &id, "", &one, parcel, &facts).unwrap();
+        assert!(confirm(&snapshot, &locked, "", &one, &facts).is_err());
+        drop(writer);
+    }
+    let fresh = show(&snapshot, &id, "", &one, Parcel {
+        files: vec![File { path: paths[0].clone(), bytes: path.metadata().unwrap().len() }],
+        ..Parcel::default()
+    }, &facts).unwrap();
+    assert!(verify_draft(&snapshot, &fresh, &one, &facts, &paths).is_ok());
+}

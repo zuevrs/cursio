@@ -124,11 +124,17 @@ impl Book {
             line.why = one_line(words);
             return self.guard(id, now);
         }
+        // A worker may return after its claim expired and a person resumed
+        // the trigger. Its refusal concerns the previous approval only.
+        let current = self.get(id).is_some_and(|one| self.receipts[slot].n > one.cursor.counted_from);
         let line = self.receipt_mut(slot);
         set_stage(line, Stage::Skipped, now);
         line.skip = Some(skip_of(barred));
         line.why = one_line(barred.words());
-        self.pause_for(id, barred, now)
+        if current {
+            self.pause_for(id, barred, now)?;
+        }
+        Ok(())
     }
 
     /// A refusal that says the trigger cannot go on as it is pauses it; the others leave it on.

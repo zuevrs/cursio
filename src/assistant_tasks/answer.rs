@@ -65,7 +65,12 @@ impl Dispatcher<'_> {
     /// ids an answer has to carry back.
     pub fn asked(&self, from: &Link, ask: &Question<'_>) -> Result<Raised, Refused> {
         let id = self.task_of(from)?;
-        let raised = self.tasks.change(|book, now| book.raise(&id, ask, now))?;
+        let raised = self.tasks.change(|book, now| {
+            if !book.owns_card(&id, from) {
+                return Err(Fault::NoQuestion);
+            }
+            book.raise(&id, ask, now)
+        })?;
         let (seq, fresh) = match raised {
             Raise::New { seq } => (seq, true),
             Raise::Again { seq } => (seq, false),
@@ -78,7 +83,12 @@ impl Dispatcher<'_> {
     /// the task goes on if nothing else is waited for.
     pub fn question_closed(&self, from: &Link, request: &str) -> Result<(), Refused> {
         let id = self.task_of(from)?;
-        self.tasks.change(|book, now| book.close_ask(&id, request, now))?;
+        self.tasks.change(|book, now| {
+            if !book.owns_card(&id, from) {
+                return Err(Fault::NoQuestion);
+            }
+            book.close_ask(&id, request, now)
+        })?;
         Ok(())
     }
 
@@ -94,19 +104,33 @@ impl Dispatcher<'_> {
         // A question whose time has run out is closed before it is looked at, so that a late answer finds it closed.
         self.tasks.change(|book, now| book.expire_asks(reply.id, now))?;
         let op = self.task(reply.id)?;
+        if !reply.by.may_steer(&op) {
+            return Err(Refused::ForeignThread);
+        }
         let Some(child) = &op.child else { return Err(Fault::Phase { id: op.id.clone(), phase: op.phase, doing: "answered" }.into()) };
         if op.ask_named(reply.request).is_some_and(|ask| ask.kind == AskKind::Access) {
             return Err(Fault::AccessAsk.into());
         }
         if matches!(op.ask_named(reply.request).map(|ask| &ask.state), Some(AskState::Open)) {
-            self.gate(&op, here)?;
+            self.question_folder(&op, here)?;
         }
         let digest = crate::sha256::hex(reply.text.as_bytes());
         let by = match reply.by {
             Actor::Person => "person",
             Actor::Parent(_) => "assistant",
         };
-        let key = match self.tasks.change(|book, now| book.claim_answer(reply.id, self.run, by, reply.request, reply.seq, &digest, now))? {
+        let key = match self.tasks.change(|book, now| {
+            let current = book.get(reply.id).ok_or_else(|| Fault::Unknown(reply.id.clone()))?;
+            // A refusal can reopen a request while the grant is being checked.
+            // Never send from a snapshot that skipped the gate or lost its child.
+            if !reply.by.may_steer(current) {
+                return Err(Fault::Choice("the conversation that handed over this task changed"));
+            }
+            if current != &op && current.ask_named(reply.request).is_some_and(|ask| ask.state == AskState::Open) {
+                return Err(Fault::StaleQuestion);
+            }
+            book.claim_answer(reply.id, self.run, by, reply.request, reply.seq, &digest, now)
+        })? {
             AnswerClaim::Already => return Ok(Answered::Already),
             AnswerClaim::Send { key } => key,
         };

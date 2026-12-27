@@ -33,8 +33,7 @@ impl Receipt {
 /// Scope both ids to this adapter connection and retain no transcript bytes.
 #[derive(Default)]
 pub(super) struct ReplyTurns {
-    replayed: Option<String>,
-    latest: Option<String>,
+    recent: std::collections::VecDeque<String>,
 }
 
 // The outer option distinguishes an omitted field from a malformed value.
@@ -42,7 +41,19 @@ type Identity<'a> = (Option<Option<&'a str>>, Option<Option<&'a str>>);
 
 impl ReplyTurns {
     pub(super) fn observe(&mut self, turn: Option<&str>) {
-        self.latest = turn.map(str::to_owned);
+        // Bound both the count and the bytes retained from an untrusted adapter.
+        const HISTORY: usize = 256;
+        if let Some(id) = turn {
+            if let Some(index) = self.recent.iter().position(|old| old == id) {
+                if index + 1 == self.recent.len() {
+                    return;
+                }
+                self.recent.remove(index);
+            } else if self.recent.len() == HISTORY {
+                self.recent.pop_front();
+            }
+            self.recent.push_back(id.to_owned());
+        }
     }
 
     pub(super) fn accepts<'a>(
@@ -56,13 +67,10 @@ impl ReplyTurns {
             Err(()) => false,
             Ok(None) => true,
             Ok(Some(id)) if replay => {
-                if self.replayed.as_deref() != Some(id) {
-                    self.replayed = Some(id.to_owned());
-                }
+                self.observe(Some(id));
                 true
             }
-            Ok(Some(id)) => self.replayed.as_deref() != Some(id)
-                && self.latest.as_deref() != Some(id)
+            Ok(Some(id)) => !self.recent.iter().any(|old| old == id)
                 && active.is_none_or(|current| current == id),
         }
     }
@@ -80,7 +88,7 @@ fn chunk_turn<'a>(
             return Err(());
         }
         if let Some(id) = id {
-            let Some(id) = id.map(str::trim).filter(|id| !id.is_empty()) else { return Err(()) };
+            let Some(id) = id.filter(|id| !id.trim().is_empty() && id.len() <= 1024) else { return Err(()) };
             if turn.is_some_and(|current| current != id) {
                 return Err(());
             }
@@ -111,6 +119,22 @@ mod tests {
             turns.observe(Some(next));
             assert!(!turns.accepts(session, None, false, live));
         }
+    }
+
+    #[test]
+    fn late_history_cannot_claim_a_new_prompt_after_multiple_replies() {
+        let session = Some("local");
+        let mut turns = ReplyTurns::default();
+        for id in ["first", "second", "first"] {
+            assert!(turns.accepts(session, None, true, [(Some(session), Some(Some(id)))]));
+        }
+        turns.observe(Some("third"));
+        turns.observe(None);
+        turns.observe(Some("fourth"));
+        for id in ["second", "first", "third", "fourth"] {
+            assert!(!turns.accepts(session, None, false, [(Some(session), Some(Some(id)))]));
+        }
+        assert!(turns.accepts(session, None, false, [(Some(session), None)]));
     }
 
     #[test]

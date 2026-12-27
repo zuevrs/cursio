@@ -9,8 +9,8 @@ pub(super) fn path_for(tie: &Of) -> PathBuf {
 pub(super) fn version<'a>(rows: impl IntoIterator<Item = &'a Decision>) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut stamp = std::collections::hash_map::DefaultHasher::new();
-    for one in rows.into_iter().filter(|one| one.is_accepted()) {
-        (one.id.as_str(), one.revision, one.made, one.changed, one.required, pinned(one), &one.text).hash(&mut stamp);
+    for one in rows.into_iter().filter(|one| one.is_accepted() || offered(one)) {
+        (one.is_accepted(), one.id.as_str(), one.revision, one.made, one.changed, one.required, pinned(one), &one.text).hash(&mut stamp);
         match &one.reach {
             Reach::Project => None,
             Reach::Agent { agent } => Some(agent),
@@ -20,8 +20,22 @@ pub(super) fn version<'a>(rows: impl IntoIterator<Item = &'a Decision>) -> u64 {
 }
 
 impl Preferences {
+    pub(super) fn asleep(&self, one: &Decision, now: u64) -> bool {
+        later::sleeping(&self.delays, one.project.as_str(), &receipt(one), one.made, now)
+    }
+
+    pub(super) fn defer(&self, path: &Path, one: &Decision, now: u64) -> Result<(), ()> {
+        let project = one.project.as_str();
+        let mut next = self.clone();
+        next.delays.entry(project.to_owned()).or_default().insert(receipt(one), (one.made, now));
+        next.scans.remove(project);
+        self.replace(path, &next)
+    }
+
     pub(super) fn record(&mut self, at: &Anchor, book: &Book, now: u64, rows: &[Candidate]) {
-        let count = rows.iter().filter(|row| row.due).count();
+        later::collect(&mut self.delays, at.project().as_str(), now);
+        let count = rows.iter().filter(|row| row.due).count() + book.of(at.assistant(), at.project())
+            .filter(|one| offered(one) && !self.asleep(one, now)).count();
         self.scans.insert(at.project().as_str().to_owned(), (now, version(book.of(at.assistant(), at.project())), count));
     }
 
@@ -154,12 +168,16 @@ impl Workspace {
             // the saved schedule or running a disabled check.
             let preview = if prefs.setting(project).0 {
                 let rows = candidates(book, &at, &prefs, now);
+                let mut offers = book.of(at.assistant(), at.project()).filter(|one| offered(one) && !prefs.asleep(one, now));
+                let offer = offers.next();
                 let mut due = rows.iter().filter(|row| row.due);
                 let first = due.next();
+                let count = usize::from(first.is_some()) + due.count() + usize::from(offer.is_some()) + offers.count();
                 if let Some(scan) = prefs.scans.get_mut(project) {
-                    scan.2 = usize::from(first.is_some()) + due.count();
+                    scan.2 = count;
                 }
                 first.map(|row| format!("{} · {}", view::reason(row), row.note.text))
+                    .or_else(|| offer.map(|one| format!("{} · {}", tr!("Proposal"), one.text)))
             } else { None };
             return (prefs.summary(project, now), preview);
         }

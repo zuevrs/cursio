@@ -1,7 +1,10 @@
 //! An explicitly selected call voice. Only this utterance crosses the socket.
 //! Validate the complete recording before handing any samples to the window.
 use super::{NoVoice, Pace, SpeechId, Spoke};
+#[cfg(not(test))]
 use super::super::pcm_out::Output;
+#[cfg(test)]
+use tests::Output;
 use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -38,17 +41,9 @@ impl Source {
         let body = self.request(text, pace).ok_or_else(|| NoVoice::Failed(
             tr!("Check the local speech port, model and voice, then retry with a shorter reply").to_string()
         ))?;
-        let socket = Arc::new(Mutex::new(Connection::default()));
-        let worker = socket.clone();
-        let (send, receive) = mpsc::channel();
-        let destination = super::destination::Destination::capture();
-        let until = Instant::now() + Duration::from_secs(25);
-        std::thread::Builder::new().name("local-speech".into()).spawn(move || {
-            if let Some(pcm) = http::post(self.port, body, until, &worker) {
-                let _ = send.send(pcm);
-            }
-        }).map_err(|_| failed())?;
-        Ok(Reply { id, destination, began: None, receive, socket, until, output: None })
+        Reply::launch(id, super::destination::Destination::capture(), move |until, socket| {
+            http::post(self.port, body, until, socket)
+        })
     }
 
     fn request(&self, text: &str, pace: Pace) -> Option<String> {
@@ -90,11 +85,33 @@ pub(super) struct Reply {
 }
 
 impl Reply {
+    fn launch(
+        id: SpeechId,
+        destination: super::destination::Destination,
+        fetch: impl FnOnce(Instant, &Mutex<Connection>) -> Option<Result<Vec<u8>, http::ResponseError>> + Send + 'static,
+    ) -> Result<Self, NoVoice> {
+        let socket = Arc::new(Mutex::new(Connection::default()));
+        let worker = socket.clone();
+        let (send, receive) = mpsc::channel();
+        let until = Instant::now() + Duration::from_secs(25);
+        std::thread::Builder::new().name("local-speech".into()).spawn(move || {
+            if let Some(pcm) = fetch(until, &worker) {
+                let _ = send.send(pcm);
+            }
+        }).map_err(|_| failed())?;
+        Ok(Reply { id, destination, began: None, receive, socket, until, output: None })
+    }
+
     pub(super) fn poll(&mut self) -> Option<Spoke> {
+        self.poll_when_quiet(true)
+    }
+
+    fn poll_when_quiet(&mut self, quiet: bool) -> Option<Spoke> {
         let failure = || Some(Spoke::Failed(failed()));
         if self.destination.changed() { return Some(Spoke::Cut); }
         if self.output.is_none() {
             if Instant::now() >= self.until { return failure(); }
+            if !quiet { return None; }
             let pcm = match self.receive.try_recv() {
                 Ok(Ok(bytes)) => bytes,
                 Ok(Err(http::ResponseError::Rejected)) => return Some(Spoke::Failed(NoVoice::Failed(

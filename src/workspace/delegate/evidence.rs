@@ -371,17 +371,19 @@ fn permitted_for(people: &People, task: &crate::assistant_tasks::record::Operati
     }))
 }
 
-/// Rebuild the manifest from the scoped Git observation. A saved path can
-/// describe an older round even when the file count has stayed the same.
-fn review_paths(task: &Operation, result: &Assessment) -> Vec<String> {
-    let Some(place) = task.place.as_ref() else { return Vec::new() };
+fn scoped_path(place: &Place) -> impl Fn(&str) -> bool + '_ {
     let root = Path::new(&place.path);
     let cwd = Path::new(&place.cwd);
     let agreed = crate::assistant_tasks::evidence::Agreed::of(place);
-    let safe = |name: &str| {
+    move |name: &str| {
         scope::attributable(root, cwd, name) && crate::report::redact(name) == name
             && !saved_paths(&place.path, agreed.as_ref(), std::iter::once(name)).is_empty()
-    };
+    }
+}
+
+fn review_paths(task: &Operation, result: &Assessment) -> Vec<String> {
+    let Some(place) = task.place.as_ref() else { return Vec::new() };
+    let safe = scoped_path(place);
     result.details.files.rows.iter().filter_map(|row| {
         let change = &row.change;
         if !safe(&change.path) {
@@ -414,11 +416,31 @@ pub(super) fn record_review(stores: &Stores, task: &Operation, approve: bool) ->
     decide(stores, task, Some(approve), None)
 }
 
-pub(super) fn destination<'a>(task: &'a Operation, proof: &'a Proof, result: &Assessment) -> Option<return_edits::Target<'a>> {
+pub(super) struct Destination<'a> {
+    project: &'a Path,
+    worker: &'a Path,
+    branch: &'a str,
+    base: &'a str,
+    paths: Vec<String>,
+}
+
+impl Destination<'_> {
+    fn target(&self) -> return_edits::Target<'_> {
+        return_edits::Target { project: self.project, worker: self.worker, branch: self.branch, base: self.base, paths: &self.paths }
+    }
+
+    #[cfg(test)]
+    pub(super) fn plan(&self) -> Option<return_edits::Plan> {
+        self.target().plan()
+    }
+}
+
+pub(super) fn destination<'a>(task: &'a Operation, proof: &Proof, result: &Assessment) -> Option<Destination<'a>> {
     let place = task.place.as_ref()?;
-    if !proof.transferable() || !belongs(task, place) || result.details.files.rows.iter().any(|row| row.change.was.is_some()) {
+    if !belongs(task, place) {
         return None;
     }
+    let paths = result.transfer_paths(task, proof, scoped_path(place))?;
     let worker = Path::new(&place.path);
     let mut project = Path::new(&task.folder);
     if !project.is_absolute() || !worker.is_absolute() {
@@ -428,8 +450,8 @@ pub(super) fn destination<'a>(task: &'a Operation, proof: &'a Proof, result: &As
         project = project.parent()?;
     }
     let branch = place.from.split(' ').next()?;
-    (return_edits::origin(project, &place.from, &place.commit)?.as_str() == branch).then_some(return_edits::Target {
-        project, worker, branch, base: &place.commit, paths: &proof.paths,
+    (return_edits::origin(project, &place.from, &place.commit)?.as_str() == branch).then_some(Destination {
+        project, worker, branch, base: &place.commit, paths,
     })
 }
 
@@ -447,11 +469,14 @@ pub(super) fn decide(stores: &Stores, task: &Operation, decision: Option<bool>, 
     if let Some(approve) = decision {
         return proof.record_review(&stores.tasks, task, &stores.people, approve);
     }
-    let Some(target) = destination(task, &proof, &result) else { return false };
+    let Some(batch) = destination(task, &proof, &result) else { return false };
     let Some(expected) = expected else { return false };
     proof.return_once(&stores.tasks, task, &stores.people, || {
-        target.apply(expected, || permitted_for(&stores.people, task, true)
-            && destination(task, &proof, &result).is_some() && WorktreeId::of_task(task) == task.tree)
+        batch.target().apply(expected, || {
+            let fresh = assess(task, stores.tasks.now(), &stores.people, &ProjectTree(task), &facts);
+            permitted_for(&stores.people, task, true) && WorktreeId::of_task(task) == task.tree
+                && destination(task, &proof, &fresh).is_some_and(|now| now.paths == batch.paths)
+        })
     })
 }
 
@@ -598,12 +623,20 @@ impl Workspace {
                     lines.push(tr!("Changes unverified").to_string());
                 }
                 let can_review = !proof.returned(&task) && same && reviewable(&task, &proof, &result, paths.len());
+                if can_review {
+                    if proof.checks.failed > 0 {
+                        lines.push(tr!("Inspect failed checks in the task Thread before applying.").to_string());
+                    } else if proof.checks.passed == 0 {
+                        lines.push(tr!("Verify the Worktree before applying. No passing check was recorded for these changes.").to_string());
+                    }
+                }
                 if same {
                     lines.extend(paths);
                 } else if original_tree && proof.has_snapshot() && !proof.partial
                     && let Standing::Stale { causes } = &result.summary.standing
                     && !causes.iter().any(|cause| matches!(cause, crate::assistant_tasks::evidence::Cause::Other { .. }))
                 {
+                    lines.push(tr!("The Worktree changed after review. Compare the current diff and request a fresh result before applying.").to_string());
                     lines.push(tr!("Current Worktree changes").to_string());
                     lines.extend(paths);
                 }
@@ -624,7 +657,8 @@ impl Workspace {
                         let origin = crate::report::redact(&place.from);
                         lines.push(tr_f!("Project · {origin}", origin = origin));
                     }
-                    let target = destination(&task, &proof, &result);
+                    let batch = destination(&task, &proof, &result);
+                    let target = batch.as_ref().map(Destination::target);
                     match target.as_ref().ok_or(None).and_then(|target| target.review()) {
                         Ok(plan) => {
                             if plan.present() {

@@ -86,6 +86,11 @@ impl Book {
                 FollowState::Refused { .. } => {}
             }
         }
+        // A saved result is a link to this worker, not authority to write
+        // to whichever session a changed child happens to name.
+        if one.report.is_some() && super::deliver::worker_report(one).is_none() {
+            return Err(Fault::Choice("the result belongs to a different worker"));
+        }
         // A restored card may still be awaiting proof after the worker stops.
         // Only the answer route can resolve it, including an access request.
         if one.asks.iter().any(|ask| ask.is_live()) {

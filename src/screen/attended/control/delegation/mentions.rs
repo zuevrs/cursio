@@ -3,88 +3,181 @@
 //! accessibility tree, in addition to the ordinary lease and policy.
 #[derive(Debug, Clone)]
 pub(super) struct Mentions {
-    words: Vec<String>,
+    body: String,
+    titles: Vec<Target>,
     first: usize,
 }
 
-fn tokens(text: &str) -> Vec<String> {
-    text.to_lowercase().split(|c: char| !c.is_alphanumeric() && !matches!(c, '-' | '_' | '+'))
-        .filter(|s| !s.is_empty()).map(str::to_owned).collect()
+#[derive(Debug, Clone)]
+struct Target {
+    name: String,
+    quoted: bool,
+    start: usize,
+}
+
+fn action(word: &str) -> bool {
+    matches!(word, "select" | "choose" | "pick" | "activate" | "toggle" |
+        "выбери" | "переключи" | "выберите" | "отметь" | "активируй")
+}
+
+// A connector can describe order, never another operation. Keep it
+// outside the label so a missing multiword target cannot become a press
+// of one of its visible parts. Quoted labels are parsed before this.
+const LINKS: &[&str] = &["and then", "and next", "and after that", "and after it",
+    "и затем", "и потом", "а затем", "а потом", "и далее", "а далее",
+    "and", "then", "next", "и", "далее", "затем", "потом"];
+const RELATIVE: &[&str] = &["after it", "after that", "после него", "после неё", "после нее", "после этого"];
+
+fn after_link(text: &str) -> Option<&str> {
+    LINKS.iter().chain(RELATIVE).find_map(|link| text.strip_prefix(link)?.strip_prefix(' ')).map(str::trim_start)
+}
+
+fn join(word: &str) -> bool {
+    LINKS.contains(&word)
+}
+
+fn descriptor(word: &str) -> bool {
+    matches!(word, "button" | "buttons" | "item" | "option" | "кнопку" | "кнопки" | "пункт" | "вариант")
+}
+
+fn name_char(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '+')
+}
+
+// Keep punctuation as syntax. In particular a quoted title is one literal,
+// even when it contains a conjunction or a word used as a control verb.
+fn targets(body: &str) -> Option<Vec<Target>> {
+    let mut rest = body;
+    let mut titles: Vec<Target> = Vec::new();
+    while !rest.is_empty() {
+        // A descriptor cannot stand in for a missing target.
+        if titles.is_empty() {
+            if let Some(tail) = rest.strip_prefix("first ").or_else(|| rest.strip_prefix("сначала ")) {
+                rest = tail.trim_start();
+            }
+        }
+        let word = rest.split(' ').next()?;
+        if matches!(word, "a" | "an" | "the") { rest = rest[word.len()..].trim_start() }
+        let word = rest.split(' ').next()?;
+        if descriptor(word) { rest = rest[word.len()..].trim_start() }
+        let (title, tail, quoted) = match rest.chars().next()? {
+            open @ ('"' | '«' | '“') => {
+                let close = match open { '«' => '»', '“' => '”', _ => '"' };
+                let (title, tail) = rest[open.len_utf8()..].split_once(close)?;
+                if !tail.is_empty() && !tail.starts_with([' ', ',']) { return None }
+                (title, tail, true)
+            }
+            _ => {
+                let clause = rest.split(',').next()?;
+                let mut end = clause.len();
+                for (offset, _) in clause.match_indices(' ') {
+                    if after_link(&clause[offset + 1..]).is_some() {
+                        end = offset;
+                        break;
+                    }
+                }
+                let title = clause[..end].trim_end();
+                if descriptor(title) || matches!(title, "the" | "a" | "an") { return None }
+                if title.split_whitespace().any(|w| action(w) || join(w) || matches!(w,
+                    "read" | "describe" | "explain" | "report" | "tell" | "type" | "press" | "click" |
+                    "прочитай" | "опиши" | "скажи" | "введи" | "нажми" |
+                    "when" | "until" | "while" | "maybe" | "perhaps" | "twice" | "again" | "after" | "otherwise" |
+                    "когда" | "пока" | "возможно" | "дважды" | "снова" | "после" | "иначе" | "а")) { return None }
+                (title, &rest[end..], false)
+            }
+        };
+        if !title.contains(char::is_alphanumeric) || title.trim() != title || !title.chars().all(name_char)
+            || titles.iter().any(|prior| prior.name == title) || titles.len() == 8 { return None }
+        titles.push(Target { name: title.to_owned(), quoted, start: body.len() - rest.len() });
+        if tail.is_empty() { break }
+        let tail = tail.trim_start();
+        let comma = tail.strip_prefix(',');
+        let tail = comma.unwrap_or(tail).trim_start();
+        rest = after_link(tail).or_else(|| comma.map(|_| tail))?;
+        if let Some(after) = rest.strip_prefix("а ").or_else(|| rest.strip_prefix("и ")) {
+            if let Some(tail) = RELATIVE.iter().find_map(|link| after.strip_prefix(link)?.strip_prefix(' ')) {
+                rest = tail.trim_start()
+            }
+        }
+        let word = rest.split_whitespace().next()?;
+        if action(word) { rest = rest[word.len()..].trim_start() }
+        if rest.is_empty() { return None }
+    }
+    (!titles.is_empty()).then_some(titles)
 }
 
 impl Mentions {
     pub(super) fn from_request(line: &str) -> Option<Self> {
-        if line.len() > 512 || line.contains(char::is_control) || line.contains(['?', '¿', '/', '\\', ':', ';']) {
-            return None;
+        if line.len() > 512 || line.contains(char::is_control) { return None }
+        let text = line.trim().to_lowercase();
+        let text = text.trim_end_matches(['.', '!']);
+        let (request, report) = text.split_once(['.', '!']).unwrap_or((text, ""));
+        // An optional request for a spoken result has no control targets.
+        if !report.is_empty() {
+            let mut tail = report.split_whitespace();
+            if !matches!(tail.next()?, "report" | "tell" | "confirm" | "сообщи" | "скажи" | "скажите" | "подтверди")
+                || tail.any(|w| !matches!(w, "me" | "the" | "result" | "outcome" | "completion" | "status" | "aloud" | "verbally" |
+                    "мне" | "результат" | "итог" | "вслух" | "голосом" | "о" | "завершении")) { return None }
         }
-        let full = tokens(line);
+        let mut full = text.split(|c: char| !c.is_alphanumeric());
         // Never allow a negative, a choice, an explanation or conditional
         // instructions to become an order by dropping the surrounding words.
-        if full.iter().any(|w| matches!(w.as_str(),
+        if full.any(|w| matches!(w,
             "or" | "not" | "no" | "never" | "dont" | "don" | "avoid" | "skip" | "stop" | "cancel" |
             "unless" | "if" | "either" | "except" | "without" | "instead" | "before" | "how" | "whether" |
             "не" | "нет" | "ни" | "ли" | "либо" | "или" | "если" | "кроме" | "вместо" | "никогда" | "как" |
             "отмена" | "отмени" | "стоп" | "без" | "пропусти" | "нельзя" | "объясни" | "почему"
         )) { return None }
-        // A later sentence is not permission for more work. In particular,
-        // asking for a verbal report must not activate a confirmation control.
-        let words = tokens(line.split(['.', '!']).next()?);
-        let verb = words.iter().position(|w| matches!(w.as_str(),
-            "select" | "choose" | "pick" | "activate" | "toggle" | "выбери" | "переключи" | "выберите" | "отметь" | "активируй"
-        ))?;
-        if words[..verb].iter().any(|w| !matches!(w.as_str(),
-            "please" | "first" | "in" | "on" | "the" | "this" | "that" | "window" | "selected" |
-            "shared" | "current" | "active" | "here" | "now" | "пожалуйста" | "сначала" | "теперь" | "в" | "на" |
-            "окне" | "этом" | "текущем" | "открытом" | "выбранном" | "здесь" | "сейчас"
-        )) { return None }
-        let first = verb + 1;
-        (first < words.len()).then_some(Self { words, first })
-    }
-
-    fn span(&self, label: &str) -> Option<(usize, usize)> {
-        let terms = tokens(label);
-        if terms.is_empty() || !terms.iter().any(|t| t.chars().any(char::is_alphanumeric))
-            || label.chars().any(|c| !c.is_alphanumeric() && !matches!(c, ' ' | '-' | '_' | '+'))
-            || terms.iter().all(|w| matches!(w.as_str(), "and" | "next" | "then" | "first" | "the" | "after" |
-                "и" | "потом" | "после" | "него" | "неё" | "первым" | "затем" | "сначала")) { return None }
-        let mut positions = self.words.windows(terms.len()).enumerate().filter(|(_, s)| *s == terms.as_slice());
-        let (start, _) = positions.next()?;
-        if start < self.first || positions.next().is_some() { return None }
-        Some((start, start + terms.len()))
-    }
-
-    // Re-evaluate the list of controls after each step. A new window
-    // state may contain a name which was absent on the previous frame.
-    pub(super) fn first_visible<'a>(&self, labels: impl Iterator<Item = &'a str>) -> Option<String> {
-        let mut earliest = None;
-        for label in labels {
-            let Some((start, end)) = self.span(label) else { continue };
-            if let Some((at, stop, _)) = &earliest {
-                if start < *stop && *at < end { return None }
-                if start > *at { continue }
-            }
-            earliest = Some((start, end, label.to_lowercase()));
+        let mut rest = request;
+        loop {
+            let word = rest.split([' ', ',']).next()?;
+            rest = &rest[word.len()..];
+            if action(word) { break }
+            if !matches!(word,
+                "please" | "first" | "in" | "on" | "the" | "this" | "that" | "window" | "selected" |
+                "shared" | "current" | "active" | "here" | "now" | "пожалуйста" | "сначала" | "теперь" | "в" | "на" |
+                "окне" | "этом" | "текущем" | "открытом" | "выбранном" | "здесь" | "сейчас"
+            ) { return None }
+            rest = rest.strip_prefix(',').unwrap_or(rest).trim_start();
         }
-        let (at, _, title) = earliest?;
-        // Never skip an unknown target or treat the object of a later
-        // sentence as the next selection when a control went missing.
-        let gap = &self.words[self.first..at];
-        if gap.iter().any(|w| !matches!(w.as_str(),
-            "a" | "an" | "the" | "and" | "next" | "then" | "first" | "after" | "that" | "it" |
-            "button" | "buttons" | "item" | "option" | "select" | "choose" | "pick" |
-            "и" | "а" | "далее" | "затем" | "сначала" | "после" | "него" | "неё" | "нее" | "этого" |
-            "потом" | "кнопку" | "кнопки" | "выбери" | "выберите" | "пункт" | "вариант"
-        )) { return None }
-        Some(title)
+        let body = rest.strip_prefix(' ')?.trim_start();
+        Some(Self { body: body.to_owned(), titles: targets(body)?, first: 0 })
+    }
+
+    // Only the next whole title is eligible. A shorter control on a new
+    // frame cannot inherit the missing title's place in the sequence.
+    pub(super) fn first_visible<'a>(&self, labels: impl Iterator<Item = &'a str>) -> Option<String> {
+        let next = self.titles.get(self.first)?;
+        let end = next.start + next.name.len();
+        let mut found = false;
+        for label in labels {
+            let name = label.to_lowercase();
+            if name == next.name {
+                if found { return None }
+                found = true;
+            } else if !next.quoted && name.contains(char::is_alphanumeric) {
+                // A visible title can also bridge the spoken separator.
+                // Check every overlap regardless of accessibility tree order.
+                let starts = std::iter::once(0).chain(self.body.match_indices([' ', ',']).map(|(i, _)| i + 1));
+                for at in starts.take_while(|&at| at < end) {
+                    if at + name.len() <= next.start { continue }
+                    if let Some(tail) = self.body[at..].strip_prefix(&name)
+                        && (tail.is_empty() || tail.starts_with([' ', ','])) {
+                        return None;
+                    }
+                }
+            }
+        }
+        found.then(|| next.name.clone())
     }
 
     pub(super) fn exhausted(&self) -> bool {
-        self.first == self.words.len()
+        self.first == self.titles.len()
     }
 
     pub(super) fn spend(&mut self, label: &str) -> bool {
-        let Some((_, end)) = self.span(label) else { return false };
-        self.first = end;
+        if self.titles.get(self.first).is_none_or(|target| target.name != label.to_lowercase()) { return false }
+        self.first += 1;
         true
     }
 }
@@ -108,11 +201,84 @@ mod tests {
     #[test]
     fn no_prefix_conditions_repetitions_or_ambiguous_names() {
         for s in ["Please do not select Gold", "select cold or warm", "Tell me how to select April",
-            "выбери вкладку только если можно", "Select Bronze?", "пропусти первый и выбери дом"] {
+            "выбери вкладку только если можно", "Select Bronze?", "пропусти первый и выбери дом",
+            "Pick Art and Art", "Select Shade and read Art"] {
             assert!(Mentions::from_request(s).is_none());
         }
-        for s in ["Pick Art and Art", "Pick Arthur", "Choose Art-Blue", "Pick Salt then Art", "Select Shade and read Art"] {
+        for s in ["Pick Arthur", "Choose Art-Blue", "Pick Salt then Art"] {
             assert!(Mentions::from_request(s).unwrap().first_visible(["Art"].into_iter()).is_none());
+        }
+    }
+
+    #[test]
+    fn connectors_cannot_hide_a_missing_qualifier_or_become_a_confirmation() {
+        for (request, first, second) in [
+            // A complete sequence is ordered. An unfinished connector still fails before any press.
+            ("Выбери Дым, а потом Лёд", "Дым", "Лёд"),
+            ("Choose first Dark Blue, and after that Slate. Tell me the status.", "Dark Blue", "Slate"),
+            ("Выберите сначала Медный мост, затем Каменный дом. Скажите результат.", "Медный мост", "Каменный дом"),
+        ] {
+            let mut plan = Mentions::from_request(request).unwrap();
+            let fragment = first.split_whitespace().next().unwrap();
+            if fragment != first { assert!(plan.first_visible([fragment, second].into_iter()).is_none()); }
+            assert!(plan.first_visible([second].into_iter()).is_none());
+            assert_eq!(plan.first_visible([second, first].into_iter()), Some(first.to_lowercase()));
+            assert!(plan.spend(first));
+            assert!(plan.spend(second));
+            assert!(plan.exhausted());
+        }
+    }
+
+    #[test]
+    fn exact_names_survive_reordering_but_cannot_be_substituted() {
+        let mut order = Mentions::from_request("Activate the option Blue-Green then choose Blue_2").unwrap();
+        for name in ["Blue", "Blue Green", "Blue_2", "Green", "Blue-Green+"] {
+            assert!(order.first_visible([name].into_iter()).is_none());
+            assert!(!order.spend(name));
+        }
+        assert_eq!(order.first_visible(["Blue_2", "Blue-Green"].into_iter()).as_deref(), Some("blue-green"));
+        assert!(order.spend("Blue-Green"));
+        assert_eq!(order.first_visible(["Blue-Green", "Blue_2"].into_iter()).as_deref(), Some("blue_2"));
+    }
+
+    #[test]
+    fn only_a_whole_unambiguous_name_can_start_a_sequence() {
+        let plan = Mentions::from_request("Toggle Cedar Ridge and River").unwrap();
+        for frame in [["Cedar", "River"], ["River", "Ridge"], ["Cedar Ridge", "CEDAR RIDGE"],
+            ["Cedar Ridge and River", "Cedar Ridge"], ["Cedar Ridge", "Ridge and River"]] {
+            assert!(plan.first_visible(frame.into_iter()).is_none());
+            assert!(plan.first_visible(frame.into_iter().rev()).is_none());
+        }
+        let mut order = plan.clone();
+        assert!(!order.spend("River"));
+        assert!(!order.spend("Cedar"));
+        assert!(order.spend("Cedar Ridge"));
+        assert!(order.first_visible(["Cedar Ridge", "Other"].into_iter()).is_none());
+        assert_eq!(order.first_visible(["Other", "River"].into_iter()).as_deref(), Some("river"));
+        assert!(order.spend("River"));
+        assert!(order.exhausted());
+        assert!(!plan.exhausted());
+    }
+
+    #[test]
+    fn quoted_names_keep_their_boundaries_across_frames() {
+        let mut order = Mentions::from_request("Pick the button “Ink and Paper”, then «Paper Tray»").unwrap();
+        assert!(order.first_visible(["Ink", "Paper", "Paper Tray"].into_iter()).is_none());
+        assert_eq!(order.first_visible(["Ink", "Ink and Paper"].into_iter()).as_deref(), Some("ink and paper"));
+        assert!(order.spend("Ink and Paper"));
+        assert!(!order.spend("Paper"));
+        assert_eq!(order.first_visible(["Paper Tray", "Tray"].into_iter()).as_deref(), Some("paper tray"));
+        assert!(order.spend("Paper Tray"));
+        assert!(order.exhausted());
+    }
+
+    #[test]
+    fn uncertain_continuations_cannot_authorize_even_the_first_step() {
+        for line in ["Select Drift then", "Choose Drift and describe Sand", "Pick Drift when ready",
+            "Choose Drift, maybe Sand", "Toggle Drift. Wait for Sand", "Choose Drift and then the button",
+            "Выбери Дым, а потом", "Отметь Дым, когда появится Лёд", "Select Drift, then DRIFT",
+            "Toggle Drift then «Sand", "Pick \"Drift\" Sand", "Choose Drift? Then Sand", "Select Drift or Sand"] {
+            assert!(Mentions::from_request(line).is_none(), "{line}");
         }
     }
 

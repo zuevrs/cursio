@@ -276,3 +276,28 @@ fn a_successful_stub_wins_even_if_the_receipt_cannot_be_removed_at_exit() {
     assert_eq!(pointers(&install), selected);
     assert_eq!(install.current().as_deref(), Some("next"));
 }
+
+#[test]
+fn an_interrupted_switch_cannot_reverse_a_reinstalled_target_or_launcher() {
+    let area = Scratch::new("win-switch-owner");
+    for name in [EXE, STUB] {
+        let root = area.create().join(name);
+        let install = window(&root);
+        interrupt(retry(&install));
+        let path = if name == STUB { install.stub() } else { install.exe("next").unwrap() };
+        let saved = root.join("original");
+        fs::rename(&path, &saved).unwrap();
+        fs::write(&path, b"later setup").unwrap();
+        let selected = pointers(&install);
+        let replacement = install_around(&root.join("next").join(EXE)).unwrap();
+        assert!(recovery::resume(&replacement).is_err());
+        assert_eq!(pointers(&install), selected);
+        assert!(root.join(recovery::RECEIPT).is_file());
+
+        fs::remove_file(&path).unwrap();
+        fs::rename(saved, path).unwrap();
+        recovery::resume(&install).unwrap();
+        assert_eq!(install.current().as_deref(), Some("live"));
+        assert_eq!(install.previous().as_deref(), Some("base"));
+    }
+}

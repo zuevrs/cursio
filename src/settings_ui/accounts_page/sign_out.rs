@@ -28,10 +28,20 @@ pub(in crate::settings_ui) struct Tab {
 
 /// How `Sign out` is done for the account of `product` whose folder is `dir`, or none where the card knows no way (no button is offered then) or the agent has no variable for its folder,
 /// which is where it has no accounts. `form` is the shell that the new tab starts (`os_shell::typed_form`), which a test names.
+#[cfg(test)]
 pub(in crate::settings_ui) fn plan_for(form: &dyn crate::os_shell::Typed, product: Product, dir: &std::path::Path) -> Option<Plan> {
+    plan_for_program(form, product, dir, &[])
+}
+
+pub(in crate::settings_ui) fn plan_for_program(
+    form: &dyn crate::os_shell::Typed, product: Product, dir: &std::path::Path, configured: &[String],
+) -> Option<Plan> {
     let var = accounts::env_var(product)?;
-    let (spec, folder) = (product.spec(), dir.display().to_string());
-    let tab = |program: &str, then: String| Some(Tab { line: form.with_variable(var, &folder, program)?, then });
+    let spec = product.spec();
+    let tab = |program: &str, then: String| {
+        let line = crate::agents::recovery::login::installation::account_command(configured, program, |path| form.quote(path))?;
+        Some(Tab { line: form.with_variable(var, dir.to_str()?, &line)?, then })
+    };
     match spec.own_screen.sign_out {
         Way::Unknown => None,
         Way::Acp { line } => Some(Plan::Ask { typed: tab(line, tr!("Press Return in the new tab to sign out.").to_string())? }),

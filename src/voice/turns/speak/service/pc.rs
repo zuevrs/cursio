@@ -20,6 +20,9 @@ impl Pc {
         self.reply = None;
         if let Some(id) = self.installed.take() {
             self.system.stop(id);
+            // The worker may have finished between the last poll and stop.
+            // That completion belongs to the retired provider, even on ID reuse.
+            let _ = self.system.poll();
         }
     }
 }
@@ -41,7 +44,6 @@ impl Speaker for Pc {
         // Calls can reuse the same route. Stop even a queued request, then
         // discard any completion that won the race with stop.
         self.interrupt();
-        let _ = self.system.poll();
         if self.source.is_none() {
             self.system.prepare();
         }
@@ -68,7 +70,9 @@ impl Speaker for Pc {
 
     fn poll(&mut self) -> Vec<(SpeechId, Spoke)> {
         if let Some(reply) = &mut self.reply {
-            let Some(result) = reply.poll() else { return Vec::new() };
+            // SAPI purges asynchronously. Allow synthesis in parallel, but
+            // never enqueue PCM over a previous turn still being silenced.
+            let Some(result) = reply.poll_when_quiet(!self.system.audible()) else { return Vec::new() };
             let id = reply.id;
             self.reply = None;
             return vec![(id, result)];
@@ -143,3 +147,6 @@ mod tests {
         assert_eq!(call.poll(), [(next, Spoke::Finished)]);
     }
 }
+
+#[cfg(test)]
+mod replacement_tests;

@@ -1870,6 +1870,12 @@ impl ChatView {
                 return;
             }
         }
+        if self.files.is_empty() {
+            self.handover_check = None;
+        } else if self.handover_check.as_ref().is_some_and(|check| !check(cx, &self.attached())) {
+            self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Attachment review expired. Remove the files and hand them over again."), cx));
+            return;
+        }
         if !reviewed && self.review_mentions(window, cx) {
             return;
         }
@@ -2016,6 +2022,12 @@ impl ChatView {
             .then(|| self.terminal.read(cx).chat().map_or(0, waiting_at_end));
         // A message that was taken back to be changed (`edit_session`) is told as any said while a turn works, to wait at the end of the queue, and is moved from there to the place that it
         // had; a steer goes in at once and has no place to go back to.
+        // A queue keeps paths alone. Leave reviewed attachments in the editable
+        // draft until this Thread can dispatch them immediately.
+        if waits && self.handover_check.is_some() {
+            self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Send the attached draft when the Thread is ready."), cx));
+            return;
+        }
         let put_back = if ready && waits && steer_at.is_none() {
             self.edit_session.as_ref().and_then(edit_session::Session::queue_place).map(|place| (place, self.terminal.read(cx).chat().map_or(0, waiting_at_end)))
         } else {
@@ -2071,6 +2083,7 @@ impl ChatView {
             };
             if sent {
                 self.files.clear();
+                self.handover_check = None;
                 self.detached.clear();
                 self.pasted = None;
                 self.taken_paste = None;

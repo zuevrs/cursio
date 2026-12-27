@@ -277,6 +277,19 @@ impl<'a> Driver<'a> {
 
     /// Files: a look, at most every `LOOK_EVERY` seconds, and an event only when the fingerprint differs from what was last handled and has stayed so for `debounce`.
     fn files(&self, one: &Trigger, glob: &str, debounce: i64, book: &Book, now: i64, out: &mut Stepped) {
+        // A quiet watch may never reach dispatch. Retire a lost approval
+        // before reading the project, even on the first scan after restart.
+        let missing = if one.approved.is_none() {
+            Some("approval")
+        } else if !book.has_trial(one) {
+            Some("trial")
+        } else {
+            None
+        };
+        if let Some(what) = missing {
+            self.blocked_watch(one, &Barred::not_switched_on_for(what), false, now, out);
+            return;
+        }
         let assistant = one.assistant.as_str();
         let Ok(active_since) = crate::assistant_availability::active_since(assistant) else { return };
         let activation = active_since.map(serde_json::Value::from);
@@ -337,7 +350,15 @@ impl<'a> Driver<'a> {
                 let last_run = book.receipts().iter().rev().find(|line| {
                     line.trigger == one.id && line.cause == Cause::Files && line.stage != Stage::Skipped
                 });
-                mind.stable(&fingerprint, now, debounce, baseline, last_run.map(|line| line.n))
+                // Another window or a restart has no copy of our in-memory
+                // retry timer. The refusal and fingerprint survive together.
+                let cooling = last_run.is_some_and(|line| {
+                    line.n > one.cursor.counted_from && line.task.is_none() && line.native.is_none()
+                        && matches!(line.stage, Stage::Failed | Stage::Offline)
+                        && line.key == event::files_key(&fingerprint)
+                        && line.settled.is_some_and(|at| event::retry_pending(at, now, TROUBLE_BACKOFF))
+                });
+                !cooling && mind.stable(&fingerprint, now, debounce, baseline, last_run.map(|line| line.n))
             };
             (fingerprint, news, ready)
         };
@@ -383,7 +404,7 @@ impl<'a> Driver<'a> {
             match &woke {
                 Woke::Started { .. } => mind.rearm(now),
                 Woke::Held(_) => mind.next_look = now.saturating_add(HELD_BACKOFF),
-                Woke::Refused { barred: Barred::NotStarted(_), .. } => {
+                Woke::Refused { barred: Barred::NotStarted(_) | Barred::Trouble(_), .. } => {
                     mind.pending = None;
                     mind.next_look = now.saturating_add(TROUBLE_BACKOFF);
                 }
@@ -398,12 +419,16 @@ impl<'a> Driver<'a> {
     fn trouble_of_look(&self, one: &Trigger, trouble: &Trouble, now: i64, out: &mut Stepped) {
         match trouble {
             Trouble::TooBroad(words) => {
-                self.write(out, |book| {
-                    if book.get(&one.id) == Some(one) {
-                        book.pause(&one.id, Pause::TooBroad, words, now)?;
+                let paused = self.write(out, |book| {
+                    if book.get(&one.id) != Some(one) {
+                        return Ok(false);
                     }
-                    Ok(())
+                    book.pause(&one.id, Pause::TooBroad, words, now)?;
+                    Ok(true)
                 });
+                if paused == Some(true) {
+                    out.woke.push((one.id.clone(), Woke::Quiet(Pause::TooBroad.words())));
+                }
             }
             Trouble::Missing(words) | Trouble::Unreadable(words) => {
                 let barred = Barred::Trouble(words.clone());
@@ -413,18 +438,26 @@ impl<'a> Driver<'a> {
     }
 
     fn blocked_watch(&self, one: &Trigger, barred: &Barred, offline: bool, now: i64, out: &mut Stepped) {
-        self.write(out, |book| {
-            if book.get(&one.id) == Some(one) {
-                book.barred(&one.id, Cause::Files, "files:trouble".to_string(), &Advance::Nothing, barred, now)?;
-                // The folder may return with different contents. Never replay
-                // changes from the interval in which the project was offline.
-                if offline && one.cursor.baseline.is_some() {
-                    let at = book.slot(&one.id)?;
-                    book.trigger_mut(at).cursor.baseline = None;
-                }
+        let changed = self.write(out, |book| {
+            if book.get(&one.id) != Some(one) {
+                return Ok(false);
             }
-            Ok(())
+            let before = one.cursor.seq;
+            book.barred(&one.id, Cause::Files, "files:trouble".to_string(), &Advance::Nothing, barred, now)?;
+            // The folder may return with different contents. Never replay
+            // changes from the interval in which the project was offline.
+            if offline && one.cursor.baseline.is_some() {
+                let at = book.slot(&one.id)?;
+                book.trigger_mut(at).cursor.baseline = None;
+                return Ok(true);
+            }
+            Ok(book.get(&one.id).is_some_and(|live| !live.is_enabled() || live.cursor.seq != before))
         });
+        // The window redraws from the step result. A pause can stop the clock
+        // here, so there may be no later dispatch to reveal that change.
+        if changed == Some(true) {
+            out.woke.push((one.id.clone(), Woke::Refused { n: None, barred: barred.clone() }));
+        }
     }
 
     /// What the listener of GitHub heard, handed to the triggers that wait for it in the folder it was heard in. A pull request that was heard a moment ago is the same news; more than one at once is one run.

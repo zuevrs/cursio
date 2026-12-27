@@ -1757,6 +1757,13 @@ pub fn remember(entry: &Entry, checked: &Checked) {
     }
 }
 
+/// Login and logout can change readiness without changing the launch key.
+pub(crate) fn forget_login(entry: &Entry) {
+    if let Ok(mut learned) = LEARNED.lock() {
+        learned.retain(|(key, _, _)| key.id != entry.id);
+    }
+}
+
 /// What a check of this run found for `entry`, if its launch has not changed since.
 pub fn remembered_for(entry: &Entry) -> Option<Checked> {
     let key = learned_key(entry);

@@ -83,18 +83,24 @@ pub(in crate::settings_ui) struct SignIn {
 
 /// The sign-in of `product` into the folder `dir` (`firstrun::sign_in_line` is the line the first screen uses). None where the agent has no
 /// variable for its folder, which is where it has no accounts.
-pub(in crate::settings_ui) fn sign_in(product: Product, dir: &std::path::Path) -> Option<SignIn> {
-    sign_in_for(crate::os_shell::typed_form(), product, dir)
+pub(in crate::settings_ui) fn sign_in(product: Product, dir: &std::path::Path, program: &[String]) -> Option<SignIn> {
+    sign_in_with(crate::os_shell::typed_form(), product, dir, program)
 }
 
 /// `sign_in` in the words of the shell that the new tab starts (`os_shell::typed_form`), which a test names: a Windows tab is PowerShell or `cmd`, and
 /// neither has `env`. A folder that has no spelling in that shell (a control character in it) gives no line, as a variable that is not there does.
+#[cfg(test)]
 pub(in crate::settings_ui) fn sign_in_for(form: &dyn crate::os_shell::Typed, product: Product, dir: &std::path::Path) -> Option<SignIn> {
+    sign_in_with(form, product, dir, &[])
+}
+
+fn sign_in_with(form: &dyn crate::os_shell::Typed, product: Product, dir: &std::path::Path, program: &[String]) -> Option<SignIn> {
     let var = accounts::env_var(product)?;
     let agent = welcome::Agent::from(product.spec().id);
     let command = firstrun::sign_in_line(agent);
     let runs = command != agent.word();
-    let line = form.with_variable(var, &dir.display().to_string(), &command)?;
+    let command = crate::agents::recovery::login::installation::account_command(program, &command, |path| form.quote(path))?;
+    let line = form.with_variable(var, dir.to_str()?, &command)?;
     let then = if runs { tr!("Sign in as the other account in the new tab.") } else { tr!("In the new tab press Return, then type /login.") };
     Some(SignIn { line, runs, then })
 }
@@ -279,6 +285,12 @@ impl SettingsView {
             cx.notify();
             return;
         }
+        let target = accounts::profile_dir_in(&self.catalogue.accounts.base, product, &name);
+        let Some(sign_in) = sign_in(product, &target, self.catalogue.account_program(product)) else {
+            self.catalogue.accounts.said = Some((product, Said::Refused(tr!("Sign-in did not open. Check the folder and try again.").to_string())));
+            cx.notify();
+            return;
+        };
         let made = accounts::add_in_a_click(&self.catalogue.accounts.base, product, &name, crate::limits::now());
         let info = match made {
             Ok(info) => info,
@@ -288,7 +300,6 @@ impl SettingsView {
                 return;
             }
         };
-        let Some(sign_in) = sign_in(product, &info.dir) else { return };
         self.account_open_form(product, false, window, cx);
         let made = made_words(&info.profile, &sign_in);
         MADE.with(|last| *last.borrow_mut() = Some((product, made.clone())));

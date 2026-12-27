@@ -92,6 +92,10 @@ impl ChatView {
         if !chosen_word(&draft, &range) {
             return;
         }
+        if !self.missing.is_empty() {
+            self.refuses_missing(cx);
+            return;
+        }
         if !self.mentions.reading.is_empty() || !self.path_offers.is_empty() {
             self.terminal.update(cx, |terminal, cx| terminal.note(tr!("Wait for references to finish loading."), cx));
             return;

@@ -433,7 +433,9 @@ impl Relay {
 
     /// What is being said is let go of: what is told of it from now on is nothing.
     fn forget(&self) {
-        *locked(&self.live) = None;
+        let mut live = locked(&self.live);
+        *live = None;
+        locked(&self.ended).clear();
         #[cfg(target_os = "macos")]
         locked(&self.began).clear();
     }
@@ -772,7 +774,6 @@ mod mac {
 
         fn prepare(&mut self) {
             self.cut();
-            let _ = self.relay.take();
             if self.local.is_none() && self.service.is_none() {
                 self.parts();
                 self.voices.refresh();
@@ -837,8 +838,8 @@ mod mac {
                 && self.destination.as_ref().is_some_and(destination::Destination::changed)
             {
                 self.relay.end(Retained::as_ptr(utterance) as usize, Spoke::Cut);
-                self.cut();
                 ended.extend(self.relay.take());
+                self.cut();
             }
             if let Some(reply) = &mut self.reading && let Some(how) = reply.poll() {
                 ended.push((reply.id, how));
@@ -981,6 +982,20 @@ mod tests {
         assert!(relay.take().is_empty());
         relay.end(20, Spoke::Finished);
         assert_eq!(relay.take(), vec![(said(2), Spoke::Finished)]);
+    }
+
+    #[test]
+    fn replacement_revokes_a_completion_that_arrived_before_stop() {
+        let relay = Relay::default();
+        let id = said(1);
+        relay.begin(17, id);
+        relay.end(17, Spoke::Finished);
+        relay.forget();
+        relay.begin(29, id);
+        relay.end(17, Spoke::Cut);
+        assert!(relay.take().is_empty() && relay.is_live(id));
+        relay.end(29, Spoke::Finished);
+        assert_eq!(relay.take(), [(id, Spoke::Finished)]);
     }
 
     #[test]

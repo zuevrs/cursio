@@ -266,7 +266,7 @@ impl Engine {
         };
         // A kind of update that nothing here has a name for is dropped below with no sign of it: it is counted by name and told to the window's log (`unheard.rs`).
         self.kind_heard(update);
-        if text(update, "sessionUpdate") == Some("agent_message_chunk")
+        if matches!(text(update, "sessionUpdate"), Some("agent_message_chunk" | "agent_thought_chunk"))
             && !text(params, "sessionId").is_some_and(|id| self.session.as_deref().is_some_and(|mine| mine != id))
             && !self.accepts_chunk(params, update)
         {

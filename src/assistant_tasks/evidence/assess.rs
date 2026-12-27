@@ -113,7 +113,30 @@ pub struct Assessment {
     pub stamp: Option<Stamp>,
 }
 
+mod transfer;
+
 impl Assessment {
+    /// Rebuild both sides from the live, snapshot-matched review. The persisted
+    /// list names destinations only and must never authorize a deletion by itself.
+    pub(crate) fn transfer_paths(&self, task: &Operation, proof: &saved::Proof, safe: impl Fn(&str) -> bool) -> Option<Vec<String>> {
+        let place = task.place.as_ref()?;
+        if self.binding != Binding::of(task) || !proof.matches(self) || !proof.transferable()
+            || self.details.files.more != 0 || proof.files != proof.paths.len()
+        {
+            return None;
+        }
+        // An ignored replacement at the old name may be absent from Git's
+        // untracked list. It must not turn a reviewed deletion into an edit.
+        let root = std::path::Path::new(&place.path);
+        let changes = self.details.files.rows.iter().map(|row| {
+            let change = &row.change;
+            (change.path.as_str(), change.was.as_deref(), change.kind)
+        });
+        transfer::manifest(&proof.paths, changes, |path| !super::blocks::private_path(path) && safe(path), |old| {
+            root.join(old).symlink_metadata().is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        })
+    }
+
     /// Whether another result says the same of the same task, whenever it was looked at: what a replay gives again is not a new result.
     pub fn same_as(&self, other: &Assessment) -> bool {
         let stamp = |result: &Assessment| result.stamp.as_ref().map(|stamp| (stamp.binding.clone(), stamp.anchor.clone()));

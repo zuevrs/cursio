@@ -1,4 +1,5 @@
 use super::*;
+use crate::win_install::pointer_text;
 use trial::Startup;
 use crate::testkit::scratch::Scratch;
 use std::fs;
@@ -154,4 +155,133 @@ fn the_failed_window_survives_a_sharing_violation_between_the_reverse_writes() {
     assert_eq!(trial::inspect(&new, "v10.rc2", |_| true, |_| Ok(ExitStatus::default())).unwrap(), Startup::Reopened);
     assert_eq!(trial::inspect(&old, "v10.rc2", |_| false, refuse).unwrap(), Startup::Restored);
     assert_eq!(old.previous().as_deref(), Some("archive"));
+}
+
+#[test]
+fn a_new_way_back_after_reopening_owns_the_selection() {
+    let area = Scratch::new("win-return-owner");
+    let root = area.create();
+    let (old, new) = switch_window(root);
+    assert!(trial::inspect(&new, "v10.rc2", |_| true, |_| Err(std::io::ErrorKind::NotConnected.into())).is_err());
+    let restored = pointers(&old);
+    fs::write(root.join(PREVIOUS), pointer_text("v10.rc2").unwrap()).unwrap();
+    let changed = pointers(&old);
+    assert!(trial::inspect(&old, "v10.rc2", |_| false, refuse).is_err());
+    assert_eq!(pointers(&old), changed);
+    fs::write(root.join(PREVIOUS), restored.previous.unwrap()).unwrap();
+    assert_eq!(trial::inspect(&old, "v10.rc2", |_| false, refuse).unwrap(), Startup::Restored);
+}
+
+#[test]
+fn a_different_pending_switch_cannot_borrow_a_failed_launch() {
+    let area = Scratch::new("win-mixed-switch");
+    let root = area.create();
+    let (old, new) = switch_window(root);
+    fs::write(root.join(CURRENT), pointer_text("stable-9").unwrap()).unwrap();
+    fs::remove_file(root.join(PREVIOUS)).unwrap();
+    let (_, verified) = check_restart(&old, "v10.rc2", 6, |_| Ok(Said { version: "v10.rc2".into(), wire: 6 })).unwrap();
+    let (restart, _) = begin_checked(&old, "v10.rc2", Some(&verified)).unwrap();
+    *restart.decision.lock().unwrap() = Decision::Finished;
+    drop(restart);
+    let selected = pointers(&new);
+    assert!(trial::inspect(&new, "v10.rc2", |_| true, refuse).is_err());
+    assert_eq!(pointers(&new), selected);
+}
+
+#[test]
+fn an_incomplete_source_waits_for_repair_and_a_fresh_downgrade_can_succeed() {
+    let area = Scratch::new("win-repair-source");
+    let root = area.create();
+    let (old, new) = switch_window(root);
+    let source = old.exe("stable-9").unwrap();
+    let original = fs::metadata(&source).unwrap();
+    let selected = pointers(&new);
+    fs::write(&source, b"").unwrap();
+    assert!(trial::inspect(&new, "v10.rc2", |_| true, refuse).is_err());
+    assert_eq!(pointers(&new), selected);
+    fs::write(&source, b"stable-9").unwrap();
+    fs::File::options().write(true).open(&source).unwrap().set_modified(original.modified().unwrap()).unwrap();
+    assert_eq!(trial::inspect(&new, "v10.rc2", |_| true, |_| Ok(ExitStatus::default())).unwrap(), Startup::Reopened);
+    assert_eq!(trial::inspect(&old, "v10.rc2", |_| false, refuse).unwrap(), Startup::Restored);
+
+    let (_, verified) = check_restart(&old, "archive", 7, |_| Ok(Said { version: "archive".into(), wire: 7 })).unwrap();
+    let (restart, _) = begin_checked(&old, "archive", Some(&verified)).unwrap();
+    restart.launch_with(|_| Ok(ExitStatus::default())).unwrap();
+    let selected = install_around(&root.join("archive").join(EXE)).unwrap();
+    assert_eq!(trial::inspect(&selected, "v10.rc2", |_| true, refuse).unwrap(), Startup::Normal);
+    trial::retire(&selected, "archive").unwrap();
+    assert_eq!(selected.current().as_deref(), Some("archive"));
+    assert_eq!(selected.previous().as_deref(), Some("stable-9"));
+    assert!(!root.join(trial::TRIAL).exists());
+}
+
+#[test]
+fn changing_the_trial_during_the_failure_check_invalidates_the_result_even_with_the_same_time() {
+    let area = Scratch::new("win-trial-changed");
+    let root = area.create();
+    let (_, new) = switch_window(root);
+    let path = root.join(trial::TRIAL);
+    let before = pointers(&new);
+    let result = trial::inspect(&new, "v10.rc2", |time| {
+        let bytes = fs::read(&path).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        fs::write(&path, text.replace("\narchive\n", "\n\n")).unwrap();
+        fs::File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
+        true
+    }, refuse).unwrap();
+    assert_eq!(result, Startup::Normal);
+    assert_eq!(pointers(&new), before);
+}
+
+#[test]
+fn an_older_receipt_needs_the_matching_trial_to_finish_a_reverse_switch() {
+    let area = Scratch::new("win-legacy-restart");
+    let root = area.create();
+    let (old, new) = switch_window(root);
+    let path = root.join(trial::TRIAL);
+    let bytes = fs::read_to_string(&path).unwrap();
+    let (header, rest) = bytes.split_once('\n').unwrap();
+    let (_, layout) = rest.split_once('\n').unwrap();
+    let legacy = format!("{}\n{layout}", recovery::binding(&new, "stable-9").unwrap());
+    fs::write(root.join(recovery::RECEIPT), &legacy).unwrap();
+    fs::remove_file(&path).unwrap();
+    let selected = pointers(&new);
+    assert!(recovery::resume(&new).is_err());
+    assert_eq!(pointers(&new), selected);
+    fs::write(&path, format!("{header}\n{legacy}")).unwrap();
+    assert_eq!(trial::inspect(&new, "v10.rc2", |_| true, |_| Ok(ExitStatus::default())).unwrap(), Startup::Reopened);
+    assert_eq!(trial::inspect(&old, "v10.rc2", |_| false, refuse).unwrap(), Startup::Restored);
+    assert_eq!(old.previous().as_deref(), Some("archive"));
+}
+
+#[test]
+fn losing_the_install_during_the_failure_check_leaves_a_retry_after_it_returns() {
+    let area = Scratch::new("win-missing-root");
+    let root = area.create().join("mounted");
+    let parked = area.path().join("unavailable");
+    let (old, new) = switch_window(&root);
+    let selected = pointers(&new);
+    assert!(trial::inspect(&new, "v10.rc2", |_| {
+        fs::rename(&root, &parked).unwrap();
+        true
+    }, refuse).is_err());
+    assert!(!root.exists());
+    fs::rename(parked, &root).unwrap();
+    assert_eq!(pointers(&new), selected);
+    assert_eq!(trial::inspect(&new, "v10.rc2", |_| true, |_| Ok(ExitStatus::default())).unwrap(), Startup::Reopened);
+    assert_eq!(trial::inspect(&old, "v10.rc2", |_| false, refuse).unwrap(), Startup::Restored);
+}
+
+#[test]
+fn an_explicit_selection_can_start_after_the_abandoned_build_is_removed() {
+    let area = Scratch::new("win-user-selection");
+    let root = area.create();
+    let (old, _) = switch_window(root);
+    fs::write(root.join(CURRENT), pointer_text("archive").unwrap()).unwrap();
+    fs::write(root.join(PREVIOUS), pointer_text("stable-9").unwrap()).unwrap();
+    fs::remove_file(root.join("v10.rc2").join(EXE)).unwrap();
+    let selected = install_around(&root.join("archive").join(EXE)).unwrap();
+    let before = pointers(&selected);
+    assert_eq!(trial::inspect(&selected, "v10.rc2", |_| true, refuse).unwrap(), Startup::Normal);
+    assert_eq!(pointers(&old), before);
 }

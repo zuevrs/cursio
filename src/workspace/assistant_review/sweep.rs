@@ -22,6 +22,9 @@ impl Drop for Turn {
 
 impl Preferences {
     pub(super) fn preserve_scan(&mut self, old: &Self, project: &str) {
+        if let Some(entries) = old.delays.get(project) {
+            self.delays.insert(project.to_owned(), entries.clone());
+        }
         if let Some(&scan) = old.scans.get(project) {
             self.scans.insert(project.to_owned(), scan);
         } else {
@@ -74,7 +77,9 @@ pub(super) fn sweep_in(store: &crate::assistants::store::Store, source: &crate::
             let version = daily::version(notes.iter().copied());
             if prefs.pending(project, now, version) {
                 let rows = classify(notes.to_vec(), &at, &prefs, now, false);
-                next.scans.insert(project.to_owned(), (now, version, rows.iter().filter(|row| row.due).count()));
+                let offers = notes.iter().filter(|one| offered(one) && !prefs.asleep(one, now)).count();
+                later::collect(&mut next.delays, project, now);
+                next.scans.insert(project.to_owned(), (now, version, rows.iter().filter(|row| row.due).count() + offers));
             }
         }
         if next != prefs {

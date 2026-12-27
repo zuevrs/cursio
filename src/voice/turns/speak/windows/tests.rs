@@ -61,3 +61,51 @@ fn ready_over(fake: &Fake) -> (WindowsVoice, Probe) {
     probe.settle();
     (voice, probe)
 }
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn switching_providers_waits_for_purge_and_discards_an_unpolled_end() {
+    use crate::voice::turns::{Call, SpeechId, Spoke, speak::service::pc::Pc};
+    let mut config = crate::config::VoiceConfig {
+        speech_service_enabled: true,
+        speech_service_port: 9132,
+        speech_service_model: "speech".into(),
+        speech_service_voice: "alto".into(),
+        ..Default::default()
+    };
+    let fake = Fake::default();
+    fake.lists(fake::usual());
+    let (voice, probe) = ready_over(&fake);
+    let mut pc = Pc::new(Box::new(voice));
+    let old = SpeechId::new(Call::next(), 1);
+    let new = SpeechId::new(Call::next(), 1);
+    pc.speak(old, "Current findings", "en").unwrap();
+    probe.settle();
+    assert!(fake.live().is_some());
+    fake.hold_the_list();
+    pc.hold_for_refresh();
+    fake.wait_until_listing();
+    pc.call_voice(&config);
+    assert!(pc.local_service());
+    pc.queue_recording(new, &[14, 53, 26, 19]);
+    assert!(pc.poll().is_empty());
+    assert!(pc.began().is_empty());
+    fake.release();
+    probe.settle();
+    assert!(pc.poll().is_empty());
+    assert_eq!(pc.began()[0].0, new);
+    pc.stop(new);
+    config.speech_service_enabled = false;
+    pc.call_voice(&config);
+    assert!(!pc.local_service());
+    pc.speak(old, "Recovered output", "en").unwrap();
+    probe.settle();
+    fake.finish();
+    probe.settle();
+    pc.speak(new, "New response", "en").unwrap();
+    probe.settle();
+    assert!(pc.poll().is_empty());
+    fake.finish();
+    probe.settle();
+    assert_eq!(pc.poll(), [(new, Spoke::Finished)]);
+}
