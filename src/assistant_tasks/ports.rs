@@ -94,7 +94,7 @@ impl Parent for NoParent {
     }
 }
 
-/// What a start is told. The Thread it makes is the child's: the first message is the brief, framed as a handoff (`handoff::first_prompt`), so it shows as work that was carried over.
+/// What a start is told. The first message is the approved task itself. The working folder travels separately.
 #[derive(Clone, Copy, Debug)]
 pub struct StartRequest<'a> {
     pub id: &'a OperationId,

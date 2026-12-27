@@ -12,7 +12,6 @@
 //! No lock of the file is held while a Worktree is made or a Thread is started: every write is a short turn of its own.
 
 use super::Fault;
-use super::brief;
 use super::id::OperationId;
 use super::limits::Limits;
 use super::phase::Phase;
@@ -392,8 +391,8 @@ impl Dispatcher<'_> {
         let last = self.gate(op, here).map_err(nothing)?;
         crate::assistant_availability::check(op.owner.as_str()).map_err(Refused::NotStarted).map_err(nothing)?;
         let Some(text) = op.packet.text.as_deref() else { return Err(nothing(Refused::NoBrief)) };
-        let from = self.people.read().get(&op.owner).map_or_else(|| "an assistant".to_string(), |one| one.name.clone());
-        let message = brief::first_message(&from, &folder, text);
+        // This is a new assignment. The resume prompt would add an
+        // unapproved instruction to inspect files even for a text-only task.
         let request = StartRequest {
             id: &op.id,
             key,
@@ -404,7 +403,7 @@ impl Dispatcher<'_> {
             folder: &folder,
             access: op.access,
             name: &op.title,
-            first_message: &message,
+            first_message: text,
         };
         if op.access == Access::Edit {
             let saved = self.task(&op.id).map_err(|fault| nothing(fault.into()))?;

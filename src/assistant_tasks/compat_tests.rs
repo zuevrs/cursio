@@ -63,11 +63,9 @@ fn what_a_person_is_shown_is_the_task_that_is_written_and_the_brief_that_is_star
     assert_eq!(preview.is_the_task(&task), Ok(()), "every part of the preview is a part of the task");
     assert_eq!((task.packet.digest.as_str(), task.packet.bytes), (preview.brief_digest(), preview.brief().len() as u64));
 
-    // The Thread is started with the handoff frame round exactly the brief that was shown, in the folder that was shown, with the access that was shown.
+    // The Thread is started with exactly the brief that was shown, in the folder that was shown, with the access that was shown.
     let start = rig.agents.seen().pop().expect("a Thread was started");
-    let carried = crate::handoff::carried_from(&start.first_message).expect("the first message is a handoff");
-    assert_eq!(carried.from, "Reviewer");
-    assert!(start.first_message.ends_with(preview.brief()), "the brief is the last of the message, whole");
+    assert_eq!(start.first_message, preview.brief(), "nothing outside the preview can become an instruction");
     assert_eq!((start.folder.to_string_lossy().into_owned(), start.access), (preview.folder().to_string(), preview.access()));
 
     // A task that differs in one part from what was shown is not that task, and each part is told apart.

@@ -91,9 +91,8 @@ fn a_task_is_started_through_the_starter_with_its_brief_and_the_key_of_the_try()
     assert_eq!((ask.agent.as_str(), ask.model.as_deref(), ask.access), ("codex", Some("gpt-test"), Access::Read));
     assert_eq!(ask.folder, crate::os_fs::canonical(&rig.world.root).unwrap());
     assert_eq!(ask.name, "Check the parser");
-    let carried = crate::handoff::carried_from(&ask.first_message).expect("the first message is the form that a handoff has");
-    assert_eq!(carried.from, "Reviewer");
-    assert!(ask.first_message.contains("Read src/parser and say whether the error handling is complete."));
+    // A new task must not add the instructions used to resume an existing Thread.
+    assert_eq!(ask.first_message, "Read src/parser and say whether the error handling is complete.");
 
     let task = rig.op(&id);
     assert_eq!(task.phase, Phase::Running);

@@ -10,7 +10,7 @@
 //!    asks, who does it and as which account, where, with what access and which brief.
 //! 2. A person's yes: `Dispatcher::approve` asks `Authority::check` and keeps the grant's id in the task.
 //! 3. `Dispatcher::dispatch` asks every rule again, claims one try, makes a Worktree for a task that changes files (`place`, through `helper_worktree`), asks again, and only then calls the `Starter`
-//!    with the brief as the first message (`handoff::first_prompt`). `Authority::spent` is told once the start is made.
+//!    with exactly the approved brief as the first message. `Authority::spent` is told once the start is made.
 //! 4. The `Starter` begins the child's Thread through the door that every Thread is begun by. The task keeps the Thread's id.
 //!
 //! Three things were not enforced by any of that, and this module makes each so, or refuses. The preview a person said yes to was not tied to what is started. A Worktree keeps edits apart from

@@ -8,7 +8,7 @@
 //!   swapped for a link, or a folder moved, is not);
 //! - the assistant is what it was when the yes was given and may still be used in this project (`rule::held`);
 //! - the agent, model, Computer, account, access, name and folder of the start are the preview's, and a task that changes files starts in the Worktree that was made for it and nowhere else;
-//! - the first message is the handoff frame around exactly the brief that was shown: nothing of a Thread's history, of the assistant's memory, of a log or of an account's files rides along;
+//! - the first message is exactly the brief that was shown: nothing of a Thread's history, of the assistant's memory, of a log or of an account's files rides along;
 //! - the agent can be held to what the task was allowed, in the way that the preview said (`Confinement`): no certificate, no start.
 //!
 //! What a start came to is written under the same yes: the Thread (the yes is spent), nothing for certain (the yes is good for a new try that a person asks for), or not known (nothing more is
@@ -127,7 +127,7 @@ pub(super) fn place_ok(access: Access, project: &Path, place: Option<&Place>, fo
 }
 
 /// Whether what is about to be started is what the preview shows.
-fn is_what_was_shown(grant: &Grant, task: &Operation, people: &Snapshot, request: &StartRequest<'_>) -> Result<(), Refused> {
+fn is_what_was_shown(grant: &Grant, task: &Operation, request: &StartRequest<'_>) -> Result<(), Refused> {
     let Some(preview) = grant.shown.as_ref() else { return Err(Refused::Changed("what you were shown: it is not kept any more")) };
     let executor = preview.executor();
     if request.id != &task.id
@@ -159,9 +159,7 @@ fn is_what_was_shown(grant: &Grant, task: &Operation, people: &Snapshot, request
         preview.targets_hold().map_err(|(path, why)| Refused::Target { path, why })?;
         preview.targets_in(request.folder).map_err(|(path, why)| Refused::Target { path, why })?;
     }
-    let from = people.get(&grant.owner).map_or("an assistant", |one| one.name.as_str());
-    let expected = crate::handoff::first_prompt(from, &request.folder.to_string_lossy(), crate::handoff::Where::Inline(preview.brief()));
-    if request.first_message != expected {
+    if request.first_message != preview.brief() {
         return Err(Refused::Changed("the first message: it is not the brief that was shown"));
     }
     Ok(())
@@ -205,7 +203,7 @@ impl Starter for GuardedStarter<'_> {
             grant.covers(&task, now)?;
             let people = self.people.read();
             bound(&grant, &task, &people, self.confinement)?;
-            is_what_was_shown(&grant, &task, &people, request)?;
+            is_what_was_shown(&grant, &task, request)?;
             // Checking Git can take seconds. A restart may have settled this claim
             // or another preview may have replaced the approval in the meantime.
             let latest = self.tasks.read();

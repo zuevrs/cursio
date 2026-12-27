@@ -140,7 +140,7 @@ fn files_that_cannot_go_along_are_left_out_and_listed_and_the_actions_are_no_wid
 }
 
 #[test]
-fn what_the_thread_is_given_is_the_frame_around_the_brief_and_nothing_else() {
+fn a_new_worker_receives_only_the_reviewed_task_without_session_recovery_instructions() {
     let rig = Rig::new("first-message");
     let door = rig.door("run-a");
     let mut wants = Wants::read(&rig, "press-1");
@@ -150,8 +150,8 @@ fn what_the_thread_is_given_is_the_frame_around_the_brief_and_nothing_else() {
     let preview = offer.preview.clone().expect("a preview to show");
     say_yes(&rig, &door, &offer).unwrap();
     thread_of(door.start(&offer.operation, &rig.here()));
-    let expected = crate::handoff::first_prompt("Reviewer", &rig.world.root.to_string_lossy(), crate::handoff::Where::Inline(preview.brief()));
-    assert_eq!(rig.agents.seen()[0].first_message, expected);
+    // The old resume header told the worker to inspect files outside the task.
+    assert_eq!(rig.agents.seen()[0].first_message, preview.brief());
 }
 
 #[test]
@@ -201,7 +201,6 @@ fn two_starts_at_one_moment_under_one_yes_reach_the_agent_once_with_the_same_cla
     let offer = offered(&rig, &door, "press-1");
     say_yes(&rig, &door, &offer).unwrap();
     let preview = offer.preview.clone().expect("a preview to show");
-    let message = crate::handoff::first_prompt("Reviewer", &rig.world.root.to_string_lossy(), crate::handoff::Where::Inline(preview.brief()));
     let claim = rig.world.tasks.change(|book, now| book.claim_for_guard_test(&offer.operation, "run-a", now)).unwrap();
     let guarded = GuardedStarter { inner: &rig.agents, tasks: &rig.world.tasks, people: &rig.world.people, grants: &rig.world.grants, confinement: &rig.held, run: "run-a" };
     let request = StartRequest {
@@ -214,7 +213,7 @@ fn two_starts_at_one_moment_under_one_yes_reach_the_agent_once_with_the_same_cla
         folder: &rig.world.root,
         access: Access::Read,
         name: "Check the parser",
-        first_message: &message,
+        first_message: preview.brief(),
     };
     let answers: Vec<_> = std::thread::scope(|scope| {
         let runs: Vec<_> = (0..6).map(|_| scope.spawn(|| guarded.start(&request))).collect();

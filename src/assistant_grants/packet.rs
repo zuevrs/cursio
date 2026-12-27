@@ -11,7 +11,7 @@
 //! the brief again from the fields and holds it equal to the one that is kept, so nothing can ride in it that the preview does not show. No history of a Thread, no log and no content of a file is
 //! added by this module, and no memory of the assistant either unless a person chose it for this very task: a preview is made with NO decision unless the caller names some (`build_with`), the ones
 //! it names are in the preview, in its digest and in the brief, and a task that carries any is `Material::Decisions`, which no rule covers. The start asks the same (`guard`): the first message must
-//! be the handoff frame around exactly this brief. What looks like a secret is left out and listed: a passage or a decision whose text the redactor would change (`report::redact`: a key, a
+//! be exactly this brief. What looks like a secret is left out and listed: a passage or a decision whose text the redactor would change (`report::redact`: a key, a
 //! token, a login in an address, a private key), and a file whose name usually holds one (`refs`). A statement or a title that looks like a secret is not left out, since it is the task: the preview
 //! is refused.
 
@@ -566,7 +566,7 @@ impl Preview {
     pub fn isolation(&self) -> &str {
         &self.isolation
     }
-    /// The brief exactly as the child's Thread will be given it, framed by the handoff.
+    /// The brief exactly as the child's Thread will be given it.
     pub fn brief(&self) -> &str {
         &self.brief
     }

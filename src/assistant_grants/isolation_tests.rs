@@ -182,9 +182,8 @@ fn a_complete_message_without_a_dispatch_claim_cannot_spend_the_grant() {
     yes(&rig, &door, &offer);
     let guarded = GuardedStarter { inner: &rig.agents, tasks: &rig.world.tasks, people: &rig.world.people, grants: &rig.world.grants, confinement: &rig.held, run: "run-a" };
     let preview = offer.preview.as_ref().unwrap();
-    let message = crate::handoff::first_prompt("Reviewer", &rig.world.root.to_string_lossy(), crate::handoff::Where::Inline(preview.brief()));
     let key = offer.operation.key(1);
-    let start = StartRequest { key: &key, first_message: &message, ..request(&offer, &rig.world.root, Access::Read) };
+    let start = StartRequest { key: &key, first_message: preview.brief(), ..request(&offer, &rig.world.root, Access::Read) };
     assert!(matches!(guarded.start(&start), Err(Failed::Nothing(_))));
     assert!(rig.agents.seen().is_empty());
     assert_eq!(door.grant_of(&offer.operation).unwrap().state, State::Given);
