@@ -74,9 +74,16 @@ fn name_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '+')
 }
 
+fn closing(open: char) -> Option<char> {
+    match open {
+        '"' | '\'' => Some(open), '«' => Some('»'), '“' => Some('”'), '„' => Some('“'), '‘' => Some('’'),
+        _ => None,
+    }
+}
+
 // Keep punctuation as syntax. In particular a quoted title is one literal,
 // even when it contains a conjunction or a word used as a control verb.
-fn targets(body: &str) -> Option<Vec<Target>> {
+fn targets(body: &str) -> Result<Vec<Target>, &'static str> {
     let mut rest = body;
     let mut titles: Vec<Target> = Vec::new();
     while !rest.is_empty() {
@@ -86,19 +93,19 @@ fn targets(body: &str) -> Option<Vec<Target>> {
                 rest = tail.trim_start();
             }
         }
-        let word = rest.split(' ').next()?;
+        let word = rest.split(' ').next().unwrap_or_default();
         if matches!(word, "a" | "an" | "the") { rest = rest[word.len()..].trim_start() }
-        let word = rest.split(' ').next()?;
+        let word = rest.split(' ').next().unwrap_or_default();
         if descriptor(word) { rest = rest[word.len()..].trim_start() }
-        let (title, tail, quoted) = match rest.chars().next()? {
-            open @ ('"' | '«' | '“') => {
-                let close = match open { '«' => '»', '“' => '”', _ => '"' };
-                let (title, tail) = rest[open.len_utf8()..].split_once(close)?;
-                if !tail.is_empty() && !tail.starts_with([' ', ',']) { return None }
+        let open = rest.chars().next().ok_or("missing_title")?;
+        let (title, tail, quoted) = match closing(open) {
+            Some(close) => {
+                let (title, tail) = rest[open.len_utf8()..].split_once(close).ok_or("unclosed_title")?;
+                if !tail.is_empty() && !tail.starts_with([' ', ',']) { return Err("after_quote") }
                 (title, tail, true)
             }
-            _ => {
-                let clause = rest.split(',').next()?;
+            None => {
+                let clause = rest.split(',').next().unwrap_or_default();
                 let mut end = clause.len();
                 for (offset, _) in clause.match_indices(' ') {
                     if after_link(&clause[offset + 1..]).is_some() {
@@ -107,7 +114,7 @@ fn targets(body: &str) -> Option<Vec<Target>> {
                     }
                 }
                 let title = clause[..end].trim_end();
-                if descriptor(title) || matches!(title, "the" | "a" | "an") { return None }
+                if descriptor(title) || matches!(title, "the" | "a" | "an") { return Err("descriptor") }
                 // Immediately after the verb, Next can be a whole button name.
                 // At the end of a list it remains an unfinished continuation.
                 let first_name = titles.is_empty() && matches!(title, "next" | "далее");
@@ -115,12 +122,20 @@ fn targets(body: &str) -> Option<Vec<Target>> {
                     "read" | "describe" | "explain" | "report" | "tell" | "confirm" | "сообщи" | "подтверди" | "скажите" | "type" | "press" | "click" |
                     "прочитай" | "опиши" | "скажи" | "введи" | "нажми" |
                     "when" | "until" | "while" | "maybe" | "perhaps" | "twice" | "again" | "after" | "otherwise" |
-                    "когда" | "пока" | "возможно" | "дважды" | "снова" | "после" | "иначе" | "а")) { return None }
+                    "когда" | "пока" | "возможно" | "дважды" | "снова" | "после" | "иначе" | "а")) { return Err("mixed_intent") }
                 (title, &rest[end..], false)
             }
         };
-        if !title.contains(char::is_alphanumeric) || title.trim() != title || !title.chars().all(name_char)
-            || titles.iter().any(|prior| prior.name == title) || titles.len() == 8 { return None }
+        if !title.contains(char::is_alphanumeric) || title.trim() != title { return Err("empty_title") }
+        if let Some(mark) = title.chars().find(|c| !name_char(*c)) {
+            return Err(match mark {
+                '—' | '–' => "dash_position",
+                ':' | ';' => "separator_position",
+                '«' | '»' | '“' | '”' | '"' | '\'' | '„' => "quote_position",
+                _ => "invalid_title",
+            });
+        }
+        if titles.iter().any(|prior| prior.name == title) || titles.len() == 8 { return Err("duplicate_or_limit") }
         titles.push(Target { name: title.to_owned(), quoted, start: body.len() - rest.len() });
         if tail.is_empty() { break }
         let tail = tail.trim_start();
@@ -130,15 +145,16 @@ fn targets(body: &str) -> Option<Vec<Target>> {
         // A dash alone never creates an action or splits a title. Keep it
         // in the original body for the overlapping label check.
         rest = if let Some(after) = after_link(tail) {
-            after.strip_prefix(['—', '–']).and_then(|s| s.strip_prefix(' ')).map(str::trim_start).unwrap_or(after)
+            after.strip_prefix(['—', '–', '-']).and_then(|s| s.strip_prefix(' ')).map(str::trim_start).unwrap_or(after)
         } else {
-            comma.map(|_| tail)?
+            comma.map(|_| tail).ok_or("missing_link")?
         };
-        let word = rest.split_whitespace().next()?;
+        let word = rest.split_whitespace().next().ok_or("unfinished_order")?;
         if action(word) { rest = rest[word.len()..].trim_start() }
-        if rest.is_empty() { return None }
+        if rest.is_empty() { return Err("unfinished_order") }
     }
-    (!titles.is_empty()).then_some(titles)
+    if titles.is_empty() { return Err("empty_order") }
+    Ok(titles)
 }
 
 impl Mentions {
@@ -178,7 +194,10 @@ impl Mentions {
         let Some(after) = rest.strip_prefix(' ') else { return refused("separator") };
         let body = after.trim_start();
         let offset = request.len() - body.len();
-        let Some(titles) = targets(body) else { return refused("targets") };
+        let titles = match targets(body) {
+            Ok(titles) => titles,
+            Err(reason) => return refused(reason),
+        };
         Some(Self { body: text[offset..].to_owned(), titles, first: 0 })
     }
 
@@ -248,6 +267,20 @@ mod tests {
         }
         for s in ["Pick Arthur", "Choose Art-Blue", "Pick Salt then Art"] {
             assert!(Mentions::from_request(s).unwrap().first_visible(["Art"].into_iter()).is_none());
+        }
+    }
+
+    #[test]
+    fn quoted_titles_respect_both_ends_of_the_same_delimiter() {
+        for line in ["Select ‘North and South’ then 'City'", "Pick „North and South“ then - „City“"] {
+            let mut plan = Mentions::from_request(line).unwrap();
+            assert!(plan.first_visible(["North", "South"].into_iter()).is_none());
+            assert!(plan.spend("North and South"));
+            assert!(plan.spend("City"));
+            assert!(plan.exhausted());
+        }
+        for line in ["Select ‘North then South", "Select „North”", "Select 'North' 'South'", "Select ‘North’ then - "] {
+            assert!(Mentions::from_request(line).is_none());
         }
     }
 
