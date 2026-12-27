@@ -11878,10 +11878,10 @@ Nothing was written down for {who} in this Project, so no rule or note goes alon
 The rules and notes listed here were written down for {who} in this Project. What another assistant kept is not told in its place.	Правила и заметки из списка записаны для {who} в этом проекте. Записанное другим ассистентом вместо него не передаётся.
 Nothing was written down for this work, so no rule or note goes along.	Для этой работы ничего не записано, поэтому ни правила, ни заметки не передаются.
 Every note written down for this work is left out of this switch, and there is no rule, so nothing goes along.	Все заметки, записанные для этой работы, исключены из этого переключения, а правил нет, поэтому ничего не передаётся.
-No memory goes along.	Память не передаётся.
-None goes along	Ничего не передаётся
+No saved decisions selected.	Сохранённые решения не выбраны.
+The assistant included {n} excerpt. Review it before sending.	Ассистент добавил {n} отрывок. Проверьте перед отправкой.	Ассистент добавил {n} отрывка. Проверьте перед отправкой.	Ассистент добавил {n} отрывков. Проверьте перед отправкой.
 not sent	не передаётся
-{assistant} has decisions for this Project. None goes along unless you add it in the details.	У {assistant} есть решения по этому Проекту. Ничего не передаётся, пока вы не добавите их в подробностях.
+{assistant} has decisions for this Project. No saved decisions selected.	У {assistant} есть решения по этому Проекту. Сохранённые решения не выбраны.
 {n} decision goes along with this task. It records what was decided and gives no permission.	{n} решение передаётся с этим заданием. Оно записывает, что решено, и не даёт никаких разрешений.	{n} решения передаются с этим заданием. Они записывают, что решено, и не дают никаких разрешений.	{n} решений передаются с этим заданием. Они записывают, что решено, и не дают никаких разрешений.
 {n} decision	{n} решение	{n} решения	{n} решений
 That does not fit in the brief with the rest of the task: leave something out first	Это не помещается в задание вместе с остальной задачей: сначала что-нибудь исключите

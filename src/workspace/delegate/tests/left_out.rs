@@ -8,6 +8,12 @@
 
 use super::copy_scope::{bring_to_front, card_over};
 use super::*;
+
+#[test]
+fn reviewing_a_passage_shows_every_line_that_the_worker_can_receive() {
+    let passage = format!("{}Confirm with the owner first.\n", "a line from the conversation\n".repeat(30));
+    assert_eq!(super::super::lines_of(&passage).join("\n"), passage);
+}
 use crate::workspace::assistants_tests::changed;
 
 const TITLE: &str = "Check the parser";

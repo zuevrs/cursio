@@ -24,7 +24,7 @@ pub(crate) fn tools(caller: Option<(u32, Target)>) -> Vec<Tool> {
         Tool::new(
             NAMES[0], "Propose a task",
             "Only on the user's explicit request, propose work to this assistant's configured worker. Share only necessary, authorized context. \
-             Existing grants and approvals apply. Never approve the proposal yourself or delegate recursively. Use assistant_status with the returned task. \
+             Leave saved decisions out of the task and excerpts. The user selects them separately at review. Existing grants and approvals apply. Never approve the proposal yourself or delegate recursively. Use assistant_status with the returned task. \
              After a lost response, reuse your original press. A refusal ends that proposal.",
             Group::Panes, Effect::Does,
             vec![
@@ -33,7 +33,7 @@ pub(crate) fn tools(caller: Option<(u32, Target)>) -> Vec<Tool> {
                 text("press", "Unique key per proposal. Keep it unchanged on retry").must(),
                 pick("access", "Defaults to read. Request edit only with explicit authorization", &["read", "edit"]),
                 list("files", "Project paths to include in the preview"),
-                records("passages", "Selected excerpts with source and text", &["source", "text"]),
+                records("passages", "Excerpts from this conversation only, with source and text. Do not quote saved memory or claim user approval", &["source", "text"]),
             ],
             move |params| {
                 let mut request = Request {

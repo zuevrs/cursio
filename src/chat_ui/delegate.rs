@@ -447,9 +447,13 @@ impl ChatView {
                 Kind::Passage => tr_f!("Passage \u{b7} {from}", from = piece.label),
                 Kind::File => tr_f!("File \u{b7} {path}", path = piece.label),
             };
-            let open = self.delegate.read.contains(&piece.id);
+            // A source label is supplied by the bot. Show the actual text on
+            // review, even if a different proposal used the same piece id.
+            let part = format!("{}-piece-{}", offer.key, piece.id);
+            let open = (piece.kind == Kind::Passage && !piece.out) != self.delegate.read.contains(&part);
             let probe = format!("chat-delegate-part-{}", piece.id);
-            let mut row = self.delegate_row(at + 1, name, piece.lines.first().cloned().unwrap_or_default(), &piece.lines, piece.out, open, &piece.id, &probe, room, theme, cx);
+            let excerpt = if open { tr!("Less").to_string() } else { piece.lines.first().cloned().unwrap_or_default() };
+            let mut row = self.delegate_row(at + 1, name, excerpt, &piece.lines, piece.out, open, &part, &probe, room, theme, cx);
             let ways = PieceWays {
                 n: at + 1,
                 group: SharedString::from(format!("delegate-part-{}-row", at + 1)),
@@ -781,6 +785,12 @@ fn offer_words(offer: &Offer) -> Vec<String> {
         said.push(tr!("Memory changed. Press the handover button to refresh the preview, then review it before sending.").to_string());
     }
     said.push(tr_f!("{assistant} asks: \u{201c}{title}\u{201d}.", assistant = offer.recipient, title = offer.title));
+    // The bot can quote a fact in its own text even when the user
+    // selected no saved decisions. Show those two sources separately.
+    let excerpts = offer.pieces.iter().filter(|part| part.kind == Kind::Passage && !part.out).count();
+    if excerpts > 0 {
+        said.push(tr_n!(excerpts, "The assistant included {n} excerpt. Review it before sending.", "The assistant included {n} excerpts. Review them before sending."));
+    }
     said.push(rights_words(offer));
     if !offer.notes.iter().any(|note| note.stale) {
         said.push(memory_words(offer));
@@ -793,7 +803,7 @@ fn offer_words(offer: &Offer) -> Vec<String> {
 
 /// What the card says of memory under its head where the assistant has nothing that it may offer to hand over.
 fn memory_sentence() -> String {
-    tr!("No memory goes along.").to_string()
+    tr!("No saved decisions selected.").to_string()
 }
 
 /// What the card says of memory under its head: that none goes along where the assistant has nothing to offer, that it has decisions and none goes unless a person adds it, or how many go along and that
@@ -803,7 +813,7 @@ fn memory_words(offer: &Offer) -> String {
     if offer.notes.is_empty() {
         memory_sentence()
     } else if carried == 0 && !offer.notes.iter().any(|note| note.rule) {
-        tr_f!("{assistant} has decisions for this Project. None goes along unless you add it in the details.", assistant = offer.recipient)
+        tr_f!("{assistant} has decisions for this Project. No saved decisions selected.", assistant = offer.recipient)
     } else if carried == 0 {
         tr_f!("No memory selected. Add {assistant}’s decisions for this task only.", assistant = offer.recipient)
     } else {
@@ -813,7 +823,7 @@ fn memory_words(offer: &Offer) -> String {
 
 /// What the row of memory says where the parts are listed: none, or how many decisions go along.
 fn memory_figure(carried: usize) -> String {
-    if carried == 0 { tr!("None goes along").to_string() } else { tr_n!(carried, "{n} decision", "{n} decisions") }
+    if carried == 0 { tr!("Not selected").to_string() } else { tr_n!(carried, "{n} decision", "{n} decisions") }
 }
 
 /// What the work may do, in words.

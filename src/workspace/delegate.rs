@@ -73,9 +73,6 @@ const KEEP_DAYS: u32 = 7;
 /// How long what the Thread of a task said last is kept for the row that comes back: a result is the Thread's own words, bounded.
 const MOST_WORDS: usize = 4000;
 
-/// The most lines of a passage that a card carries to be read; the rest is in the task itself.
-const MOST_LINES: usize = 24;
-
 fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
     held.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -679,9 +676,10 @@ fn standing_reports(log: &chat::ChatLog) -> std::collections::HashSet<String> {
     }).collect()
 }
 
-/// The first lines of a text, as many as a card carries.
+/// The packet already bounds each passage in bytes. A second limit here
+/// would let the worker receive words hidden even in the expanded preview.
 fn lines_of(text: &str) -> Vec<String> {
-    text.lines().take(MOST_LINES).map(str::to_string).collect()
+    text.split('\n').map(str::to_owned).collect()
 }
 
 /// The words that a refusal says, in a sentence of the window.
