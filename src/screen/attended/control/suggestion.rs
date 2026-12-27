@@ -431,7 +431,9 @@ fn one_inference_still_requires_a_new_decision_after_every_verified_change() {
                 }
                 rig.controller.delegated_call(owner, args, || {
                     let seen = rig.look(owner, &grant);
-                    let title = args["button"].as_str().unwrap();
+                    // Like named_press, resolve the case-folded lookup to the actual native title.
+                    let key = args["button"].as_str().unwrap();
+                    let title = titles.iter().copied().find(|name| name.to_lowercase() == key).unwrap();
                     assert_eq!(rig.click(owner, &grant, &seen["frame"], title)["ok"], true);
                     let data = json!({"ok":true,"evidence":{"next":"check_goal","result":{"status":"changed","effect":"disabled"}}});
                     json!({"isError":false,"content":[{"type":"text","text":data.to_string()}]})
@@ -440,11 +442,11 @@ fn one_inference_still_requires_a_new_decision_after_every_verified_change() {
         assert_eq!(reviews.load(Ordering::SeqCst), previews);
         if interrupt {
             assert_eq!(previews, 2);
-            assert_eq!(rig.fake.clicks(), ["spruce"]);
+            assert_eq!(rig.fake.clicks(), ["Spruce"]);
             assert!(result.is_none());
         } else {
             assert_eq!(previews, 3);
-            assert_eq!(rig.fake.clicks(), ["spruce", "quartz", "amber"]);
+            assert_eq!(rig.fake.clicks(), ["Spruce", "Quartz", "Amber"]);
             assert_eq!(result, Some(SpokenResult::Pressed(3)));
         }
     }
