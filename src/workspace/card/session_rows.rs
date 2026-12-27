@@ -662,10 +662,15 @@ impl Workspace {
 
     /// Two agents can use the same conversation id. Only the matching provider can name an assistant's Thread.
     pub(in crate::workspace) fn assistant_session_row(&self, agent: &str, session: &str) -> Option<&sessions::Past> {
-        let product = sessions::Product::try_from(crate::vendors::by_key(agent)?).ok()?;
-        let mut rows = self.files.card.earlier.as_ref()?.list.iter().filter(|past| past.product == product && past.id == session);
-        let row = rows.next()?;
-        rows.next().is_none().then_some(row)
+        self.assistant_resume_row(agent, session).ok().flatten()
+    }
+
+    /// The history can be incomplete. A collision, unlike a missing row, rules out resuming.
+    pub(in crate::workspace) fn assistant_resume_row(&self, agent: &str, session: &str) -> Result<Option<&sessions::Past>, ()> {
+        let product = sessions::Product::try_from(crate::vendors::by_key(agent).ok_or(())?).map_err(|_| ())?;
+        let Some(history) = self.files.card.earlier.as_ref() else { return Ok(None) };
+        let rows = history.list.iter().filter(|past| past.product == product && past.id == session);
+        crate::workspace::assistant_computer::session_row(rows)
     }
 }
 

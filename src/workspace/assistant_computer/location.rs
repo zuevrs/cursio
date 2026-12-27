@@ -1,6 +1,22 @@
 //! An empty host is the local computer. An unknown owner is never a local default.
-pub(super) fn local(window_remote: bool, thread: &str, owner: &str) -> bool {
+pub(crate) fn local(window_remote: bool, thread: &str, owner: &str) -> bool {
     !window_remote && thread.is_empty() && owner.is_empty()
+}
+
+/// A repair may proceed without a live folder, but a pinned scope must
+/// still agree with the saved owner. A provider-only key is not a scope.
+pub(super) fn same_scope(scope: Option<&str>, assistant: &str, project: &str) -> bool {
+    scope.is_none_or(|key| key.split_once(':') == Some((assistant, project)))
+}
+
+/// A cold or partial history may have no row. Conflicting records must
+/// never be interpreted as a cache miss during resume.
+pub(crate) fn session_row<T>(mut matches: impl Iterator<Item = T>) -> Result<Option<T>, ()> {
+    let first = matches.next();
+    if matches.next().is_some() {
+        return Err(());
+    }
+    Ok(first)
 }
 
 /// The primary folder is identified by the Thread's grant, even when it is a
@@ -49,6 +65,29 @@ mod tests {
         assert!(!local(false, "", "server"));
         assert!(!local(false, "server", ""));
         assert!(!local(true, "", ""));
+    }
+
+    #[test]
+    fn repair_cannot_follow_a_reassigned_session() {
+        let saved = Some("harbor:ridge");
+        assert!(same_scope(saved, "harbor", "ridge"));
+        assert!(!same_scope(saved, "harbor", "delta"));
+        assert!(!same_scope(saved, "island", "ridge"));
+        assert!(!same_scope(Some("unknown"), "harbor", "ridge"));
+        assert!(same_scope(None, "harbor", "ridge"));
+    }
+
+    #[test]
+    fn history_conflicts_block_resume_until_the_index_recovers() {
+        let rows = [("north", "s", 4), ("west", "s", 8), ("north", "s", 9)];
+        let find = |agent: &str, session: &str, count: usize| {
+            session_row(rows.iter().take(count).filter(|row| row.0 == agent && row.1 == session).copied())
+        };
+        assert_eq!(find("north", "s", 0), Ok(None));
+        assert_eq!(find("north", "s", rows.len()), Err(()));
+        assert_eq!(find("west", "s", rows.len()), Ok(Some(rows[1])));
+        assert_eq!(find("north", "s", 2), Ok(Some(rows[0])));
+        assert_eq!(session_row([7, 7].into_iter()), Err(()));
     }
 
     #[test]

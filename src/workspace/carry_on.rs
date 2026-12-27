@@ -548,9 +548,9 @@ impl Workspace {
         let Some(binding) = owner.binding else { return Refuse };
         let Some(one) = snapshot.get(&owner.assistant) else { return Refuse };
         let Some(folder) = terminal.chat().and_then(|log| log.folder()) else { return Refuse };
-        if self.assistant_session_row(&owner.agent, session).is_some_and(|past| {
-            past.archived || !one.check_use("", &past.cwd).is_ok_and(|clear| clear.project == owner.project)
-        }) {
+        if !self.assistant_resume_row(&owner.agent, session).is_ok_and(|row| row.is_none_or(|past| {
+            !past.archived && one.check_use("", &past.cwd).is_ok_and(|clear| clear.project == owner.project)
+        })) {
             return Refuse;
         }
         let health = self.assistant_health_of(&owner.agent);

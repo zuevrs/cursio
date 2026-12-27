@@ -690,9 +690,9 @@ impl Workspace {
             return self.space_says(tr!("That Thread has not begun").to_string(), cx);
         };
         if self.machine.is_some() || !crate::assistants::reopen::eligible(&snapshot, assistant, &binding)
-            || self.assistant_session_row(&binding.who.agent, &conversation).is_some_and(|past| {
-                past.archived || !one.check_use("", &past.cwd).is_ok_and(|clear| clear.project == *project)
-            })
+            || !self.assistant_resume_row(&binding.who.agent, &conversation).is_ok_and(|row| row.is_none_or(|past| {
+                !past.archived && one.check_use("", &past.cwd).is_ok_and(|clear| clear.project == *project)
+            }))
         {
             return self.space_says(tr!("That Thread is not this assistant's in this Project").to_string(), cx);
         }

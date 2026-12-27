@@ -855,6 +855,9 @@ impl Workspace {
         if !one.is_active() {
             return Act::Restore { id, revision: one.revision };
         }
+        if !super::assistant_computer::local(self.machine.is_some(), "", &one.host) {
+            return Act::Refuse(tr!("Reconnect to the assistant’s original computer").to_string());
+        }
         if one.allowed.is_empty() && selected.is_none() {
             return Act::Allow(id);
         }
@@ -903,9 +906,9 @@ impl Workspace {
                 let matching = snapshot.sole_holder_of(&conversation).is_some_and(|(owner, tied)| {
                     owner.id == id && tied.id == binding && crate::assistants::reopen::eligible(&snapshot, &id, tied)
                 });
-                if !matching || self.assistant_session_row(&key, &conversation).is_some_and(|past| {
-                    past.archived || !one.check_use("", &past.cwd).is_ok_and(|place| place.project == cleared.project)
-                }) {
+                if !matching || !self.assistant_resume_row(&key, &conversation).is_ok_and(|row| row.is_none_or(|past| {
+                    !past.archived && one.check_use("", &past.cwd).is_ok_and(|place| place.project == cleared.project)
+                })) {
                     return Act::Refuse(tr_f!("{name} cannot go back to its Thread with this agent", name = one.name));
                 }
                 match self.assistant_holder(&conversation, &key, cx) {

@@ -3,6 +3,7 @@ use super::*;
 use super::assistants::Of;
 use std::rc::Rc;
 mod location;
+pub(super) use location::{local, session_row};
 
 #[derive(Clone)]
 enum Action {
@@ -28,7 +29,7 @@ impl Workspace {
             return None;
         }
         let people = self.assistants.store.read();
-        if !people.unread().is_empty() {
+        if !crate::assistants::opening::readable(&people) {
             return None;
         }
         let one = people.get(&tie.assistant)?;
@@ -69,11 +70,11 @@ impl Workspace {
         }
         let held = self.panes.get(&pane)?;
         let people = self.assistants.store.read();
-        if !people.unread().is_empty() {
+        if !crate::assistants::opening::readable(&people) {
             return None;
         }
+        let terminal = held.terminal.read(cx);
         let tie = self.tie_of_pane(pane, &people, cx).or_else(|| {
-            let terminal = held.terminal.read(cx);
             let (one, binding) = people.sole_holder_of(terminal.session()?)?;
             if !one.is_active() || self.assistant_waits_for_tie(pane)
                 || !binding.is_active() || binding.part != crate::assistants::agent::Part::Talks
@@ -91,6 +92,11 @@ impl Workspace {
                 binding: Some(binding.id.clone()),
             })
         })?;
+        // A saved session may have been reassigned while Settings was open.
+        // Even the repair route must stay with this pane's original Project.
+        if !location::same_scope(terminal.draft_scope(), tie.assistant.as_str(), tie.project.as_str()) {
+            return None;
+        }
         held.chat.as_ref()?.read(cx).assistant_settings_visible(tie.assistant.as_str()).then_some(tie)
     }
 
