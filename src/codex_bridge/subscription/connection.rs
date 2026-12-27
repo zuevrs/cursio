@@ -210,18 +210,35 @@ pub(super) fn still_drained(output: &Receiver<Value>, pending: &mut VecDeque<Val
     }
 }
 
-// A cancelled call relinquishes both child processes without waiting for
-// a remote close. An unrelated notification cannot confirm this call.
-pub(super) fn stopped(output: &Receiver<Value>, thread: &str, stop: &AtomicBool, until: Instant) -> bool {
-    while let Ok(line) = media::receive(output, until, stop, "Stop not confirmed") {
+// The live cancellation flag is already set on hangup. Only the deadline
+// and this attempt's pipes govern teardown. Codex can seal the conversation
+// before replying to the stop RPC, or accept the operation and then fail.
+pub(super) fn stopped(sent: Receiver<()>, output: &Receiver<Value>, thread: &str, session: &str, until: Instant) -> Result<()> {
+    sent.recv_timeout(until.saturating_duration_since(Instant::now())).map_err(|_| "Voice stop write failed")?;
+    let mut accepted = false;
+    let mut closed = false;
+    while let Ok(line) = media::receive_while(output, until, || false, "Stop not confirmed") {
         if line["id"] == STOP {
-            return line.get("method").is_none() && line.get("error").is_none() && line["result"].is_object()
+            if accepted || line.get("method").is_some() || line.get("params").is_some() || line.get("error").is_some()
+                || !line["result"].as_object().is_some_and(|fields| fields.is_empty()) {
+                return Err("Voice stop rejected")
+            }
+            accepted = true;
+        } else if line["params"]["threadId"] == thread
+            && matches!(line["method"].as_str(), Some("thread/realtime/closed" | "thread/realtime/error")) {
+            check_session(&line, session)?;
+            // The transport can finish as Codex processes the request.
+            // Both terminal reasons occur in Codex's realtime stop tests.
+            if closed || line.get("id").is_some() || line.get("error").is_some() || line.get("result").is_some()
+                || line["method"] != "thread/realtime/closed"
+                || !matches!(line["params"]["reason"].as_str(), Some("requested" | "transport_closed")) {
+                return Err("Unexpected voice termination")
+            }
+            closed = true;
         }
-        if line["method"] == "thread/realtime/closed" && line.get("id").is_none() && line["params"]["threadId"] == thread {
-            return true
-        }
+        if accepted && closed { return Ok(()) }
     }
-    false
+    Err("Stop not confirmed")
 }
 
 #[cfg(test)]
@@ -342,21 +359,54 @@ mod tests {
     }
 
     #[test]
-    fn shutdown_observes_only_its_own_confirmation_and_hangup_skips_the_wait() {
+    fn shutdown_requires_both_signals_on_the_same_attempt_in_either_order() {
+        let ack = json!({"id":STOP,"result":{}});
+        let closed = json!({"method":"thread/realtime/closed","params":{"threadId":"birch","reason":"requested"}});
+        let written = || {
+            let (send, receipt) = mpsc::channel();
+            send.send(()).unwrap();
+            receipt
+        };
+        let run = |frames: Vec<Value>| {
+            let (send, input) = mpsc::channel();
+            for frame in frames { send.send(frame).unwrap(); }
+            drop(send);
+            stopped(written(), &input, "birch", "winter", Instant::now() + crate::testkit::slack_for(Duration::from_secs(2)))
+        };
+        assert!(run(vec![ack.clone()]).is_err());
+        assert!(run(vec![closed.clone()]).is_err());
+        let mut transport = closed.clone();
+        transport["params"]["reason"] = json!("transport_closed");
+        assert!(run(vec![ack.clone(), transport]).is_ok());
+        let mut failed = closed.clone();
+        failed["params"]["reason"] = json!("error");
+        assert!(run(vec![ack.clone(), failed, closed.clone()]).is_err());
+        assert!(run(vec![closed.clone(), json!({"id":STOP,"error":{"code":-32000}})]).is_err());
+        assert!(run(vec![ack.clone(), ack.clone(), closed.clone()]).is_err());
+        assert!(run(vec![closed.clone(), closed.clone(), ack.clone()]).is_err());
+        let mut other = closed.clone();
+        other["params"]["threadId"] = json!("cedar");
+        assert!(run(vec![other.clone(), ack.clone()]).is_err());
+        assert!(run(vec![closed.clone(), other, ack.clone()]).is_ok());
+        for failure in [
+            json!({"id":STOP,"error":{},"result":{}}), json!({"id":STOP,"result":{"accepted":false}}),
+            json!({"id":STOP,"result":{},"params":{"threadId":"cedar"}}),
+            json!({"method":"thread/realtime/closed","params":{"threadId":"birch"}}),
+            json!({"method":"thread/realtime/error","params":{"threadId":"birch"}}),
+            json!({"method":"thread/realtime/closed","params":{"threadId":"birch","reason":"error"}}),
+            json!({"method":"thread/realtime/closed","params":{"threadId":"birch","reason":"requested","realtimeSessionId":"summer"}}),
+        ] {
+            assert!(run(vec![failure, ack.clone(), closed.clone()]).is_err());
+        }
         let (send, input) = mpsc::channel();
-        let stop = AtomicBool::new(true);
-        let end = Instant::now() + crate::testkit::slack_for(Duration::from_secs(2));
-        send.send(json!({"id":STOP,"result":{}})).unwrap();
-        assert!(!stopped(&input, "one", &stop, end));
-        assert!(input.try_recv().is_ok());
-        stop.store(false, Ordering::Release);
-        send.send(json!({"method":"thread/realtime/closed","params":{"threadId":"two"}})).unwrap();
-        send.send(json!({"id":STOP,"error":{},"result":{}})).unwrap();
-        assert!(!stopped(&input, "one", &stop, end));
-        send.send(json!({"method":"thread/realtime/closed","params":{"threadId":"one"}})).unwrap();
-        assert!(stopped(&input, "one", &stop, end));
-        drop(send);
-        assert!(!stopped(&input, "one", &stop, end));
+        send.send(ack.clone()).unwrap();
+        send.send(closed.clone()).unwrap();
+        let (writer, lost) = mpsc::channel();
+        drop(writer);
+        assert!(stopped(lost, &input, "birch", "winter", Instant::now() + Duration::from_secs(2)).is_err());
+        assert!(stopped(written(), &input, "birch", "winter", Instant::now()).is_err());
+        assert_eq!(input.try_recv(), Ok(ack.clone()));
+        assert!(run(vec![ack, closed]).is_ok());
     }
 
     #[test]

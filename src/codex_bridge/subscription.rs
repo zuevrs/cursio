@@ -181,6 +181,7 @@ struct Pipe {
     input: connection::Writer,
     output: Receiver<Value>,
     media: bool,
+    start_queued: bool,
     failed: Arc<AtomicBool>,
     until: Instant,
 }
@@ -232,7 +233,7 @@ impl Pipe {
             let _ = child.kill();
             let _ = child.wait();
         })?;
-        let pipe = Self { child, input, output, media, failed, until: Instant::now() + SECOND * 40 };
+        let pipe = Self { child, input, output, media, start_queued: false, failed, until: Instant::now() + SECOND * 40 };
         std::thread::Builder::new().name("voice control".into()).spawn(move || {
             while let Some(message) = read_message(&mut reader, media) {
                 if tx.send(message).is_err() { break }
@@ -255,10 +256,13 @@ impl Pipe {
         self.input.queue(self.encode(message)?)
     }
 
-    fn send(&self, message: Value, stop: &AtomicBool) -> Result<()> {
+    fn send(&mut self, message: Value, stop: &AtomicBool) -> Result<()> {
+        let starting = message["method"] == "thread/realtime/start";
         let bytes = self.encode(message)?;
         self.check(stop)?;
         let sent = self.input.queue(bytes)?;
+        // Cancellation can race the writer after it has taken the start.
+        self.start_queued |= starting;
         super::live::media::receive_while(&sent, self.until.min(Instant::now() + connection::TRANSPORT),
             || stop.load(Ordering::Acquire) || self.failed.load(Ordering::Acquire), "Voice write failed")
     }
@@ -1074,26 +1078,44 @@ fn start(timing: &Timing, saved: &Choice, folder: &Path, home: &Path, call: bool
     timing.mark("final checks complete");
     let session = session_id()?;
     let result = connect(timing, v3, saved, &mut server, &mut host, id, &session, &sdp, items, stop, ui, press);
+    finish(timing, host, server, id, &session, result)
+}
+
+fn finish(timing: &Timing, host: Pipe, server: Pipe, thread: &str, session: &str, result: Result<()>) -> Result<()> {
     timing.mark("closing");
-    // A timed-out host can still have an old reply queued. Send shutdown
-    // commands in order and release the device claim before waiting on Codex.
+    if !server.start_queued { return result }
+    match shutdown(host, &server, thread, session) {
+        Ok(()) => {
+            timing.mark("closed");
+            println!("Codex call closed");
+            result
+        }
+        Err(error) => {
+            timing.mark("stop unconfirmed");
+            if let Err(cause) = result && cause != "Cancelled" {
+                eprintln!("Codex voice: {error}");
+                return Err(cause)
+            }
+            Err(error)
+        }
+    }
+}
+
+fn shutdown(host: Pipe, server: &Pipe, thread: &str, session: &str) -> Result<()> {
+    // A timed-out host can still have an old reply queued. Bound local
+    // writes together and release the device before waiting for Codex.
+    let until = Instant::now() + SECOND * 2;
     let _ = host.queue(json!({"type":"setAudioControls","controls":{"microphoneMuted":true,"speakerSuppressed":true}}));
-    let stopping = server.queue(json!({"id":connection::STOP,"method":"thread/realtime/stop","params":{"threadId":id}}));
+    let stopping = server.queue(json!({"id":connection::STOP,"method":"thread/realtime/stop","params":{"threadId":thread}}));
     let closing = host.queue(json!({"type":"close"}));
-    // Give the two local writes one shared polling interval on hangup, even
-    // when the reader is stuck. No stale reply can acknowledge a write.
     let flush = Instant::now() + Duration::from_millis(50);
-    for sent in [closing, stopping].into_iter().flatten() {
+    if let Ok(sent) = closing {
         let _ = sent.recv_timeout(flush.saturating_duration_since(Instant::now()));
     }
     drop(host);
-    if connection::stopped(&server.output, id, stop, Instant::now() + SECOND * 2) {
-        timing.mark("closed");
-        println!("Codex call closed");
-        return result
-    }
-    timing.mark("stop unconfirmed");
-    result.and(Err("Stop not confirmed"))
+    // A blocked server writer can finish later. Its receipt and both
+    // remote messages share one deadline, independent of Preview::drop.
+    connection::stopped(stopping?, &server.output, thread, session, until)
 }
 
 pub(super) fn run(call: bool) -> i32 {
@@ -1108,7 +1130,6 @@ fn perform(timing: Timing, saved: &Choice, call: bool, stop: &AtomicBool, ui: Op
     let result = start(&timing, saved, &folder, Path::new(&home), call, stop, ui, source, press);
     let _ = std::fs::remove_dir(&folder);
     timing.mark("released");
-    if stop.load(Ordering::Acquire) { return Stage::Ended }
     match result {
         Ok(()) => Stage::Ended,
         Err("Cancelled") => Stage::Ended,
