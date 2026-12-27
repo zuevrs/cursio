@@ -54,6 +54,28 @@ pub(super) fn same_place<A: Eq, P: Eq>(owner: &A, project: &P, now: &A, folder: 
     owner == now && project == folder
 }
 
+/// A focused page takes precedence over visit order. Otherwise use the most
+/// recently visited binding with an unambiguous pane, never hash-map order.
+pub(super) fn home_host<'a, T: Copy + Eq, A: Eq, P: Eq, B: Eq + 'a>(
+    owner: &A, project: &P, focused: Option<T>,
+    hosts: impl Iterator<Item = (T, A, P, Option<B>)>, recent: impl Iterator<Item = &'a B>,
+) -> Option<T> {
+    let mut available = Vec::new();
+    for (pane, assistant, folder, binding) in hosts {
+        if !same_place(owner, project, &assistant, &folder) { continue }
+        if Some(pane) == focused { return Some(pane) }
+        if let Some(key) = binding { available.push((key, pane)) }
+    }
+    if available.is_empty() { return None }
+    for key in recent {
+        let claims = available.iter().filter(|(binding, _)| binding == key).map(|(_, pane)| (*pane, true));
+        if let Ok(Some(pane)) = local_holder(claims) {
+            return Some(pane);
+        }
+    }
+    None
+}
+
 /// The palette outlives its row. Match the session as well as the slot, since
 /// a retry can attach a conversation while a prompt has the keyboard.
 pub(super) fn ticket(owner: &str, revision: u64, binding: &str, generation: u64, session: &str, archived: bool) -> Option<String> {
@@ -66,6 +88,24 @@ pub(super) fn ticket(owner: &str, revision: u64, binding: &str, generation: u64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn home_follows_the_verified_child_and_recovers_after_ambiguous_restore() {
+        let choose = |focused, panes: &[(u32, &str, &str, Option<u64>)]| {
+            home_host(&"north", &"field", focused, panes.iter().copied(), [83, 42].iter())
+        };
+        let foreign = (9, "south", "field", Some(83));
+        let moved = (7, "north", "island", Some(83));
+        let child = (4, "north", "field", Some(42));
+        let main = (3, "north", "field", Some(83));
+        assert_eq!(choose(Some(9), &[foreign, moved]), None);
+        assert_eq!(choose(Some(7), &[foreign, moved, child]), Some(4));
+        assert_eq!(choose(None, &[child, (8, "north", "field", Some(42))]), None);
+        assert_eq!(choose(None, &[child]), Some(4));
+        assert_eq!(choose(None, &[child, main]), Some(3));
+        assert_eq!(choose(Some(4), &[main, child]), Some(4));
+        assert_eq!(choose(None, &[(6, "north", "field", None)]), None);
+    }
 
     #[test]
     fn metadata_edits_follow_reconnects_and_reject_foreign_windows() {

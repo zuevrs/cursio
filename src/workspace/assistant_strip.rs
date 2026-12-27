@@ -103,7 +103,7 @@ impl Workspace {
             drawn += ROW;
             let current = selected == Some(index);
             let mut children = Vec::new();
-            let (extra, selected) = self.branch_rows(line, &mut children, live_row, cx);
+            let (extra, selected) = self.branch_rows(line, current, &mut children, live_row, cx);
             drawn += extra;
             let picked = current && selected.is_none();
             if let Some((key, offset)) = selected {
@@ -112,7 +112,7 @@ impl Workspace {
             if picked {
                 reveal = Some((line.id.as_str().to_owned(), rows.len()));
             }
-            rows.push(self.assistant_row(line, groups.group(line.id.as_str()), picked, cx));
+            rows.push(self.assistant_row(line, groups.group(line.id.as_str()), picked, current, cx));
             rows.extend(children);
         }
         if let Some(pulse) = hidden {
@@ -247,7 +247,7 @@ impl Workspace {
     }
 
     /// One row. `front` is that the Thread or the space of this assistant has the keyboard: it is the picked row, filled as the tab in front is.
-    fn assistant_row(&self, line: &Line, group: Option<u64>, front: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn assistant_row(&self, line: &Line, group: Option<u64>, front: bool, current: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let stem = format!("side-assistant-{}", line.id.as_str());
         // A repair changes what a press does. Otherwise show the same state as the Thread,
@@ -391,6 +391,7 @@ impl Workspace {
         // A stop of the Tab key, pressed by Return and Space as by a click: the rows of the assistants are reached and opened from the keyboard.
         let handle = self.assistants.stop_of(line.id.as_str(), cx);
         let row = probe::named(row, move || format!("owner-{stem}"));
+        let row = if current { probe::named(row, || "assistant-current-root".to_string()) } else { row };
         let row = controls::key_stop(row, &handle, named.clone(), &theme);
         probe::named(row, move || named).into_any_element()
     }
@@ -636,8 +637,8 @@ impl Workspace {
         }
     }
 
-    /// Home can use an existing page in its own Project. Never start an agent
-    /// just to display a page, or guess a Project from the last active tab.
+    /// Home is a page, not a request to resume the default Thread. A restored
+    /// child may already host it while the default has no usable resume row.
     fn rail_home(&mut self, id: &AssistantId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         use super::assistants::Act;
         let snapshot = self.assistants.store.read();
@@ -645,27 +646,42 @@ impl Workspace {
         if self.repair_from_sidebar(one, window, cx) {
             return;
         }
-        if one.allowed.len() <= 1 && self.show_current_home(id, window, cx) {
-            if let Some(tab) = self.tabs.get(self.active)
-                && let Some(chat) = self.panes.get(&tab.focused).and_then(|pane| pane.chat.as_ref())
-                && chat.read(cx).space_is_up()
-            {
-                let focus = chat.read(cx).focus.clone();
-                window.focus(&focus, cx);
-            }
-            return;
-        }
-        let act = self.assistant_act(id.as_str(), cx);
-        if matches!(act, Act::Front(_)) && one.allowed.len() == 1 {
-            self.assistant_do(act, window, cx);
-            if self.assistant_in_front(cx).as_ref() == Some(id) {
-                self.focus_pane(self.tabs[self.active].focused, window, cx);
-            }
-            return;
-        }
         if let [grant] = one.allowed.as_slice() {
+            let focused = self.tabs.get(self.active).map(|tab| tab.focused);
+            let panes = focused.into_iter().chain(self.panes.keys().copied().filter(|pane| Some(*pane) != focused));
+            let hosts = panes.filter_map(|pane| {
+                let held = self.panes.get(&pane)?;
+                held.terminal.read(cx).chat()?;
+                if self.stopped_before_session(pane, cx) {
+                    return None;
+                }
+                let tie = self.tie_of_pane(pane, &snapshot, cx)?;
+                if self.tab_of_pane(pane).is_none() { return None }
+                if tie.binding.is_none() && (Some(pane) != focused || !self.pending_folder_matches(pane, one, &grant.project, cx)) {
+                    return None;
+                }
+                Some((pane, tie.assistant, tie.project, tie.binding))
+            });
+            let recent = one.bindings.iter().rev().map(|binding| &binding.id);
+            if let Some(pane) = search::home_host(id, &grant.project, focused, hosts, recent) {
+                if Some(pane) != focused {
+                    self.go_to_pane(pane, window, cx);
+                    self.focus_pane(pane, window, cx);
+                }
+                if self.tabs.get(self.active).is_none_or(|tab| tab.focused != pane) || !self.show_current_home(id, window, cx) {
+                    return;
+                }
+                if let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.as_ref())
+                    && chat.read(cx).space_is_up()
+                {
+                    let focus = chat.read(cx).focus.clone();
+                    window.focus(&focus, cx);
+                }
+                return;
+            }
             return self.project_home(one, &grant.project, at, window, cx);
         }
+        let act = self.assistant_act(id.as_str(), cx);
         let theme = self.theme;
         let owner = cx.entity().downgrade();
         let id = id.clone();
@@ -937,7 +953,6 @@ impl Workspace {
         }
         let all = searching || state.all.contains(line.id.as_str());
         let indices = if searching {
-            // Search also supplies Home's most recently visited host in store order.
             (0..threads.len()).collect()
         } else {
             let mut lists = state.lists.borrow_mut();
@@ -978,7 +993,7 @@ impl Workspace {
         rows
     }
 
-    fn branch_rows(&self, line: &Line, rows: &mut Vec<gpui_kit::AnyElement>, live_row: &mut LiveRow<'_>, cx: &mut Context<Self>) -> (f32, Option<(String, usize)>) {
+    fn branch_rows(&self, line: &Line, current: bool, rows: &mut Vec<gpui_kit::AnyElement>, live_row: &mut LiveRow<'_>, cx: &mut Context<Self>) -> (f32, Option<(String, usize)>) {
         let mut selected = None;
         let mut drawn = 0.0;
         let mut index = 0;
@@ -1034,6 +1049,11 @@ impl Workspace {
                     }
                 }));
             let stop = probe::named(stop, move || key);
+            let stop = match &item.action {
+                Action::Home if current => probe::named(stop, || "assistant-current-home".to_string()),
+                Action::Thread(..) if item.selected => probe::named(stop, || "assistant-current-thread".to_string()),
+                _ => stop,
+            };
             let stop = if let Action::Thread(_, binding) = &item.action {
                 self.thread_controls(stop, line, binding, &item.title, cx)
             } else { stop };
@@ -1090,6 +1110,60 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui_kit::test]
+    fn home_reuses_a_restored_child_even_when_the_default_is_elsewhere(cx: &mut gpui_kit::TestAppContext) {
+        use crate::assistants::binding::Identity;
+        use crate::assistants::record::Draft;
+        use crate::testkit::assistants::{of_project, seat};
+        use crate::wire::AgentState;
+        use crate::workspace::assistants_tests::{boxes, changed, claude_thread, counts, found_agents, project_folder, scene, tie, with};
+
+        let (opened, store) = scene(cx, "child-host", &[(71203, "outside"), (71204, "child")]);
+        let (_guard, handle, ws, _clock) = opened;
+        found_agents(cx, &ws, &["claude"]);
+        let root = project_folder("rail-child-host");
+        let make = |name| store.create(Draft { talks: seat("claude"), ..of_project(name, &root.to_string_lossy()) }).unwrap();
+        let owner = make("River");
+        let other = make("Lake");
+        tie(&store, &owner, &root, "claude", "upstream");
+        let snapshot = store.read();
+        let one = snapshot.get(&owner).unwrap();
+        let clear = one.check_use("", &root).unwrap();
+        let who = Identity { host: String::new(), agent: "claude".into(), account: String::new() };
+        for session in ["downstream", "elsewhere"] {
+            crate::assistants::opening::save_session(&store, &owner, &clear, &who, session, Some(&one.bindings[0].id)).unwrap();
+        }
+        tie(&store, &other, &root, "claude", "unrelated");
+        claude_thread(cx, &ws, 71204, &root, "downstream", AgentState::Done);
+        claude_thread(cx, &ws, 71203, &root, "unrelated", AgentState::Done);
+        with(cx, handle, &ws, |ws, window, cx| {
+            ws.chat_changed(71204, window, cx);
+            ws.chat_changed(71203, window, cx);
+        });
+        changed(cx, &ws);
+        let before = counts(cx, &ws);
+        let revision = store.read().revision();
+        with(cx, handle, &ws, |ws, window, cx| {
+            ws.select_tab_at(0, window, cx);
+            let rows = ws.assistant_destinations(cx);
+            let home = rows.iter().find(|row| row.home && row.assistant == owner).unwrap();
+            assert!(home.thread.is_none());
+            ws.visit_destination(home, window, cx);
+            assert_eq!(ws.tabs[ws.active].focused, 71204);
+            assert_eq!(ws.assistant_in_front(cx), Some(owner.clone()));
+        });
+        boxes(cx, handle, &ws);
+        with(cx, handle, &ws, |ws, window, cx| {
+            assert!(ws.panes[&71204].chat.as_ref().unwrap().read(cx).space_is_up());
+            ws.space_conversation(71204, &owner, cx);
+            ws.rail_home(&owner, window.mouse_position(), window, cx);
+            assert_eq!(ws.tabs[ws.active].focused, 71204);
+            assert!(ws.panes[&71204].chat.as_ref().unwrap().read(cx).space_is_up());
+        });
+        assert_eq!(counts(cx, &ws), before);
+        assert_eq!(store.read().revision(), revision);
+    }
 
     #[gpui_kit::test]
     fn repair_before_folder_choice_keeps_the_open_draft_until_cancel(cx: &mut gpui_kit::TestAppContext) {
@@ -1200,19 +1274,18 @@ impl Workspace {
                     title: item.title, context,
                 });
             }
-            // Home needs a host pane. Prefer the current conversation, then the most recent eligible one.
-            let binding = threads.iter().filter_map(|row| row.thread.as_ref()).find(|binding| {
-                self.tabs.get(self.active).and_then(|tab| self.panes.get(&tab.focused))
-                    .is_some_and(|pane| Self::session_at_work(pane.terminal.read(cx)) == binding.conversation.as_deref())
-            }).or_else(|| threads.iter().find_map(|row| row.thread.as_ref())).cloned();
-            let title = format!("{} · {}", line.name, if binding.is_some() { tr!("Home") } else { tr!("Settings") });
+            // Home names the assistant. A search result must not capture a
+            // conversation that can change before the person presses Return.
+            let home = !threads.is_empty() || one.bindings.iter().any(|tie| {
+                tie.part == Part::Talks && tie.is_active() && tie.conversation.is_some()
+            });
+            let title = format!("{} · {}", line.name, if home { tr!("Home") } else { tr!("Settings") });
             let context = [&line.place, &line.role, &line.agent].into_iter().map(String::as_str)
                 .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
             results.push(Destination {
-                assistant: line.id.clone(), revision: one.revision, thread: binding, pending: None, home: true, archived: false,
+                assistant: line.id.clone(), revision: one.revision, thread: None, pending: None, home, archived: false,
                 index: search::index(&[&title, &context]), title, context,
             });
-            // Preserve the host choice above even when a different Thread is pinned.
             if let Some(list) = self.assistants.branches.lists.borrow().get(line.id.as_str()) {
                 threads.sort_by_cached_key(|row| row.thread.as_ref().map(|binding| {
                     let pinned = binding.conversation.as_deref().is_some_and(|session| {
@@ -1247,22 +1320,13 @@ impl Workspace {
         if let Some((project, pane)) = &row.pending {
             return self.visit_pending(&row.assistant, project, *pane, window, cx);
         }
-        if let Some(binding) = &row.thread {
-            return self.open_selected_thread(&row.assistant, &binding.project, binding.id.as_str(), row.home, window, cx);
-        }
         if row.home {
-            if self.show_current_home(&row.assistant, window, cx) {
-                return;
-            } else {
-                // An assistant without a conversation has no Home pane yet.
-                // Keep creation and permission choices behind an explicit click.
-                let act = self.assistant_act(row.assistant.as_str(), cx);
-                if matches!(act, super::assistants::Act::Front(_)) {
-                    self.assistant_do(act, window, cx);
-                } else {
-                    self.open_assistant_sheet(Some(row.assistant.clone()), window, cx);
-                }
-            }
+            return self.rail_home(&row.assistant, window.mouse_position(), window, cx);
+        }
+        if let Some(binding) = &row.thread {
+            self.open_bound_thread(&row.assistant, &binding.project, binding.id.as_str(), window, cx);
+        } else {
+            self.open_assistant_sheet(Some(row.assistant.clone()), window, cx);
         }
     }
 
