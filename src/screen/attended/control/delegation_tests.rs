@@ -258,7 +258,7 @@ fn an_adviser_proposes_each_step_but_cannot_grant_it_or_skip_a_changed_window() 
                 count.fetch_add(1, Ordering::SeqCst);
                 match case {
                     "refuse" => controller.decline(OWNER, id).unwrap(),
-                    "pause" => controller.signal(Signal::ManualInput),
+                    "pause" => { controller.signal(Signal::ManualInput); }
                     "abort" => cancelled.store(true, Ordering::SeqCst),
                     _ => controller.approve(OWNER, id).unwrap(),
                 };
