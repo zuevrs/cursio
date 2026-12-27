@@ -4,9 +4,9 @@ mod input;
 use self::input::{Invalid, validate};
 
 pub(super) const WORDS: &str = "voice spoken conversation controlled window local model port loopback button labels";
-pub(super) const CONVERSATION: &str = tr_const!("Conversation port");
+pub(super) const CONVERSATION: &str = tr_const!("Voice call port");
 pub(super) const WINDOW: &str = tr_const!("Controlled window port");
-pub(super) const QUESTIONS: &str = tr_const!("Conversation model");
+pub(super) const QUESTIONS: &str = tr_const!("Voice call model");
 pub(super) const BUTTONS: &str = tr_const!("Controlled window model");
 
 #[derive(Clone, Copy)]

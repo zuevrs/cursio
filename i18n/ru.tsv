@@ -13520,9 +13520,9 @@ Refresh checks this account only if it’s active for this project. If sign-in f
 {} reports {}. The requested version is {}.	{} сообщает версию {}. Запрошена версия {}.
 Uncover the button and ask in the Thread	Покажите кнопку и повторите просьбу в Треде.
 Button out of view. I stopped. Uncover it and ask again in the Thread.	Кнопка не видна. Я остановился. Освободите её и повторите просьбу в Треде.
-Conversation port	Порт разговора
+Voice call port	Порт разговора
 Controlled window port	Порт управления окном
-Conversation model	Модель разговора
+Voice call model	Модель разговора
 Controlled window model	Модель управления окном
 Local port	Локальный порт
 Model ID	Идентификатор модели
