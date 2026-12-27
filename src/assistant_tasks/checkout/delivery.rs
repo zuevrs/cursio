@@ -237,3 +237,57 @@ fn detached_source_and_ignored_worker_files_survive_a_refused_launch() {
     assert!(!resume() && !send());
     assert_eq!(fs::read(project.join("buffer/part")).unwrap(), b"pending");
 }
+
+#[test]
+fn pending_merge_blocks_only_the_affected_checkout_until_resolved() {
+    let pair = Pair::new();
+    let project = &pair.project;
+    let worker = &pair.worker;
+    git(project, &["switch", "-qc", "topic"]);
+    git(project, &["-c", "user.name=Test", "-c", "user.email=t@example.invalid", "commit", "--allow-empty", "-qm", "topic"]);
+    git(project, &["switch", "-q", "main"]);
+    git(project, &["worktree", "add", "-qb", "parallel", "../second"]);
+    let second = project.parent().unwrap().join("second");
+    let other = || scoped(project, &second, &second, "parallel", &pair.base, true);
+    let from = format!("main at {}", &pair.base[..9]);
+    let send = || before_prompt(project, worker, worker, "task", &from, &pair.base);
+    for folder in [worker, project] {
+        git(folder, &["-c", "user.name=Test", "-c", "user.email=t@example.invalid", "merge", "--no-ff", "--no-commit", "topic"]);
+        assert!(git(folder, &["status", "--porcelain"]).is_empty());
+        assert!(!pair.current() && !send());
+        assert_eq!(other(), folder == worker);
+        git(folder, &["merge", "--abort"]);
+        assert!(pair.current() && send() && other());
+    }
+}
+
+#[test]
+fn cancelling_one_review_keeps_the_other_checkout_and_local_conflict() {
+    let pair = Pair::new();
+    let project = &pair.project;
+    git(project, &["switch", "-qc", "integration"]);
+    git(project, &["worktree", "add", "-qb", "independent", "../other", "integration"]);
+    let other = project.parent().unwrap().join("other");
+    let from = format!("integration at {}", &pair.base[..9]);
+    for (folder, branch) in [(&pair.worker, "task"), (&other, "independent")] {
+        assert!(scoped(project, folder, folder, branch, &pair.base, true));
+        assert!(ready_to_start(project, folder, &from, &pair.base));
+        assert!(before_prompt(project, folder, folder, branch, &from, &pair.base));
+        fs::write(folder.join("edit"), branch).unwrap();
+        fs::write(folder.join("extra"), branch).unwrap();
+        assert!(!ready_to_start(project, folder, &from, &pair.base));
+    }
+    assert!(!scoped(project, &other, &other, "task", &pair.base, false));
+    let paths = ["edit", "extra"].map(String::from);
+    let target = Target { project, worker: &pair.worker, branch: "integration", base: &pair.base, paths: &paths };
+    let reviewed = target.review().unwrap().fingerprint;
+    assert!(!target.apply(&reviewed, || false));
+    assert_eq!(fs::read(project.join("edit")).unwrap(), b"edit");
+    fs::write(project.join("edit"), "local revision").unwrap();
+    assert!(target.review().is_err());
+    assert!(!target.apply(&reviewed, || pair.current()));
+    assert_eq!(fs::read(project.join("edit")).unwrap(), b"local revision");
+    assert!(!project.join("extra").exists());
+    assert_eq!(fs::read(other.join("extra")).unwrap(), b"independent");
+    assert_eq!(fs::read(pair.worker.join("extra")).unwrap(), b"task");
+}

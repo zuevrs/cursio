@@ -47,10 +47,24 @@ fn private_admin(dot: &Path) -> Option<PathBuf> {
     (registered.canonicalize().ok()? == dot.canonicalize().ok()?).then_some(admin)
 }
 
+fn settled(admin: &Path) -> bool {
+    // A merge can have an unchanged tree and no index lock while Git
+    // still expects a commit. Each linked checkout has its own state.
+    ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer", "BISECT_START"]
+        .iter().all(|name| admin.join(name).symlink_metadata().is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound))
+}
+
+pub(super) fn interrupted(folder: &Path) -> bool {
+    repository(folder).is_some_and(|(top, _)| {
+        let dot = top.join(".git");
+        if dot.is_dir() { !settled(&dot) } else { private_admin(&dot).is_some_and(|admin| !settled(&admin)) }
+    })
+}
+
 // A checkout or reset can have prepared a new index while HEAD and all
 // reviewed bytes still match. Leave the lock and the pending index to Git.
 fn available_index(admin: &Path) -> bool {
-    admin.join("index").symlink_metadata().is_ok_and(|meta| meta.is_file())
+    settled(admin) && admin.join("index").symlink_metadata().is_ok_and(|meta| meta.is_file())
         && admin.join("index.lock").symlink_metadata().is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
