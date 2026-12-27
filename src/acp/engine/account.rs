@@ -44,12 +44,29 @@ impl Watch {
 impl Engine {
     pub(super) fn expired_session_message(&self, failure: &Failure) -> bool {
         use crate::vendors::VendorId;
-        matches!(self.vendor().map(|card| card.id), Some(VendorId::Codex | VendorId::Claude | VendorId::OpenCode))
-            && (crate::accounts::login_failure::expired(&failure.said())
-                || failure.data.as_ref().is_some_and(|data| {
-                    [data.get("code"), data.get("error"), data.pointer("/error/code")]
-                        .into_iter().flatten().filter_map(Value::as_str).any(crate::accounts::login_failure::expired_code)
-                }))
+        use crate::accounts::login_failure::{expired, expired_code};
+        let vendor = self.vendor().map(|card| card.id);
+        if !matches!(vendor, Some(VendorId::Codex | VendorId::Claude | VendorId::OpenCode)) {
+            return false;
+        }
+        if expired(&failure.said()) {
+            return true;
+        }
+        let Some(data) = &failure.data else { return false };
+        let codes = [data.get("error"), data.pointer("/error/code"), data.get("code")];
+        let mut codes = codes.into_iter().flatten().filter_map(Value::as_str);
+        if vendor != Some(VendorId::Codex) {
+            return codes.any(expired_code);
+        }
+        // Codex prefers the issuer's OAuth error over the envelope code.
+        // Some bridges preserve only the issuer's diagnostic and a retry hint.
+        if let Some(code) = codes.find(|code| !code.trim().is_empty()) {
+            return expired_code(code);
+        }
+        data.get("error_description").and_then(Value::as_str)
+            .filter(|detail| !detail.trim().is_empty())
+            .or_else(|| data.pointer("/error/message").and_then(Value::as_str))
+            .is_some_and(expired)
     }
 }
 
@@ -696,6 +713,73 @@ mod login_boundary_tests {
         assert_eq!(talk.sent.len(), before);
         assert!(!talk.engine.signed_in);
         assert!(prompts_sent(&talk).is_empty());
+    }
+
+    #[test]
+    fn issuer_details_stop_retry_only_for_the_reporting_adapter() {
+        let mut codex = Talk::new(Options { command: vec!["codex-acp".into()], ..chatty() });
+        let other = Talk::new(Options { command: vec!["claude-agent-acp".into()], ..chatty() });
+        let diagnostic = json!({"error":{"message":"refresh_token_invalidated"}});
+        let refusal = |data| Failure { code: -32603, message: "503 retry later".into(), data: Some(data) };
+        assert!(!other.engine.expired_session_message(&refusal(diagnostic.clone())));
+        for data in [
+            json!({"error":"temporarily_unavailable","code":"invalid_grant"}),
+            json!({"error":{"code":"server_error","message":"invalid_grant"}}),
+            json!({"error_description":"token refresh timed out"}),
+            json!({"details":{"error":{"message":"expired_token"}}}),
+            json!({"error":{"message":["invalid_grant"]}}),
+        ] {
+            assert!(!codex.engine.expired_session_message(&refusal(data)));
+        }
+
+        codex.engine.tries_again_by(|| true, None);
+        codex.up();
+        codex.heard();
+        for data in [diagnostic, json!({"error_description":"invalid_grant"})] {
+            send(&mut codex, "reviewed");
+            send(&mut codex, "pending");
+            let id = last_prompt(&codex);
+            codex.hears(json!({"jsonrpc":"2.0","id":id,"error":{
+                "code":-32603,"message":"503 retry later","data":data
+            }}));
+            assert!(codex.heard().iter().any(|event| matches!(event, chat::Event::QueueDropped { texts, .. }
+                if texts.iter().any(|text| text == "pending"))));
+        }
+        assert_eq!(prompts_sent(&codex), ["reviewed", "reviewed"]);
+    }
+
+    #[test]
+    fn profile_changes_block_both_omp_lists_and_late_replies() {
+        use crate::sessions::Product;
+        let scratch = crate::testkit::scratch::Scratch::new("omp-selection");
+        let base = scratch.create().join("profiles");
+        for name in ["first", "second"] {
+            crate::accounts::add_in(&base, Product::Claude, name, 0).unwrap();
+        }
+        let folder = crate::accounts::profile_dir_in(&base, Product::Claude, "first");
+        for kind in ["read_login", "read_logout", "omp_login_providers", "omp_logout_accounts", "omp_logout_done"] {
+            crate::accounts::use_profile_in(&base, Product::Claude, "first", 0).unwrap();
+            let mut talk = crate::acp::tests::omp_thread();
+            talk.engine.watch_account(base.clone(), Product::Claude, Some(folder.clone()));
+            let initial = talk.sent.len();
+            talk.says(chat::Input::ReadLoginProviders);
+            talk.says(chat::Input::ReadLogoutAccounts);
+            assert_eq!(talk.sent.len(), initial + 2);
+            talk.heard();
+            let before = talk.sent.len();
+            crate::accounts::use_profile_in(&base, Product::Claude, "second", 0).unwrap();
+            match kind {
+                "read_login" => talk.says(chat::Input::ReadLoginProviders),
+                "read_logout" => talk.says(chat::Input::ReadLogoutAccounts),
+                _ => talk.update(json!({"sessionUpdate":kind,"providerId":"remote","label":"private",
+                    "providers":[{"id":"remote"}],"accounts":[{"providerId":"remote","credentialId":91}]})),
+            }
+            assert!(talk.exit.is_some());
+            assert_eq!(talk.sent.len(), before);
+            assert!(!talk.heard().iter().any(|event| matches!(event,
+                chat::Event::LoginProviders { .. } | chat::Event::LogoutAccounts { .. } | chat::Event::OpenUrl { .. }
+                | chat::Event::Note { bad: false, .. })));
+        }
     }
 
     #[test]

@@ -15,7 +15,7 @@ const WORDS_CHARS: usize = 300;
 impl Engine {
     /// The window of the accounts opened: omp is asked which it has a login for, and the answer comes back as `omp_logout_accounts`. Only omp's bridge has the command.
     pub(super) fn read_logout_accounts(&mut self, out: &mut Vec<Out>) {
-        if self.opts.omp_rpc {
+        if self.opts.omp_rpc && !self.profile_blocked(out) {
             out.push(Out::Agent(notice("omp/logout_accounts", json!({}))));
         }
     }
@@ -38,6 +38,9 @@ impl Engine {
 
     /// What omp said of the accounts it has a login for (`omp_logout_accounts`), or why it could not say: the window is told them whole.
     pub(super) fn logout_accounts_told(&mut self, update: &Value, out: &mut Vec<Out>) {
+        if !self.opts.omp_rpc || self.profile_blocked(out) {
+            return;
+        }
         let accounts: Vec<chat::LogoutAccount> = update
             .get("accounts")
             .and_then(Value::as_array)
@@ -62,6 +65,9 @@ impl Engine {
     /// The sign-out ended (`omp_logout_done`): a note says how it went, with omp's own reason where it did not, where omp forgot the account and the provider could not confirm revoking the
     /// login (`signOutError`: the login may still stand there, which is a note that is red, and why), and where omp says the provider is still signed in by another way, which.
     pub(super) fn logout_done(&mut self, update: &Value, out: &mut Vec<Out>) {
+        if !self.opts.omp_rpc || self.profile_blocked(out) {
+            return;
+        }
         let name = shown_name(text(update, "name").unwrap_or_default(), text(update, "providerId").unwrap_or_default());
         let label = text(update, "label").and_then(|label| crate::wire::tidy(label, LABEL_CHARS));
         match update.get("error") {
@@ -96,7 +102,7 @@ mod tests {
 
     #[test]
     fn failed_reads_and_noncanonical_keys_cannot_offer_a_sign_out() {
-        let mut engine = Engine::new(crate::acp::tests::chatty());
+        let mut engine = Engine::new(Options { omp_rpc: true, ..crate::acp::tests::chatty() });
         let mut out = Vec::new();
         let mut update = json!({"accounts":[
             {"providerId":" a","credentialId":1},

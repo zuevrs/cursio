@@ -41,7 +41,7 @@ impl Engine {
     /// The window of the providers opened: omp is asked which it can sign in to, and the answer comes back as `omp_login_providers`. Only omp's
     /// bridge has the command.
     pub(super) fn read_login_providers(&mut self, out: &mut Vec<Out>) {
-        if self.opts.omp_rpc {
+        if self.opts.omp_rpc && !self.profile_blocked(out) {
             out.push(Out::Agent(notice("omp/login_providers", json!({}))));
         }
     }
@@ -66,6 +66,9 @@ impl Engine {
 
     /// What omp said of the providers it can sign in to (`omp_login_providers`), or why it could not say: the window is told them whole.
     pub(super) fn login_providers_told(&mut self, update: &Value, out: &mut Vec<Out>) {
+        if !self.opts.omp_rpc || self.profile_blocked(out) {
+            return;
+        }
         let flag = |row: &Value, key: &str| row.get(key).and_then(Value::as_bool).unwrap_or(false);
         let providers: Vec<chat::LoginProvider> = update
             .get("providers")
@@ -150,7 +153,7 @@ mod login_tests {
 
     #[test]
     fn conflicting_rows_and_failed_queries_never_offer_stale_logins() {
-        let mut engine = Engine::new(crate::acp::tests::chatty());
+        let mut engine = Engine::new(Options { omp_rpc: true, ..crate::acp::tests::chatty() });
         let mut out = Vec::new();
         let mut update = json!({"providers": [
             {"id":"a", "authenticated":true}, {"id":"a", "authenticated":false},
