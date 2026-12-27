@@ -566,13 +566,17 @@ impl ChatView {
                 } else {
                     continue;
                 };
+                let decision = space.memory_hits.result(&event.key);
+                let topic = decision.map_or("", |(_, _, name)| name);
                 if !scope.accepts(!matches!(event.ink, Ink::Warn | Ink::Bad), event.ink == Ink::Bad)
-                    || !records::contains(words, &[&event.what, &event.how, label]) {
+                    || !records::contains(words, &[&event.what, &event.how, label, topic]) {
                     continue;
                 }
                 let detail = if event.at == 0 { event.how.clone() } else { format!("{} · {}", event.how, when(event.at)) };
+                let go = decision.map_or_else(|| event.go.clone(), |(key, revision, _)| Go::Decision { key: key.to_owned(), revision });
+                let detail = if topic.is_empty() { detail } else { format!("{topic} · {detail}") };
                 section.push(self.result_line(format!("assistant-history-{name}-{at}"), event.what.clone(), detail,
-                    colour(event.ink, self.theme), event.go.clone(), cx));
+                    colour(event.ink, self.theme), go, cx));
             }
         }
         let messages = if matches!(scope, Scope::All | Scope::Threads) {

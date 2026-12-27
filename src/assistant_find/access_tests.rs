@@ -144,6 +144,12 @@ fn a_task_that_a_conversation_handed_out_is_shown_only_while_that_conversation_h
     let task = world.add(Spec::new(&mira, &app).agent("codex").binding(&binding));
     assert!(gate(&world).why_hidden(&task).is_none());
 
+    // Losing the local caller account is not proof of the binding's old identity.
+    world.ground.sign_out("claude");
+    assert_eq!(gate(&world).why_hidden(&task), Some(&Hidden::Account { now: None }));
+    world.ground.sign_in("claude", "work");
+    assert!(gate(&world).why_hidden(&task).is_none());
+
     // The Thread that handed it out is on another account now.
     world.ground.sign_in("claude", "private");
     assert_eq!(gate(&world).why_hidden(&task), Some(&Hidden::Binding(Mismatch::Account)));

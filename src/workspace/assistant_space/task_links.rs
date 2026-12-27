@@ -213,6 +213,8 @@ impl Workspace {
         let record = Scope { owner: task.owner.as_str(), project: task.project.as_str(), host: &task.host, account: &task.account };
         if self.machine.is_some() || !page.admits(record) || tie.agent != task.caller.agent || self.tabs.get(self.active)?.focused != pane
             || !self.panes.get(&pane)?.chat.as_ref()?.read(cx).space_is_up()
+            || !crate::assistant_find::access::history_gate(&people, &book, &crate::assistant_find::access::Disk, &tie.assistant, &tie.project)(task)
+            || crate::assistant_tasks::replaced::superseded(book.all()).contains(&task.id)
             || self.delegate.stores.people.still(task).is_err()
             || crate::assistant_tasks::evidence::saved::identity(task)?.as_str() != stamp {
             return None;

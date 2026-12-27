@@ -326,11 +326,33 @@ fn judge(people: &Snapshot, op: &Operation, ground: &dyn Ground, memo: &mut Memo
     if let Some(binding) = &op.caller.binding {
         let binding = assistant.bindings.iter().find(|have| &have.id == binding).ok_or(Hidden::NoBinding)?;
         // The account that the Thread which handed the task out is signed in as, where this Computer can say it: a conversation that was made on one account is never taken for the next one's.
-        let account = memo.account(ground, &op.caller.host, &op.caller.agent, &op.folder).unwrap_or_else(|| binding.who.account.clone());
+        let account = match memo.account(ground, &op.caller.host, &op.caller.agent, &op.folder) {
+            Some(account) => account,
+            None if !op.caller.host.is_empty() => binding.who.account.clone(),
+            None => return Err(Hidden::Account { now: None }),
+        };
         let who = Identity { host: op.caller.host.clone(), agent: op.caller.agent.clone(), account };
         binding.holds_for(&who, &op.project).map_err(Hidden::Binding)?;
     }
     Ok((at, standing, kept))
+}
+
+/// History already has the two snapshots. Share the palette's verdict and
+/// cache folder and account checks only for the lifetime of this page build.
+#[cfg(feature = "gui")]
+pub(crate) fn history_gate<'a>(
+    people: &'a Snapshot,
+    book: &Book,
+    ground: &'a dyn Ground,
+    owner: &'a AssistantId,
+    project: &'a crate::assistants::id::ProjectId,
+) -> impl FnMut(&Operation) -> bool + 'a {
+    let readable = unreadable_in(people, book).is_none();
+    let mut memo = Memo::default();
+    move |op| {
+        readable && &op.owner == owner && &op.project == project && op.host.is_empty() && op.caller.host.is_empty()
+            && judge(people, op, ground, &mut memo).is_ok()
+    }
 }
 
 /// One task that may be looked at, with the assistant that is answerable for it.

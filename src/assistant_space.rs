@@ -190,6 +190,7 @@ pub enum Go {
     Message(crate::assistant_space::messages::Target),
     /// The card of the decisions.
     Decisions,
+    Decision { key: String, revision: u64 },
     /// A line that records something and leads nowhere: it was only told.
     Nowhere,
 }
@@ -291,6 +292,7 @@ pub struct Space {
     pub transfers: std::collections::HashMap<String, crate::chat_ui::Transfer>,
     pub reports: std::collections::HashMap<String, String>,
     pub receipts: std::collections::HashMap<String, String>,
+    pub(crate) memory_hits: crate::assistant_find::history::Memory,
     pub older_activity: Vec<Event>,
     pub notes: Vec<Note>,
     pub review_status: String,
@@ -455,13 +457,21 @@ fn events_of_task(task: &Operation, context: &str, out: &mut Vec<Event>) {
 /// The space of `facts.assistant` in `facts.project`. Only what belongs to that assistant in that Project is read: another assistant's task, another Project's decision and a conversation that
 /// is not this assistant's are never in it, whatever the lists that were handed over hold. A preview that a person changed before it began was taken back and made again, and its record says
 /// what replaced it: it is not a second task, so the one that stands is the one line of that work in the list, its count, Today and the history, and the records are as they were.
+#[cfg(test)]
 pub fn build(facts: &Facts<'_>) -> Space {
+    build_visible(facts, |_| true)
+}
+
+pub(crate) fn build_visible(facts: &Facts<'_>, mut visible: impl FnMut(&Operation) -> bool) -> Space {
     let one = facts.assistant;
     let day = |at: u64| facts.zone.local_of(i64::try_from(at).unwrap_or(i64::MAX)).div_euclid(crate::zone::DAY);
     let today = day(facts.now);
 
-    let replaced = superseded(facts.tasks);
-    let own: Vec<&Operation> = facts.tasks.iter().filter(|task| task.owner == one.id && task.project == *facts.project && !replaced.contains(&task.id)).collect();
+    let mut own: Vec<&Operation> = facts.tasks.iter()
+        .filter(|task| task.owner == one.id && task.project == *facts.project && visible(task))
+        .collect();
+    let replaced = superseded(own.iter().copied());
+    own.retain(|task| !replaced.contains(&task.id));
 
     // The current pane can precede its durable binding. Only that pane can use an empty key.
     let allowed: std::collections::HashMap<_, _> = one.bindings.iter()
@@ -563,6 +573,7 @@ pub fn build(facts: &Facts<'_>) -> Space {
         today: Today { line, items },
         tasks, older_tasks, reports, receipts, transfers: Default::default(), older_activity,
         notes,
+        memory_hits: Default::default(),
         review_status: String::new(),
         review_preview: None,
         chats,

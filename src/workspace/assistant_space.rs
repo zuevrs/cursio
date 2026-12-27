@@ -140,6 +140,10 @@ impl Workspace {
             held.unwrap_or_else(|| {
                 let mut space = self.space_built(Some(pane), &tie, one, cx);
                 super::assistant_transfer::populate(&mut space, &tie, one, &look.snapshot, self.delegate.stores.tasks.read().all());
+                // Transfer compares the original report. Only the presentation copy is searchable.
+                for report in space.reports.values_mut() {
+                    *report = crate::assistant_find::history::searchable_report(report);
+                }
                 let made = Rc::new(space);
                 self.assistants.pages.borrow_mut().keep(key, made.clone());
                 made
@@ -186,7 +190,9 @@ impl Workspace {
         let active: Vec<_> = decisions.of(&one.id, &tie.project)
             .filter(|note| !prefs.as_ref().is_some_and(|prefs| prefs.stale_offer(note, now)))
             .cloned().collect();
-        let mut space = page::build(&Facts {
+        let snapshot = self.assistants_seen().snapshot;
+        let gate = crate::assistant_find::access::history_gate(&snapshot, &tasks, &crate::assistant_find::access::Disk, &tie.assistant, &tie.project);
+        let mut space = page::build_visible(&Facts {
             assistant: one,
             project: &tie.project,
             project_label: pane.and_then(|pane| self.assistant_project_words(pane, cx)).unwrap_or_default(),
@@ -196,7 +202,11 @@ impl Workspace {
             chats: self.space_chats(pane, tie, one, now, cx),
             now,
             zone: &zone,
-        });
+        }, gate);
+        if !active.is_empty() {
+            let labels = super::assistant_notes::review_topics(&one.id, active.iter()).unwrap_or_default();
+            space.memory_hits = crate::assistant_find::history::Memory::scoped(&one.id, &tie.project, &active, labels);
+        }
         space.avatar = super::assistant_identity::avatar(one.id.as_str()).unwrap_or_default();
         (space.review_status, space.review_preview) = self.review_badge(tie, &decisions);
         space
@@ -220,6 +230,10 @@ impl Workspace {
                 let scoped = crate::assistants::reopen::eligible(&snapshot, &one.id, binding)
                     && one.allowed.iter().any(|place| place.project == tie.project
                         && past.is_none_or(|row| row.cwd == std::path::Path::new(&place.root)));
+                // A failed title check must also exclude the time and the navigation target.
+                if !scoped && !here {
+                    return None;
+                }
                 let past = past.filter(|_| scoped);
                 let given = if scoped {
                     let (key, archived) = self.thread_marks(&binding.who.agent, conversation, past.map(|row| row.at));
@@ -369,6 +383,15 @@ impl Workspace {
                 let revision = self.assistants_seen().snapshot.get(&tie.assistant).map_or(0, |one| one.revision);
                 self.open_assistant_menu(tie.assistant.clone(), revision, at, window, cx);
             }
+            SpaceAct::Open(Go::Decision { key, revision }) => {
+                let live = self.assistants.store.read();
+                if !self.tie_of_pane(pane, &live, cx).is_some_and(|now| now.assistant == tie.assistant
+                    && now.project == tie.project && now.binding == tie.binding) {
+                    self.assistants.forget();
+                    return self.space_says(tr!("Assistant unavailable. Try again.").to_string(), cx);
+                }
+                self.open_history_decision(&tie.assistant, &tie.project, &key, revision, window, cx);
+            }
             SpaceAct::Open(Go::Decisions) => self.open_assistant_notes_in(tie.assistant.clone(), super::assistant_notes::View::Decisions, Some(&tie.project), window, cx),
             SpaceAct::Open(Go::Background(id)) => self.open_background_run(tie.assistant, &tie.project, id, window, cx),
             SpaceAct::Open(Go::Task(key)) => self.open_task_row(pane, &tie, &key, window, cx),
@@ -396,8 +419,12 @@ impl Workspace {
     }
 
     fn open_task_row(&mut self, pane: PaneId, tie: &super::assistants::Of, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let task = OperationId::parse(key).and_then(|id| self.delegate.stores.tasks.read().get(&id).cloned());
-        if let Some(task) = task.filter(|task| task.owner == tie.assistant && task.project == tie.project) {
+        let book = self.delegate.stores.tasks.read();
+        let task = OperationId::parse(key).and_then(|id| book.get(&id));
+        let snapshot = self.assistants.store.read();
+        let mut gate = crate::assistant_find::access::history_gate(&snapshot, &book, &crate::assistant_find::access::Disk, &tie.assistant, &tie.project);
+        if let Some(task) = task.filter(|task| gate(task)
+            && !crate::assistant_tasks::replaced::superseded(book.all()).contains(&task.id)).cloned() {
             self.follow_task(pane, tie, task, window, cx);
         } else {
             self.space_says(tr!("That task is not there any more").to_string(), cx);

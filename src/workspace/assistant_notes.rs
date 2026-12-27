@@ -441,14 +441,19 @@ impl Workspace {
     }
 
     pub(super) fn open_assistant_notes_in(&mut self, id: AssistantId, view: View, project: Option<&ProjectId>, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_notes_card(id, view, project, None, window, cx);
+        self.open_notes_card(id, view, project, None, None, window, cx);
     }
 
     pub(super) fn open_background_run(&mut self, id: AssistantId, project: &ProjectId, target: TriggerId, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_notes_card(id, View::Background, Some(project), Some(target), window, cx);
+        self.open_notes_card(id, View::Background, Some(project), Some(target), None, window, cx);
     }
 
-    fn open_notes_card(&mut self, id: AssistantId, view: View, project: Option<&ProjectId>, target: Option<TriggerId>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_history_decision(&mut self, owner: &AssistantId, project: &ProjectId, key: &str, revision: u64,
+        window: &mut Window, cx: &mut Context<Self>) {
+        self.open_notes_card(owner.clone(), View::Decisions, Some(project), None, Some((key, revision)), window, cx);
+    }
+
+    fn open_notes_card(&mut self, id: AssistantId, view: View, project: Option<&ProjectId>, target: Option<TriggerId>, decision: Option<(&str, u64)>, window: &mut Window, cx: &mut Context<Self>) {
         if self.machine.is_some() {
             self.say_here(tr!("Not available while this window shows another Computer").to_string(), true, cx);
             return;
@@ -521,9 +526,19 @@ impl Workspace {
         };
         let history = places.get(at).map(|place| wake.journal(&id, &place.project)).unwrap_or_default();
         let book = self.assistants.notes.memory.read();
+        if let Some((key, revision)) = decision {
+            let Some(place) = places.get(at).filter(|place| Some(&place.project) == project) else { return };
+            let prefs = super::assistant_review::Preferences::for_owner(&id);
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_secs());
+            let shown = book.of(&id, &place.project).filter(|note| !prefs.as_ref().is_some_and(|prefs| prefs.stale_offer(note, now)));
+            let Some(text) = crate::assistant_find::history::current(&id, &place.project, key, revision, shown) else {
+                return self.say_here(tr!("Assistant unavailable. Try again.").to_string(), true, cx);
+            };
+            search.update(cx, |field, cx| field.preset(text, window, cx));
+        }
         let focus = cx.focus_handle();
         // The keyboard goes where the list has a place for it: the line of a new decision, and else the card itself, so that Escape still leaves from a list that has no line.
-        let first = if view == View::Decisions && !places.is_empty() { draft.read(cx).focus.clone() } else { focus.clone() };
+        let first = if decision.is_some() { search.read(cx).focus.clone() } else if view == View::Decisions && !places.is_empty() { draft.read(cx).focus.clone() } else { focus.clone() };
         // A card that is open and is made over again keeps what was typed in its lines, for the assistant and the binding it was typed for.
         self.notes_set_lines_aside(cx);
         self.nav.journal_return = None;
