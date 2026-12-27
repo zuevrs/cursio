@@ -9,7 +9,7 @@
 //! (`click`), `set_value` (`type`), `explain` (not carried: the person's question is in the controller's words and in no one else's), `image` as bounds (a picture
 //! asked for: the bounds go on to the controller, which keeps the picture to them) and `mask`. What the controller says and the adapter needs: a tree as
 //! `{window, generation, frame, root}` with an `id` on every element.
-//! `replay` is the adapter's own (it makes a recipe and asks nothing), `select` and `scroll` have no word in the controller yet, and a picture of a frame that
+//! `replay` is the adapter's own (it makes a recipe and asks nothing), `select` has no word in the controller yet, and a picture of a frame that
 //! has protected elements in it is not asked for: the controller has no mask to give, and the adapter would not give such a picture on.
 
 use crate::screen::attended::{Asker, Caller, Code, Controller, Op, Receipt, Refusal, Response, VERSION};
@@ -165,6 +165,11 @@ fn action_of(action: &Value) -> Result<Value, Refusal> {
     match kind {
         "press" => Ok(json!({ "kind": "click" })),
         "focus" => Ok(json!({ "kind": "focus" })),
+        "scroll" => match said.get("value").and_then(Value::as_str) {
+            Some("up") => Ok(json!({ "kind": "scroll", "lines": -1 })),
+            Some("down") => Ok(json!({ "kind": "scroll", "lines": 1 })),
+            _ => Err(bad("scroll takes up or down")),
+        },
         "set_value" => match said.get("value").and_then(Value::as_str) {
             Some(text) => Ok(json!({ "kind": "type", "text": text })),
             None => Err(bad("set_value has a value")),
@@ -235,4 +240,15 @@ fn element(value: &Value, root: bool) -> Option<Value> {
         }
     }
     Some(Value::Object(out))
+}
+
+#[cfg(test)]
+#[test]
+fn vertical_steps_are_explicit_and_bounded() {
+    for (direction, count) in [("up", -1), ("down", 1)] {
+        assert_eq!(action_of(&json!({"kind":"scroll", "value":direction})).unwrap()["lines"], count);
+    }
+    for invalid in ["", "0", "1", "left", "down twice"] {
+        assert!(action_of(&json!({"kind":"scroll", "value":invalid})).is_err());
+    }
 }

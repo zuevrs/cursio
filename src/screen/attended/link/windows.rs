@@ -5,7 +5,7 @@ use crate::screen::attended::{Action, Authority, Caller, Code, Op, Platform, Req
 use serde_json::{Value, json};
 
 pub(super) fn action(platform: &dyn Platform, call: &Value) -> Option<Value> {
-    if call["op"] != "act" || !matches!(call["action"]["kind"].as_str(), Some("type" | "focus")) {
+    if call["op"] != "act" || !matches!(call["action"]["kind"].as_str(), Some("type" | "focus" | "scroll")) {
         return None;
     }
     Some(perform(platform, call).to_value())
@@ -45,6 +45,10 @@ fn perform(platform: &dyn Platform, call: &Value) -> Response {
         "expected": { "role": target["role"], "label": target["name"] },
     });
     match request.action {
+        Some(Action::Scroll(lines @ (-1 | 1))) => {
+            work["action"] = json!("scroll");
+            work["lines"] = json!(lines);
+        }
         Some(Action::Focus) => work["action"] = json!("focus"),
         Some(Action::Type(text)) if target["role"] == "Edit" => {
             work["action"] = json!("set_value");
@@ -75,6 +79,7 @@ fn perform(platform: &dyn Platform, call: &Value) -> Response {
     if evidence["state"] != "running" || evidence["window"] != lease.window || evidence["generation"] != lease.generation
         || evidence["element"]["role"] != target["role"] || evidence["element"]["label"] != target["name"]
         || evidence["acted"]["replay"] != false
+        || (work["action"] == "scroll" && evidence["acted"]["lines"] != work["lines"])
         || evidence["acted"]["action"] != work["action"] || evidence["element"]["ref"] != number {
         return Response::no(Code::Stale, "look again to confirm the outcome");
     }

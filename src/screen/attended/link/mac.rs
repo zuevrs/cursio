@@ -6,7 +6,7 @@
 //! request into what the Mac reads, and puts the answer into what the controller reads.
 //!
 //! The Thread, the lease, the window and its generation are the host's: they are taken from the lease the controller holds, never from what the agent said.
-//! What the Mac cannot do is refused here and never guessed at: a `key`, a `scroll` or a `focus` is `failed`; it does not look at what is
+//! What the Mac cannot do is refused here and never guessed at: a `key` or a `focus` is `failed`; it does not look at what is
 //! around an element, so a selector with `within` is `failed`; a file that the Mac keeps in a folder of its own is not a picture that the controller can give on, and
 //! it is never carried: the tree is the way to look, and a picture is the one thing besides it that goes on, and only as bytes (below).
 //! A place on the screen is the one thing of that kind that is carried, and only one: where the Mac drew its mark for a point (`Op::Show`), in the points of the
@@ -166,31 +166,37 @@ fn asked(request: &Request, host: &Host, seat: Option<&Seat>) -> Result<Value, R
         out.insert("selector".to_string(), selector_of(selector)?);
     }
     if let Some(action) = &request.action {
-        if let Action::Type(text) = action {
-            if request.op != Op::Act { return Err(Refusal::new(Code::Failed, "a field edit needs an act")) }
+        if matches!(action, Action::Type(_) | Action::Scroll(-1 | 1)) {
+            if request.op != Op::Act { return Err(Refusal::new(Code::Failed, "a control change needs an act")) }
             let Some(lease) = &host.lease else { return Err(Refusal::new(Code::NoLease, "look again")) };
             if host.caller == Caller::Bot || lease.scope != Scope::Window || lease.authority != super::super::Authority::Do
                 || lease.paused || lease.left_ms == 0 || host.thread != lease.thread || request.frame.is_none()
                 || request.frame != lease.frame || request.lease.as_ref() != Some(&lease.id)
                 || request.window.as_ref() != Some(&lease.window) || request.generation.as_ref() != Some(&lease.generation)
             {
-                return Err(Refusal::new(Code::Stale, "look again before editing"));
+                return Err(Refusal::new(Code::Stale, "look again before acting"));
             }
-            let target = host.target.as_ref().ok_or_else(|| Refusal::new(Code::Failed, "look up the field first"))?;
+            let target = host.target.as_ref().ok_or_else(|| Refusal::new(Code::Failed, "look up the control first"))?;
             let id = target["ref"].as_str().and_then(outline::handle)
-                .ok_or_else(|| Refusal::new(Code::Stale, "look up the field again"))?;
-            let Some(selection) = out.get("selector") else { return Err(Refusal::new(Code::NotFound, "look up the field first")) };
+                .ok_or_else(|| Refusal::new(Code::Stale, "look up the control again"))?;
+            let Some(selection) = out.get("selector") else { return Err(Refusal::new(Code::NotFound, "look up the control first")) };
             let same = match selection.get("ref") {
                 Some(number) => number.as_u64() == Some(id as u64),
                 None => selection["role"] == target["role"] && selection["label"] == target["name"],
             };
             if !same || target["secure"] != false || target["enabled"] != true
-                || !matches!(target["role"].as_str(), Some("AXTextField" | "AXTextArea"))
             {
-                return Err(Refusal::new(Code::Denied, "the selected control is not an editable field"));
+                return Err(Refusal::new(Code::Denied, "the selected control is unavailable"));
             }
+            let work = match action {
+                Action::Type(text) if matches!(target["role"].as_str(), Some("AXTextField" | "AXTextArea")) =>
+                    json!({ "kind": "type", "text": text }),
+                Action::Scroll(lines) if target["role"] == "AXScrollArea" =>
+                    json!({ "kind": "scroll", "lines": lines }),
+                _ => return Err(Refusal::new(Code::Denied, "the selected control does not support this action")),
+            };
             out.insert("selector".into(), json!({ "ref": id }));
-            out.insert("action".into(), json!({ "kind": "type", "text": text }));
+            out.insert("action".into(), work);
         } else {
             out.insert("action".to_string(), json!(action_of(action)?));
         }
@@ -281,7 +287,7 @@ fn told(request: &Request, host: &Host, reply: &Value) -> Value {
         if request.image && request.scope == Scope::Window && matches!(word, "bad_request" | "unknown_key") {
             return no(Code::Failed, "the Mac gives no picture of a window as bytes yet: the tree says what the window shows");
         }
-        if word == "unconfirmed" && matches!(&request.action, Some(Action::Type(_))) {
+        if word == "unconfirmed" && matches!(&request.action, Some(Action::Type(_) | Action::Scroll(_))) {
             let mut stopped = Response::no(Code::Failed, "The field may have changed. Check the window before continuing.");
             stopped.evidence = Some(json!({"sent":true,"verified":false}));
             return stopped.to_value();
@@ -292,14 +298,17 @@ fn told(request: &Request, host: &Host, reply: &Value) -> Value {
         }
         return no(code, reason.unwrap_or("the Mac did not do it"));
     }
-    if matches!(&request.action, Some(Action::Type(_))) {
-        let Some(target) = host.target.as_ref() else { return no(Code::Stale, "missing field reference") };
+    if matches!(&request.action, Some(Action::Type(_) | Action::Scroll(_))) {
+        let Some(target) = host.target.as_ref() else { return no(Code::Stale, "missing control reference") };
         let acted = &reply["evidence"]["acted"];
         if said("window") != request.window.as_deref() || said("generation") != request.generation.as_deref()
-            || said("state") != Some("running") || acted["action"] != "set_value" || acted["verified"] != true
+            || said("state") != Some("running") || !match &request.action {
+                Some(Action::Scroll(lines)) => acted["action"] == "scroll" && acted["lines"] == *lines,
+                _ => acted["action"] == "set_value",
+            } || acted["verified"] != true
             || acted["replay"] != false || acted["element"].as_object().is_none_or(|element| target_of(element, false) != *target)
         {
-            return no(Code::Failed, "the field change could not be confirmed");
+            return no(Code::Failed, "the control change could not be confirmed");
         }
     }
     let default_reason = if matches!(&request.action, Some(Action::Type(_))) { "field value confirmed" } else { done_words(request.op) };
@@ -319,7 +328,7 @@ fn told(request: &Request, host: &Host, reply: &Value) -> Value {
         }
     }
     let mut facts = facts_of(evidence);
-    if matches!(&request.action, Some(Action::Type(_))) {
+    if matches!(&request.action, Some(Action::Type(_) | Action::Scroll(_))) {
         facts.insert("verified".into(), json!(true));
     }
     if request.scope == Scope::Display {
