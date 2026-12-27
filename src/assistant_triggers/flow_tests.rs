@@ -177,6 +177,32 @@ fn a_program_that_stopped_after_taking_a_place_never_starts_it_again_by_itself()
 }
 
 #[test]
+fn an_orphan_claim_after_rollback_eventually_releases_its_slot_without_a_retry() {
+    let rig = Rig::new("claim-rollback");
+    let id = armed(&rig, "every 1h");
+    let due = T0 + HOUR;
+    let taken = rig.world.triggers.change(|book| {
+        let want = time_want(book, &id, due);
+        book.decide(&want, &Caps::default(), due)
+    }).unwrap();
+    let Decision::Go(grant) = taken else { panic!("expected an open claim") };
+    let before = rig.agents.asked();
+    rig.run(|process| {
+        let back = due - HOUR;
+        for offset in (0..=CLAIM_GRACE).step_by(10) {
+            assert!(process.driver.step(back + offset).woke.is_empty());
+        }
+        assert_eq!(rig.receipt(&id, grant.n).stage, Stage::Claimed);
+        assert_eq!(process.driver.step(back + CLAIM_GRACE + 1).settled, 1);
+        assert_eq!(rig.receipt(&id, grant.n).stage, Stage::Unproven);
+    });
+    assert!(stepped(&rig, due).woke.is_empty());
+    assert_eq!(rig.agents.asked(), before);
+    let next = stepped(&rig, due + HOUR);
+    assert!(matches!(next.woke.as_slice(), [(who, Woke::Started { n })] if who == &id && *n > grant.n));
+}
+
+#[test]
 fn a_moment_that_is_held_back_by_a_run_that_is_not_over_is_left_and_not_made_up_later() {
     let rig = Rig::new("flow-held");
     let id = armed(&rig, "every 1h");

@@ -19,6 +19,28 @@ pub(super) fn may_launch(moment: &event::Moment, active_since: Option<i64>) -> b
     moment.on_time() && active_since.is_none_or(|since| moment.due > since)
 }
 
+/// A clock correction can leave an orphan claim dated days in the future.
+/// Keep its observed age separate from the running task's timeout budget.
+#[derive(Default)]
+pub(super) struct Observed {
+    claim: Option<i64>,
+    running: i64,
+}
+
+impl Observed {
+    pub(super) fn sample(&mut self, claiming: bool, gap: i64) -> i64 {
+        if claiming {
+            let age = self.claim.map_or(0, |age| age.saturating_add(gap));
+            self.claim = Some(age);
+            age
+        } else {
+            self.claim = None;
+            self.running = self.running.saturating_add(gap);
+            self.running
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

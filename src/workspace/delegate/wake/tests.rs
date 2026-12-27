@@ -463,3 +463,44 @@ fn reopening_an_uncertain_trial_recovers_the_existing_preview_once() {
     assert_eq!(rig.stores.tasks.read().all().len(), 1);
     assert!(rig.agents.begun().is_empty());
 }
+
+#[test]
+fn reopening_a_paused_schedule_recovers_the_offer_before_a_missed_tick() {
+    use crate::assistant_triggers::settle::Update;
+
+    let rig = rig("paused-late-offer");
+    let id = rig.make_for("every 37m", Quota { at_once: 2, ..Quota::default() });
+    rig.turned_on(&id);
+    let due = NOW + 3 + 37 * 60;
+    let clock = rig.engine.clock().unwrap();
+    let offers = clock.step(due, &rig.wheres());
+    assert_eq!(offers.len(), 1);
+    let op = OperationId::try_from(offers[0].operation.clone()).unwrap();
+    let saved = rig.triggers.read();
+    let n = saved.get(&id).unwrap().cursor.seq;
+    assert_eq!(saved.receipt(&id, n).unwrap().task.as_ref(), Some(&op));
+    let later = due + 37 * 60;
+    rig.triggers.change(|book| {
+        // The trial is over. The scheduled offer was written, but its id was lost.
+        for line in saved.receipts() {
+            let update = Update {
+                trigger: id.clone(), n: line.n, stage: if line.n == n { Stage::Unproven } else { Stage::Finished },
+                task: None, native: None, why: String::new(), spent: None,
+            };
+            book.apply(&update, later)?;
+        }
+        book.missed(&id, later, 0, false, later + 600)
+    }).unwrap();
+    rig.engine.act(&id, Do::Pause, later + 601).unwrap();
+    let reopened = Engine::at(rig.stores.clone(), rig.triggers.clone(), Rc::new(Look::default()));
+    let idle = reopened.clock().unwrap();
+    assert!(idle.owners().is_empty());
+    assert!(idle.needs_step());
+    assert!(idle.advance(later + 602, &rig.wheres()).0.is_empty());
+    let book = rig.triggers.read();
+    assert!(!book.get(&id).unwrap().is_enabled());
+    let restored = book.receipt(&id, n).unwrap();
+    assert_eq!(restored.stage, Stage::Waiting);
+    assert_eq!(restored.task.as_ref(), Some(&op));
+    assert_eq!(rig.stores.tasks.read().all().len(), 2);
+}

@@ -194,6 +194,22 @@ fn a_claim_that_no_start_answered_is_unproven_after_a_while_and_not_before() {
 }
 
 #[test]
+fn a_clock_correction_cannot_hide_a_late_task_or_override_a_live_launch() {
+    let line = receipt(Stage::Claimed);
+    let earlier = line.at - 86_400;
+    let task = running(operation());
+    let mut watched = Watched { awake: CLAIM_GRACE, minutes: 1, ..calm() };
+    assert!(follow(&line, Some(&task), &watched, earlier).is_none());
+    watched.awake += 1;
+    watched.launching = true;
+    assert!(follow(&line, None, &watched, earlier).is_none());
+    watched.launching = false;
+    let recovered = follow(&line, Some(&task), &watched, earlier).unwrap();
+    assert_eq!(recovered.stage, Stage::Running);
+    assert_eq!(recovered.task.as_ref(), Some(&task.id));
+}
+
+#[test]
 fn a_claim_that_was_just_made_is_left_to_whoever_made_it_whatever_the_task_layer_shows() {
     let line = receipt(Stage::Claimed);
     let half_way = operation();

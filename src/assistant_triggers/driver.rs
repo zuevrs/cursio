@@ -101,7 +101,7 @@ const FILE_ACTIVATION: &str = "files_active_since";
 struct Memory {
     last: Option<i64>,
     per: HashMap<TriggerId, Mind>,
-    awake: HashMap<(TriggerId, u64), i64>,
+    awake: HashMap<(TriggerId, u64), clock::Observed>,
     launching: HashSet<(TriggerId, u64)>,
 }
 
@@ -700,10 +700,12 @@ impl<'a> Driver<'a> {
                 .iter()
                 .map(|line| {
                     let key = (line.trigger.clone(), line.n);
-                    if line.stage == Stage::Running && gap > 0 {
-                        *memory.awake.entry(key.clone()).or_insert(0) += gap;
-                    }
-                    (memory.awake.get(&key).copied().unwrap_or(0), memory.launching.contains(&key))
+                    let awake = match line.stage {
+                        Stage::Claimed if line.task.is_none() => memory.awake.entry(key.clone()).or_default().sample(true, gap),
+                        Stage::Running => memory.awake.entry(key.clone()).or_default().sample(false, gap),
+                        _ => 0,
+                    };
+                    (awake, memory.launching.contains(&key))
                 })
                 .collect()
         };

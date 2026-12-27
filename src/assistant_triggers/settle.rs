@@ -31,7 +31,7 @@ pub const CLAIM_GRACE: i64 = 120;
 /// What is known of a run from watching it, which a task does not say.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Watched {
-    /// Seconds that this run was seen going while the computer was awake.
+    /// Awake seconds in the observed stage. Launch time never counts against running time.
     pub awake: i64,
     /// The minutes the run may take.
     pub minutes: u32,
@@ -83,12 +83,14 @@ pub fn follow(line: &Receipt, task: Option<&Operation>, watched: &Watched, now: 
     // After approval, Waiting can briefly return to Claimed while the child starts.
     // The receipt already owns that task, so follow it without a second launch grace period.
     let attached = task.is_some_and(|op| line.task.as_ref() == Some(&op.id));
-    if line.stage == Stage::Claimed && (watched.launching || (!attached && now.saturating_sub(line.at) <= CLAIM_GRACE)) {
+    let age = now.saturating_sub(line.at).max(watched.awake);
+    if line.stage == Stage::Claimed && (watched.launching || (!attached && age <= CLAIM_GRACE)) {
         return None;
     }
     let Some(task) = task else {
         let lost = match (line.stage, &line.task) {
-            (Stage::Claimed, None) => !watched.launching && now.saturating_sub(line.at) > CLAIM_GRACE,
+            // A fresh or locally launching claim already returned above.
+            (Stage::Claimed, None) => true,
             (Stage::Claimed | Stage::Waiting | Stage::Running | Stage::NeedsYou, Some(_)) => true,
             _ => false,
         };
@@ -110,7 +112,9 @@ pub fn follow(line: &Receipt, task: Option<&Operation>, watched: &Watched, now: 
         Phase::Proposed => (Stage::Waiting, waiting()),
         Phase::Waiting if task.start.is_some() => (Stage::Claimed, note),
         Phase::Waiting => (Stage::Waiting, waiting()),
-        Phase::Running if watched.awake > i64::from(watched.minutes) * 60 => (Stage::TimedOut, format!("still going after {} minutes", watched.minutes)),
+        Phase::Running if line.stage == Stage::Running && watched.awake > i64::from(watched.minutes) * 60 => {
+            (Stage::TimedOut, format!("still going after {} minutes", watched.minutes))
+        }
         Phase::Running => (Stage::Running, note),
         Phase::NeedsAnswer => (Stage::NeedsYou, task.asks.iter().rev().find(|ask| ask.state == AskState::Open).map(|ask| ask.text.clone()).unwrap_or_default()),
         Phase::Interrupted if task.reason == Some(Reason::Stopped) => (Stage::Stopped, "it was stopped".to_string()),
@@ -139,7 +143,7 @@ impl Book {
 
     /// A late task belongs to its original run even when a sleep, a quota skip
     /// or a parallel run has advanced the sequence. Never dispatch to find it.
-    pub(super) fn should_follow(&self, line: &Receipt) -> bool {
+    pub(crate) fn should_follow(&self, line: &Receipt) -> bool {
         line.stage.is_open() || line.stage == Stage::Interrupted
             || (line.stage == Stage::Unproven && (line.task.is_some()
                 || self.get(&line.trigger).is_some_and(|one| line.n > one.cursor.counted_from)))
