@@ -94,7 +94,7 @@ fn edits_are_bound_to_the_approved_thread_and_live_reference() {
     assert_eq!(code(&write(&mut rig, &reviewed, "γ")), "stale_frame");
     assert_eq!(input(&mut rig.fixture).value, Some(format!("{a}β")));
     let latest = rig.frame();
-    let answer = write(&mut rig, &latest, &"\u{1f375}".repeat(crate::screen::attended::MOST_TEXT));
+    let answer = write(&mut rig, &latest, &"茶".repeat(crate::screen::attended::MOST_TEXT));
     assert_eq!(answer["ok"], true, "{answer}");
 }
 
@@ -108,7 +108,7 @@ fn the_real_mac_link_uses_the_controller_lookup_and_only_accepts_the_same_receip
     stage.arm(Grant { thread: "local".into(), lease: "session".into(), target, acts: true, seconds: 180 }).unwrap();
     let link = attended::Mac::new({
         let stage = stage.clone();
-        move |request| stage.call(request)
+        move |request: &Value| stage.call(request)
     });
     link.seat("local", "one");
     let call = |op: &str, frame: Option<&str>, target: Option<Value>, action: Option<Value>| {
@@ -137,7 +137,40 @@ fn the_real_mac_link_uses_the_controller_lookup_and_only_accepts_the_same_receip
     let result = call("act", Some(frame), Some(target.clone()), Some(edit));
     assert_eq!(result["ok"], true, "{result}");
     assert_eq!(result["evidence"]["target"], target);
+    assert_eq!(result["evidence"]["verified"], true);
     let next = call("preview", None, None, None);
+    assert_eq!(next["ok"], true, "{next}");
     assert_ne!(next["frame"], frame);
     assert_ne!(next["tree"], seen["tree"]);
+}
+
+#[test]
+fn consecutive_edits_replace_the_named_values_then_allow_a_separate_button() {
+    let mut rig = Rig::armed(true);
+    let mut extra = input(&mut rig.fixture).clone();
+    extra.role = "AXTextArea".into();
+    extra.title.clear();
+    extra.description.clear();
+    extra.value = Some(String::new());
+    extra.frame = Some((120., 305., 180., 40.));
+    rig.fixture.trees.get_mut(&FIXTURE_WINDOW).unwrap().push(extra);
+    for (role, text) in [("AXTextField", "海"), ("AXTextArea", "ü\nひら")] {
+        let frame = rig.frame();
+        let request = rig.request("preview", json!({}));
+        let reply = rig.ask(request);
+        let tree = reply["tree"].as_str().unwrap();
+        let id = tree.lines().filter_map(|line| line.trim_start().strip_prefix('[')?.split_once("] "))
+            .find(|(_, body)| body.split_whitespace().next() == Some(role)).unwrap().0.parse::<usize>().unwrap();
+        let edit = rig.request("act", json!({
+            "frame":frame, "selector":{"ref":id}, "action":{"kind":"type","text":text}
+        }));
+        let result = rig.ask(edit);
+        assert_eq!(result["ok"], true, "{result}");
+        assert_eq!(result["evidence"]["acted"]["element"]["ref"], id);
+    }
+    assert_eq!(input(&mut rig.fixture).value.as_deref(), Some("海"));
+    let area = rig.fixture.trees[&FIXTURE_WINDOW].last().unwrap();
+    assert_eq!(area.value.as_deref(), Some("ü\nひら"));
+    assert_eq!(rig.act(json!({"ref":5}))["ok"], true);
+    assert_eq!(rig.fixture.pressed.len(), 1);
 }

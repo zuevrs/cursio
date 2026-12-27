@@ -37,7 +37,10 @@
 //!
 //! What is read has to be the window's own: its elements lie in its frame, and a window that has a twin (the same app, title and place)
 //! is not worked on, since the system could not tell which of the two is meant. `show` only says where an element is (`highlight`), for
-//! the host to draw; the adapter itself has no way to move the mouse, type or post an event.
+//! the host to draw. Field replacement uses AXValue on one control. No keyboard or mouse events are posted.
+//!
+//! A replacement needs a current numeric reference. AX success alone does not advance the sequence. The same window, field,
+//! keyboard focus and full string must be observed after delivery. A timeout or lost receipt retires the reference.
 //!
 //! The tree comes first. A picture of a window is made only when a `preview` asks for one (`image`), for the look whose tree the asker holds
 //! (`frame`), and only while the window shows no password field and macOS has let this record the screen (asking for that is the host's):
@@ -96,10 +99,8 @@ mod settle;
 /// The version of the request and the reply that this module speaks.
 const VERSION: u64 = 1;
 
-/// The longest an opaque word of the context may be.
+/// The longest an opaque word may be. The whole request (including field text) also has a byte limit.
 const MOST_ID: usize = 200;
-// JSON escapes can use six bytes for one scalar. Keep the controller's
-// character limit even for a full field of multibyte characters.
 const MOST_REQUEST: usize = 8 * 1024;
 
 /// The most a role named by a selector may be, and the last of the elements it may count to.
@@ -164,24 +165,23 @@ enum Scope {
 }
 
 /// What an agent may ask to be done to an element.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 enum Action {
     Press,
-    SetValue,
+    SetValue(String),
+}
+
+impl std::fmt::Debug for Action {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fmt.write_str(self.word())
+    }
 }
 
 impl Action {
-    fn parse(word: &str) -> Option<Action> {
-        match word {
-            "press" => Some(Action::Press),
-            _ => None,
-        }
-    }
-
-    fn word(self) -> &'static str {
+    fn word(&self) -> &'static str {
         match self {
-            Action::Press => "press",
-            Action::SetValue => "set_value",
+            Self::Press => "press",
+            Self::SetValue(_) => "set_value",
         }
     }
 }
@@ -205,7 +205,6 @@ struct Request {
     frame: Option<String>,
     selector: Option<Selector>,
     action: Option<Action>,
-    text: Option<String>,
     scope: Scope,
     /// A `preview` that asks for a picture, for the look (`frame`) that the agent holds: of a window, whose tree it holds, or of a screen,
     /// whose name it holds, with the size and weight that it can take (a window's is a file when it said only `true`). Nothing else makes a picture.
@@ -464,13 +463,7 @@ fn parse_selector(value: &Value) -> Result<Selector, Refusal> {
 impl Request {
     fn parse(request: &Value) -> Result<Request, Refusal> {
         let object = request.as_object().ok_or_else(|| Refusal::BadRequest("a request is an object".into()))?;
-        let size = if let Some(Value::Object(action)) = object.get("action")
-            && let Some(text) = action.get("text").and_then(Value::as_str)
-            && field::valid(text, super::attended::MOST_TEXT)
-        {
-            request.to_string().len().saturating_sub(json!(text).to_string().len())
-        } else { request.to_string().len() };
-        if size > MOST_REQUEST {
+        if request.to_string().len() > MOST_REQUEST {
             return Err(Refusal::BadRequest(format!("a request is at most {MOST_REQUEST} bytes")));
         }
         for key in object.keys() {
@@ -492,23 +485,17 @@ impl Request {
             Some(Some("display")) => Scope::Display,
             Some(_) => return Err(Refusal::BadRequest("`scope` is window or display".into())),
         };
-        let mut text = None;
         let action = match object.get("action") {
+            None => None,
+            Some(Value::String(word)) if word == "press" => Some(Action::Press),
             Some(Value::Object(map)) if op == Op::Act && scope == Scope::Window
                 && map.len() == 2 && map.get("kind").and_then(Value::as_str) == Some("type") => {
-                let input = map.get("text").and_then(Value::as_str)
+                let text = map.get("text").and_then(Value::as_str)
                     .filter(|s| field::valid(s, super::attended::MOST_TEXT))
                     .ok_or_else(|| Refusal::BadRequest("invalid field value".into()))?;
-                text = Some(input.to_owned());
-                Some(Action::SetValue)
+                Some(Action::SetValue(text.to_owned()))
             }
-            None => None,
-            Some(value) => Some(
-                value
-                    .as_str()
-                    .and_then(Action::parse)
-                    .ok_or_else(|| Refusal::BadRequest("`action` must be press or a field replacement".into()))?,
-            ),
+            _ => return Err(Refusal::BadRequest("`action` must be press or a field replacement".into())),
         };
         let image = match object.get("image") {
             None | Some(Value::Bool(false)) => None,
@@ -526,13 +513,12 @@ impl Request {
             frame: word("frame")?,
             selector: object.get("selector").map(parse_selector).transpose()?,
             action,
-            text,
             scope,
             image,
             bounded,
             recipient: word("recipient")?,
         };
-        if request.action == Some(Action::SetValue) && !matches!(request.selector, Some(Selector::Ref(_))) {
+        if matches!(&request.action, Some(Action::SetValue(_))) && !matches!(&request.selector, Some(Selector::Ref(_))) {
             return Err(Refusal::BadRequest("a field edit needs the reference from the current look".into()));
         }
         if request.recipient.is_some() && request.scope != Scope::Display {
@@ -2127,8 +2113,9 @@ fn frame_token(
         let name = node.map(target::name);
         // Caret motion is harmless. A replacement, including a change past
         // the clipped outline, must invalidate a previously reviewed edit.
-        let edit = node.filter(|node| field::ordinary(node))
-            .map(|node| (node.focused, node.value.as_deref().map(|value| crate::sha256::hex(value.as_bytes()))));
+        let edit = node.filter(|node| field::ordinary(node) && field::eligible(roots, &entry.path))
+            .and_then(|node| node.value.as_deref()).map(|value| crate::sha256::hex(value.as_bytes()));
+        let focused = node.is_some_and(|node| !node.is_secure() && node.focused);
         let value = node.and_then(target::control_value);
         let on = node.and_then(|node| node.enabled);
         let subrole = node.and_then(|node| node.subrole.as_deref());
@@ -2136,7 +2123,7 @@ fn frame_token(
             format!("{}:{}:{}:{}", (x - window.x).round(), (y - window.y).round(), width.round(), height.round())
         });
         text.push_str(&format!(
-            "{}|{:?}|{:?}|{:?}|{on:?}|{}|{place:?}|{subrole:?}|{name:?}|{value:?}|{edit:?}\n",
+            "{}|{:?}|{:?}|{:?}|{on:?}|{}|{place:?}|{subrole:?}|{name:?}|{value:?}|{edit:?}|{focused}\n",
             entry.index, entry.path, entry.role, entry.label, entry.can_press
         ));
     }
@@ -2952,8 +2939,7 @@ fn at_dispatch(mac: &impl Mac, armed: &Armed, window: &Window, seen: &Look, entr
     if fresh.frame != seen.frame || !lock.unchanged_since(epoch) {
         return false;
     }
-    // Focus is deliberately absent from the frame. Check password focus
-    // on the last traversal, even when every reference is unchanged.
+    // Check protected focus on the last traversal even when every reference is unchanged.
     scene(mac).is_ok_and(|now| !has_a_twin(window, &now.windows) && ready(mac, lock, window, &fresh, entry, &now).is_ok())
         && mac.started(window.pid) == Some(armed.identity.started)
         && mac.can_control() && mac.can_watch() && mac.watching()
@@ -2968,7 +2954,7 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
     let interlock = session.interlock.clone();
     let armed = gate(session, mac, request, true)?;
     if interlock.in_review() { return Err(Refusal::Paused(Why::Asked)) }
-    let (selector, action) = match (&request.selector, request.action) {
+    let (selector, action) = match (&request.selector, &request.action) {
         (Some(selector), Some(action)) => (selector, action),
         _ => return Err(Refusal::BadRequest("an act needs a `selector` and an `action`".into())),
     };
@@ -2998,11 +2984,9 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
     match action {
         Action::Press if !node.can_press => return Err(Refusal::NoAction),
         Action::Press => {}
-        Action::SetValue => {
-            if !field::eligible(&seen.roots, &entry.path) || mac.secure_input() != Some(false) {
-                return Err(Refusal::Secret);
-            }
-            if node.value.is_none() || node.value == request.text {
+        Action::SetValue(text) => {
+            if mac.secure_input() != Some(false) { return Err(Refusal::Secret) }
+            if !field::eligible(&seen.roots, &entry.path) || node.value.is_none() || node.value.as_ref() == Some(text) {
                 return Err(Refusal::NoAction);
             }
         }
@@ -3029,7 +3013,7 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
     if !interlock.unchanged_since(epoch) {
         return Err(Refusal::Interrupted);
     }
-    let place = if action == Action::SetValue {
+    let place = if matches!(action, Action::SetValue(_)) {
         format!("[{}] {} (window {})", entry.index, entry.role, window.id)
     } else {
         format!("[{}] {} \"{}\" ({} window {})", entry.index, entry.role, entry.label, window.app, window.id)
@@ -3056,10 +3040,9 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
     }
     let delivered: Result<Pressed, Refusal> = match action {
         Action::Press => mac.press(&window, &entry.path, &meant).map_err(Refusal::Platform),
-        Action::SetValue => {
-            let text = request.text.as_deref().ok_or(Refusal::NoAction)?;
+        Action::SetValue(text) => {
             let current = |boundary: &M| {
-                boundary.secure_input() == Some(false) && boundary.can_control() && boundary.can_watch() && boundary.watching()
+                boundary.can_control() && boundary.can_watch() && boundary.watching() && boundary.secure_input() == Some(false)
                     && boundary.now_ms() < armed.ends_at
                     && !interlock.in_review() && interlock.unchanged_since(epoch)
             };
@@ -3072,7 +3055,7 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
                 }
                 let Ok(fresh) = look(&armed, boundary, &window, epoch) else { return false };
                 let Ok((again, live)) = find(&fresh, &Selector::Ref(entry.index)) else { return false };
-                again.path == entry.path && field::eligible(&fresh.roots, &again.path)
+                fresh.displays == seen.displays && again.path == entry.path && field::eligible(&fresh.roots, &again.path)
                     && field::matches(node, live, text)
                     && scene(boundary).is_ok_and(|now| !has_a_twin(&window, &now.windows)
                         && ready(boundary, &interlock, &window, &fresh, again, &now).is_ok())
@@ -3107,7 +3090,7 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
         None
     };
     if let Some(why) = stopped {
-        if action == Action::SetValue && !matches!(delivered, Ok(Pressed::Another)) {
+        if matches!(action, Action::SetValue(_)) && !matches!(&delivered, Ok(Pressed::Another)) {
             return Err(Refusal::Unconfirmed);
         }
         return Err(if matches!(delivered, Ok(Pressed::Done)) { Refusal::Sent(Box::new(why)) } else { why });
@@ -3116,17 +3099,18 @@ fn act<M: Mac>(session: &mut Session, mac: &mut M, request: &Request, replay: bo
         // Nothing was sent: another element or window stood there, or the person came in, and then it is told as that.
         return Err(if interlock.unchanged_since(epoch) { Refusal::Stale } else { Refusal::Interrupted });
     }
-    if action == Action::Press { session.ran.record(&armed.grant.thread, armed.identity); }
-    Ok(done(
-        None,
-        json!({
-            "state": State::Running.word(),
-            "window": armed.window,
-            "generation": armed.generation,
-            "acted": { "action": action.word(), "replay": replay, "element": element_evidence(entry, node, &window),
-                "verified": action == Action::SetValue },
-        }),
-    ))
+    let mut evidence = json!({
+        "state": State::Running.word(),
+        "acted": { "action": action.word(), "replay": replay, "element": element_evidence(entry, node, &window) },
+    });
+    if matches!(action, Action::Press) {
+        session.ran.record(&armed.grant.thread, armed.identity);
+    } else {
+        evidence["window"] = json!(armed.window);
+        evidence["generation"] = json!(armed.generation);
+        evidence["acted"]["verified"] = json!(true);
+    }
+    Ok(done(None, evidence))
 }
 
 fn resume(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Result<Value, Refusal> {
@@ -4986,13 +4970,16 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_text_that_is_typed_or_a_cursor_that_moves_does_not_make_a_look_old() {
+    // Replacing a value now depends on the exact text and the focus reviewed
+    // by the person. Caret movement alone still leaves the look usable.
+    fn an_ordinary_edit_and_a_focus_transfer_each_retire_the_field_reference() {
         let mut rig = Rig::armed(true);
         let before = rig.frame();
-        let group = &mut rig.fixture.trees.get_mut(&FIXTURE_WINDOW).expect("the tree")[0].children;
-        group[1].value = Some("Someone else".into());
-        group[1].focused = true;
-        assert_eq!(rig.frame(), before);
+        rig.fixture.trees.get_mut(&FIXTURE_WINDOW).unwrap()[0].children[1].focused = true;
+        let focused = rig.frame();
+        assert_ne!(focused, before);
+        rig.fixture.trees.get_mut(&FIXTURE_WINDOW).unwrap()[0].children[1].value = Some("Δэ".into());
+        assert_ne!(rig.frame(), focused);
     }
 
     #[test]

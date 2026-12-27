@@ -1,7 +1,7 @@
 //! The Mac's adapter, spoken to as the controller's backend.
 //!
 //! The controller asks its backend in the words of version 1 and hands it the host's context beside the request (`Request::unforwarded`). The Mac's adapter reads
-//! the same boundary a little differently: an element is its number or a role and a `label`, a click is `press` and a field replacement carries its text, the answer carries the window's facts
+//! the same boundary a little differently: an element is its number or a role and a `label`, a click is `press` and an edit carries its text, the answer carries the window's facts
 //! under `evidence` and the tree as the lines of the outline. `Mac` is the controller's backend over a call to the Mac (`native`): it takes the context off, puts the
 //! request into what the Mac reads, and puts the answer into what the controller reads.
 //!
@@ -167,13 +167,25 @@ fn asked(request: &Request, host: &Host, seat: Option<&Seat>) -> Result<Value, R
     }
     if let Some(action) = &request.action {
         if let Action::Type(text) = action {
-            if request.op != Op::Act { return Err(Refusal::new(Code::Failed, "an edit needs an act")) }
+            if request.op != Op::Act { return Err(Refusal::new(Code::Failed, "a field edit needs an act")) }
+            let Some(lease) = &host.lease else { return Err(Refusal::new(Code::NoLease, "look again")) };
+            if host.caller == Caller::Bot || lease.scope != Scope::Window || lease.authority != super::super::Authority::Do
+                || lease.paused || lease.left_ms == 0 || host.thread != lease.thread || request.frame.is_none()
+                || request.frame != lease.frame || request.lease.as_ref() != Some(&lease.id)
+                || request.window.as_ref() != Some(&lease.window) || request.generation.as_ref() != Some(&lease.generation)
+            {
+                return Err(Refusal::new(Code::Stale, "look again before editing"));
+            }
             let target = host.target.as_ref().ok_or_else(|| Refusal::new(Code::Failed, "look up the field first"))?;
             let id = target["ref"].as_str().and_then(outline::handle)
                 .ok_or_else(|| Refusal::new(Code::Stale, "look up the field again"))?;
-            if target["secure"] != false || target["enabled"] != true
+            let Some(selection) = out.get("selector") else { return Err(Refusal::new(Code::NotFound, "look up the field first")) };
+            let same = match selection.get("ref") {
+                Some(number) => number.as_u64() == Some(id as u64),
+                None => selection["role"] == target["role"] && selection["label"] == target["name"],
+            };
+            if !same || target["secure"] != false || target["enabled"] != true
                 || !matches!(target["role"].as_str(), Some("AXTextField" | "AXTextArea"))
-                || out["selector"].get("ref").is_some_and(|number| number.as_u64() != Some(id as u64))
             {
                 return Err(Refusal::new(Code::Denied, "the selected control is not an editable field"));
             }
@@ -269,13 +281,18 @@ fn told(request: &Request, host: &Host, reply: &Value) -> Value {
         if request.image && request.scope == Scope::Window && matches!(word, "bad_request" | "unknown_key") {
             return no(Code::Failed, "the Mac gives no picture of a window as bytes yet: the tree says what the window shows");
         }
+        if word == "unconfirmed" && matches!(&request.action, Some(Action::Type(_))) {
+            let mut stopped = Response::no(Code::Failed, "The field may have changed. Check the window before continuing.");
+            stopped.evidence = Some(json!({"sent":true,"verified":false}));
+            return stopped.to_value();
+        }
         let code = code_of(word, request.scope);
         if code == Code::Occluded && request.op == Op::Act {
             return no(code, "The control is out of view. This press was blocked. Uncover it and ask again in the Thread.");
         }
         return no(code, reason.unwrap_or("the Mac did not do it"));
     }
-    if request.op == Op::Act && matches!(&request.action, Some(Action::Type(_))) {
+    if matches!(&request.action, Some(Action::Type(_))) {
         let Some(target) = host.target.as_ref() else { return no(Code::Stale, "missing field reference") };
         let acted = &reply["evidence"]["acted"];
         if said("window") != request.window.as_deref() || said("generation") != request.generation.as_deref()
@@ -285,7 +302,8 @@ fn told(request: &Request, host: &Host, reply: &Value) -> Value {
             return no(Code::Failed, "the field change could not be confirmed");
         }
     }
-    let mut response = Response::yes(reason.unwrap_or_else(|| done_words(request.op)));
+    let default_reason = if matches!(&request.action, Some(Action::Type(_))) { "field value confirmed" } else { done_words(request.op) };
+    let mut response = Response::yes(reason.unwrap_or(default_reason));
     response.window = said("window").map(str::to_string);
     response.generation = said("generation").map(str::to_string);
     response.frame = said("frame").map(str::to_string);
@@ -301,6 +319,9 @@ fn told(request: &Request, host: &Host, reply: &Value) -> Value {
         }
     }
     let mut facts = facts_of(evidence);
+    if matches!(&request.action, Some(Action::Type(_))) {
+        facts.insert("verified".into(), json!(true));
+    }
     if request.scope == Scope::Display {
         if request.op == Op::Preview {
             // A screen has no elements: the look names which screen it is, and that is its tree.

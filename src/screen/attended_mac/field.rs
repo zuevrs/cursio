@@ -96,6 +96,7 @@ mod tests {
             assert_eq!(result, expected);
         }
         assert_eq!(writes, 4);
+        assert_eq!(replace("old", "x", |_, _| Some(()), |_, _| false), Delivery::Unconfirmed);
         assert_eq!(replace::<()>("x", "y", |_, _| None, |_, _| panic!()), Delivery::Blocked);
     }
 }

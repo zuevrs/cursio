@@ -19,7 +19,9 @@ fn subrole(element: AXUIElementRef) -> Option<Option<String>> {
     let key = CFString::from_static_string("AXSubrole");
     let mut out: CFTypeRef = std::ptr::null();
     let err = unsafe { AXUIElementCopyAttributeValue(element, key.as_concrete_TypeRef(), &mut out) };
-    if matches!(err, -25205 | -25212) { return Some(None) }
+    const UNSUPPORTED: AXError = -25205;
+    const NO_VALUE: AXError = -25212;
+    if matches!(err, UNSUPPORTED | NO_VALUE) { return Some(None) }
     if err != K_AX_ERROR_SUCCESS || out.is_null() { return None }
     let object = unsafe { CFType::wrap_under_create_rule(out) };
     let name = object.downcast::<CFString>()?.to_string();
@@ -73,8 +75,22 @@ pub(crate) fn replace_field(
             return None;
         }
         let value = copy_attr(element, "AXValue")?.downcast::<CFString>()?;
+        // Compare native strings too. A conversion through a C string
+        // must not make an embedded zero or a malformed suffix disappear.
+        if value != CFString::new(expected) { return None }
         live.value = Some(value.to_string());
-        field::matches(original, &live, expected).then_some((current, keyboard))
+        if !field::matches(original, &live, expected)
+            || subrole(element)? != live.subrole
+            || attr_string(element, "AXRole").as_deref() != Some(live.role.as_str())
+            || attr_bool(element, "AXEnabled") != Some(true)
+            || copy_attr(element, "AXWindow").as_ref() != Some(&shared)
+            || copy_attr(ax(&app), "AXFocusedWindow").as_ref() != Some(&shared)
+            || attr_bool(ax(&app), "AXFrontmost") != Some(true)
+            || copy_attr(ax(&app), "AXFocusedUIElement").as_ref() != Some(&keyboard)
+        {
+            return None;
+        }
+        Some((current, keyboard))
     };
     let Some(old) = original.value.as_deref() else { return Delivery::Blocked };
     field::replace(old, text, |expected, after| {
