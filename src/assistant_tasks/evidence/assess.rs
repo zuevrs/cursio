@@ -116,6 +116,34 @@ pub struct Assessment {
 mod transfer;
 
 impl Assessment {
+    /// The report row can reopen before the helper log. Only the counters
+    /// survive that boundary. Never reconstruct output links or claim support.
+    pub(crate) fn restore_counts(&mut self, task: &Operation) {
+        if self.binding != Binding::of(task) || !self.summary.gaps.contains(&Gap::NoChecks)
+            || self.summary.gaps.iter().any(|gap| matches!(gap, Gap::Withheld | Gap::ThreadMismatch { .. }))
+            || !matches!(self.summary.standing, Standing::Current | Standing::Stale { .. })
+        {
+            return;
+        }
+        let Some(proof) = saved::Proof::read(task) else { return };
+        if !proof.has_snapshot() || proof.partial || proof.checks == Tally::default() {
+            return;
+        }
+        let current = proof.matches(self);
+        self.summary.checks = proof.checks.for_files(current);
+        if current && let Some(claims) = proof.claims {
+            self.summary.claims = claims;
+        } else if !current {
+            for claim in &mut self.details.claims {
+                if claim.verdict == Verdict::Unsupported {
+                    claim.verdict = Verdict::Outdated;
+                }
+            }
+            self.summary.claims = ClaimTally::of(&self.details.claims);
+        }
+        self.summary.gaps.retain(|gap| *gap != Gap::NoChecks);
+    }
+
     /// Rebuild both sides from the live, snapshot-matched review. The persisted
     /// list names destinations only and must never authorize a deletion by itself.
     pub(crate) fn transfer_paths(&self, task: &Operation, proof: &saved::Proof, safe: impl Fn(&str) -> bool) -> Option<Vec<String>> {
@@ -170,6 +198,7 @@ pub fn assess(task: &Operation, now: u64, reach: &dyn Reach, witness: &dyn Witne
     let mut gaps = Vec::new();
     let mut observed = Vec::new();
     let mut edits = Vec::new();
+    let mut folders = Default::default();
     if withheld {
         gaps.push(Gap::Withheld);
     } else {
@@ -179,6 +208,7 @@ pub fn assess(task: &Operation, now: u64, reach: &dyn Reach, witness: &dyn Witne
                 Ok(told) => {
                     observed.extend(told.checks);
                     edits = told.edits;
+                    folders = told.folders;
                 }
                 Err(which) => gaps.push(Gap::ThreadMismatch { which }),
             },
@@ -210,7 +240,7 @@ pub fn assess(task: &Operation, now: u64, reach: &dyn Reach, witness: &dyn Witne
             _ => standing = Standing::Unproven,
         }
     }
-    let mut checks = settle(observed, &edits, seen.map(|seen| &seen.anchor));
+    let mut checks = check::settle_in(observed, &edits, seen.map(|seen| &seen.anchor), &folders);
     // Thread calls carry no snapshot of their own. A later look cannot date them to the new patch.
     let incomplete = seen.is_some_and(|seen| seen.changes.partly || !seen.patch.whole);
     let unplaced = incomplete || matches!(standing, Standing::Unproven);

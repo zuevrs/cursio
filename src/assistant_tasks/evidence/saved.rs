@@ -20,6 +20,10 @@ pub(crate) struct Proof {
     pub files: usize,
     pub paths: Vec<String>,
     pub checks: Tally,
+    // Older receipts kept only check totals. They cannot say which claims
+    // were contradicted, since a build and a test are different evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claims: Option<super::assess::ClaimTally>,
     pub partial: bool,
 }
 
@@ -76,9 +80,11 @@ fn paths<'a>(task: &Operation, names: impl Iterator<Item = &'a str>) -> Vec<Stri
 impl Proof {
     fn seal(&self) -> Option<String> {
         let fields = (&self.key, &self.anchor, self.files, &self.paths, self.checks, self.partial);
-        match self.round {
-            Some(round) => digest(&(round, fields)),
-            None => digest(&fields),
+        match (self.round, self.claims) {
+            (Some(round), Some(claims)) => digest(&(round, fields, claims)),
+            (Some(round), None) => digest(&(round, fields)),
+            (None, None) => digest(&fields),
+            (None, Some(_)) => None,
         }
     }
 
@@ -123,7 +129,7 @@ impl Proof {
             Vec::new()
         };
         let mut proof = Self { key: identity(task)?, round: Some(task.round), seal: String::new(), anchor, paths, files: result.summary.files.files,
-            checks: result.summary.checks, partial };
+            checks: result.summary.checks, claims: Some(result.summary.claims), partial };
         proof.seal = proof.seal()?;
         Some(proof)
     }

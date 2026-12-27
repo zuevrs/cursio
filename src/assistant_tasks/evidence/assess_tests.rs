@@ -485,13 +485,73 @@ fn refreshed_history_compares_a_real_patch_to_the_completed_turn() {
     assert_eq!((saved.checks.passed, saved.checks.failed, saved.checks.skipped), (1, 1, 1));
     let refresh = || assess(&reopened, clock(), &Open::default(), &witness, &Facts::default());
     assert!(saved.matches(&refresh()));
+    let mut row = refresh();
+    row.restore_counts(&reopened);
+    assert_eq!(row.summary.checks, saved.checks);
+    assert_eq!(row.summary.claims, first.summary.claims);
+    assert_eq!(row.summary.claims.contradicted, 1);
+    let mut tampered = reopened.clone();
+    tampered.other.get_mut(FIELD).unwrap()["claims"]["contradicted"] = serde_json::json!(0);
+    assert!(Proof::read(&tampered).is_none());
+    assert!(row.summary.gaps.contains(&Gap::NoThread));
+    assert!(!row.summary.gaps.contains(&Gap::NoChecks));
+    assert!(row.details.checks.rows.is_empty());
+    let mut empty = assess(&reopened, clock(), &Open::default(), &witness, &with_thread("thread-refresh", &[]));
+    empty.restore_counts(&reopened);
+    assert_eq!(empty.summary.checks, saved.checks);
+    let mut wrong = assess(&reopened, clock(), &Open::default(), &witness, &with_thread("thread-other", &rows));
+    wrong.restore_counts(&reopened);
+    assert_eq!(wrong.summary.checks, Tally::default());
+    let mut retry = assess(&reopened, clock(), &Open::default(), &witness, &with_thread("thread-refresh", &rows[..1]));
+    retry.restore_counts(&reopened);
+    assert_eq!(retry.summary.checks, Tally { failed: 1, ..Tally::default() });
+    let mut foreign = reopened.clone();
+    foreign.owner = crate::assistants::id::AssistantId::parse(&format!("asst-{:032x}", u128::MAX)).unwrap();
+    let mut another = refresh();
+    another.restore_counts(&foreign);
+    assert_eq!(another.summary.checks, Tally::default());
+    let mut revoked = assess(&reopened, clock(), &super::scene::Switch::new(false), &witness, &Facts::default());
+    revoked.restore_counts(&reopened);
+    assert_eq!(revoked.summary.checks, Tally::default());
     write(&tree.root, "src/lib.rs", "pub fn value() -> u32 { 3 }\n");
     write(&tree.root, "later.rs", "fn later() {}\n");
     assert!(!saved.matches(&refresh()));
+    let mut changed = refresh();
+    changed.restore_counts(&reopened);
+    assert_eq!(changed.summary.checks, Tally { stale: 3, ..Tally::default() });
+    assert_eq!(changed.summary.claims.outdated, 1);
     let live = assess(&reopened, clock(), &Open::default(), &witness, &with_thread("thread-refresh", &rows));
     assert!(matches!(live.summary.standing, Standing::Stale { .. }));
     assert_eq!((live.summary.checks.passed, live.summary.checks.stale), (0, 3));
     assert_eq!(Proof::read(&reopened).unwrap().paths, ["src/lib.rs"]);
+}
+
+#[test]
+fn a_retry_in_another_directory_cannot_replace_the_project_check() {
+    let task = reporting("scope", "All tests pass.", clock() + 100);
+    let witness = Canned::new(Ok(found(vec![change("src/lib.rs")], "")));
+    let inspect = |rows: &[Item]| assess(&task, clock(), &Open::default(), &witness, &with_thread("thread-scope", rows));
+    let mut rows = vec![ran("local", "go test ./...", ToolState::Done, vec![Detail::Exit(2)])];
+    rows.push(ran("away", "sh -c 'cd ../neighbor && go test ./...'", ToolState::Done, vec![Detail::Exit(0)]));
+    let mixed = inspect(&rows);
+    assert_eq!((mixed.summary.checks.failed, mixed.summary.checks.passed, mixed.summary.checks.stale), (1, 0, 1));
+    assert!(matches!(mixed.details.claims[0].verdict, Verdict::Contradicted { .. }));
+    rows.push(ran("retry", "go test ./...", ToolState::Done, vec![Detail::Exit(0)]));
+    let retry = inspect(&rows);
+    assert_eq!((retry.summary.checks.failed, retry.summary.checks.passed, retry.summary.checks.stale), (0, 1, 1));
+    assert_eq!(retry.summary.claims.supported, 0);
+    let rows = [
+        ran("left", "cd clients && npm test", ToolState::Done, vec![Detail::Exit(1)]),
+        ran("right", "cd services && npm test", ToolState::Done, vec![Detail::Exit(0)]),
+        ran("expanded", "cd \"$WORK\" && npm test", ToolState::Done, vec![Detail::Exit(0)]),
+    ];
+    let separate = inspect(&rows);
+    assert_eq!(separate.summary.checks, Tally { failed: 1, passed: 1, stale: 1, ..Tally::default() });
+    let quoted = [
+        ran("one", "cd 'group west' && pytest", ToolState::Done, vec![Detail::Exit(1)]),
+        ran("two", "cd 'group east' && pytest", ToolState::Done, vec![Detail::Exit(0)]),
+    ];
+    assert_eq!(inspect(&quoted).summary.checks, Tally { failed: 1, passed: 1, ..Tally::default() });
 }
 
 #[test]

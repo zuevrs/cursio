@@ -155,6 +155,14 @@ pub struct Tally {
 }
 
 impl Tally {
+    pub(crate) fn for_files(self, same_files: bool) -> Self {
+        if same_files {
+            self
+        } else {
+            Tally { stale: self.stale + self.counted(), ..Tally::default() }
+        }
+    }
+
     /// All that count, and none that do not.
     pub fn counted(&self) -> usize {
         self.passed + self.failed + self.skipped + self.not_run + self.unknown
@@ -326,6 +334,8 @@ pub struct Told {
     pub checks: Vec<Observed>,
     /// The rows at which a tool that edits files ended.
     pub edits: Vec<usize>,
+    /// Directory changes by call row. None means the destination is unbound.
+    pub(super) folders: BTreeMap<usize, Option<String>>,
 }
 
 /// Whether a tool of this kind writes to files.
@@ -339,6 +349,10 @@ const COMMAND_VERBS: &[&str] = &["run", "running", "ran", "bash", "shell", "exec
 /// The lines of a call of the `execute` kind that may be its command: the title without the verb that may stand before it and without the backticks that an adapter puts round it, and the
 /// command that some agents give beside a title that says only what the call is for. The Thread reads the same title where an engine may not look, so this is a small copy of that reading.
 pub fn check_command<'a>(title: &'a str, args: Option<&'a str>) -> Option<&'a str> {
+    invocation(title, args).map(|(_, words)| words)
+}
+
+fn invocation<'a>(title: &'a str, args: Option<&'a str>) -> Option<(&'a str, &'a str)> {
     let title = title.trim();
     let lead = title.split_whitespace().next().map(|word| word.trim_end_matches(':').to_ascii_lowercase());
     let command = match lead {
@@ -346,11 +360,41 @@ pub fn check_command<'a>(title: &'a str, args: Option<&'a str>) -> Option<&'a st
         _ => title,
     };
     let given = args.unwrap_or("").trim();
-    [command, given].into_iter().find_map(|line| {
+    [given, command].into_iter().find_map(|line| {
         let line = crate::activity::without_wrapping_ticks(line).trim();
         let words = crate::activity::command_words(line);
-        (is_check(words) || is_check(line)).then_some(words)
+        (is_check(words) || is_check(line)).then_some((line, words))
     })
+}
+
+// The activity title removes directory changes. A successful command in a
+// sibling checkout must not replace a failed check of the same name here.
+fn check_folder(line: &str, words: &str) -> Option<String> {
+    let setup = line.rsplit_once(words).map_or("", |(before, _)| before);
+    let mut folder = std::path::PathBuf::new();
+    for (at, _) in setup.match_indices("cd") {
+        let rest = &setup[at + 2..];
+        if !rest.starts_with(char::is_whitespace) || (at > 0 && !setup[..at].ends_with([' ', '\t', '\n', ';', '&', '\'', '"'])) {
+            continue;
+        }
+        let arg = rest.split([';', '&', '\n']).next()?.trim();
+        let dir = match arg.chars().next()? {
+            quote @ ('\'' | '"') => arg[1..].strip_suffix(quote)?,
+            _ if arg.contains(char::is_whitespace) => return None,
+            _ => arg,
+        };
+        if dir.is_empty() || dir.starts_with(['-', '~']) || dir.contains(['$', '`', '\\', ':', '*', '?', '[', '{', '\'', '"']) {
+            return None;
+        }
+        for part in std::path::Path::new(dir).components() {
+            match part {
+                std::path::Component::Normal(name) => folder.push(name),
+                std::path::Component::CurDir => {}
+                _ => return None,
+            }
+        }
+    }
+    Some(folder.to_string_lossy().into_owned())
 }
 
 /// What a command printed that can be shown. Lines that a tool left out are counted among the lines it printed, and what is shown is cut to a width and taken through the privacy rules of a report.
@@ -412,6 +456,7 @@ pub fn from_thread(items: &[Item], thread: &str, binding: &Binding) -> Result<To
         return Err(Mismatch::Thread);
     }
     let mut by_call: BTreeMap<String, Observed> = BTreeMap::new();
+    let mut folders = BTreeMap::new();
     let mut edits = Vec::new();
     for (row, item) in items.iter().enumerate() {
         let Item::Tool(tool) = item else { continue };
@@ -423,9 +468,13 @@ pub fn from_thread(items: &[Item], thread: &str, binding: &Binding) -> Result<To
             continue;
         }
         // What the command does stands inside a shell that is started to run it (`bash -lc "cd app && npm test"`): the line is read as it was written and as it is once unwrapped.
-        let Some(words) = check_command(&tool.title, tool.args.as_deref()) else {
+        let Some((line, words)) = invocation(&tool.title, tool.args.as_deref()) else {
             continue;
         };
+        let folder = check_folder(line, words);
+        if folder.as_deref() != Some("") {
+            folders.insert(row, folder);
+        }
         let name = super::shown(words, MOST_NAME);
         let seen = Observed {
             key: tool.id.clone(),
@@ -440,7 +489,7 @@ pub fn from_thread(items: &[Item], thread: &str, binding: &Binding) -> Result<To
     }
     let mut checks: Vec<Observed> = by_call.into_values().collect();
     checks.sort_by_key(|check| check.order);
-    Ok(Told { checks, edits })
+    Ok(Told { checks, edits, folders })
 }
 
 // ---- what a pull request said --------------------------------------------------------------------
@@ -539,7 +588,15 @@ pub fn from_runs(runs: &[RunRecord]) -> Vec<Observed> {
 /// Says of each check what it came to and whether it still says anything of the files as they are now (`now`): a later check of the same name replaces it; a file edited in the Thread after it ended makes
 /// it older than the files; a commit or a set of files other than the present ones makes it another's; a check that does not say which commit it is of cannot be tied to this one. `now` is where the
 /// Worktree stands, or none where it could not be looked at: nothing can then be tied to it, and every check that counts is `Unplaced`.
-pub fn settle(mut observed: Vec<Observed>, edits: &[usize], now: Option<&Anchor>) -> Vec<Check> {
+pub fn settle(observed: Vec<Observed>, edits: &[usize], now: Option<&Anchor>) -> Vec<Check> {
+    settle_in(observed, edits, now, &Default::default())
+}
+
+pub(super) fn settle_in(mut observed: Vec<Observed>, edits: &[usize], now: Option<&Anchor>, folders: &BTreeMap<usize, Option<String>>) -> Vec<Check> {
+    let folder = |one: &Observed| match one.source {
+        Source::Thread { .. } => folders.get(&one.order).map_or(Some(""), Option::as_deref),
+        _ => Some(""),
+    };
     // A check that is told twice is one: the last telling is what stays.
     let mut seen_keys = BTreeMap::new();
     for (at, one) in observed.iter().enumerate() {
@@ -551,9 +608,10 @@ pub fn settle(mut observed: Vec<Observed>, edits: &[usize], now: Option<&Anchor>
         at += 1;
         keep
     });
-    let mut last: BTreeMap<(u8, String), (usize, usize)> = BTreeMap::new();
+    let mut last = BTreeMap::new();
     for (at, one) in observed.iter().enumerate() {
-        let slot = last.entry((one.source.kind(), one.name.clone())).or_insert((one.order, at));
+        let Some(dir) = folder(one) else { continue };
+        let slot = last.entry((one.source.kind(), dir, one.name.clone())).or_insert((one.order, at));
         if (one.order, at) >= *slot {
             *slot = (one.order, at);
         }
@@ -562,8 +620,11 @@ pub fn settle(mut observed: Vec<Observed>, edits: &[usize], now: Option<&Anchor>
         .into_iter()
         .enumerate()
         .map(|(at, seen)| {
-            let latest = last.get(&(seen.source.kind(), seen.name.clone())) == Some(&(seen.order, at));
-            let currency = if !latest {
+            let dir = folder(&seen);
+            let latest = dir.and_then(|dir| last.get(&(seen.source.kind(), dir, seen.name.clone()))) == Some(&(seen.order, at));
+            let currency = if dir.is_none() {
+                Currency::Unplaced
+            } else if !latest {
                 Currency::Superseded
             } else if let Some(now) = now {
                 match &seen.source {

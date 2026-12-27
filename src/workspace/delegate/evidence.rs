@@ -314,17 +314,10 @@ fn same_round(saved: Option<u32>, round: u32) -> bool {
     saved == Some(round)
 }
 
-fn current_checks(mut checks: Tally, same_files: bool) -> Tally {
-    if !same_files {
-        checks = Tally { stale: checks.stale + checks.counted(), ..Tally::default() };
-    }
-    checks
-}
-
 // A stale snapshot cannot certify today's files. Preserve the observed
 // outcomes separately, including failures and checks that never started.
 fn saved_checks(checks: Tally, same_files: bool) -> String {
-    let current = check_counts(current_checks(checks, same_files));
+    let current = check_counts(checks.for_files(same_files));
     if same_files || checks.counted() == 0 {
         return current;
     }
@@ -843,7 +836,7 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     let facts = Told { thread: thread.as_ref().map(|(name, items)| (name.as_str(), items.as_slice())), kept: kept.as_ref(), folder: was, ..Told::default() };
-                    let result = if permitted(&reach, &task) {
+                    let mut result = if permitted(&reach, &task) {
                         assess(&task, now, &reach, &ProjectTree(&task), &facts)
                     } else {
                         let denied = Shut(tr!("The assistant may not be used in that folder now").to_string());
@@ -851,8 +844,9 @@ impl Workspace {
                     };
                     // A later inspection may find different calls in a reused session.
                     // Only completion owns the persisted observation for this round.
-                    if Proof::read(&task).is_none()
-                        && let Some(proof) = Proof::collect(&task, &result).filter(|_| permitted(&reach, &task))
+                    if Proof::read(&task).is_some() {
+                        result.restore_counts(&task);
+                    } else if let Some(proof) = Proof::collect(&task, &result).filter(|_| permitted(&reach, &task))
                     {
                         proof.save(&tasks, &task, &reach);
                     }
@@ -1148,7 +1142,7 @@ mod tests {
     #[test]
     fn stale_receipts_keep_historical_failures_separate_from_the_current_verdict() {
         let checks = Tally { failed: 2, passed: 3, not_run: 1, unknown: 1, stale: 1, ..Tally::default() };
-        let current = current_checks(checks, false);
+        let current = checks.for_files(false);
         assert_eq!(current.counted(), 0);
         assert_eq!(current.stale, 8);
         let history = saved_checks(checks, false);
@@ -1183,17 +1177,17 @@ mod tests {
 
     #[test]
     fn missing_checks_and_old_passes_do_not_say_that_the_files_passed() {
-        assert_eq!(current_checks(Tally::default(), true).counted(), 0);
+        assert_eq!(Tally::default().for_files(true).counted(), 0);
         let checks = Tally { passed: 2, failed: 1, stale: 1, ..Tally::default() };
-        assert_eq!(current_checks(checks, true), checks);
-        assert_eq!(current_checks(checks, false), Tally { stale: 4, ..Tally::default() });
+        assert_eq!(checks.for_files(true), checks);
+        assert_eq!(checks.for_files(false), Tally { stale: 4, ..Tally::default() });
     }
 
     #[test]
     fn unrun_and_unknown_checks_are_never_passes() {
         let checks = Tally { not_run: 1, unknown: 1, ..Tally::default() };
-        assert_eq!(current_checks(checks, true), checks);
-        assert_eq!(current_checks(checks, false).passed, 0);
+        assert_eq!(checks.for_files(true), checks);
+        assert_eq!(checks.for_files(false).passed, 0);
     }
 
     #[test]
