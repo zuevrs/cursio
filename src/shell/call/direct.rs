@@ -2,50 +2,15 @@
 //! messages takes its own press and a fresh check of the same relay on this pane.
 mod recovery;
 mod delivery;
+mod playback;
 
 use super::*;
 use crate::codex_bridge::subscription::assignment::{Request, Status};
-use crate::voice::turns::{Call, Delivery, ReplyTap};
+use crate::voice::turns::{Call, Delivery, ReplyTap, SpeechId};
 use std::sync::mpsc;
 
-use crate::voice::turns::{SpeechId, Speaker, Spoke};
+use playback::{ReadingReply, WindowTurn};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
-
-struct ReadingReply {
-    speaker: Box<dyn Speaker>,
-    id: SpeechId,
-    line: Option<String>,
-    since: Instant,
-}
-
-impl Drop for ReadingReply {
-    fn drop(&mut self) { self.speaker.stop(self.id); }
-}
-
-impl ReadingReply {
-    fn step(&mut self, muted: bool, language: &str) -> Option<Status> {
-        // Waiting for remote audio to drain must not consume playback time.
-        // Keep a finite watchdog for a missing mute acknowledgement or completion.
-        let budget = if self.line.is_some() { 22 } else { 60 };
-        if self.since.elapsed() > Duration::from_secs(budget) { return Some(Status::Check) }
-        if self.line.is_some() && !muted { return None }
-        if let Some(line) = self.line.take() {
-            self.since = Instant::now();
-            if self.speaker.speak(self.id, &line, language).is_err() { return Some(Status::Check) }
-        }
-        let trace = crate::codex_bridge::subscription::assignment::tracing();
-        if self.speaker.began().iter().any(|(id,_)| *id == self.id) && trace { println!("voice_reply_began"); }
-        for (id, result) in self.speaker.poll() {
-            if id != self.id { continue }
-            if matches!(result, Spoke::Finished) {
-                if trace { println!("voice_reply_finished"); }
-                return Some(Status::Spoken);
-            }
-            return Some(Status::Check);
-        }
-        None
-    }
-}
 
 struct Job {
     screen_turn: Option<crate::screen::attended::DelegatedTurn>,
@@ -57,49 +22,6 @@ struct Job {
     tap: ReplyTap,
     attempt: Attempt,
     notify: mpsc::SyncSender<Status>,
-}
-
-// A realtime speech acknowledgement only says the server queued the
-// text. Use the call's local reader for the window receipt, without also
-// sending the result to the remote speaker. Only fixed statuses cross over.
-struct WindowTurn {
-    cancelled: Arc<AtomicBool>,
-    grant: Arc<AtomicBool>,
-    result: mpsc::Receiver<Status>,
-    notify: mpsc::SyncSender<Status>,
-    reading: Option<(ReadingReply, Status)>,
-    ru: bool,
-}
-
-impl WindowTurn {
-    fn done(&mut self, config: &crate::config::VoiceConfig, id: SpeechId) -> bool {
-        if self.cancelled.load(Ordering::Acquire) { return true }
-        if let Some((reader, status)) = &mut self.reading {
-            let started = reader.line.is_none();
-            let Some(end) = reader.step(self.grant.load(Ordering::Acquire), &config.language) else { return false };
-            // Fall back only before playback. Never repeat a partial answer.
-            let notice = if started || end == Status::Spoken { Status::WindowFinished } else { *status };
-            let _ = self.notify.try_send(notice);
-            return true;
-        }
-        let status = match self.result.try_recv() {
-            Ok(reply) => reply,
-            Err(mpsc::TryRecvError::Empty) => return false,
-            Err(mpsc::TryRecvError::Disconnected) => return true,
-        };
-        if self.notify.try_send(Status::WindowReading).is_err() { return true }
-        let mut speaker = crate::voice::turns::system_voice();
-        speaker.call_voice(config);
-        speaker.prepare();
-        self.reading = Some((ReadingReply {
-            speaker, id, line: Some(status.speech(self.ru)), since: Instant::now(),
-        }, status));
-        false
-    }
-}
-
-impl Drop for WindowTurn {
-    fn drop(&mut self) { self.cancelled.store(true, Ordering::Release); }
 }
 
 #[derive(Default)]
@@ -114,10 +36,24 @@ struct Tasks {
 
 impl Tasks {
     fn clear(&mut self, seat: &Seat, cx: &mut Context<Shell>) {
-        if self.running.is_some() {
+        self.interrupt(seat, cx);
+        self.incoming = None;
+        self.window = None;
+    }
+
+    // Retire the utterance before releasing its tap. Preserve the route on
+    // mute and speech identity across handovers within the same call.
+    fn interrupt(&mut self, seat: &Seat, cx: &mut Context<Shell>) {
+        self.control = None;
+        for inbox in [self.incoming.as_ref(), self.window.as_ref()].into_iter().flatten() {
+            if let Ok(request) = inbox.try_recv() { request.cancelled.store(true, Ordering::Release); }
+        }
+        if let Some(request) = self.waiting.take() { request.cancelled.store(true, Ordering::Release); }
+        if let Some(job) = self.running.take() {
+            job.cancelled.store(true, Ordering::Release);
+            drop(job);
             seat.workspace.update(cx, |ws, cx| ws.voice_tap(seat.pane, false, cx));
         }
-        *self = Self::default();
     }
 
     fn step(&mut self, seat: &Seat, thread: &str, window: Option<&WindowCall>, config: &crate::config::VoiceConfig, cx: &mut Context<Shell>) {
@@ -136,7 +72,7 @@ impl Tasks {
             let status = if let Some(result) = job.pending.take_if(|status| *status != Status::Approval) {
                 Some(result)
             } else if let Some(reading) = job.reading.as_mut() {
-                reading.step(job.muted.load(Ordering::Acquire), &config.language)
+                reading.step(&job.muted, &job.cancelled, &config.language)
             } else {
                 let events = space.update(cx, |ws, cx| ws.voice_events(pane, cx));
                 let outcome = space.read(cx).voice_outcome(pane, job.attempt, cx);
@@ -167,6 +103,11 @@ impl Tasks {
                     }
                 }
             };
+            if job.cancelled.load(Ordering::Acquire) {
+                self.running = None;
+                space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
+                return;
+            }
             if let Some(result) = status {
                 if result != Status::Approval {
                     job.screen_turn = None;
@@ -205,7 +146,7 @@ impl Tasks {
             self.count += 1;
             self.control = Some(WindowTurn {
                 cancelled: request.cancelled.clone(), grant: request.muted.clone(), result,
-                notify: request.answer.clone(), reading: None,
+                notify: request.answer.clone(), reading: None, settled: false,
                 ru: request.words.contains(|c| matches!(c, 'а'..='я' | 'А'..='Я' | 'Ё' | 'ё')),
             });
             cx.background_executor().spawn(async move {
@@ -213,13 +154,21 @@ impl Tasks {
                 // on the same station. The station mark alone cannot tell.
                 let result = if request.current(Instant::now()) && WindowCall::granted(&owner, call_number, grant) {
                     let mut advise = |used: &[Option<String>], choices: &[String]| {
-                        if request.cancelled.load(Ordering::Acquire) { return None }
-                        crate::voice::turns::suggest_step(port, &model, &request.words, used, choices)
+                        if request.cancelled.load(Ordering::Acquire) || !WindowCall::granted(&owner, call_number, grant) { return None }
+                        let suggestion = crate::voice::turns::suggest_step(port, &model, &request.words, used, choices);
+                        if !WindowCall::granted(&owner, call_number, grant) {
+                            request.cancelled.store(true, Ordering::Release);
+                            return None;
+                        }
+                        suggestion
                     };
                     let planner: Option<&mut crate::screen::attended::Adviser<'_>> =
                         if port > 0 && !model.trim().is_empty() { Some(&mut advise) } else { None };
                     station::window_handoff(&owner, &mark, &request.words, request.cancelled.clone(), planner)
                 } else { None };
+                if !WindowCall::granted(&owner, call_number, grant) {
+                    request.cancelled.store(true, Ordering::Release);
+                }
                 if !request.cancelled.load(Ordering::Acquire) {
                     use crate::screen::attended::SpokenResult;
                     let reply = match result {
@@ -270,6 +219,10 @@ impl Tasks {
         } else {
             None
         };
+        if !request.current(Instant::now()) {
+            space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
+            return;
+        }
         let result = chat.update(cx, |chat, cx| chat.say_by_voice_placed(&request.words, false, Delivery::Turn, Some(call), cx));
         let Ok((attempt, _)) = result else {
             space.update(cx, |ws, cx| ws.voice_tap(pane, false, cx));
@@ -341,7 +294,7 @@ impl Direct {
     #[cfg(target_os = "macos")]
     pub(super) fn stop_synthesis(&mut self) {
         if let Some(turn) = &mut self.tasks.control && turn.reading.take().is_some() {
-            let _ = turn.notify.try_send(Status::WindowFinished);
+            turn.settled = turn.notify.try_send(Status::WindowFinished).is_ok();
             self.tasks.control = None;
         }
         if let Some(job) = &mut self.tasks.running && job.reading.take().is_some() {
@@ -480,12 +433,13 @@ impl Shell {
     }
 
     pub(super) fn direct_mute(&mut self, call: u64, muted: bool, cx: &mut Context<Self>) {
-        if self.talk.seat.as_ref().is_some_and(|seat| seat.number == call)
-            && let Some(direct) = &self.talk.direct
+        if let Some(seat) = &self.talk.seat && seat.number == call
+            && let Some(direct) = &mut self.talk.direct
             && direct.stage == Stage::Listening
             && let Some(channel) = &direct.channel
         {
             channel.mute(muted);
+            if muted { direct.tasks.interrupt(seat, cx); }
             self.call_refresh(self.call_clock(), cx);
         }
     }
@@ -535,6 +489,7 @@ impl Shell {
             self.window_lost(now, cx);
             return;
         };
+        direct.thread = Some(thread.clone());
         direct.checking = None;
         direct.context = None;
         direct.checked = None;
@@ -613,7 +568,8 @@ impl Shell {
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return false };
         // A window can leave an established audio call. Retire only the
         // old command route, including pending work, before accepting another.
-        if let Some(channel) = &direct.channel && let Some(control) = &mut direct.control && !control.current() {
+        if let Some(channel) = &direct.channel && let Some(control) = &mut direct.control
+            && (control.thread != thread || !control.current()) {
             channel.detach_window();
             if let Some(grant) = control.grant { direct.recovery.retire(grant); }
             control.release_on_drop = false;
@@ -626,6 +582,9 @@ impl Shell {
         {
             // Retire the Thread reader and its delegated authority before
             // waiting for the window station, even if it never comes online.
+            if direct.tasks.incoming.is_some() && let Some(channel) = &direct.channel {
+                channel.detach_window();
+            }
             direct.tasks.clear(seat, cx);
             direct.control = Some(WindowCall {
                 thread: thread.clone(), call: seat.number, generation: grant.0, release_on_drop: true, grant: Some(grant), mark: None, until: now,
@@ -697,11 +656,15 @@ impl Shell {
         if !direct.busy() {
             direct.tasks.clear(seat, cx);
         }
-        // A history recheck is asynchronous. Keep collecting the tapped
-        // reply, but do not admit work until the relay confirms the grant.
-        if direct.stage == Stage::Listening
+        if direct.stage == Stage::Listening && direct.channel.as_ref().is_some_and(|channel| {
+            let mic = channel.mic();
+            mic.requested || mic.applied
+        }) {
+            direct.tasks.interrupt(seat, cx);
+        } else if direct.stage == Stage::Listening
             && (direct.control.as_ref().is_some_and(|c| c.current() && c.thread == thread)
                 || (direct.control.is_none() && direct.tasks.incoming.is_some())) {
+            // During a history recheck keep the tap, but admit no new work.
             if direct.checking.is_none() || direct.tasks.running.is_some() || direct.tasks.control.is_some() {
                 direct.tasks.step(seat, &thread, direct.control.as_ref(), &self.config.voice, cx);
             }

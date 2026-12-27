@@ -45,6 +45,7 @@ impl Mic {
 #[derive(Default)]
 struct Capture {
     requested: AtomicBool,
+    interrupted: AtomicBool,
     applied: AtomicBool,
     peaks: std::sync::atomic::AtomicU64,
 }
@@ -69,7 +70,10 @@ pub(crate) struct Preview {
 }
 
 impl Drop for Preview {
-    fn drop(&mut self) { self.stop.store(true, Ordering::Release); }
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        self.capture.interrupted.store(true, Ordering::Release);
+    }
 }
 
 pub(crate) fn available() -> bool {
@@ -115,6 +119,7 @@ impl Preview {
 
     pub(crate) fn detach_window(&self) {
         let _ = self.attach.send(None);
+        self.capture.interrupted.store(true, Ordering::Release);
     }
 
     fn launch(saved: Choice, source: Option<String>, press: Option<WindowPress>, tasks: Option<mpsc::SyncSender<assignment::Request>>) -> Option<Self> {
@@ -143,6 +148,7 @@ impl Preview {
 
     pub(crate) fn mute(&self, muted: bool) {
         self.capture.requested.store(muted, Ordering::Release);
+        if muted { self.capture.interrupted.store(true, Ordering::Release); }
     }
 
     pub(crate) fn next(&self) -> Option<Stage> {
@@ -898,17 +904,13 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         }
         // Under sustained traffic yield to audio inspection and Stop, but never
         // advance a grant or another click ahead of a queued interruption.
-        dispatch.expire_speech(&mut waiting, Instant::now());
-        if drained && next.as_ref().is_some_and(sequence::Next::ready) && !waiting && interrupt.outstanding.is_empty()
-            && deadline.is_none_or(|limit| Instant::now() < limit)
-            && let Some(result) = sequence::Next::advance(&mut next, &mut press, stop) {
-            current(stop)?;
-            waiting = true;
-            speech_id += 2;
-            server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}), stop)?;
-            dispatch.await_speech(Instant::now());
-            println!("Window result sent");
+        // Keep the cut latched through a synchronous host press and until
+        // the event loop has discarded the rest of that utterance.
+        if input.interrupted.swap(false, Ordering::AcqRel) || input.requested.load(Ordering::Acquire) {
+            dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
         }
+        current(stop)?;
+        let action_stop = if ui.is_some() { &input.interrupted } else { stop };
         // Drain events received before the grant, then accept only a new turn.
         if drained && let Some((_, grants, _, _)) = ui && let Some(grant) = grants.try_iter().last() {
             // A revoked window must never fall back to Thread tools. Keep the
@@ -918,12 +920,24 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             handover.grant();
             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
         }
+        dispatch.expire_speech(&mut waiting, Instant::now());
+        if drained && next.as_ref().is_some_and(sequence::Next::ready) && !waiting && interrupt.outstanding.is_empty()
+            && deadline.is_none_or(|limit| Instant::now() < limit)
+            && let Some(result) = sequence::Next::advance(&mut next, &mut press, action_stop)
+            && !action_stop.load(Ordering::Acquire) {
+            current(stop)?;
+            waiting = true;
+            speech_id += 2;
+            server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}), stop)?;
+            dispatch.await_speech(Instant::now());
+            println!("Window result sent");
+        }
         let ready = interrupt.release(drained, stop);
         if let Some((text, handoff)) = ready && !dispatch.busy() && next.is_none()
             && deadline.is_none_or(|at| Instant::now() < at) {
-            let outcome = route_order(&text, thread, &mut press, stop, &mut next, &mut dispatch, handoff);
+            let outcome = route_order(&text, thread, &mut press, action_stop, &mut next, &mut dispatch, handoff);
             if probe.is_some() && dispatch.busy() { println!("Thread request sent"); }
-            if let Some(result) = outcome {
+            if let Some(result) = outcome && !action_stop.load(Ordering::Acquire) {
                 waiting = true;
                 current(stop)?;
                 speech_id += 2;

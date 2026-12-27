@@ -195,6 +195,12 @@ impl Dispatch {
     }
 
     pub(super) fn result(&mut self) -> Option<String> {
+        // A withdrawn reader must not trigger the disconnected-channel
+        // fallback announcement on the next audio inspection.
+        if self.pending.as_ref()?.cancelled.load(Ordering::Acquire) {
+            self.interrupt();
+            return None;
+        }
         let pending = self.pending.as_ref()?;
         let status = match pending.reply.try_recv() {
             // Only the window executor can attest to an effect. Losing its
