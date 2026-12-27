@@ -649,6 +649,22 @@ fn previous_projection<'a>(
     (doc.filename == filename).then_some((doc, name, rows))
 }
 
+// Keep a sibling editor's live name and file identity across a book turn.
+// Require the complete old projection and its receipt even for a draft.
+// The receipt never authorizes a write or an import.
+fn unaffected(old: &Book, next: &Book, path: &Path, owner: &AssistantId, project: &ProjectId) -> bool {
+    let Ok(bytes) = private_bytes(path, LIMIT) else { return false };
+    let Some(text) = editor_text(&bytes) else { return false };
+    let Some((doc, _, rows)) = previous_projection(old, path, owner, project, &text) else { return false };
+    if rows.iter().any(|(_, row)| next.get(&row.id) != Some(*row))
+        || (text != doc.body && doc.changes(&text).is_none())
+    {
+        return false;
+    }
+    private_bytes(&path.with_extension("base"), 64)
+        .is_ok_and(|receipt| receipt == crate::sha256::hex(doc.body.as_bytes()).as_bytes())
+}
+
 // Only an exact, already incorporated proposal can skip another review.
 // A removal must never re-expose an old row when the topic is recreated.
 fn pending_edit(old: &Book, next: &Book, path: &Path, owner: &AssistantId, project: &ProjectId, bytes: &[u8]) -> Backup {
@@ -808,6 +824,10 @@ fn invalidate_files(memory: &Path, owner: &AssistantId, project: Option<&Project
         }
         let path = entry.path();
         let previous = || original.get_or_init(|| previous_book(&authority)).as_ref();
+        if next.is_some_and(|next| previous().is_some_and(|old| unaffected(old, next, &path, owner, &place)))
+        {
+            continue;
+        }
         retire_checked(&path, None, |bytes| {
             match (next, previous()) {
                 (Some(next), Some(old)) => pending_edit(old, next, &path, owner, &place, bytes),

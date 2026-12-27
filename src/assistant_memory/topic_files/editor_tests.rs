@@ -46,3 +46,60 @@ fn editor_line_endings_survive_a_competing_revision_and_repeated_review() {
     assert!(fs::read_dir(disk.parent().unwrap()).unwrap().filter_map(Result::ok)
         .any(|entry| private_bytes(&entry.path().join(&doc.filename), LIMIT).is_ok_and(|bytes| bytes == proposal.as_bytes())));
 }
+
+#[test]
+fn independent_topics_keep_live_drafts_across_confirmation_and_undo() {
+    let path = fixtures::place("parallel-topics");
+    let world = fixtures::people();
+    let at = world.anchor(&world.mira, &world.app);
+    let memory = fixtures::memory_at(&path);
+    let peer = fixtures::memory_at(&path);
+    let source = fixtures::source("dispatch");
+    let (a, b) = memory.change(|book, now| {
+        let a = book.save(&at, "Inventory by bin", Some(source.clone()), now)?;
+        let b = book.save(&at, "Check the seals", None, now)?;
+        let revision = book.get(&a).unwrap().revision;
+        book.require(&at, &a, revision, true, now)?;
+        Ok((a, b))
+    }).unwrap();
+    let before = memory.inspect();
+    let open = |name, row: &Decision| {
+        let doc = Document::projection(&path, &world.mira, &world.app, name, &[(0, row)]).unwrap();
+        doc.open(None).unwrap();
+        doc
+    };
+    let first = before.get(&a).unwrap();
+    let second = before.get(&b).unwrap();
+    let stock = open("Inventory", first);
+    let shipping = open("Shipping", second);
+    let draft = |doc: &Document, row: &Decision, words: &str| {
+        let bytes = doc.body.replace(&row.text, words).replace('\n', "\r\n");
+        atomic_file::write(&doc.location().unwrap(), bytes.as_bytes(), atomic_file::PRIVATE).unwrap();
+        doc.inspect().unwrap()
+    };
+    let left = draft(&stock, first, "Inventory by shelf");
+    let right = draft(&shipping, second, "Inspect every seal");
+    memory.change(|book, now| {
+        left.apply(&stock, std::slice::from_ref(first), book, &at, now, || unreachable!())
+    }).unwrap();
+    assert!(left.verify(&stock).is_err());
+    right.verify(&shipping).unwrap();
+    let updated = peer.inspect();
+    let saved = updated.get(&a).unwrap();
+    assert_eq!(saved.source.as_ref(), Some(&source));
+    assert_eq!((&saved.reach, saved.required), (&first.reach, first.required));
+    let live = open("Inventory", saved);
+    assert_eq!(live.block(0).unwrap(), "Inventory by shelf");
+    peer.change(|book, now| book.undo(&at, &a, saved.revision, now)).unwrap();
+    assert!(live.verify().is_err());
+    right.verify(&shipping).unwrap();
+    let restored = memory.inspect();
+    let stock = open("Inventory", restored.get(&a).unwrap());
+    assert_eq!(stock.block(0).unwrap(), first.text);
+    let current = shipping.inspect().unwrap();
+    peer.change(|book, now| {
+        current.apply(&shipping, std::slice::from_ref(second), book, &at, now, || unreachable!())
+    }).unwrap();
+    stock.verify().unwrap();
+    assert_eq!(open("Shipping", memory.inspect().get(&b).unwrap()).block(0).unwrap(), "Inspect every seal");
+}
