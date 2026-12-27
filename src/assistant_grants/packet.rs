@@ -507,7 +507,6 @@ impl Preview {
         Ok(())
     }
 
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn recipient(&self) -> &AssistantId {
         &self.recipient
     }
@@ -526,7 +525,6 @@ impl Preview {
     pub fn account(&self) -> &str {
         &self.account
     }
-    #[cfg(any(test, not(feature = "gui")))]
     pub fn project(&self) -> &ProjectId {
         &self.project
     }

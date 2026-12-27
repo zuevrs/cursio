@@ -403,7 +403,7 @@ mod tests {
         send.send(closed.clone()).unwrap();
         let (writer, lost) = mpsc::channel();
         drop(writer);
-        assert!(stopped(lost, &input, "birch", "winter", Instant::now() + Duration::from_secs(2)).is_err());
+        assert!(stopped(lost, &input, "birch", "winter", Instant::now() + crate::testkit::slack_for(Duration::from_secs(2))).is_err());
         assert!(stopped(written(), &input, "birch", "winter", Instant::now()).is_err());
         assert_eq!(input.try_recv(), Ok(ack.clone()));
         assert!(run(vec![ack, closed]).is_ok());

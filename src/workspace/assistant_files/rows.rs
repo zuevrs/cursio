@@ -226,7 +226,7 @@ pub(super) fn preview(name: &str, content: Preview, start: usize, back: Page, sa
             };
             if same_project && !words.trim().is_empty() {
                 let draft = Page::Draft(Box::new(page(start)), std::sync::Arc::from(words.as_str()));
-                out.push(button(tr!("Edit a copy in this Thread’s draft"), "draft", draft));
+                out.push(button(tr!("Edit a copy in this Thread"), "draft", draft));
             }
             let at = start.min(lines.len().saturating_sub(1) / PAGE * PAGE);
             pages(&mut out, at, lines.len(), page);
