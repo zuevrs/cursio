@@ -13501,9 +13501,9 @@ Stale proposals in Proposed: {n}	Устаревших во вкладке «Пр
 Stale proposal	Устаревшее предложение
 Every 14 days	Каждые 14 дней
 Every 30 days	Каждые 30 дней
-Every {n}d	Каждые {n} дн.
+Days between reviews · {n}	Дней между проверками · {n}
 One day less	На день меньше
 One day more	На день больше
 Mark proposals stale after	Срок актуальности предложений
-After {n}d	Через {n} дн.
+Days until flagged · {n}	Дней до отметки · {n}
 90 days	90 дней

@@ -297,7 +297,7 @@ impl Workspace {
             if daily {
                 let current = card.prefs.interval(card.tie.project.as_str());
                 if ![1, 7, 14, 30].contains(&current) {
-                    body.push(Self::notes_line(tr_f!("Every {n}d", n = current), theme.text));
+                    body.push(Self::notes_line(tr_f!("Days between reviews · {n}", n = current), theme.text));
                 }
                 if current > 1 {
                     schedule = schedule.child(button("interval-less", tr!("One day less"), false, Action::Interval(current - 1)));
@@ -322,7 +322,7 @@ impl Workspace {
                 periods = periods.child(button(&format!("retention-{days}"), label, retention == days, Action::Retention(days)));
             }
             if ![0, 1, 7, 30, 90].contains(&retention) {
-                body.push(Self::notes_line(tr_f!("After {n}d", n = retention), theme.text));
+                body.push(Self::notes_line(tr_f!("Days until flagged · {n}", n = retention), theme.text));
             }
             if retention > 1 {
                 periods = periods.child(button("retention-less", tr!("One day less"), false, Action::Retention(retention - 1)));
