@@ -34,7 +34,19 @@ pub(super) fn stream_drop(text: &str) -> bool {
 /// must not conceal a lost response in another. Never infer permission
 /// to resend from a diagnostic whose tail we did not inspect.
 pub(super) fn uncertain(line: &str, limit: usize) -> bool {
-    line.len() > limit || stream_drop(&line.to_ascii_lowercase())
+    if line.len() > limit {
+        return true;
+    }
+    // Adapters can wrap a provider diagnostic across lines inside a JSON string.
+    let mut diagnostic = String::with_capacity(line.len());
+    for word in line.split_whitespace() {
+        if !diagnostic.is_empty() {
+            diagnostic.push(' ');
+        }
+        diagnostic.push_str(word);
+    }
+    diagnostic.make_ascii_lowercase();
+    stream_drop(&diagnostic)
 }
 
 pub(super) fn says_any(text: &str, phrases: &[&str]) -> bool {
@@ -78,6 +90,8 @@ mod tests {
             "socket hang up after write", "connection RESET by peer after write"] {
             assert!(uncertain(line, 128));
         }
+        assert!(uncertain("busy: stream closed\r\n before\tresponse.completed", 128));
+        assert!(!uncertain("upstream  disconnected before completion", 128));
         assert!(uncertain("busy 💡", 6));
         assert!(!uncertain("busy", 4));
         assert!(!uncertain("connection refused", 128));

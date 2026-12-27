@@ -27,6 +27,13 @@ fn retry_pipe_peer() {
             "session/prompt" => {
                 assert_eq!(params["sessionId"], "pipe-session");
                 match params["prompt"][0]["text"].as_str().unwrap() {
+                    "wrapped" => {
+                        println!("{}", json!({"jsonrpc":"2.0","id":id,"error":{
+                            "code":-32003,"message":"Session busy",
+                            "data":{"reason":"session_busy","additionalDetails":"Connection reset\r\n  after write"}
+                        }}));
+                        continue;
+                    }
                     "uncertain" => return,
                     "accepted" => {
                         println!("{}", json!({"jsonrpc":"2.0","id":id,"result":{"stopReason":"end_turn"}}));
@@ -34,6 +41,8 @@ fn retry_pipe_peer() {
                     }
                     "partial" => {
                         for update in [
+                            json!({"sessionUpdate":"tool_call","toolCallId":"scan","title":"Inspect","status":"in_progress"}),
+                            json!({"sessionUpdate":"tool_call_update","toolCallId":"scan","status":"completed"}),
                             json!({"sessionUpdate":"usage_update","used":12,"size":1000}),
                             json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"62"}}),
                         ] {
@@ -204,6 +213,19 @@ fn disconnect_resume_and_refusal(prompt: &str, expected: receipt::Loss) {
         }
         peer.finish();
         if !resume {
+            let mut missing = Talk::new(Options {
+                command: talk.engine.opts.command.clone(),
+                resume: Some("pipe-session".into()),
+                ..chatty()
+            });
+            missing.engine.queue_folder = talk.engine.queue_folder.clone();
+            crate::acp::tests::up_with(&mut missing, json!({"loadSession":true}));
+            assert_eq!(missing.sent.last().unwrap()["method"], "session/load");
+            let id = missing.sent.last().unwrap()["id"].clone();
+            missing.hears(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"Session not found"}}));
+            assert!(missing.exit.is_some());
+            assert!(prompts_sent(&missing).is_empty());
+
             // The same server id is not a queue key across agents.
             let mut foreign = Talk::new(Options {
                 command: vec!["/opt/fake/other".into()],
@@ -404,4 +426,23 @@ fn conflicting_terminal_frames_during_backoff_require_review() {
         assert_eq!(talk.engine.queued_words(), ["queued"]);
         assert!(talk.engine.is_at_rest());
     }
+}
+
+#[test]
+fn retry_pipe_wrapped_transport_loss_overrides_busy() {
+    let mut talk = Talk::new(chatty());
+    let mut peer = Peer::start();
+    talk.ev(Ev::Start);
+    peer.exchange(&mut talk);
+    peer.exchange(&mut talk);
+    say(&mut talk, "wrapped");
+    say(&mut talk, "follow-up");
+    peer.exchange(&mut talk);
+    talk.later(Duration::from_secs(60));
+    talk.ev(Ev::Tick);
+    talk.settle();
+    assert!(!talk.engine.waits_to_retry());
+    assert_eq!(prompts_sent(&talk), ["wrapped"]);
+    assert_eq!(talk.engine.queued_words(), ["follow-up"]);
+    peer.finish();
 }
