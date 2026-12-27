@@ -57,12 +57,15 @@ pub(super) struct Who {
 }
 
 impl Who {
+    /// A known agent that was replaced cannot receive even the recovery strip.
+    fn replaced_by(&self, now: &Who) -> bool {
+        !self.agent.is_empty() && !now.agent.is_empty() && self.agent != now.agent
+    }
+
     /// Whether `now` is the Thread that this was.
     pub(super) fn is_still(&self, now: &Who) -> bool {
-        if self.agent.is_empty() {
-            return true;
-        }
-        self.agent == now.agent && self.account == now.account && (self.session.is_none() || self.session == now.session)
+        (self.session.is_none() || self.session == now.session)
+            && (self.agent.is_empty() || (self.agent == now.agent && self.account == now.account))
     }
 }
 
@@ -159,7 +162,11 @@ impl ChatView {
     pub(crate) fn dictation_arrives(&mut self, talk: u64, same_place: bool, said: &Dictated, corrections: &Corrections, window: &mut Window, cx: &mut Context<Self>) -> Wrote {
         // A talk that was given up has nothing more to say here, and a second call for words that came is no new phrase: a seat of another (a newer) talk is left as it is.
         let Some(seat) = self.dictation_seat.take_if(|seat| seat.talk == talk) else { return Wrote::Gone };
-        if !same_place || !seat.who.is_still(&self.dictation_who(cx)) {
+        let owner = self.dictation_who(cx);
+        if seat.who.replaced_by(&owner) {
+            return Wrote::Gone;
+        }
+        if !same_place || !seat.who.is_still(&owner) {
             self.dictation_keep(said, cx);
             return Wrote::Kept;
         }

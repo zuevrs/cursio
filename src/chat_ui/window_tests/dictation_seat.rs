@@ -348,6 +348,21 @@ fn the_words_of_an_older_talk_find_no_place_and_leave_the_place_of_the_newer_one
 }
 
 #[gpui_kit::test]
+fn another_agent_in_the_same_view_gets_neither_the_final_nor_the_recovery_strip(cx: &mut TestAppContext) {
+    let _store = own_accounts("dictation-seat-replaced-agent");
+    let (_guard, handle, view) = begun(cx, "Ω", 0..0);
+    let terminal = cx.update(|cx| view.read(cx).terminal.clone());
+    let replacement = Event::Hello { who: "Codex".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[replacement], cx)));
+    cx.run_until_parked();
+    let before = draft(cx, &view);
+    assert_eq!(arrive(cx, handle, &view, false, &said_with_send_word("private note")), Wrote::Gone);
+    assert_eq!(kept(cx, &view), None);
+    assert_eq!(draft(cx, &view), before);
+    assert!(told_words().is_empty());
+}
+
+#[gpui_kit::test]
 fn an_account_that_was_switched_or_taken_away_since_the_talk_began_keeps_the_words_and_writes_nothing(cx: &mut TestAppContext) {
     let (store, _guard_of_the_store) = own_accounts("dictation-seat-account");
     let now = crate::limits::now();

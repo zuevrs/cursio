@@ -65,7 +65,9 @@ pub struct Voice {
     own: LocalSenses,
     dictation: Dictation,
     ear: Option<Box<dyn Ear>>,
+    // Permission answers outlive a press. Recognition callbacks belong to one ear only.
     sink: Sink,
+    input: Option<UnboundedReceiver<Heard>>,
     caption: Option<Caption>,
     hide_at: Option<Instant>,
     /// The system's questions are on the screen.
@@ -101,8 +103,7 @@ pub struct Voice {
 }
 
 impl Voice {
-    /// The receiver is where everything the microphone and the recognizer say
-    /// comes to: it is to be read, and handed to [`Voice::heard`].
+    /// Permission answers use the window channel. Each recording has its own receiver.
     pub fn new(config: VoiceConfig, senses: Senses, scripted: bool) -> (Voice, UnboundedReceiver<Heard>) {
         let (sink, heard) = unbounded();
         let voice = Voice {
@@ -112,6 +113,7 @@ impl Voice {
             own: LocalSenses::system(),
             ear: None,
             sink,
+            input: None,
             caption: None,
             hide_at: None,
             asking: false,
@@ -140,6 +142,9 @@ impl Voice {
     /// way of keeping the key, which waits until the talk that is going on is
     /// over.
     pub fn reconfigure(&mut self, config: VoiceConfig) {
+        if !config.enabled && self.dictation.busy() {
+            self.cancel(Instant::now());
+        }
         self.config = config;
         // Turning off what keeps the sound of a failed talk, or dictation itself, lets go of the sound at once.
         if !self.config.keep_failed || !self.config.enabled {
@@ -165,6 +170,9 @@ impl Voice {
     /// The key went down. The words that are done with, if this was the end
     /// of it, are returned: they are to be typed.
     pub fn pressed(&mut self, now: Instant) -> Option<String> {
+        if !self.config.enabled {
+            return None;
+        }
         if !self.dictation.busy() {
             // To begin, what the person chose must have allowed it: the system's recognizer, or the one on this computer, which is never put in the system's place. Where it cannot be had, the press is refused
             // with the reason, before anything is asked of the system for it, and no sound is kept for it.
@@ -242,6 +250,15 @@ impl Voice {
     /// talk whose last words are being waited for, and not any later one.
     pub fn talks(&self) -> u64 {
         self.talks
+    }
+
+    /// Transfer the receiver once, after the window has reserved the destination.
+    pub(crate) fn take_input(&mut self) -> Option<(u64, UnboundedReceiver<Heard>)> {
+        self.input.take().map(|input| (self.talks, input))
+    }
+
+    pub(crate) fn accepts_input(&self, talk: u64) -> bool {
+        self.talks == talk && self.dictation.busy()
     }
 
     /// Whether it is to be told about the passing of time.
@@ -394,6 +411,18 @@ impl Voice {
     }
 
     fn feed(&mut self, input: Input, now: Instant) -> Option<String> {
+        // A release may beat the next tick. Check before closing the input,
+        // while the ear can still distinguish a lost device from a normal stop.
+        if matches!(input, Input::Tick | Input::Down | Input::Up)
+            && self.listening()
+            && let Some(why) = self.ear.as_ref().and_then(|ear| ear.lost())
+        {
+            if let Some(ear) = self.ear.take() {
+                ear.cancel();
+            }
+            self.unavailable = Some(why.clone());
+            return self.heard(Heard::Failed(why), now);
+        }
         let mut typed = None;
         let mut effects: VecDeque<Effect> = self.dictation.step(input, now).into();
         while let Some(effect) = effects.pop_front() {
@@ -419,8 +448,12 @@ impl Voice {
                     self.talk_local = self.chose_local();
                     self.dictation.wait_for_the_last_words(if self.talk_local { FINISH_PHRASES } else { FINISH });
                     let listen = if self.talk_local { self.own.listen } else { self.senses.listen };
-                    match listen(&settings, self.sink.clone()) {
-                        Ok(ear) => self.ear = Some(ear),
+                    let (sink, input) = unbounded();
+                    match listen(&settings, sink) {
+                        Ok(ear) => {
+                            self.input = Some(input);
+                            self.ear = Some(ear);
+                        }
                         // Not a microphone to open: that is how it ends, with no sound to keep.
                         Err(why) => {
                             self.tap = None;
@@ -445,6 +478,7 @@ impl Voice {
         }
         // The microphone is not kept for a dictation that is over, and `Send voice input` is for the talk that it was pressed in: one that ended with no words has nothing to send.
         if !self.dictation.busy() {
+            self.input = None;
             self.ear = None;
             // The sound of a talk that is over goes with it (what failed was taken out of the tap by `heard` before it came to this).
             self.tap = None;
@@ -718,6 +752,79 @@ mod tests {
     fn typed(voice: &mut Voice, words: &str) -> (String, bool) {
         let typing = voice.typing(words);
         (typing.text, typing.send)
+    }
+
+    #[test]
+    fn cancelled_and_completed_ears_cannot_finish_the_next_recording() {
+        thread_local! {
+            static CALLBACK: std::cell::RefCell<Option<Sink>> = const { std::cell::RefCell::new(None) };
+        }
+        let mut v = voice(allowed, |settings, sink| {
+            CALLBACK.with(|slot| slot.replace(Some(sink.clone())));
+            open(settings, sink)
+        });
+        let now = Instant::now();
+        v.pressed(now);
+        let (first, mut old) = v.take_input().unwrap();
+        let previous = CALLBACK.with(|slot| slot.take().unwrap());
+        v.heard(Heard::Words("old".into()), now);
+        v.send_voice_input(now);
+        v.cancel(now);
+        assert_eq!(CANCELLED.with(Cell::get), 1);
+        assert!(!v.accepts_input(first));
+
+        v.pressed(now);
+        let (second, mut current) = v.take_input().unwrap();
+        previous.unbounded_send(Heard::Said("obsolete".into())).unwrap();
+        assert!(old.try_recv().is_ok());
+        assert!(current.try_recv().is_err());
+        assert!(!v.accepts_input(first));
+        assert!(v.accepts_input(second));
+        assert!(v.take_input().is_none());
+        let active = CALLBACK.with(|slot| slot.take().unwrap());
+        active.unbounded_send(Heard::Said("fresh".into())).unwrap();
+        let words = v.heard(current.try_recv().unwrap(), now).unwrap();
+        assert!(!v.typing(&words).send);
+        assert!(!v.accepts_input(second));
+        v.pressed(now);
+        assert!(!v.accepts_input(second));
+        v.reconfigure(VoiceConfig { enabled: false, ..v.config.clone() });
+        assert_eq!(CANCELLED.with(Cell::get), 2);
+        v.pressed(now);
+        assert!(!v.has_the_microphone());
+        assert_eq!(OPENED.with(Cell::get), 3);
+    }
+
+    #[test]
+    fn a_lost_input_recovers_only_a_draft_and_the_next_press_opens_another_ear() {
+        struct Lost;
+        impl Ear for Lost {
+            fn stop(&self) {}
+            fn cancel(&self) {
+                CANCELLED.with(|count| count.set(count.get() + 1));
+            }
+            fn lost(&self) -> Option<String> {
+                Some("input changed".into())
+            }
+        }
+        let mut v = voice(allowed, |_, _| Ok(Box::new(Lost)));
+        let now = Instant::now();
+        v.reconfigure(VoiceConfig { send: true, send_words: vec!["dispatch".into()], ..v.config.clone() });
+        v.pressed(now);
+        v.heard(Heard::Words("Δ dispatch".into()), now);
+        let recovered = v.tick(now).unwrap();
+        assert_eq!(typed(&mut v, &recovered), ("Δ dispatch".into(), false));
+        assert_eq!(CANCELLED.with(Cell::get), 1);
+        assert!(!v.has_the_microphone());
+        assert!(v.tick(now).is_none());
+        v.pressed(now);
+        assert!(v.released(now + secs(2)).is_none());
+        assert_eq!(v.bar().unwrap().stage, Stage::Unavailable);
+        v.senses.listen = open;
+        v.pressed(now);
+        assert!(v.tick(now).is_none());
+        assert_eq!(v.heard(Heard::Said("reconnected".into()), now).as_deref(), Some("reconnected"));
+        assert!(v.heard(Heard::Said("duplicate".into()), now).is_none());
     }
 
     #[test]

@@ -594,6 +594,7 @@ pub struct Shell {
     shortcuts_paused: bool,
     /// Time is being told to the dictation.
     voice_ticking: bool,
+    dictation_input: Option<Task<()>>,
     voice_tasks: Vec<Task<()>>,
     /// A spoken conversation with the agent of a Thread: its engine, its panel, and what is tied to it (`call.rs`). Dictation is the field above and is left as it is.
     talk: call::Talk,
@@ -900,6 +901,7 @@ impl Shell {
             region_taking: None,
             shortcuts_paused: false,
             voice_ticking: false,
+            dictation_input: None,
             voice_tasks: Vec::new(),
             talk: call::Talk::default(),
             #[cfg(target_os = "macos")]
@@ -963,7 +965,7 @@ impl Shell {
             reopen: way_back(),
         };
         shell.style = state.style.unwrap_or(shell.config.hotkey.style);
-        // What the microphone and the recognizer say comes here, from any thread.
+        // Permission answers may arrive between recordings.
         let mut heard = heard;
         let listener = cx.spawn_in(window, async move |this, cx| {
             while let Some(heard) = heard.next().await {
@@ -2452,7 +2454,11 @@ impl Shell {
             {
                 self.revoke_speech_service(window, cx);
             }
+            let recording = self.voice.has_the_microphone();
             self.voice.reconfigure(new.voice.clone());
+            if recording && !self.voice.has_the_microphone() {
+                self.voice_moved(None, window, cx);
+            }
         }
         if new.machines != old.machines || new.computers_disconnected != old.computers_disconnected {
             let known = new
@@ -5392,6 +5398,23 @@ impl Shell {
         // A press that opened the microphone began a talk: where the keyboard is now is where its words are for (`dictation_target.rs`).
         if self.voice.talks() != talks {
             self.dictation_begins(window, cx);
+            if let Some((talk, mut input)) = self.voice.take_input() {
+                self.dictation_input = Some(cx.spawn_in(window, async move |this, cx| {
+                    while let Some(event) = input.next().await {
+                        // Check before even a partial can reach the current Thread.
+                        let active = this.update_in(cx, |this, window, cx| {
+                            if !this.voice.accepts_input(talk) {
+                                return false;
+                            }
+                            this.on_heard(event, window, cx);
+                            this.voice.accepts_input(talk)
+                        });
+                        if !matches!(active, Ok(true)) {
+                            break;
+                        }
+                    }
+                }));
+            }
         }
         self.voice_moved(typed, window, cx);
     }
@@ -5434,6 +5457,9 @@ impl Shell {
     /// Whatever moved dictation on: its words are typed, and it is told the
     /// time for as long as it is going on.
     fn voice_moved(&mut self, typed: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.voice.has_the_microphone() {
+            self.dictation_input = None;
+        }
         if let Some(words) = typed {
             self.type_dictated(&words, window, cx);
         }
@@ -5469,6 +5495,9 @@ impl Shell {
     fn voice_tick(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if let Some(words) = self.voice.tick(Instant::now()) {
             self.type_dictated(&words, window, cx);
+        }
+        if !self.voice.has_the_microphone() {
+            self.dictation_input = None;
         }
         // The sound of a failed talk that is held lives for two minutes, and for as long as the place of its words does (`dictation_retry.rs`).
         self.dictation_kept_tick(cx);
