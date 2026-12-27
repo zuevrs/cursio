@@ -28,6 +28,21 @@ struct Held {
 }
 
 impl Engine {
+    // A live id is already in reply history as soon as text is visible.
+    // Consult history only before this turn has an id of its own.
+    pub(super) fn matches_live_turn(&mut self, frame: &Value) -> bool {
+        if let Some(owner) = frame.get("sessionId")
+            && (owner.as_str().is_none() || owner.as_str() != self.session.as_deref())
+        {
+            return false;
+        }
+        let Some(turn) = frame.get("turnId") else { return true };
+        if let Some(active) = self.agent_turn_id.as_deref() {
+            return turn.as_str() == Some(active);
+        }
+        self.accepts_chunk(frame, &Value::Null)
+    }
+
     /// The agent said that it tries again to reach its server (`RETRY`): while a turn of the open session is at work the live line says so, once for each try.
     pub(super) fn learn_retry(&mut self, params: &Value, out: &mut Vec<Out>) {
         if !matches!(self.phase, Phase::Turn(_)) || self.is_replaying() || self.cancelling.is_some() {
@@ -37,7 +52,8 @@ impl Engine {
             return;
         }
         // A helper has a session of its own, and what it lives through is not what this line says of the Thread's agent.
-        if text(params, "sessionId").is_none_or(|id| self.session.as_deref() != Some(id)) {
+        if text(params, "sessionId").is_none_or(|id| id.trim().is_empty()) || !self.matches_live_turn(params)
+        {
             return;
         }
         // The adapter is recovering this very turn. Even if it never emits
@@ -140,5 +156,59 @@ mod tests {
         assert!(!talk.engine.waits_to_retry());
         assert_eq!(prompts_sent(&talk), ["once"]);
         assert!(talk.engine.is_at_rest());
+    }
+
+    #[test]
+    fn stale_recovery_cannot_claim_the_live_turn() {
+        let command = crate::vendors::VendorId::Devin.spec().default_acp_command.unwrap();
+        let mut talk = Talk::new(Options { command: command.split_whitespace().map(str::to_string).collect(), ..chatty() });
+        talk.up();
+        talk.says(chat::Input::Say { text: "inspect".into(), files: Vec::new() });
+        talk.settle();
+        let mut chunk = crate::acp::tests::said("progress");
+        chunk["turnId"] = json!("live");
+        talk.update(chunk);
+        talk.heard();
+        for turn in [json!("old"), json!(null), json!([]), json!("   ")] {
+            talk.hears(json!({"jsonrpc":"2.0","method":RETRY,"params":{"sessionId":"s1","turnId":turn,"attempt":2}}));
+            assert!(talk.heard().iter().all(|event| !matches!(event, chat::Event::Working { .. })));
+        }
+        talk.hears(json!({"jsonrpc":"2.0","method":RETRY,"params":{"sessionId":"s1","turnId":"live","attempt":2}}));
+        assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Working { doing: Some(_), .. })));
+        talk.update(crate::acp::tests::said("continued"));
+        let id = last_prompt(&talk);
+        talk.hears(json!({"jsonrpc":"2.0","id":id,"result":{"stopReason":"end_turn","sessionId":"s1","turnId":"live"}}));
+        assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Done { how, .. } if *how != chat::How::Failed)));
+        assert!(talk.engine.is_at_rest());
+        assert_eq!(prompts_sent(&talk), ["inspect"]);
+    }
+
+    #[test]
+    fn interrupted_provider_turn_holds_follow_up_for_review() {
+        for mut data in [
+            json!({"error":{"codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":503}}}}),
+            json!({"error":{"additionalDetails":"stream disconnected before completion"}}),
+            json!({"willRetry":true,"error":{"message":"service unavailable"}}),
+        ] {
+            let mut talk = Talk::new(chatty());
+            talk.engine.tries_again_by(|| true, None);
+            talk.up();
+            for text in ["apply", "review"] {
+                talk.says(chat::Input::Say { text: text.into(), files: Vec::new() });
+                talk.settle();
+            }
+            let id = last_prompt(&talk);
+            data["reason"] = json!("session_busy");
+            talk.hears(json!({"jsonrpc":"2.0","id":id,"error":{
+                "code":-32003,"message":"busy","data":data
+            }}));
+            talk.later(std::time::Duration::from_secs(60));
+            talk.ev(Ev::Tick);
+            talk.settle();
+            assert!(!talk.engine.waits_to_retry());
+            assert_eq!(prompts_sent(&talk), ["apply"]);
+            assert_eq!(talk.engine.queued_words(), ["review"]);
+            assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Failed, .. })));
+        }
     }
 }

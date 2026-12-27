@@ -172,7 +172,8 @@ impl Engine {
         // Leave conflicting replies during backoff to try_again.
         if self.again.waiting.is_none() && self.again.sent_words().is_some() && self.cancelling.is_none()
             && let Ok(value) = &result
-            && text(value, "stopReason").is_none_or(|reason| reason.trim().is_empty())
+            && (text(value, "stopReason").is_none_or(|reason| reason.trim().is_empty())
+                || !self.matches_live_turn(value))
         {
             self.again.finish();
             return Some(Err(Failure {
@@ -301,7 +302,12 @@ mod confirmation_tests {
 
     #[test]
     fn a_partial_answer_without_confirmation_keeps_the_follow_up_for_review() {
-        for result in [json!({}), json!(null), json!({"stopReason":"  "}), json!({"stopReason":true})] {
+        for result in [
+            json!({}), json!(null), json!({"stopReason":"  "}), json!({"stopReason":true}),
+            json!({"stopReason":"end_turn","sessionId":"s2"}),
+            json!({"stopReason":"end_turn","turnId":"previous"}),
+            json!({"stopReason":"end_turn","turnId":null}),
+        ] {
             let mut talk = Talk::new(chatty());
             talk.engine.tries_again_by(|| true, None);
             talk.up();
@@ -310,7 +316,9 @@ mod confirmation_tests {
                 talk.settle();
             }
             let id = last_prompt(&talk);
-            talk.update(said("intermediate"));
+            let mut chunk = said("intermediate");
+            chunk["turnId"] = json!("current");
+            talk.update(chunk);
             talk.hears(json!({"jsonrpc":"2.0","id":id,"result":result}));
             talk.hears(json!({"jsonrpc":"2.0","id":id,"result":{"stopReason":"end_turn"}}));
             let events = talk.heard();

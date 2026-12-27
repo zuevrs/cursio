@@ -56,6 +56,14 @@ fn response_lost(failure: &Failure) -> bool {
         return true;
     }
     let Some(data) = failure.data.as_ref() else { return false };
+    // A bridge may preserve the app-server ErrorNotification inside RPC data.
+    // A provider-owned retry also rules out a second client send.
+    data.get("willRetry").is_some_and(|flag| flag.as_bool() == Some(true))
+        || diagnostic_lost(data)
+        || data.get("error").is_some_and(diagnostic_lost)
+}
+
+fn diagnostic_lost(data: &Value) -> bool {
     if let Some(line) = data.as_str() {
         return boundary::uncertain(line, READ);
     }
