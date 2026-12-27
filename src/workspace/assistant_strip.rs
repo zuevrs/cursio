@@ -723,12 +723,14 @@ impl Workspace {
     fn strip_holder(
         &self, binding: &crate::assistants::binding::Binding, session: &str, root: &str, cx: &gpui_kit::App,
     ) -> Result<Option<PaneId>, ()> {
-        search::local_holder(self.panes.iter().filter_map(|(id, pane)| {
+        // A stopped Thread is still a tab. Keep it under its assistant without
+        // making it eligible for sending or claiming that its agent is running.
+        search::display_holder(self.panes.iter().filter_map(|(id, pane)| {
             let terminal = pane.terminal.read(cx);
-            if Self::session_at_work(terminal) != Some(session) { return None }
+            if terminal.session().map(str::trim) != Some(session) { return None }
             let matches = !self.assistant_waits_for_tie(*id) && Self::assistant_agent_matches(terminal, &binding.who.agent)
                 && terminal.chat().and_then(|chat| chat.folder()).is_some_and(|path| path == std::path::Path::new(root));
-            Some((*id, matches))
+            Some((*id, matches, Self::session_at_work(terminal).is_some()))
         }))
     }
 

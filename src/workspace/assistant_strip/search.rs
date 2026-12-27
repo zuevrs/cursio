@@ -17,6 +17,21 @@ pub(super) fn local_holder<T>(mut claims: impl Iterator<Item = (T, bool)>) -> Re
     }
 }
 
+/// A live holder wins over the pane left behind by a reconnect. Only
+/// use a stopped pane when its ownership is unique and still matches.
+pub(super) fn display_holder<T>(claims: impl Iterator<Item = (T, bool, bool)>) -> Result<Option<T>, ()> {
+    let mut stopped = None;
+    let mut conflict = false;
+    let live = local_holder(claims.filter_map(|(id, matches, running)| {
+        if running { return Some((id, matches)) }
+        if !matches || stopped.replace(id).is_some() { conflict = true }
+        None
+    }))?;
+    if live.is_some() { return Ok(live) }
+    if conflict { return Err(()) }
+    Ok(stopped)
+}
+
 /// A stale row cannot fall back to another conversation of the same assistant.
 pub(super) fn current<T>(seen: u64, revision: Option<u64>, target: Option<&T>, eligible: impl FnOnce(&T) -> bool) -> bool {
     revision == Some(seen) && target.is_none_or(eligible)
@@ -40,6 +55,19 @@ pub(super) fn ticket(owner: &str, revision: u64, binding: &str, generation: u64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stopped_thread_stays_nested_until_replaced_by_a_live_holder() {
+        let stopped = (4, true, false);
+        assert_eq!(display_holder([stopped].into_iter()), Ok(Some(4)));
+        for current in [(8, true, true), (8, false, true), (8, true, false), (8, false, false)] {
+            let expected = if current.1 && current.2 { Ok(Some(8)) } else { Err(()) };
+            assert_eq!(display_holder([stopped, current].into_iter()), expected);
+            assert_eq!(display_holder([current, stopped].into_iter()), expected);
+        }
+        assert_eq!(display_holder([(4, false, false)].into_iter()), Err(()));
+        assert_eq!(display_holder(std::iter::empty::<(i32, bool, bool)>()), Ok(None));
+    }
 
     #[test]
     fn ambiguous_live_rows_recover_only_after_the_conflict_clears() {
