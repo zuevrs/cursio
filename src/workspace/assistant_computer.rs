@@ -1,6 +1,8 @@
 //! Read-only details for the assistant whose settings are open.
 use super::*;
 use super::assistants::Of;
+use crate::assistants::agent::{self, Part, Standing, Unconfirmed};
+use crate::assistants::record::Seat;
 use std::rc::Rc;
 mod location;
 pub(super) use location::{local, session_row};
@@ -19,7 +21,8 @@ struct Row(String, String, Option<Action>);
 #[derive(Eq, PartialEq)]
 struct Details {
     revision: u64,
-    agent: String,
+    talks: Seat,
+    works: Option<Seat>,
     folders: Vec<(String, bool)>,
 }
 
@@ -59,7 +62,29 @@ impl Workspace {
             let valid = path.is_absolute() && one.check_use("", path).is_ok_and(|clear| clear.project == place.project);
             folders.push((place.root.clone(), valid));
         }
-        Some(Details { revision: one.revision, agent: crate::assistants::lines::agent_name(&tie.agent), folders })
+        Some(Details { revision: one.revision, talks: one.talks.clone(), works: one.works.clone(), folders })
+    }
+
+    // Availability is a live observation, not part of the Project grant
+    // compared at click time. Retry reads the window's current facts.
+    fn computer_agent(&self, seat: &Seat, part: Part, rows: &mut Vec<Row>) {
+        let (label, probe) = match part {
+            Part::Talks => (tr!("Agent"), "agent"),
+            Part::Works => (tr!("Agent that does its work"), "worker"),
+        };
+        let name = crate::assistants::lines::agent_name(&seat.agent);
+        let safe = |text: &str| crate::report::redact(text).replace(char::is_control, " ");
+        rows.push(Row(format!("{label} · {}", safe(&name)), probe.into(), None));
+        match self.with_agent_facts(&seat.agent, |facts| agent::resolve(seat, part, facts)) {
+            Standing::Blocked(stop) => {
+                let reason = super::assistants::why_words(&stop.why, &name);
+                rows.push(Row(safe(&reason), format!("{probe}-blocked"), None));
+            }
+            Standing::Ready(ready) if ready.unconfirmed.contains(&Unconfirmed::Health) => {
+                rows.push(Row(tr!("Not checked").into(), format!("{probe}-unchecked"), None));
+            }
+            Standing::Ready(_) => {}
+        }
     }
 
     // A missing root can invalidate a live tie. Its saved binding can still
@@ -139,11 +164,12 @@ impl Workspace {
             if !machine.trim().is_empty() && !machine.chars().any(char::is_control) {
                 rows.push(Row(crate::report::redact(&machine), "host".into(), None));
             }
-            rows.push(Row(format!("{} · {}", tr!("Agent"), crate::report::redact(&info.agent)), "agent".into(), None));
+            self.computer_agent(&info.talks, Part::Talks, &mut rows);
             if let Ok(profile) = crate::accounts::valid_profile_name(&tie.account)
                 && profile.len() <= 32 && crate::report::redact(profile) == profile {
                 rows.push(Row(format!("{} · {}", tr!("Agent account"), profile), "account".into(), None));
             }
+            self.computer_agent(info.works.as_ref().unwrap_or(&info.talks), Part::Works, &mut rows);
             for (index, (path, valid)) in info.folders.iter().enumerate() {
                 let title = if index == 0 { tr!("Work folder") } else { tr!("Allowed folder") };
                 let shown = crate::report::redact(path).replace(char::is_control, " ");

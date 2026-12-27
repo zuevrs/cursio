@@ -246,7 +246,11 @@ impl Assistant {
                 RootState::Here(root) => root.as_path(),
                 _ => Path::new(&one.root),
             };
-            if !real.starts_with(root) {
+            // A redirected nested root can land back inside a broader
+            // grant. Keep the named Project in the selection even when its
+            // destination no longer falls under that root.
+            let inside = real.starts_with(root);
+            if !inside && !folder.starts_with(&one.root) {
                 continue;
             }
             let level = root.components().count();
@@ -260,7 +264,8 @@ impl Assistant {
                 Err(Denied::NotAllowed)
             } else {
                 match state {
-                    RootState::Here(root) => Ok((one.project.clone(), root)),
+                    RootState::Here(root) if inside => Ok((one.project.clone(), root)),
+                    RootState::Here(_) => Err(Denied::NotAllowed),
                     RootState::Changed => Err(Denied::ProjectChanged { root: one.root.clone() }),
                     RootState::Unreadable(why) => Err(Denied::Unreadable(why)),
                     RootState::Missing => Err(Denied::FolderMissing),
@@ -355,5 +360,49 @@ impl Snapshot {
             one.changed = now;
         }
         Ok(())
+    }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn redirected_nested_project_cannot_inherit_parent_access() {
+    use super::fixtures::{empty, personal};
+    use std::os::unix::fs::symlink;
+
+    let scratch = crate::testkit::scratch::fresh("redirected-project");
+    let parent = crate::os_fs::canonical(&scratch).unwrap().join("workspace");
+    let nested = parent.join("module");
+    let other = parent.join("archive");
+    for root in [&nested, &other] {
+        std::fs::create_dir_all(root.join("lib")).unwrap();
+    }
+    let mut people = empty();
+    let owner = people.create(personal("Reviewer"), 1).unwrap();
+    let peer = people.create(personal("Planner"), 1).unwrap();
+    let broad = grant("", &parent, 2).unwrap();
+    let narrow = grant("", &nested, 3).unwrap();
+    people.grant(&owner, 1, broad.clone(), 2).unwrap();
+    people.grant(&owner, 2, narrow.clone(), 3).unwrap();
+    people.grant(&peer, 1, narrow.clone(), 3).unwrap();
+
+    let request = nested.join("lib");
+    let portal = nested.join("portal");
+    symlink(&other, &portal).unwrap();
+    assert_eq!(people.clear(&owner, "", &portal), Err(Denied::NotAllowed));
+    let saved = scratch.join("saved");
+    for _ in 0..2 {
+        assert_eq!(people.clear(&owner, "", &request).unwrap().project, narrow.project);
+        std::fs::rename(&nested, &saved).unwrap();
+        assert_eq!(people.clear(&owner, "", &request), Err(Denied::FolderMissing));
+        symlink(&other, &nested).unwrap();
+        for path in [&nested, &request] {
+            assert_eq!(people.clear(&owner, "", path), Err(Denied::ProjectChanged { root: narrow.root.clone() }));
+        }
+        assert_eq!(people.clear(&owner, "", &other).unwrap().project, broad.project);
+        assert_eq!(people.clear(&peer, "", &other), Err(Denied::NotAllowed));
+        assert_eq!(people.clear(&owner, "elsewhere", &request), Err(Denied::OtherComputer));
+        std::fs::remove_file(&nested).unwrap();
+        std::fs::rename(&saved, &nested).unwrap();
+        assert_eq!(people.clear(&peer, "", &request).unwrap().project, narrow.project);
     }
 }
