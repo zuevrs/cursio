@@ -502,7 +502,11 @@ fn an_assistant_that_talks_with_an_agent_the_person_wrote_goes_back_by_that_entr
     let (opened, store) = scene(cx, "own-back", &[(TAB, "one")]);
     let (_guard, handle, ws, _clock) = opened;
     let program = crate::testkit::stage_windows::program(&crate::testkit::scratch::fresh("own-agent"), "my-claude", "#!/bin/sh\nexit 0\n", "exit /b 0");
-    let entry = crate::config::AcpAgentConfig { name: "Claude Code".into(), command: program.to_string_lossy().into_owned(), ..Default::default() };
+    let other = project_folder("other-project-default");
+    let entry = crate::config::AcpAgentConfig {
+        name: "Claude Code".into(), command: program.to_string_lossy().into_owned(),
+        cwd: Some(other.to_string_lossy().into_owned()), ..Default::default()
+    };
     cx.update(|cx| ws.update(cx, |ws, _| ws.config.own_acp = vec![entry]));
     found_agents(cx, &ws, &["claude", "codex"]);
     let root = project_folder("assistants-own-back");
@@ -520,6 +524,10 @@ fn an_assistant_that_talks_with_an_agent_the_person_wrote_goes_back_by_that_entr
     let Act::Resume { past, line, .. } = act else { panic!("it goes back to its conversation, not {said}") };
     assert_eq!(past.id, "conv-mine");
     let line = line.expect("an agent that the person wrote goes back by the line that the entry makes");
+    // A configured default used to override the selected Project when resuming.
+    assert_eq!(past.cwd, root);
+    assert!(!line.contains(" --cwd "), "the adapter follows the opened pane");
+    assert_eq!(ws.read_with(cx, |ws, _| ws.config.own_acp[0].cwd.clone()), Some(other.to_string_lossy().into_owned()));
     assert_eq!(line, want, "the entry's own start, with the session to load");
     assert!(line.contains(" --resume conv-mine -- ") && !line.contains("npx"), "the entry's program and no package that is fetched: {line}");
 

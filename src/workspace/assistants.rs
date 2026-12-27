@@ -1052,7 +1052,12 @@ impl Workspace {
     pub(super) fn assistant_entry(&self, key: &str) -> Option<catalogue::Entry> {
         let vendor = vendors::by_key(key).filter(|id| id.spec().key == key)?;
         let merged = catalogue::merged(&self.config);
-        merged.entries.iter().find(|entry| entry.kind == EntryKind::Acp && vendors::by_name(&entry.name) == Some(vendor) && self.standing_in_window(entry).can_start()).cloned()
+        let mut entry = merged.entries.iter().find(|entry| entry.kind == EntryKind::Acp && vendors::by_name(&entry.name) == Some(vendor) && self.standing_in_window(entry).can_start()).cloned()?;
+        // A bot opens the pane in the folder it has checked, including the
+        // Worktree for an edit. A default for ordinary Threads must not send
+        // the adapter to a different Project after the pane has opened.
+        entry.cwd = None;
+        Some(entry)
     }
 
     /// The tab in front where it was made for nothing yet (a page that nobody answered, or a Thread that has said nothing and has nothing written in its field), by its id: an assistant's Thread
