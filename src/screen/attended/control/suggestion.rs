@@ -72,7 +72,7 @@ impl Controller {
                     || desk.slate.declined.as_ref().is_some_and(|no| no.frame == frame && no.lease == live.id) {
                     return None
                 }
-                let asking = Asking { id: question.clone(), target, kind: "click", why: "Review the suggested button".into() };
+                let asking = Asking { id: question.clone(), target, kind: "click", why: tr!("Review the suggested button").to_string() };
                 desk.slate.pending = Some(Pending {
                     id: question.clone(), lease: live.id.clone(), frame: frame.clone(),
                     fingerprint: approval::suggestion(&question), expires_ms: now.saturating_add(APPROVAL_MS), asking: asking.clone(),

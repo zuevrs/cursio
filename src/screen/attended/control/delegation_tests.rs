@@ -239,3 +239,54 @@ fn a_window_handoff_uses_observed_controls_and_never_treats_a_message_as_an_effe
         }
     }
 }
+
+#[test]
+fn an_adviser_proposes_each_step_but_cannot_grant_it_or_skip_a_changed_window() {
+    for case in ["approve", "refuse", "pause", "abort", "unverified"] {
+        let rig = Rig::over(Fake::new("Calendar").with_element(Element::new("button", "weekday"))
+            .with_element(Element::new("button", "weekend")));
+        let grant = rig.grant(OWNER, Authority::Do);
+        let mark = crate::screen::attended_agent::mcp::mark_of(&grant.lease);
+        let flag = Arc::new(AtomicBool::new(false));
+        let weak = Arc::downgrade(&rig.controller);
+        let cancelled = flag.clone();
+        let questions = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = questions.clone();
+        rig.controller.subscribe(move |event| {
+            if let super::Event::Approval { id, .. } = event {
+                let controller = weak.upgrade().unwrap();
+                count.fetch_add(1, Ordering::SeqCst);
+                match case {
+                    "refuse" => controller.decline(OWNER, id).unwrap(),
+                    "pause" => controller.signal(Signal::ManualInput),
+                    "abort" => cancelled.store(true, Ordering::SeqCst),
+                    _ => controller.approve(OWNER, id).unwrap(),
+                };
+            }
+        });
+        let result = rig.controller.follow_window_goal(OWNER, &mark, "Set the availability for the entire week",
+            flag, Some(&mut |used, names| {
+                let title = match used.len() { 0 => "weekday", 1 => "weekend", _ => return Some(0) };
+                names.iter().position(|v| v == title).map(|i| i + 1)
+            }), |args| {
+                if args["op"] == "preview" {
+                    assert_eq!(rig.look(OWNER, &grant)["ok"], true);
+                    return json!({"isError":false});
+                }
+                let name = args["button"].as_str().unwrap();
+                rig.controller.delegated_call(OWNER, args, || {
+                    assert!(press(&rig, &grant, name));
+                    let effect = if case == "unverified" { "unknown" } else { "replaced" };
+                    let answer = json!({"ok":true,"evidence":{"next":"check_goal","result":{"status":"changed","effect":effect}}});
+                    json!({"isError":false,"content":[{"type":"text","text":answer.to_string()}]})
+                })
+            });
+        assert_eq!(questions.load(Ordering::SeqCst), if case == "approve" { 2 } else { 1 }, "{case}");
+        assert_eq!(result, (case == "approve").then_some(super::SpokenResult::Pressed(2)), "{case}");
+        match case {
+            "approve" => assert_eq!(rig.fake.clicks(), ["weekday", "weekend"]),
+            "unverified" => assert_eq!(rig.fake.clicks(), ["weekday"]),
+            _ => assert!(rig.fake.clicks().is_empty()),
+        }
+    }
+}
