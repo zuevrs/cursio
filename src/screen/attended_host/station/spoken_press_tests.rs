@@ -310,7 +310,7 @@ fn the_reason_is_never_read_from_platform_prose_or_an_uncertain_dispatch() {
 fn a_window_handoff_stops_at_coverage_and_never_follows_a_new_lease() {
     use crate::screen::attended::SpokenResult;
     let (app, mark) = working(covered());
-    let ask = |cancelled| window_handoff(THREAD, &mark, &format!("Press button {TITLE}"), Arc::new(AtomicBool::new(cancelled)));
+    let ask = |cancelled| window_handoff(THREAD, &mark, &format!("Press button {TITLE}"), Arc::new(AtomicBool::new(cancelled)), None);
     assert!(ask(true).is_none());
     assert!(app.acts_made().is_empty());
     assert_eq!(ask(false), Some(SpokenResult::Covered(0)));
@@ -353,7 +353,7 @@ fn the_handoff_preserves_the_verified_prefix_and_drops_the_unreached_tail() {
     });
     let (app, mark) = working(machine);
     let words = format!("Press button {TITLE} then press button Outline then press button Zoom");
-    let result = window_handoff(THREAD, &mark, &words, Arc::new(free()));
+    let result = window_handoff(THREAD, &mark, &words, Arc::new(free()), None);
     assert_eq!(result, Some(SpokenResult::Covered(1)));
     assert_eq!(app.acts_made().len(), 2);
 }

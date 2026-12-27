@@ -251,7 +251,7 @@ mod tests {
         let mut window = Some(WindowPress {
             used: vec![], task: Some(send),
             parse: |line| line.strip_prefix("press button ").map(str::to_owned),
-            apply: Box::new(move |name, _| { applied.send(name.to_owned()).unwrap(); Some(true) }),
+            apply: Box::new(move |name, _| { applied.send(name.to_owned()).unwrap(); Ok(Some(true)) }),
         });
         let original = "Press button Birch then button Elm then button Ash";
         let correction = "Keep the remaining selections unchanged";
