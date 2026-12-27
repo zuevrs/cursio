@@ -68,8 +68,12 @@ pub(crate) enum Return {
     Fresh,
 }
 
+pub(super) fn valid_session(id: &str) -> bool {
+    !id.is_empty() && id.trim() == id && !id.chars().any(char::is_control)
+}
+
 pub(crate) fn destination(expected: Option<&str>, reported: &str, original: bool, occupied: bool) -> Return {
-    if occupied || reported.is_empty() || reported.trim() != reported || expected.is_some_and(|id| id != reported) {
+    if occupied || !valid_session(reported) || expected.is_some_and(|id| id != reported) {
         Return::Wait
     } else if original {
         Return::Existing
@@ -83,6 +87,15 @@ pub(crate) fn destination(expected: Option<&str>, reported: &str, original: bool
 #[cfg(test)]
 mod replacement {
     use super::{destination, Return::*};
+
+    #[test]
+    fn malformed_provider_reply_does_not_consume_a_retry() {
+        for id in ["one\ntwo", "a\0b", "x\u{85}y"] {
+            assert_eq!(destination(None, id, false, false), Wait);
+            assert_eq!(destination(Some(id), id, true, false), Wait);
+        }
+        assert_eq!(destination(Some("valid"), "valid", true, false), Existing);
+    }
 
     #[test]
     fn only_a_verified_original_or_an_unclaimed_fresh_start_can_return() {

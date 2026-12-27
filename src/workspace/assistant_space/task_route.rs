@@ -1,6 +1,7 @@
 //! Only a recorded local session can be a task destination. A shared session
 //! must never resolve by the order of the task book or the pane list.
 use std::path::Path;
+use super::rejoin::valid_session;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Scope<'a> {
@@ -46,7 +47,7 @@ pub(super) struct Session<'a> {
 
 impl Session<'_> {
     pub fn matches(self, live: Self, past: Option<(bool, &Path)>) -> bool {
-        !self.thread.trim().is_empty() && self.thread.trim() == self.thread
+        valid_session(self.thread)
             && !self.agent.is_empty() && self.folder.is_absolute() && self == live
             && past.is_none_or(|(archived, folder)| !archived && folder == self.folder)
     }
@@ -60,13 +61,47 @@ pub(super) fn sole_claim<'a, T: Eq + 'a>(expected: &T, mut claims: impl Iterator
 /// A live pane that failed validation is not a closed Thread.
 /// Only a user-selected, still linked local session can be resumed.
 pub(super) fn may_reconnect(recorded: &str, holder: Result<Option<impl Copy>, ()>, unique: bool) -> bool {
-    !recorded.is_empty() && recorded.trim() == recorded && !recorded.chars().any(char::is_control)
-        && matches!(holder, Ok(None)) && unique
+    valid_session(recorded) && matches!(holder, Ok(None)) && unique
+}
+
+/// Only inspect a quiet log after the same pane passes task routing.
+/// A pending or detached worker must block both forms of manual recovery.
+pub(super) fn worker_settled<T>(
+    session: &str, holder: Result<Option<T>, ()>, unique: bool, quiet: impl FnOnce(T) -> bool,
+) -> bool {
+    if !unique || !valid_session(session) {
+        return false;
+    }
+    match holder {
+        Ok(None) => true,
+        Ok(Some(pane)) => quiet(pane),
+        Err(()) => false,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_rechecks_the_worker_after_a_window_move_and_retry() {
+        let session = "worker/blue";
+        for (local, elsewhere, holder, quiet, expected) in [
+            (0, false, Ok(None), false, true),
+            (0, true, Ok(None), false, false),
+            (1, false, Ok(None), false, false),
+            (1, false, Err(()), true, false),
+            (2, false, Ok(Some(17)), true, false),
+            (1, false, Ok(Some(17)), false, false),
+            (1, false, Ok(Some(28)), true, false),
+            (1, false, Ok(Some(17)), true, true),
+            (0, false, Ok(None), false, true),
+        ] {
+            let unique = super::super::rejoin::unique(local, matches!(holder, Ok(Some(_))), elsewhere);
+            assert_eq!(worker_settled(session, holder, unique, |pane| pane == 17 && quiet), expected);
+        }
+        assert!(!worker_settled("bad\nkey", Ok(None::<u32>), true, |_| true));
+    }
 
     #[test]
     fn reusing_a_secondary_session_cannot_transfer_its_receipt() {

@@ -102,15 +102,23 @@ impl Workspace {
     }
 
     fn helper_quiet(&self, task: &Operation, cx: &gpui_kit::App) -> bool {
-        let Some(child) = &task.child else { return false };
-        let Some(id) = self.delegate_pane_of(&child.native, &task.executor.agent, cx) else { return true };
-        self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).chat().is_some_and(|log| {
-            log.working.is_none() && log.asked().is_none() && (log.ready || log.over)
-        }))
+        let Some(session) = self.task_worker_session(task) else { return false };
+        let holder = self.assistant_holder(session, &task.executor.agent, cx);
+        let unique = self.single_local_session(session, matches!(holder, Ok(Some(_))), cx);
+        super::task_route::worker_settled(session, holder, unique, |id| {
+            self.assistant_task_destination(task, false, cx) == Some(id)
+                && self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).chat().is_some_and(|log| {
+                    log.working.is_none() && log.asked().is_none() && (log.ready || log.over)
+                }))
+        })
     }
 
     fn helper_absent(&self, task: &Operation, cx: &gpui_kit::App) -> bool {
-        task.child.as_ref().is_some_and(|child| self.delegate_pane_of(&child.native, &task.executor.agent, cx).is_none())
+        // A provider mismatch, a pending tie or a detached window can hide
+        // live work from the local task lookup. Check again on confirmation.
+        let Some(session) = self.task_worker_session(task) else { return false };
+        super::task_route::may_reconnect(session, self.assistant_holder(session, &task.executor.agent, cx),
+            self.single_local_session(session, false, cx))
     }
 
     pub(super) fn recover_proposal(&mut self, pane: PaneId, tie: &super::super::assistants::Of, task: &Operation, window: &mut Window, cx: &mut Context<Self>) {
