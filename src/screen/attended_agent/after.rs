@@ -289,12 +289,15 @@ fn page_transition(before: &Frame, after: &Frame, pressed: &Node) -> bool {
         return false;
     }
     let peer = |frame: &Frame, node: &Node| context(frame, node).eq(context(before, pressed));
+    // Native windows expose anonymous controls alongside the choices.
+    // Require those to remain identical, never count them as choices.
+    let choice = |frame: &Frame, n: &Node| peer(frame, n) && !n.name.trim().is_empty();
     let mut removed = 0;
     for (frame, leaving) in [(before, true), (after, false)] {
         let mut group = None;
-        for b in frame.nodes.iter().filter(|n| button(n) && peer(frame, n)) {
+        for b in frame.nodes.iter().filter(|n| button(n) && choice(frame, n)) {
             // Two groups can have identical names. Do not pool their choices.
-            if b.protected || !b.enabled || b.name.trim().is_empty() || !unique_button(frame, b)
+            if b.protected || !b.enabled || !unique_button(frame, b)
                 || group.replace(b.parent).is_some_and(|parent| parent != b.parent) {
                 return false;
             }
@@ -304,10 +307,10 @@ fn page_transition(before: &Frame, after: &Frame, pressed: &Node) -> bool {
             } else if before.nodes.iter().any(|other| button(other) && same(&b.name, &other.name)) { return false }
         }
     }
-    let mut rest = after.nodes.iter().filter(|n| button(n) && !peer(after, n));
-    for old in before.nodes.iter().filter(|n| button(n) && !peer(before, n)) {
+    let mut rest = after.nodes.iter().filter(|n| button(n) && !choice(after, n));
+    for old in before.nodes.iter().filter(|n| button(n) && !choice(before, n)) {
         let Some(new) = rest.next() else { return false };
-        if old.name != new.name || old.role != new.role || old.enabled != new.enabled || old.protected != new.protected
+        if old.name != new.name || old.role != new.role || old.enabled != new.enabled || old.protected || new.protected
             || !context(before, old).eq(context(after, new)) { return false }
     }
     if removed < 2 || rest.next().is_some() { return false }
@@ -466,6 +469,8 @@ mod tests {
             for (i, name) in names.iter().enumerate() {
                 items.push(json!({"id":format!("choice-{i}"),"role":"AXButton","name":name,"enabled":true}));
             }
+            items.push(json!({"id":"aux","role":"AXButton","enabled":false}));
+            items.push(json!({"id":"other","role":"AXButton","enabled":true}));
             let raw = json!({"frame":id,"generation":"visit","window":"desk","root":{"id":"r","role":"window","children":items}});
             scope(&raw, Some("desk"), "visit", Scope::Window).unwrap()
         };
@@ -476,6 +481,11 @@ mod tests {
         next.nodes[1].label = Some("Direction".into());
         assert!(page_transition(&before, &next, pressed));
         let (mut fresh, _) = page("c", &["North", "South"]);
+        let mut changed = next.clone();
+        changed.nodes.last_mut().unwrap().enabled = false;
+        assert!(!page_transition(&before, &changed, pressed));
+        changed.nodes.pop();
+        assert!(!page_transition(&before, &changed, pressed));
         let effect = json!({"effect":"page_changed"});
         assert!(!consistent(&next, &fresh, &effect));
         fresh.nodes[1].label = next.nodes[1].label.clone();
