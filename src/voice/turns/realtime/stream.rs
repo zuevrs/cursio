@@ -21,11 +21,24 @@ fn identifier(value: &Value) -> Option<&str> {
     value.as_str().filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
 }
 
-fn cancellation(event: &Value) -> bool {
-    match event["type"].as_str() {
-        Some("response.cancelled" | "response.canceled") => true,
-        Some("response.done") => matches!(event["response"]["status"].as_str(), Some("cancelled" | "canceled")),
-        _ => false,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Terminal {
+    Cut,
+    Failed,
+}
+
+fn terminal(event: &Value) -> Option<Terminal> {
+    let status = match event["type"].as_str()? {
+        "response.cancelled" | "response.canceled" => return Some(Terminal::Cut),
+        "response.failed" | "response.incomplete" => return Some(Terminal::Failed),
+        "response.done" => &event["response"]["status"],
+        "response.output_item.done" => event["item"].get("status")?,
+        _ => return None,
+    };
+    match status.as_str() {
+        Some("completed") => None,
+        Some("cancelled" | "canceled") => Some(Terminal::Cut),
+        _ => Some(Terminal::Failed),
     }
 }
 
@@ -46,14 +59,21 @@ impl Stream {
         (self.item.as_deref() == Some(item) && content == self.content).then_some(())
     }
 
-    // Ignore only an unambiguous cancellation of another response. A
+    // Ignore only an unambiguous terminal event of another response. A
     // contradictory pair of IDs cannot override a stop on this socket.
-    fn late_cancel(&self, event: &Value) -> bool {
+    fn foreign_response(&self, event: &Value) -> bool {
         let Some(current) = self.response.as_deref() else { return false };
         let nested = event["response"].get("id");
         let flat = event.get("response_id");
         let Some(old) = nested.or(flat).and_then(identifier) else { return false };
         old != current && [nested, flat].into_iter().flatten().all(|id| identifier(id) == Some(old))
+    }
+
+    // Failure can race local playback even after both producers finished.
+    // It is a provider error, not a user interruption.
+    pub(super) fn failed(&self, event: &Value) -> bool {
+        event["type"] == "error"
+            || (terminal(event) == Some(Terminal::Failed) && !self.foreign_response(event))
     }
 
     // Check terminal events before replay suppression. A reused event ID must
@@ -65,17 +85,17 @@ impl Stream {
             // retires the old audio but cannot authorize a second player.
             Some("response.created") => self.response.is_some()
                 && identifier(&event["response"]["id"]).is_some_and(|id| Some(id) != self.response.as_deref()),
-            _ if cancellation(event) => !self.late_cancel(event),
+            _ if terminal(event) == Some(Terminal::Cut) => !self.foreign_response(event),
             _ => super::session::tool_event(event),
         }
     }
 
     // Only PCM and the matching final transcript can cross the worker boundary.
     pub(super) fn receive(&mut self, event: &Value, send: &SyncSender<Packet>) -> Option<bool> {
-        if self.interrupted || self.complete && self.audio_done || self.cuts_output(event) { return None }
+        if self.interrupted || self.complete && self.audio_done || self.cuts_output(event) || self.failed(event) { return None }
         let kind = event["type"].as_str()?;
-        // A delayed stop must not consume the next generation's replay ID.
-        if cancellation(event) { return Some(false) }
+        // A stale terminal must not consume this generation's replay ID.
+        if terminal(event).is_some() { return Some(false) }
         // An event may be replayed by a local relay. Equal PCM from two
         // different events is legitimate and must not be deduplicated.
         if kind.starts_with("response.") && let Some(id) = event.get("event_id")
@@ -142,7 +162,7 @@ impl Stream {
                     || self.declared.as_deref().is_some_and(|known| known != id) { return None }
                 self.declared = Some(id.into());
             }
-            "session.updated" | "session.created" | "response.created" | "error" | "response.failed" => return None,
+            "session.updated" | "session.created" | "response.created" => return None,
             _ => {}
         }
         Some(false)
@@ -216,6 +236,31 @@ mod tests {
     }
 
     #[test]
+    fn failure_precedes_replay_filtering_and_invalidates_buffered_output() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let mut stream = Stream::default();
+        let open = json!({"type":"response.created","response":{"id":"current"},"event_id":"shared"});
+        stream.receive(&open, &tx).unwrap();
+        let mut fault = json!({"type":"response.failed","response_id":"previous","event_id":"chunk"});
+        assert_eq!(stream.receive(&fault, &tx), Some(false));
+        let chunk = json!({"type":"response.audio.delta","response_id":"current","item_id":"part",
+            "content_index":0,"delta":"BAU=","event_id":"chunk"});
+        assert_eq!(stream.receive(&chunk, &tx), Some(false));
+        assert!(matches!(rx.try_recv(), Ok(Packet::Audio(_))));
+        fault["response_id"] = json!("current");
+        assert_eq!(stream.receive(&fault, &tx), None);
+        fault["response_id"] = json!("previous");
+        fault["response"] = json!({"id":"current"});
+        assert_eq!(stream.receive(&fault, &tx), None);
+        for status in ["failed", "incomplete"] {
+            let done = json!({"type":"response.done","response":{"id":"current","status":status},"event_id":"shared"});
+            assert!(stream.failed(&done));
+            assert!(!stream.cuts_output(&done));
+            assert_eq!(stream.receive(&done, &tx), None);
+        }
+    }
+
+    #[test]
     fn interrupted_tool_items_cut_queued_playback_even_after_both_terminals() {
         let (tx, rx) = mpsc::sync_channel(1);
         let mut state = Stream::default();
@@ -228,6 +273,13 @@ mod tests {
             state.receive(&event, &tx).unwrap();
         }
         assert!(matches!(rx.try_recv(), Ok(Packet::Audio(_))));
+        for fault in [
+            json!({"type":"response.failed","response_id":"r"}),
+            json!({"type":"response.output_item.done","response_id":"r","item":{"status":"incomplete"}}),
+            json!({"type":"response.done","response":{"id":"r","status":"failed"}}),
+        ] {
+            assert!(state.failed(&fault));
+        }
         assert!(!state.cuts_output(&json!({"type":"conversation.item.done","item":{"type":"message"}})));
         for kind in ["function_call", "function_call_output"] {
             assert!(state.cuts_output(&json!({"type":"conversation.item.done","item":{"type":kind,"status":"incomplete"}})));

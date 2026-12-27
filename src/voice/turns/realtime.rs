@@ -294,7 +294,9 @@ fn output(link: &mut Link, active: &Mutex<Active>, until: Instant, send: mpsc::S
             }
             if draining.is_some() {
                 // No late audio or new generation can join this reply.
-                if matches!(event["type"].as_str(), Some("response.created" | "session.created" | "session.updated" | "error")) {
+                if stream.failed(&event)
+                    || matches!(event["type"].as_str(), Some("response.created" | "session.created" | "session.updated"))
+                {
                     return None
                 }
                 continue
